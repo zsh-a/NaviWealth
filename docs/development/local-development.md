@@ -31,9 +31,9 @@ Repeat the last three commands for `crates/navi-health/Cargo.toml`,
 `crates/navi-storage/Cargo.toml`, `crates/navi-assistant/Cargo.toml` and
 `apps/nsh-client/Cargo.toml`. These are
 independent Cargo workspaces; there is no root `Cargo.toml`. Relevant pushes
-and PRs run the domain checks plus `nsh checks` (client Rust, mixed TSX
-flows, Android JVM tests and lint). The signed APK workflow remains manually
-dispatched. Keep each workspace's
+and PRs run the domain checks and `nsh checks` (client Rust and mixed TSX
+flows). The manually dispatched APK workflow runs Android JVM tests and lint
+before signing. Keep each workspace's
 `Cargo.lock` committed and use `--locked` for checks. Dependency updates are
 explicit `cargo update` changes reviewed with their lockfile diffs.
 

@@ -147,13 +147,15 @@ mirrored loopback, SDK layout, pitfalls): see *NSH Android debugging from
 WSL2* in `../../docs/development/local-development.md`.
 
 The Android release APK is built by the manual GitHub Actions workflow
-`nsh client` (`.github/workflows/nsh-client.yml`), uploaded as an artifact and
-signed with the repository's fixed Android release key (`KEYSTORE_BASE64`,
-`KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD`). `tool/sign-nsh-apk.sh`
+`nsh client` (`.github/workflows/nsh-client.yml`). After the Linux checks and
+Android build pass, the workflow signs the APK with the repository's fixed
+Android release key (`KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`,
+`KEY_PASSWORD`) and uploads it as an artifact. `tool/sign-nsh-apk.sh`
 signs the app-owned Gradle host package using separate store/key passwords from environment
 variables, verifies its certificate against the keystore, rejects debug
 certificates, and removes temporary key material on exit. Missing secrets or
-failed verification fail the build; only the signed APK is uploaded.
+failed verification fail the build. The unsigned APK used by the signing job
+is retained for one day as an intermediate workflow artifact.
 
 From v0.2.1 (build 4), releases keep this certificate for future in-place
 updates. Older debug-signed APKs use different certificates and cannot be

@@ -1,21 +1,10 @@
 name: Documentation
 
 on:
+  # Source moves can break documentation links without changing Markdown.
   push:
     branches: [main]
-    paths:
-      - '**/*.md'
-      - 'llms.txt'
-      - 'tool/check-docs.mjs'
-      - 'tool/tests/check-docs.test.mjs'
-      - '.github/workflows/docs.yml'
   pull_request:
-    paths:
-      - '**/*.md'
-      - 'llms.txt'
-      - 'tool/check-docs.mjs'
-      - 'tool/tests/check-docs.test.mjs'
-      - '.github/workflows/docs.yml'
   workflow_dispatch:
 
 permissions:

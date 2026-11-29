@@ -1,8 +1,7 @@
 name: nsh client
 
-# The native (NSH, Rust) client in apps/nsh-client, run by hand: checks the
-# crate, then builds an arm64-v8a APK signed with the repository's fixed
-# Android release key. Only the verified release APK is uploaded.
+# Manual Android release. Run Linux checks and package the unsigned arm64-v8a
+# APK in parallel. Require both jobs to pass before signing with the fixed key.
 
 on:
   workflow_dispatch:
@@ -22,12 +21,19 @@ concurrency:
 env:
   CARGO_TERM_COLOR: always
   NSH_VERSION: v0.7.1
-  # What nsh-platform-linux links (as nsh's own CI installs them).
-  LINUX_PACKAGES: clang libclang-dev libgtk-4-dev libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev
+  ANDROID_BUILD_TOOLS_VERSION: '35.0.1'
 
 jobs:
-  release:
-    name: Check, package and sign (arm64-v8a)
+  client:
+    name: Rust and mixed TSX flows
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/nsh-host-checks
+
+  package:
+    name: Package and check Android (arm64-v8a)
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     defaults:
@@ -37,42 +43,17 @@ jobs:
       CARGO_TARGET_DIR: ${{ github.workspace }}/apps/nsh-client/target
     steps:
       - uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-      - uses: actions/setup-node@v7
-        with:
-          node-version: '24'
-          package-manager-cache: false
-      - name: Check TypeScript formatting
-        run: |
-          npm ci --ignore-scripts --no-audit
-          npm run format:check
-      - name: Cache Linux backend libraries
-        uses: actions/cache@v4
-        with:
-          path: /var/cache/apt/archives
-          # Bump v1 when LINUX_PACKAGES changes; image refreshes only
-          # re-download the few packages whose versions moved.
-          key: apt-gtk4-gstreamer-ubuntu24.04-v1
-      - name: Linux backend libraries (GTK 4, GStreamer)
+      - name: Install native build dependencies and Rust toolchain
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends ${{ env.LINUX_PACKAGES }}
-      - name: Rust from rust-toolchain.toml (with aarch64-linux-android)
-        run: |
+          sudo apt-get install -y --no-install-recommends clang libclang-dev libgtk-4-dev libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev
           rustup toolchain install
-          rustc --version
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: apps/nsh-client
-          key: android
-      - name: Check the app crate
-        run: |
-          cargo fmt --check
-          cargo clippy --all-targets --locked -- -D warnings
-          cargo test --locked
-      - name: Signing failure and credential-handling checks
-        run: python3 -m unittest discover -s ../../tool/tests -p test_nsh_signing.py
+          shared-key: android-release
+          # New tags can restore a main cache, but cannot see prior tags' caches.
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - uses: actions/setup-java@v6
         with:
           distribution: temurin
@@ -81,27 +62,51 @@ jobs:
       - name: Android SDK platform, build tools and NDK
         run: |
           sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          ndk_version=27.2.12479018
           yes | "$sdkmanager" --licenses > /dev/null || true
-          "$sdkmanager" --install "platforms;android-35" "build-tools;35.0.1" "ndk;27.2.12479018" > /dev/null
-          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
-      - name: nsh CLI ${{ env.NSH_VERSION }}
+          "$sdkmanager" --install "platforms;android-35" "build-tools;$ANDROID_BUILD_TOOLS_VERSION" "ndk;$ndk_version" > /dev/null
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$ndk_version" >> "$GITHUB_ENV"
+      - name: Install pinned NSH CLI
         run: |
           curl -fsSL "https://github.com/longbridge/nsh/releases/download/${NSH_VERSION}/install.sh" | sh
           echo "$HOME/.nsh/bin" >> "$GITHUB_PATH"
-      - name: Check the mixed TSX entry and scale flows
-        run: |
-          nsh check
-          # One run loads every test file but executes only the mixed ones; a
-          # second `nsh test` would redo its whole filtered cargo test pass.
-          nsh test --filter mixed
       - name: Package the mixed app in the Android BLE host
         env:
           DIAGNOSTICS: ${{ inputs.diagnostics }}
         run: |
-          nsh --version
           # option_env! sees any value, even an empty one: set it only when asked.
           if [ "$DIAGNOSTICS" = "true" ]; then export NW_DIAG=1; fi
           bash ../../tool/build-nsh-android-host.sh release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: intermediate-unsigned-arm64-v8a
+          path: apps/nsh-client/android/app/build/outputs/apk/release/app-release-unsigned.apk
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 1
+
+  sign:
+    name: Sign and verify the Android APK
+    needs: [client, package]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Install Android build tools
+        run: |
+          sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$sdkmanager" --licenses > /dev/null || true
+          "$sdkmanager" --install "build-tools;$ANDROID_BUILD_TOOLS_VERSION" > /dev/null
+      - name: Signing failure and credential-handling checks
+        run: python3 -m unittest discover -s tool/tests -p test_nsh_signing.py
+      - uses: actions/download-artifact@v8
+        with:
+          name: intermediate-unsigned-arm64-v8a
+          path: ${{ runner.temp }}/unsigned-apk
       - name: Sign with the fixed Android release key
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
@@ -109,83 +114,55 @@ jobs:
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
-          apk="android/app/build/outputs/apk/release/app-release-unsigned.apk"
-          bash ../../tool/sign-nsh-apk.sh "$apk" "$RUNNER_TEMP/release-apk/NaviWealth.apk"
-      - name: Verify the APK (release signature, package, ABI)
+          apk="$RUNNER_TEMP/unsigned-apk/app-release-unsigned.apk"
+          bash tool/sign-nsh-apk.sh "$apk" "$RUNNER_TEMP/release-apk/NaviWealth.apk"
+      - name: Verify APK contents
         run: |
           apk="$RUNNER_TEMP/release-apk/NaviWealth.apk"
-          tools="$ANDROID_HOME/build-tools/35.0.1"
-          "$tools/apksigner" verify --verbose --print-certs "$apk"
-          badging=$("$tools/aapt2" dump badging "$apk")
-          printf '%s\n' "$badging" | grep -E "^(package|sdkVersion|targetSdkVersion|native-code|application-label):"
+          aapt2="$ANDROID_HOME/build-tools/$ANDROID_BUILD_TOOLS_VERSION/aapt2"
+          badging=$("$aapt2" dump badging "$apk")
+          grep -Fx "native-code: 'arm64-v8a'" <<< "$badging"
           if grep -q '^application-debuggable' <<< "$badging"; then
             echo '::error::A release APK must not be debuggable'
             exit 1
           fi
-          unzip -l "$apk" | grep -E "lib/|classes|assets/nsh/bundle.nshc"
-          unzip -l "$apk" | grep -q 'assets/nsh/bundle.nshc'
-          permissions=$("$tools/aapt2" dump permissions "$apk")
-          grep -q 'android.permission.BLUETOOTH_SCAN' <<< "$permissions"
-          grep -q 'android.permission.BLUETOOTH_CONNECT' <<< "$permissions"
+          files=$(unzip -Z1 "$apk")
+          grep -Fx 'assets/nsh/bundle.nshc' <<< "$files"
+          permissions=$("$aapt2" dump permissions "$apk")
+          grep -F 'android.permission.BLUETOOTH_SCAN' <<< "$permissions"
+          grep -F 'android.permission.BLUETOOTH_CONNECT' <<< "$permissions"
       - uses: actions/upload-artifact@v4
         with:
           name: naviwealth-${{ inputs.diagnostics && 'diagnostic' || 'release' }}-arm64-v8a
-          path: ${{ runner.temp }}/release-apk/*.apk
+          path: ${{ runner.temp }}/release-apk/NaviWealth.apk
           if-no-files-found: error
+          overwrite: true
           retention-days: 14
 
   publish:
-    name: Publish the tag's release (APK, manifest and SHA256SUMS)
+    name: Publish the tagged release
     runs-on: ubuntu-24.04
-    needs: release
-    # Manual dispatches on a branch verify the crate without publishing;
-    # a build of an nsh-v* tag publishes its release itself.
-    if: startsWith(github.ref, 'refs/tags/nsh-v')
+    needs: sign
+    if: startsWith(github.ref, 'refs/tags/nsh-v') && !inputs.diagnostics
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@v7
         with:
-          fetch-depth: 0
+          persist-credentials: false
       - uses: actions/download-artifact@v8
         with:
           name: naviwealth-release-arm64-v8a
           path: artifact
-      - name: Sum the APK and write the notes
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          cd artifact
-          sha256sum NaviWealth.apk > SHA256SUMS
-          cd ..
-          tag="${GITHUB_REF#refs/tags/}"
-          gh api --paginate 'repos/{owner}/{repo}/releases?per_page=100' \
-            --jq '.[] | select(.draft == false and .prerelease == false) | .tag_name | select(startswith("nsh-v"))' > published-tags.txt
-          prev=
-          while IFS= read -r candidate; do
-            if git merge-base --is-ancestor "refs/tags/$candidate" "${GITHUB_SHA}^"; then
-              prev=$candidate
-              break
-            fi
-          done < published-tags.txt
-          {
-            git log -1 --format=%b
-            if [[ -n "$prev" ]]; then
-              printf '\n[Full changes](https://github.com/%s/compare/%s...%s)\n' "$GITHUB_REPOSITORY" "$prev" "$tag"
-            fi
-            printf '\n[Release build](https://github.com/%s/actions/runs/%s) · commit `%s`.\n' \
-              "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" "$GITHUB_SHA"
-          } > notes.md
-          title="$(git tag -l --format='%(contents:subject)' "$tag")"
-          printf '%s' "$tag" > tag.txt
-          printf '%s' "$title" > title.txt
       - name: Install pinned NSH CLI for its official update manifest
         run: |
           curl -fsSL "https://github.com/longbridge/nsh/releases/download/${NSH_VERSION}/install.sh" | sh
           echo "$HOME/.nsh/bin" >> "$GITHUB_PATH"
-      - name: Write the Android update manifest
+      - name: Generate release files and publish
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          tag="$(cat tag.txt)"
+          tag="$GITHUB_REF_NAME"
           python3 - "$tag" <<'PY'
           import json, pathlib, sys, tomllib
           app = pathlib.Path("apps/nsh-client")
@@ -194,18 +171,18 @@ jobs:
           if sys.argv[1] != "nsh-v" + metadata["version"] or metadata["version"] != crate["package"]["version"]:
               raise SystemExit("The release tag, app metadata and Rust version must match")
           PY
+          {
+            git log -1 --format=%b
+            printf '\n[Release build](https://github.com/%s/actions/runs/%s) · commit `%s`.\n' \
+              "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" "$GITHUB_SHA"
+          } > notes.md
           nsh update-manifest --entry apps/nsh-client --notes notes.md \
             --link "android=https://github.com/${GITHUB_REPOSITORY}/releases/tag/$tag" --out artifact
           (cd artifact && sha256sum NaviWealth.apk latest.json > SHA256SUMS)
-      - name: Create the release with the APK, manifest and SHA256SUMS
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          tag="$(cat tag.txt)"
-          title="$(cat title.txt)"
+          assets=(artifact/NaviWealth.apk artifact/latest.json artifact/SHA256SUMS)
           if gh release view "$tag" > /dev/null 2>&1; then
-            gh release upload "$tag" --clobber artifact/NaviWealth.apk artifact/latest.json artifact/SHA256SUMS
+            gh release upload "$tag" --clobber "${assets[@]}"
           else
-            gh release create "$tag" --latest --title "$title" --notes-file notes.md \
-              artifact/NaviWealth.apk artifact/latest.json artifact/SHA256SUMS
+            title="$(git tag -l --format='%(contents:subject)' "$tag")"
+            gh release create "$tag" --verify-tag --latest --title "$title" --notes-file notes.md "${assets[@]}"
           fi
