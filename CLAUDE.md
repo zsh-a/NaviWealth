@@ -148,8 +148,9 @@ Use `rg` for exact strings, comments, config literals, and generated-file checks
   `docs/development/local-development.md`.
 - NSH generates its dev workspace at `.nsh/` inside the app dir and caches
   builds under `target/`; both are gitignored. UI acceptance tests live in
-  `apps/nsh-client/tests/` (`*.test.ts`, run with `nsh test tests`); never
-  commit generated `.nsh/` state.
+  `apps/nsh-client/tests/`. Pass a test file to NSH, for example
+  `nsh test tests/scale-mixed.test.ts` from the app dir. Keep generated
+  `.nsh/` state out of commits.
 
 ## Documentation Index
 

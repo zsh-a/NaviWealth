@@ -1,0 +1,41 @@
+name: NSH build setup
+description: Set up the Linux build dependencies, Rust cache, and pinned NSH CLI.
+
+inputs:
+  cache-key:
+    description: Rust cache namespace for this build.
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Install native build dependencies and Rust toolchain
+      shell: bash
+      working-directory: apps/nsh-client
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y --no-install-recommends clang libclang-dev libgtk-4-dev libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev
+        rustup toolchain install
+    - name: Use unoptimized dev dependencies in CI
+      shell: bash
+      working-directory: apps/nsh-client
+      run: |
+        mkdir -p .cargo
+        # NSH generates a dev workspace for its bridge and headless runners.
+        # Skip optimizing most of its dependencies in CI. Android --release
+        # uses its own profile.
+        cat >> .cargo/config.toml <<'TOML'
+
+        [profile.dev.package."*"]
+        opt-level = 0
+        TOML
+    - uses: Swatinem/rust-cache@v2
+      with:
+        workspaces: apps/nsh-client
+        shared-key: ${{ inputs.cache-key }}
+        save-if: ${{ github.ref == 'refs/heads/main' }}
+    - name: Install pinned NSH CLI
+      shell: bash
+      run: |
+        curl -fsSL "https://github.com/longbridge/nsh/releases/download/${NSH_VERSION}/install.sh" | sh
+        echo "$HOME/.nsh/bin" >> "$GITHUB_PATH"

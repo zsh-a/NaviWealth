@@ -25,12 +25,7 @@ env:
 
 jobs:
   client:
-    name: Rust and mixed TSX flows
-    runs-on: ubuntu-24.04
-    timeout-minutes: 90
-    steps:
-      - uses: actions/checkout@v7
-      - uses: ./.github/actions/nsh-host-checks
+    uses: ./.github/workflows/nsh-checks.yml
 
   package:
     name: Package and check Android (arm64-v8a)
@@ -43,17 +38,9 @@ jobs:
       CARGO_TARGET_DIR: ${{ github.workspace }}/apps/nsh-client/target
     steps:
       - uses: actions/checkout@v7
-      - name: Install native build dependencies and Rust toolchain
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends clang libclang-dev libgtk-4-dev libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev
-          rustup toolchain install
-      - uses: Swatinem/rust-cache@v2
+      - uses: ./.github/actions/nsh-build-setup
         with:
-          workspaces: apps/nsh-client
-          shared-key: android-release
-          # New tags can restore a main cache, but cannot see prior tags' caches.
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+          cache-key: android-release
       - uses: actions/setup-java@v6
         with:
           distribution: temurin
@@ -66,10 +53,6 @@ jobs:
           yes | "$sdkmanager" --licenses > /dev/null || true
           "$sdkmanager" --install "platforms;android-35" "build-tools;$ANDROID_BUILD_TOOLS_VERSION" "ndk;$ndk_version" > /dev/null
           echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$ndk_version" >> "$GITHUB_ENV"
-      - name: Install pinned NSH CLI
-        run: |
-          curl -fsSL "https://github.com/longbridge/nsh/releases/download/${NSH_VERSION}/install.sh" | sh
-          echo "$HOME/.nsh/bin" >> "$GITHUB_PATH"
       - name: Package the mixed app in the Android BLE host
         env:
           DIAGNOSTICS: ${{ inputs.diagnostics }}

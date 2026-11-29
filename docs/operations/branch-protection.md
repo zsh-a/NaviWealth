@@ -17,9 +17,11 @@ choose to use pull requests.
   and republishes the rolling catalog release when they change
 
 Rust checks use path filters. The documentation checker also runs on source
-changes so it can catch broken links after a move. Automatic client verification
-and the `nsh client` manual release workflow run the same Linux checks and can
-reuse the Rust dependency cache saved on `main`. Each run checks its own ref.
+changes so it can catch broken links after a move. The `nsh client` release
+workflow calls `nsh checks` on the dispatched ref. It runs each
+`*-mixed.test.ts` file directly because the Rust suite runs separately. CI uses an
+unoptimized dev profile for most NSH dependencies and can restore Rust caches
+saved on `main`. The arm64 APK is built with the Android release profile.
 
 ## Optional protected-main setup
 
