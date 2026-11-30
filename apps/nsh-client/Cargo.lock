@@ -2579,7 +2579,7 @@ dependencies = [
  "chacha20poly1305",
  "env_logger",
  "futures",
- "getrandom 0.3.4",
+ "getrandom 0.4.3",
  "html2text",
  "image",
  "jiff 1.0.1",
