@@ -275,9 +275,11 @@ fn native_partial_message_displays_thinking_before_completion() -> Result<(), St
     let (mut app, _) = start_in(Some(dir.path()), provider.account(), None);
     app.press("label:Conversation")?;
     send(&mut app, "Check this image description")?;
-    app.wait_for("text:Run details")?;
-    app.press("text:Run details")?;
-    app.wait_for("Model thinking\nChecking the image.")?;
+    app.wait_for("text:Run details · Running")?;
+    app.press("text:Run details · Running")?;
+    app.wait_for("Round 1")?;
+    app.wait_for("Model thinking")?;
+    app.wait_for("Checking the image.")?;
     app.press("text:Stop")?;
     app.wait_for_gone("text:Stop", GONE)?;
     assert_eq!(provider.requests().len(), 1);
@@ -329,10 +331,86 @@ fn photo_run_details_show_reasoning_and_each_tool_outcome_after_restart() -> Res
     drop(app);
     let (mut app, _) = start_in(Some(dir.path()), entries, None);
     app.press("label:Conversation")?;
-    app.press("text:Run details · 1 failed")?;
-    app.wait_for("Model thinking\nChecking the photo.\n\npropose_record · Invalid tool arguments\nCall ID bad\n\npropose_record · Completed\nCall ID good")?;
+    app.press("text:Run details · 2 rounds · 1 failed")?;
+    app.wait_for("Round 1")?;
+    app.wait_for("Checking the photo.")?;
+    app.wait_for("Invalid tool arguments")?;
+    app.wait_for("Call ID bad")?;
+    app.wait_for("Round 2")?;
+    app.wait_for("Completed")?;
+    app.wait_for("Call ID good")?;
     assert_eq!(provider.requests().len(), 2);
     assert!(stored_meals(dir.path()).is_empty());
+    Ok(())
+}
+
+#[test]
+fn minimal_multi_food_meal_photo_succeeds_without_errors_and_surfaces_specific_failures()
+-> Result<(), String> {
+    let invalid_catalog_meal = json!({
+        "text": "Lunch",
+        "records": [{
+            "kind": "meal",
+            "day": today().to_string(),
+            "slot": "lunch",
+            "meal": {
+                "title": "Lunch set",
+                "source_image": 1,
+                "foods": [{
+                    "name": "White rice",
+                    "grams": 150,
+                    "catalog_id": "unknown-fdc",
+                    "per_100g": {"kcal": 130, "protein": 2.7, "carbs": 28, "fat": 0.3}
+                }]
+            }
+        }]
+    });
+    let valid_multi_food = json!({
+        "text": "Lunch: noodles, greens and soy milk",
+        "records": [{
+            "kind": "meal",
+            "day": today().to_string(),
+            "slot": "lunch",
+            "meal": {
+                "title": "Noodle lunch set",
+                "source_image": 1,
+                "foods": [
+                    {"name": "Beef noodles", "grams": 380, "per_100g": {"kcal": 125, "protein": 7.5, "carbs": 16, "fat": 3.2}},
+                    {"name": "Bok choy", "grams": 120, "per_100g": {"kcal": 55, "protein": 2.1, "carbs": 4.2, "fat": 3.1}},
+                    {"name": "Soy milk", "grams": 250, "per_100g": {"kcal": 33, "protein": 3.0, "carbs": 1.8, "fat": 1.6}}
+                ]
+            }
+        }]
+    });
+    let provider = Provider::new(vec![
+        Reply::Tool("call-bad-catalog", "propose_record", invalid_catalog_meal),
+        Reply::Tool("call-multi-food", "propose_record", valid_multi_food),
+    ]);
+    let dir = tempfile::tempdir().unwrap();
+    let (mut app, _) = start_in(Some(dir.path()), provider.account(), None);
+    picks_a_photo(&mut app);
+    app.press("label:Conversation")?;
+    app.press("label:Attach or add manually")?;
+    app.press("text:Add photos")?;
+    app.wait_for("label:Remove photo")?;
+    app.press("label:Send message")?;
+    app.wait_for("Review before saving")?;
+    app.wait_for("Beef noodles")?;
+    app.wait_for("Bok choy")?;
+    app.wait_for("Soy milk")?;
+    app.wait_for_gone("text:Stop", GONE)?;
+    // Verify the model received the specific catalog error code on retry.
+    let retry_request = &provider.requests()[1];
+    assert!(
+        retry_request["messages"]
+            .to_string()
+            .contains("capture_invalid_meal_catalog"),
+        "retry prompt should carry the exact validation diagnostic"
+    );
+    app.press("text:Run details · 2 rounds · 1 failed")?;
+    app.wait_for("Unknown food catalog ID")?;
+    app.wait_for("Call ID call-bad-catalog")?;
+    app.wait_for("Call ID call-multi-food")?;
     Ok(())
 }
 

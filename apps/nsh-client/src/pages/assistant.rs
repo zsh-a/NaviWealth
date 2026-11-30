@@ -6,6 +6,8 @@ use std::time::Duration;
 #[path = "assistant_scroll.rs"]
 mod thread_scroll;
 use thread_scroll::ThreadScroll;
+#[path = "assistant_trace.rs"]
+mod trace;
 
 use nsh_base::{alert_dialog, nav_page, text_view};
 use nsh_core::{element::Screen, picker::PickRequest, prelude::*};
@@ -14,7 +16,7 @@ use super::parts::{status_bar, top_bar};
 use crate::{
     data::{
         assistant,
-        assistant_store::{Message, Role, RunStep},
+        assistant_store::{Message, Role},
         clock, photos,
     },
     domain::recognition::Lang,
@@ -25,7 +27,7 @@ use crate::{
         feedback::confirm_discard,
         field::{field, text_input},
         space,
-        surface::{disclosure, hairline, row_button},
+        surface::{hairline, row_button},
     },
 };
 
@@ -470,7 +472,7 @@ fn message_row(message: ReadSignal<Message>) -> impl IntoElement {
         )
         .child(when(
             move || message.with(|m| !m.run_steps.is_empty()),
-            move || run_details(message),
+            move || trace::run_details(message),
         ))
         .child(dynamic(move || {
             let Some((id, latest)) = capture_card.get() else {
@@ -485,93 +487,6 @@ fn message_row(message: ReadSignal<Message>) -> impl IntoElement {
                     .into_element()
             }
         }))
-}
-
-fn run_details(message: ReadSignal<Message>) -> impl IntoElement {
-    let open = signal(false);
-    view()
-        .gap_2()
-        .child(disclosure(open, move || {
-            let failures = message.with(|m| {
-                m.run_steps
-                    .iter()
-                    .filter(|step| matches!(step, RunStep::Tool { error: Some(code), .. } if !matches!(code.as_str(), "tool_no_result" | "tool_interrupted")))
-                    .count()
-            });
-            if failures == 0 {
-                copy("Run details", "运行详情").into()
-            } else if s().lang == Lang::Zh {
-                format!("运行详情 · {failures} 次调用失败").into()
-            } else {
-                format!("Run details · {failures} failed").into()
-            }
-        }))
-        .child(when(
-            move || open.get(),
-            move || {
-                text(move || {
-                    message.with(|m| {
-                        m.run_steps
-                            .iter()
-                            .map(step_text)
-                            .collect::<Vec<_>>()
-                            .join("\n\n")
-                    })
-                })
-                .typo(Type::Subhead)
-                .text_color(color::BODY)
-            },
-        ))
-}
-
-fn step_text(step: &RunStep) -> String {
-    match step {
-        RunStep::Thinking(text) => format!("{}\n{}", copy("Model thinking", "模型思考"), text)
-            .trim_end()
-            .to_owned(),
-        RunStep::Tool {
-            name,
-            error,
-            call_id,
-        } => {
-            let outcome = match error.as_deref() {
-                None => copy("Completed", "已完成"),
-                Some("tool_no_result") => copy("No result received", "尚未收到结果"),
-                Some("tool_interrupted") => copy(
-                    "Interrupted before the result was received",
-                    "调用中断，结果未知",
-                ),
-                Some("invalid_tool_arguments") => {
-                    copy("Invalid tool arguments", "调用参数格式不正确")
-                }
-                Some("capture_invalid_records") => {
-                    copy("Draft failed record validation", "草稿内容未通过记录校验")
-                }
-                Some("draft_images_not_in_request") => copy(
-                    "Draft photos missing from this request",
-                    "本次请求缺少草稿引用的图片",
-                ),
-                Some("draft_changed") => copy(
-                    "Draft changed or is no longer pending",
-                    "草稿已变更或已结束审核",
-                ),
-                Some("too_many_proposals") => {
-                    copy("Pending draft limit reached", "待确认草稿已达上限")
-                }
-                Some("search_not_configured") => copy("Search key missing", "未配置搜索密钥"),
-                _ => copy("Tool call failed", "工具调用失败"),
-            };
-            if call_id.is_empty() {
-                format!("{name} · {outcome}")
-            } else {
-                format!(
-                    "{name} · {outcome}\n{} {call_id}",
-                    copy("Call ID", "调用 ID")
-                )
-            }
-        }
-        RunStep::MoreStepsOmitted => copy("Further steps omitted", "更多步骤已省略").into(),
-    }
 }
 
 fn composer(

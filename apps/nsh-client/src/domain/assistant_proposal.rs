@@ -10,7 +10,6 @@ use serde_json::{Value, json};
 
 const MAX_BYTES: usize = 80_000;
 const MAX_RECORDS: usize = 10;
-const INVALID: &str = "invalid record proposal";
 const REVIEW_REQUEST: &str = "Review assistant-proposed records";
 
 #[derive(Debug)]
@@ -27,16 +26,60 @@ pub fn schema_with_images(images: bool) -> Value {
     let mut records = capture::schema()["properties"]["records"].clone();
     records["minItems"] = json!(1);
     records["maxItems"] = json!(MAX_RECORDS);
-    // Legacy proposals have no image evidence. The unified conversation may
-    // reference only an ordinal in the current submitted image list.
-    if !images {
-        records["items"]["properties"]["meal"]["anyOf"][0]["properties"]["source_image"] =
-            json!({"type":"null"});
-    }
+    records["description"] = json!(
+        "All records for this turn in one batch (1 to 10). Put every visible food/drink of a meal in meal.foods; put separate meals or record types as separate elements in records."
+    );
+    records["items"]["required"] = json!(["kind", "day"]);
+    records["items"]["description"] = json!(
+        "Include only the payload matching kind (for meal, also set slot); omit or set null for unrelated payload fields."
+    );
     let fields = &mut records["items"]["properties"];
+    // Meal schema: keep only essential keys required and document every rule
+    // so tool calls do not fail on omitted optional nutrients or invented IDs.
+    let meal = &mut fields["meal"]["anyOf"][0];
+    meal["required"] = json!(["title", "foods"]);
+    meal["description"] = json!(
+        "One meal eaten. List every visible edible food and drink separately in foods; do not collapse multiple dishes into one item."
+    );
+    meal["properties"]["title"]["description"] =
+        json!("Short everyday meal name in the user's language.");
+    meal["properties"]["source_image"] = if images {
+        json!({
+            "anyOf": [{"type": "integer", "minimum": 1, "maximum": capture::MAX_ATTACHMENTS}, {"type": "null"}],
+            "description": "1-based index of the attached image showing this meal (e.g. 1), or null if described in text only."
+        })
+    } else {
+        json!({
+            "type": "null",
+            "description": "Must be null when no image is attached."
+        })
+    };
+    let foods = &mut meal["properties"]["foods"];
+    foods["minItems"] = json!(1);
+    foods["maxItems"] = json!(navi_health::nutrition::MAX_FOODS_PER_MEAL);
+    foods["description"] =
+        json!("Every visible edible food and drink in this meal as separate items (1 to 30).");
+    let food = &mut foods["items"];
+    food["required"] = json!(["name", "grams", "per_100g"]);
+    food["properties"]["name"]["description"] = json!("Food or drink name in the user's language.");
+    food["properties"]["grams"]["description"] =
+        json!("Estimated edible weight actually consumed, in grams (> 0, <= 5000).");
+    food["properties"]["catalog_id"]["description"] = json!(
+        "Omit or set null unless an exact bundled USDA catalog ID was explicitly supplied; never invent an ID."
+    );
+    food["properties"]["confidence"]["description"] =
+        json!("Optional portion confidence: high, medium, or low.");
+    let per_100g = &mut food["properties"]["per_100g"];
+    per_100g["required"] = json!(["kcal", "protein", "carbs", "fat"]);
+    per_100g["description"] = json!(
+        "Nutrients per 100 g edible food (never whole-serving totals). protein + carbs + fat <= 105. Optional fiber/sugars must be <= carbs; sat_fat <= fat; sodium_mg is in mg (0..40000)."
+    );
+    // Money / trade / balance / price descriptions and concise required sets.
+    fields["money"]["anyOf"][0]["required"] = json!(["kind", "currency"]);
     fields["money"]["anyOf"][0]["properties"]["amount"]["description"] = json!(
         "Exact major-currency decimal string, at most 2 decimal places: 35 CNY is \"35.00\", never minor units \"3500\". Use null when unknown."
     );
+    fields["trade"]["anyOf"][0]["required"] = json!(["security", "currency", "kind"]);
     fields["trade"]["anyOf"][0]["properties"]["quantity"]["description"] = json!(
         "Unscaled share or unit count as an exact decimal string with at most 6 decimal places. One share is \"1\", never the read-tool scaled value \"1000000\". Null for dividends."
     );
@@ -89,16 +132,60 @@ fn known_fields(value: &Value, schema: &Value) -> bool {
     }
 }
 
+/// Fill omitted optional tool fields with their canonical defaults before
+/// delegating to `capture::parse_detailed`, without altering any supplied value.
+fn normalize_records(records: &Value) -> Value {
+    let Some(items) = records.as_array() else {
+        return records.clone();
+    };
+    let normalized = items
+        .iter()
+        .map(|item| {
+            let mut item = item.clone();
+            if let Some(object) = item.as_object_mut() {
+                match object.get("kind").and_then(Value::as_str) {
+                    Some("meal") => {
+                        if let Some(meal) = object.get_mut("meal").and_then(Value::as_object_mut) {
+                            meal.entry("source_image").or_insert(Value::Null);
+                        }
+                    }
+                    Some("money") => {
+                        if let Some(money) = object.get_mut("money").and_then(Value::as_object_mut)
+                        {
+                            for key in ["amount", "account", "other_account", "category", "time"] {
+                                money.entry(key).or_insert(Value::Null);
+                            }
+                            for key in ["payee", "note"] {
+                                money.entry(key).or_insert_with(|| json!(""));
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            item
+        })
+        .collect();
+    Value::Array(normalized)
+}
+
 pub fn parse(value: &Value) -> Result<Proposal, String> {
     parse_with_images(value, 0)
 }
 
 pub fn parse_with_images(value: &Value, image_count: usize) -> Result<Proposal, String> {
-    if image_count > capture::MAX_ATTACHMENTS
-        || value.to_string().len() > MAX_BYTES
-        || !known_fields(value, &schema_with_images(image_count > 0))
-    {
-        return Err(INVALID.into());
+    parse_normalized(value, image_count).map(|(proposal, _)| proposal)
+}
+
+fn parse_normalized(value: &Value, image_count: usize) -> Result<(Proposal, Value), String> {
+    if image_count > capture::MAX_ATTACHMENTS {
+        return Err("capture_invalid_meal_image".into());
+    }
+    if value.to_string().len() > MAX_BYTES {
+        return Err("capture_invalid_records".into());
+    }
+    if !known_fields(value, &schema_with_images(image_count > 0)) {
+        return Err("capture_invalid_fields".into());
     }
     let text = value["text"]
         .as_str()
@@ -110,20 +197,23 @@ pub fn parse_with_images(value: &Value, image_count: usize) -> Result<Proposal, 
                     .chars()
                     .any(|c| c.is_control() && c != '\n' && c != '\t')
         })
-        .ok_or(INVALID)?;
-    let (records, questions) =
-        capture::parse(&json!({"records":value["records"]}).to_string()).map_err(|_| INVALID)?;
-    if records.is_empty()
-        || records.len() > MAX_RECORDS
-        || !questions.is_empty()
-        || !capture::valid_meal_image_numbers(&records, image_count)
-    {
-        return Err(INVALID.into());
+        .ok_or("capture_invalid_text")?;
+    let normalized = normalize_records(&value["records"]);
+    let (records, questions) = capture::parse_detailed(&json!({"records": normalized}).to_string())
+        .map_err(str::to_owned)?;
+    if records.is_empty() || records.len() > MAX_RECORDS || !questions.is_empty() {
+        return Err("capture_invalid_records".into());
     }
-    Ok(Proposal {
-        text: text.to_owned(),
-        records,
-    })
+    if !capture::valid_meal_image_numbers(&records, image_count) {
+        return Err("capture_invalid_meal_image".into());
+    }
+    Ok((
+        Proposal {
+            text: text.to_owned(),
+            records,
+        },
+        normalized,
+    ))
 }
 
 fn account_evidence(record: &Record) -> Vec<FieldEvidence> {
@@ -160,9 +250,9 @@ pub fn apply_with_images(
     images: &[String],
     owner_text: &str,
 ) -> Result<(), String> {
-    let proposal = parse_with_images(value, images.len())?;
+    let (proposal, normalized) = parse_normalized(value, images.len())?;
     let evidence: Vec<_> = proposal.records.iter().map(account_evidence).collect();
-    let mut reply = json!({"records":value["records"],"destination":null});
+    let mut reply = json!({"records":normalized,"destination":null});
     for (record, evidence) in reply["records"]
         .as_array_mut()
         .expect("parsed records")
@@ -442,6 +532,126 @@ mod tests {
                 .as_str()
                 .unwrap()
                 .contains("Unscaled")
+        );
+        let meal = &fields["meal"]["anyOf"][0];
+        assert_eq!(
+            schema["properties"]["records"]["items"]["required"],
+            json!(["kind", "day"])
+        );
+        assert_eq!(meal["required"], json!(["title", "foods"]));
+        assert_eq!(
+            meal["properties"]["foods"]["items"]["required"],
+            json!(["name", "grams", "per_100g"])
+        );
+        assert_eq!(
+            meal["properties"]["foods"]["items"]["properties"]["per_100g"]["required"],
+            json!(["kcal", "protein", "carbs", "fat"])
+        );
+    }
+
+    #[test]
+    fn minimal_multi_food_meal_omitting_optional_fields_parses_and_round_trips() {
+        let value = json!({
+            "text": "午餐：牛肉面、清炒青菜和豆浆",
+            "records": [{
+                "kind": "meal",
+                "day": "2026-11-30",
+                "slot": "lunch",
+                "meal": {
+                    "title": "牛肉面套餐",
+                    "source_image": 1,
+                    "foods": [
+                        {"name": "牛肉面", "grams": 380, "per_100g": {"kcal": 125, "protein": 7.5, "carbs": 16, "fat": 3.2}},
+                        {"name": "清炒青菜", "grams": 120, "per_100g": {"kcal": 55, "protein": 2.1, "carbs": 4.2, "fat": 3.1}},
+                        {"name": "无糖豆浆", "grams": 250, "per_100g": {"kcal": 33, "protein": 3.0, "carbs": 1.8, "fat": 1.6}}
+                    ]
+                }
+            }]
+        });
+        let mut target = draft();
+        apply_with_images(&value, &mut target, &["lunch.jpg".into()], "").unwrap();
+        let [
+            Record::Meal {
+                estimate,
+                source_image,
+                ..
+            },
+        ] = target.records.as_slice()
+        else {
+            panic!("expected meal record")
+        };
+        assert_eq!(estimate.foods.len(), 3);
+        assert_eq!(*source_image, capture::MealImage::Number(1));
+        let Turn::Assistant { reply, .. } = &target.transcript[1] else {
+            panic!("expected assistant turn")
+        };
+        assert_eq!(capture::parse(reply).unwrap().0, target.records);
+
+        // Text-only meal omitting source_image defaults cleanly to MealImage::None.
+        let mut text_only = value;
+        text_only["records"][0]["meal"]
+            .as_object_mut()
+            .unwrap()
+            .remove("source_image");
+        let mut text_draft = draft();
+        apply(&text_only, &mut text_draft).unwrap();
+        assert!(matches!(
+            &text_draft.records[0],
+            Record::Meal {
+                source_image: capture::MealImage::None,
+                ..
+            }
+        ));
+    }
+
+    #[test]
+    fn meal_validation_returns_specific_safe_error_codes() {
+        let base_meal = |meal: Value| {
+            json!({
+                "text": "Lunch",
+                "records": [{
+                    "kind": "meal",
+                    "day": "2026-11-30",
+                    "slot": "lunch",
+                    "meal": meal
+                }]
+            })
+        };
+        let bad_catalog = base_meal(json!({
+            "title": "Rice",
+            "foods": [{"name": "Rice", "grams": 150, "catalog_id": "invented-id",
+                "per_100g": {"kcal": 130, "protein": 2.7, "carbs": 28, "fat": 0.3}}]
+        }));
+        assert_eq!(
+            parse(&bad_catalog).unwrap_err(),
+            "capture_invalid_meal_catalog"
+        );
+
+        let bad_nutrients = base_meal(json!({
+            "title": "Greens",
+            "foods": [{"name": "Broccoli", "grams": 150,
+                "per_100g": {"kcal": 35, "protein": 2.8, "carbs": 1.0, "fat": 0.4, "fiber": 5.0}}]
+        }));
+        assert_eq!(
+            parse(&bad_nutrients).unwrap_err(),
+            "capture_invalid_meal_nutrients"
+        );
+
+        let empty_foods = base_meal(json!({"title": "Empty", "foods": []}));
+        assert_eq!(
+            parse(&empty_foods).unwrap_err(),
+            "capture_invalid_meal_empty"
+        );
+
+        let bad_image = base_meal(json!({
+            "title": "Rice",
+            "source_image": 2,
+            "foods": [{"name": "Rice", "grams": 150,
+                "per_100g": {"kcal": 130, "protein": 2.7, "carbs": 28, "fat": 0.3}}]
+        }));
+        assert_eq!(
+            parse_with_images(&bad_image, 1).unwrap_err(),
+            "capture_invalid_meal_image"
         );
     }
 }

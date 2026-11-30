@@ -17,7 +17,7 @@ use serde_json::Value;
 pub use compaction::{ContextSummary, validate_context_summary};
 pub use history::INTERRUPTED_TOOL_RESULT;
 pub use rpi_agent::{AgentEvent, AgentMessage};
-pub use rpi_ai::types::{AssistantMessageEvent, Content};
+pub use rpi_ai::types::{AssistantMessageEvent, Content, StopReason};
 pub use runner::{run, run_multimodal};
 pub use tokio_util::sync::CancellationToken;
 
@@ -63,7 +63,7 @@ impl Default for Limits {
             max_turns: 8,
             timeout: Duration::from_secs(150),
             context_chars: 120_000,
-            output_tokens: 4096,
+            output_tokens: 8192,
         }
     }
 }

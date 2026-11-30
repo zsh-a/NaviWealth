@@ -29,6 +29,7 @@ use serde_json::{Value, json};
 
 use super::{assistant_store as store, assistant_tools, assistant_web, clock, db, settings, tasks};
 use crate::domain::account::Provider;
+pub use assistant_tools::label as tool_label;
 use store::{ActionOutcome, ActionStatus, Memory, Message, Role, Session, Status};
 pub use store::{PendingAction, PendingKind};
 
@@ -791,6 +792,7 @@ async fn drive(
 ) {
     let _guard = CancelOnDrop(cancel.clone());
     let mut settled_steps = 0;
+    let mut settled_rounds = 0;
     let mut new_reply = true;
     while let Some(event) = rx.next().await {
         if !state().with_untracked(|s| {
@@ -875,14 +877,20 @@ async fn drive(
                     else {
                         return;
                     };
+                    let text = Content::text_only(&message.content, "\n");
                     if let Some(attempt) = session
                         .messages
                         .iter_mut()
                         .rev()
                         .find(|m| m.id == activity_message)
                     {
-                        attempt.run_steps.truncate(settled_steps);
-                        store::append_visible_thinking(&mut attempt.run_steps, &message.content);
+                        store::append_live_preview(
+                            &mut attempt.run_steps,
+                            settled_steps,
+                            settled_rounds + 1,
+                            &message.content,
+                            text.trim().chars().count(),
+                        );
                     }
                     state.activity = match assistant_message_event {
                         AssistantMessageEvent::TextDelta { .. } => {
@@ -894,7 +902,6 @@ async fn drive(
                         }
                         _ => copy("Waiting for the model…", "等待模型响应…"),
                     };
-                    let text = Content::text_only(&message.content, "\n");
                     if text.is_empty() {
                         return;
                     }
@@ -918,20 +925,55 @@ async fn drive(
                 });
             }
             WorkerEvent::Model(Event::Agent(native)) => match *native {
-                AgentEvent::ToolExecutionStart { tool_name, .. } => {
+                AgentEvent::ToolExecutionStart {
+                    tool_call_id,
+                    tool_name,
+                    ..
+                } => {
                     new_reply = true;
                     let label = assistant_tools::label(&tool_name);
                     state().update(|s| {
+                        if let Some(session) = s.sessions.iter_mut().find(|v| v.id == session_id)
+                            && let Some(attempt) = session
+                                .messages
+                                .iter_mut()
+                                .rev()
+                                .find(|m| m.id == activity_message)
+                        {
+                            store::mark_tool_running(
+                                &mut attempt.run_steps,
+                                &tool_call_id,
+                                &tool_name,
+                            );
+                        }
                         s.activity = if store::valid_id(&tool_name) {
                             format!("{label} · {tool_name}")
                         } else {
                             label
-                        }
+                        };
                     });
                 }
-                AgentEvent::ToolExecutionEnd { .. } => {
-                    state()
-                        .update(|s| s.activity = copy("Waiting for the model…", "等待模型响应…"));
+                AgentEvent::ToolExecutionEnd {
+                    tool_call_id,
+                    is_error,
+                    ..
+                } => {
+                    state().update(|s| {
+                        if let Some(session) = s.sessions.iter_mut().find(|v| v.id == session_id)
+                            && let Some(attempt) = session
+                                .messages
+                                .iter_mut()
+                                .rev()
+                                .find(|m| m.id == activity_message)
+                        {
+                            store::mark_tool_finished(
+                                &mut attempt.run_steps,
+                                &tool_call_id,
+                                is_error,
+                            );
+                        }
+                        s.activity = copy("Waiting for the model…", "等待模型响应…");
+                    });
                 }
                 _ => {}
             },
@@ -951,7 +993,7 @@ async fn drive(
             }
             WorkerEvent::Model(Event::Checkpoint(history)) => {
                 mutate_session(&session_id, |s| {
-                    settled_steps = s.checkpoint(history, &activity_message)
+                    (settled_steps, settled_rounds) = s.checkpoint(history, &activity_message)
                 });
                 if save(&session_id).is_err() {
                     cancel.cancel();

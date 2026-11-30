@@ -640,39 +640,49 @@ pub fn valid_meal_image_numbers(records: &[Record], count: usize) -> bool {
 /// Records and questions may share a turn; the owner still confirms
 /// everything, and `capture::ready` gates the confirmation on validity.
 pub fn parse(answer: &str) -> Result<(Vec<Record>, Vec<Question>), InvalidCapture> {
+    parse_detailed(answer).map_err(|_| InvalidCapture)
+}
+
+/// Same strict validation as [`parse`], returning an allowlisted snake_case
+/// diagnostic code so assistant tool retries can pinpoint the failing contract.
+pub(crate) fn parse_detailed(answer: &str) -> Result<(Vec<Record>, Vec<Question>), &'static str> {
+    use navi_health::recognition::RecognitionError;
+
+    const GENERIC: &str = "capture_invalid_records";
+
     if answer.len() > 80_000 {
-        return Err(InvalidCapture);
+        return Err(GENERIC);
     }
-    let value: Value = serde_json::from_str(answer).map_err(|_| InvalidCapture)?;
+    let value: Value = serde_json::from_str(answer).map_err(|_| GENERIC)?;
     let items = value
         .get("records")
         .and_then(Value::as_array)
-        .ok_or(InvalidCapture)?;
+        .ok_or(GENERIC)?;
     if items.len() > 10 {
-        return Err(InvalidCapture);
+        return Err(GENERIC);
     }
     let mut questions = Vec::new();
     if let Some(asked) = value.get("questions").and_then(Value::as_array) {
         if asked.len() > MAX_QUESTIONS {
-            return Err(InvalidCapture);
+            return Err(GENERIC);
         }
         for question in asked {
             let text = question
                 .get("text")
                 .and_then(Value::as_str)
-                .ok_or(InvalidCapture)?;
+                .ok_or(GENERIC)?;
             if text.chars().count() > 300 {
-                return Err(InvalidCapture);
+                return Err(GENERIC);
             }
             let mut options = Vec::new();
             if let Some(offered) = question.get("options").and_then(Value::as_array) {
                 if offered.len() > MAX_OPTIONS {
-                    return Err(InvalidCapture);
+                    return Err(GENERIC);
                 }
                 for option in offered {
-                    let option = option.as_str().ok_or(InvalidCapture)?.trim();
+                    let option = option.as_str().ok_or(GENERIC)?.trim();
                     if option.chars().count() > 80 {
-                        return Err(InvalidCapture);
+                        return Err(GENERIC);
                     }
                     if !option.is_empty() && !options.iter().any(|kept| kept == option) {
                         options.push(option.to_owned());
@@ -687,7 +697,7 @@ pub fn parse(answer: &str) -> Result<(Vec<Record>, Vec<Question>), InvalidCaptur
     } else if let Some(question) = value.get("question").and_then(Value::as_str) {
         // A reply in the older single-question shape still becomes a turn.
         if question.chars().count() > 300 {
-            return Err(InvalidCapture);
+            return Err(GENERIC);
         }
         if !question.trim().is_empty() {
             questions.push(Question {
@@ -702,13 +712,10 @@ pub fn parse(answer: &str) -> Result<(Vec<Record>, Vec<Question>), InvalidCaptur
         let day: Day = item
             .get("day")
             .and_then(Value::as_str)
-            .ok_or(InvalidCapture)?
+            .ok_or(GENERIC)?
             .parse()
-            .map_err(|_| InvalidCapture)?;
-        let kind = item
-            .get("kind")
-            .and_then(Value::as_str)
-            .ok_or(InvalidCapture)?;
+            .map_err(|_| GENERIC)?;
+        let kind = item.get("kind").and_then(Value::as_str).ok_or(GENERIC)?;
         let payload = if kind == "weight" { "weight_kg" } else { kind };
         if [
             "money",
@@ -724,7 +731,7 @@ pub fn parse(answer: &str) -> Result<(Vec<Record>, Vec<Question>), InvalidCaptur
         .any(|field| {
             *field != payload && !(kind == "meal" && *field == "slot") && !item[*field].is_null()
         }) {
-            return Err(InvalidCapture);
+            return Err("capture_invalid_fields");
         }
         let record = match Some(kind) {
             Some("money")
@@ -733,15 +740,15 @@ pub fn parse(answer: &str) -> Result<(Vec<Record>, Vec<Question>), InvalidCaptur
                     && item["slot"].is_null() =>
             {
                 let draft: MoneyDraft =
-                    serde_json::from_value(item["money"].clone()).map_err(|_| InvalidCapture)?;
+                    serde_json::from_value(item["money"].clone()).map_err(|_| GENERIC)?;
                 if !draft.valid() {
-                    return Err(InvalidCapture);
+                    return Err(GENERIC);
                 }
                 Record::Money { day, draft }
             }
             Some("meal") if item["money"].is_null() && item["weight_kg"].is_null() => {
-                let slot: MealSlot =
-                    serde_json::from_value(item["slot"].clone()).map_err(|_| InvalidCapture)?;
+                let slot: MealSlot = serde_json::from_value(item["slot"].clone())
+                    .map_err(|_| "capture_invalid_meal_slot")?;
                 let estimate = navi_health::recognition::parse_recognition(
                     &item["meal"].to_string(),
                     &mut || {
@@ -749,18 +756,22 @@ pub fn parse(answer: &str) -> Result<(Vec<Record>, Vec<Question>), InvalidCaptur
                         id
                     },
                 )
-                .map_err(|_| InvalidCapture)?;
+                .map_err(|error| match error {
+                    RecognitionError::UnknownCatalog => "capture_invalid_meal_catalog",
+                    RecognitionError::TooManyFoods => "capture_invalid_meal_too_many_foods",
+                    _ => "capture_invalid_meal_nutrients",
+                })?;
                 if estimate.foods.is_empty() {
-                    return Err(InvalidCapture);
+                    return Err("capture_invalid_meal_empty");
                 }
                 let source_image = match item["meal"].get("source_image") {
                     Some(Value::Null) => MealImage::None,
-                    None => return Err(InvalidCapture),
+                    None => return Err("capture_invalid_meal_image"),
                     Some(value) => MealImage::Number(
                         value
                             .as_u64()
                             .filter(|n| (1..=MAX_ATTACHMENTS as u64).contains(n))
-                            .ok_or(InvalidCapture)? as u8,
+                            .ok_or("capture_invalid_meal_image")? as u8,
                     ),
                 };
                 Record::Meal {
@@ -776,13 +787,13 @@ pub fn parse(answer: &str) -> Result<(Vec<Record>, Vec<Question>), InvalidCaptur
                 let kg = item["weight_kg"]
                     .as_f64()
                     .filter(|kg| valid_kg(*kg))
-                    .ok_or(InvalidCapture)?;
+                    .ok_or(GENERIC)?;
                 Record::Weight { day, kg }
             }
             Some("trade") => {
                 let body = &item["trade"];
-                let security = security_id(body)?;
-                let currency = record_currency(body)?;
+                let security = security_id(body).map_err(|_| GENERIC)?;
+                let currency = record_currency(body).map_err(|_| GENERIC)?;
                 let (kind, quantity, price, amount) = match body["kind"].as_str() {
                     Some("dividend")
                         if body["quantity"].is_null() && body["unit_price"].is_null() =>
@@ -791,7 +802,7 @@ pub fn parse(answer: &str) -> Result<(Vec<Record>, Vec<Question>), InvalidCaptur
                             holdings::Kind::Dividend,
                             0,
                             0,
-                            minor(&body["amount"], false)?,
+                            minor(&body["amount"], false).map_err(|_| GENERIC)?,
                         )
                     }
                     Some(v @ ("buy" | "sell" | "opening")) if body["amount"].is_null() => (
@@ -800,18 +811,18 @@ pub fn parse(answer: &str) -> Result<(Vec<Record>, Vec<Question>), InvalidCaptur
                             "sell" => holdings::Kind::Sell,
                             _ => holdings::Kind::Opening,
                         },
-                        positive_units(&body["quantity"])?,
-                        positive_units(&body["unit_price"])?,
+                        positive_units(&body["quantity"]).map_err(|_| GENERIC)?,
+                        positive_units(&body["unit_price"]).map_err(|_| GENERIC)?,
                         0,
                     ),
-                    _ => return Err(InvalidCapture),
+                    _ => return Err(GENERIC),
                 };
                 let cash: Option<Account> =
-                    serde_json::from_value(body["cash"].clone()).map_err(|_| InvalidCapture)?;
+                    serde_json::from_value(body["cash"].clone()).map_err(|_| GENERIC)?;
                 let fee = if body["fee"].is_null() {
                     0
                 } else {
-                    minor(&body["fee"], false)?
+                    minor(&body["fee"], false).map_err(|_| GENERIC)?
                 };
                 if cash.as_ref().is_some_and(|a| {
                     !a.is_cash()
@@ -820,7 +831,7 @@ pub fn parse(answer: &str) -> Result<(Vec<Record>, Vec<Question>), InvalidCaptur
                 }) || kind == holdings::Kind::Opening && (cash.is_some() || fee != 0)
                     || kind == holdings::Kind::Dividend && amount <= fee
                 {
-                    return Err(InvalidCapture);
+                    return Err(GENERIC);
                 }
                 Record::Trade {
                     day,
@@ -837,13 +848,15 @@ pub fn parse(answer: &str) -> Result<(Vec<Record>, Vec<Question>), InvalidCaptur
             Some("balance") => {
                 let body = &item["balance"];
                 let account: Account =
-                    serde_json::from_value(body["account"].clone()).map_err(|_| InvalidCapture)?;
+                    serde_json::from_value(body["account"].clone()).map_err(|_| GENERIC)?;
                 if !account.is_cash() {
-                    return Err(InvalidCapture);
+                    return Err(GENERIC);
                 }
-                let actual =
-                    navi_finance::assets::book_value(&account, minor(&body["actual"], true)?)
-                        .ok_or(InvalidCapture)?;
+                let actual = navi_finance::assets::book_value(
+                    &account,
+                    minor(&body["actual"], true).map_err(|_| GENERIC)?,
+                )
+                .ok_or(GENERIC)?;
                 Record::Balance {
                     day,
                     account,
@@ -854,25 +867,25 @@ pub fn parse(answer: &str) -> Result<(Vec<Record>, Vec<Question>), InvalidCaptur
                 let body = &item["price"];
                 Record::Price {
                     day,
-                    security: security_id(body)?,
-                    currency: record_currency(body)?,
+                    security: security_id(body).map_err(|_| GENERIC)?,
+                    currency: record_currency(body).map_err(|_| GENERIC)?,
                     price: body["unit_price"]
                         .as_str()
                         .and_then(holdings::parse_units)
-                        .ok_or(InvalidCapture)?,
+                        .ok_or(GENERIC)?,
                 }
             }
             Some("note") => {
-                let text = item["note"].as_str().ok_or(InvalidCapture)?.trim();
+                let text = item["note"].as_str().ok_or(GENERIC)?.trim();
                 if !super::review::valid_note(text) {
-                    return Err(InvalidCapture);
+                    return Err(GENERIC);
                 }
                 Record::Note {
                     day,
                     text: text.to_owned(),
                 }
             }
-            _ => return Err(InvalidCapture),
+            _ => return Err(GENERIC),
         };
         if records.iter().any(|kept| {
             kept == &record
@@ -882,7 +895,7 @@ pub fn parse(answer: &str) -> Result<(Vec<Record>, Vec<Question>), InvalidCaptur
             || matches!((kept,&record), (Record::Price {day:a,security:x,..},Record::Price {day:b,security:y,..}) if a==b && x==y)
             || matches!((kept,&record), (Record::Balance {day:a,account:x,..},Record::Balance {day:b,account:y,..}) if a==b && x==y)
         }) {
-            return Err(InvalidCapture);
+            return Err("capture_duplicate_records");
         }
         records.push(record);
     }
@@ -896,10 +909,10 @@ pub fn parse(answer: &str) -> Result<(Vec<Record>, Vec<Question>), InvalidCaptur
             )
             .is_err()
         {
-            return Err(InvalidCapture);
+            return Err(GENERIC);
         }
     } else if records.is_empty() && questions.is_empty() {
-        return Err(InvalidCapture);
+        return Err(GENERIC);
     }
     Ok((records, questions))
 }

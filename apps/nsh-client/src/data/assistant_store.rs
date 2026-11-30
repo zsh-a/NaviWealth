@@ -8,7 +8,7 @@ use std::collections::{HashMap, HashSet};
 use crate::domain::backup_bundle::is_photo_name;
 use crate::domain::capture::{AskAnswer, AskUser, Draft, MAX_ATTACHMENTS, MAX_INPUT, Record, Turn};
 
-use navi_assistant::{AgentMessage, Content};
+use navi_assistant::{AgentMessage, Content, StopReason};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -50,16 +50,75 @@ pub enum Role {
     Tool,
 }
 
-/// Small, display-only projections of runtime events. No tool payloads or signatures.
+/// Legacy schema-26 persisted summaries. Kept read-only for backward compatibility;
+/// active builds derive `RunStep` directly from native `AgentMessage` history.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
+pub enum ArchivedRunStep {
+    Thinking(String),
+    Tool { name: String, error: Option<String> },
+    MoreStepsOmitted,
+}
+
+impl From<&ArchivedRunStep> for RunStep {
+    fn from(step: &ArchivedRunStep) -> Self {
+        match step {
+            ArchivedRunStep::Thinking(text) => Self::Thinking(text.clone()),
+            ArchivedRunStep::Tool { name, error } => {
+                let phase = match error.as_deref() {
+                    None => ToolPhase::Completed,
+                    Some("tool_no_result") => ToolPhase::NoResult,
+                    Some("tool_interrupted") => ToolPhase::Interrupted,
+                    Some(_) => ToolPhase::Failed,
+                };
+                Self::Tool {
+                    name: name.clone(),
+                    call_id: String::new(),
+                    phase,
+                    error: error.clone(),
+                }
+            }
+            ArchivedRunStep::MoreStepsOmitted => Self::MoreStepsOmitted,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RoundOutcome {
+    Running,
+    ToolUse,
+    Stop,
+    Length,
+    Error,
+    Aborted,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ToolPhase {
+    Running,
+    Completed,
+    Failed,
+    Interrupted,
+    NoResult,
+}
+
+/// Small, display-only execution-chain projections derived in memory from native
+/// `AgentMessage` history and live events. Never serialized or sent to the model.
+#[derive(Debug, Clone, PartialEq)]
 pub enum RunStep {
+    Round {
+        number: usize,
+        outcome: RoundOutcome,
+    },
     Thinking(String),
     Tool {
         name: String,
-        error: Option<String>,
-        #[serde(skip)]
         call_id: String,
+        phase: ToolPhase,
+        error: Option<String>,
+    },
+    Reply {
+        chars: usize,
     },
     MoreStepsOmitted,
 }
@@ -75,7 +134,77 @@ fn push_step(steps: &mut Vec<RunStep>, step: RunStep) {
     }
 }
 
-pub(super) fn append_visible_thinking(steps: &mut Vec<RunStep>, blocks: &[Content]) {
+pub(super) fn append_live_preview(
+    steps: &mut Vec<RunStep>,
+    settled_steps: usize,
+    round: usize,
+    blocks: &[Content],
+    reply_chars: usize,
+) {
+    steps.truncate(settled_steps);
+    push_step(
+        steps,
+        RunStep::Round {
+            number: round,
+            outcome: RoundOutcome::Running,
+        },
+    );
+    append_visible_thinking(steps, blocks);
+    if reply_chars > 0 {
+        push_step(steps, RunStep::Reply { chars: reply_chars });
+    }
+}
+
+pub(super) fn mark_tool_running(steps: &mut Vec<RunStep>, call_id: &str, tool_name: &str) {
+    if !call_id.is_empty()
+        && let Some(RunStep::Tool { phase, error, .. }) = steps
+            .iter_mut()
+            .rev()
+            .find(|step| matches!(step, RunStep::Tool { call_id: id, .. } if id == call_id))
+    {
+        *phase = ToolPhase::Running;
+        *error = None;
+        return;
+    }
+    let name = if valid_id(tool_name) {
+        tool_name.to_owned()
+    } else {
+        "unknown_tool".into()
+    };
+    let safe_id = if call_id.len() <= 256 && !call_id.chars().any(char::is_control) {
+        call_id.to_owned()
+    } else {
+        String::new()
+    };
+    push_step(
+        steps,
+        RunStep::Tool {
+            name,
+            call_id: safe_id,
+            phase: ToolPhase::Running,
+            error: None,
+        },
+    );
+}
+
+pub(super) fn mark_tool_finished(steps: &mut [RunStep], call_id: &str, is_error: bool) {
+    if call_id.is_empty() {
+        return;
+    }
+    if let Some(RunStep::Tool { phase, .. }) = steps
+        .iter_mut()
+        .rev()
+        .find(|step| matches!(step, RunStep::Tool { call_id: id, .. } if id == call_id))
+    {
+        *phase = if is_error {
+            ToolPhase::Failed
+        } else {
+            ToolPhase::Completed
+        };
+    }
+}
+
+fn append_visible_thinking(steps: &mut Vec<RunStep>, blocks: &[Content]) {
     for block in blocks {
         if let Content::Thinking(block) = block
             && !block.redacted
@@ -105,7 +234,17 @@ fn error_code(content: &[Content]) -> &'static str {
         return "invalid_tool_arguments";
     }
     match first.text.strip_prefix("tool error: ") {
+        Some("capture_invalid_fields") => "capture_invalid_fields",
+        Some("capture_invalid_text") => "capture_invalid_text",
+        Some("capture_invalid_meal_slot") => "capture_invalid_meal_slot",
+        Some("capture_invalid_meal_catalog") => "capture_invalid_meal_catalog",
+        Some("capture_invalid_meal_nutrients") => "capture_invalid_meal_nutrients",
+        Some("capture_invalid_meal_image") => "capture_invalid_meal_image",
+        Some("capture_invalid_meal_empty") => "capture_invalid_meal_empty",
+        Some("capture_invalid_meal_too_many_foods") => "capture_invalid_meal_too_many_foods",
+        Some("capture_duplicate_records") => "capture_duplicate_records",
         Some("capture_invalid_records") => "capture_invalid_records",
+        Some("draft_already_proposed") => "draft_already_proposed",
         Some("draft_images_not_in_request") => "draft_images_not_in_request",
         Some("draft_changed_review_again" | "draft_no_longer_pending" | "draft_not_in_request") => {
             "draft_changed"
@@ -131,11 +270,31 @@ fn native_steps(turn: &[Value]) -> Vec<RunStep> {
         .filter_map(|entry| AgentMessage::deserialize(entry).ok())
         .collect();
     // rpi emits an assistant message followed by that message's tool results.
-    // IDs are scoped to this batch; a later response can reuse a call ID.
+    // Each chunk corresponds to one real model round in the execution chain.
+    let mut round = 0usize;
     for batch in messages.chunk_by(|_, next| matches!(next, AgentMessage::ToolResult(_))) {
         let [AgentMessage::Assistant(message), results @ ..] = batch else {
             continue;
         };
+        round += 1;
+        let outcome = match message.stop_reason {
+            StopReason::ToolUse | StopReason::Deferred => RoundOutcome::ToolUse,
+            StopReason::Stop => RoundOutcome::Stop,
+            StopReason::Length => RoundOutcome::Length,
+            StopReason::Error => RoundOutcome::Error,
+            StopReason::Aborted => RoundOutcome::Aborted,
+            StopReason::Pending => RoundOutcome::Running,
+        };
+        push_step(
+            &mut steps,
+            RunStep::Round {
+                number: round,
+                outcome,
+            },
+        );
+        if matches!(steps.last(), Some(RunStep::MoreStepsOmitted)) {
+            return steps;
+        }
         for block in &message.content {
             if let Content::ToolCall(call) = block {
                 let result = results.iter().find_map(|entry| match entry {
@@ -146,10 +305,18 @@ fn native_steps(turn: &[Value]) -> Vec<RunStep> {
                     }
                     _ => None,
                 });
-                let error = match result {
-                    None => Some("tool_no_result"),
-                    Some(result) if result.is_error => Some(error_code(&result.content)),
-                    Some(_) => None,
+                let (phase, error) = match result {
+                    None => (ToolPhase::NoResult, Some("tool_no_result")),
+                    Some(result) if result.is_error => {
+                        let code = error_code(&result.content);
+                        let phase = if code == "tool_interrupted" {
+                            ToolPhase::Interrupted
+                        } else {
+                            ToolPhase::Failed
+                        };
+                        (phase, Some(code))
+                    }
+                    Some(_) => (ToolPhase::Completed, None),
                 };
                 let name = if valid_id(&call.name) {
                     call.name.clone()
@@ -166,6 +333,7 @@ fn native_steps(turn: &[Value]) -> Vec<RunStep> {
                     RunStep::Tool {
                         name,
                         call_id,
+                        phase,
                         error: error.map(str::to_owned),
                     },
                 );
@@ -176,17 +344,27 @@ fn native_steps(turn: &[Value]) -> Vec<RunStep> {
                 return steps;
             }
         }
+        let reply_chars = Content::text_only(&message.content, "\n")
+            .trim()
+            .chars()
+            .count();
+        if reply_chars > 0 {
+            push_step(&mut steps, RunStep::Reply { chars: reply_chars });
+            if matches!(steps.last(), Some(RunStep::MoreStepsOmitted)) {
+                return steps;
+            }
+        }
     }
     steps
 }
 
-fn valid_run_step(step: &RunStep) -> bool {
+fn valid_archived_step(step: &ArchivedRunStep) -> bool {
     match step {
-        RunStep::Thinking(text) => text.len() <= MAX_THINKING_BYTES,
-        RunStep::Tool { name, error, .. } => {
+        ArchivedRunStep::Thinking(text) => text.len() <= MAX_THINKING_BYTES,
+        ArchivedRunStep::Tool { name, error } => {
             valid_id(name) && error.as_deref().is_none_or(valid_id)
         }
-        RunStep::MoreStepsOmitted => true,
+        ArchivedRunStep::MoreStepsOmitted => true,
     }
 }
 
@@ -198,7 +376,7 @@ pub struct Message {
     pub run_steps: Vec<RunStep>,
     /// Compatibility for development builds which saved display summaries on messages.
     #[serde(default, rename = "run_steps", skip_serializing_if = "Vec::is_empty")]
-    pub archived_steps: Vec<RunStep>,
+    pub archived_steps: Vec<ArchivedRunStep>,
     pub id: String,
     pub role: Role,
     pub text: String,
@@ -305,14 +483,14 @@ impl Session {
                 .or(turn);
             message.run_steps = source.map(native_steps).unwrap_or_default();
             if message.run_steps.is_empty() {
-                message.run_steps.clone_from(&message.archived_steps);
+                message.run_steps = message.archived_steps.iter().map(RunStep::from).collect();
             } else {
                 message.archived_steps.clear();
             }
         }
     }
 
-    pub(super) fn checkpoint(&mut self, history: Vec<Value>, attempt: &str) -> usize {
+    pub(super) fn checkpoint(&mut self, history: Vec<Value>, attempt: &str) -> (usize, usize) {
         self.history = history;
         if let Some(message) = self.messages.iter_mut().rev().find(|m| m.id == attempt)
             && let Some(turn) = message
@@ -320,9 +498,14 @@ impl Session {
                 .and_then(|start| self.history.get(start..))
         {
             message.run_steps = native_steps(turn);
-            return message.run_steps.len();
+            let rounds = message
+                .run_steps
+                .iter()
+                .filter(|step| matches!(step, RunStep::Round { .. }))
+                .count();
+            return (message.run_steps.len(), rounds);
         }
-        0
+        (0, 0)
     }
 }
 
@@ -541,7 +724,7 @@ fn validate_session(session: &Session) -> Result<(), String> {
                 || !ids.insert(&message.id)
                 || message.text.len() > MAX_TEXT_BYTES
                 || message.archived_steps.len() > MAX_RUN_STEPS
-                || !message.archived_steps.iter().all(valid_run_step)
+                || !message.archived_steps.iter().all(valid_archived_step)
                 || !valid_images(&message.images)
                 || !valid_images(&message.request_images)
                 || message.record_targets.len() > 8
@@ -1121,8 +1304,18 @@ mod tests {
         ]);
         session.load_run_views();
         assert!(session.messages[0].run_steps.is_empty());
-        let [RunStep::Thinking(preview)] = session.messages[1].run_steps.as_slice() else {
-            panic!("expected one visible block")
+        let [
+            RunStep::Round {
+                number: 1,
+                outcome: RoundOutcome::Stop,
+            },
+            RunStep::Thinking(preview),
+        ] = session.messages[1].run_steps.as_slice()
+        else {
+            panic!(
+                "expected one round and one visible thinking block, got {:?}",
+                session.messages[1].run_steps
+            )
         };
         assert!(preview.len() <= MAX_THINKING_BYTES);
         assert!(
