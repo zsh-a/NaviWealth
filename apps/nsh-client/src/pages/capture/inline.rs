@@ -3,7 +3,7 @@ use super::{accounts, summary};
 use crate::{
     data::{assistant, assistant_store::RecordStatus, capture},
     i18n::{catalog::copy, s},
-    ui::{Btn, Size, Type, Typo, color},
+    ui::{Btn, Icon, Size, Type, Typo, color, icon, surface::HAIRLINE, theme::radius},
 };
 use nsh_core::prelude::*;
 
@@ -48,24 +48,59 @@ pub(crate) fn inline_review(capture_id: String) -> impl IntoElement {
                 RecordStatus::Discarded => format!("{} · {}", copy("Draft discarded", "草稿已丢弃"), outcome.records.len()),
                 RecordStatus::Undone => copy("Save undone", "已撤销保存").into(),
             };
+            let (glyph, tint) = match outcome.status {
+                RecordStatus::Saved => (Icon::Check, color::POSITIVE),
+                RecordStatus::Discarded => (Icon::Trash, color::MUTED),
+                RecordStatus::Undone => (Icon::Refresh, color::MUTED),
+            };
             view()
+                .bg(color::SURFACE_2)
+                .rounded(px(radius::WELL))
+                .border(px(HAIRLINE))
+                .border_color(color::LINE)
+                .px_4()
+                .py_3()
                 .gap_2()
-                .py_2()
-                .child(text(label).typo(Type::Subhead).text_color(color::MUTED))
-                .child(text(summary::record_brief(&outcome.records)).typo(Type::Caption).text_color(color::MUTED))
-                .child(when(move || discarded && id.with(|id| assistant::can_restore_capture(id)), move || {
-                    Btn::ghost().size(Size::Small)
-                        .label(|| copy("Restore draft", "恢复草稿").into())
-                        .disabled(assistant::busy)
-                        .on_press(move || error.set(assistant::restore_capture(&id.get()).err()))
-                }))
+                .child(
+                    view()
+                        .flex_row()
+                        .items_center()
+                        .gap_2()
+                        .child(icon(glyph, 15.0, tint))
+                        .child(
+                            text(label)
+                                .typo(Type::Subhead)
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(color::INK),
+                        ),
+                )
+                .child(
+                    text(summary::record_brief(&outcome.records))
+                        .typo(Type::Caption)
+                        .text_color(color::MUTED),
+                )
+                .child(when(
+                    move || discarded && id.with(|id| assistant::can_restore_capture(id)),
+                    move || {
+                        view().flex_row().child(
+                            Btn::tonal()
+                                .size(Size::Small)
+                                .icon(Icon::Refresh)
+                                .label(|| copy("Restore draft", "恢复草稿").into())
+                                .disabled(assistant::busy)
+                                .on_press(move || {
+                                    error.set(assistant::restore_capture(&id.get()).err())
+                                }),
+                        )
+                    },
+                ))
                 .child(saved.then(|| {
                     view()
                         .flex_row()
                         .flex_wrap()
                         .gap_2()
                         .child(
-                            Btn::ghost()
+                            Btn::tonal()
                                 .size(Size::Small)
                                 .label(|| copy("View", "查看").into())
                                 .on_press(move || {
@@ -186,10 +221,12 @@ fn editor(
                         view()
                             .flex_row()
                             .flex_wrap()
+                            .justify_between()
                             .gap_2()
                             .child(
                                 Btn::ghost()
                                     .size(Size::Small)
+                                    .icon(Icon::Pencil)
                                     .label(|| copy("Modify this record", "修改这条记录").into())
                                     .disabled(assistant::busy)
                                     .on_press(move || {
@@ -202,6 +239,7 @@ fn editor(
                             .child(
                                 Btn::ghost()
                                     .size(Size::Small)
+                                    .icon(Icon::Trash)
                                     .label(move || {
                                         let count = draft.with(|d| d.records.len());
                                         if count > 1 {

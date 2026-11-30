@@ -2,6 +2,7 @@
 //! Projects native multi-round model steps, thinking, and tool outcomes
 //! without exposing raw arguments, signatures, or provider error bodies.
 
+use nsh_base::button;
 use nsh_core::prelude::*;
 
 use crate::{
@@ -12,9 +13,11 @@ use crate::{
     domain::recognition::Lang,
     i18n::s,
     ui::{
-        Icon, Type, Typo, color, icon,
-        surface::{HAIRLINE, disclosure, hairline},
-        theme::radius,
+        Icon, Type, Typo, color,
+        feedback::spinner,
+        icon,
+        surface::{HAIRLINE, hairline},
+        theme::{motion, radius, size},
     },
 };
 
@@ -22,13 +25,100 @@ fn copy(en: &'static str, zh: &'static str) -> &'static str {
     if s().lang == Lang::Zh { zh } else { en }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum TraceTone {
+    Running,
+    Failed,
+    Settled,
+}
+
+fn trace_tone(steps: &[RunStep]) -> TraceTone {
+    let mut failed = false;
+    let mut running = false;
+    for step in steps {
+        match step {
+            RunStep::Round { outcome, .. } => {
+                running |= *outcome == RoundOutcome::Running;
+                failed |= *outcome == RoundOutcome::Error;
+            }
+            RunStep::Tool { phase, .. } => {
+                running |= *phase == ToolPhase::Running;
+                failed |= *phase == ToolPhase::Failed;
+            }
+            RunStep::Thinking(_) | RunStep::Reply { .. } | RunStep::MoreStepsOmitted => {}
+        }
+    }
+    if failed {
+        TraceTone::Failed
+    } else if running {
+        TraceTone::Running
+    } else {
+        TraceTone::Settled
+    }
+}
+
 pub(super) fn run_details(message: ReadSignal<Message>) -> impl IntoElement {
     let open = signal(false);
+    let tone = computed(move || message.with(|m| trace_tone(&m.run_steps)));
+    let tint = move || match tone.get() {
+        TraceTone::Running => color::ACCENT_INK,
+        TraceTone::Failed => color::DANGER,
+        TraceTone::Settled => color::MUTED,
+    };
+    let slop = (size::TOUCH - 32.0) / 2.0;
     view()
         .gap_2()
-        .child(disclosure(open, move || {
-            message.with(|m| summary_label(&m.run_steps)).into()
-        }))
+        .child(
+            button()
+                .on_press(move || open.update(|open| *open = !*open))
+                .self_start()
+                .flex_row()
+                .items_center()
+                .gap_2()
+                .min_h(px(32.0))
+                .px_3()
+                .py_1()
+                .rounded_full()
+                .bg(move || match tone.get() {
+                    TraceTone::Failed => color::DANGER_SOFT,
+                    TraceTone::Running => color::ACCENT_SOFT,
+                    TraceTone::Settled => color::SURFACE_2,
+                })
+                .border(px(HAIRLINE))
+                .border_color(move || match tone.get() {
+                    TraceTone::Failed => color::DANGER.opacity(0.25),
+                    TraceTone::Running => color::ACCENT.opacity(0.25),
+                    TraceTone::Settled => color::LINE,
+                })
+                .hit_slop(EdgeInsets::all(px(slop)))
+                .transition_colors()
+                .duration(motion::INSTANT)
+                .hover(|s| s.bg(color::SUNKEN))
+                .active(|s| s.opacity(0.75))
+                .focus_visible(|s| s.outline(px(2.0)).outline_color(color::INK))
+                .child(dynamic(move || match tone.get() {
+                    TraceTone::Running => spinner(13.0, color::ACCENT_INK).into_element(),
+                    TraceTone::Failed => icon(Icon::Alert, 13.0, color::DANGER).into_element(),
+                    TraceTone::Settled => icon(Icon::Chip, 13.0, color::MUTED).into_element(),
+                }))
+                .child(
+                    text(move || message.with(|m| summary_label(&m.run_steps)))
+                        .typo(Type::Caption)
+                        .text_color(tint)
+                        .number_of_lines(1),
+                )
+                .child(
+                    view()
+                        .rotate(move || {
+                            Radians(if open.get() {
+                                std::f32::consts::PI
+                            } else {
+                                0.0
+                            })
+                        })
+                        .child(icon(Icon::ChevronDown, 14.0, tint)),
+                ),
+        )
         .child(when(
             move || open.get(),
             move || {
@@ -170,7 +260,7 @@ fn rail(tint: AdaptiveColor, body: View) -> View {
         .items_stretch()
         .gap_2()
         .pl(px(6.0))
-        .child(view().w(px(2.0)).rounded(px(1.0)).bg(tint))
+        .child(view().w(px(1.0)).rounded(px(0.5)).bg(tint))
         .child(body.flex_1().min_w(px(0.0)))
 }
 

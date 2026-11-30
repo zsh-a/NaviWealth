@@ -9,7 +9,7 @@ use thread_scroll::ThreadScroll;
 #[path = "assistant_trace.rs"]
 mod trace;
 
-use nsh_base::{alert_dialog, nav_page, text_view};
+use nsh_base::{alert_dialog, button, nav_page, text_view};
 use nsh_core::{element::Screen, picker::PickRequest, prelude::*};
 
 use super::parts::{status_bar, top_bar};
@@ -23,11 +23,12 @@ use crate::{
     i18n::s,
     nav::{self, Route},
     ui::{
-        Btn, Icon, IconBtn, Size, Type, Typo, Variant, color,
-        feedback::confirm_discard,
-        field::{field, text_input},
-        space,
-        surface::{hairline, row_button},
+        Btn, Icon, IconBtn, Lift, Size, Type, Typo, Variant, color,
+        feedback::{confirm_discard, empty_state, spinner},
+        field::{composer_input, field, text_input},
+        icon, space,
+        surface::{HAIRLINE, card, hairline, row_button, section},
+        theme::{material, motion, radius, shadow, size},
     },
 };
 
@@ -196,151 +197,218 @@ pub(crate) fn page() -> Screen {
                 .pb(move || px(keyboard_padding()))
                 .bg(color::CANVAS)
                 .child(top_bar(
-                    || title().into(),
+                    move || match panel.get() {
+                        Panel::Chat => assistant::current_view()
+                            .map(|session| session.title)
+                            .filter(|title| !title.trim().is_empty())
+                            .map(SharedString::from)
+                            .unwrap_or_else(|| title().into()),
+                        Panel::History => copy("Conversations", "对话记录").into(),
+                        Panel::Memory => copy("Saved memories", "已保存的记忆").into(),
+                    },
                     back,
-                    Some(
-                        Btn::ghost()
-                            .size(Size::Small)
-                            .icon(Icon::Plus)
-                            .label(|| copy("New conversation", "新对话").into())
-                            .on_press(start)
-                            .disabled(assistant::busy)
-                            .into_element(),
-                    ),
+                    None,
                 ))
-                .child(
-                    view()
-                        .flex_row()
-                        .flex_wrap()
-                        .items_center()
-                        .px_3()
-                        .gap_1()
-                        .child(
-                            Btn::ghost()
-                                .size(Size::Small)
-                                .icon(Icon::List)
-                                .label(|| copy("Conversations", "对话记录").into())
-                                .on_press(move || {
-                                    dismiss_keyboard();
-                                    panel.set(if panel.get_untracked() == Panel::History {
-                                        Panel::Chat
-                                    } else {
-                                        Panel::History
-                                    });
-                                }),
-                        )
-                        .child(
-                            text(|| {
-                                assistant::current_view()
-                                    .map(|session| session.title)
-                                    .unwrap_or_default()
-                            })
-                            .typo(Type::Subhead)
-                            .text_color(color::MUTED)
-                            .flex_1()
-                            .min_w(px(0.0))
-                            .number_of_lines(1),
-                        ),
-                )
+                .child(when(
+                    move || panel.get() == Panel::Chat,
+                    move || {
+                        view()
+                            .bg(color::CANVAS)
+                            .child(
+                                view()
+                                    .flex_row()
+                                    .items_center()
+                                    .justify_between()
+                                    .px_3()
+                                    .pb_1()
+                                    .gap_2()
+                                    .child(
+                                        Btn::ghost()
+                                            .size(Size::Small)
+                                            .icon(Icon::List)
+                                            .label(|| copy("Conversations", "对话记录").into())
+                                            .on_press(move || {
+                                                dismiss_keyboard();
+                                                panel.set(Panel::History);
+                                            }),
+                                    )
+                                    .child(
+                                        Btn::ghost()
+                                            .size(Size::Small)
+                                            .icon(Icon::Plus)
+                                            .label(|| copy("New conversation", "新对话").into())
+                                            .on_press(start)
+                                            .disabled(assistant::busy),
+                                    ),
+                            )
+                            .child(hairline(0.0))
+                    },
+                ))
                 .child(when(
                     move || error.get().or_else(assistant::error).is_some(),
                     move || {
                         view()
-                            .px(px(space::GUTTER))
+                            .mx(px(space::GUTTER))
+                            .mt_2()
+                            .px_3()
                             .py_2()
+                            .rounded(px(radius::FIELD))
+                            .bg(color::DANGER_SOFT)
+                            .flex_row()
+                            .items_start()
                             .gap_2()
+                            .child(view().pt(px(1.0)).child(icon(Icon::Alert, 16.0, color::DANGER)))
                             .child(
                                 text(move || {
                                     error.get().or_else(assistant::error).unwrap_or_default()
                                 })
                                 .typo(Type::Subhead)
-                                .text_color(color::DANGER),
+                                .text_color(color::DANGER)
+                                .flex_1()
+                                .min_w(px(0.0)),
                             )
-
                     },
                 ))
                 .child(dynamic(move || match panel.get() {
                     Panel::Chat => view()
                         .flex_1()
                         .child(
-                            scroll()
-                                .element_ref(&list)
-                                .on_scroll(move |event: &nsh_core::element::ScrollEvent| {
-                                    thread.offset.set(event.offset.y.0);
-                                    following.set(
-                                        event.content_size.height.0
-                                            - event.size.height.0
-                                            - event.offset.y.0
-                                            < 80.0,
-                                    );
-                                })
+                            view()
                                 .flex_1()
-                                .keyboard_dismiss_mode(KeyboardDismissMode::OnDrag)
                                 .child(
-                                    view()
-                                        .px(px(space::GUTTER))
-                                        .pt_4()
-                                        .pb_4()
-                                        .gap_5()
-                                        .child(when(
-                                            || {
-                                                visible_messages().is_empty()
-                                            },
-                                            empty,
-                                        ))
-                                        .child(when(
-                                            move || {
-                                                visible_messages().len() > shown.get()
-                                            },
-                                            move || {
-                                                Btn::ghost()
+                                    scroll()
+                                        .element_ref(&list)
+                                        .on_scroll(move |event: &nsh_core::element::ScrollEvent| {
+                                            thread.offset.set(event.offset.y.0);
+                                            following.set(
+                                                event.content_size.height.0
+                                                    - event.size.height.0
+                                                    - event.offset.y.0
+                                                    < 80.0,
+                                            );
+                                        })
+                                        .flex_1()
+                                        .keyboard_dismiss_mode(KeyboardDismissMode::OnDrag)
+                                        .child(
+                                            view()
+                                                .px(px(space::GUTTER))
+                                                .pt_4()
+                                                .pb(px(56.0))
+                                                .gap_4()
+                                                .child(when(
+                                                    || visible_messages().is_empty(),
+                                                    empty,
+                                                ))
+                                                .child(when(
+                                                    move || visible_messages().len() > shown.get(),
+                                                    move || {
+                                                        view().items_center().child(
+                                                            Btn::tonal()
+                                                                .size(Size::Small)
+                                                                .label(|| {
+                                                                    copy(
+                                                                        "Earlier messages",
+                                                                        "更早的消息",
+                                                                    )
+                                                                    .into()
+                                                                })
+                                                                .on_press(move || {
+                                                                    shown.update(|n| *n += 40)
+                                                                }),
+                                                        )
+                                                    },
+                                                ))
+                                                .child(each(
+                                                    move || {
+                                                        let all = visible_messages();
+                                                        all.into_iter()
+                                                            .rev()
+                                                            .take(shown.get())
+                                                            .collect::<Vec<_>>()
+                                                            .into_iter()
+                                                            .rev()
+                                                            .collect::<Vec<_>>()
+                                                    },
+                                                    |m: &Message| m.id.clone(),
+                                                    |message, _| message_row(message),
+                                                ))
+                                                .child(when(
+                                                    || !assistant::status_text().is_empty(),
+                                                    || {
+                                                        view()
+                                                            .flex_row()
+                                                            .items_center()
+                                                            .gap_2()
+                                                            .py_1()
+                                                            .child(spinner(14.0, color::ACCENT_INK))
+                                                            .child(
+                                                                text(assistant::status_text)
+                                                                    .typo(Type::Subhead)
+                                                                    .text_color(color::MUTED),
+                                                            )
+                                                    },
+                                                ))
+                                                .child(when(
+                                                    || {
+                                                        assistant::current_view().is_some_and(
+                                                            |session| {
+                                                                matches!(
+                                                                    session.status,
+                                                                    crate::data::assistant_store::Status::Failed
+                                                                        | crate::data::assistant_store::Status::Interrupted
+                                                                ) && session
+                                                                    .messages
+                                                                    .iter()
+                                                                    .any(|message| {
+                                                                        message.role == Role::User
+                                                                    })
+                                                            },
+                                                        )
+                                                    },
+                                                    move || {
+                                                        view().flex_row().child(
+                                                            Btn::tonal()
+                                                                .size(Size::Small)
+                                                                .icon(Icon::Refresh)
+                                                                .label(|| {
+                                                                    copy("Retry", "重试").into()
+                                                                })
+                                                                .disabled(assistant::busy)
+                                                                .on_press(move || {
+                                                                    report(
+                                                                        error,
+                                                                        assistant::retry(),
+                                                                    )
+                                                                }),
+                                                        )
+                                                    },
+                                                ))
+                                                .child(pending(error)),
+                                        ),
+                                )
+                                .child(when(
+                                    move || !following.get(),
+                                    move || {
+                                        view()
+                                            .absolute()
+                                            .left_0()
+                                            .right_0()
+                                            .bottom(px(12.0))
+                                            .items_center()
+                                            .pointer_events(PointerEvents::BoxNone)
+                                            .child(
+                                                Btn::secondary()
+                                                    .size(Size::Small)
+                                                    .icon(Icon::ChevronDown)
                                                     .label(|| {
-                                                        copy("Earlier messages", "更早的消息")
-                                                            .into()
+                                                        copy("Back to latest", "回到最新").into()
                                                     })
-                                                    .on_press(move || shown.update(|n| *n += 40))
-                                            },
-                                        ))
-                                        .child(each(
-                                            move || {
-                                                let all = visible_messages();
-                                                all.into_iter()
-                                                    .rev()
-                                                    .take(shown.get())
-                                                    .collect::<Vec<_>>()
-                                                    .into_iter()
-                                                    .rev()
-                                                    .collect::<Vec<_>>()
-                                            },
-                                            |m: &Message| m.id.clone(),
-                                            |message, _| message_row(message),
-                                        ))
-                                        .child(when(
-                                            || !assistant::status_text().is_empty(),
-                                            || {
-                                                text(assistant::status_text)
-                                                    .typo(Type::Subhead)
-                                                    .text_color(color::MUTED)
-                                            },
-                                        ))
-                                        .child(when(
-                                            || assistant::current_view().is_some_and(|session| {
-                                                matches!(session.status, crate::data::assistant_store::Status::Failed | crate::data::assistant_store::Status::Interrupted)
-                                                    && session.messages.iter().any(|message| message.role == Role::User)
-                                            }),
-                                            move || Btn::ghost().size(Size::Small)
-                                                .label(|| copy("Retry", "重试").into())
-                                                .disabled(assistant::busy)
-                                                .on_press(move || report(error, assistant::retry())),
-                                        ))
-                                        .child(pending(error)),
-                                ),
+                                                    .on_press(move || thread.latest())
+                                                    .lift(&shadow::FLOAT),
+                                            )
+                                    },
+                                )),
                         )
-                        .child(when(move || !following.get(), move || {
-                            Btn::ghost().size(Size::Small)
-                                .label(|| copy("Back to latest", "回到最新").into())
-                                .on_press(move || thread.latest())
-                        }))
                         .child(composer(input, input_height, error, asking, move || keyboard_open.get()))
                         .into_element(),
                     Panel::History => history(panel, error).into_element(),
@@ -351,18 +419,116 @@ pub(crate) fn page() -> Screen {
 }
 
 fn empty() -> impl IntoElement {
-    view().gap_3().pt_6()
-        .child(text(|| copy("A place for your day", "随手记录，接着聊")).typo(Type::Title).text_color(color::INK))
-        .child(text(|| copy(
-            "Send a photo, record something, or ask a question. Review proposed records here before saving.",
-            "发张照片、记一笔，或问个问题。记录会先留在这里，等你核对后保存。"
-        )).typo(Type::Body).text_color(color::MUTED))
-        .child(when(|| !assistant::ready(), || {
-            view().gap_2()
-                .child(text(copy("You can also use + to record by hand or reuse a favorite meal without a model.", "也可以点下方＋手动记录或使用收藏餐食，无需配置模型。"))
-                    .typo(Type::Subhead).text_color(color::MUTED))
-                .child(Btn::tonal().label(|| copy("Set up model", "设置模型").into()).on_press(|| nav::push(Route::ModelSettings)))
-        }))
+    view()
+        .items_center()
+        .gap_3()
+        .pt_10()
+        .pb_6()
+        .child(
+            view()
+                .size(px(56.0))
+                .rounded_full()
+                .items_center()
+                .justify_center()
+                .bg(color::SURFACE_2)
+                .border(px(HAIRLINE))
+                .border_color(color::LINE)
+                .child(icon(Icon::Conversation, 24.0, color::ACCENT_INK)),
+        )
+        .child(
+            text(|| copy("A place for your day", "随手记录，接着聊"))
+                .typo(Type::Title)
+                .text_color(color::INK)
+                .text_center(),
+        )
+        .child(
+            text(|| {
+                copy(
+                    "Send a photo, record something, or ask a question. Review proposed records here before saving.",
+                    "发张照片、记一笔，或问个问题。记录会先留在这里，等你核对后保存。",
+                )
+            })
+            .typo(Type::Body)
+            .text_color(color::MUTED)
+            .text_center()
+            .max_w(px(300.0)),
+        )
+        .child(when(
+            || !assistant::ready(),
+            || {
+                card()
+                    .w_full()
+                    .mt_3()
+                    .p_4()
+                    .gap_3()
+                    .child(
+                        text(copy(
+                            "You can also use + to record by hand or reuse a favorite meal without a model.",
+                            "也可以点下方＋手动记录或使用收藏餐食，无需配置模型。",
+                        ))
+                        .typo(Type::Subhead)
+                        .text_color(color::MUTED),
+                    )
+                    .child(
+                        Btn::tonal()
+                            .icon(Icon::Sliders)
+                            .label(|| copy("Set up model", "设置模型").into())
+                            .on_press(|| nav::push(Route::ModelSettings)),
+                    )
+            },
+        ))
+}
+
+fn message_images(message: ReadSignal<Message>, align_end: bool) -> impl IntoElement {
+    when(
+        move || message.with(|m| !m.images.is_empty()),
+        move || {
+            let row = view().flex_row().flex_wrap().gap_2();
+            let row = if align_end { row.justify_end() } else { row };
+            row.child(each(
+                move || message.get().images,
+                |name| name.clone(),
+                |name, _| {
+                    spawn(photos::load(vec![name.get_untracked()]));
+                    view()
+                        .w(px(164.0))
+                        .h(px(124.0))
+                        .rounded(px(radius::THUMB))
+                        .bg(color::PHOTO_WELL)
+                        .border(px(HAIRLINE))
+                        .border_color(color::LINE)
+                        .overflow_hidden()
+                        .child(
+                            image(move || photos::uri(&name.get()).unwrap_or_default())
+                                .size_full()
+                                .object_fit(ResizeMode::Cover)
+                                .accessibility_elements_hidden(true),
+                        )
+                },
+            ))
+        },
+    )
+}
+
+fn message_markdown(message: ReadSignal<Message>, tint: AdaptiveColor) -> impl IntoElement {
+    text_view()
+        .markdown(move || Some(SharedString::from(message.get().text)))
+        .selectable(true)
+        // Model-supplied images must not issue implicit network requests.
+        .render_image(|image: &nsh_base::text_view::Image| text(image.alt.clone()))
+        .on_link_press(|event: &nsh_base::TextViewLinkPressEvent| {
+            if url::Url::parse(&event.url).is_ok_and(|u| {
+                matches!(u.scheme(), "http" | "https")
+                    && u.host_str().is_some()
+                    && u.username().is_empty()
+                    && u.password().is_none()
+            }) {
+                drop(open_url(event.url.to_string()));
+            }
+        })
+        .typo(Type::Body)
+        .text_color(tint)
+        .gap_2()
 }
 
 fn message_row(message: ReadSignal<Message>) -> impl IntoElement {
@@ -390,6 +556,38 @@ fn message_row(message: ReadSignal<Message>) -> impl IntoElement {
             thread.reveal(row, id);
         }
     });
+    let is_user = message.get_untracked().role == Role::User;
+    let body = if is_user {
+        view()
+            .items_end()
+            .pl(px(44.0))
+            .gap_2()
+            .child(message_images(message, true))
+            .child(when(
+                move || message.with(|m| !m.text.is_empty()),
+                move || {
+                    view()
+                        .bg(color::SURFACE_2)
+                        .border(px(HAIRLINE))
+                        .border_color(color::LINE)
+                        .rounded(px(18.0))
+                        .border_curve(BorderCurve::Continuous)
+                        .px_4()
+                        .py(px(10.0))
+                        .child(message_markdown(message, color::INK))
+                },
+            ))
+            .into_element()
+    } else {
+        view()
+            .gap_3()
+            .child(message_images(message, false))
+            .child(when(
+                move || message.with(|m| !m.text.is_empty()),
+                move || message_markdown(message, color::BODY),
+            ))
+            .into_element()
+    };
     view()
         .element_ref(&row)
         .test_id(&format!(
@@ -403,22 +601,18 @@ fn message_row(message: ReadSignal<Message>) -> impl IntoElement {
                 thread.reveal(row, id);
             }
         })
+        .rounded(px(radius::CARD))
+        .transition_colors()
+        .duration(motion::FAST)
         .style_when(
             move || {
                 capture_card.get().is_some_and(|(id, latest)| {
                     latest && thread.highlighted.get().as_deref() == Some(&id)
                 })
             },
-            |style| style.bg(color::ACCENT_SOFT),
+            |style| style.bg(color::ACCENT_SOFT).p_2(),
         )
-        .gap_2()
-        .pl(move || {
-            px(if message.with(|m| m.role == Role::User) {
-                24.0
-            } else {
-                0.0
-            })
-        })
+        .gap_3()
         .child(when(
             move || {
                 let current = message.get();
@@ -432,44 +626,21 @@ fn message_row(message: ReadSignal<Message>) -> impl IntoElement {
                         != clock::day_of(current.created_at_ms)
             },
             move || {
-                text(move || s().long_date(clock::day_of(message.get().created_at_ms)))
-                    .typo(Type::Caption)
-                    .text_color(color::MUTED)
+                view().items_center().py_1().child(
+                    view()
+                        .px_3()
+                        .py(px(3.0))
+                        .rounded_full()
+                        .bg(color::SURFACE_2)
+                        .child(
+                            text(move || s().long_date(clock::day_of(message.get().created_at_ms)))
+                                .typo(Type::Caption)
+                                .text_color(color::MUTED),
+                        ),
+                )
             },
         ))
-        .child(each(
-            move || message.get().images,
-            |name| name.clone(),
-            |name, _| {
-                spawn(photos::load(vec![name.get_untracked()]));
-                image(move || photos::uri(&name.get()).unwrap_or_default())
-                    .w(px(180.0))
-                    .h(px(132.0))
-                    .object_fit(ResizeMode::Cover)
-                    .rounded(px(12.0))
-                    .accessibility_elements_hidden(true)
-            },
-        ))
-        .child(
-            text_view()
-                .markdown(move || Some(SharedString::from(message.get().text)))
-                .selectable(true)
-                // Model-supplied images must not issue implicit network requests.
-                .render_image(|image: &nsh_base::text_view::Image| text(image.alt.clone()))
-                .on_link_press(|event: &nsh_base::TextViewLinkPressEvent| {
-                    if url::Url::parse(&event.url).is_ok_and(|u| {
-                        matches!(u.scheme(), "http" | "https")
-                            && u.host_str().is_some()
-                            && u.username().is_empty()
-                            && u.password().is_none()
-                    }) {
-                        drop(open_url(event.url.to_string()));
-                    }
-                })
-                .typo(Type::Body)
-                .text_color(color::BODY)
-                .gap_2(),
-        )
+        .child(body)
         .child(when(
             move || message.with(|m| !m.run_steps.is_empty()),
             move || trace::run_details(message),
@@ -563,7 +734,6 @@ fn composer(
                 })
         })
         .gap_2()
-        .child(hairline(0.0))
         .child(when(
             || {
                 assistant::current_view()
@@ -576,23 +746,34 @@ fn composer(
                     .flex_row()
                     .items_center()
                     .gap_2()
+                    .px_3()
+                    .py_2()
+                    .rounded(px(radius::FIELD))
+                    .bg(color::ACCENT_SOFT)
+                    .child(icon(Icon::Pencil, 15.0, color::ACCENT_INK))
                     .child(
-                        text(|| {
-                            let brief = assistant::current_view()
-                                .and_then(|session| session.editing_capture)
-                                .and_then(|id| crate::data::capture::get(&id))
-                                .map(|draft| super::capture::record_brief(&draft.records))
-                                .unwrap_or_default();
-                            format!(
-                                "{}\n{brief}",
-                                copy("Editing selected record", "正在修改选中的记录")
+                        view()
+                            .flex_1()
+                            .min_w(px(0.0))
+                            .gap(px(2.0))
+                            .child(
+                                text(|| copy("Editing selected record", "正在修改选中的记录"))
+                                    .typo(Type::Caption)
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(color::ACCENT_INK),
                             )
-                        })
-                        .typo(Type::Caption)
-                        .text_color(color::ACCENT_INK)
-                        .min_w(px(0.0))
-                        .number_of_lines(3)
-                        .flex_1(),
+                            .child(
+                                text(|| {
+                                    assistant::current_view()
+                                        .and_then(|session| session.editing_capture)
+                                        .and_then(|id| crate::data::capture::get(&id))
+                                        .map(|draft| super::capture::record_brief(&draft.records))
+                                        .unwrap_or_default()
+                                })
+                                .typo(Type::Caption)
+                                .text_color(color::BODY)
+                                .number_of_lines(2),
+                            ),
                     )
                     .child(
                         Btn::ghost()
@@ -615,38 +796,12 @@ fn composer(
                     )
             },
         ))
-        .child(view().flex_row().flex_wrap().gap_2().child(each(
-            || {
-                assistant::current_view()
-                    .map(|session| session.attachments)
-                    .unwrap_or_default()
-            },
-            |name| name.clone(),
-            move |name, _| {
-                spawn(photos::load(vec![name.get_untracked()]));
-                view()
-                    .flex_row()
-                    .items_center()
-                    .gap_1()
-                    .child(
-                        image(move || photos::uri(&name.get()).unwrap_or_default())
-                            .size(px(56.0))
-                            .object_fit(ResizeMode::Cover)
-                            .rounded(px(8.0)),
-                    )
-                    .child(
-                        IconBtn::new(Icon::Close, || copy("Remove photo", "移除照片").into())
-                            .on_press(move || {
-                                report(error, assistant::remove_attachment(&name.get_untracked()))
-                            })
-                            .disabled(assistant::busy),
-                    )
-            },
-        )))
         .child(when(
             move || options.get(),
             move || {
-                view()
+                card()
+                    .rounded(px(radius::WELL))
+                    .p_2()
                     .flex_row()
                     .flex_wrap()
                     .gap_1()
@@ -664,6 +819,7 @@ fn composer(
                     .child(
                         Btn::ghost()
                             .size(Size::Small)
+                            .icon(Icon::Utensils)
                             .label(|| copy("Meal by hand", "手动记餐").into())
                             .on_press(move || {
                                 options.set(false);
@@ -676,6 +832,7 @@ fn composer(
                     .child(
                         Btn::ghost()
                             .size(Size::Small)
+                            .icon(Icon::Wallet)
                             .label(|| copy("Transaction by hand", "手动记账").into())
                             .on_press(move || {
                                 options.set(false);
@@ -685,6 +842,7 @@ fn composer(
                     .child(
                         Btn::ghost()
                             .size(Size::Small)
+                            .icon(Icon::Scale)
                             .label(|| copy("Weight by hand", "手动记体重").into())
                             .on_press(move || {
                                 options.set(false);
@@ -706,62 +864,164 @@ fn composer(
         .child(when(
             move || picking.get(),
             || {
-                text(|| copy("Preparing photos…", "正在准备照片…"))
-                    .typo(Type::Caption)
-                    .text_color(color::MUTED)
+                view()
+                    .flex_row()
+                    .items_center()
+                    .gap_2()
+                    .px_2()
+                    .child(spinner(13.0, color::ACCENT_INK))
+                    .child(
+                        text(|| copy("Preparing photos…", "正在准备照片…"))
+                            .typo(Type::Caption)
+                            .text_color(color::MUTED),
+                    )
             },
         ))
         .child(
             view()
-                .flex_row()
-                .items_end()
-                .gap_2()
+                .bg(color::SURFACE)
+                .rounded(px(28.0))
+                .border_curve(BorderCurve::Continuous)
+                .border(px(1.0))
+                .border_color(color::LINE)
+                .lift(&shadow::CONTACT)
+                .focus_within(|s| s.border_color(color::LINE_STRONG))
+                .child(when(
+                    || {
+                        assistant::current_view()
+                            .is_some_and(|session| !session.attachments.is_empty())
+                    },
+                    move || {
+                        view()
+                            .flex_row()
+                            .flex_wrap()
+                            .gap_2()
+                            .px_3()
+                            .pt_3()
+                            .child(each(
+                                || {
+                                    assistant::current_view()
+                                        .map(|session| session.attachments)
+                                        .unwrap_or_default()
+                                },
+                                |name| name.clone(),
+                                move |name, _| {
+                                    spawn(photos::load(vec![name.get_untracked()]));
+                                    let badge_slop = (size::TOUCH - 22.0) / 2.0;
+                                    view()
+                                        .size(px(64.0))
+                                        .child(
+                                            view()
+                                                .size(px(64.0))
+                                                .rounded(px(radius::THUMB))
+                                                .bg(color::PHOTO_WELL)
+                                                .border(px(HAIRLINE))
+                                                .border_color(color::LINE)
+                                                .overflow_hidden()
+                                                .child(
+                                                    image(move || {
+                                                        photos::uri(&name.get()).unwrap_or_default()
+                                                    })
+                                                    .size_full()
+                                                    .object_fit(ResizeMode::Cover)
+                                                    .accessibility_elements_hidden(true),
+                                                ),
+                                        )
+                                        .child(
+                                            button()
+                                                .accessibility_label(|| {
+                                                    Some(copy("Remove photo", "移除照片").into())
+                                                })
+                                                .disabled(assistant::busy)
+                                                .on_press(move || {
+                                                    report(
+                                                        error,
+                                                        assistant::remove_attachment(
+                                                            &name.get_untracked(),
+                                                        ),
+                                                    )
+                                                })
+                                                .absolute()
+                                                .top(px(-4.0))
+                                                .right(px(-4.0))
+                                                .size(px(22.0))
+                                                .rounded_full()
+                                                .items_center()
+                                                .justify_center()
+                                                .bg(color::MEDIA_SCRIM
+                                                    .opacity(material::MEDIA_OPACITY))
+                                                .hit_slop(EdgeInsets::all(px(badge_slop)))
+                                                .active(|s| {
+                                                    s.bg(color::MEDIA_SCRIM
+                                                        .opacity(material::MEDIA_PRESSED_OPACITY))
+                                                })
+                                                .focus_visible(|s| {
+                                                    s.outline(px(2.0)).outline_color(color::INK)
+                                                })
+                                                .child(icon(Icon::Close, 12.0, color::ON_MEDIA)),
+                                        )
+                                },
+                            ))
+                    },
+                ))
                 .child(
-                    IconBtn::new(Icon::Plus, || {
-                        copy("Attach or add manually", "添加照片或手动记录").into()
-                    })
-                    .on_press(move || {
-                        dismiss_keyboard();
-                        options.update(|value| *value = !*value);
-                    }),
-                )
-                .child(
-                    text_input(input)
-                        .element_ref(&composer_focus)
-                        .on_change(move |value: &str| {
-                            options.set(false);
-                            input.set(value.into());
-                            report(error, assistant::set_composer(value.into()));
-                        })
-                        .multiline(true)
-                        .min_w(px(0.0))
-                        .flex_1()
-                        .h(move || px(height.get()))
-                        .on_content_size_change(move |size: &nsh_core::Size<Points>| {
-                            height.set((size.height.0 + 16.0).clamp(48.0, 120.0))
-                        })
-                        .label(|| copy("Message", "消息"))
-                        .placeholder(|| copy("Record something or ask…", "记点什么，或问个问题…")),
-                )
-                .child(dynamic(move || {
-                    if busy.get() {
-                        Btn::tonal()
-                            .label(|| copy("Stop", "停止").into())
-                            .on_press(assistant::cancel)
-                            .into_element()
-                    } else {
-                        IconBtn::new(Icon::Send, || copy("Send message", "发送消息").into())
-                            .variant(Variant::Primary)
-                            .on_press(submit)
-                            .disabled(move || {
-                                !assistant::ready()
-                                    || empty_input()
-                                    || asking.get()
-                                    || picking.get()
+                    view()
+                        .flex_row()
+                        .items_end()
+                        .gap_1()
+                        .p(px(4.0))
+                        .child(
+                            IconBtn::new(Icon::Plus, || {
+                                copy("Attach or add manually", "添加照片或手动记录").into()
                             })
-                            .into_element()
-                    }
-                })),
+                            .on_press(move || {
+                                dismiss_keyboard();
+                                options.update(|value| *value = !*value);
+                            })
+                            .style_when(move || options.get(), |s| s.bg(color::ACCENT_SOFT)),
+                        )
+                        .child(
+                            composer_input(input)
+                                .element_ref(&composer_focus)
+                                .on_change(move |value: &str| {
+                                    options.set(false);
+                                    input.set(value.into());
+                                    report(error, assistant::set_composer(value.into()));
+                                })
+                                .multiline(true)
+                                .min_w(px(0.0))
+                                .flex_1()
+                                .h(move || px(height.get()))
+                                .on_content_size_change(move |size: &nsh_core::Size<Points>| {
+                                    height.set((size.height.0 + 16.0).clamp(48.0, 120.0))
+                                })
+                                .label(|| copy("Message", "消息"))
+                                .placeholder(|| {
+                                    copy("Record something or ask…", "记点什么，或问个问题…")
+                                }),
+                        )
+                        .child(dynamic(move || {
+                            if busy.get() {
+                                Btn::tonal()
+                                    .size(Size::Small)
+                                    .label(|| copy("Stop", "停止").into())
+                                    .on_press(assistant::cancel)
+                                    .min_h(px(44.0))
+                                    .into_element()
+                            } else {
+                                IconBtn::new(Icon::Send, || copy("Send message", "发送消息").into())
+                                    .variant(Variant::Primary)
+                                    .on_press(submit)
+                                    .disabled(move || {
+                                        !assistant::ready()
+                                            || empty_input()
+                                            || asking.get()
+                                            || picking.get()
+                                    })
+                                    .into_element()
+                            }
+                        })),
+                ),
         )
         .child(super::finance::finance_editor(finance))
         .child(crate::ui::sheet::bottom_sheet(
@@ -880,46 +1140,71 @@ fn pending(error: Signal<Option<String>>) -> impl IntoElement {
                     return untracked(move || questions(proposal.id, request, answers, error))
                         .into_element();
                 }
-                let (heading, body, action) = match proposal.kind {
+                let (glyph, heading, body, action) = match proposal.kind {
                     assistant::PendingKind::Memory { text } => (
+                        Icon::Bookmark,
                         copy("Remember this?", "保存这条记忆？"),
                         text,
                         copy("Save memory", "保存记忆"),
                     ),
                     assistant::PendingKind::Capture { text } => (
+                        Icon::Pencil,
                         copy("Review a new record", "核对新记录"),
                         text,
                         copy("Open record draft", "打开记录草稿"),
                     ),
                     assistant::PendingKind::Records { .. } => (
+                        Icon::Pencil,
                         copy("Review proposed records", "核对记录提议"),
                         String::new(),
                         copy("Review and edit", "核对并编辑"),
                     ),
                     assistant::PendingKind::Questions { .. } => unreachable!(),
                 };
-                view()
+                card()
+                    .p_4()
                     .gap_3()
-                    .pt_2()
-                    .child(hairline(0.0))
-                    .child(text(heading).typo(Type::Headline).text_color(color::INK))
-                    .child(text(body).typo(Type::Body).text_color(color::BODY))
                     .child(
-                        Btn::tonal()
-                            .label(move || action.into())
-                            .disabled(assistant::busy)
-                            .on_press(move || {
-                                report(error, assistant::confirm_pending(&confirm_id))
-                            }),
+                        view()
+                            .flex_row()
+                            .items_center()
+                            .gap_2()
+                            .child(icon(glyph, 16.0, color::ACCENT_INK))
+                            .child(
+                                text(heading)
+                                    .typo(Type::Headline)
+                                    .text_color(color::INK)
+                                    .flex_1(),
+                            ),
                     )
                     .child(
-                        Btn::ghost()
-                            .size(Size::Small)
-                            .label(|| copy("Dismiss suggestion", "忽略建议").into())
-                            .disabled(assistant::busy)
-                            .on_press(move || {
-                                report(error, assistant::dismiss_pending(&dismiss_id))
-                            }),
+                        (!body.is_empty())
+                            .then(|| text(body).typo(Type::Body).text_color(color::BODY)),
+                    )
+                    .child(
+                        view()
+                            .flex_row()
+                            .flex_wrap()
+                            .items_center()
+                            .gap_2()
+                            .child(
+                                Btn::tonal()
+                                    .size(Size::Small)
+                                    .label(move || action.into())
+                                    .disabled(assistant::busy)
+                                    .on_press(move || {
+                                        report(error, assistant::confirm_pending(&confirm_id))
+                                    }),
+                            )
+                            .child(
+                                Btn::ghost()
+                                    .size(Size::Small)
+                                    .label(|| copy("Dismiss suggestion", "忽略建议").into())
+                                    .disabled(assistant::busy)
+                                    .on_press(move || {
+                                        report(error, assistant::dismiss_pending(&dismiss_id))
+                                    }),
+                            ),
                     )
                     .into_element()
             })
@@ -938,10 +1223,9 @@ fn questions(
     let pending_id = stored(id.clone());
     let submit_id = id.clone();
     let validation = request.clone();
-    view()
+    card()
+        .p_4()
         .gap_3()
-        .pt_2()
-        .child(hairline(0.0))
         .children(request.questions.into_iter().map(move |question| {
             view()
                 .gap_2()
@@ -994,18 +1278,57 @@ fn questions(
                             );
                         })
                         .accessibility_label(Some(option.label.clone().into()))
+                        .flex_row()
+                        .items_center()
+                        .gap_3()
                         .min_h(px(48.0))
                         .px_3()
                         .py_2()
-                        .rounded(px(10.0))
+                        .rounded(px(radius::FIELD))
                         .bg(color::SURFACE_2)
-                        .style_when(checked, |style| style.bg(color::ACCENT_SOFT))
-                        .child(text(option.label).typo(Type::Body).text_color(color::INK))
-                        .child((!option.description.is_empty()).then(|| {
-                            text(option.description)
-                                .typo(Type::Caption)
-                                .text_color(color::MUTED)
-                        }))
+                        .border(px(1.0))
+                        .border_color(color::LINE)
+                        .transition_colors()
+                        .duration(motion::INSTANT)
+                        .style_when(checked, |style| {
+                            style.bg(color::ACCENT_SOFT).border_color(color::ACCENT)
+                        })
+                        .focus_visible(|s| s.outline(px(2.0)).outline_color(color::INK))
+                        .child(
+                            view()
+                                .flex_1()
+                                .min_w(px(0.0))
+                                .gap(px(2.0))
+                                .child(text(option.label).typo(Type::Body).text_color(move || {
+                                    if checked() {
+                                        color::ACCENT_INK
+                                    } else {
+                                        color::INK
+                                    }
+                                }))
+                                .child((!option.description.is_empty()).then(|| {
+                                    text(option.description)
+                                        .typo(Type::Caption)
+                                        .text_color(color::MUTED)
+                                })),
+                        )
+                        .child(
+                            view()
+                                .size(px(20.0))
+                                .rounded_full()
+                                .items_center()
+                                .justify_center()
+                                .border(px(1.5))
+                                .border_color(move || {
+                                    if checked() {
+                                        color::ACCENT
+                                    } else {
+                                        color::LINE_STRONG
+                                    }
+                                })
+                                .style_when(checked, |s| s.bg(color::ACCENT))
+                                .child(when(checked, || icon(Icon::Check, 12.0, color::ON_ACTION))),
+                        )
                 }))
         }))
         .child(
@@ -1019,42 +1342,50 @@ fn questions(
             .text_color(color::MUTED),
         )
         .child(
-            Btn::tonal()
-                .label(|| copy("Continue", "继续").into())
-                .disabled(assistant::busy)
-                .on_press(move || {
-                    let session = assistant::current_view();
-                    let text = session
-                        .as_ref()
-                        .map(|session| session.composer.clone())
-                        .unwrap_or_default();
-                    let values = answers.get_untracked();
-                    if validation
-                        .validate_answers(
-                            &values,
-                            &text,
-                            session.is_some_and(|session| !session.attachments.is_empty()),
-                        )
-                        .is_err()
-                    {
-                        error.set(Some(
-                            copy(
-                                "Answer the required questions or add a message.",
-                                "请选择必填问题，或输入补充回答。",
-                            )
-                            .into(),
-                        ));
-                        return;
-                    }
-                    report(error, assistant::answer_questions(&submit_id, values, text));
-                }),
-        )
-        .child(
-            Btn::ghost()
-                .size(Size::Small)
-                .label(|| copy("Dismiss suggestion", "忽略建议").into())
-                .disabled(assistant::busy)
-                .on_press(move || report(error, assistant::dismiss_pending(&id))),
+            view()
+                .flex_row()
+                .flex_wrap()
+                .items_center()
+                .gap_2()
+                .child(
+                    Btn::primary()
+                        .size(Size::Small)
+                        .label(|| copy("Continue", "继续").into())
+                        .disabled(assistant::busy)
+                        .on_press(move || {
+                            let session = assistant::current_view();
+                            let text = session
+                                .as_ref()
+                                .map(|session| session.composer.clone())
+                                .unwrap_or_default();
+                            let values = answers.get_untracked();
+                            if validation
+                                .validate_answers(
+                                    &values,
+                                    &text,
+                                    session.is_some_and(|session| !session.attachments.is_empty()),
+                                )
+                                .is_err()
+                            {
+                                error.set(Some(
+                                    copy(
+                                        "Answer the required questions or add a message.",
+                                        "请选择必填问题，或输入补充回答。",
+                                    )
+                                    .into(),
+                                ));
+                                return;
+                            }
+                            report(error, assistant::answer_questions(&submit_id, values, text));
+                        }),
+                )
+                .child(
+                    Btn::ghost()
+                        .size(Size::Small)
+                        .label(|| copy("Dismiss suggestion", "忽略建议").into())
+                        .disabled(assistant::busy)
+                        .on_press(move || report(error, assistant::dismiss_pending(&id))),
+                ),
         )
 }
 
@@ -1064,76 +1395,148 @@ fn history(panel: Signal<Panel>, error: Signal<Option<String>>) -> impl IntoElem
             .px(px(space::GUTTER))
             .py_4()
             .pb_safe_area_plus(px(24.0))
-            .gap_3()
+            .gap_4()
             .child(
-                text(|| copy("Conversations", "对话记录"))
-                    .typo(Type::Title)
-                    .text_color(color::INK),
-            )
-            .child(
-                Btn::ghost()
-                    .icon(Icon::Bookmark)
-                    .label(|| copy("Memory & search", "记忆与搜索").into())
-                    .on_press(move || panel.set(Panel::Memory)),
+                card().overflow_hidden().child(
+                    row_button(move || panel.set(Panel::Memory))
+                        .child(
+                            view()
+                                .size(px(36.0))
+                                .items_center()
+                                .justify_center()
+                                .rounded(px(12.0))
+                                .bg(color::SURFACE_2)
+                                .child(icon(Icon::Bookmark, 18.0, color::MUTED)),
+                        )
+                        .child(
+                            view()
+                                .flex_1()
+                                .min_w(px(0.0))
+                                .gap(px(2.0))
+                                .child(
+                                    text(|| copy("Memory & search", "记忆与搜索"))
+                                        .typo(Type::Headline)
+                                        .text_color(color::INK),
+                                )
+                                .child(
+                                    text(|| {
+                                        let count = assistant::memories().len();
+                                        if s().lang == Lang::Zh {
+                                            format!("{count} 条已保存记忆")
+                                        } else if count == 1 {
+                                            "1 saved memory".into()
+                                        } else {
+                                            format!("{count} saved memories")
+                                        }
+                                    })
+                                    .typo(Type::Subhead)
+                                    .text_color(color::MUTED),
+                                ),
+                        )
+                        .child(icon(Icon::ChevronRight, 18.0, color::MUTED)),
+                ),
             )
             .child(when(
                 || assistant::conversation_list().is_empty(),
                 || {
-                    text(|| copy("No conversations yet.", "还没有对话。"))
-                        .typo(Type::Body)
-                        .text_color(color::MUTED)
+                    empty_state(Icon::Conversation, || {
+                        copy("No conversations yet.", "还没有对话。").into()
+                    })
                 },
             ))
-            .child(each(
-                assistant::conversation_list,
-                |session| session.id.clone(),
-                move |session, _| {
-                    view()
-                        .gap_1()
-                        .child(
+            .child(when(
+                || !assistant::conversation_list().is_empty(),
+                move || {
+                    card().overflow_hidden().child(each(
+                        assistant::conversation_list,
+                        |session| session.id.clone(),
+                        move |session, index| {
+                            let is_active = move || {
+                                let id = session.with(|s| s.id.clone());
+                                assistant::current_view().is_some_and(|cur| cur.id == id)
+                            };
                             view()
-                                .flex_row()
-                                .items_center()
-                                .gap_2()
+                                .child(when(move || index.get() > 0, || hairline(space::CARD)))
                                 .child(
-                                    row_button(move || {
-                                        let id = session.get_untracked().id;
-                                        let change = move || match assistant::select(&id) {
-                                            Ok(()) => {
-                                                panel.set(Panel::Chat);
-                                                error.set(None);
-                                            }
-                                            Err(problem) => error.set(Some(problem)),
-                                        };
-                                        change()
-                                    })
-                                    .flex_1()
-                                    .min_w(px(0.0))
-                                    .disabled(assistant::busy)
-                                    .child(
-                                        text(move || session.get().title)
-                                            .number_of_lines(2)
-                                            .typo(Type::Body)
-                                            .text_color(color::INK),
-                                    ),
+                                    view()
+                                        .flex_row()
+                                        .items_center()
+                                        .pr_2()
+                                        .child(
+                                            row_button(move || {
+                                                let id = session.get_untracked().id;
+                                                match assistant::select(&id) {
+                                                    Ok(()) => {
+                                                        panel.set(Panel::Chat);
+                                                        error.set(None);
+                                                    }
+                                                    Err(problem) => error.set(Some(problem)),
+                                                }
+                                            })
+                                            .flex_1()
+                                            .min_w(px(0.0))
+                                            .disabled(assistant::busy)
+                                            .child(when(is_active, || {
+                                                view()
+                                                    .size(px(7.0))
+                                                    .rounded_full()
+                                                    .bg(color::ACCENT)
+                                            }))
+                                            .child(
+                                                view()
+                                                    .flex_1()
+                                                    .min_w(px(0.0))
+                                                    .gap(px(2.0))
+                                                    .child(
+                                                        text(move || session.get().title)
+                                                            .number_of_lines(2)
+                                                            .typo(Type::Body)
+                                                            .font_weight(FontWeight::MEDIUM)
+                                                            .text_color(move || {
+                                                                if is_active() {
+                                                                    color::ACCENT_INK
+                                                                } else {
+                                                                    color::INK
+                                                                }
+                                                            }),
+                                                    )
+                                                    .child(when(
+                                                        move || {
+                                                            session.with(|s| s.updated_at_ms > 0)
+                                                        },
+                                                        move || {
+                                                            text(move || {
+                                                                s().short_date(clock::day_of(
+                                                                    session.get().updated_at_ms,
+                                                                ))
+                                                            })
+                                                            .typo(Type::Caption)
+                                                            .text_color(color::MUTED)
+                                                        },
+                                                    )),
+                                            ),
+                                        )
+                                        .child(
+                                            IconBtn::new(Icon::Trash, || {
+                                                copy("Delete conversation", "删除对话").into()
+                                            })
+                                            .on_press(move || {
+                                                let session = session.get_untracked();
+                                                delete_confirmation(
+                                                    copy(
+                                                        "Delete this conversation?",
+                                                        "删除这段对话？",
+                                                    ),
+                                                    session.title,
+                                                    move || assistant::delete_session(&session.id),
+                                                    error,
+                                                );
+                                            })
+                                            .disabled(assistant::busy),
+                                        ),
                                 )
-                                .child(
-                                    IconBtn::new(Icon::Trash, || {
-                                        copy("Delete conversation", "删除对话").into()
-                                    })
-                                    .on_press(move || {
-                                        let session = session.get_untracked();
-                                        delete_confirmation(
-                                            copy("Delete this conversation?", "删除这段对话？"),
-                                            session.title,
-                                            move || assistant::delete_session(&session.id),
-                                            error,
-                                        );
-                                    })
-                                    .disabled(assistant::busy),
-                                ),
-                        )
-                        .child(hairline(0.0))
+                        },
+                    ))
                 },
             )),
     )
@@ -1146,59 +1549,225 @@ fn memory(
 ) -> impl IntoElement {
     let key = signal(untracked(assistant::search_key));
     let list = element_ref();
-    scroll().flex_1().keyboard_dismiss_mode(KeyboardDismissMode::OnDrag)
+    scroll()
+        .flex_1()
+        .keyboard_dismiss_mode(KeyboardDismissMode::OnDrag)
         .element_ref(&list)
-        .child(view().px(px(space::GUTTER)).py_4().pb_safe_area_plus(px(24.0)).gap_4()
-            .child(text(|| copy("Saved memories", "已保存的记忆")).typo(Type::Title).text_color(color::INK))
-            .child(text(|| copy("These notes can be recalled in any conversation. Save only what you want the assistant to remember.",
-                "这些内容可在不同对话中被检索。只保存你希望助手记住的信息。"))
-                .typo(Type::Body).text_color(color::MUTED))
-            .child(field(move || if editing.get().is_some() { copy("Edit memory", "编辑记忆") } else { copy("Add a memory", "添加记忆") }, text_input(input)
-                .label(|| copy("Memory text", "记忆内容")).placeholder(|| copy("A preference or useful fact", "偏好或有用的信息"))
-                .multiline(true).min_h(px(80.0))))
-            .child(Btn::tonal().label(|| copy("Save memory", "保存记忆").into())
-                .disabled(move || input.with(|s| s.trim().is_empty()) || assistant::busy())
-                .on_press(move || match if let Some(id) = editing.get_untracked() {
-                    assistant::update_memory(&id, input.get_untracked())
-                } else { assistant::save_memory(input.get_untracked()) } {
-                    Ok(()) => { input.set(String::new()); editing.set(None); error.set(None); dismiss_keyboard(); }
-                    Err(problem) => error.set(Some(problem)),
-                }))
-            .child(when(move || editing.get().is_some(), move || {
-                Btn::ghost().label(|| copy("Cancel editing", "取消编辑").into())
-                    .on_press(move || { input.set(String::new()); editing.set(None); })
-            }))
-            .child(when(|| assistant::memories().is_empty(), || text(|| copy("No saved memories.", "还没有保存的记忆。"))
-                .typo(Type::Subhead).text_color(color::MUTED)))
-            .child(each(assistant::memories, |memory| memory.id.clone(), move |memory, _| {
-                view().gap_2().child(hairline(0.0)).child(view().flex_row().items_start().gap_2()
-                    .child(text(move || memory.get().text).typo(Type::Body).text_color(color::BODY).flex_1().min_w(px(0.0)))
-                    .child(IconBtn::new(Icon::Pencil, || copy("Edit memory", "编辑记忆").into())
-                        .on_press(move || {
-                            let memory = memory.get_untracked();
-                            input.set(memory.text);
-                            editing.set(Some(memory.id));
-                            list.scroll_to(Point { x: px(0.0), y: px(0.0) }, false);
-                        }).disabled(assistant::busy))
-                    .child(IconBtn::new(Icon::Trash, || copy("Delete memory", "删除记忆").into())
-                        .on_press(move || {
-                            let memory = memory.get_untracked();
-                            delete_confirmation(copy("Delete this memory?", "删除这条记忆？"), memory.text,
-                                move || assistant::delete_memory(&memory.id), error);
-                        }).disabled(assistant::busy)))
-            }))
-            .child(view().pt_6().gap_3().child(hairline(0.0))
-                .child(text(|| copy("Web search", "网页搜索")).typo(Type::Title).text_color(color::INK))
-                .child(text(|| copy("Web search uses your Brave Search API key. Search terms go to Brave. Opening a web link does not require a search key.",
-                    "网页搜索需要你的 Brave Search API key，搜索词会发送给 Brave。打开网页链接无需搜索密钥。"))
-                    .typo(Type::Body).text_color(color::MUTED))
-                .child(field(|| copy("Brave Search API key", "Brave Search API key"), text_input(key)
-                    .label(|| copy("Search API key", "搜索 API key")).masked(true)
-                    .on_blur(move || report(error, assistant::set_search_key(&key.get_untracked())))))
-                .child(text(|| if assistant::search_configured() {
-                    copy("Search is configured. The key stays on this device and is excluded from backups.", "已配置搜索。密钥仅保存在本机，不包含在备份中。")
-                } else { copy("Add a key to enable web search. Changes are saved when you leave the field.", "填写密钥后即可搜索。离开输入框时保存。") }).typo(Type::Subhead).text_color(color::MUTED))
-            )
+        .child(
+            view()
+                .px(px(space::GUTTER))
+                .py_4()
+                .pb_safe_area_plus(px(24.0))
+                .gap_5()
+                .child(
+                    text(|| {
+                        copy(
+                            "These notes can be recalled in any conversation. Save only what you want the assistant to remember.",
+                            "这些内容可在不同对话中被检索。只保存你希望助手记住的信息。",
+                        )
+                    })
+                    .typo(Type::Subhead)
+                    .text_color(color::MUTED),
+                )
+                .child(
+                    card()
+                        .p_4()
+                        .gap_3()
+                        .child(field(
+                            move || {
+                                if editing.get().is_some() {
+                                    copy("Edit memory", "编辑记忆")
+                                } else {
+                                    copy("Add a memory", "添加记忆")
+                                }
+                            },
+                            text_input(input)
+                                .label(|| copy("Memory text", "记忆内容"))
+                                .placeholder(|| copy("A preference or useful fact", "偏好或有用的信息"))
+                                .multiline(true)
+                                .min_h(px(80.0)),
+                        ))
+                        .child(
+                            view()
+                                .flex_row()
+                                .flex_wrap()
+                                .items_center()
+                                .gap_2()
+                                .child(
+                                    Btn::tonal()
+                                        .size(Size::Small)
+                                        .label(|| copy("Save memory", "保存记忆").into())
+                                        .disabled(move || {
+                                            input.with(|s| s.trim().is_empty()) || assistant::busy()
+                                        })
+                                        .on_press(move || {
+                                            match if let Some(id) = editing.get_untracked() {
+                                                assistant::update_memory(&id, input.get_untracked())
+                                            } else {
+                                                assistant::save_memory(input.get_untracked())
+                                            } {
+                                                Ok(()) => {
+                                                    input.set(String::new());
+                                                    editing.set(None);
+                                                    error.set(None);
+                                                    dismiss_keyboard();
+                                                }
+                                                Err(problem) => error.set(Some(problem)),
+                                            }
+                                        }),
+                                )
+                                .child(when(
+                                    move || editing.get().is_some(),
+                                    move || {
+                                        Btn::ghost()
+                                            .size(Size::Small)
+                                            .label(|| copy("Cancel editing", "取消编辑").into())
+                                            .on_press(move || {
+                                                input.set(String::new());
+                                                editing.set(None);
+                                            })
+                                    },
+                                )),
+                        ),
+                )
+                .child(when(
+                    || assistant::memories().is_empty(),
+                    || {
+                        text(|| copy("No saved memories.", "还没有保存的记忆。"))
+                            .typo(Type::Subhead)
+                            .text_color(color::MUTED)
+                    },
+                ))
+                .child(when(
+                    || !assistant::memories().is_empty(),
+                    move || {
+                        card().overflow_hidden().child(each(
+                            assistant::memories,
+                            |memory| memory.id.clone(),
+                            move |memory, index| {
+                                view()
+                                    .child(when(
+                                        move || index.get() > 0,
+                                        || hairline(space::CARD),
+                                    ))
+                                    .child(
+                                        view()
+                                            .flex_row()
+                                            .items_start()
+                                            .gap_2()
+                                            .pl(px(space::CARD))
+                                            .pr_2()
+                                            .py_3()
+                                            .child(
+                                                text(move || memory.get().text)
+                                                    .typo(Type::Body)
+                                                    .text_color(color::BODY)
+                                                    .flex_1()
+                                                    .min_w(px(0.0))
+                                                    .pt_2(),
+                                            )
+                                            .child(
+                                                IconBtn::new(Icon::Pencil, || {
+                                                    copy("Edit memory", "编辑记忆").into()
+                                                })
+                                                .on_press(move || {
+                                                    let memory = memory.get_untracked();
+                                                    input.set(memory.text);
+                                                    editing.set(Some(memory.id));
+                                                    list.scroll_to(
+                                                        Point {
+                                                            x: px(0.0),
+                                                            y: px(0.0),
+                                                        },
+                                                        false,
+                                                    );
+                                                })
+                                                .disabled(assistant::busy),
+                                            )
+                                            .child(
+                                                IconBtn::new(Icon::Trash, || {
+                                                    copy("Delete memory", "删除记忆").into()
+                                                })
+                                                .on_press(move || {
+                                                    let memory = memory.get_untracked();
+                                                    delete_confirmation(
+                                                        copy("Delete this memory?", "删除这条记忆？"),
+                                                        memory.text,
+                                                        move || assistant::delete_memory(&memory.id),
+                                                        error,
+                                                    );
+                                                })
+                                                .disabled(assistant::busy),
+                                            ),
+                                    )
+                            },
+                        ))
+                    },
+                ))
+                .child(
+                    section()
+                        .gap_3()
+                        .child(
+                            view()
+                                .flex_row()
+                                .items_center()
+                                .justify_between()
+                                .gap_2()
+                                .child(
+                                    text(|| copy("Web search", "网页搜索"))
+                                        .typo(Type::Title)
+                                        .text_color(color::INK),
+                                )
+                                .child(when(assistant::search_configured, || {
+                                    view()
+                                        .flex_row()
+                                        .items_center()
+                                        .gap_1()
+                                        .child(icon(Icon::Check, 14.0, color::POSITIVE))
+                                        .child(
+                                            text(|| copy("Ready", "已就绪"))
+                                                .typo(Type::Caption)
+                                                .text_color(color::POSITIVE),
+                                        )
+                                })),
+                        )
+                        .child(
+                            text(|| {
+                                copy(
+                                    "Web search uses your Brave Search API key. Search terms go to Brave. Opening a web link does not require a search key.",
+                                    "网页搜索需要你的 Brave Search API key，搜索词会发送给 Brave。打开网页链接无需搜索密钥。",
+                                )
+                            })
+                            .typo(Type::Subhead)
+                            .text_color(color::MUTED),
+                        )
+                        .child(field(
+                            || copy("Brave Search API key", "Brave Search API key"),
+                            text_input(key)
+                                .label(|| copy("Search API key", "搜索 API key"))
+                                .masked(true)
+                                .on_blur(move || {
+                                    report(error, assistant::set_search_key(&key.get_untracked()))
+                                }),
+                        ))
+                        .child(
+                            text(|| {
+                                if assistant::search_configured() {
+                                    copy(
+                                        "Search is configured. The key stays on this device and is excluded from backups.",
+                                        "已配置搜索。密钥仅保存在本机，不包含在备份中。",
+                                    )
+                                } else {
+                                    copy(
+                                        "Add a key to enable web search. Changes are saved when you leave the field.",
+                                        "填写密钥后即可搜索。离开输入框时保存。",
+                                    )
+                                }
+                            })
+                            .typo(Type::Subhead)
+                            .text_color(color::MUTED),
+                        ),
+                ),
         )
 }
 

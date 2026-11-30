@@ -73,6 +73,18 @@ pub fn text_input(value: Signal<String>) -> Input {
     .focus(|s| s.border_color(color::INK).bg(color::SURFACE))
 }
 
+/// A borderless multiline input for the unified conversation composer capsule.
+pub fn composer_input(value: Signal<String>) -> Input {
+    styled(
+        input()
+            .value(move || value.get())
+            .on_change(move |text: &str| value.set(text.to_owned())),
+    )
+    .px_2()
+    .py_3()
+    .bg(AdaptiveColor::TRANSPARENT)
+}
+
 /// A native select with the same surface and height as a text field.
 /// Desktop uses an anchored list; Android presents the touch picker.
 pub fn select_input(label: impl IntoReactive<SharedString>) -> SelectElement {
