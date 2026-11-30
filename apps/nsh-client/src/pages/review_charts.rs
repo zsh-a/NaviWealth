@@ -29,7 +29,7 @@ pub fn chart(days: Vec<Day>, kcal: Vec<Option<f64>>, goal: Option<f64>) -> impl 
         .copied()
         .chain(goal)
         .fold(1.0_f64, f64::max)
-        * 1.08;
+        * 1.18;
     let month = days.len() > 7;
     let gap = if month { 3.0 } else { 10.0 };
     let bars = days

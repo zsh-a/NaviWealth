@@ -257,6 +257,7 @@ pub(super) fn account_line(
     if !editable {
         return line(label, account(value), value.is_none()).into_element();
     }
+    let missing = value.is_none();
     let value = value
         .as_ref()
         .map(|_| account(value))
@@ -264,6 +265,7 @@ pub(super) fn account_line(
     choice_line(
         label,
         value,
+        missing,
         choosing,
         super::accounts::Choice::Account { index, destination },
     )
@@ -273,6 +275,7 @@ pub(super) fn account_line(
 fn choice_line(
     label: &'static str,
     value: String,
+    attention: bool,
     choosing: Signal<Option<super::accounts::Choice>>,
     choice: super::accounts::Choice,
 ) -> AnyElement {
@@ -290,14 +293,45 @@ fn choice_line(
         .active(|s| s.bg(color::SUNKEN))
         .focus_visible(|s| s.outline(px(2.0)).outline_color(color::INK))
         .child(text(label).typo(Type::Subhead).text_color(color::MUTED))
-        .child(
-            text(value)
-                .typo(Type::Body)
-                .text_color(color::INK)
+        .child(if attention {
+            view()
                 .flex_1()
-                .text_right(),
-        )
-        .child(icon(Icon::ChevronRight, 16.0, color::MUTED))
+                .flex_row()
+                .justify_end()
+                .child(
+                    view()
+                        .flex_row()
+                        .items_center()
+                        .gap_1()
+                        .px(px(10.0))
+                        .py(px(4.0))
+                        .rounded_full()
+                        .bg(color::CAUTION_SOFT)
+                        .child(
+                            text(value)
+                                .typo(Type::Subhead)
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(color::CAUTION),
+                        )
+                        .child(icon(Icon::ChevronRight, 14.0, color::CAUTION)),
+                )
+                .into_element()
+        } else {
+            view()
+                .flex_1()
+                .flex_row()
+                .items_center()
+                .gap_2()
+                .child(
+                    text(value)
+                        .typo(Type::Body)
+                        .text_color(color::INK)
+                        .flex_1()
+                        .text_right(),
+                )
+                .child(icon(Icon::ChevronRight, 16.0, color::MUTED))
+                .into_element()
+        })
         .into_element()
 }
 
@@ -446,6 +480,7 @@ fn record_view(
                             .as_ref()
                             .map(super::super::finance::category_label)
                             .unwrap_or_else(|| s().capture_choose_category.into()),
+                        draft.category.is_none(),
                         choosing,
                         super::accounts::Choice::Category(index),
                     )

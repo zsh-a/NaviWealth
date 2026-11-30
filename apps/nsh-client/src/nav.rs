@@ -83,6 +83,20 @@ impl Tab {
 #[derive(Clone, Copy, Default, PartialEq)]
 struct Chosen(Tab);
 
+/// Re-tapping the active tab increments its counter so its scroll view can
+/// smoothly return to the top.
+#[derive(Clone, Copy, Default, PartialEq)]
+struct Retaps([u64; 4]);
+
+fn tab_slot(tab: Tab) -> usize {
+    match tab {
+        Tab::Today => 0,
+        Tab::Records => 1,
+        Tab::Assets => 2,
+        Tab::Review => 3,
+    }
+}
+
 /// The chosen tab (tracked).
 pub fn tab() -> Tab {
     global::<Chosen>().get().0
@@ -91,6 +105,16 @@ pub fn tab() -> Tab {
 /// Shows `tab`.
 pub fn select(tab: Tab) {
     global::<Chosen>().set(Chosen(tab));
+}
+
+/// Signals that the already-selected `tab` was tapped again.
+pub fn retap(tab: Tab) {
+    global::<Retaps>().update(|r| r.0[tab_slot(tab)] += 1);
+}
+
+/// How many times `tab` has been re-tapped while active (tracked).
+pub fn retap_count(tab: Tab) -> u64 {
+    global::<Retaps>().get().0[tab_slot(tab)]
 }
 
 impl Route {

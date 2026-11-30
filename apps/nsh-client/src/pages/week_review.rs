@@ -74,10 +74,24 @@ pub fn review_tab() -> impl IntoElement {
             s().week_start(),
         )
     });
-    scroll().flex_1().child(
+    let list = element_ref();
+    let seen = stored(untracked(|| nav::retap_count(Tab::Review)));
+    effect(move || {
+        let count = nav::retap_count(Tab::Review);
+        if count != seen.replace(count) {
+            list.scroll_to(
+                nsh_core::geometry::Point {
+                    x: px(0.0),
+                    y: px(0.0),
+                },
+                !untracked(reduce_motion),
+            );
+        }
+    });
+    scroll().flex_1().element_ref(&list).child(
         view()
             .px(px(space::GUTTER))
-            .pt_safe_area_plus(px(10.0))
+            .pt_safe_area_plus(px(12.0))
             .pb(move || px(crate::pages::home::dock_top_inset() + 12.0))
             // Sections breathe at 24: the page reads as chapters, not a stack.
             .gap(px(24.0))
@@ -128,7 +142,7 @@ pub fn review_tab() -> impl IntoElement {
 /// The span over the title, and the steps to other periods.
 fn header(period: Signal<Period>, back: Signal<i32>, days: Memo<Vec<Day>>) -> impl IntoElement {
     let month = move || period.get() == Period::Month;
-    view().gap_2().px(px(4.0)).pt_2().child(
+    view().gap_2().child(
         view()
             .flex_row()
             .items_center()
@@ -242,7 +256,6 @@ fn summary(
             text(move || line.get().unwrap_or_default())
                 .typo(Type::Title)
                 .text_color(color::INK)
-                .px(px(4.0))
         },
     )
 }

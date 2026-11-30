@@ -2,7 +2,7 @@
 //! hairline edge, no lift), their rows and hairlines, and section headers.
 
 use nsh_base::{ButtonElement, button};
-use nsh_core::prelude::*;
+use nsh_core::{TransformKind, prelude::*};
 
 use super::{
     Typo,
@@ -100,14 +100,25 @@ pub fn disclosure(open: Signal<bool>, label: impl Fn() -> SharedString + 'static
 }
 
 pub fn disclosure_chevron(open: Signal<bool>) -> impl IntoElement {
+    let angle = animated_value(if untracked(|| open.get()) {
+        std::f32::consts::PI
+    } else {
+        0.0
+    });
+    effect(move || {
+        let target = if open.get() {
+            std::f32::consts::PI
+        } else {
+            0.0
+        };
+        if untracked(reduce_motion) {
+            angle.set(target);
+        } else {
+            angle.timing(target, motion::FAST, motion::SETTLE);
+        }
+    });
     view()
-        .rotate(move || {
-            Radians(if open.get() {
-                std::f32::consts::PI
-            } else {
-                0.0
-            })
-        })
+        .bind_transform(TransformKind::Rotate, &angle)
         .child(icon(Icon::ChevronDown, 18.0, color::MUTED))
 }
 

@@ -41,12 +41,26 @@ pub fn assets_tab() -> impl IntoElement {
             panel.set(Panel::Menu);
         }
     });
+    let list = element_ref();
+    let seen = stored(untracked(|| nav::retap_count(nav::Tab::Assets)));
+    effect(move || {
+        let count = nav::retap_count(nav::Tab::Assets);
+        if count != seen.replace(count) {
+            list.scroll_to(
+                nsh_core::geometry::Point {
+                    x: px(0.0),
+                    y: px(0.0),
+                },
+                !untracked(reduce_motion),
+            );
+        }
+    });
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     crate::preview::assets_opened(menu, holding);
     view()
         .flex_1()
         .child(
-            scroll().flex_1().child(
+            scroll().flex_1().element_ref(&list).child(
                 view()
                     .px(px(space::GUTTER))
                     .pt_safe_area_plus(px(12.0))

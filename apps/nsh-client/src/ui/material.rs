@@ -3,14 +3,14 @@
 
 use nsh_core::{platform::Os, prelude::*};
 
-use super::{
-    Lift,
-    theme::{color, material, shadow},
-};
+use super::theme::{color, material, shadow};
 
 #[derive(Clone, Copy)]
 pub enum Glass {
     Dock,
+    /// The floating primary conversation button beside the dock: brighter
+    /// surface with a whisper of accent on its rim so it anchors the home.
+    DockAction,
     Sheet,
 }
 
@@ -31,6 +31,23 @@ pub fn glass<E: Styled>(element: E, kind: Glass) -> E {
         // with the keyboard.
         return element.bg(color::SURFACE).backdrop_filter_none();
     }
+    if matches!(kind, Glass::DockAction) {
+        let element = if backdrop_available() {
+            element
+                .bg(color::SURFACE.opacity(0.92))
+                .backdrop_blur(px(material::DOCK_BLUR))
+        } else {
+            element.bg(color::SURFACE).backdrop_filter_none()
+        };
+        return element
+            .border(px(1.0))
+            .border_color(color::ACCENT.opacity(0.22))
+            .shadow(shadow::ACTION)
+            .dark(|s| {
+                s.border_color(color::ACCENT.opacity(0.34))
+                    .shadow(shadow::FLOAT_DARK)
+            });
+    }
     let element = if backdrop_available() {
         element
             .bg(color::GLASS.opacity(material::DOCK_OPACITY))
@@ -41,5 +58,6 @@ pub fn glass<E: Styled>(element: E, kind: Glass) -> E {
     element
         .border(px(material::EDGE))
         .border_color(color::GLASS_EDGE)
-        .lift(&shadow::FLOAT)
+        .shadow(shadow::FLOAT)
+        .dark(|s| s.shadow(shadow::FLOAT_DARK))
 }

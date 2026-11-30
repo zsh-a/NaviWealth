@@ -76,8 +76,8 @@ impl Strings {
     /// The Review headline when only the ledger changed.
     pub fn net_worth_summary(&self, change: &str, rose: bool) -> String {
         match (self.zh(), rose) {
-            (true, true) => format!("本期净资产增加 {change}。"),
-            (true, false) => format!("本期净资产减少 {change}。"),
+            (true, true) => format!("本期净资产增加 {change}"),
+            (true, false) => format!("本期净资产减少 {change}"),
             (false, true) => format!("Net worth rose {change} this period."),
             (false, false) => format!("Net worth fell {change} this period."),
         }

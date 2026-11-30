@@ -118,75 +118,95 @@ pub(super) fn dock(sheets: Sheets, targets: [ElementRef; 4]) -> impl IntoElement
 
     view()
         .absolute()
-        .left(px(space::GUTTER))
-        .right(px(space::GUTTER))
-        .bottom(move || px(safe_area().bottom.0 + super::home::DOCK_GAP))
-        .flex_row()
-        .items_center()
-        .gap(px(8.0))
+        .left_0()
+        .right_0()
+        .bottom_0()
+        .pointer_events(PointerEvents::BoxNone)
         .child(
-            // The touches of the whole bar steer the lens; the tabs inside
-            // keep their own presses.
+            // Soft optical feather under the floating dock so scrolling text
+            // dissolves cleanly instead of peeking through the bottom gap.
             view()
-                .flex_1()
-                .on_layout(move |b: &Bounds<Points>| {
-                    bar.replace((b.origin.x.0, b.size.width.0));
-                })
-                .on_touch(move |e: &TouchEvent| {
-                    let Some(point) = e.points.iter().find(|p| p.changed) else {
-                        return;
-                    };
-                    let (left, width) = bar.get();
-                    if width <= 0.0 {
-                        return; // Not laid out yet: the tabs' own presses suffice.
-                    }
-                    let under = tab_at(point.page.x.0 - space::GUTTER - left, width);
-                    let was = pressed.get_untracked();
-                    let (now, commit) = steer.with(|steer| steer.touch(e.phase, under));
-                    if now != was {
-                        if was.is_some() && now.is_some() {
-                            haptic(Haptic::Selection);
-                        }
-                        pressed.set(now);
-                    }
-                    if let Some(chosen) = commit.filter(|t| *t != nav::tab()) {
-                        haptic(Haptic::Selection);
-                        nav::select(chosen);
-                    }
-                })
-                .child(
-                    tabs()
-                        .flex_row()
-                        .h(px(BAR))
-                        .p(px(PAD))
-                        .rounded_full()
-                        .style_with(|s| material::glass(s, Glass::Dock))
-                        .style_when(covered, |s| s.bg(color::GLASS).backdrop_filter_none())
-                        .child(lens(targets, pressed, lens_tab))
-                        .children(
-                            Tab::ALL.iter().zip(targets).map(|(tab_of, target)| {
-                                tab_item(*tab_of, target, pressed, lens_tab)
-                            }),
-                        ),
-                ),
+                .absolute()
+                .left_0()
+                .right_0()
+                .bottom_0()
+                .h(move || px(super::home::dock_top_inset() + 26.0))
+                .pointer_events(PointerEvents::None)
+                .accessibility_elements_hidden(true)
+                .bg_linear_to_t()
+                .gradient_from(color::CANVAS.opacity(0.96))
+                .gradient_via(color::CANVAS.opacity(0.76))
+                .gradient_to(color::CANVAS.opacity(0.0)),
         )
-        .child(if use_context::<crate::LegacyCaptureMode>().is_some() {
-            IconBtn::new(Icon::Plus, || s().new_entry.into())
-                .variant(Variant::Dock)
-                .side(BAR)
-                .on_press(move || {
-                    sheets.capture_draft.set(None);
-                    sheets.capture.set(true);
-                })
-                .into_element()
-        } else {
-            IconBtn::new(Icon::Conversation, || super::assistant::title().into())
-                .variant(Variant::Dock)
-                .side(BAR)
-                .on_press(|| nav::push(crate::nav::Route::Assistant))
-                .style_when(covered, |s| s.bg(color::GLASS).backdrop_filter_none())
-                .into_element()
-        })
+        .child(
+            view()
+                .px(px(space::GUTTER))
+                .pb(move || px(safe_area().bottom.0 + super::home::DOCK_GAP))
+                .flex_row()
+                .items_center()
+                .gap(px(8.0))
+                .child(
+                    // The touches of the whole bar steer the lens; the tabs inside
+                    // keep their own presses.
+                    view()
+                        .flex_1()
+                        .on_layout(move |b: &Bounds<Points>| {
+                            bar.replace((b.origin.x.0, b.size.width.0));
+                        })
+                        .on_touch(move |e: &TouchEvent| {
+                            let Some(point) = e.points.iter().find(|p| p.changed) else {
+                                return;
+                            };
+                            let (left, width) = bar.get();
+                            if width <= 0.0 {
+                                return; // Not laid out yet: the tabs' own presses suffice.
+                            }
+                            let under = tab_at(point.page.x.0 - space::GUTTER - left, width);
+                            let was = pressed.get_untracked();
+                            let (now, commit) = steer.with(|steer| steer.touch(e.phase, under));
+                            if now != was {
+                                if was.is_some() && now.is_some() {
+                                    haptic(Haptic::Selection);
+                                }
+                                pressed.set(now);
+                            }
+                            if let Some(chosen) = commit.filter(|t| *t != nav::tab()) {
+                                haptic(Haptic::Selection);
+                                nav::select(chosen);
+                            }
+                        })
+                        .child(
+                            tabs()
+                                .flex_row()
+                                .h(px(BAR))
+                                .p(px(PAD))
+                                .rounded_full()
+                                .style_with(|s| material::glass(s, Glass::Dock))
+                                .style_when(covered, |s| s.bg(color::GLASS).backdrop_filter_none())
+                                .child(lens(targets, pressed, lens_tab))
+                                .children(Tab::ALL.iter().zip(targets).map(|(tab_of, target)| {
+                                    tab_item(*tab_of, target, pressed, lens_tab)
+                                })),
+                        ),
+                )
+                .child(if use_context::<crate::LegacyCaptureMode>().is_some() {
+                    IconBtn::new(Icon::Plus, || s().new_entry.into())
+                        .variant(Variant::Dock)
+                        .side(BAR)
+                        .on_press(move || {
+                            sheets.capture_draft.set(None);
+                            sheets.capture.set(true);
+                        })
+                        .into_element()
+                } else {
+                    IconBtn::new(Icon::Conversation, || super::assistant::title().into())
+                        .variant(Variant::Dock)
+                        .side(BAR)
+                        .on_press(|| nav::push(crate::nav::Route::Assistant))
+                        .style_when(covered, |s| s.bg(color::SURFACE).backdrop_filter_none())
+                        .into_element()
+                }),
+        )
 }
 
 /// The platter under the chosen tab, which a press lifts into a lens that
@@ -284,8 +304,10 @@ fn tab_item(
     tab()
         .selected(chosen)
         .on_press(move |_: &()| {
-            if !chosen() {
-                haptic(Haptic::Selection);
+            haptic(Haptic::Selection);
+            if chosen() {
+                nav::retap(tab_of);
+            } else {
                 nav::select(tab_of);
             }
         })

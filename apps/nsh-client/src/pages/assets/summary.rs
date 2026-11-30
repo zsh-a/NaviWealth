@@ -228,6 +228,7 @@ fn net_figure(value: i64) -> impl IntoElement {
         .child(
             text(if value < 0 { "−¥" } else { "¥" })
                 .typo(Type::Figure)
+                .font_weight(FontWeight::LIGHT)
                 .text_color(color::MUTED)
                 .mr_1(),
         )
@@ -244,6 +245,7 @@ fn net_figure(value: i64) -> impl IntoElement {
         .child(
             text(format!(".{fraction}"))
                 .typo(Type::Figure)
+                .font_weight(FontWeight::LIGHT)
                 .tabular_nums()
                 .text_color(color::MUTED),
         )

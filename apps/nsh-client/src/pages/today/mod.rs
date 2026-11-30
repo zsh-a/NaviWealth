@@ -33,10 +33,24 @@ use crate::{
 /// The Today tab's content.
 pub fn today_tab() -> impl IntoElement {
     let day = clock::today;
-    scroll().flex_1().child(
+    let list = element_ref();
+    let seen = stored(untracked(|| nav::retap_count(nav::Tab::Today)));
+    effect(move || {
+        let count = nav::retap_count(nav::Tab::Today);
+        if count != seen.replace(count) {
+            list.scroll_to(
+                nsh_core::geometry::Point {
+                    x: px(0.0),
+                    y: px(0.0),
+                },
+                !untracked(reduce_motion),
+            );
+        }
+    });
+    scroll().flex_1().element_ref(&list).child(
         view()
             .px(px(space::GUTTER))
-            .pt_safe_area_plus(px(10.0))
+            .pt_safe_area_plus(px(12.0))
             .pb(move || px(crate::pages::home::dock_top_inset() + 12.0))
             // Groups breathe more than their parts: 24 pt between the summary
             // groups, 32 pt before the day's records.

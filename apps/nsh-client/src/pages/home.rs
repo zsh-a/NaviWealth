@@ -65,6 +65,8 @@ pub struct Sheets {
     pub jump: Signal<bool>,
     /// The day Records should scroll to, set by the calendar.
     pub jump_to: Signal<Option<Day>>,
+    /// The day Records should focus filtered to transactions (e.g., from Today's spending).
+    pub jump_transactions: Signal<Option<Day>>,
 }
 
 impl Sheets {
@@ -140,6 +142,7 @@ pub fn home_page() -> Screen {
         garmin: signal(false),
         jump: signal(false),
         jump_to: signal(None),
+        jump_transactions: signal(None),
     };
     provide_context(sheets);
     let flights = super::capture::flight::provide();

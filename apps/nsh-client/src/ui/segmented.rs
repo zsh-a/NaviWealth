@@ -7,6 +7,7 @@ use nsh_core::{Haptic, prelude::*};
 
 use super::{
     Typo,
+    surface::HAIRLINE,
     theme::{Type, color, size},
 };
 
@@ -37,8 +38,10 @@ pub fn segmented<T: Copy + PartialEq + 'static>(
     let inset = relative(1.0 / (3.0 * segments.len().max(1) as f32));
     tabs()
         .flex_row()
+        .border_b(px(HAIRLINE))
+        .border_color(color::LINE)
         .indicator_style(move |s| {
-            s.bottom(px(5.0))
+            s.bottom(px(0.0))
                 .h(px(2.0))
                 .mx(inset)
                 .rounded_full()

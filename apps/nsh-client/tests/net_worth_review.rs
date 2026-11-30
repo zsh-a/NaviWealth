@@ -74,6 +74,7 @@ fn recorded_parts_explain_the_change_and_corrections_open_their_entry() -> Resul
     assert!(!app.shows("text:Investments"));
     assert!(!app.shows("text:Exchange rates"));
     assert!(!app.shows("text:Opening balances"));
+    app.scroll("Net worth change", nsh_core::geometry::Points(240.0))?;
     app.press("label:/^Balance corrections, −¥20.00, Show details/")?;
     app.wait_for("label:/^Balance corrections, −¥20.00, Hide details/")?;
     app.press("text:/^Check · /")?;

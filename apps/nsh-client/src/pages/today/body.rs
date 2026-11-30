@@ -111,84 +111,97 @@ pub fn summary(day: impl Fn() -> Day + Copy + 'static) -> impl IntoElement {
             )),
     )
     .child(
-        view()
-            .test_id("body-primary")
-            .flex_row()
-            .items_start()
-            .gap_3()
-            .style_when(|| font_scale() > 1.2, |s| s.flex_col())
-            .child(
+        when(
+            move || data.with(Option::is_some),
+            move || {
                 view()
-                    .flex_grow(2.0)
-                    .basis(px(0.0))
-                    .min_w(px(0.0))
-                    .style_when(|| font_scale() > 1.2, |s| s.flex_grow(0.0).basis(auto()))
-                    .gap_1()
-                    .child(
-                        text(|| s().weight)
-                            .typo(Type::Caption)
-                            .text_color(color::MUTED),
-                    )
+                    .test_id("body-primary")
+                    .flex_row()
+                    .items_start()
+                    .gap_3()
+                    .style_when(|| font_scale() > 1.2, |s| s.flex_col())
                     .child(
                         view()
-                            .flex_row()
-                            .items_baseline()
-                            .flex_wrap()
-                            .gap_2()
-                            .child(stat(value, || "kg".into(), Scale::Tile))
+                            .flex_grow(2.0)
+                            .basis(px(0.0))
+                            .min_w(px(0.0))
+                            .style_when(|| font_scale() > 1.2, |s| s.flex_grow(0.0).basis(auto()))
+                            .gap_1()
                             .child(
-                                text(move || {
-                                    let mut parts = Vec::new();
-                                    if data
-                                        .with(|d| d.as_ref().is_some_and(|d| d.weight.day < day()))
-                                    {
-                                        parts.push(date());
-                                    }
-                                    if let Some(delta) = data.with(|d| {
-                                        d.as_ref().and_then(|d| weights::weekly_change(d.weight))
-                                    }) {
-                                        parts.push(s().week_change(delta));
-                                    }
-                                    parts.join(" · ")
-                                })
-                                .typo(Type::Caption)
-                                .tabular_nums()
-                                .text_color(color::MUTED),
+                                text(|| s().weight)
+                                    .typo(Type::Caption)
+                                    .text_color(color::MUTED),
+                            )
+                            .child(
+                                view()
+                                    .flex_row()
+                                    .items_baseline()
+                                    .flex_wrap()
+                                    .gap_2()
+                                    .child(stat(value, || "kg".into(), Scale::Tile))
+                                    .child(
+                                        text(move || {
+                                            let mut parts = Vec::new();
+                                            if data.with(|d| {
+                                                d.as_ref().is_some_and(|d| d.weight.day < day())
+                                            }) {
+                                                parts.push(date());
+                                            }
+                                            if let Some(delta) = data.with(|d| {
+                                                d.as_ref()
+                                                    .and_then(|d| weights::weekly_change(d.weight))
+                                            }) {
+                                                parts.push(s().week_change(delta));
+                                            }
+                                            parts.join(" · ")
+                                        })
+                                        .typo(Type::Caption)
+                                        .tabular_nums()
+                                        .text_color(color::MUTED),
+                                    ),
                             ),
-                    ),
-            )
-            .child(fact(
-                || s().body_fat,
-                move || {
-                    data.with(|d| {
-                        d.as_ref()
-                            .and_then(|d| d.metrics.as_ref())
-                            .map(|m| format!("{:.1}%", m.body_fat_percent))
-                    })
-                },
-            ))
-            .child(fact(
-                || s().bmi,
-                move || data.with(|d| d.as_ref().and_then(|d| d.bmi).map(|v| format!("{v:.1}"))),
-            )),
-    )
-    .child(when(
-        move || data.with(Option::is_none),
-        || {
-            // Looks like what it does: the whole summary opens entry.
+                    )
+                    .child(fact(
+                        || s().body_fat,
+                        move || {
+                            data.with(|d| {
+                                d.as_ref()
+                                    .and_then(|d| d.metrics.as_ref())
+                                    .map(|m| format!("{:.1}%", m.body_fat_percent))
+                            })
+                        },
+                    ))
+                    .child(fact(
+                        || s().bmi,
+                        move || {
+                            data.with(|d| d.as_ref().and_then(|d| d.bmi).map(|v| format!("{v:.1}")))
+                        },
+                    ))
+            },
+        )
+        .otherwise(|| {
+            // Compact prompt before the first weight instead of three empty dashes.
             view()
                 .flex_row()
                 .items_center()
-                .gap(px(6.0))
-                .child(icon(Icon::Plus, 16.0, color::INK))
+                .justify_between()
+                .gap_2()
                 .child(
-                    text(|| s().tap_to_log)
-                        .typo(Type::Subhead)
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(color::INK),
+                    view()
+                        .flex_row()
+                        .items_center()
+                        .gap(px(6.0))
+                        .child(icon(Icon::Plus, 16.0, color::ACCENT_INK))
+                        .child(
+                            text(|| s().tap_to_log)
+                                .typo(Type::Subhead)
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(color::ACCENT_INK),
+                        ),
                 )
-        },
-    ))
+                .child(icon(Icon::ChevronRight, 16.0, color::FAINT))
+        }),
+    )
 }
 
 fn fact(

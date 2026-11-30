@@ -159,7 +159,7 @@ fn opening_an_old_pending_card_loads_and_scrolls_to_it_then_returns_to_latest() 
         .find(|node| node.test_id.as_deref() == Some("conversation-message-review-card"))
         .unwrap();
     assert!(
-        card.bounds.origin.y.0 >= 90.0 && card.bounds.origin.y.0 < 250.0,
+        card.bounds.origin.y.0 >= 48.0 && card.bounds.origin.y.0 < 250.0,
         "target card is in the viewport: {:?}",
         card.bounds
     );

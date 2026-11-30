@@ -79,8 +79,10 @@ pub(super) fn asset_row(
     let stacked = move || font_scale() > 1.2 || window().width.0 < 350.0 || long_amount;
     row_button(press)
         .accessibility_label(move || Some(label.clone().into()))
-        .px_0()
+        .mx(px(-crate::pages::rows::PRESS_BLEED))
+        .px(px(crate::pages::rows::PRESS_BLEED))
         .py_2()
+        .rounded(px(crate::ui::radius::FIELD))
         .min_h(px(64.0))
         .border_b(px(HAIRLINE))
         .border_color(color::LINE)

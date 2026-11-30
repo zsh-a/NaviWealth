@@ -24,13 +24,16 @@ use crate::{
     nav::{self, Route},
     ui::{
         Btn, Icon, IconBtn, Lift, Size, Type, Typo, Variant, color,
-        feedback::{confirm_discard, empty_state, spinner},
+        feedback::{appear, confirm_discard, empty_state, spinner},
         field::{composer_input, field, text_input},
         icon, space,
         surface::{HAIRLINE, card, hairline, row_button, section},
         theme::{material, motion, radius, shadow, size},
     },
 };
+
+#[derive(Clone, Copy)]
+struct PreviewPhoto(Signal<Option<String>>);
 
 fn copy(en: &'static str, zh: &'static str) -> &'static str {
     if s().lang == Lang::Zh { zh } else { en }
@@ -114,6 +117,9 @@ pub(crate) fn page() -> Screen {
     let error = signal(None::<String>);
     let asking = signal(false);
     let input_height = signal(48.0f32);
+    let composer_height = signal(96.0f32);
+    let preview_photo = signal(None::<String>);
+    provide_context(PreviewPhoto(preview_photo));
     let shown = signal(40usize);
     let thread = ThreadScroll::new();
     provide_context(thread);
@@ -161,7 +167,9 @@ pub(crate) fn page() -> Screen {
         }
     });
     let back = move || {
-        if panel.get_untracked() != Panel::Chat {
+        if preview_photo.get_untracked().is_some() {
+            preview_photo.set(None);
+        } else if panel.get_untracked() != Panel::Chat {
             panel.set(Panel::Chat);
         } else if !memory_input.get_untracked().trim().is_empty() {
             confirm_discard(asking, nav::pop);
@@ -186,7 +194,9 @@ pub(crate) fn page() -> Screen {
         .header_visible(false)
         .status_bar(status_bar)
         .pop_on_back(move || {
-            panel.get() == Panel::Chat && memory_input.with(|s| s.trim().is_empty())
+            preview_photo.with(Option::is_none)
+                && panel.get() == Panel::Chat
+                && memory_input.with(|s| s.trim().is_empty())
         })
         .on_back_press(back)
         .child(
@@ -196,54 +206,63 @@ pub(crate) fn page() -> Screen {
                 .on_layout(move |bounds: &Bounds<Points>| root_height.set(Some(bounds.size.height.0)))
                 .pb(move || px(keyboard_padding()))
                 .bg(color::CANVAS)
-                .child(top_bar(
-                    move || match panel.get() {
-                        Panel::Chat => assistant::current_view()
-                            .map(|session| session.title)
-                            .filter(|title| !title.trim().is_empty())
-                            .map(SharedString::from)
-                            .unwrap_or_else(|| title().into()),
-                        Panel::History => copy("Conversations", "对话记录").into(),
-                        Panel::Memory => copy("Saved memories", "已保存的记忆").into(),
-                    },
-                    back,
-                    None,
-                ))
-                .child(when(
-                    move || panel.get() == Panel::Chat,
-                    move || {
-                        view()
-                            .bg(color::CANVAS)
-                            .child(
-                                view()
-                                    .flex_row()
-                                    .items_center()
-                                    .justify_between()
-                                    .px_3()
-                                    .pb_1()
-                                    .gap_2()
-                                    .child(
-                                        Btn::ghost()
-                                            .size(Size::Small)
-                                            .icon(Icon::List)
-                                            .label(|| copy("Conversations", "对话记录").into())
-                                            .on_press(move || {
-                                                dismiss_keyboard();
-                                                panel.set(Panel::History);
-                                            }),
-                                    )
-                                    .child(
-                                        Btn::ghost()
-                                            .size(Size::Small)
-                                            .icon(Icon::Plus)
-                                            .label(|| copy("New conversation", "新对话").into())
-                                            .on_press(start)
-                                            .disabled(assistant::busy),
-                                    ),
-                            )
-                            .child(hairline(0.0))
-                    },
-                ))
+                .child(dynamic(move || match panel.get() {
+                    Panel::Chat => view()
+                        .bg(color::CANVAS)
+                        .z_index(1)
+                        .child(
+                            view()
+                                .flex_row()
+                                .items_center()
+                                .gap_1()
+                                .pt_safe_area_plus(px(6.0))
+                                .pb_2()
+                                .px_3()
+                                .child(
+                                    IconBtn::new(Icon::ChevronLeft, || s().back.into())
+                                        .on_press(back),
+                                )
+                                .child(
+                                    view()
+                                        .flex_1()
+                                        .min_w(px(0.0))
+                                        .flex_row()
+                                        .items_center()
+                                        .child(
+                                            Btn::ghost()
+                                                .size(Size::Small)
+                                                .icon(Icon::List)
+                                                .label(|| {
+                                                    copy("Conversations", "对话记录").into()
+                                                })
+                                                .on_press(move || {
+                                                    dismiss_keyboard();
+                                                    panel.set(Panel::History);
+                                                })
+                                                .px_3(),
+                                        ),
+                                )
+                                .child(
+                                    Btn::ghost()
+                                        .size(Size::Small)
+                                        .icon(Icon::Plus)
+                                        .label(|| copy("New conversation", "新对话").into())
+                                        .disabled(assistant::busy)
+                                        .on_press(start)
+                                        .px_3(),
+                                ),
+                        )
+                        .child(hairline(0.0))
+                        .into_element(),
+                    Panel::History => {
+                        top_bar(|| copy("Conversations", "对话记录").into(), back, None)
+                            .into_element()
+                    }
+                    Panel::Memory => {
+                        top_bar(|| copy("Saved memories", "已保存的记忆").into(), back, None)
+                            .into_element()
+                    }
+                }))
                 .child(when(
                     move || error.get().or_else(assistant::error).is_some(),
                     move || {
@@ -409,13 +428,71 @@ pub(crate) fn page() -> Screen {
                                     },
                                 )),
                         )
-                        .child(composer(input, input_height, error, asking, move || keyboard_open.get()))
+                        .child(composer(
+                            input,
+                            input_height,
+                            composer_height,
+                            error,
+                            asking,
+                            move || keyboard_open.get(),
+                        ))
                         .into_element(),
                     Panel::History => history(panel, error).into_element(),
                     Panel::Memory => memory(error, memory_input, memory_editing).into_element(),
                 }))
-                .child(crate::ui::toast::toast_host(|| 168.0)),
+                .child(crate::ui::toast::toast_host(move || {
+                    composer_height.get() + 12.0
+                }))
+                .child(photo_lightbox(preview_photo)),
         )
+}
+
+fn photo_lightbox(preview_photo: Signal<Option<String>>) -> impl IntoElement {
+    when(
+        move || preview_photo.with(Option::is_some),
+        move || {
+            let dismiss = move || preview_photo.set(None);
+            view()
+                .test_id("conversation-photo-preview")
+                .absolute()
+                .inset_0()
+                .z_index(10)
+                .bg(color::MEDIA_SCRIM.opacity(0.92))
+                .child(
+                    button()
+                        .accessibility_label(|| {
+                            Some(copy("Close photo preview", "关闭照片预览").into())
+                        })
+                        .on_press(dismiss)
+                        .flex_1()
+                        .items_center()
+                        .justify_center()
+                        .p_4()
+                        .child(
+                            image(move || {
+                                preview_photo
+                                    .get()
+                                    .and_then(|name| photos::uri(&name))
+                                    .unwrap_or_default()
+                            })
+                            .size_full()
+                            .object_fit(ResizeMode::Contain)
+                            .accessibility_elements_hidden(true),
+                        ),
+                )
+                .child(
+                    view()
+                        .absolute()
+                        .top(move || px(safe_area().top.0 + 12.0))
+                        .right(px(space::GUTTER))
+                        .child(
+                            IconBtn::new(Icon::Close, || s().close.into())
+                                .variant(Variant::Glass)
+                                .on_press(dismiss),
+                        ),
+                )
+        },
+    )
 }
 
 fn empty() -> impl IntoElement {
@@ -480,6 +557,7 @@ fn empty() -> impl IntoElement {
 }
 
 fn message_images(message: ReadSignal<Message>, align_end: bool) -> impl IntoElement {
+    let preview = use_context::<PreviewPhoto>();
     when(
         move || message.with(|m| !m.images.is_empty()),
         move || {
@@ -488,9 +566,16 @@ fn message_images(message: ReadSignal<Message>, align_end: bool) -> impl IntoEle
             row.child(each(
                 move || message.get().images,
                 |name| name.clone(),
-                |name, _| {
+                move |name, _| {
                     spawn(photos::load(vec![name.get_untracked()]));
-                    view()
+                    button()
+                        .accessibility_label(|| Some(copy("View photo", "查看照片").into()))
+                        .on_press(move || {
+                            dismiss_keyboard();
+                            if let Some(preview) = preview {
+                                preview.0.set(Some(name.get_untracked()));
+                            }
+                        })
                         .w(px(164.0))
                         .h(px(124.0))
                         .rounded(px(radius::THUMB))
@@ -498,6 +583,8 @@ fn message_images(message: ReadSignal<Message>, align_end: bool) -> impl IntoEle
                         .border(px(HAIRLINE))
                         .border_color(color::LINE)
                         .overflow_hidden()
+                        .active(|s| s.opacity(0.86))
+                        .focus_visible(|s| s.outline(px(2.0)).outline_color(color::INK))
                         .child(
                             image(move || photos::uri(&name.get()).unwrap_or_default())
                                 .size_full()
@@ -663,6 +750,7 @@ fn message_row(message: ReadSignal<Message>) -> impl IntoElement {
 fn composer(
     input: Signal<String>,
     height: Signal<f32>,
+    composer_height: Signal<f32>,
     error: Signal<Option<String>>,
     asking: Signal<bool>,
     keyboard_open: impl Fn() -> bool + Copy + 'static,
@@ -722,6 +810,7 @@ fn composer(
     };
     view()
         .test_id("conversation-composer")
+        .on_layout(move |bounds: &Bounds<Points>| composer_height.set(bounds.size.height.0))
         .bg(color::CANVAS)
         .px(px(space::GUTTER))
         .pt_2()
@@ -799,66 +888,118 @@ fn composer(
         .child(when(
             move || options.get(),
             move || {
-                card()
-                    .rounded(px(radius::WELL))
-                    .p_2()
-                    .flex_row()
-                    .flex_wrap()
-                    .gap_1()
-                    .child(
-                        Btn::ghost()
-                            .size(Size::Small)
-                            .icon(Icon::Photo)
-                            .label(|| copy("Add photos", "添加照片").into())
-                            .disabled(move || picking.get() || assistant::busy())
-                            .on_press(move || {
-                                options.set(false);
-                                pick_photos(picking, error);
-                            }),
-                    )
-                    .child(
-                        Btn::ghost()
-                            .size(Size::Small)
-                            .icon(Icon::Utensils)
-                            .label(|| copy("Meal by hand", "手动记餐").into())
-                            .on_press(move || {
-                                options.set(false);
-                                nav::push(Route::NewMeal {
-                                    day: clock::today(),
-                                    capture: None,
-                                });
-                            }),
-                    )
-                    .child(
-                        Btn::ghost()
-                            .size(Size::Small)
-                            .icon(Icon::Wallet)
-                            .label(|| copy("Transaction by hand", "手动记账").into())
-                            .on_press(move || {
-                                options.set(false);
-                                finance.set(Some(String::new()));
-                            }),
-                    )
-                    .child(
-                        Btn::ghost()
-                            .size(Size::Small)
-                            .icon(Icon::Scale)
-                            .label(|| copy("Weight by hand", "手动记体重").into())
-                            .on_press(move || {
-                                options.set(false);
-                                weight.set(Some(clock::today()));
-                            }),
-                    )
-                    .child(
-                        Btn::ghost()
-                            .size(Size::Small)
-                            .icon(Icon::Bookmark)
-                            .label(|| copy("Favorite meals", "收藏餐食").into())
-                            .on_press(move || {
-                                options.set(false);
-                                favorites.set(true);
-                            }),
-                    )
+                let tile = |glyph: Icon,
+                            label: fn() -> &'static str,
+                            disabled: Option<std::rc::Rc<dyn Fn() -> bool>>,
+                            press: Box<dyn Fn()>| {
+                    let is_disabled = {
+                        let disabled = disabled.clone();
+                        move || disabled.as_ref().is_some_and(|f| f())
+                    };
+                    button()
+                        .disabled(is_disabled)
+                        .on_press(press)
+                        .flex_1()
+                        .min_w(px(0.0))
+                        .min_h(px(64.0))
+                        .px_1()
+                        .py_2()
+                        .gap(px(6.0))
+                        .items_center()
+                        .justify_center()
+                        .rounded(px(radius::FIELD))
+                        .transition_colors()
+                        .duration(motion::INSTANT)
+                        .hover(|s| s.bg(color::SURFACE_2))
+                        .active(|s| s.bg(color::SUNKEN))
+                        .focus_visible(|s| s.outline(px(2.0)).outline_color(color::INK))
+                        .disabled_style(|s| s.opacity(0.4))
+                        .child(
+                            view()
+                                .size(px(36.0))
+                                .rounded(px(12.0))
+                                .bg(color::SURFACE_2)
+                                .items_center()
+                                .justify_center()
+                                .child(icon(glyph, 18.0, color::INK)),
+                        )
+                        .child(
+                            text(label)
+                                .typo(Type::Caption)
+                                .font_weight(FontWeight::MEDIUM)
+                                .text_color(color::BODY)
+                                .text_center()
+                                .number_of_lines(2),
+                        )
+                };
+                appear(
+                    0,
+                    card()
+                        .rounded(px(radius::WELL))
+                        .p_2()
+                        .gap_1()
+                        .child(
+                            view()
+                                .flex_row()
+                                .gap_1()
+                                .child(tile(
+                                    Icon::Photo,
+                                    || copy("Add photos", "添加照片"),
+                                    Some(std::rc::Rc::new(move || {
+                                        picking.get() || assistant::busy()
+                                    })),
+                                    Box::new(move || {
+                                        options.set(false);
+                                        pick_photos(picking, error);
+                                    }),
+                                ))
+                                .child(tile(
+                                    Icon::Utensils,
+                                    || copy("Meal by hand", "手动记餐"),
+                                    None,
+                                    Box::new(move || {
+                                        options.set(false);
+                                        nav::push(Route::NewMeal {
+                                            day: clock::today(),
+                                            capture: None,
+                                        });
+                                    }),
+                                ))
+                                .child(tile(
+                                    Icon::Wallet,
+                                    || copy("Transaction by hand", "手动记账"),
+                                    None,
+                                    Box::new(move || {
+                                        options.set(false);
+                                        finance.set(Some(String::new()));
+                                    }),
+                                )),
+                        )
+                        .child(
+                            view()
+                                .flex_row()
+                                .gap_1()
+                                .child(tile(
+                                    Icon::Scale,
+                                    || copy("Weight by hand", "手动记体重"),
+                                    None,
+                                    Box::new(move || {
+                                        options.set(false);
+                                        weight.set(Some(clock::today()));
+                                    }),
+                                ))
+                                .child(tile(
+                                    Icon::Bookmark,
+                                    || copy("Favorite meals", "收藏餐食"),
+                                    None,
+                                    Box::new(move || {
+                                        options.set(false);
+                                        favorites.set(true);
+                                    }),
+                                ))
+                                .child(view().flex_1()),
+                        ),
+                )
             },
         ))
         .child(when(
@@ -1011,13 +1152,13 @@ fn composer(
                             } else {
                                 IconBtn::new(Icon::Send, || copy("Send message", "发送消息").into())
                                     .variant(Variant::Primary)
-                                    .on_press(submit)
                                     .disabled(move || {
                                         !assistant::ready()
                                             || empty_input()
                                             || asking.get()
                                             || picking.get()
                                     })
+                                    .on_press(submit)
                                     .into_element()
                             }
                         })),

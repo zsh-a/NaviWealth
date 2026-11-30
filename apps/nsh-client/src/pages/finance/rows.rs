@@ -260,8 +260,12 @@ pub fn transaction_row(
         crate::ui::Icon::Wallet
     };
     row_button(on_press)
-        .px(px(crate::pages::rows::INSET))
+        .mx(px(-crate::pages::rows::PRESS_BLEED))
+        .px(px(
+            crate::pages::rows::INSET + crate::pages::rows::PRESS_BLEED
+        ))
         .py(px(if system_record { 8.0 } else { 10.0 }))
+        .rounded(px(crate::ui::radius::FIELD))
         .min_h(px(if system_record { 60.0 } else { 72.0 }))
         .gap(px(14.0))
         .accessibility_label(move || Some(accessibility.clone().into()))

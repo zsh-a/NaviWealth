@@ -22,17 +22,17 @@ pub mod color {
     }
 
     /// The page: a quiet near-white / near-black.
-    pub const CANVAS: AdaptiveColor = c(0xFAFAF8, 0x0B0B0C);
+    pub const CANVAS: AdaptiveColor = c(0xFAFAF8, 0x0A0A0C);
     /// Objects on the page: sheets, the rows of a group, a pending draft.
-    pub const SURFACE: AdaptiveColor = c(0xFFFFFF, 0x151517);
+    pub const SURFACE: AdaptiveColor = c(0xFFFFFF, 0x161619);
     /// A well inside a surface: detail rows, chips, quiet buttons.
-    pub const SURFACE_2: AdaptiveColor = c(0xF3F3F0, 0x1C1C1F);
-    /// Fields and tracks.
-    pub const SUNKEN: AdaptiveColor = c(0xEDEDEA, 0x19191C);
+    pub const SURFACE_2: AdaptiveColor = c(0xF3F3F0, 0x1F1F24);
+    /// Fields and tracks: recessed beneath SURFACE in both appearances.
+    pub const SUNKEN: AdaptiveColor = c(0xEDEDEA, 0x111114);
     /// Hairlines.
-    pub const LINE: AdaptiveColor = c(0xE6E6E2, 0x26262A);
+    pub const LINE: AdaptiveColor = c(0xE6E6E2, 0x2A2A30);
     /// Stronger edges: unchecked boxes, the grabber.
-    pub const LINE_STRONG: AdaptiveColor = c(0xD1D1CC, 0x3C3C41);
+    pub const LINE_STRONG: AdaptiveColor = c(0xD1D1CC, 0x42424A);
 
     /// Titles and figures.
     pub const INK: AdaptiveColor = c(0x111113, 0xF2F2F0);
@@ -61,13 +61,13 @@ pub mod color {
     pub const ON_ACTION: AdaptiveColor = c(0xFFFFFF, 0x0B0B0C);
 
     /// The tint of floating glass (the dock and its capture button).
-    pub const GLASS: AdaptiveColor = c(0xF6F6F4, 0x222226);
+    pub const GLASS: AdaptiveColor = c(0xF6F6F4, 0x24242A);
     /// Secondary navigation text over translucent material (not ordinary surfaces).
     pub const ON_GLASS_MUTED: AdaptiveColor = c(0x45454A, 0xB8B8BD);
     /// Reflected light on the edge of a floating material.
     pub const GLASS_EDGE: AdaptiveColor = AdaptiveColor {
-        light: super::rgba(0xFFFFFFC8).to_hsla(),
-        dark: super::rgba(0xFFFFFF1F).to_hsla(),
+        light: super::rgba(0xFFFFFFD9).to_hsla(),
+        dark: super::rgba(0xFFFFFF29).to_hsla(),
     };
 
     /// Destructive actions and errors.
@@ -187,11 +187,11 @@ impl Type {
     /// without shouting.
     pub const fn metrics(self) -> (f32, f32, u16, f32) {
         match self {
-            Type::Display => (52.0, 58.0, 300, -2.0),
-            Type::Lead => (34.0, 40.0, 300, -1.2),
-            Type::LargeTitle => (30.0, 36.0, 600, -0.7),
+            Type::Display => (52.0, 58.0, 300, -1.5),
+            Type::Lead => (34.0, 40.0, 300, -1.0),
+            Type::LargeTitle => (30.0, 36.0, 600, -0.6),
             Type::Title => (20.0, 26.0, 600, -0.2),
-            Type::Figure => (22.0, 28.0, 400, -0.4),
+            Type::Figure => (22.0, 28.0, 400, -0.3),
             Type::Headline => (16.0, 22.0, 600, -0.1),
             Type::Body => (15.5, 22.0, 400, 0.0),
             Type::Callout => (14.5, 20.0, 400, 0.0),
@@ -223,6 +223,8 @@ pub mod shadow {
     pub const ACTION: [BoxShadow; 2] = [CONTACT[0], layer(5.0, 10.0, -4.0, 0x2F5BEA38)];
     /// A neutral overlay floats in one direction, clear of the reading surface.
     pub const FLOAT: [BoxShadow; 2] = [CONTACT[0], layer(8.0, 18.0, -6.0, 0x1111131A)];
+    /// Floating navigation depth in dark appearance so glass clears dark surfaces.
+    pub const FLOAT_DARK: [BoxShadow; 1] = [layer(8.0, 22.0, -4.0, 0x0000008C)];
     /// The dock's lifted lens.
     pub const LENS: [BoxShadow; 1] = [layer(6.0, 16.0, -6.0, 0x1111131A)];
 }

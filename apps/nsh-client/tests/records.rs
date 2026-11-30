@@ -308,3 +308,52 @@ fn showing_earlier_adds_days_to_the_filtered_timeline() -> Result<(), String> {
     assert!(!app.shows("text:Show earlier"));
     Ok(())
 }
+
+#[test]
+fn records_empty_state_opens_unified_conversation() -> Result<(), String> {
+    let (mut app, _) = start(Vec::new(), None);
+    app.press("label:Records")?;
+    app.wait_for("Nothing recorded yet")?;
+    app.press("text:New entry")?;
+    app.wait_for("A place for your day")?;
+    Ok(())
+}
+
+#[test]
+fn tapping_spent_today_opens_todays_transactions_in_records() -> Result<(), String> {
+    use navi_finance::{
+        account::{Account, AccountKind, defaults},
+        journal::{self, Entry, Source},
+        repository,
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let (app, _) = start_in(Some(dir.path()), pasta_today(), None);
+    drop(app);
+    let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
+    let cash = Account::new(AccountKind::Assets, "Cash").unwrap();
+    repository::save(
+        &db,
+        &journal::spend(
+            Entry {
+                id: "coffee".into(),
+                at: today().0.at(9, 30, 0, 0),
+                payee: "Coffee".into(),
+                note: String::new(),
+                source: Source::Manual,
+            },
+            &cash,
+            &defaults::expense("餐饮"),
+            3_500,
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    drop(db);
+    let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
+    app.wait_for("label:Spent today, ¥35.00")?;
+    app.press("label:Spent today, ¥35.00")?;
+    app.wait_for("text:All days")?;
+    app.wait_for("text:Coffee")?;
+    assert!(!app.shows("text:Tomato pasta"));
+    Ok(())
+}

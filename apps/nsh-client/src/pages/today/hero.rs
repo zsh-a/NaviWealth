@@ -9,11 +9,14 @@ use crate::{
     data::{finance, meals, settings},
     domain::{format, meal::Day, nutrition::Nutrients},
     i18n::s,
+    nav::{self, Tab},
+    pages::{home::Sheets, rows::PRESS_BLEED},
     ui::{
-        Type, Typo, color,
+        Icon, Type, Typo, color,
         figures::{Scale, counted, stat},
+        icon, radius,
         ring::goal_ring,
-        surface::hairline,
+        surface::{hairline, row_button},
     },
 };
 
@@ -107,9 +110,17 @@ pub fn hero(day: impl Fn() -> Day + Copy + 'static) -> impl IntoElement {
                 .flex_row()
                 .gap_4()
                 .flex_wrap()
-                .child(macro_mark(|| s().protein, move || total().protein))
-                .child(macro_mark(|| s().carbs, move || total().carbs))
-                .child(macro_mark(|| s().fat, move || total().fat))
+                .child(macro_mark(
+                    color::PROTEIN,
+                    || s().protein,
+                    move || total().protein,
+                ))
+                .child(macro_mark(
+                    color::CARBS,
+                    || s().carbs,
+                    move || total().carbs,
+                ))
+                .child(macro_mark(color::FAT, || s().fat, move || total().fat))
         }))
         .child(spending(day))
 }
@@ -118,6 +129,7 @@ pub fn hero(day: impl Fn() -> Day + Copy + 'static) -> impl IntoElement {
 /// balances, adjustments, income and transfers are not spending). A dash
 /// when nothing was spent; absent until the ledger has any entry.
 fn spending(day: impl Fn() -> Day + Copy + 'static) -> impl IntoElement {
+    let sheets = Sheets::get();
     let ledger = computed(|| !finance::transactions_snapshot().is_empty());
     let spent = computed(move || {
         let entries = finance::transactions_snapshot();
@@ -143,32 +155,43 @@ fn spending(day: impl Fn() -> Day + Copy + 'static) -> impl IntoElement {
     when(
         move || ledger.get(),
         move || {
-            view().gap(px(14.0)).child(hairline(0.0)).child(
-                view()
-                    .flex_row()
-                    .items_center()
-                    .justify_between()
-                    .gap_3()
-                    .flex_wrap()
-                    .accessible(true)
-                    .label(move || format!("{}, {}", s().spent_today, value()))
-                    .child(
-                        text(|| s().spent_today)
-                            .typo(Type::Subhead)
-                            .text_color(color::MUTED),
-                    )
-                    .child(
-                        text(value)
-                            .typo(Type::Headline)
-                            .tabular_nums()
-                            .text_color(move || {
-                                if spent.with(Vec::is_empty) {
-                                    color::MUTED
-                                } else {
-                                    color::INK
-                                }
-                            }),
-                    ),
+            view().gap(px(6.0)).child(hairline(0.0)).child(
+                row_button(move || {
+                    nav::select(Tab::Records);
+                    sheets.jump_transactions.set(Some(day()));
+                })
+                .mx(px(-PRESS_BLEED))
+                .px(px(PRESS_BLEED))
+                .py_2()
+                .min_h(px(48.0))
+                .rounded(px(radius::FIELD))
+                .gap_2()
+                .flex_wrap()
+                .accessibility_label(move || {
+                    Some(format!("{}, {}", s().spent_today, value()).into())
+                })
+                .child(
+                    text(|| s().spent_today)
+                        .typo(Type::Subhead)
+                        .text_color(color::MUTED)
+                        .flex_1(),
+                )
+                .child(
+                    text(value)
+                        .typo(Type::Headline)
+                        .tabular_nums()
+                        .text_color(move || {
+                            if spent.with(Vec::is_empty) {
+                                color::MUTED
+                            } else {
+                                color::INK
+                            }
+                        }),
+                )
+                .child(when(
+                    move || !spent.with(Vec::is_empty),
+                    || icon(Icon::ChevronRight, 15.0, color::FAINT),
+                )),
             )
         },
     )
@@ -198,9 +221,20 @@ fn caption(total: Nutrients, logged: bool, goal: Option<f64>) -> String {
     }
 }
 
-fn macro_mark(name: fn() -> &'static str, grams: impl Fn() -> f64 + 'static) -> impl IntoElement {
-    text(move || format!("{} {} g", name(), format::grams(grams())))
-        .typo(Type::Subhead)
-        .tabular_nums()
-        .text_color(color::BODY)
+fn macro_mark(
+    tint: AdaptiveColor,
+    name: fn() -> &'static str,
+    grams: impl Fn() -> f64 + 'static,
+) -> impl IntoElement {
+    view()
+        .flex_row()
+        .items_center()
+        .gap(px(6.0))
+        .child(view().size(px(6.0)).rounded_full().bg(tint))
+        .child(
+            text(move || format!("{} {} g", name(), format::grams(grams())))
+                .typo(Type::Subhead)
+                .tabular_nums()
+                .text_color(color::BODY),
+        )
 }

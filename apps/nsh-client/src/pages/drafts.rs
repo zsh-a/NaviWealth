@@ -39,7 +39,6 @@ pub fn drafts_section(heading: bool) -> impl IntoElement {
                         .flex_row()
                         .items_baseline()
                         .justify_between()
-                        .px(px(4.0))
                         .child(
                             text(|| s().to_confirm)
                                 .typo(Type::Headline)

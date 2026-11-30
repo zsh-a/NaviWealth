@@ -35,7 +35,6 @@ use crate::{
         icon,
         segmented::{Segment, segmented},
         space,
-        surface::card,
     },
 };
 
@@ -113,6 +112,22 @@ pub fn records_tab() -> impl IntoElement {
     let focus = signal(None::<Day>);
     let expanded = signal(BTreeSet::<Day>::new());
     let list = element_ref();
+    let seen = stored(untracked(|| {
+        crate::nav::retap_count(crate::nav::Tab::Records)
+    }));
+    effect(move || {
+        let count = crate::nav::retap_count(crate::nav::Tab::Records);
+        if count != seen.replace(count) {
+            untracked(|| focus.set(None));
+            list.scroll_to(
+                Point {
+                    x: px(0.0),
+                    y: px(0.0),
+                },
+                !untracked(reduce_motion),
+            );
+        }
+    });
     effect(move || {
         let Some(day) = sheets.jump_to.get() else {
             return;
@@ -121,6 +136,24 @@ pub fn records_tab() -> impl IntoElement {
             sheets.jump_to.set(None);
             expanded.update(BTreeSet::clear);
             filter.set(Filter::All);
+            focus.set(Some(day));
+        });
+        list.scroll_to(
+            Point {
+                x: px(0.0),
+                y: px(0.0),
+            },
+            false,
+        );
+    });
+    effect(move || {
+        let Some(day) = sheets.jump_transactions.get() else {
+            return;
+        };
+        untracked(|| {
+            sheets.jump_transactions.set(None);
+            expanded.update(BTreeSet::clear);
+            filter.set(Filter::Transactions);
             focus.set(Some(day));
         });
         list.scroll_to(
@@ -146,7 +179,7 @@ pub fn records_tab() -> impl IntoElement {
     scroll().flex_1().element_ref(&list).child(
         view()
             .px(px(space::GUTTER))
-            .pt_safe_area_plus(px(10.0))
+            .pt_safe_area_plus(px(12.0))
             .pb(move || px(crate::pages::home::dock_top_inset() + 12.0))
             .gap_5()
             .child(
@@ -154,7 +187,6 @@ pub fn records_tab() -> impl IntoElement {
                     .flex_row()
                     .items_center()
                     .gap_2()
-                    .pt_2()
                     .child(
                         text(|| s().records)
                             .flex_1()
@@ -203,17 +235,20 @@ pub fn records_tab() -> impl IntoElement {
                 when(
                     move || timeline.with(|t| t.rows.is_empty()),
                     move || {
+                        let legacy = use_context::<crate::LegacyCaptureMode>().is_some();
                         // The header's 导入账单 already names the import path;
                         // the empty state offers the one universal entry.
-                        card().child(
-                            empty_state(Icon::List, || s().no_records.into()).action(
-                                Btn::primary()
-                                    .label(|| s().new_entry.into())
-                                    .on_press(move || {
+                        empty_state(Icon::List, || s().no_records.into()).action(
+                            Btn::primary()
+                                .label(|| s().new_entry.into())
+                                .on_press(move || {
+                                    if legacy {
                                         sheets.capture_draft.set(None);
                                         sheets.capture.set(true);
-                                    }),
-                            ),
+                                    } else {
+                                        crate::nav::push(crate::nav::Route::Assistant);
+                                    }
+                                }),
                         )
                     },
                 )
@@ -335,7 +370,6 @@ fn day_header(records: &DayHeader) -> impl IntoElement + use<> {
                 .items_center()
                 .gap_2()
                 .min_h(px(32.0))
-                .px(px(4.0))
                 .child(
                     text(title)
                         .typo(Type::Headline)
@@ -355,7 +389,6 @@ fn day_header(records: &DayHeader) -> impl IntoElement + use<> {
                         .flex_row()
                         .flex_wrap()
                         .gap_3()
-                        .px(px(4.0))
                         .child(records.spending.map(|amount| {
                             text(format!(
                                 "{} ¥{}",

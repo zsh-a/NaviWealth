@@ -89,7 +89,7 @@ impl Variant {
                 .lift(&shadow::CONTACT)
                 .dark(|s| s.border_1().border_color(color::LINE)),
             Variant::Glass => element.backdrop_blur(px(18.0)),
-            Variant::Dock => glass(element, Glass::Dock),
+            Variant::Dock => glass(element, Glass::DockAction),
             _ => element,
         }
     }
@@ -350,6 +350,7 @@ pub struct IconBtn {
     variant: Variant,
     label: Label,
     side: f32,
+    disabled: Option<Flag>,
 }
 
 impl IconBtn {
@@ -360,6 +361,7 @@ impl IconBtn {
             variant: Variant::Ghost,
             label: Rc::new(label),
             side: size::TOUCH,
+            disabled: None,
         }
     }
 
@@ -374,15 +376,34 @@ impl IconBtn {
         self
     }
 
+    pub fn disabled(mut self, disabled: impl Fn() -> bool + 'static) -> Self {
+        self.disabled = Some(Rc::new(disabled));
+        self
+    }
+
     pub fn on_press(self, press: impl Fn() + 'static) -> ButtonElement {
         let IconBtn {
             icon: glyph,
             variant,
             label,
             side,
+            disabled,
         } = self;
         let scale = animated_value(1.0);
-        let element = button()
+        let is_disabled = move || disabled.as_ref().is_some_and(|disabled| disabled());
+        let ink = variant.ink();
+        let icon_tint = {
+            let is_disabled = is_disabled.clone();
+            move || {
+                if variant == Variant::Primary && is_disabled() {
+                    color::FAINT
+                } else {
+                    ink
+                }
+            }
+        };
+        let mut element = button()
+            .disabled(is_disabled.clone())
             .accessibility_label(move || Some(label()))
             .on_press_down(move || {
                 press_motion(scale, true, motion::PRESS_SCALE_ICON);
@@ -406,13 +427,23 @@ impl IconBtn {
             .hover(move |s| s.bg(variant.pressed_fill()))
             .active(move |s| variant.pressed_surface(s))
             .focus_visible(|s| s.outline(px(2.0)).outline_color(color::INK))
-            .disabled_style(|s| s.opacity(0.3))
             .child(icon(
                 glyph,
                 if side > 48.0 { 24.0 } else { 22.0 },
-                variant.ink(),
+                icon_tint,
             ));
-        variant.surface(element)
+        element = variant.surface(element);
+        if variant == Variant::Primary {
+            let quiet = move |dim: bool, on: AdaptiveColor| if dim { color::SUNKEN } else { on };
+            let (bg, from, to) = (is_disabled.clone(), is_disabled.clone(), is_disabled);
+            element
+                .bg(move || quiet(bg(), color::ACTION))
+                .gradient_from(move || quiet(from(), color::ACTION_SHEEN))
+                .gradient_to(move || quiet(to(), color::ACTION))
+                .disabled_style(|s| s.shadow_none())
+        } else {
+            element.disabled_style(|s| s.opacity(0.35))
+        }
     }
 }
 

@@ -19,8 +19,10 @@ use super::today::{meal_title, slot_name};
 
 /// A row's thumbnail side.
 pub const THUMB: f32 = 52.0;
-/// Align timeline rows with the surrounding page content.
-pub const INSET: f32 = 4.0;
+/// Align timeline rows flush with the page gutter (soft press bleed extends outside).
+pub const INSET: f32 = 0.0;
+/// Soft horizontal bleed for flat canvas row press highlights.
+pub const PRESS_BLEED: f32 = 8.0;
 /// Where the text of a row with a leading footprint starts; its divider
 /// starts here too, so hairlines underline text rather than icons.
 pub fn text_inset(leading: f32) -> f32 {
@@ -62,8 +64,10 @@ pub fn meal_row(meal: Meal, leading: f32) -> impl IntoElement {
     );
     let photo = meal.photo.clone();
     row_button(move || nav::push(Route::EditMeal(id.clone())))
-        .px(px(INSET))
+        .mx(px(-PRESS_BLEED))
+        .px(px(INSET + PRESS_BLEED))
         .py(px(10.0))
+        .rounded(px(radius::FIELD))
         .gap(px(14.0))
         .accessibility_label(move || Some(label.clone().into()))
         .child(match photo {
@@ -107,8 +111,10 @@ pub fn meal_row(meal: Meal, leading: f32) -> impl IntoElement {
 pub fn weight_row(entry: Weight, open: impl Fn() + 'static) -> impl IntoElement {
     let kg = s().kg(entry.kg);
     row_button(open)
-        .px(px(INSET))
+        .mx(px(-PRESS_BLEED))
+        .px(px(INSET + PRESS_BLEED))
         .py(px(10.0))
+        .rounded(px(radius::FIELD))
         .gap(px(14.0))
         .accessibility_label({
             let label = format!("{}, {kg} kg", s().weight);

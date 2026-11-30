@@ -377,12 +377,12 @@ chosen or system appearance.
 
 | Token | Light | Dark |
 |---|---|---|
-| `CANVAS` | `#FAFAF8` | `#0B0B0C` |
-| `SURFACE` | `#FFFFFF` | `#151517` |
-| `SURFACE_2` | `#F3F3F0` | `#1C1C1F` |
-| `SUNKEN` / `TRACK` | `#EDEDEA` | `#19191C` |
-| `LINE` | `#E6E6E2` | `#26262A` |
-| `LINE_STRONG` | `#D1D1CC` | `#3C3C41` |
+| `CANVAS` | `#FAFAF8` | `#0A0A0C` |
+| `SURFACE` | `#FFFFFF` | `#161619` |
+| `SURFACE_2` | `#F3F3F0` | `#1F1F24` |
+| `SUNKEN` / `TRACK` | `#EDEDEA` | `#111114` |
+| `LINE` | `#E6E6E2` | `#2A2A30` |
+| `LINE_STRONG` | `#D1D1CC` | `#42424A` |
 | `INK` | `#111113` | `#F2F2F0` |
 | `BODY` | `#2B2B2F` | `#D8D8D5` |
 | `MUTED` | `#6B6B70` | `#96969B` |
@@ -393,7 +393,7 @@ chosen or system appearance.
 | `ACTION_PRESSED` | `#2449C9` | `#6A88F0` |
 | `ACTION_SHEEN` | `#4A73F5` | `#93AEFF` |
 | `ON_ACTION` | `#FFFFFF` | `#0B0B0C` |
-| `GLASS` | `#F6F6F4` | `#222226` |
+| `GLASS` | `#F6F6F4` | `#24242A` |
 | `ON_GLASS_MUTED` | `#45454A` | `#B8B8BD` |
 | `DANGER` / `DANGER_SOFT` | `#B0262F` / `#FCEBEB` | `#FF6369` / `#3A1618` |
 | `CAUTION` / `CAUTION_SOFT` | `#8A5810` / `#FFF3DA` | `#FFC046` / `#372809` |
@@ -481,14 +481,18 @@ existing meanings.
 
 | Material | Surface | Edge and light | Lift |
 |---|---|---|---|
-| Dock and its capture button | `GLASS` at 0.84 opacity, 24 pt backdrop blur | 0.75 pt `GLASS_EDGE` around the pill | `shadow::FLOAT` |
+| Dock | `GLASS` at 0.84 opacity, 24 pt backdrop blur | 0.75 pt `GLASS_EDGE` around the pill | `shadow::FLOAT` (light), `shadow::FLOAT_DARK` (dark) |
+| Dock conversation button (`DockAction`) | `SURFACE` at 0.92 opacity, 24 pt backdrop blur | 1 pt cobalt-tinted rim (`ACCENT` 22% light / 34% dark) | `shadow::ACTION` (light), `shadow::FLOAT_DARK` (dark) |
 | Dock lens (while a finger is down) | `SURFACE` at 0.46 over the glass, replacing the `ACCENT_SOFT` platter | 0.75 pt `GLASS_EDGE` | `shadow::LENS` |
 | Sheet | Opaque `SURFACE`, no backdrop blur or highlight wash | Shared modal scrim at 30% in light, 55% in dark | None: a large blurred shadow is costly to redraw while the sheet moves with the keyboard |
 | Media controls and captions | `MEDIA_SCRIM` at 0.64 opacity, 18 pt backdrop blur; pressed buttons use 0.74 opacity | White `ON_MEDIA`; caption secondary text at 0.8 opacity | No additional shadow |
 
-The glass edge is white at `#C8` alpha in light appearance and `#1F`
-in dark. No canvas-colored fade covers the content beneath the dock;
-scroll clearance still lets the final row move fully above it.
+The glass edge is white at `#D9` alpha in light appearance and `#29`
+in dark. A soft pointer-transparent `CANVAS` gradient feather sits behind
+the floating dock so scrolling text dissolves cleanly instead of peeking
+through the bottom gap; scroll clearance still lets the final row move
+fully above it. Re-tapping the already-active tab smoothly scrolls that
+tab back to the top (and clears a focused day in Records).
 Inactive dock labels use `ON_GLASS_MUTED` (`#45454A` light / `#B8B8BD` dark)
 for legibility through the tint. The chosen tab rests on an opaque
 `ACCENT_SOFT` platter with its filled glyph and label in `ACCENT_INK`; the
@@ -516,7 +520,8 @@ dark appearance.
 |---|---|---|
 | `CONTACT` | `(0, 1, 2, 0, #1111130A)` | Pending drafts, small raised controls and pressed primary buttons |
 | `ACTION` | `CONTACT` and `(0, 5, 10, -4, #2F5BEA38)` | Cobalt actions and compact capture confirmation |
-| `FLOAT` | `CONTACT` and `(0, 8, 18, -6, #1111131A)` | Dock, floating capture button, pickers and transient notices |
+| `FLOAT` | `CONTACT` and `(0, 8, 18, -6, #1111131A)` | Dock, pickers and transient notices |
+| `FLOAT_DARK` | `(0, 8, 22, -4, #0000008C)` | Floating dock and conversation button in dark appearance |
 | `LENS` | `(0, 6, 16, -6, #1111131A)` | Dock lens while following a press |
 
 ## Components (`src/ui/`)
@@ -533,7 +538,11 @@ action, usually Undo), `spinner`, `shimmer` + `skeleton`, `badge`,
 value), `macro_tiles`, the energy `ring` (an accent arc), and one icon
 family (24 pt line glyphs, plus four filled tab glyphs for the dock). Exclusive
 choices in page headers, filters and forms use accent text and a sliding 2 pt
-underline. Tabs keep 48 pt minimum touch heights and labels can wrap. New
+underline anchored on a 0.5 pt `LINE` baseline rail. Tabs keep 48 pt minimum
+touch heights and labels can wrap. Disclosure chevrons rotate smoothly over
+`motion::FAST` (instant with reduced motion). Flat canvas list rows use an 8 pt
+horizontal press bleed with rounded field corners. Primary icon buttons share
+the quiet `SUNKEN`/`FAINT` disabled state of primary buttons. New
 account forms label the account type and currency separately. Compact choices
 such as food portions and chart ranges use an accent fill on the current value.
 Portion shortcuts wrap in groups of three when space is tight. Pushed pages
