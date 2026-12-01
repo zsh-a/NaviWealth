@@ -49,6 +49,8 @@ pub enum Route {
     AssetHistory {
         comparison: Option<(Day, Day)>,
     },
+    AssetSnapshots,
+    AssetAllocation,
     ClosedHoldings,
     StatementImport,
     PricesAndRates(Option<String>),

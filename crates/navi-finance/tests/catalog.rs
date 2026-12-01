@@ -295,3 +295,47 @@ fn verified_prepared_install_is_atomic_on_write_failure() {
         before.header.checksum
     );
 }
+
+#[test]
+fn unbind_archives_provider_marks_and_preserves_manual_prices() {
+    let c = db();
+    c.execute_batch(navi_finance::currency::SCHEMA).unwrap();
+    c.execute_batch(navi_finance::market::SCHEMA).unwrap();
+    c.execute_batch(navi_finance::history::SCHEMA).unwrap();
+    let sec = Security::new("s-2", "Index").unwrap();
+    c.execute(
+        "INSERT INTO finance_accounts VALUES(?1)",
+        [sec.account.as_str()],
+    )
+    .unwrap();
+    c.execute(
+        "INSERT INTO finance_securities VALUES(?1,?2,?3,?4)",
+        navi_storage::sqlite::params![sec.id, sec.name, "index", sec.account.as_str()],
+    )
+    .unwrap();
+    let b = SecurityBinding {
+        security: sec.id.clone(),
+        market: "cn_a".into(),
+        symbol: "510300".into(),
+        currency: "CNY".into(),
+    };
+    catalog::bind(&c, &b).unwrap();
+    c.execute(
+        "INSERT INTO finance_quotes VALUES(?1,'2026-01-01',4000000)",
+        [&sec.id],
+    )
+    .unwrap();
+    c.execute(
+        "INSERT INTO finance_market_quotes VALUES(?1,'510300.SH','CNY','tencent',4500000,'2026-01-02T07:00:00Z','2026-01-02T07:01:00Z',0,'2026-01-02')",
+        [&sec.id],
+    )
+    .unwrap();
+    assert!(catalog::unbind(&c, &sec.id).unwrap());
+    assert!(!catalog::unbind(&c, &sec.id).unwrap());
+    assert!(catalog::bindings(&c).unwrap().is_empty());
+    assert!(navi_finance::market::load(&c).unwrap().is_empty());
+    assert_eq!(holdings::store::load(&c).unwrap().quotes.len(), 1);
+    let audits = navi_finance::history::audit(&c).unwrap();
+    assert!(audits.iter().any(|r| r.kind == "market_quote_unbound"));
+    catalog::validate(&c).unwrap();
+}

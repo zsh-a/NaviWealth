@@ -1,32 +1,60 @@
 use super::*;
+use crate::data::market::PriceSource;
 
-pub fn section() -> impl IntoElement {
+pub fn section(subtotal: Option<String>) -> impl IntoElement {
     dynamic(move || {
         let book = finance::holdings_snapshot();
         let day = clock::today();
         let sources = crate::data::market::PriceSources::current();
+        let subtotal = subtotal.clone();
         untracked(move || {
-            view()
-                .child(super::super::assets::asset_group_title(|| s().holdings))
-                .children(book.securities.iter().filter_map(|sec| {
+            let open: Vec<_> = book
+                .securities
+                .iter()
+                .filter_map(|sec| {
                     let p = book.position(sec, day.0).expect("validated holdings");
-                    if p.quantity == 0 {
-                        return None;
-                    }
+                    (p.quantity != 0).then_some((sec, p))
+                })
+                .collect();
+            let last_index = open.len().saturating_sub(1);
+            view()
+                .child(super::super::assets::asset_group_header(
+                    || s().holdings,
+                    subtotal,
+                ))
+                .children(open.into_iter().enumerate().map(|(index, (sec, p))| {
                     let id = sec.id.clone();
                     let status = p
                         .quote
                         .as_ref()
                         .map(|q| quote_caption(q, &sources, false))
                         .unwrap_or_else(|| s().unpriced.into());
-                    Some(super::super::assets::asset_row(
-                        sec.name.clone(),
-                        crate::ui::currency::format(p.value.unwrap_or(p.cost), sec.currency()),
-                        status,
-                        true,
-                        Icon::Chart,
-                        move || nav::push(Route::Holding(id.clone())),
-                    ))
+                    // Show price provenance only when manual, stale, or falling back to cost;
+                    // fresh automatic quotes stay quiet so unrealized P&L leads cleanly.
+                    let (show_status, status_tint) = match p.quote.as_ref() {
+                        None => (true, color::CAUTION),
+                        Some(q) => {
+                            let source = sources.source(q);
+                            let manual = matches!(source, Some(PriceSource::Manual));
+                            let stale = q.day < day.0;
+                            (manual || stale, color::MUTED)
+                        }
+                    };
+                    let pnl = p
+                        .unrealized()
+                        .map(|_| unrealized_display(&p, sec.currency()));
+                    view()
+                        .child(super::super::assets::asset_row_detailed(
+                            sec.name.clone(),
+                            crate::ui::currency::format(p.value.unwrap_or(p.cost), sec.currency()),
+                            pnl,
+                            status,
+                            show_status,
+                            status_tint,
+                            Icon::Chart,
+                            move || nav::push(Route::Holding(id.clone())),
+                        ))
+                        .child((index < last_index).then(super::super::assets::asset_divider))
                 }))
                 .into_element()
         })
@@ -57,17 +85,25 @@ fn closed_list() -> AnyElement {
             .text_color(color::MUTED)
             .into_element();
     }
+    let last_index = closed.len() - 1;
     view()
-        .children(closed.into_iter().map(|(at, security)| {
-            super::super::assets::asset_row(
-                security.name,
-                s().axis_date(Day(at.date()), true),
-                s().holding_closed.into(),
-                false,
-                Icon::Chart,
-                move || nav::push(Route::Holding(security.id.clone())),
-            )
-        }))
+        .children(
+            closed
+                .into_iter()
+                .enumerate()
+                .map(|(index, (at, security))| {
+                    view()
+                        .child(super::super::assets::asset_row(
+                            security.name,
+                            s().axis_date(Day(at.date()), true),
+                            s().holding_closed.into(),
+                            false,
+                            Icon::Chart,
+                            move || nav::push(Route::Holding(security.id.clone())),
+                        ))
+                        .child((index < last_index).then(super::super::assets::asset_divider))
+                }),
+        )
         .into_element()
 }
 

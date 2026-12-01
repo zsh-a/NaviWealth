@@ -67,7 +67,12 @@ fn snapshot_page(before: Option<valuation::Cursor>, from: Date, to: Date) -> Any
     let more = rows.len() > PAGE_SIZE;
     rows.truncate(PAGE_SIZE);
     let cursor = rows.last().map(valuation::Summary::cursor);
-    let mut page = view().gap_2().children(rows.into_iter().map(snapshot_row));
+    let last_index = rows.len().saturating_sub(1);
+    let mut page = view().children(rows.into_iter().enumerate().map(|(index, row)| {
+        view()
+            .child(snapshot_row(row))
+            .child((index < last_index).then(|| crate::ui::surface::hairline(0.0)))
+    }));
     if more {
         let opened = signal(false);
         page = page.child(dynamic(move || {
@@ -102,18 +107,22 @@ fn snapshot_row(b: valuation::Summary) -> AnyElement {
     let details = signal(false);
     view()
         .gap_2()
-        .py_3()
+        .py_2()
         .child(
             crate::ui::surface::row_button(move || details.update(|v| *v = !*v))
-                .px_0()
+                .mx(px(-crate::pages::rows::PRESS_BLEED))
+                .px(px(crate::pages::rows::PRESS_BLEED))
+                .py_2()
+                .rounded(px(crate::ui::radius::FIELD))
+                .min_h(px(56.0))
                 .child(
                     view()
-                        .gap_1()
+                        .gap(px(2.0))
                         .flex_1()
                         .child(
                             text(format!("{} {at}", copy("Recorded at", "留存于")))
-                                .typo(Type::Subhead)
-                                .text_color(color::BODY),
+                                .typo(Type::Caption)
+                                .text_color(color::MUTED),
                         )
                         .child(
                             text(format!(
@@ -129,7 +138,8 @@ fn snapshot_row(b: valuation::Summary) -> AnyElement {
                                 ),
                                 partial
                             ))
-                            .typo(Type::Body)
+                            .typo(Type::Headline)
+                            .tabular_nums()
                             .text_color(color::INK),
                         ),
                 )

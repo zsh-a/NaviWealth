@@ -276,9 +276,13 @@ fn short_history_names_the_first_convertible_day_in_its_change() -> Result<(), S
     .unwrap();
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), Some(stub()));
     app.press("label:Assets")?;
+    let expected_date = if first_complete.year() == today().0.year() {
+        first_complete.strftime("%b %-d").to_string()
+    } else {
+        first_complete.strftime("%b %-d, %Y").to_string()
+    };
     app.wait_for(&format!(
-        "Since {} +¥7,000.00",
-        first_complete.strftime("%b %-d, %Y")
+        "label:Asset changes, Since {expected_date} +¥7,000.00"
     ))?;
     app.press("label:/^Asset changes, Since/")?;
     app.wait_for("text:+¥7,000.00")?;

@@ -89,8 +89,9 @@ fn archived_list() -> AnyElement {
     let today = clock::today().0;
     let balances = journal::balances(entries.iter().filter(|t| t.at.date() <= today));
     let checks = finance::checks_snapshot();
+    let last_index = accounts.len() - 1;
     view()
-        .children(accounts.iter().map(|a| {
+        .children(accounts.iter().enumerate().map(|(index, a)| {
             let balance = balances
                 .get(a)
                 .copied()
@@ -99,20 +100,18 @@ fn archived_list() -> AnyElement {
                 .map(|v| crate::ui::currency::format(assets::displayed(a, v), a.currency()))
                 .unwrap_or_else(|| "—".into());
             let purpose = crate::ui::account_purpose::description(a, finance::account_purpose(a));
-            let glyph = if a.kind() == AccountKind::Liabilities {
-                Icon::CreditCard
-            } else {
-                Icon::Wallet
-            };
+            let glyph = account_icon(a, finance::account_purpose(a));
             let route = a.to_string();
-            asset_row(
-                a.name().to_owned(),
-                value,
-                format!("{purpose} · {}", a.currency()),
-                true,
-                glyph,
-                move || nav::push(Route::Account(route.clone())),
-            )
+            view()
+                .child(asset_row(
+                    a.name().to_owned(),
+                    value,
+                    format!("{purpose} · {}", a.currency()),
+                    true,
+                    glyph,
+                    move || nav::push(Route::Account(route.clone())),
+                ))
+                .child((index < last_index).then(asset_divider))
         }))
         .into_element()
 }

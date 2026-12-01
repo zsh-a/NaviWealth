@@ -223,6 +223,32 @@ pub fn remove_trade(id: &str) -> Result<(), navi_finance::holdings::Error> {
     reflect(saved);
     Ok(())
 }
+pub fn update_trade(
+    trade: &navi_finance::holdings::Trade,
+) -> Result<(), navi_finance::holdings::Error> {
+    let saved = db::with(|c| {
+        navi_finance::holdings::store::update_trade(c, trade, super::clock::today().0)
+    })
+    .ok_or(navi_finance::holdings::Error::Invalid)??;
+    reflect(saved);
+    Ok(())
+}
+pub fn restore_trade(
+    trade: &navi_finance::holdings::Trade,
+) -> Result<(), navi_finance::holdings::Error> {
+    let saved = db::with(|c| {
+        navi_finance::holdings::store::restore_trade(c, trade, super::clock::today().0)
+    })
+    .ok_or(navi_finance::holdings::Error::Invalid)??;
+    reflect(saved);
+    Ok(())
+}
+pub fn rename_security(id: &str, name: &str) -> Result<(), navi_finance::holdings::Error> {
+    let saved = db::with(|c| navi_finance::holdings::store::rename_security(c, id, name))
+        .ok_or(navi_finance::holdings::Error::Invalid)??;
+    reflect(saved);
+    Ok(())
+}
 pub fn set_quote(
     quote: &navi_finance::holdings::Quote,
 ) -> Result<(), navi_finance::holdings::Error> {
@@ -231,6 +257,23 @@ pub fn set_quote(
             .ok_or(navi_finance::holdings::Error::Invalid)??;
     reflect(saved);
     Ok(())
+}
+pub fn remove_quote(
+    quote: &navi_finance::holdings::Quote,
+) -> Result<(), navi_finance::holdings::Error> {
+    let saved = db::with(|c| navi_finance::holdings::store::remove_quote(c, quote))
+        .ok_or(navi_finance::holdings::Error::Invalid)??;
+    reflect(saved);
+    Ok(())
+}
+pub fn manual_quotes_for(security: &str) -> Vec<navi_finance::holdings::Quote> {
+    let book = holdings_snapshot();
+    db::with(|c| navi_finance::holdings::store::manual_quotes(c, &book.securities))
+        .and_then(Result::ok)
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|q| q.security == security)
+        .collect()
 }
 
 #[cfg(test)]

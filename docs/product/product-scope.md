@@ -95,9 +95,12 @@ Updated 2026-11-28.
   intake now and spending beside it once the ledger exists.
 - No hidden gestures: every action is a visible control, nothing depends on
   a long press. Settings keep each change as it is made; there is no Save.
-- Assets leads with net worth, compact totals and a continuous list of cash
-  accounts, open holdings and debts. Cost/quantity and normal check dates are
-  details; manual-price dates, cost fallback and unchecked status remain visible.
+- Assets leads with net worth, compact totals, an optional segmented asset
+  allocation ribbon (shown when two or more asset buckets or currencies exist,
+  opening an interactive By type / By currency breakdown of positive convertible
+  assets) and a continuous list of cash accounts, open holdings and debts.
+  Cost/quantity and normal check dates are details; manual-price dates, cost
+  fallback and unchecked status remain visible.
   Manage offers creation and prices and rates. When positions are fully sold,
   it also shows their count and history ordered by latest closing date.
   Asset changes opens the
@@ -390,7 +393,7 @@ The full target is:
 | Domain opt-in, `DomainPack` registry, command palette, Life signals | Fixed composition of four tabs |
 | Web and iOS | Decided 2026-11-13 |
 | Flutter client and the Sync v3 backend | Retired 2026-11-15; archive at the `flutter-final` tag |
-| Allocation display by asset class and currency | Answers no daily or weekly question; net worth and holdings answer "what do I own" |
+| Multi-axis portfolio analytics / rebalance targets | Replaced by the concise Instrument asset allocation view (authorized 2026-12-01) covering positive assets by type and currency |
 | Broker statement import for trades | Fewer than ten trades a year; holdings stay manual entry |
 | One-time Flutter data import | Flutter retires directly after archiving its backup  |
 

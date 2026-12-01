@@ -971,6 +971,19 @@ pub fn price_editor(
                             .on_press(close),
                     );
                 let title = stored(format!("{} · {}", sec.name, sec.currency()));
+                let sec_id = stored(sec.id.clone());
+                let sec_currency = sec.currency();
+                let manual_quotes = computed(move || {
+                    let _ = finance::holdings_snapshot();
+                    sec_id.with(|id| finance::manual_quotes_for(id))
+                });
+                let withdraw_target = computed(move || {
+                    let quotes = manual_quotes.get();
+                    let picked = day.get().parse::<Day>().ok().map(|d| d.0);
+                    picked
+                        .and_then(|d| quotes.iter().find(|q| q.day == d).cloned())
+                        .or_else(|| quotes.last().cloned())
+                });
                 let body = dynamic(move || {
                     let show = calendar.get();
                     untracked(move || {
@@ -1002,7 +1015,9 @@ pub fn price_editor(
                                     calendar.set(true);
                                 })
                                 .accessibility_label(|| Some(s().price_date.into()))
-                                .px_0()
+                                .mx(px(-crate::pages::rows::PRESS_BLEED))
+                                .px(px(crate::pages::rows::PRESS_BLEED))
+                                .rounded(px(crate::ui::radius::FIELD))
                                 .child(
                                     text(|| s().price_date)
                                         .typo(Type::Body)
@@ -1013,13 +1028,113 @@ pub fn price_editor(
                                     text(move || {
                                         day.get()
                                             .parse::<Day>()
-                                            .map(|d| s().short_date(d))
+                                            .map(|d| {
+                                                s().axis_date(
+                                                    d,
+                                                    d.0.year() != clock::today().0.year(),
+                                                )
+                                            })
                                             .unwrap_or_default()
                                     })
                                     .typo(Type::Body)
                                     .text_color(color::INK),
-                                ),
+                                )
+                                .child(crate::ui::icon(
+                                    Icon::ChevronRight,
+                                    15.0,
+                                    color::FAINT,
+                                )),
                             )
+                            .child(dynamic(move || {
+                                let Some(existing) = withdraw_target.get() else {
+                                    return view().into_element();
+                                };
+                                let date_str = s().axis_date(
+                                    Day(existing.day),
+                                    existing.day.year() != clock::today().0.year(),
+                                );
+                                let price_str = crate::ui::currency::unit_price(
+                                    existing.price,
+                                    sec_currency,
+                                );
+                                view()
+                                    .pt_2()
+                                    .gap_2()
+                                    .child(hairline(0.0))
+                                    .child(
+                                        view()
+                                            .flex_row()
+                                            .items_center()
+                                            .gap_2()
+                                            .style_when(
+                                                || font_scale() > 1.2,
+                                                |s| s.flex_col().items_start().gap_1(),
+                                            )
+                                            .child(
+                                                view()
+                                                    .flex_1()
+                                                    .min_w(px(0.0))
+                                                    .gap(px(2.0))
+                                                    .child(
+                                                        text(|| {
+                                                            copy(
+                                                                "Recorded manual price",
+                                                                "已录手动价格",
+                                                            )
+                                                        })
+                                                        .typo(Type::Caption)
+                                                        .text_color(color::MUTED),
+                                                    )
+                                                    .child(
+                                                        text(format!("{date_str} · {price_str}"))
+                                                            .typo(Type::Subhead)
+                                                            .tabular_nums()
+                                                            .text_color(color::BODY),
+                                                    ),
+                                            )
+                                            .child(
+                                                Btn::ghost()
+                                                    .size(crate::ui::Size::Small)
+                                                    .label(|| {
+                                                        copy("Withdraw", "撤回手动价").into()
+                                                    })
+                                                    .on_press(move || {
+                                                        match finance::remove_quote(&existing) {
+                                                            Ok(()) => {
+                                                                dismiss_keyboard();
+                                                                open.set(false);
+                                                                show_toast(
+                                                                    copy(
+                                                                        "Manual price withdrawn",
+                                                                        "已撤销手动价格",
+                                                                    ),
+                                                                    None,
+                                                                );
+                                                            }
+                                                            Err(cause) => {
+                                                                log::error!(
+                                                                    "holdings: withdraw price failed: {cause}"
+                                                                );
+                                                                error.set(Some(
+                                                                    failure(&cause).into(),
+                                                                ));
+                                                            }
+                                                        }
+                                                    })
+                                                    .min_h(px(48.0))
+                                                    .accessibility_label(|| {
+                                                        Some(
+                                                            copy(
+                                                                "Withdraw manual price",
+                                                                "撤回手动价格",
+                                                            )
+                                                            .into(),
+                                                        )
+                                                    }),
+                                            ),
+                                    )
+                                    .into_element()
+                            }))
                             .into_element()
                     })
                 });
@@ -1066,6 +1181,520 @@ pub fn price_editor(
                             }),
                     );
                 task_sheet(move || open.get(), close, header, body, action).into_element()
+            })
+        },
+    )
+}
+
+/// Compact sheet to rename a holding or unlink its catalog code while keeping
+/// its trades, cost basis, currency and manual prices intact.
+pub fn holding_editor(
+    open: Signal<bool>,
+    security: impl Fn() -> Option<Security> + Copy + 'static,
+) -> impl IntoElement {
+    retained(
+        move || open.get().then_some(()),
+        move |_| {
+            untracked(move || {
+                let Some(sec) = security() else {
+                    return view().into_element();
+                };
+                let sec_id = stored(sec.id.clone());
+                let original_name = stored(sec.name.clone());
+                let sec_currency = sec.currency();
+                let name = signal(sec.name);
+                let focus = initial_focus();
+                let error = signal(None::<String>);
+                let asking = signal(false);
+                let dirty =
+                    move || original_name.with(|saved| saved != name.get_untracked().trim());
+                let close = guarded(dirty, move || open.set(false));
+                let binding = computed(move || {
+                    sec_id.with(|id| catalog::bindings().into_iter().find(|b| b.security == *id))
+                });
+                let header = view()
+                    .flex_row()
+                    .items_center()
+                    .gap_2()
+                    .child(
+                        text(|| copy("Edit holding", "编辑持仓"))
+                            .typo(Type::Title)
+                            .text_color(color::INK)
+                            .flex_1(),
+                    )
+                    .child(Btn::ghost().label(|| s().cancel.into()).on_press(close));
+                let body = view()
+                    .gap_4()
+                    .child(field(
+                        || s().security_name,
+                        text_input(name)
+                            .element_ref(&focus)
+                            .label(|| s().security_name),
+                    ))
+                    .child(
+                        text(format!("{} · {}", s().currency_label, sec_currency.code()))
+                            .typo(Type::Caption)
+                            .text_color(color::MUTED),
+                    )
+                    .child(dynamic(move || {
+                        let Some(b) = binding.get() else {
+                            return view().into_element();
+                        };
+                        let summary = format!(
+                            "{} · {} · {}",
+                            crate::i18n::catalog::market(&b.market),
+                            b.symbol,
+                            b.currency
+                        );
+                        view()
+                            .pt_2()
+                            .gap_2()
+                            .child(hairline(0.0))
+                            .child(
+                                text(summary)
+                                    .typo(Type::Caption)
+                                    .text_color(color::MUTED),
+                            )
+                            .child(
+                                Btn::ghost()
+                                    .label(|| copy("Unlink code", "解除代码关联").into())
+                                    .disabled(move || asking.get())
+                                    .on_press(move || {
+                                        if asking.get_untracked() {
+                                            return;
+                                        }
+                                        asking.set(true);
+                                        dismiss_keyboard();
+                                        let answer = alert_dialog()
+                                            .title(copy("Unlink this code?", "解除代码关联？"))
+                                            .description(copy(
+                                                "Automatic quotes will stop and provider marks will be archived. Your trades, cost and manual prices stay intact.",
+                                                "将停止自动获取行情并归档已有行情报价，原有交易、成本和手动价格会完整保留。",
+                                            ))
+                                            .cancel("keep", s().cancel)
+                                            .destructive(
+                                                "unlink",
+                                                copy("Unlink code", "解除代码关联"),
+                                            )
+                                            .show();
+                                        spawn(async move {
+                                            let confirmed = answer
+                                                .await
+                                                .is_ok_and(|r| r.action.as_deref() == Some("unlink"));
+                                            asking.set(false);
+                                            if !confirmed {
+                                                return;
+                                            }
+                                            match sec_id.with(|id| catalog::unbind(id)) {
+                                                Ok(_) => {
+                                                    open.set(false);
+                                                    show_toast(
+                                                        copy("Code unlinked", "已解除代码关联"),
+                                                        None,
+                                                    );
+                                                }
+                                                Err(cause) => {
+                                                    log::warn!("holdings: unbind failed: {cause}");
+                                                    error.set(Some(
+                                                        s().error_transaction_storage.into(),
+                                                    ));
+                                                }
+                                            }
+                                        });
+                                    }),
+                            )
+                            .into_element()
+                    }));
+                let action = view()
+                    .gap_2()
+                    .child(note(move || error.get().map(Into::into), || true))
+                    .child(
+                        Btn::primary()
+                            .label(|| s().save_account_changes.into())
+                            .disabled(move || {
+                                let trimmed = name.get();
+                                let trimmed = trimmed.trim();
+                                trimmed.is_empty() || original_name.with(|saved| saved == trimmed)
+                            })
+                            .on_press(move || {
+                                let trimmed = name.get_untracked();
+                                match sec_id.with(|id| finance::rename_security(id, &trimmed)) {
+                                    Ok(()) => {
+                                        dismiss_keyboard();
+                                        open.set(false);
+                                        show_toast(copy("Holding updated", "持仓已更新"), None);
+                                    }
+                                    Err(cause) => {
+                                        log::error!("holdings: rename failed: {cause}");
+                                        error.set(Some(failure(&cause).into()));
+                                    }
+                                }
+                            }),
+                    );
+                crate::ui::sheet::fitted_task_sheet(move || open.get(), close, header, body, action)
+                    .into_element()
+            })
+        },
+    )
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum EditPanel {
+    Main,
+    Date,
+    Cash,
+}
+
+/// Edits an existing saved trade (quantity, price/dividend, fee, date, and
+/// settlement cash account) atomically while preserving its id and security.
+pub fn trade_edit_editor(open: Signal<Option<Trade>>) -> impl IntoElement {
+    retained(
+        move || open.get(),
+        move |initial| {
+            untracked(move || {
+                let book = finance::holdings_snapshot();
+                let Some(sec) = book
+                    .securities
+                    .iter()
+                    .find(|s| s.id == initial.security)
+                    .cloned()
+                else {
+                    return view().into_element();
+                };
+                let sec_currency = sec.currency();
+                let kind = signal(initial.kind);
+                let currency = signal(sec_currency);
+                let quantity = signal(if initial.kind == Kind::Dividend {
+                    String::new()
+                } else {
+                    holdings::format_units(initial.quantity)
+                });
+                let price = signal(if initial.kind == Kind::Dividend {
+                    String::new()
+                } else {
+                    holdings::format_units(initial.price)
+                });
+                let dividend = signal(if initial.kind == Kind::Dividend {
+                    money::format(initial.amount)
+                } else {
+                    String::new()
+                });
+                let fee = signal(if initial.fee == 0 {
+                    String::new()
+                } else {
+                    money::format(initial.fee)
+                });
+                let cash = signal(initial.cash.clone());
+                let day = signal(Day(initial.at.date()).to_string());
+                let original_qty = stored(quantity.get());
+                let original_price = stored(price.get());
+                let original_div = stored(dividend.get());
+                let original_fee = stored(fee.get());
+                let original_day = stored(day.get());
+                let original_cash = stored(initial.cash.clone());
+                let original = stored(initial);
+                let panel = signal(EditPanel::Main);
+                let error = signal(None::<String>);
+                let dirty = move || {
+                    original_qty.with(|v| v != &quantity.get_untracked())
+                        || original_price.with(|v| v != &price.get_untracked())
+                        || original_div.with(|v| v != &dividend.get_untracked())
+                        || original_fee.with(|v| v != &fee.get_untracked())
+                        || original_day.with(|v| v != &day.get_untracked())
+                        || original_cash.with(|v| *v != cash.get_untracked())
+                };
+                let discard = guarded(dirty, move || open.set(None));
+                let close = move || {
+                    if panel.get_untracked() != EditPanel::Main {
+                        panel.set(EditPanel::Main);
+                        error.set(None);
+                    } else {
+                        discard();
+                    }
+                };
+                let header = view()
+                    .flex_row()
+                    .items_center()
+                    .gap_2()
+                    .child(
+                        text(move || match panel.get() {
+                            EditPanel::Date => s().transaction_date,
+                            EditPanel::Cash => s().cash_account,
+                            EditPanel::Main => copy("Edit trade", "编辑交易"),
+                        })
+                        .typo(Type::Title)
+                        .text_color(color::INK)
+                        .flex_1(),
+                    )
+                    .child(
+                        Btn::ghost()
+                            .label(move || {
+                                if panel.get() != EditPanel::Main {
+                                    s().back.into()
+                                } else {
+                                    s().cancel.into()
+                                }
+                            })
+                            .on_press(close),
+                    );
+                let subtitle = stored(format!(
+                    "{} · {} · {}",
+                    kind_label(kind.get_untracked()),
+                    sec.name,
+                    sec_currency.code()
+                ));
+                let body = dynamic(move || {
+                    let active = panel.get();
+                    untracked(move || match active {
+                        EditPanel::Date => super::super::finance::date_picker(day, move || {
+                            panel.set(EditPanel::Main);
+                        })
+                        .into_element(),
+                        EditPanel::Cash => {
+                            let accounts = settlement_accounts(sec_currency);
+                            let chosen = cash.get_untracked();
+                            let mut list = view().gap_1();
+                            if accounts.is_empty() {
+                                list = list.child(
+                                    text(copy(
+                                        "No settlement accounts in this currency.",
+                                        "当前币种暂无结算账户。",
+                                    ))
+                                    .typo(Type::Body)
+                                    .text_color(color::MUTED)
+                                    .py_4(),
+                                );
+                            }
+                            for account in accounts {
+                                let selected = chosen.as_ref() == Some(&account);
+                                let purpose = finance::account_purpose(&account);
+                                let detail = format!(
+                                    "{} · {}",
+                                    purpose.map(purpose_label).unwrap_or(s().asset_account),
+                                    account.currency().code()
+                                );
+                                let name = account.name().to_owned();
+                                let label = format!("{name}, {detail}");
+                                list = list.child(
+                                    row_button(move || {
+                                        cash.set(Some(account.clone()));
+                                        error.set(None);
+                                        panel.set(EditPanel::Main);
+                                    })
+                                    .accessibility_label(Some(label.into()))
+                                    .mx(px(-crate::pages::rows::PRESS_BLEED))
+                                    .px(px(crate::pages::rows::PRESS_BLEED))
+                                    .rounded(px(crate::ui::radius::FIELD))
+                                    .min_h(px(52.0))
+                                    .child(
+                                        view()
+                                            .flex_1()
+                                            .min_w(px(0.0))
+                                            .gap(px(2.0))
+                                            .child(text(name).typo(Type::Body).text_color(
+                                                if selected {
+                                                    color::ACCENT_INK
+                                                } else {
+                                                    color::INK
+                                                },
+                                            ))
+                                            .child(
+                                                text(detail)
+                                                    .typo(Type::Caption)
+                                                    .text_color(color::MUTED),
+                                            ),
+                                    )
+                                    .child(selected.then(
+                                        || crate::ui::icon(Icon::Check, 18.0, color::ACCENT_INK),
+                                    )),
+                                );
+                            }
+                            list.into_element()
+                        }
+                        EditPanel::Main => {
+                            let is_dividend = kind.get_untracked() == Kind::Dividend;
+                            let is_opening = kind.get_untracked() == Kind::Opening;
+                            view()
+                                .gap_3()
+                                .child(
+                                    text(subtitle.with(|v| v.clone()))
+                                        .typo(Type::Subhead)
+                                        .text_color(color::MUTED),
+                                )
+                                .child(if is_dividend {
+                                    decimal(dividend, || s().dividend_amount).into_element()
+                                } else {
+                                    let price_label = if is_opening {
+                                        || s().unit_cost
+                                    } else {
+                                        || s().trade_price
+                                    };
+                                    view()
+                                        .flex_row()
+                                        .gap_3()
+                                        .style_when(|| font_scale() > 1.2, |s| s.flex_col())
+                                        .child(
+                                            view()
+                                                .flex_1()
+                                                .min_w(px(0.0))
+                                                .child(decimal(quantity, || s().quantity)),
+                                        )
+                                        .child(
+                                            view()
+                                                .flex_1()
+                                                .min_w(px(0.0))
+                                                .child(decimal(price, price_label)),
+                                        )
+                                        .into_element()
+                                })
+                                .child((!is_opening).then(|| {
+                                    row_button(move || {
+                                        dismiss_keyboard();
+                                        panel.set(EditPanel::Cash);
+                                    })
+                                    .accessibility_label(|| Some(s().cash_account.into()))
+                                    .mx(px(-crate::pages::rows::PRESS_BLEED))
+                                    .px(px(crate::pages::rows::PRESS_BLEED))
+                                    .rounded(px(crate::ui::radius::FIELD))
+                                    .min_h(px(48.0))
+                                    .child(
+                                        text(|| s().cash_account)
+                                            .typo(Type::Body)
+                                            .text_color(color::MUTED)
+                                            .flex_1(),
+                                    )
+                                    .child(
+                                        text(move || {
+                                            cash.get()
+                                                .map(|a| a.name().to_owned())
+                                                .unwrap_or_else(|| s().choose_account.to_owned())
+                                        })
+                                        .typo(Type::Body)
+                                        .text_color(color::INK),
+                                    )
+                                    .child(crate::ui::icon(Icon::ChevronRight, 15.0, color::FAINT))
+                                }))
+                                .child(
+                                    row_button(move || {
+                                        dismiss_keyboard();
+                                        panel.set(EditPanel::Date);
+                                    })
+                                    .accessibility_label(|| Some(s().transaction_date.into()))
+                                    .mx(px(-crate::pages::rows::PRESS_BLEED))
+                                    .px(px(crate::pages::rows::PRESS_BLEED))
+                                    .rounded(px(crate::ui::radius::FIELD))
+                                    .min_h(px(48.0))
+                                    .child(
+                                        text(|| s().transaction_date)
+                                            .typo(Type::Body)
+                                            .text_color(color::MUTED)
+                                            .flex_1(),
+                                    )
+                                    .child(
+                                        text(move || {
+                                            day.get()
+                                                .parse::<Day>()
+                                                .map(|d| {
+                                                    s().axis_date(
+                                                        d,
+                                                        d.0.year() != clock::today().0.year(),
+                                                    )
+                                                })
+                                                .unwrap_or_default()
+                                        })
+                                        .typo(Type::Body)
+                                        .text_color(color::INK),
+                                    )
+                                    .child(crate::ui::icon(Icon::ChevronRight, 15.0, color::FAINT)),
+                                )
+                                .child((!is_opening).then(|| decimal(fee, || s().fee)))
+                                .into_element()
+                        }
+                    })
+                });
+                let action = view()
+                    .gap_2()
+                    .child(note(move || error.get().map(Into::into), || true))
+                    .child(when(
+                        move || panel.get() == EditPanel::Main && kind.get() != Kind::Opening,
+                        move || cash_preview(kind, currency, quantity, price, dividend, fee, cash),
+                    ))
+                    .child(
+                        Btn::primary()
+                            .label(move || {
+                                if panel.get() != EditPanel::Main {
+                                    s().done.into()
+                                } else {
+                                    s().save_account_changes.into()
+                                }
+                            })
+                            .disabled(move || {
+                                let changed = original_qty.with(|v| *v != quantity.get())
+                                    || original_price.with(|v| *v != price.get())
+                                    || original_div.with(|v| *v != dividend.get())
+                                    || original_fee.with(|v| *v != fee.get())
+                                    || original_day.with(|v| *v != day.get())
+                                    || original_cash.with(|v| *v != cash.get());
+                                panel.get() == EditPanel::Main
+                                    && (!changed
+                                        || if kind.get() == Kind::Dividend {
+                                            dividend.get().trim().is_empty()
+                                        } else {
+                                            quantity.get().trim().is_empty()
+                                                || price.get().trim().is_empty()
+                                        })
+                            })
+                            .on_press(move || {
+                                if panel.get_untracked() != EditPanel::Main {
+                                    panel.set(EditPanel::Main);
+                                    return;
+                                }
+                                let build = || -> Result<Trade, holdings::Error> {
+                                    let old = original.with(|v| v.clone());
+                                    let chosen_day = day
+                                        .get_untracked()
+                                        .parse::<Day>()
+                                        .map_err(|_| holdings::Error::Invalid)?;
+                                    let amounts = TradeAmounts::parse(
+                                        old.kind,
+                                        &quantity.get_untracked(),
+                                        &price.get_untracked(),
+                                        &dividend.get_untracked(),
+                                        &fee.get_untracked(),
+                                    )
+                                    .map_err(|_| holdings::Error::Invalid)?;
+                                    Ok(Trade {
+                                        at: chosen_day.0.to_datetime(old.at.time()),
+                                        quantity: amounts.quantity,
+                                        price: amounts.price,
+                                        amount: amounts.amount,
+                                        fee: amounts.fee,
+                                        cash: if old.kind == Kind::Opening {
+                                            None
+                                        } else {
+                                            cash.get_untracked()
+                                        },
+                                        ..old
+                                    })
+                                };
+                                match build().and_then(|updated| finance::update_trade(&updated)) {
+                                    Ok(()) => {
+                                        dismiss_keyboard();
+                                        open.set(None);
+                                        show_toast(copy("Trade updated", "交易已更新"), None);
+                                    }
+                                    Err(holdings::Error::Cash) => {
+                                        error.set(Some(s().holding_cash_error.into()));
+                                        panel.set(EditPanel::Cash);
+                                    }
+                                    Err(cause) => {
+                                        log::error!("holdings: update trade failed: {cause}");
+                                        error.set(Some(failure(&cause).into()));
+                                    }
+                                }
+                            }),
+                    );
+                task_sheet(move || open.get().is_some(), close, header, body, action).into_element()
             })
         },
     )

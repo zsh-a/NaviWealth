@@ -46,6 +46,8 @@ pub fn shell() -> impl IntoElement {
                     Route::AssetHistory { comparison } => {
                         crate::pages::assets::history_page(comparison)
                     }
+                    Route::AssetSnapshots => crate::pages::assets::snapshots_page(),
+                    Route::AssetAllocation => crate::pages::assets::allocation_page(),
                     Route::ClosedHoldings => crate::pages::holdings::closed_page(),
                     Route::Spending {
                         from,

@@ -441,3 +441,127 @@ fn daily_range_matches_individual_valuations_across_changes_gaps_and_overflow() 
         }
     }
 }
+
+#[test]
+fn trade_update_restore_rename_and_quote_withdrawal_preserve_invariants() {
+    use navi_finance::holdings::SCALE;
+    let c = db();
+    c.execute_batch(navi_finance::catalog::SCHEMA).unwrap();
+    c.execute_batch(navi_finance::currency::SCHEMA).unwrap();
+    c.execute_batch(navi_finance::market::SCHEMA).unwrap();
+    c.execute_batch(navi_finance::history::SCHEMA).unwrap();
+    let today = date(2026, 11, 20);
+    let sec = Security::new("etf", "CSI 300").unwrap();
+    let other = Security::new("bond", "Treasury").unwrap();
+    let buy = Trade {
+        cash: Some(cash()),
+        ..trade("buy-1", Kind::Buy, "100", "4", 100, 1)
+    };
+    let sell = Trade {
+        cash: Some(cash()),
+        ..trade("sell-1", Kind::Sell, "40", "5", 50, 5)
+    };
+    store::add_trade(&c, Some(&sec), &buy, today).unwrap();
+    store::add_trade(&c, None, &sell, today).unwrap();
+    store::add_trade(
+        &c,
+        Some(&other),
+        &Trade {
+            security: other.id.clone(),
+            ..trade("open-2", Kind::Opening, "10", "10", 0, 1)
+        },
+        today,
+    )
+    .unwrap();
+
+    // Editing a trade recalculates cost, realized gain and cash postings atomically.
+    let edited_buy = Trade {
+        quantity: 80 * SCALE,
+        price: 4_500_000,
+        ..buy.clone()
+    };
+    let saved = store::update_trade(&c, &edited_buy, today).unwrap();
+    let pos = saved.book.position(&sec, today).unwrap();
+    assert_eq!(pos.quantity, 40 * SCALE);
+    assert_eq!(pos.cost, 18050);
+    store::validate(&c).unwrap();
+
+    // An edit that would cause a subsequent oversell is rejected without mutation.
+    let bad_buy = Trade {
+        quantity: 20 * SCALE,
+        ..edited_buy.clone()
+    };
+    assert!(matches!(
+        store::update_trade(&c, &bad_buy, today),
+        Err(Error::Oversell)
+    ));
+    assert_eq!(
+        store::load(&c)
+            .unwrap()
+            .position(&sec, today)
+            .unwrap()
+            .quantity,
+        40 * SCALE
+    );
+
+    // Deleting and restoring a trade preserves exact history and rejects duplicate restore.
+    let removed = store::remove_trade(&c, &sell.id).unwrap();
+    assert_eq!(
+        removed.book.position(&sec, today).unwrap().quantity,
+        80 * SCALE
+    );
+    let restored = store::restore_trade(&c, &sell, today).unwrap();
+    assert_eq!(
+        restored.book.position(&sec, today).unwrap().quantity,
+        40 * SCALE
+    );
+    assert!(matches!(
+        store::restore_trade(&c, &sell, today),
+        Err(Error::Duplicate)
+    ));
+    store::validate(&c).unwrap();
+
+    // Renaming updates security name and generated journal payees while enforcing uniqueness.
+    assert!(matches!(
+        store::rename_security(&c, &sec.id, "treasury"),
+        Err(Error::Duplicate)
+    ));
+    let renamed = store::rename_security(&c, &sec.id, "CSI 300 ETF").unwrap();
+    let updated_sec = renamed
+        .book
+        .securities
+        .iter()
+        .find(|s| s.id == sec.id)
+        .unwrap();
+    assert_eq!(updated_sec.name, "CSI 300 ETF");
+    assert!(
+        renamed
+            .entries
+            .iter()
+            .filter(|t| matches!(t.source, Source::Investment { ref trade_id } if trade_id == "buy-1" || trade_id == "sell-1"))
+            .all(|t| t.payee == "CSI 300 ETF")
+    );
+    store::validate(&c).unwrap();
+
+    // Withdrawing a manual quote removes it from active quotes and records an audit entry.
+    let quote = Quote {
+        security: sec.id.clone(),
+        day: today,
+        price: 5_200_000,
+    };
+    store::set_quote(&c, &quote, today).unwrap();
+    assert_eq!(store::load(&c).unwrap().quotes.len(), 1);
+    let retracted = store::remove_quote(&c, &quote).unwrap();
+    assert!(retracted.book.quotes.is_empty());
+    let changes: Vec<_> = navi_finance::history::audit(&c)
+        .unwrap()
+        .into_iter()
+        .map(|r| r.price_change(&retracted.book.securities).unwrap())
+        .collect();
+    assert!(
+        changes
+            .iter()
+            .any(|ch| ch.source.as_deref() == Some("manual_retracted") && ch.day == today)
+    );
+    store::validate(&c).unwrap();
+}

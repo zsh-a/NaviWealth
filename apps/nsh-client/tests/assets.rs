@@ -566,3 +566,163 @@ fn narrow_large_text_keeps_account_suffixes_and_foreign_balances_readable() -> R
     }
     Ok(())
 }
+
+#[test]
+fn asset_allocation_ribbon_and_interactive_ring_handle_types_currencies_and_exclusions()
+-> Result<(), String> {
+    use navi_finance::{
+        account::{AccountKind, AccountPurpose},
+        currency::{self, Currency, FxRate},
+        holdings::{self, Kind, Security, Trade, store},
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let (app, storage) = start_in(Some(dir.path()), Vec::new(), None);
+    drop(app);
+    let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
+
+    // One single asset account does not show a noisy 100% allocation ribbon.
+    let bank = Account::new_in(AccountKind::Assets, "CMB", Currency::CNY).unwrap();
+    repository::create_account(&db, &bank).unwrap();
+    repository::set_account_purpose(&db, &bank, Some(AccountPurpose::Bank)).unwrap();
+    repository::save(
+        &db,
+        &journal::opening(
+            journal::Entry {
+                id: "bank-open".into(),
+                at: today().0.at(9, 0, 0, 0),
+                payee: String::new(),
+                note: String::new(),
+                source: journal::Source::Manual,
+            },
+            &bank,
+            300_000, // ¥3,000.00
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    let (mut app, _) = start_in(
+        Some(dir.path()),
+        storage.entries().into_iter().collect(),
+        None,
+    );
+    app.press("label:Assets")?;
+    assert!(
+        !app.shows("id:asset-allocation-ribbon"),
+        "single-bucket single-currency portfolio omits redundant 100% ribbon"
+    );
+    drop(app);
+
+    // Add a CNY holding (¥7,000.00), a USD wallet ($1,000 @ 7.0 = ¥7,000.00? Use $1,000? Let's make exact clean numbers:
+    // Bank ¥3,000 + Holding ¥3,000 + USD Brokerage $500 * 8 = ¥4,000 => Gross ¥10,000.00 (40% Brokerage, 30% Bank, 30% Holdings; 60% CNY, 40% USD)
+    // Plus a Debt card ¥1,500 and a missing-FX HKD account (excluded explicitly).
+    let sec = Security::new("csi300", "CSI 300 ETF").unwrap();
+    store::add_trade(
+        &db,
+        Some(&sec),
+        &Trade {
+            id: "open-etf".into(),
+            security: sec.id.clone(),
+            at: today().0.at(9, 30, 0, 0),
+            kind: Kind::Opening,
+            quantity: 1_000 * holdings::SCALE,
+            price: 3 * holdings::SCALE,
+            amount: 0,
+            fee: 0,
+            cash: None,
+        },
+        today().0,
+    )
+    .unwrap();
+    let usd_broker = Account::new_in(AccountKind::Assets, "IBKR", Currency::USD).unwrap();
+    repository::create_account(&db, &usd_broker).unwrap();
+    repository::set_account_purpose(&db, &usd_broker, Some(AccountPurpose::Brokerage)).unwrap();
+    repository::save(
+        &db,
+        &journal::opening(
+            journal::Entry {
+                id: "usd-open".into(),
+                at: today().0.at(10, 0, 0, 0),
+                payee: String::new(),
+                note: String::new(),
+                source: journal::Source::Manual,
+            },
+            &usd_broker,
+            50_000, // USD 500.00
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    currency::save_rate(
+        &db,
+        &FxRate {
+            currency: Currency::USD,
+            day: today().0,
+            rate: 8 * holdings::SCALE,
+            source: "manual".into(),
+        },
+    )
+    .unwrap();
+    let card = Account::new_in(AccountKind::Liabilities, "Card", Currency::CNY).unwrap();
+    repository::create_account(&db, &card).unwrap();
+    repository::save(
+        &db,
+        &journal::opening(
+            journal::Entry {
+                id: "card-open".into(),
+                at: today().0.at(10, 30, 0, 0),
+                payee: String::new(),
+                note: String::new(),
+                source: journal::Source::Manual,
+            },
+            &card,
+            -150_000, // ¥1,500.00 debt
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    let hkd = Account::new_in(AccountKind::Assets, "HK Cash", Currency::HKD).unwrap();
+    repository::create_account(&db, &hkd).unwrap();
+    repository::save(
+        &db,
+        &journal::opening(
+            journal::Entry {
+                id: "hkd-open".into(),
+                at: today().0.at(10, 45, 0, 0),
+                payee: String::new(),
+                note: String::new(),
+                source: journal::Source::Manual,
+            },
+            &hkd,
+            10_000, // HKD 100.00 without rate -> excluded
+        )
+        .unwrap(),
+    )
+    .unwrap();
+
+    let (mut app, _) = start_in(
+        Some(dir.path()),
+        storage.entries().into_iter().collect(),
+        None,
+    );
+    app.press("label:Assets")?;
+    app.wait_for("id:asset-allocation-ribbon")?;
+    app.press("id:asset-allocation-ribbon")?;
+    app.wait_for("text:Asset allocation")?;
+    app.wait_for("id:allocation-center >> text:¥10,000.00")?;
+    app.wait_for("text:HKD excluded · Missing rate")?;
+    app.wait_for("text:Positive assets only. Liabilities are shown separately on Assets.")?;
+
+    // Selecting a bucket focuses the center readout and expands its member items.
+    app.press("label:/^Brokerage cash, ¥4,000.00, 40.0%/")?;
+    app.wait_for("id:allocation-center >> text:40.0%")?;
+    app.wait_for("text:IBKR · USD")?;
+
+    // Switching to By currency resets selection and shows CNY 60.0% / USD 40.0%.
+    app.press("By currency")?;
+    app.wait_for("id:allocation-center >> text:¥10,000.00")?;
+    app.press("label:/^CNY, ¥6,000.00, 60.0%/")?;
+    app.wait_for("id:allocation-center >> text:60.0%")?;
+    app.press("label:/^CSI 300 ETF, ¥3,000.00, 30.0%/")?;
+    app.wait_for("Record trade")?;
+    Ok(())
+}

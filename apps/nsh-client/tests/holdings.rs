@@ -45,13 +45,11 @@ fn detail_prioritizes_trade_and_keeps_price_and_listing_actions_readable() -> Re
     app.press("text:Update price")?;
     app.wait_for("Price updated")?;
     assert_eq!(app.screen().count("text:¥6.25")?, 1);
-    app.press("id:trend-period-more")?;
-    app.press("text:All")?;
-    app.wait_for("id:trend-period-more >> text:All")?;
-    app.wait_for("text:¥6.25")?;
     assert!(!app.shows("id:trend-inspector"));
-    app.press("90D")?;
-    app.wait_for("id:trend-period-more >> text:More")?;
+    assert!(
+        !app.shows("id:trend-period-more"),
+        "an unlinked single-price holding omits dead chart period controls"
+    );
     app.press("Price history")?;
     app.wait_for("text:¥6.25")?;
     app.wait_for("text:/Manual/")?;
@@ -322,7 +320,7 @@ fn opening_price_partial_sale_and_cash_survive_restart_without_double_counting()
     app.type_text("label:Price", "5")?;
     app.press("text:Update price")?;
     app.wait_for("Price updated")?;
-    app.wait_for("text:¥500.00")?;
+    app.wait_for("label:¥500.00")?;
     app.press("Record trade")?;
     app.press("Sell")?;
     app.type_text("label:Quantity", "40")?;
@@ -363,7 +361,7 @@ fn opening_price_partial_sale_and_cash_survive_restart_without_double_counting()
     app.press("label:Assets")?;
     app.wait_for("label:¥500.00")?;
     app.press("label:/^Index ETF, ¥300.00, Manual ·/")?;
-    app.wait_for("text:¥300.00")?;
+    app.wait_for("label:¥300.00")?;
     app.press("label:/^Sell, 40 /")?;
     app.on_dialog(|_| DialogAnswer::Press("Delete trade".into()));
     app.press("Delete trade")?;
@@ -769,5 +767,166 @@ fn security_search_back_preserves_values_query_and_one_fixed_task_viewport() -> 
         navi_finance::catalog::bindings(&db).unwrap()[0].symbol,
         "AAPL"
     );
+    Ok(())
+}
+
+#[test]
+fn holding_rename_unbind_manual_price_override_and_trade_edit_undo_stay_atomic()
+-> Result<(), String> {
+    use navi_finance::{
+        catalog::{self, SecurityBinding},
+        history::{self, DailyBar},
+        holdings::{Kind, Security, Trade},
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let (app, storage) = start_in(Some(dir.path()), Vec::new(), None);
+    drop(app);
+    let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
+    let cash = Account::parse("资产:Broker cash").unwrap();
+    repository::create_account(&db, &cash).unwrap();
+    let sec = Security::new("etf-300", "Index 300").unwrap();
+    let buy = Trade {
+        id: "buy-1".into(),
+        security: sec.id.clone(),
+        at: today().plus_days(-4).0.at(10, 0, 0, 0),
+        kind: Kind::Buy,
+        quantity: 100 * holdings::SCALE,
+        price: 4 * holdings::SCALE,
+        amount: 0,
+        fee: 0,
+        cash: Some(cash.clone()),
+    };
+    let sell = Trade {
+        id: "sell-1".into(),
+        security: sec.id.clone(),
+        at: today().plus_days(-1).0.at(11, 0, 0, 0),
+        kind: Kind::Sell,
+        quantity: 40 * holdings::SCALE,
+        price: 5 * holdings::SCALE,
+        amount: 0,
+        fee: 0,
+        cash: Some(cash.clone()),
+    };
+    store::add_trade(&db, Some(&sec), &buy, today().0).unwrap();
+    store::add_trade(&db, None, &sell, today().0).unwrap();
+    let binding = SecurityBinding {
+        security: sec.id.clone(),
+        market: "cn_a".into(),
+        symbol: "510300".into(),
+        currency: "CNY".into(),
+    };
+    catalog::bind(&db, &binding).unwrap();
+    let now = jiff::Timestamp::now();
+    history::save_bars(
+        &db,
+        &binding,
+        &[DailyBar {
+            market: "cn_a".into(),
+            symbol: "510300.SH".into(),
+            currency: "CNY".into(),
+            provider: "tencent:raw".into(),
+            day: today().plus_days(-1).0,
+            open: 5 * holdings::SCALE,
+            high: 5 * holdings::SCALE,
+            low: 5 * holdings::SCALE,
+            close: 5 * holdings::SCALE,
+            volume: Some(100),
+            fetched_at: now,
+        }],
+        now,
+    )
+    .unwrap();
+
+    let (mut app, _) = start_in(
+        Some(dir.path()),
+        storage.entries().into_iter().collect(),
+        None,
+    );
+    app.press("label:Assets")?;
+    app.press("label:/^Index 300, ¥300.00/")?;
+    app.wait_for("label:¥300.00")?;
+
+    // 1. Linked holding allows manual price override and withdrawing back to provider close.
+    app.press("label:Update price")?;
+    app.type_text("label:Price", "6")?;
+    app.press("text:Update price")?;
+    app.wait_for("Price updated")?;
+    app.wait_for_gone("task-sheet", GONE)?;
+    app.wait_for("label:¥360.00")?;
+    app.press("label:Update price")?;
+    app.press("label:Withdraw manual price")?;
+    app.wait_for("Manual price withdrawn")?;
+    app.wait_for_gone("task-sheet", GONE)?;
+    app.wait_for("label:¥300.00")?;
+    assert!(store::load(&db).unwrap().quotes.is_empty());
+
+    // 2. Edit an existing trade atomically (and reject an edit that causes oversell).
+    app.press("label:/^Buy, 100 /")?;
+    app.press("Edit trade")?;
+    app.clear("label:Quantity")?;
+    app.type_text("label:Quantity", "20")?;
+    app.press("Save changes")?;
+    app.wait_for("This would sell more than was held. Correct later trades first.")?;
+    app.clear("label:Quantity")?;
+    app.type_text("label:Quantity", "80")?;
+    app.press("Save changes")?;
+    app.wait_for("Trade updated")?;
+    app.wait_for_gone("task-sheet", GONE)?;
+    assert_eq!(
+        store::load(&db)
+            .unwrap()
+            .position(&sec, today().0)
+            .unwrap()
+            .quantity,
+        40 * holdings::SCALE
+    );
+    assert_eq!(
+        journal::balance_on(&repository::transactions(&db).unwrap(), &cash, today().0),
+        -12000
+    );
+
+    // 3. Delete a trade and restore it via guarded Undo.
+    app.press("label:/^Sell, 40 /")?;
+    app.on_dialog(|_| DialogAnswer::Press("Delete trade".into()));
+    app.press("Delete trade")?;
+    app.wait_for("Trade deleted")?;
+    app.wait_for_gone("task-sheet", GONE)?;
+    assert_eq!(
+        store::load(&db)
+            .unwrap()
+            .position(&sec, today().0)
+            .unwrap()
+            .quantity,
+        80 * holdings::SCALE
+    );
+    app.press("Undo")?;
+    app.wait_for("label:/^Sell, 40 /")?;
+    assert_eq!(
+        store::load(&db)
+            .unwrap()
+            .position(&sec, today().0)
+            .unwrap()
+            .quantity,
+        40 * holdings::SCALE
+    );
+
+    // 4. Rename holding and unlink catalog code from Edit holding sheet.
+    app.press("label:Edit holding")?;
+    app.clear("label:Name or code")?;
+    app.type_text("label:Name or code", "CSI 300 ETF")?;
+    app.press("Save changes")?;
+    app.wait_for("Holding updated")?;
+    app.wait_for_gone("task-sheet", GONE)?;
+    app.wait_for("text:CSI 300 ETF")?;
+    assert_eq!(store::load(&db).unwrap().securities[0].name, "CSI 300 ETF");
+    store::validate(&db).unwrap();
+
+    app.press("label:Edit holding")?;
+    app.on_dialog(|_| DialogAnswer::Press("Unlink code".into()));
+    app.press("Unlink code")?;
+    app.wait_for("Code unlinked")?;
+    app.wait_for_gone("task-sheet", GONE)?;
+    app.wait_for("Link code")?;
+    assert!(catalog::bindings(&db).unwrap().is_empty());
     Ok(())
 }

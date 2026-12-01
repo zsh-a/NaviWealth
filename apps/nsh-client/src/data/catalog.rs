@@ -99,6 +99,17 @@ pub fn bind(binding: &SecurityBinding) -> Result<(), String> {
     state().update(|s| s.revision = s.revision.wrapping_add(1));
     Ok(())
 }
+pub fn unbind(security: &str) -> Result<bool, String> {
+    let removed = db::with(|c| catalog::unbind(c, security))
+        .ok_or("database is not open")?
+        .map_err(|e| e.to_string())?;
+    if removed {
+        super::history::binding_changed(security);
+        super::market::reload_prices()?;
+        state().update(|s| s.revision = s.revision.wrapping_add(1));
+    }
+    Ok(removed)
+}
 async fn get(url: &str, limit: usize) -> Result<Vec<u8>, String> {
     let response = fetch(HttpRequest::new("GET", url))
         .await

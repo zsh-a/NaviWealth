@@ -1,5 +1,6 @@
 //! Assets answers what the recorded ledger says the owner owns. Account
 //! details and balance observations use the same journal as Today/Records.
+pub(crate) mod allocation;
 pub(crate) mod current;
 mod editor;
 mod lifecycle;
@@ -8,9 +9,10 @@ mod overview;
 mod overview_parts;
 mod summary;
 mod trend;
+pub use allocation::allocation_page;
 pub use lifecycle::archived_accounts_page;
 pub use overview::assets_tab;
-pub use trend::history_page;
+pub use trend::{history_page, snapshots_page};
 
 use crate::{
     data::{clock, finance},
@@ -19,7 +21,7 @@ use crate::{
     nav::{self, Route},
     ui::{
         Btn, Icon, IconBtn, Type, Typo, Variant, color, icon, space,
-        surface::{HAIRLINE, hairline, row_button},
+        surface::{hairline, row_button},
         toast::toast_view,
     },
 };
@@ -36,8 +38,56 @@ fn display_money(value: i64) -> String {
     crate::ui::currency::grouped(value)
 }
 
-pub(super) fn amount(value: i64, style: Type) -> impl IntoElement {
-    amount_in(value, style, navi_finance::currency::Currency::CNY)
+/// Shared Instrument headline money figure: quiet currency & decimals on one
+/// baseline with a light Display integer, exposed as one accessible value.
+pub(crate) fn money_hero(
+    value: i64,
+    currency: navi_finance::currency::Currency,
+) -> impl IntoElement {
+    let written = display_money(value);
+    let (whole, fraction) = written.split_once('.').expect("money decimals");
+    let prefix = if currency == navi_finance::currency::Currency::CNY {
+        "¥".to_owned()
+    } else {
+        format!("{} ", currency.code())
+    };
+    view()
+        .flex_row()
+        .items_baseline()
+        .flex_wrap()
+        .min_w(px(0.0))
+        .accessible(true)
+        .label(move || crate::ui::currency::format(value, currency))
+        .child((value < 0).then(|| {
+            text("−")
+                .typo(Type::Figure)
+                .font_weight(FontWeight::LIGHT)
+                .text_color(color::BODY)
+        }))
+        .child(
+            text(prefix)
+                .typo(Type::Figure)
+                .font_weight(FontWeight::LIGHT)
+                .text_color(color::MUTED)
+                .mr(px(2.0)),
+        )
+        .child(
+            text(whole.trim_start_matches('-').to_owned())
+                .typo(Type::Display)
+                .min_w(px(0.0))
+                .flex_shrink(1.0_f32)
+                .number_of_lines(1)
+                .shrink_to_fit(0.35)
+                .tabular_nums()
+                .text_color(color::INK),
+        )
+        .child(
+            text(format!(".{fraction}"))
+                .typo(Type::Figure)
+                .font_weight(FontWeight::LIGHT)
+                .tabular_nums()
+                .text_color(color::MUTED),
+        )
 }
 
 pub(super) fn amount_in(
@@ -56,16 +106,60 @@ pub(super) fn amount_in(
 }
 
 pub(super) fn asset_group_title(label: impl IntoReactive<SharedString>) -> impl IntoElement {
-    text(label)
-        .typo(Type::Body)
-        .font_weight(FontWeight::SEMIBOLD)
-        .text_color(color::INK)
-        .role(AccessibilityRole::Header)
+    asset_group_header(label, None)
+}
+
+pub(super) fn asset_group_header(
+    label: impl IntoReactive<SharedString>,
+    subtotal: Option<String>,
+) -> impl IntoElement {
+    let stacked = || font_scale() > 1.2 || window().width.0 < 350.0;
+    view()
+        .flex_row()
+        .items_baseline()
+        .justify_between()
+        .gap_2()
         .pb_1()
+        .style_when(stacked, |s| s.flex_col().items_start().gap(px(2.0)))
+        .child(
+            text(label)
+                .typo(Type::Headline)
+                .text_color(color::INK)
+                .role(AccessibilityRole::Header),
+        )
+        .child(subtotal.map(|total| {
+            text(total)
+                .typo(Type::Subhead)
+                .tabular_nums()
+                .text_color(color::MUTED)
+        }))
+}
+
+pub(super) fn asset_divider() -> impl IntoElement {
+    crate::pages::rows::divider(crate::pages::rows::text_inset(
+        crate::pages::rows::ICON_COLUMN,
+    ))
+}
+
+pub(super) fn account_icon(
+    account: &Account,
+    purpose: Option<navi_finance::account::AccountPurpose>,
+) -> Icon {
+    use navi_finance::account::AccountPurpose;
+    match purpose {
+        Some(AccountPurpose::Bank) => Icon::Bank,
+        Some(AccountPurpose::Cash) => Icon::Banknote,
+        Some(AccountPurpose::Wallet) => Icon::Wallet,
+        Some(AccountPurpose::Brokerage) => Icon::Briefcase,
+        Some(AccountPurpose::Credit) => Icon::CreditCard,
+        Some(AccountPurpose::Loan) => Icon::Receipt,
+        None if account.kind() == AccountKind::Liabilities => Icon::CreditCard,
+        None => Icon::Wallet,
+    }
 }
 
 /// One alignment grid for the account and holding sections, including their spoken status.
-/// Each row runs from gutter to gutter on the page canvas.
+/// Dividers sit between rows (never trailing) and align with the row title.
 pub(super) fn asset_row(
     name: String,
     amount: String,
@@ -74,20 +168,54 @@ pub(super) fn asset_row(
     glyph: Icon,
     press: impl Fn() + 'static,
 ) -> impl IntoElement {
-    let label = format!("{name}, {amount}, {status}");
-    let long_amount = amount.chars().count() >= 16;
+    asset_row_detailed(
+        name,
+        amount,
+        None,
+        status,
+        show_status,
+        color::MUTED,
+        glyph,
+        press,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) fn asset_row_detailed(
+    name: String,
+    amount: String,
+    trailing_caption: Option<String>,
+    status: String,
+    show_status: bool,
+    status_tint: AdaptiveColor,
+    glyph: Icon,
+    press: impl Fn() + 'static,
+) -> impl IntoElement {
+    let label = match &trailing_caption {
+        Some(extra) => format!("{name}, {amount}, {status}, {extra}"),
+        None => format!("{name}, {amount}, {status}"),
+    };
+    let long_amount = amount.chars().count() >= 16
+        || trailing_caption
+            .as_ref()
+            .is_some_and(|c| c.chars().count() >= 18);
     let stacked = move || font_scale() > 1.2 || window().width.0 < 350.0 || long_amount;
     row_button(press)
         .accessibility_label(move || Some(label.clone().into()))
         .mx(px(-crate::pages::rows::PRESS_BLEED))
         .px(px(crate::pages::rows::PRESS_BLEED))
-        .py_2()
+        .py(px(12.0))
         .rounded(px(crate::ui::radius::FIELD))
-        .min_h(px(64.0))
-        .border_b(px(HAIRLINE))
-        .border_color(color::LINE)
-        .gap_3()
-        .child(icon(glyph, 22.0, color::MUTED))
+        .min_h(px(62.0))
+        .gap(px(14.0))
+        .child(
+            view()
+                .w(px(crate::pages::rows::ICON_COLUMN))
+                .flex_shrink_0()
+                .items_center()
+                .justify_center()
+                .child(icon(glyph, 20.0, color::MUTED)),
+        )
         .child(
             view()
                 .flex_1()
@@ -100,33 +228,43 @@ pub(super) fn asset_row(
                     view()
                         .flex_1()
                         .min_w(px(0.0))
-                        .gap_1()
+                        .gap(px(2.0))
                         .style_when(stacked, |s| s.w_full().flex_grow(0.0).basis(auto()))
-                        .child(
-                            text(name)
-                                .typo(Type::Body)
-                                .font_weight(FontWeight::MEDIUM)
-                                .text_color(color::INK),
-                        )
+                        .child(text(name).typo(Type::Headline).text_color(color::INK))
                         .child(
                             show_status
-                                .then(|| text(status).typo(Type::Caption).text_color(color::MUTED)),
+                                .then(|| text(status).typo(Type::Caption).text_color(status_tint)),
                         ),
                 )
                 .child(
-                    text(amount)
-                        .test_id("asset-row-value")
-                        .style_when(stacked, |s| s.w_full())
-                        .typo(Type::Body)
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_color(color::INK)
-                        .tabular_nums()
-                        .number_of_lines(1)
-                        .shrink_to_fit(0.65)
-                        .min_w(px(0.0)),
+                    view()
+                        .items_end()
+                        .gap(px(2.0))
+                        .min_w(px(0.0))
+                        .style_when(stacked, |s| s.w_full().items_start())
+                        .child(
+                            text(amount)
+                                .test_id("asset-row-value")
+                                .style_when(stacked, |s| s.w_full())
+                                .typo(Type::Headline)
+                                .text_color(color::INK)
+                                .tabular_nums()
+                                .number_of_lines(1)
+                                .shrink_to_fit(0.65)
+                                .min_w(px(0.0)),
+                        )
+                        .child(trailing_caption.map(|extra| {
+                            text(extra)
+                                .typo(Type::Caption)
+                                .tabular_nums()
+                                .text_color(color::MUTED)
+                                .number_of_lines(1)
+                                .shrink_to_fit(0.75)
+                                .min_w(px(0.0))
+                        })),
                 ),
         )
-        .child(icon(Icon::ChevronRight, 16.0, color::MUTED))
+        .child(icon(Icon::ChevronRight, 15.0, color::FAINT))
 }
 
 fn opening_action() -> &'static str {
@@ -141,18 +279,28 @@ fn backfill_row(open: impl Fn() + 'static) -> impl IntoElement {
         .gap_2()
         .style_when(stacked, |s| s.flex_col().items_start().gap_1())
         .child(
-            text(|| s().account_unchecked)
-                .flex_1()
-                .style_when(stacked, |s| s.flex_grow(0.0).basis(auto()))
-                .typo(Type::Subhead)
-                .text_color(color::MUTED),
+            text(|| {
+                crate::i18n::catalog::copy(
+                    "No opening balance before first transaction",
+                    "首笔流水前未设起始余额",
+                )
+            })
+            .flex_1()
+            .style_when(stacked, |s| s.flex_grow(0.0).basis(auto()))
+            .typo(Type::Subhead)
+            .text_color(color::MUTED),
         )
         .child(
-            row_button(open).min_h(px(48.0)).px_0().child(
-                text(opening_action())
-                    .typo(Type::Subhead)
-                    .text_color(color::ACCENT_INK),
-            ),
+            row_button(open)
+                .min_h(px(48.0))
+                .px_2()
+                .mx(px(-8.0))
+                .rounded(px(crate::ui::radius::FIELD))
+                .child(
+                    text(opening_action())
+                        .typo(Type::Subhead)
+                        .text_color(color::ACCENT_INK),
+                ),
         )
 }
 
@@ -200,7 +348,7 @@ pub fn account_page(name: &str, check_on_open: bool) -> Screen {
                         view()
                             .px(px(space::GUTTER))
                             .pb_safe_area_plus(px(90.0))
-                            .gap_5()
+                            .gap_6()
                             .child(
                                 view()
                                     .gap_3()
@@ -213,19 +361,14 @@ pub fn account_page(name: &str, check_on_open: bool) -> Screen {
                                             clock::today().0,
                                         );
                                         view()
-                                            .gap_3()
+                                            .gap(px(6.0))
                                             .child(
                                                 view()
                                                     .flex_row()
                                                     .items_baseline()
-                                                    .gap_2()
-                                                    .style_when(
-                                                        || {
-                                                            font_scale() > 1.2
-                                                                || window().width.0 < 350.0
-                                                        },
-                                                        |s| s.flex_col().items_start().gap_1(),
-                                                    )
+                                                    .flex_wrap()
+                                                    .gap_x(px(8.0))
+                                                    .gap_y(px(2.0))
                                                     .child(
                                                         text(
                                                             if a.kind() == AccountKind::Liabilities
@@ -235,8 +378,9 @@ pub fn account_page(name: &str, check_on_open: bool) -> Screen {
                                                                 s().account_balance
                                                             },
                                                         )
-                                                        .typo(Type::Headline)
-                                                        .text_color(color::BODY),
+                                                        .typo(Type::Caption)
+                                                        .font_weight(FontWeight::SEMIBOLD)
+                                                        .text_color(color::MUTED),
                                                     )
                                                     .child(
                                                         text(format!(
@@ -247,22 +391,22 @@ pub fn account_page(name: &str, check_on_open: bool) -> Screen {
                                                             ),
                                                             a.currency()
                                                         ))
-                                                        .typo(Type::Subhead)
+                                                        .typo(Type::Caption)
                                                         .text_color(color::MUTED),
                                                     ),
                                             )
                                             .child(if needs_opening.get() {
-                                                text("—")
-                                                    .typo(Type::Display)
-                                                    .text_color(color::MUTED)
-                                                    .into_element()
-                                            } else {
-                                                amount_in(
-                                                    assets::displayed(&a, book),
-                                                    Type::Display,
-                                                    a.currency(),
-                                                )
+                                                text(crate::i18n::catalog::copy(
+                                                    "Opening balance not set",
+                                                    "未设置起始余额",
+                                                ))
+                                                .typo(Type::Title)
+                                                .text_color(color::INK)
+                                                .pt_1()
                                                 .into_element()
+                                            } else {
+                                                money_hero(assets::displayed(&a, book), a.currency())
+                                                    .into_element()
                                             })
                                     }))
                                     .child(when(
@@ -305,89 +449,125 @@ pub fn account_page(name: &str, check_on_open: bool) -> Screen {
                                     )),
                             )
                             .child(
-                                text(|| s().account_activity)
-                                    .typo(Type::Title)
-                                    .text_color(color::INK),
-                            )
-                            .child(dynamic(move || {
-                                let a = own.get();
-                                let mut entries: Vec<_> = finance::transactions()
-                                    .into_iter()
-                                    .filter(|t| t.postings.iter().any(|p| p.account == a))
-                                    .collect();
-                                entries.reverse();
-                                let more = entries.len() > shown.get();
-                                entries.truncate(shown.get());
-                                untracked(move || {
-                                    if entries.is_empty() {
-                                        return text(|| s().account_activity_empty)
-                                            .typo(Type::Body)
-                                            .text_color(color::MUTED)
-                                            .into_element();
-                                    }
-                                    view()
-                                        .children(entries.into_iter().map(|t| {
-                                            let id = t.id.clone();
-                                            let value = assets::displayed(&a, t.amount_in(&a));
-                                            let caption = format!(
-                                                "{} · {}",
-                                                s().long_date(Day(t.at.date())),
-                                                t.note
-                                            );
-                                            let title = super::finance::transaction_title(&t);
-                                            let label = format!(
-                                                "{title}, {}",
-                                                crate::ui::currency::format(value, a.currency())
-                                            );
+                                crate::ui::surface::section()
+                                    .gap_2()
+                                    .child(crate::ui::surface::section_header(
+                                        || s().account_activity,
+                                        None,
+                                    ))
+                                    .child(dynamic(move || {
+                                        let a = own.get();
+                                        let mut entries: Vec<_> = finance::transactions()
+                                            .into_iter()
+                                            .filter(|t| t.postings.iter().any(|p| p.account == a))
+                                            .collect();
+                                        entries.reverse();
+                                        let more = entries.len() > shown.get();
+                                        entries.truncate(shown.get());
+                                        let last_index = entries.len().saturating_sub(1);
+                                        untracked(move || {
+                                            if entries.is_empty() {
+                                                return text(|| s().account_activity_empty)
+                                                    .typo(Type::Body)
+                                                    .text_color(color::MUTED)
+                                                    .py_2()
+                                                    .into_element();
+                                            }
                                             view()
-                                                .child(
-                                                    row_button(move || {
-                                                        transaction.set(Some(id.clone()))
-                                                    })
-                                                    .accessibility_label(move || {
-                                                        Some(label.clone().into())
-                                                    })
-                                                    .px_0()
-                                                    .py_3()
-                                                    .gap_3()
-                                                    .child(
+                                                .children(entries.into_iter().enumerate().map(
+                                                    |(index, t)| {
+                                                        let id = t.id.clone();
+                                                        let value =
+                                                            assets::displayed(&a, t.amount_in(&a));
+                                                        let caption = format!(
+                                                            "{} · {}",
+                                                            s().long_date(Day(t.at.date())),
+                                                            t.note
+                                                        );
+                                                        let title =
+                                                            super::finance::transaction_title(&t);
+                                                        let label = format!(
+                                                            "{title}, {}",
+                                                            crate::ui::currency::format(
+                                                                value,
+                                                                a.currency()
+                                                            )
+                                                        );
                                                         view()
-                                                            .flex_1()
-                                                            .min_w(px(0.0))
-                                                            .gap_1()
                                                             .child(
-                                                                text(title)
-                                                                    .typo(Type::Headline)
-                                                                    .text_color(color::INK)
-                                                                    .number_of_lines(1),
+                                                                row_button(move || {
+                                                                    transaction
+                                                                        .set(Some(id.clone()))
+                                                                })
+                                                                .accessibility_label(move || {
+                                                                    Some(label.clone().into())
+                                                                })
+                                                                .mx(px(
+                                                                    -crate::pages::rows::PRESS_BLEED,
+                                                                ))
+                                                                .px(px(
+                                                                    crate::pages::rows::PRESS_BLEED,
+                                                                ))
+                                                                .py_3()
+                                                                .rounded(px(
+                                                                    crate::ui::radius::FIELD,
+                                                                ))
+                                                                .gap_3()
+                                                                .child(
+                                                                    view()
+                                                                        .flex_1()
+                                                                        .min_w(px(0.0))
+                                                                        .gap(px(2.0))
+                                                                        .child(
+                                                                            text(title)
+                                                                                .typo(
+                                                                                    Type::Headline,
+                                                                                )
+                                                                                .text_color(
+                                                                                    color::INK,
+                                                                                )
+                                                                                .number_of_lines(1),
+                                                                        )
+                                                                        .child(
+                                                                            text(
+                                                                                caption
+                                                                                    .trim_end_matches(
+                                                                                        " · ",
+                                                                                    )
+                                                                                    .to_owned(),
+                                                                            )
+                                                                            .typo(Type::Caption)
+                                                                            .text_color(
+                                                                                color::MUTED,
+                                                                            )
+                                                                            .number_of_lines(1),
+                                                                        ),
+                                                                )
+                                                                .child(amount_in(
+                                                                    value,
+                                                                    Type::Headline,
+                                                                    a.currency(),
+                                                                )),
                                                             )
                                                             .child(
-                                                                text(
-                                                                    caption
-                                                                        .trim_end_matches(" · ")
-                                                                        .to_owned(),
-                                                                )
-                                                                .typo(Type::Subhead)
-                                                                .text_color(color::MUTED)
-                                                                .number_of_lines(1),
-                                                            ),
+                                                                (index < last_index)
+                                                                    .then(|| hairline(0.0)),
+                                                            )
+                                                    },
+                                                ))
+                                                .child(more.then(|| {
+                                                    view().pt_3().child(
+                                                        Btn::secondary()
+                                                            .label(|| s().show_earlier.into())
+                                                            .on_press(move || {
+                                                                shown.update(|n| *n += 50)
+                                                            }),
                                                     )
-                                                    .child(amount_in(
-                                                        value,
-                                                        Type::Figure,
-                                                        a.currency(),
-                                                    )),
-                                                )
-                                                .child(hairline(0.0))
-                                        }))
-                                        .child(more.then(|| {
-                                            Btn::secondary()
-                                                .label(|| s().show_earlier.into())
-                                                .on_press(move || shown.update(|n| *n += 50))
-                                        }))
-                                        .into_element()
-                                })
-                            })),
+                                                }))
+                                                .into_element()
+                                        })
+                                    })),
+                            ),
                     ),
                 )
                 .child(
@@ -557,12 +737,14 @@ fn check_row(
         let id = t.id.clone();
         row_button(move || entry.set(Some(id.clone())))
             .accessibility_label(Some(label.into()))
+            .mx(px(-crate::pages::rows::PRESS_BLEED))
+            .px(px(crate::pages::rows::PRESS_BLEED))
+            .rounded(px(crate::ui::radius::FIELD))
             .min_h(px(48.0))
-            .px_0()
             .py_2()
             .gap_2()
             .child(summary)
-            .child(icon(Icon::ChevronRight, 16.0, color::MUTED))
+            .child(icon(Icon::ChevronRight, 15.0, color::FAINT))
             .into_element()
     } else {
         view().py_2().child(summary).into_element()

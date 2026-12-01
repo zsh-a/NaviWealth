@@ -615,8 +615,8 @@ and symbol-keyed daily bars remain in the archive. Migration records existing
 marks/rates as baselines at migration time, never inventing original fetch times.
 Unchanged values add no audit revision. Manual FX rates keep same-day priority.
 
-Asset changes has two views, Historical estimates (current ledger and dated
-prices and rates) and Net worth snapshots (observations at the shown instant). Automatic capture
+Asset changes leads with Historical estimates (current ledger and dated
+prices and rates) and links to Net worth snapshots (immutable observations at the shown instant) as a secondary page. Automatic capture
 runs once per local day when the ledger has transactions or trades, using the
 stored observations available after the foreground quote check. Cash-only CNY
 portfolios are captured locally. A snapshot copies native balances, positions, prices, actual rates,

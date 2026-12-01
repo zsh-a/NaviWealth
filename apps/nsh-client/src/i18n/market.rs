@@ -16,8 +16,8 @@ pub(crate) fn source_label(source: &str) -> &str {
 }
 
 impl Strings {
-    pub fn net_change_since(&self, day: crate::domain::meal::Day) -> String {
-        let date = self.axis_date(day, true);
+    pub fn net_change_since(&self, day: crate::domain::meal::Day, with_year: bool) -> String {
+        let date = self.axis_date(day, with_year);
         if self.zh() {
             format!("较{date}")
         } else {

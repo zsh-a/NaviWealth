@@ -89,6 +89,15 @@ pub mod color {
     /// A logged day in the month calendar at its fullest, from the same
     /// accent ramp; lighter days fade it toward the surface.
     pub const HEAT: AdaptiveColor = c(0x9FB3F2, 0x3E4E85);
+    /// Five-step cobalt-to-stone ramp for asset distribution segments, keeping
+    /// the Instrument monochrome language across both light and dark surfaces.
+    pub const ALLOCATION: [AdaptiveColor; 5] = [
+        ACCENT,
+        c(0x5E80EE, 0x5A78D9),
+        c(0x95ADF4, 0x425699),
+        c(0xC5D2F6, 0x2F3B66),
+        c(0xB8B8C0, 0x54545E),
+    ];
     /// The ring's empty track.
     pub const TRACK: AdaptiveColor = SUNKEN;
 

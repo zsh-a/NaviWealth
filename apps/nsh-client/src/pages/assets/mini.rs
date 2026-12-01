@@ -13,13 +13,15 @@ pub(super) fn sparkline(history: &super::trend::NetWorthHistory) -> Option<AnyEl
     }
     let low = *known.iter().min().unwrap() as f64 / 100.0;
     let high = *known.iter().max().unwrap() as f64 / 100.0;
-    let pad = ((high - low) * 0.1).max(1.0);
+    let pad = ((high - low) * 0.14).max(1.0);
+    // Reserve a tiny right margin so the latest-point marker never clips on the plot edge.
+    let x_pad = (f64::from(span) * 0.03).max(0.12);
     Some(
         plot()
-            .h(px(40.0))
+            .h(px(44.0))
             .interactive(false)
             .x_scale(Scale::Linear {
-                domain: Some([0.0, f64::from(span)]),
+                domain: Some([0.0, f64::from(span) + x_pad]),
                 reverse: false,
             })
             .y_scale(Scale::Linear {
@@ -41,7 +43,7 @@ pub(super) fn sparkline(history: &super::trend::NetWorthHistory) -> Option<AnyEl
                                 .y1(Some(RowAccessor::from("value")))
                                 .y0(Some((low - pad).into()))
                                 .curve(Curve::Linear)
-                                .fill_color(color::ACCENT.opacity(0.12))
+                                .fill_color(color::ACCENT.opacity(0.09))
                                 .into_element(),
                             line()
                                 .data(Some(rows))
@@ -49,7 +51,7 @@ pub(super) fn sparkline(history: &super::trend::NetWorthHistory) -> Option<AnyEl
                                 .y(Some(RowAccessor::from("value")))
                                 .curve(Curve::Linear)
                                 .dot(run.len() == 1)
-                                .stroke_width(px(1.5))
+                                .stroke_width(px(1.75))
                                 .text_color(color::ACCENT)
                                 .into_element(),
                         ]
@@ -65,7 +67,7 @@ pub(super) fn sparkline(history: &super::trend::NetWorthHistory) -> Option<AnyEl
                     .x(Some(RowAccessor::from("day")))
                     .y(Some(RowAccessor::from("value")))
                     .dot(true)
-                    .stroke_width(px(1.5))
+                    .stroke_width(px(1.75))
                     .text_color(color::ACCENT)
             }))
             .into_element(),

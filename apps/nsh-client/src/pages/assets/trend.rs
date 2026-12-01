@@ -20,12 +20,10 @@ use std::collections::BTreeMap;
 pub fn history_page(comparison: Option<(Day, Day)>) -> nsh_core::element::Screen {
     use crate::data::{clock, finance, history};
     use crate::nav;
-    let recorded = signal(false);
     let basis = signal(false);
     let comparison = comparison.map(|(from, to)| (from.0, to.0));
     let estimates_window =
         signal(comparison.map_or(Window::Month, |(from, to)| Window::Comparison { from, to }));
-    let snapshots_window = signal(Window::Month);
     let explain = signal(comparison.is_some());
     let selected = signal(None::<Date>);
     let edit = signal(None::<String>);
@@ -38,8 +36,7 @@ pub fn history_page(comparison: Option<(Day, Day)>) -> nsh_core::element::Screen
             .min()
     });
     let request = computed(move || {
-        if recorded.get()
-            || lifecycle() != nsh_core::platform::Lifecycle::Active
+        if lifecycle() != nsh_core::platform::Lifecycle::Active
             || !matches!(nav::open().last(), Some(nav::Route::AssetHistory { .. }))
         {
             return None;
@@ -72,38 +69,92 @@ pub fn history_page(comparison: Option<(Day, Day)>) -> nsh_core::element::Screen
                         view()
                             .px(px(crate::ui::space::GUTTER))
                             .pt_4()
-                            .gap_4()
-                            .child(crate::ui::segmented::segmented(
-                                vec![
-                                    crate::ui::segmented::Segment::new(false, || {
-                                        copy("Historical estimates", "历史估算").into()
-                                    }),
-                                    crate::ui::segmented::Segment::new(true, || {
-                                        copy("Net worth snapshots", "净值快照").into()
-                                    }),
-                                ],
-                                move || recorded.get(),
-                                move |v| recorded.set(v),
-                            ))
-                            .pb_safe_area_plus(px(24.0))
+                            .pb_safe_area_plus(px(28.0))
+                            .gap_5()
                             .child(dynamic(move || {
-                                if recorded.get() {
-                                    snapshots::recorded_panel(snapshots_window)
-                                } else {
-                                    estimate_panel(
-                                        estimates_window,
-                                        earliest.get(),
-                                        comparison,
-                                        basis,
-                                        explain,
-                                        selected,
-                                        edit,
+                                estimate_panel(
+                                    estimates_window,
+                                    earliest.get(),
+                                    comparison,
+                                    basis,
+                                    explain,
+                                    selected,
+                                    edit,
+                                )
+                            }))
+                            .child(
+                                view()
+                                    .gap_2()
+                                    .child(crate::ui::surface::hairline(0.0))
+                                    .child(
+                                    crate::ui::surface::row_button(|| {
+                                        nav::push(nav::Route::AssetSnapshots)
+                                    })
+                                    .mx(px(-crate::pages::rows::PRESS_BLEED))
+                                    .px(px(crate::pages::rows::PRESS_BLEED))
+                                    .py_3()
+                                    .rounded(px(crate::ui::radius::FIELD))
+                                    .min_h(px(56.0))
+                                    .child(
+                                        view()
+                                            .flex_1()
+                                            .min_w(px(0.0))
+                                            .gap(px(2.0))
+                                            .child(
+                                                text(|| copy("Net worth snapshots", "净值快照"))
+                                                    .typo(Type::Headline)
+                                                    .text_color(color::INK),
+                                            )
+                                            .child(
+                                                text(|| {
+                                                    copy(
+                                                        "Immutable observations captured over time",
+                                                        "按当时行情留存的历史净值记录",
+                                                    )
+                                                })
+                                                .typo(Type::Caption)
+                                                .text_color(color::MUTED),
+                                            ),
                                     )
-                                }
-                            })),
+                                    .child(crate::ui::icon(
+                                        crate::ui::Icon::ChevronRight,
+                                        15.0,
+                                        color::FAINT,
+                                    )),
+                                ),
+                            ),
                     ),
                 )
                 .child(super::super::finance::finance_editor(edit)),
+        )
+}
+
+pub fn snapshots_page() -> nsh_core::element::Screen {
+    use crate::nav;
+    let snapshots_window = signal(Window::Month);
+    nsh_base::nav_page()
+        .title(|| copy("Net worth snapshots", "净值快照"))
+        .header_visible(false)
+        .status_bar(super::super::parts::status_bar)
+        .child(
+            view()
+                .flex_1()
+                .bg(color::CANVAS)
+                .child(super::super::parts::top_bar(
+                    || copy("Net worth snapshots", "净值快照").into(),
+                    nav::pop,
+                    None,
+                ))
+                .child(
+                    scroll().flex_1().child(
+                        view()
+                            .px(px(crate::ui::space::GUTTER))
+                            .pt_4()
+                            .pb_safe_area_plus(px(28.0))
+                            .gap_4()
+                            .child(dynamic(move || snapshots::recorded_panel(snapshots_window))),
+                    ),
+                ),
         )
 }
 
@@ -380,7 +431,9 @@ fn missing_rates(currency: Currency, days: &[Date]) -> AnyElement {
                         to: Day(last),
                     })
                 })
-                .px_0()
+                .mx(px(-crate::pages::rows::PRESS_BLEED))
+                .px(px(crate::pages::rows::PRESS_BLEED))
+                .rounded(px(crate::ui::radius::FIELD))
                 .min_h(px(48.0))
                 .gap_2()
                 .child(
@@ -389,12 +442,12 @@ fn missing_rates(currency: Currency, days: &[Date]) -> AnyElement {
                         .min_w(px(0.0))
                         .typo(Type::Subhead)
                         .tabular_nums()
-                        .text_color(color::BODY),
+                        .text_color(color::CAUTION),
                 )
                 .child(crate::ui::icon(
                     crate::ui::Icon::ChevronRight,
-                    16.0,
-                    color::MUTED,
+                    15.0,
+                    color::FAINT,
                 ))
             }))
             .into_element()

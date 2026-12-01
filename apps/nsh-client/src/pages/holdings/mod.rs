@@ -8,13 +8,14 @@ use crate::{
     i18n::s,
     nav::{self, Route},
     ui::{
-        Btn, Icon, Type, Typo, Variant, color,
+        Btn, Icon, IconBtn, Type, Typo, Variant, color,
         field::note,
         surface::{hairline, row_button},
         toast::{show_toast, toast_view},
         trend::{self, ChartDates, Unit, Window},
     },
 };
+pub(in crate::pages) use editor::trade_edit_editor;
 pub use editor::{trade_editor, trade_task};
 pub(crate) use list::closed_holdings;
 pub use list::{closed_page, section};
@@ -34,7 +35,8 @@ fn quote_caption(
     show_observed_time: bool,
 ) -> String {
     use crate::{data::market::PriceSource, i18n::market::source_label};
-    let mut date = s().short_date(Day(q.day));
+    let today = clock::today().0;
+    let mut date = s().axis_date(Day(q.day), q.day.year() != today.year());
     let observed = sources.source(q);
     let source = match observed {
         Some(PriceSource::Manual) => source_label("manual"),
@@ -47,7 +49,7 @@ fn quote_caption(
                 date = clock::zoned(observed_at.as_millisecond())
                     .strftime("%Y-%m-%d %H:%M %Z")
                     .to_string();
-                if q.day < clock::today().0 {
+                if q.day < today {
                     date.push_str(" · ");
                     date.push_str(crate::i18n::catalog::stale());
                 }
@@ -147,6 +149,8 @@ pub fn holding_page(id: &str) -> Screen {
 pub(crate) fn holding_page_with_receipt(id: &str, initial_trade: Option<String>) -> Screen {
     let id = stored(id.to_owned());
     let trade = signal(None::<String>);
+    let edit_trade = signal(None::<holdings::Trade>);
+    let edit_holding = signal(false);
     let price = signal(false);
     let chart_window = signal(Window::Month);
     watch_price_window(id, chart_window);
@@ -180,7 +184,14 @@ pub(crate) fn holding_page_with_receipt(id: &str, initial_trade: Option<String>)
                 .child(super::parts::top_bar(
                     move || title().into(),
                     nav::pop,
-                    None,
+                    Some(
+                        IconBtn::new(Icon::Pencil, || {
+                            crate::i18n::catalog::copy("Edit holding", "编辑持仓").into()
+                        })
+                        .variant(Variant::Ghost)
+                        .on_press(move || edit_holding.set(true))
+                        .into_element(),
+                    ),
                 ))
                 .child(
                     scroll().flex_1().child(
@@ -205,10 +216,7 @@ pub(crate) fn holding_page_with_receipt(id: &str, initial_trade: Option<String>)
                                     let binding = sources.binding(&sec.id);
                                     let p =
                                         book.position(&sec, today.0).expect("validated holdings");
-                                    let value = crate::ui::currency::format(
-                                        p.value.unwrap_or(p.cost),
-                                        currency,
-                                    );
+                                    let value_minor = p.value.unwrap_or(p.cost);
                                     let quote =
                                         p.quote.as_ref().map(|q| quote_caption(q, &sources, true));
                                     let prices = book.dated_prices(&sec, today.0);
@@ -216,59 +224,83 @@ pub(crate) fn holding_page_with_receipt(id: &str, initial_trade: Option<String>)
                                         p.quote.as_ref().filter(|_| prices.len() == 1).map(|q| {
                                             crate::ui::currency::unit_price(q.price, currency)
                                         });
+                                    let unrealized = unrealized_display(&p, currency);
+                                    let stacked_grid =
+                                        || font_scale() > 1.2 || window().width.0 < 350.0;
                                     view()
-                                        .gap_3()
+                                        .gap_4()
                                         .pt_3()
                                         .child(valuation_header(
-                                            value,
+                                            value_minor,
+                                            currency,
+                                            unrealized,
+                                            p.unrealized().is_some(),
                                             p.value.is_none() && p.quantity > 0,
                                             move || trade.set(Some(id.get())),
                                         ))
                                         .child(
                                             view()
-                                                .gap_2()
-                                                .py_2()
-                                                .child(pair(
-                                                    s().unrealized,
-                                                    unrealized_display(&p, currency),
-                                                ))
-                                                .child(pair(
-                                                    s().quantity,
-                                                    holdings::format_units(p.quantity),
-                                                ))
-                                                .child(pair(
-                                                    s().unit_cost,
-                                                    p.average()
-                                                        .map(|v| {
-                                                            crate::ui::currency::unit_price(
-                                                                v, currency,
-                                                            )
+                                                .py_3()
+                                                .gap_3()
+                                                .border_t(px(crate::ui::surface::HAIRLINE))
+                                                .border_b(px(crate::ui::surface::HAIRLINE))
+                                                .border_color(color::LINE)
+                                                .child(
+                                                    view()
+                                                        .flex_row()
+                                                        .gap_3()
+                                                        .style_when(stacked_grid, |s| {
+                                                            s.flex_col().gap_2()
                                                         })
-                                                        .unwrap_or_else(|| "—".into()),
-                                                ))
-                                                .child(pair(
-                                                    s().holding_cost,
-                                                    crate::ui::currency::format(p.cost, currency),
-                                                ))
-                                                .child((p.realized != 0).then(|| {
-                                                    pair(
-                                                        s().realized,
-                                                        crate::ui::currency::signed(
-                                                            p.realized, currency,
-                                                        ),
-                                                    )
-                                                }))
-                                                .child((p.dividends != 0).then(|| {
-                                                    pair(
-                                                        s().dividends,
-                                                        crate::ui::currency::format(
-                                                            p.dividends,
-                                                            currency,
-                                                        ),
-                                                    )
-                                                })),
+                                                        .child(metric_cell(
+                                                            s().quantity,
+                                                            holdings::format_units(p.quantity),
+                                                        ))
+                                                        .child(metric_cell(
+                                                            s().unit_cost,
+                                                            p.average()
+                                                                .map(|v| {
+                                                                    crate::ui::currency::unit_price(
+                                                                        v, currency,
+                                                                    )
+                                                                })
+                                                                .unwrap_or_else(|| "—".into()),
+                                                        ))
+                                                        .child(metric_cell(
+                                                            s().holding_cost,
+                                                            crate::ui::currency::format(
+                                                                p.cost, currency,
+                                                            ),
+                                                        )),
+                                                )
+                                                .child((p.realized != 0 || p.dividends != 0).then(
+                                                    || {
+                                                        view()
+                                                            .flex_row()
+                                                            .gap_3()
+                                                            .style_when(stacked_grid, |s| {
+                                                                s.flex_col().gap_2()
+                                                            })
+                                                            .child((p.realized != 0).then(|| {
+                                                                metric_cell(
+                                                                    s().realized,
+                                                                    crate::ui::currency::signed(
+                                                                        p.realized, currency,
+                                                                    ),
+                                                                )
+                                                            }))
+                                                            .child((p.dividends != 0).then(|| {
+                                                                metric_cell(
+                                                                    s().dividends,
+                                                                    crate::ui::currency::format(
+                                                                        p.dividends,
+                                                                        currency,
+                                                                    ),
+                                                                )
+                                                            }))
+                                                    },
+                                                )),
                                         )
-                                        .child(hairline(0.0))
                                         .child(
                                             view()
                                                 .gap_1()
@@ -280,8 +312,7 @@ pub(crate) fn holding_page_with_receipt(id: &str, initial_trade: Option<String>)
                                                 .child(price_controls(
                                                     single_price,
                                                     quote,
-                                                    (binding.is_none() && p.quantity > 0)
-                                                        .then_some(price),
+                                                    (p.quantity > 0).then_some(price),
                                                     move || {
                                                         nav::push(Route::PricesAndRates(Some(
                                                             id.get(),
@@ -289,14 +320,14 @@ pub(crate) fn holding_page_with_receipt(id: &str, initial_trade: Option<String>)
                                                     },
                                                 ))
                                                 .child(
-                                                    (binding.is_some() || !prices.is_empty()).then(
+                                                    (binding.is_some() || prices.len() > 1).then(
                                                         || {
-                                                            price_trend(
+                                                            view().pt_2().child(price_trend(
                                                                 prices,
                                                                 currency,
                                                                 chart_window,
                                                                 today,
-                                                            )
+                                                            ))
                                                         },
                                                     ),
                                                 ),
@@ -305,75 +336,100 @@ pub(crate) fn holding_page_with_receipt(id: &str, initial_trade: Option<String>)
                                 })
                             }))
                             .child(
-                                text(|| s().holding_history)
-                                    .typo(Type::Title)
-                                    .text_color(color::INK),
-                            )
-                            .child(dynamic(move || {
-                                let book = finance::holdings();
-                                let currency = book
-                                    .securities
-                                    .iter()
-                                    .find(|s| id.with(|id| *id == s.id))
-                                    .map(Security::currency)
-                                    .unwrap_or(Currency::CNY);
-                                let mut history: Vec<_> = book
-                                    .trades
-                                    .iter()
-                                    .filter(|t| id.with(|id| *id == t.security))
-                                    .cloned()
-                                    .collect();
-                                history.reverse();
-                                untracked(move || {
-                                    view().children(history.into_iter().map(|t| {
-                                        let label = kind_label(t.kind);
-                                        let detail = if t.kind == Kind::Dividend {
-                                            crate::ui::currency::format(t.amount, currency)
-                                        } else {
-                                            format!(
-                                                "{} × {}",
-                                                holdings::format_units(t.quantity),
-                                                crate::ui::currency::unit_price(t.price, currency)
-                                            )
-                                        };
-                                        let accessibility = format!("{label}, {detail}");
-                                        view()
-                                            .child(
-                                                row_button(move || receipt.set(Some(t.id.clone())))
-                                                    .accessibility_label(move || {
-                                                        Some(accessibility.clone().into())
-                                                    })
-                                                    .px_0()
-                                                    .child(
-                                                        view()
-                                                            .flex_1()
-                                                            .gap_1()
+                                crate::ui::surface::section()
+                                    .gap_2()
+                                    .child(crate::ui::surface::section_header(
+                                        || s().holding_history,
+                                        None,
+                                    ))
+                                    .child(dynamic(move || {
+                                        let book = finance::holdings();
+                                        let currency = book
+                                            .securities
+                                            .iter()
+                                            .find(|s| id.with(|id| *id == s.id))
+                                            .map(Security::currency)
+                                            .unwrap_or(Currency::CNY);
+                                        let mut history: Vec<_> = book
+                                            .trades
+                                            .iter()
+                                            .filter(|t| id.with(|id| *id == t.security))
+                                            .cloned()
+                                            .collect();
+                                        history.reverse();
+                                        let last_index = history.len().saturating_sub(1);
+                                        untracked(move || {
+                                            view().children(history.into_iter().enumerate().map(
+                                                |(index, t)| {
+                                                    let label = kind_label(t.kind);
+                                                    let detail = if t.kind == Kind::Dividend {
+                                                        crate::ui::currency::format(
+                                                            t.amount, currency,
+                                                        )
+                                                    } else {
+                                                        format!(
+                                                            "{} × {}",
+                                                            holdings::format_units(t.quantity),
+                                                            crate::ui::currency::unit_price(
+                                                                t.price, currency
+                                                            )
+                                                        )
+                                                    };
+                                                    let accessibility =
+                                                        format!("{label}, {detail}");
+                                                    let day = Day(t.at.date());
+                                                    let date_label = s().axis_date(
+                                                        day,
+                                                        day.0.year() != clock::today().0.year(),
+                                                    );
+                                                    view()
+                                                        .child(
+                                                            row_button(move || {
+                                                                receipt.set(Some(t.id.clone()))
+                                                            })
+                                                            .accessibility_label(move || {
+                                                                Some(accessibility.clone().into())
+                                                            })
+                                                            .mx(px(
+                                                                -crate::pages::rows::PRESS_BLEED,
+                                                            ))
+                                                            .px(px(crate::pages::rows::PRESS_BLEED))
+                                                            .py_3()
+                                                            .rounded(px(crate::ui::radius::FIELD))
                                                             .child(
-                                                                text(label)
-                                                                    .typo(Type::Headline)
-                                                                    .text_color(color::INK),
+                                                                view()
+                                                                    .flex_1()
+                                                                    .gap(px(2.0))
+                                                                    .child(
+                                                                        text(label)
+                                                                            .typo(Type::Headline)
+                                                                            .text_color(color::INK),
+                                                                    )
+                                                                    .child(
+                                                                        text(date_label)
+                                                                            .typo(Type::Caption)
+                                                                            .text_color(
+                                                                                color::MUTED,
+                                                                            ),
+                                                                    ),
                                                             )
                                                             .child(
-                                                                text(
-                                                                    s().short_date(Day(t
-                                                                        .at
-                                                                        .date())),
-                                                                )
-                                                                .typo(Type::Subhead)
-                                                                .text_color(color::MUTED),
+                                                                text(detail)
+                                                                    .typo(Type::Body)
+                                                                    .font_weight(FontWeight::MEDIUM)
+                                                                    .text_color(color::INK)
+                                                                    .tabular_nums(),
                                                             ),
-                                                    )
-                                                    .child(
-                                                        text(detail)
-                                                            .typo(Type::Body)
-                                                            .text_color(color::INK)
-                                                            .tabular_nums(),
-                                                    ),
-                                            )
-                                            .child(hairline(0.0))
-                                    }))
-                                })
-                            })),
+                                                        )
+                                                        .child(
+                                                            (index < last_index)
+                                                                .then(|| hairline(0.0)),
+                                                        )
+                                                },
+                                            ))
+                                        })
+                                    })),
+                            ),
                     ),
                 )
                 .child(
@@ -382,7 +438,13 @@ pub(crate) fn holding_page_with_receipt(id: &str, initial_trade: Option<String>)
                         .inset_0()
                         .pointer_events(PointerEvents::BoxNone)
                         .style_when(
-                            move || trade.get().is_some() || price.get() || receipt.get().is_some(),
+                            move || {
+                                trade.get().is_some()
+                                    || edit_trade.get().is_some()
+                                    || edit_holding.get()
+                                    || price.get()
+                                    || receipt.get().is_some()
+                            },
                             |s| s.hidden(),
                         )
                         .child(toast_view(|| 24.0)),
@@ -425,16 +487,25 @@ pub(crate) fn holding_page_with_receipt(id: &str, initial_trade: Option<String>)
                     },
                 ))
                 .child(trade_editor(trade))
+                .child(editor::trade_edit_editor(edit_trade))
+                .child(editor::holding_editor(edit_holding, security))
                 .child(editor::price_editor(price, security))
                 .child(crate::ui::sheet::retained(
                     move || receipt.get(),
                     move |chosen| {
-                        trade_receipt(&chosen, move || {
-                            receipt.set(None);
-                            if from_receipt {
-                                nav::pop();
-                            }
-                        })
+                        trade_receipt(
+                            &chosen,
+                            move || {
+                                receipt.set(None);
+                                if from_receipt {
+                                    nav::pop();
+                                }
+                            },
+                            move |t| {
+                                receipt.set(None);
+                                edit_trade.set(Some(t));
+                            },
+                        )
                     },
                 )),
         )
@@ -460,13 +531,33 @@ fn unrealized_display(position: &holdings::Position, currency: Currency) -> Stri
     format!("{amount} · {sign}{}.{:01}%", tenths / 10, tenths % 10)
 }
 
+fn metric_cell(label: &'static str, value: String) -> impl IntoElement {
+    view()
+        .flex_1()
+        .min_w(px(0.0))
+        .gap(px(2.0))
+        .child(text(label).typo(Type::Caption).text_color(color::MUTED))
+        .child(
+            text(value)
+                .typo(Type::Headline)
+                .tabular_nums()
+                .text_color(color::INK)
+                .number_of_lines(1)
+                .shrink_to_fit(0.65)
+                .min_w(px(0.0)),
+        )
+}
+
 fn valuation_header(
-    value: String,
+    value_minor: i64,
+    currency: Currency,
+    unrealized: String,
+    has_unrealized: bool,
     at_cost: bool,
     record_trade: impl Fn() + 'static,
 ) -> impl IntoElement {
     view()
-        .gap_1()
+        .gap(px(6.0))
         .child(
             view()
                 .flex_row()
@@ -474,8 +565,9 @@ fn valuation_header(
                 .gap_2()
                 .child(
                     text(|| s().market_value)
-                        .typo(Type::Headline)
-                        .text_color(color::BODY)
+                        .typo(Type::Caption)
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(color::MUTED)
                         .flex_1(),
                 )
                 .child(
@@ -488,18 +580,35 @@ fn valuation_header(
                         .accessibility_label(|| Some(s().record_trade.into())),
                 ),
         )
+        .child(crate::pages::assets::money_hero(value_minor, currency))
         .child(
-            text(value)
-                .typo(Type::Display)
-                .text_color(color::INK)
-                .tabular_nums()
-                .number_of_lines(1)
-                .shrink_to_fit(0.55),
+            view()
+                .flex_row()
+                .flex_wrap()
+                .items_baseline()
+                .gap_x(px(8.0))
+                .gap_y(px(2.0))
+                .child(
+                    text(|| s().unrealized)
+                        .typo(Type::Caption)
+                        .text_color(color::MUTED),
+                )
+                .child(
+                    text(unrealized)
+                        .typo(Type::Subhead)
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .tabular_nums()
+                        .text_color(if has_unrealized {
+                            color::BODY
+                        } else {
+                            color::MUTED
+                        }),
+                ),
         )
         .child(at_cost.then(|| {
             text(|| s().unpriced)
-                .typo(Type::Subhead)
-                .text_color(color::MUTED)
+                .typo(Type::Caption)
+                .text_color(color::CAUTION)
         }))
 }
 
@@ -596,7 +705,9 @@ fn price_line(caption: Option<String>, editor: Option<Signal<bool>>) -> AnyEleme
         caption.unwrap_or_else(|| crate::i18n::catalog::copy("Add price", "录入价格").into());
     row_button(move || editor.set(true))
         .accessibility_label(|| Some(s().update_price.into()))
-        .px_0()
+        .mx(px(-crate::pages::rows::PRESS_BLEED))
+        .px(px(crate::pages::rows::PRESS_BLEED))
+        .rounded(px(crate::ui::radius::FIELD))
         .min_h(px(48.0))
         .gap_2()
         .child(
@@ -605,7 +716,7 @@ fn price_line(caption: Option<String>, editor: Option<Signal<bool>>) -> AnyEleme
                 .text_color(color::BODY)
                 .flex_shrink(1.0),
         )
-        .child(crate::ui::icon(Icon::Pencil, 16.0, color::MUTED))
+        .child(crate::ui::icon(Icon::Pencil, 15.0, color::MUTED))
         .into_element()
 }
 
@@ -634,6 +745,7 @@ fn listing_link(
         .self_start()
         .justify_start()
         .px_0()
+        .rounded(px(crate::ui::radius::FIELD))
         .min_h(px(48.0))
         .gap_2()
         .child(crate::ui::icon(Icon::Link, 16.0, color::MUTED))
@@ -643,6 +755,6 @@ fn listing_link(
                 .text_color(color::BODY)
                 .flex_shrink(1.0),
         )
-        .child(crate::ui::icon(Icon::ChevronRight, 14.0, color::MUTED))
+        .child(crate::ui::icon(Icon::ChevronRight, 14.0, color::FAINT))
         .into_element()
 }

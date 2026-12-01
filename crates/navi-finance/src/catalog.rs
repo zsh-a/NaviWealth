@@ -139,6 +139,55 @@ pub fn bind(c: &Connection, b: &SecurityBinding) -> Result<(), Error> {
     c.execute_batch("RELEASE catalog_bind")?;
     Ok(())
 }
+
+/// Removes an existing catalog binding, archiving active provider marks while
+/// preserving the security's identity, trades and manual prices.
+pub fn unbind(c: &Connection, security: &str) -> Result<bool, Error> {
+    c.execute_batch("SAVEPOINT catalog_unbind")?;
+    let result = (|| -> Result<bool, Error> {
+        let old = bindings(c)?
+            .into_iter()
+            .find(|old| old.security == security);
+        let Some(old) = old else {
+            return Ok(false);
+        };
+        let has_quotes: bool = c.query_row(
+            "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='finance_market_quotes')",
+            [],
+            |r| r.get(0),
+        )?;
+        if has_quotes {
+            for q in crate::market::load(c)
+                .map_err(|_| Error::Invalid)?
+                .into_iter()
+                .filter(|q| q.security == security)
+            {
+                crate::history::record(
+                    c,
+                    "market_quote_unbound",
+                    security,
+                    &q.day().to_string(),
+                    &serde_json::json!({"binding": &old, "quote": q}),
+                )?;
+            }
+            c.execute(
+                "DELETE FROM finance_market_quotes WHERE security=?1",
+                [security],
+            )?;
+        }
+        c.execute(
+            "DELETE FROM finance_security_bindings WHERE security=?1",
+            [security],
+        )?;
+        Ok(true)
+    })();
+    if let Err(error) = result {
+        c.execute_batch("ROLLBACK TO catalog_unbind; RELEASE catalog_unbind")?;
+        return Err(error);
+    }
+    c.execute_batch("RELEASE catalog_unbind")?;
+    Ok(result.unwrap())
+}
 pub fn validate(c: &Connection) -> Result<(), Error> {
     for b in bindings(c)? {
         let exists: bool = c.query_row(

@@ -173,13 +173,18 @@ AI capture drafts and a general assistant using the owner's model account.
   income and transfers alone never create a zero-spending summary.
   A chosen day is shown alone, under a bar with its date, steps to adjacent
   days with records, and All days.
-- **Assets:** net worth leads, flat on the canvas. Asset and debt totals sit together above
-  a tappable trend footer with the sparkline and Asset changes link. Cash accounts, open holdings and debt accounts
-  follow as flat rows on the canvas with a half-point divider beneath each row.
+- **Assets:** net worth leads, flat on the canvas. Asset and debt totals sit together
+  in `Type::Headline` above an optional 8 pt cobalt-ramp segmented allocation ribbon
+  (present when at least two positive asset buckets or currencies exist; opens the
+  interactive Asset allocation page with a Canvas segmented ring, center readout,
+  By type / By currency switching and member drill-down) and a tappable trend footer
+  with the sparkline, elevated change amount and quiet Asset changes link. Cash accounts, open holdings and debt accounts
+  follow as flat sections with muted group subtotals and inset half-point dividers
+  between consecutive rows (never trailing, aligned to row titles).
   The sparkline reuses dated valuation history and keeps missing-rate gaps;
   the line is the accent with a soft accent wash beneath it, and the latest valuation is dotted.
-  The caption shows the 30-day change when records reach back that far, else
-  the nonzero change from the first complete valuation, with its date.
+  The caption leads with the 30-day change when records reach back that far, else
+  the nonzero change from the first complete valuation, omitting the year when in the same year.
   When either endpoint is missing, the caption gives the valuation basis.
   With holdings, values use dated native-currency prices, falling back to cost
   when unpriced; without holdings, the basis is book balances. CNY, HKD and
@@ -189,13 +194,15 @@ AI capture drafts and a general assistant using the owner's model account.
   currency opens its rate and identifies the affected accounts and holdings.
   Each historical FX gap opens its currency pair for the affected dates.
   Opening the overview’s change amount shows the same dates and expands its
-  breakdown. Other windows and the snapshot view remain available. The change breakdown uses Review’s
+  breakdown. Other windows and the Net worth snapshots sub-page remain available. The change breakdown uses Review’s
   attribution over the interval from the chart’s first point to the inspected day.
-  Each holding keeps its manual price date or cost-fallback label. Unchecked
-  accounts keep a visible label; ordinary last-check dates live in account
+  Each holding displays unrealized gain and percentage beside its value when priced,
+  and keeps manual price dates, stale dates or cost-fallback status visible (with full
+  provenance in the row's accessible label). Unchecked
+  accounts keep a visible label (caution-tinted when an unchecked asset balance is negative); ordinary last-check dates live in account
   details and remain in the row's accessible description. Internal holding
   cost accounts stay out of the account list. Manage opens one bottom sheet
-  with aligned outline icons and a gap between creation and lookup.
+  with aligned outline icons and labelled Add and Prices & archives groups separated by a hairline.
   Add account, Add holding and Prices & rates are always available. Closed
   holdings shows its count when there are fully sold positions. Inactive accounts
   appears with its count when any accounts are deactivated. An inactive account
@@ -204,18 +211,23 @@ AI capture drafts and a general assistant using the owner's model account.
   shows a short empty state with Add account as the main action and Add holding
   as a quiet alternative. The global conversation button remains the
   main record entry.
-- **Holdings:** flat overview rows show name, value and price status; quantity
+- **Holdings:** flat overview rows show name, value, unrealized gain/percentage when priced,
+  and manual/stale/cost-fallback price status; quantity
   and average unit cost live in details. Closed positions remain accessible
   through Manage → Closed holdings, ordered by most recent closing sale with
   the date alongside the security name. Their history and trade actions remain available;
   buying again returns a position to the overview automatically. A row opens
-  a detail page with value, the price source, quantity, cost, unrealized
-  gain, and newest-first activity. The valuation leads the page with Record trade and
-  the full native amount. An unpriced open holding labels its cost fallback.
-  Unrealized gain, quantity and cost follow the headline, above pricing and
-  listing actions. A single dated price has a compact value and source line.
-  Two or more dated prices enable the chart. A linked market and code opens
-  the listing picker. Unlinked positions offer Link code and manual pricing.
+  a detail page with the shared baseline valuation hero, Trade action, unrealized gain
+  readout, a compact metrics grid (quantity, unit cost, cost basis, plus realized gain and
+  dividends when nonzero), pricing/listing controls, and newest-first activity.
+  An unpriced open holding labels its cost fallback in caution ink.
+  A single dated price has a compact value and source line; unlinked single-price
+  holdings omit empty chart period controls.
+  Two or more dated prices enable the flat canvas chart. A linked market and code opens
+  the listing picker, and the top-bar pencil opens Edit holding to rename the security
+  or unlink its catalog code with confirmation while preserving trades and manual prices.
+  Open holdings (linked or unlinked) can record a dated manual price override or withdraw
+  an existing manual price (recording a `manual_retracted` audit entry).
   At large text sizes the price actions stack. Unrealized gain shows its signed
   amount and one-decimal percentage of cost when the cost is positive. Realized gain and dividends
   appear when nonzero; unpriced unrealized gain is a dash. Opening a holding
@@ -228,7 +240,8 @@ AI capture drafts and a general assistant using the owner's model account.
   return it to the draft. Saving the trade is a separate action. Date and
   cash pickers share the sheet body and Back preserves the trade. Unsaved trade input has a discard guard. Prices
   have their own compact amount-and-date sheet. Activity opens a receipt
-  with an explicit, confirmed remove action.
+  with Edit trade (atomic recalculation of cost, gains and cash postings) and
+  confirmed Delete trade with guarded Undo.
 - **Own accounts:** creation leads with the name and compact type/currency
   choices. The type selector groups Cash, Bank account, Digital wallet and
   Brokerage cash under assets, and Consumer credit and Loan under debts.
@@ -369,7 +382,7 @@ tone and a hairline.
 | Action | `ACTION` (the accent), `ACTION_PRESSED`, `ACTION_SHEEN`, `ON_ACTION` |
 | Floating material | `GLASS` (the dock's tint), `ON_GLASS_MUTED` (dock labels), `GLASS_EDGE` |
 | Status | `DANGER(_SOFT)`, `CAUTION(_SOFT)` (past a goal, estimates to check), `POSITIVE` |
-| Data | `PROTEIN` / `CARBS` / `FAT` (the accent at 100 / ~55 / ~26%), `TRACK`, `HEAT` (calendar shade) |
+| Data | `PROTEIN` / `CARBS` / `FAT` (the accent at 100 / ~55 / ~26%), `ALLOCATION` (5-step cobalt-to-stone ramp), `TRACK`, `HEAT` (calendar shade) |
 | Media | `ON_MEDIA`, `MEDIA_SCRIM`, `PHOTO_WELL` |
 
 Core palette from `src/ui/theme.rs`; each adaptive token switches with the
@@ -558,16 +571,18 @@ one light impact on activation, as does the dock's conversation button
 Sheets retain `nsh_base`'s entrance, backdrop, back/Escape and swipe-down
 behavior; the material layer adds no custom transition.
 
-Assets leads with its overview flat on the canvas, not in a card. Net worth
-aligns an ink whole amount (`Type::Display`, light), muted currency
-(`Type::Figure`) and muted decimals (`Type::Figure`) on one baseline, exposed
-as one accessible
+Assets leads with its overview flat on the canvas, not in a card. Net worth,
+account detail balances and holding detail valuations share the baseline money
+hero: an ink whole amount (`Type::Display`, light), muted currency (`Type::Figure`)
+and muted decimals (`Type::Figure`) on one baseline, exposed as one accessible
 element labelled with the full exact amount. The two subordinate totals use
-`Type::Body` values with muted caption labels. Holding and account rows stay
-flat, separated by space without hairlines, with muted 22 pt semantic icons
-and their existing valuation statuses. Activity rows retain hairlines.
-Asset changes carries the trend on a separate pushed page:
-a single ink line with a soft area fill and a dated value above it. Holding unit prices,
+`Type::Headline` values with muted caption labels. Holding and account rows stay
+flat on the canvas with inset hairlines between consecutive rows, a shared 28 pt
+leading icon column using purpose-specific 20 pt outline glyphs (`Bank`, `Banknote`,
+`Wallet`, `Briefcase`, `CreditCard`, `Receipt`, `Chart`) and `FAINT` chevrons.
+Activity rows retain between-row hairlines.
+Asset changes carries the trend flat on a separate pushed page:
+a single accent line with a soft area fill and a dated value above it. Holding unit prices,
 FX pairs, estimated net worth and saved snapshots share that inspection surface.
 Touch or drag horizontally to inspect an observation. Mouse, keyboard and screen-reader
 stepping update the same readout. A single row offers 7D, 30D, 90D and More.
@@ -772,9 +787,10 @@ layout is additionally covered by headless flows with an explicit font-scale
 environment; desktop captures do not prove Android blur or frame timing.
 
 
-Historical financial data stays below the Assets overview. Asset changes uses
-one two-option segmented control for Historical estimates / Net worth snapshots.
-Both views update automatically. Manage opens Prices & rates with Rates, Daily closes
+Historical financial data stays below the Assets overview. Asset changes leads
+directly with recalculated historical estimates, change breakdown and valuation
+basis, and opens immutable Net worth snapshots as a secondary pushed page at the
+bottom. Both views update automatically. Manage opens Prices & rates with Rates, Daily closes
 and Changes tabs. A holding opens directly to its own Daily closes and Changes.
 The history lists are paginated, with OHLC, source and revisions expanding inline. Retain
 native currency beside security prices, show local observation times without

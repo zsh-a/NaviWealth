@@ -1,5 +1,5 @@
 //! Inspect dated observations without changing their stored precision.
-use super::{Icon, Type, Typo, chip, color, currency, field::select_input, icon, surface::card};
+use super::{Icon, Type, Typo, chip, color, currency, field::select_input, icon};
 use crate::{
     domain::meal::Day,
     i18n::{s, statement_import::copy},
@@ -175,13 +175,15 @@ pub(crate) fn chart_from(
 ) -> AnyElement {
     let title = stored(title);
     let data = stored(points);
-    card()
-        .p_4()
+    // Flat on the canvas: Instrument groups charts by space and hairlines,
+    // matching Today and Review rather than boxing them in lifted cards.
+    view()
         .gap_2()
         .child(
             text(move || title.get())
                 .typo(Type::Headline)
-                .text_color(color::BODY),
+                .text_color(color::INK)
+                .role(AccessibilityRole::Header),
         )
         .child(period_picker(unit, window, dates, selection))
         .child(dynamic(move || {
@@ -397,7 +399,7 @@ fn series(
             {
                 caption = format!(
                     "{caption}  ·  {} {}{}",
-                    s().net_change_since(Day(start)),
+                    s().net_change_since(Day(start), start.year() != day.year()),
                     if delta > 0 { "+" } else { "" },
                     unit.format(delta)
                 );

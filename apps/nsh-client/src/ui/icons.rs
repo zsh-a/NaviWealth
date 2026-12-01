@@ -10,6 +10,11 @@ pub enum Icon {
     Watch,
     CloudLock,
     CreditCard,
+    Bank,
+    Banknote,
+    Briefcase,
+    Receipt,
+    Archive,
     Profile,
     Link,
     Photo,
@@ -63,6 +68,21 @@ impl Icon {
             }
             Icon::CreditCard => {
                 r#"<rect x="3" y="5" width="18" height="14" rx="3"/><path d="M3 10h18M7 15h4"/>"#
+            }
+            Icon::Bank => {
+                r#"<path d="M3.5 9.5L12 4.5l8.5 5"/><path d="M5 10v8M9.5 10v8M14.5 10v8M19 10v8"/><path d="M3.5 19.5h17"/>"#
+            }
+            Icon::Banknote => {
+                r#"<rect x="3" y="6" width="18" height="12" rx="2.5"/><circle cx="12" cy="12" r="2.5"/><path d="M6.5 9.5h.01M17.5 14.5h.01"/>"#
+            }
+            Icon::Briefcase => {
+                r#"<rect x="3" y="7.5" width="18" height="12.5" rx="2.8"/><path d="M8.5 7.5V6a2 2 0 0 1 2-2h3a2 2 0 0 1 2 2v1.5M3 12.5h18"/>"#
+            }
+            Icon::Receipt => {
+                r#"<path d="M6 3.5h12a1.5 1.5 0 0 1 1.5 1.5v15.5l-2.5-1.5-2.5 1.5L12 19l-2.5 1.5L7 19l-2.5 1.5V5A1.5 1.5 0 0 1 6 3.5z"/><path d="M8.5 8.5h7M8.5 12.5h5"/>"#
+            }
+            Icon::Archive => {
+                r#"<rect x="3" y="4.5" width="18" height="4.5" rx="1.5"/><path d="M4.5 9v9a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2V9M9.5 13h5"/>"#
             }
             Icon::Profile => {
                 r#"<circle cx="12" cy="7" r="3.5"/><path d="M5 21v-2a7 7 0 0 1 14 0v2"/>"#

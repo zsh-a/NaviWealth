@@ -113,6 +113,7 @@ pub fn empty_state(glyph: Icon, title: impl Fn() -> SharedString + 'static) -> E
     EmptyState {
         glyph,
         title: Box::new(title),
+        body: None,
         action: None,
     }
 }
@@ -121,10 +122,17 @@ pub fn empty_state(glyph: Icon, title: impl Fn() -> SharedString + 'static) -> E
 pub struct EmptyState {
     glyph: Icon,
     title: Box<dyn Fn() -> SharedString>,
+    body: Option<Box<dyn Fn() -> SharedString>>,
     action: Option<AnyElement>,
 }
 
 impl EmptyState {
+    /// Optional supporting explanation beneath the heading.
+    pub fn body(mut self, body: impl Fn() -> SharedString + 'static) -> Self {
+        self.body = Some(Box::new(body));
+        self
+    }
+
     /// The next step, as a button row.
     pub fn action(mut self, action: impl IntoElement) -> Self {
         self.action = Some(action.into_element());
@@ -149,10 +157,21 @@ impl IntoElement for EmptyState {
                     .child(icon(self.glyph, 28.0, color::INK)),
             )
             .child(
-                text(self.title)
-                    .typo(Type::Headline)
-                    .text_color(color::INK)
-                    .text_center(),
+                view()
+                    .items_center()
+                    .gap_1()
+                    .child(
+                        text(self.title)
+                            .typo(Type::Headline)
+                            .text_color(color::INK)
+                            .text_center(),
+                    )
+                    .child(self.body.map(|body| {
+                        text(body)
+                            .typo(Type::Subhead)
+                            .text_color(color::MUTED)
+                            .text_center()
+                    })),
             )
             .child(self.action)
             .into_element()

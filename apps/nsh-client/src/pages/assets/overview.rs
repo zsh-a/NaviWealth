@@ -3,7 +3,10 @@
 use super::overview_parts::*;
 use super::summary::net_summary;
 use super::*;
-use crate::ui::sheet::{fitted_task_sheet, task_host_with_keyboard};
+use crate::{
+    i18n::catalog::copy,
+    ui::sheet::{fitted_task_sheet, task_host_with_keyboard},
+};
 
 #[derive(Clone, Copy, PartialEq)]
 enum Panel {
@@ -65,7 +68,7 @@ pub fn assets_tab() -> impl IntoElement {
                     .px(px(space::GUTTER))
                     .pt_safe_area_plus(px(12.0))
                     .pb(move || px(crate::pages::home::dock_top_inset() + 12.0))
-                    .gap_5()
+                    .gap_6()
                     .child(
                         view()
                             .flex_row()
@@ -107,6 +110,13 @@ pub fn assets_tab() -> impl IntoElement {
                                 return crate::ui::feedback::empty_state(Icon::Wallet, || {
                                     s().assets_empty.into()
                                 })
+                                .body(|| {
+                                    copy(
+                                        "Add a cash account or holding to track net worth automatically.",
+                                        "添加资金账户或投资持仓后，净资产会自动汇总。",
+                                    )
+                                    .into()
+                                })
                                 .action(
                                     view()
                                         .items_center()
@@ -129,16 +139,36 @@ pub fn assets_tab() -> impl IntoElement {
                                 .into_element();
                             }
                             let Some(overview) = overview else {
-                                return text(crate::i18n::statement_import::copy(
-                                    "Valuation unavailable",
-                                    "估值暂不可用",
-                                ))
-                                .typo(Type::Body)
-                                .text_color(color::DANGER)
-                                .into_element();
+                                return view()
+                                    .gap_3()
+                                    .py_4()
+                                    .child(
+                                        text(crate::i18n::statement_import::copy(
+                                            "Valuation unavailable",
+                                            "估值暂不可用",
+                                        ))
+                                        .typo(Type::Headline)
+                                        .text_color(color::DANGER),
+                                    )
+                                    .child(
+                                        text(copy(
+                                            "Check recorded prices and exchange rates to resolve invalid values.",
+                                            "请前往「价格与汇率」检查已记录的价格或汇率数据。",
+                                        ))
+                                        .typo(Type::Subhead)
+                                        .text_color(color::MUTED),
+                                    )
+                                    .child(
+                                        Btn::secondary()
+                                            .label(|| {
+                                                super::super::prices_and_rates::title().into()
+                                            })
+                                            .on_press(|| nav::push(Route::PricesAndRates(None))),
+                                    )
+                                    .into_element();
                             };
                             view()
-                                .gap_5()
+                                .gap_6()
                                 .child(
                                     (!overview.balances.is_empty()
                                         || !checks.is_empty()
@@ -158,18 +188,20 @@ pub fn assets_tab() -> impl IntoElement {
                                     &overview.balances,
                                     &checks,
                                     &archived,
+                                    &overview.cash_subtotal,
                                 ))
-                                .child(
-                                    overview
-                                        .has_open_holdings
-                                        .then(super::super::holdings::section),
-                                )
+                                .child(overview.has_open_holdings.then(|| {
+                                    super::super::holdings::section(
+                                        overview.holdings_subtotal.display(),
+                                    )
+                                }))
                                 .child(account_group(
                                     AccountKind::Liabilities,
                                     &accounts,
                                     &overview.balances,
                                     &checks,
                                     &archived,
+                                    &overview.debt_subtotal,
                                 ))
                                 .into_element()
                         })
@@ -208,9 +240,17 @@ pub fn assets_tab() -> impl IntoElement {
                                     IconBtn::new(Icon::Close, || s().close.into()).on_press(finish),
                                 ),
                             view()
-                                .gap_4()
+                                .gap_3()
                                 .child(
                                     view()
+                                        .gap_1()
+                                        .child(
+                                            text(|| copy("Add", "添加"))
+                                                .typo(Type::Caption)
+                                                .font_weight(FontWeight::SEMIBOLD)
+                                                .text_color(color::MUTED)
+                                                .role(AccessibilityRole::Header),
+                                        )
                                         .child(manage_row(
                                             || s().add_account,
                                             Some(|| s().manage_add_account_note),
@@ -226,8 +266,17 @@ pub fn assets_tab() -> impl IntoElement {
                                             move || holding.set(Some(String::new())),
                                         )),
                                 )
+                                .child(hairline(0.0))
                                 .child(
                                     view()
+                                        .gap_1()
+                                        .child(
+                                            text(|| copy("Prices & archives", "价格与归档"))
+                                                .typo(Type::Caption)
+                                                .font_weight(FontWeight::SEMIBOLD)
+                                                .text_color(color::MUTED)
+                                                .role(AccessibilityRole::Header),
+                                        )
                                         .child(manage_row(
                                             super::super::prices_and_rates::title,
                                             None,
@@ -242,7 +291,7 @@ pub fn assets_tab() -> impl IntoElement {
                                                     lifecycle::archived_title,
                                                     None,
                                                     Some(count),
-                                                    Icon::Wallet,
+                                                    Icon::Archive,
                                                     || nav::push(Route::ArchivedAccounts),
                                                 )
                                             })

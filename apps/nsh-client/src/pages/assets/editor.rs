@@ -78,14 +78,16 @@ fn account_value_row(
 ) -> impl IntoElement {
     row_button(press)
         .accessibility_label(move || Some(format!("{}, {}", label(), value()).into()))
-        .px_0()
+        .mx(px(-crate::pages::rows::PRESS_BLEED))
+        .px(px(crate::pages::rows::PRESS_BLEED))
+        .rounded(px(crate::ui::radius::FIELD))
         .min_h(px(48.0))
         .child(text(label).typo(Type::Body).text_color(color::INK).flex_1())
-        .child(text(value).typo(Type::Body).text_color(color::INK))
+        .child(text(value).typo(Type::Body).text_color(color::MUTED))
         .child(crate::ui::icon(
             crate::ui::Icon::ChevronRight,
-            16.0,
-            color::MUTED,
+            15.0,
+            color::FAINT,
         ))
 }
 
@@ -277,7 +279,10 @@ pub fn account_task(
                                             error.set(None);
                                             selector.set(Purpose);
                                         })
-                                        .px_0()
+                                        .mx(px(-crate::pages::rows::PRESS_BLEED))
+                                        .px(px(crate::pages::rows::PRESS_BLEED))
+                                        .py_2()
+                                        .rounded(px(crate::ui::radius::FIELD))
                                         .min_h(px(48.0))
                                         .flex_1()
                                         .min_w(px(0.0))
@@ -292,16 +297,26 @@ pub fn account_task(
                                             )
                                         })
                                         .child(
-                                            text(purpose_label)
-                                                .typo(Type::Body)
-                                                .text_color(color::INK)
-                                                .flex_1(),
+                                            view()
+                                                .flex_1()
+                                                .min_w(px(0.0))
+                                                .gap(px(2.0))
+                                                .child(
+                                                    text(|| s().account_type)
+                                                        .typo(Type::Caption)
+                                                        .text_color(color::MUTED),
+                                                )
+                                                .child(
+                                                    text(purpose_label)
+                                                        .typo(Type::Body)
+                                                        .text_color(color::INK),
+                                                ),
                                         )
                                         .child(
                                             crate::ui::icon(
                                                 crate::ui::Icon::ChevronRight,
-                                                16.0,
-                                                color::MUTED,
+                                                15.0,
+                                                color::FAINT,
                                             ),
                                         ),
                                     )
@@ -317,24 +332,45 @@ pub fn account_task(
                                             );
                                         })
                                         .accessibility_label(|| Some(s().currency_label.into()))
-                                        .px_0()
+                                        .px_2()
+                                        .py_2()
+                                        .mx(px(-8.0))
+                                        .rounded(px(crate::ui::radius::FIELD))
                                         .min_h(px(48.0))
-                                        .min_w(px(80.0))
+                                        .min_w(px(84.0))
                                         .child(
-                                            text(move || currency.get().code())
-                                                .typo(Type::Subhead)
-                                                .text_color(color::INK),
+                                            view()
+                                                .gap(px(2.0))
+                                                .child(
+                                                    text(|| s().currency_label)
+                                                        .typo(Type::Caption)
+                                                        .text_color(color::MUTED),
+                                                )
+                                                .child(
+                                                    text(move || currency.get().code())
+                                                        .typo(Type::Body)
+                                                        .text_color(color::INK),
+                                                ),
                                         )
                                         .child(crate::ui::icon(
                                             crate::ui::Icon::ChevronDown,
-                                            16.0,
-                                            color::MUTED,
+                                            15.0,
+                                            color::FAINT,
                                         ))
                                         .into_element()
                                     } else {
-                                        text(original_currency.code())
-                                            .typo(Type::Subhead)
-                                            .text_color(color::MUTED)
+                                        view()
+                                            .gap(px(2.0))
+                                            .child(
+                                                text(|| s().currency_label)
+                                                    .typo(Type::Caption)
+                                                    .text_color(color::MUTED),
+                                            )
+                                            .child(
+                                                text(original_currency.code())
+                                                    .typo(Type::Body)
+                                                    .text_color(color::MUTED),
+                                            )
                                             .into_element()
                                     }),
                             )
@@ -383,7 +419,15 @@ pub fn account_task(
                                 name.get().trim() == own.get().name()
                                     && purpose.get() == original_purpose
                             },
-                            move || super::lifecycle::account_action(own, move || open.set(false)),
+                            move || {
+                                view()
+                                    .pt_2()
+                                    .gap_2()
+                                    .child(crate::ui::surface::hairline(0.0))
+                                    .child(super::lifecycle::account_action(own, move || {
+                                        open.set(false)
+                                    }))
+                            },
                         )
                     }))
                     .style_when(

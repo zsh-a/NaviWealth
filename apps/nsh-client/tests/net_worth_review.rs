@@ -169,7 +169,12 @@ fn assets_explains_the_inspected_close_from_the_first_plotted_close() -> Result<
     // A short, complete history uses its first recorded day, with the
     // explanation already open. The normal 30-day control covers these dates.
     assert!(!app.shows("text:Comparison"));
-    let baseline = today().plus_days(-2).0.strftime("%b %-d, %Y");
+    let start_day = today().plus_days(-2).0;
+    let baseline = if start_day.year() == today().0.year() {
+        start_day.strftime("%b %-d").to_string()
+    } else {
+        start_day.strftime("%b %-d, %Y").to_string()
+    };
     app.wait_for(&format!("text:/Since {baseline} −¥12.50$/"))?;
     app.wait_for("text:−¥12.50")?;
     app.wait_for("text:−¥2.50")?;
@@ -193,7 +198,7 @@ fn assets_explains_the_inspected_close_from_the_first_plotted_close() -> Result<
     assert!(!app.shows("text:−¥12.50"));
     assert!(!app.shows("text:Balance corrections"));
     app.press("Net worth snapshots")?;
-    app.press("Historical estimates")?;
+    app.press("label:Back")?;
     app.wait_for("text:¥97.50")?;
     app.wait_for("text:Spending")?;
     app.press("7D")?;

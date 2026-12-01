@@ -82,7 +82,7 @@ fn ytd_includes_january_first_with_the_previous_close_and_filters_real_snapshots
     more_period(&mut app, "YTD")?;
     // No snapshot was taken on December 31. Start the recorded change on
     // January 1; both the list and the chart exclude the actual Dec 30 capture.
-    app.wait_for("text:/Since Jan 1, 2026 \\+¥7.00$/")?;
+    app.wait_for("text:/Since Jan 1 \\+¥7.00$/")?;
     app.wait_for("text:/^Recorded at 2026-01-01/")?;
     assert!(!app.shows("text:/^Recorded at 2025-12-3/"));
     more_period(&mut app, "1Y")?;
@@ -90,7 +90,7 @@ fn ytd_includes_january_first_with_the_previous_close_and_filters_real_snapshots
     assert!(!app.shows("text:/^Recorded at 2024/"));
     more_period(&mut app, "All")?;
     app.wait_for("text:/^Recorded at 2024-12-15/")?;
-    app.press("Historical estimates")?;
+    app.press("label:Back")?;
     app.wait_for("text:Dec 31, 2025 – Mar 16, 2026")?;
     Ok(())
 }
@@ -107,7 +107,7 @@ fn first_year_uses_the_first_ledger_day_even_when_the_value_is_unchanged() -> Re
     app.press("label:Assets")?;
     app.press("label:/^Asset changes/")?;
     more_period(&mut app, "YTD")?;
-    app.wait_for("text:/Since Mar 12, 2026 ¥0.00$/")?;
+    app.wait_for("text:/Since Mar 12 ¥0.00$/")?;
     app.press("Change breakdown")?;
     app.wait_for("text:Mar 12 – Mar 16")?;
     app.wait_for("Net worth did not change in this period.")?;
@@ -142,7 +142,7 @@ fn ytd_uses_the_first_complete_date_and_keeps_earlier_fx_gaps_inspectable() -> R
     app.press("label:Assets")?;
     app.press("label:/^Asset changes/")?;
     more_period(&mut app, "YTD")?;
-    app.wait_for("text:/Since Mar 12, 2026 \\+¥14.00$/")?;
+    app.wait_for("text:/Since Mar 12 \\+¥14.00$/")?;
     app.wait_for("text:Mar 12 – Mar 16")?;
     app.wait_for("text:+¥14.00")?;
     let gap = "Missing USD rate · 2025-12-31 – 2026-03-11";
@@ -152,7 +152,7 @@ fn ytd_uses_the_first_complete_date_and_keeps_earlier_fx_gaps_inspectable() -> R
     app.wait_for("text:Mar 12 – Mar 16")?;
     app.drag_and_hold(
         "id:trend-inspector",
-        nsh_core::geometry::point(nsh_core::geometry::px(-160.0), nsh_core::geometry::px(0.0)),
+        nsh_core::geometry::point(nsh_core::geometry::px(-180.0), nsh_core::geometry::px(0.0)),
         Default::default(),
     )?;
     app.drop_held()?;
@@ -167,7 +167,7 @@ fn ytd_uses_the_first_complete_date_and_keeps_earlier_fx_gaps_inspectable() -> R
     app.wait_for("text:/Valuation unavailable$/")?;
     app.drag_and_hold(
         "id:trend-inspector",
-        nsh_core::geometry::point(nsh_core::geometry::px(160.0), nsh_core::geometry::px(0.0)),
+        nsh_core::geometry::point(nsh_core::geometry::px(180.0), nsh_core::geometry::px(0.0)),
         Default::default(),
     )?;
     app.drop_held()?;
@@ -201,11 +201,11 @@ fn first_balance_creates_one_daily_snapshot_and_history_pages_older_revisions() 
     app.wait_for("text:/^Recorded at /")?;
     assert!(!app.shows("Record current valuation"));
     let c = rusqlite::Connection::open(database_in(dir.path())).unwrap();
-    app.press("Historical estimates")?;
+    app.press("label:Back")?;
     app.press("Net worth snapshots")?;
     assert_eq!(navi_finance::valuation::load(&c).unwrap().len(), 1);
     // Reopen with more than one page, including identical capture instants.
-    app.press("Historical estimates")?;
+    app.press("label:Back")?;
     for _ in 0..30 {
         navi_finance::valuation::record_current(&c, today().0, jiff::Timestamp::now()).unwrap();
     }
@@ -464,7 +464,7 @@ fn overview_opens_the_exact_comparison_and_calendar_windows_remain_available() -
     opening("baseline", -30, 10000);
     let mut app = restart();
     app.press("label:Assets")?;
-    app.wait_for("Since 30 days ago +¥95.00")?;
+    app.wait_for("label:Asset changes, Since 30 days ago +¥95.00")?;
     app.press("label:/^Asset changes, Since 30 days ago/")?;
     app.wait_for("text:¥195.00")?;
     app.wait_for("text:+¥95.00")?;
@@ -490,7 +490,7 @@ fn overview_opens_the_exact_comparison_and_calendar_windows_remain_available() -
     more_period(&mut app, "Comparison")?;
     app.wait_for("text:/¥105.00 – ¥200.00/")?;
     app.press("Net worth snapshots")?;
-    app.press("Historical estimates")?;
+    app.press("label:Back")?;
     app.wait_for("text:+¥95.00")?;
     Ok(())
 }

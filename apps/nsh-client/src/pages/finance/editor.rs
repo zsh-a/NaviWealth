@@ -26,18 +26,32 @@ use crate::{
 
 /// Owns its sheet, including dirty dismissal. `Some("")` starts a new entry.
 pub fn finance_editor(open: Signal<Option<String>>) -> impl IntoElement {
-    retained(
-        move || open.get(),
-        move |id| editor(id, open).into_element(),
-    )
+    let edit_trade = signal(None::<navi_finance::holdings::Trade>);
+    view()
+        .child(retained(
+            move || open.get(),
+            move |id| editor(id, open, edit_trade).into_element(),
+        ))
+        .child(crate::pages::holdings::trade_edit_editor(edit_trade))
 }
 
 static NEXT: AtomicU64 = AtomicU64::new(0);
 
-fn editor(id: String, open: Signal<Option<String>>) -> impl IntoElement {
+fn editor(
+    id: String,
+    open: Signal<Option<String>>,
+    edit_trade: Signal<Option<navi_finance::holdings::Trade>>,
+) -> impl IntoElement {
     let existing = finance::transactions().into_iter().find(|t| t.id == id);
     if let Some(Source::Investment { trade_id }) = existing.as_ref().map(|t| &t.source) {
-        return crate::pages::holdings::trade_receipt(trade_id, move || open.set(None));
+        return crate::pages::holdings::trade_receipt(
+            trade_id,
+            move || open.set(None),
+            move |t| {
+                open.set(None);
+                edit_trade.set(Some(t));
+            },
+        );
     }
     if let Some(entry) = existing
         .as_ref()

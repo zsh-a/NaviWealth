@@ -298,9 +298,167 @@ pub fn remove_trade_in_transaction(tx: &SqlTransaction<'_>, id: &str) -> Result<
     saved(tx)
 }
 
+/// Atomically edits an existing trade and recalculates all generated journal
+/// postings for its security. Rejects oversells, invalid dates/amounts, or
+/// incompatible cash accounts without mutating the ledger.
+pub fn update_trade(c: &Connection, trade: &Trade, today: Date) -> Result<Saved, Error> {
+    let tx = c.unchecked_transaction()?;
+    let result = update_trade_in_transaction(&tx, trade, today)?;
+    tx.commit()?;
+    Ok(result)
+}
+
+pub fn update_trade_in_transaction(
+    tx: &SqlTransaction<'_>,
+    trade: &Trade,
+    today: Date,
+) -> Result<Saved, Error> {
+    if trade.at.date() > today {
+        return Err(Error::Invalid);
+    }
+    let before = load(tx)?;
+    let existing = before
+        .trades
+        .iter()
+        .find(|t| t.id == trade.id)
+        .ok_or(Error::Missing)?;
+    if existing.security != trade.security {
+        return Err(Error::Invalid);
+    }
+    if let Some(cash) = &trade.cash {
+        let accounts = repository::accounts(tx)?;
+        if !accounts.contains(cash) {
+            return Err(Error::Cash);
+        }
+        let unchanged_cash = existing.cash.as_ref() == Some(cash);
+        if !unchanged_cash
+            && (repository::archived_accounts(tx)?.contains(cash)
+                || repository::account_purposes(tx)?
+                    .get(cash)
+                    .is_some_and(|p| !p.usable_for_settlement()))
+        {
+            return Err(Error::Cash);
+        }
+    }
+    tx.execute(
+        "UPDATE finance_trades SET at=?1,kind=?2,quantity=?3,price=?4,amount=?5,fee=?6,cash=?7 WHERE id=?8",
+        params![
+            trade.at.to_string(),
+            serde_json::to_string(&trade.kind).map_err(|_| Error::Invalid)?,
+            trade.quantity,
+            trade.price,
+            trade.amount,
+            trade.fee,
+            trade.cash.as_ref().map(Account::as_str),
+            trade.id,
+        ],
+    )?;
+    let book = load(tx)?;
+    let s = book
+        .securities
+        .iter()
+        .find(|s| s.id == trade.security)
+        .ok_or(Error::Missing)?;
+    rebuild(tx, s, &book)?;
+    saved(tx)
+}
+
+/// Restores a previously deleted trade atomically (guarded Undo). Rejects
+/// duplicate IDs, missing securities/cash accounts, or history conflicts.
+pub fn restore_trade(c: &Connection, trade: &Trade, today: Date) -> Result<Saved, Error> {
+    let tx = c.unchecked_transaction()?;
+    if trade.at.date() > today {
+        return Err(Error::Invalid);
+    }
+    let before = load(&tx)?;
+    if !before.securities.iter().any(|s| s.id == trade.security) {
+        return Err(Error::Missing);
+    }
+    if before.trades.iter().any(|t| t.id == trade.id) {
+        return Err(Error::Duplicate);
+    }
+    if let Some(cash) = &trade.cash
+        && !repository::accounts(&tx)?.contains(cash)
+    {
+        return Err(Error::Cash);
+    }
+    tx.execute(
+        "INSERT INTO finance_trades(id,security,at,kind,quantity,price,amount,fee,cash) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9)",
+        params![
+            trade.id,
+            trade.security,
+            trade.at.to_string(),
+            serde_json::to_string(&trade.kind).map_err(|_| Error::Invalid)?,
+            trade.quantity,
+            trade.price,
+            trade.amount,
+            trade.fee,
+            trade.cash.as_ref().map(Account::as_str),
+        ],
+    )?;
+    let book = load(&tx)?;
+    let s = book
+        .securities
+        .iter()
+        .find(|s| s.id == trade.security)
+        .ok_or(Error::Missing)?;
+    rebuild(&tx, s, &book)?;
+    let result = saved(&tx)?;
+    tx.commit()?;
+    Ok(result)
+}
+
+/// Renames an existing security while preserving its internal id, account,
+/// currency, trades, quotes and catalog binding. Updates generated journal
+/// payees atomically so ledger validation stays consistent.
+pub fn rename_security(c: &Connection, id: &str, name: &str) -> Result<Saved, Error> {
+    let tx = c.unchecked_transaction()?;
+    let before = load(&tx)?;
+    let existing = before
+        .securities
+        .iter()
+        .find(|s| s.id == id)
+        .ok_or(Error::Missing)?;
+    let updated = Security::new_in(id, name, existing.currency())?;
+    let next_key = updated.name.to_lowercase();
+    if before
+        .securities
+        .iter()
+        .any(|s| s.id != id && s.name.to_lowercase() == next_key)
+    {
+        return Err(Error::Duplicate);
+    }
+    if updated.name == existing.name {
+        return saved(&tx);
+    }
+    tx.execute(
+        "UPDATE finance_securities SET name=?1,name_key=?2 WHERE id=?3",
+        params![updated.name, next_key, id],
+    )?;
+    let book = load(&tx)?;
+    let s = book
+        .securities
+        .iter()
+        .find(|s| s.id == id)
+        .ok_or(Error::Missing)?;
+    rebuild(&tx, s, &book)?;
+    let result = saved(&tx)?;
+    tx.commit()?;
+    Ok(result)
+}
+
 pub fn set_quote(c: &Connection, quote: &Quote, today: Date) -> Result<Saved, Error> {
     let tx = c.unchecked_transaction()?;
     let result = set_quote_in_transaction(&tx, quote, today)?;
+    tx.commit()?;
+    Ok(result)
+}
+
+/// Withdraws an existing manual price observation and records its audit entry.
+pub fn remove_quote(c: &Connection, quote: &Quote) -> Result<Saved, Error> {
+    let tx = c.unchecked_transaction()?;
+    retract_quote(&tx, quote)?;
+    let result = saved(&tx)?;
     tx.commit()?;
     Ok(result)
 }
