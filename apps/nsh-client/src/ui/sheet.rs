@@ -269,7 +269,9 @@ fn task_layout(
                 .min_h(px(0.0))
                 .child(
                     scroll()
-                        .flex_1()
+                        .test_id("task-body-scroll")
+                        .flex_shrink(1.0)
+                        .style_when(move || fill_height().is_some(), |s| s.flex_1())
                         .min_h(px(0.0))
                         .child(view().px(px(space::GUTTER)).py(px(12.0)).child(body)),
                 )

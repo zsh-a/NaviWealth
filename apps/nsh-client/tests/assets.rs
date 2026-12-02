@@ -726,3 +726,40 @@ fn asset_allocation_ribbon_and_interactive_ring_handle_types_currencies_and_excl
     app.wait_for("Record trade")?;
     Ok(())
 }
+
+#[test]
+fn fitted_manage_sheet_preserves_nonzero_scrollable_body_height() -> Result<(), String> {
+    let (mut app, _) = start(Vec::new(), None);
+    app.set_viewport(Size::new(Points(390.0), Points(844.0)))?;
+    app.set_environment("still", |e| e.reduce_motion = true)?;
+    app.press("label:Assets")?;
+    app.press("label:Manage")?;
+    app.wait_for("task-sheet >> Add account")?;
+    let nodes = app.screen().layout_nodes();
+    let scroll_bounds = nodes
+        .iter()
+        .find(|n| n.test_id.as_deref() == Some("task-body-scroll"))
+        .map(|n| n.bounds)
+        .expect("fitted task sheet mounts its scroll body");
+    assert!(
+        scroll_bounds.size.height.0 >= 150.0,
+        "fitted task sheet scroll viewport must not collapse to zero height: {scroll_bounds:?}"
+    );
+    for label in ["Add account", "Add holding", "Prices & rates"] {
+        let item = nodes
+            .iter()
+            .filter(|n| n.text.as_ref().is_some_and(|t| t.text.text == label))
+            .map(|n| n.bounds)
+            .find(|b| {
+                b.size.height.0 > 0.0
+                    && b.origin.y.0 >= scroll_bounds.origin.y.0
+                    && b.origin.y.0 + b.size.height.0
+                        <= scroll_bounds.origin.y.0 + scroll_bounds.size.height.0 + 1.0
+            });
+        assert!(
+            item.is_some(),
+            "{label} must appear visibly inside the Manage scroll viewport ({scroll_bounds:?})"
+        );
+    }
+    Ok(())
+}
