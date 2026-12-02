@@ -6,7 +6,7 @@ use crate::{
     ui::{
         Btn, Type, Typo, color,
         field::{note, text_input},
-        surface::section,
+        surface::{hairline, section},
     },
 };
 use nsh_core::prelude::*;
@@ -27,21 +27,48 @@ pub fn note_editor(days: Memo<Vec<Day>>) -> impl IntoElement {
             section()
                 .gap_3()
                 .child(
-                    text(move || format!("{} · {}", s().review_note, s().long_date(day)))
-                        .typo(Type::Headline)
-                        .text_color(color::INK),
+                    view()
+                        .flex_row()
+                        .items_baseline()
+                        .justify_between()
+                        .gap_2()
+                        .child(
+                            text(|| s().review_note)
+                                .typo(Type::Headline)
+                                .text_color(color::INK)
+                                .role(AccessibilityRole::Header),
+                        )
+                        .child(
+                            text(move || s().long_date(day))
+                                .typo(Type::Caption)
+                                .tabular_nums()
+                                .text_color(color::MUTED),
+                        ),
                 )
                 .child(dynamic(move || {
-                    view().gap_2().children(
-                        notes::between(first, last)
-                            .into_iter()
-                            .filter(|(d, _)| *d != day)
-                            .map(|(d, line)| {
-                                text(format!("{} · {}", s().long_date(d), line))
-                                    .typo(Type::Subhead)
-                                    .text_color(color::MUTED)
-                            }),
-                    )
+                    let earlier: Vec<_> = notes::between(first, last)
+                        .into_iter()
+                        .filter(|(d, _)| *d != day)
+                        .collect();
+                    if earlier.is_empty() {
+                        return view().into_element();
+                    }
+                    view()
+                        .children(earlier.into_iter().enumerate().map(|(idx, (d, line))| {
+                            view().child((idx > 0).then(|| hairline(0.0))).child(
+                                view()
+                                    .py(px(6.0))
+                                    .gap(px(2.0))
+                                    .child(
+                                        text(s().short_date(d))
+                                            .typo(Type::Caption)
+                                            .tabular_nums()
+                                            .text_color(color::MUTED),
+                                    )
+                                    .child(text(line).typo(Type::Subhead).text_color(color::BODY)),
+                            )
+                        }))
+                        .into_element()
                 }))
                 .child(input(day))
         })

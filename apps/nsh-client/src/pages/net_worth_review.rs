@@ -15,11 +15,13 @@ use crate::{
     data::{clock, finance},
     domain::meal::Day,
     i18n::s,
+    pages::rows::PRESS_BLEED,
     ui::{
         Type, Typo, color,
         currency::{format, signed},
         figures::counted,
-        surface::{disclosure_chevron, row_button, section},
+        radius,
+        surface::{disclosure_chevron, hairline, row_button, section},
     },
 };
 
@@ -83,7 +85,8 @@ fn frame() -> View {
     section().gap_3().child(
         text(|| s().net_worth_change())
             .typo(Type::Headline)
-            .text_color(color::INK),
+            .text_color(color::INK)
+            .role(AccessibilityRole::Header),
     )
 }
 
@@ -96,16 +99,20 @@ fn complete(
     let cny = |amount| format(amount, Currency::CNY);
     frame()
         .child(
-            text(move || signed(shown.get().round() as i64, Currency::CNY))
-                .typo(Type::Lead)
-                .tabular_nums()
-                .text_color(color::INK),
-        )
-        .child(
-            text(s().net_worth_span(start_day, &cny(a.start), &cny(a.end)))
-                .typo(Type::Caption)
-                .tabular_nums()
-                .text_color(color::MUTED),
+            view()
+                .gap(px(2.0))
+                .child(
+                    text(move || signed(shown.get().round() as i64, Currency::CNY))
+                        .typo(Type::Lead)
+                        .tabular_nums()
+                        .text_color(color::INK),
+                )
+                .child(
+                    text(s().net_worth_span(start_day, &cny(a.start), &cny(a.end)))
+                        .typo(Type::Caption)
+                        .tabular_nums()
+                        .text_color(color::MUTED),
+                ),
         )
         .child(breakdown(&a, edit))
 }
@@ -118,6 +125,12 @@ pub(super) fn breakdown(a: &Attribution, edit: Signal<Option<String>>) -> View {
         .filter(|(_, amount)| *amount != 0)
         .map(|(part, amount)| (part, amount, details(a, part)))
         .collect();
+    let max_abs = parts
+        .iter()
+        .map(|(_, amount, _)| amount.unsigned_abs())
+        .max()
+        .unwrap_or(1)
+        .max(1);
     view()
         .gap_2()
         .child(if parts.is_empty() {
@@ -127,11 +140,15 @@ pub(super) fn breakdown(a: &Attribution, edit: Signal<Option<String>>) -> View {
                 .into_element()
         } else {
             view()
-                .children(
-                    parts
-                        .into_iter()
-                        .map(move |(part, amount, details)| part_row(part, amount, details, edit)),
-                )
+                .children(parts.into_iter().enumerate().map(
+                    move |(index, (part, amount, details))| {
+                        let share =
+                            (amount.unsigned_abs() as f64 / max_abs as f64).clamp(0.04, 1.0) as f32;
+                        view()
+                            .child((index > 0).then(|| hairline(0.0)))
+                            .child(part_row(part, amount, share, details, edit))
+                    },
+                ))
                 .into_element()
         })
         .child(
@@ -186,25 +203,70 @@ fn details(a: &Attribution, part: Part) -> Vec<Detail> {
     }
 }
 
-fn line(label: String, amount: i64, style: Type, tint: AdaptiveColor) -> View {
+fn line(
+    label: String,
+    count: Option<usize>,
+    amount: i64,
+    style: Type,
+    tint: AdaptiveColor,
+) -> View {
     view()
         .flex_1()
         .min_w(px(0.0))
         .flex_row()
         .items_baseline()
-        .gap_3()
+        .gap_2()
         .child(
-            text(label)
-                .typo(style)
-                .text_color(tint)
+            view()
                 .flex_1()
-                .min_w(px(0.0)),
+                .min_w(px(0.0))
+                .flex_row()
+                .items_baseline()
+                .gap(px(6.0))
+                .child(text(label).typo(style).text_color(tint))
+                .child(count.map(|n| {
+                    text(format!("{n}"))
+                        .typo(Type::Caption)
+                        .tabular_nums()
+                        .text_color(color::MUTED)
+                })),
         )
         .child(
             text(signed(amount, Currency::CNY))
                 .typo(Type::Subhead)
+                .font_weight(FontWeight::SEMIBOLD)
                 .tabular_nums()
-                .text_color(color::BODY),
+                .text_color(color::INK),
+        )
+}
+
+fn magnitude_bar(share: f32, positive: bool) -> View {
+    // Subtle proportional indicator: cobalt for positive drivers, graphite for outflows.
+    let fill = if positive {
+        color::ACCENT.opacity(0.6)
+    } else {
+        color::INK.opacity(0.28)
+    };
+    view()
+        .h(px(2.5))
+        .flex_row()
+        .rounded_full()
+        .overflow_hidden()
+        .bg(color::TRACK)
+        .accessibility_elements_hidden(true)
+        .child(
+            view()
+                .h_full()
+                .basis(px(0.0))
+                .flex_grow(share)
+                .rounded_full()
+                .bg(fill),
+        )
+        .child(
+            view()
+                .h_full()
+                .basis(px(0.0))
+                .flex_grow((1.0 - share).max(0.0)),
         )
 }
 
@@ -212,29 +274,43 @@ fn line(label: String, amount: i64, style: Type, tint: AdaptiveColor) -> View {
 fn part_row(
     part: Part,
     amount: i64,
+    share: f32,
     details: Vec<Detail>,
     edit: Signal<Option<String>>,
 ) -> AnyElement {
     let label = s().net_worth_part(part);
+    let positive = amount >= 0;
     if details.is_empty() {
-        // The chevron's width keeps amounts in one column.
+        // The chevron's width keeps amounts aligned in one right column.
         return view()
-            .min_h(px(48.0))
-            .flex_row()
-            .items_center()
-            .gap_3()
-            .child(line(label.to_owned(), amount, Type::Body, color::INK))
-            .child(view().w(px(CHEVRON)))
+            .min_h(px(50.0))
+            .py(px(10.0))
+            .gap(px(6.0))
+            .child(
+                view()
+                    .flex_row()
+                    .items_center()
+                    .gap_2()
+                    .child(line(label.to_owned(), None, amount, Type::Body, color::INK))
+                    .child(view().w(px(CHEVRON))),
+            )
+            .child(magnitude_bar(share, positive))
             .into_element();
     }
+    let count = Some(details.len());
     let open = signal(false);
     nsh_base::collapsible()
         .open(open)
         .child(
             row_button(move || open.update(|o| *o = !*o))
-                .min_h(px(48.0))
-                .px(px(0.0))
-                .py(px(4.0))
+                .flex_col()
+                .items_stretch()
+                .mx(px(-PRESS_BLEED))
+                .px(px(PRESS_BLEED))
+                .py(px(10.0))
+                .min_h(px(50.0))
+                .rounded(px(radius::FIELD))
+                .gap(px(6.0))
                 .accessibility_label(move || {
                     Some(
                         format!(
@@ -245,27 +321,45 @@ fn part_row(
                         .into(),
                     )
                 })
-                .child(line(label.to_owned(), amount, Type::Body, color::INK))
-                .child(disclosure_chevron(open)),
-        )
-        .content(dynamic(move || {
-            view().pl(px(12.0)).children(details.iter().map(|d| {
-                let row = line(d.title.clone(), d.amount, Type::Subhead, color::BODY);
-                match d.transaction.clone() {
-                    Some(id) => row_button(move || edit.set(Some(id.clone())))
-                        .min_h(px(48.0))
-                        .px(px(0.0))
-                        .py(px(4.0))
-                        .child(row)
-                        .into_element(),
-                    None => view()
-                        .min_h(px(44.0))
+                .child(
+                    view()
                         .flex_row()
                         .items_center()
-                        .child(row)
-                        .into_element(),
-                }
-            }))
+                        .gap_2()
+                        .child(line(
+                            label.to_owned(),
+                            count,
+                            amount,
+                            Type::Body,
+                            color::INK,
+                        ))
+                        .child(disclosure_chevron(open)),
+                )
+                .child(magnitude_bar(share, positive)),
+        )
+        .content(dynamic(move || {
+            view()
+                .pl(px(12.0))
+                .pb(px(4.0))
+                .children(details.iter().map(|d| {
+                    let row = line(d.title.clone(), None, d.amount, Type::Subhead, color::BODY);
+                    match d.transaction.clone() {
+                        Some(id) => row_button(move || edit.set(Some(id.clone())))
+                            .mx(px(-PRESS_BLEED))
+                            .px(px(PRESS_BLEED))
+                            .min_h(px(48.0))
+                            .py(px(6.0))
+                            .rounded(px(radius::FIELD))
+                            .child(row)
+                            .into_element(),
+                        None => view()
+                            .min_h(px(40.0))
+                            .flex_row()
+                            .items_center()
+                            .child(row)
+                            .into_element(),
+                    }
+                }))
         }))
         .into_element()
 }

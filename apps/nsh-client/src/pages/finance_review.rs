@@ -2,13 +2,14 @@
 use crate::{
     data::{clock, finance},
     domain::meal::Day,
-    i18n::s,
+    i18n::{catalog::copy, s},
     nav::{self, Route},
+    pages::rows::PRESS_BLEED,
     ui::{
-        Btn, Type, Typo, chip, color,
+        Btn, Icon, Type, Typo, chip, color,
         figures::counted,
-        space,
-        surface::{hairline, row_button, section},
+        icon, radius, space,
+        surface::{disclosure_chevron, hairline, row_button, section},
     },
 };
 use navi_finance::{account::Account, currency::Currency, review};
@@ -89,19 +90,23 @@ pub fn spending_section(
                         s().short_date(Day(previous_to))
                     ));
                 }
+                let total_categories = current.categories.len();
+                let remaining = total_categories.saturating_sub(3);
                 untracked(move || {
                     section()
                         .gap_3()
                         .child(
                             view()
                                 .flex_row()
+                                .flex_wrap()
                                 .items_center()
                                 .gap_2()
                                 .child(
                                     text(s().recorded_spending())
                                         .typo(Type::Headline)
                                         .text_color(color::INK)
-                                        .flex_1(),
+                                        .flex_1()
+                                        .role(AccessibilityRole::Header),
                                 )
                                 .child(when(
                                     || {
@@ -121,123 +126,188 @@ pub fn spending_section(
                             view()
                                 .gap_3()
                                 .child(
-                                    row_button(move || {
-                                        nav::push(Route::Spending {
-                                            from,
-                                            to,
-                                            category: None,
-                                            currency,
-                                        })
-                                    })
-                                    .min_h(px(48.0))
-                                    .px(px(0.0))
-                                    .py(px(4.0))
-                                    .child(
-                                        text(move || {
-                                            crate::ui::currency::format(
-                                                shown.get() as i64,
-                                                currency,
-                                            )
-                                        })
-                                        .typo(Type::Lead)
-                                        .tabular_nums()
-                                        .text_color(color::INK),
-                                    ),
-                                )
-                                .child(
-                                    text(comparison)
-                                        .typo(Type::Caption)
-                                        .text_color(color::MUTED),
-                                )
-                                .children(
-                                    current
-                                        .categories
-                                        .into_iter()
-                                        .take(if expanded { usize::MAX } else { 3 })
-                                        .map(move |(category, amount)| {
-                                            let title = Account::parse(&category)
-                                                .map(|a| super::finance::category_label(&a))
-                                                .unwrap_or_else(|_| category.clone());
-                                            let share = if current.total > 0 {
-                                                (amount as f64 / current.total as f64)
-                                                    .clamp(0.0, 1.0)
-                                                    as f32
-                                            } else {
-                                                0.0
-                                            };
+                                    view()
+                                        .gap(px(2.0))
+                                        .child(
                                             row_button(move || {
                                                 nav::push(Route::Spending {
                                                     from,
                                                     to,
-                                                    category: Some(category.clone()),
+                                                    category: None,
                                                     currency,
                                                 })
                                             })
-                                            .flex_col()
-                                            .items_stretch()
+                                            .mx(px(-PRESS_BLEED))
+                                            .px(px(PRESS_BLEED))
+                                            .py(px(4.0))
                                             .min_h(px(48.0))
-                                            .px(px(0.0))
-                                            .py(px(8.0))
+                                            .rounded(px(radius::FIELD))
                                             .gap_2()
                                             .child(
-                                                view()
-                                                    .flex_row()
-                                                    .items_baseline()
-                                                    .gap_3()
-                                                    .child(
-                                                        text(title)
-                                                            .typo(Type::Body)
-                                                            .text_color(color::INK)
-                                                            .flex_1()
-                                                            .min_w(px(0.0)),
+                                                text(move || {
+                                                    crate::ui::currency::format(
+                                                        shown.get() as i64,
+                                                        currency,
                                                     )
-                                                    .child(
-                                                        text(crate::ui::currency::format(
-                                                            amount, currency,
-                                                        ))
-                                                        .typo(Type::Subhead)
-                                                        .tabular_nums()
-                                                        .text_color(color::BODY),
-                                                    ),
+                                                })
+                                                .typo(Type::Lead)
+                                                .tabular_nums()
+                                                .text_color(color::INK)
+                                                .flex_1(),
                                             )
                                             .child(
                                                 view()
-                                                    .h(px(4.0))
                                                     .flex_row()
-                                                    .rounded_full()
-                                                    .overflow_hidden()
-                                                    .bg(color::SUNKEN)
-                                                    .accessibility_elements_hidden(true)
+                                                    .items_center()
+                                                    .gap(px(2.0))
                                                     .child(
-                                                        view()
-                                                            .h_full()
-                                                            .basis(px(0.0))
-                                                            .flex_grow(share)
-                                                            // Ink, not the macro ramp: money
-                                                            // shares are data, not nutrition.
-                                                            .bg(color::INK.opacity(0.5)),
+                                                        text(|| copy("Details", "明细"))
+                                                            .typo(Type::Subhead)
+                                                            .text_color(color::MUTED),
                                                     )
-                                                    .child(
-                                                        view()
-                                                            .h_full()
-                                                            .basis(px(0.0))
-                                                            .flex_grow(1.0 - share),
-                                                    ),
-                                            )
-                                        }),
+                                                    .child(icon(
+                                                        Icon::ChevronRight,
+                                                        15.0,
+                                                        color::FAINT,
+                                                    )),
+                                            ),
+                                        )
+                                        .child(
+                                            text(comparison)
+                                                .typo(Type::Caption)
+                                                .tabular_nums()
+                                                .text_color(color::MUTED),
+                                        ),
                                 )
                                 .child(
-                                    (!expanded
-                                        && review::spending_in(&entries, from.0, to.0, currency)
+                                    view().children(
+                                        current
                                             .categories
-                                            .len()
-                                            > 3)
-                                    .then(|| {
-                                        Btn::ghost()
-                                            .label(|| s().spending_more().into())
-                                            .on_press(move || more.set(true))
-                                    }),
+                                            .into_iter()
+                                            .take(if expanded { usize::MAX } else { 3 })
+                                            .enumerate()
+                                            .map(move |(index, (category, amount))| {
+                                                let title = Account::parse(&category)
+                                                    .map(|a| super::finance::category_label(&a))
+                                                    .unwrap_or_else(|_| category.clone());
+                                                let share = if current.total > 0 {
+                                                    (amount as f64 / current.total as f64)
+                                                        .clamp(0.0, 1.0)
+                                                        as f32
+                                                } else {
+                                                    0.0
+                                                };
+                                                let pct = if current.total > 0 {
+                                                    Some(format!("{:.0}%", share * 100.0))
+                                                } else {
+                                                    None
+                                                };
+                                                let fill = color::ALLOCATION
+                                                    [index.min(color::ALLOCATION.len() - 1)];
+                                                view()
+                                                    .child((index > 0).then(|| hairline(0.0)))
+                                                    .child(
+                                                        row_button(move || {
+                                                            nav::push(Route::Spending {
+                                                                from,
+                                                                to,
+                                                                category: Some(category.clone()),
+                                                                currency,
+                                                            })
+                                                        })
+                                                        .flex_col()
+                                                        .items_stretch()
+                                                        .mx(px(-PRESS_BLEED))
+                                                        .px(px(PRESS_BLEED))
+                                                        .py(px(10.0))
+                                                        .min_h(px(52.0))
+                                                        .rounded(px(radius::FIELD))
+                                                        .gap(px(7.0))
+                                                        .child(
+                                                            view()
+                                                                .flex_row()
+                                                                .items_center()
+                                                                .gap_2()
+                                                                .child(
+                                                                    text(title)
+                                                                        .typo(Type::Body)
+                                                                        .text_color(color::INK)
+                                                                        .flex_1()
+                                                                        .min_w(px(0.0)),
+                                                                )
+                                                                .child(pct.map(|p| {
+                                                                    text(p)
+                                                                        .typo(Type::Caption)
+                                                                        .tabular_nums()
+                                                                        .text_color(color::MUTED)
+                                                                }))
+                                                                .child(
+                                                                    text(
+                                                                        crate::ui::currency::format(
+                                                                            amount, currency,
+                                                                        ),
+                                                                    )
+                                                                    .typo(Type::Subhead)
+                                                                    .font_weight(
+                                                                        FontWeight::SEMIBOLD,
+                                                                    )
+                                                                    .tabular_nums()
+                                                                    .text_color(color::INK),
+                                                                )
+                                                                .child(icon(
+                                                                    Icon::ChevronRight,
+                                                                    14.0,
+                                                                    color::FAINT,
+                                                                )),
+                                                        )
+                                                        .child(
+                                                            view()
+                                                                .h(px(3.0))
+                                                                .flex_row()
+                                                                .rounded_full()
+                                                                .overflow_hidden()
+                                                                .bg(color::TRACK)
+                                                                .accessibility_elements_hidden(true)
+                                                                .child(
+                                                                    view()
+                                                                        .h_full()
+                                                                        .basis(px(0.0))
+                                                                        .flex_grow(share)
+                                                                        .rounded_full()
+                                                                        .bg(fill),
+                                                                )
+                                                                .child(
+                                                                    view()
+                                                                        .h_full()
+                                                                        .basis(px(0.0))
+                                                                        .flex_grow(1.0 - share),
+                                                                ),
+                                                        ),
+                                                    )
+                                            }),
+                                    ),
                                 )
+                                .child((total_categories > 3).then(|| {
+                                    row_button(move || more.update(|m| *m = !*m))
+                                        .mx(px(-PRESS_BLEED))
+                                        .px(px(PRESS_BLEED))
+                                        .py(px(6.0))
+                                        .min_h(px(48.0))
+                                        .rounded(px(radius::FIELD))
+                                        .justify_between()
+                                        .child(
+                                            text(move || {
+                                                if more.get() {
+                                                    copy("Show fewer", "收起分类").to_owned()
+                                                } else {
+                                                    format!("{} ({remaining})", s().spending_more())
+                                                }
+                                            })
+                                            .typo(Type::Subhead)
+                                            .text_color(color::MUTED),
+                                        )
+                                        .child(disclosure_chevron(more))
+                                }))
                                 .into_element()
                         })
                         .child(

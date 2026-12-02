@@ -168,3 +168,64 @@ fn the_note_limit_matches_storage_and_failed_writes_can_be_retried() -> Result<(
     app.wait_for(&line)?;
     Ok(())
 }
+
+#[test]
+fn briefing_strip_quick_return_and_interactive_bars_work_together() -> Result<(), String> {
+    use navi_finance::{
+        account::{Account, AccountKind, defaults},
+        journal::{self, Entry, Source},
+        repository,
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let (app, _) = start_in(Some(dir.path()), pasta_today(), None);
+    drop(app);
+    let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
+    let cash = Account::new(AccountKind::Assets, "Cash").unwrap();
+    for (id, cat, amount) in [
+        ("Lunch", "餐饮", 3150),
+        ("Subway", "交通", 500),
+        ("Soap", "日用", 1200),
+        ("Book", "教育", 4500),
+    ] {
+        let entry = Entry {
+            id: id.into(),
+            at: today().0.at(12, 0, 0, 0),
+            payee: id.into(),
+            note: String::new(),
+            source: Source::Manual,
+        };
+        repository::save(
+            &db,
+            &journal::spend(entry, &cash, &defaults::expense(cat), amount).unwrap(),
+        )
+        .unwrap();
+    }
+    drop(db);
+    let (mut app, _) = start_in(Some(dir.path()), pasta_today(), None);
+    app.press("label:Review")?;
+    // Executive briefing strip appears with Finance + Health chapters.
+    app.wait_for("id:review-briefing")?;
+    app.wait_for("text:Finance")?;
+    app.wait_for("text:Health")?;
+    // Quick return shortcut appears on past periods and returns to current week.
+    app.press("label:Previous week")?;
+    app.wait_for("text:This week")?;
+    app.press("text:This week")?;
+    assert!(!app.screen().enabled("label:Next week")?);
+    assert!(!app.shows("text:This week"));
+    // Spending categories expand and collapse cleanly.
+    app.scroll("Recorded spending", nsh_core::geometry::Points(260.0))?;
+    app.wait_for("text:More categories (1)")?;
+    app.press("text:More categories (1)")?;
+    app.scroll("Recorded spending", nsh_core::geometry::Points(120.0))?;
+    app.wait_for("text:Show fewer")?;
+    app.press("text:Show fewer")?;
+    app.wait_for("text:More categories (1)")?;
+    // Tapping a logged weekly bar reveals its exact day readout; tapping again clears it.
+    app.scroll("Health", nsh_core::geometry::Points(360.0))?;
+    app.press("label:/, 300 kcal$/")?;
+    app.wait_for("text:/ · 300 kcal$/")?;
+    app.press("label:/, 300 kcal$/")?;
+    assert!(!app.shows("text:/ · 300 kcal$/"));
+    Ok(())
+}

@@ -11,7 +11,7 @@ use nsh_core::prelude::*;
 use crate::{
     data::clock,
     domain::{meal::Day, review::WeekStart},
-    i18n::s,
+    i18n::{catalog::copy, s},
     ui::{Type, Typo, color, theme::radius},
 };
 
@@ -189,6 +189,50 @@ fn day_face(cell: CalendarDay, goal: Option<f64>, today: Day, can_pick: bool) ->
         .accessible(true)
         .label(SharedString::from(label))
         .into_element()
+}
+
+/// Compact key beneath Review's monthly calendar explaining heat shading,
+/// over-goal amber cells, and weigh-in markers.
+pub fn legend(has_goal: bool, has_weights: bool) -> impl IntoElement {
+    let swatch = |fill: AdaptiveColor, border: Option<AdaptiveColor>, label: &'static str| {
+        let mut mark = view().size(px(8.0)).rounded(px(2.5)).bg(fill);
+        if let Some(edge) = border {
+            mark = mark.border(px(0.75)).border_color(edge);
+        }
+        view()
+            .flex_row()
+            .items_center()
+            .gap(px(5.0))
+            .child(mark)
+            .child(text(label).typo(Type::Caption).text_color(color::MUTED))
+    };
+    view()
+        .flex_row()
+        .flex_wrap()
+        .items_center()
+        .gap_x(px(14.0))
+        .gap_y(px(4.0))
+        .accessibility_elements_hidden(true)
+        .child(swatch(color::HEAT, None, copy("Logged", "已记录")))
+        .child(has_goal.then(|| {
+            swatch(
+                color::CAUTION_SOFT,
+                Some(color::CAUTION.opacity(0.6)),
+                copy("Over goal", "超出目标"),
+            )
+        }))
+        .child(has_weights.then(|| {
+            view()
+                .flex_row()
+                .items_center()
+                .gap(px(5.0))
+                .child(view().size(px(4.5)).rounded_full().bg(color::MUTED))
+                .child(
+                    text(copy("Weighed", "已称重"))
+                        .typo(Type::Caption)
+                        .text_color(color::MUTED),
+                )
+        }))
 }
 
 #[cfg(test)]

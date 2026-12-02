@@ -42,6 +42,9 @@ pub enum Icon {
     Scale,
     Moon,
     Bolt,
+    Heart,
+    Pulse,
+    Steps,
     Calendar,
     ChevronDown,
     Close,
@@ -149,6 +152,13 @@ impl Icon {
                 r#"<path d="M19.5 14.6A7.6 7.6 0 0 1 9.4 4.5a7.6 7.6 0 1 0 10.1 10.1z"/>"#
             }
             Icon::Bolt => r#"<path d="M13 3.5L6 13.5h5l-1 7 7-10h-5z"/>"#,
+            Icon::Heart => {
+                r#"<path d="M12 20.2s-7.5-4.7-7.5-10.2A4.4 4.4 0 0 1 12 6.8a4.4 4.4 0 0 1 7.5 3.2c0 5.5-7.5 10.2-7.5 10.2z"/>"#
+            }
+            Icon::Pulse => r#"<path d="M3 12h4l2.2-6 4.1 12 2.5-6H21"/>"#,
+            Icon::Steps => {
+                r#"<path d="M6.5 15.5c0-2.5 1.3-5.5 2.8-5.5s2.2 1.8 2.2 4c0 1.8-.9 3.5-2.5 3.5-1.5 0-2.5-.8-2.5-2zM13.5 11.5c0-2.5 1.3-5.5 2.8-5.5s2.2 1.8 2.2 4c0 1.8-.9 3.5-2.5 3.5-1.5 0-2.5-.8-2.5-2zM8 20h2M15 16h2"/>"#
+            }
             Icon::Calendar => {
                 r#"<rect x="4" y="5" width="16" height="15" rx="3.5"/><path d="M4 10h16M8.5 3.5v3M15.5 3.5v3"/>"#
             }

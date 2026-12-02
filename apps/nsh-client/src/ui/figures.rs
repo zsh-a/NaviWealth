@@ -169,6 +169,104 @@ pub fn stat(
         )
 }
 
+/// The macronutrients of `total` as a flat 6 pt cobalt-ramp ribbon with three
+/// aligned columns underneath—matching Assets' allocation ribbon and Today's
+/// flat canvas aesthetic instead of grey cards.
+pub fn macro_ribbon(
+    labels: [fn() -> &'static str; 3],
+    total: impl Fn() -> Nutrients + Copy + 'static,
+    logged: impl Fn() -> bool + Copy + 'static,
+) -> impl IntoElement {
+    let tints = [color::PROTEIN, color::CARBS, color::FAT];
+    view()
+        .gap(px(10.0))
+        .child(
+            view()
+                .flex_row()
+                .h(px(6.0))
+                .gap(px(2.0))
+                .rounded_full()
+                .overflow_hidden()
+                .bg(color::TRACK)
+                .accessibility_elements_hidden(true)
+                .children((0..3).map(move |part| {
+                    let share = move || {
+                        if logged() {
+                            total().energy_split().shares()[part] as f32
+                        } else {
+                            0.0
+                        }
+                    };
+                    view().h_full().w(px(0.0)).flex_grow(share).bg(tints[part])
+                })),
+        )
+        .child(
+            view()
+                .flex_row()
+                .gap_3()
+                .style_when(|| font_scale() > 1.2, |s| s.flex_col().gap_2())
+                .children((0..3).map(move |part| {
+                    let grams = move || {
+                        let t = total();
+                        [t.protein, t.carbs, t.fat][part]
+                    };
+                    let percent = move || total().energy_split().percents()[part];
+                    view()
+                        .flex_1()
+                        .min_w(px(0.0))
+                        .style_when(|| font_scale() > 1.2, |s| s.flex_grow(0.0).basis(auto()))
+                        .gap(px(2.0))
+                        .child(
+                            view()
+                                .flex_row()
+                                .items_center()
+                                .gap(px(6.0))
+                                .child(view().size(px(6.0)).rounded_full().bg(tints[part]))
+                                .child(
+                                    text(labels[part])
+                                        .typo(Type::Caption)
+                                        .text_color(color::MUTED)
+                                        .number_of_lines(1),
+                                ),
+                        )
+                        .child(
+                            view()
+                                .flex_row()
+                                .items_baseline()
+                                .gap(px(4.0))
+                                .flex_wrap()
+                                .child(
+                                    text(move || {
+                                        if logged() {
+                                            format!("{} g", format::grams(grams()))
+                                        } else {
+                                            "—".into()
+                                        }
+                                    })
+                                    .typo(Type::Subhead)
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .tabular_nums()
+                                    .text_color(color::INK)
+                                    .number_of_lines(1),
+                                )
+                                .child(
+                                    text(move || {
+                                        if logged() {
+                                            format::percent(percent())
+                                        } else {
+                                            String::new()
+                                        }
+                                    })
+                                    .typo(Type::Caption)
+                                    .tabular_nums()
+                                    .text_color(color::MUTED)
+                                    .number_of_lines(1),
+                                ),
+                        )
+                })),
+        )
+}
+
 /// The macronutrients of `total` as three tiles: grams, share of the
 /// energy as a bar and a percentage. Dashes while nothing is `logged`.
 pub fn macro_tiles(

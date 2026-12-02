@@ -273,25 +273,41 @@ AI capture drafts and a general assistant using the owner's model account.
   have a discard guard. Opening and adjustment entries open a readable
   summary linked to the account; corrections go through another balance check.
 - **Review:** a calendar week (Monday first in Chinese and ISO locales) or
-  month. The compact period selector sits at the right of the title and wraps below it when large text needs the space. The dated stepper follows.
-  The headline (Title, a step above section headers) shows one observed change, preferring the period’s weight change
-  and falling back to intake per logged day when both periods have entries. Partial periods compare matching elapsed days;
-  missing observations never imply a zero or an invented comparison.
-  Next comes the intake section: a bar per day for a week, every day on a faint
-  full-height track, with a labelled dashed goal line and labelled empty
-  columns (track only) for days without meals, a calendar for a month
-  (shaded by share of the goal, amber past it, a dot on weighed days, today
-  outlined; a day opens in Records; today's bar is the accent). Coverage sits directly beneath intake per logged day. The monthly caption
-  includes the goal, which the weekly chart labels on its reference line.
-  Spending, the net-worth change and weight follow, then the
-  Garmin averages and a one-line note. The Week / Month switch keeps the same
-  labels while browsing history. Same-month date spans share the month.
-  The note accepts up to 280 characters and shows a counter for the final 20.
-  A failed autosave keeps the input available with a retry action.
-  A ledger-only period without weight or
-  intake comparisons leads with its net-worth change instead. An empty intake section shows a short message.
-  Each Review part is a flat `section` (a hairline above, its title and
-  figures at the page gutter), not a card.
+  month. The compact header pairs the title and Week / Month selector tightly
+  with the dated stepper; when browsing earlier periods, a quiet This week /
+  This month action jumps back in one tap. The Week / Month switch keeps the
+  same labels while browsing history, and same-month date spans share the month.
+  The briefing leads with one observed change (Title, preferring weight change,
+  then intake per logged day, then net-worth change for a ledger-only period)
+  paired with a flat hairline 2×2 snapshot grid across active domains (spending,
+  net worth, daily intake, and weight or sleep fallback; tapping any cell
+  scrolls smoothly to its chapter, and single-domain periods omit redundant
+  cells). Partial periods compare matching elapsed days; missing observations
+  never imply a zero or an invented comparison.
+  Content unfolds in two coherent chapters — **Finance** (once the ledger has
+  records) followed by **Health** — each section using a single `Type::Lead`
+  figure and flat `0.5 pt` hairlines on the canvas rather than cards.
+  In Finance, Recorded spending shows its rolling total with a Details chevron,
+  exact comparison caption, and category rows with share percentages, `ALLOCATION`
+  cobalt-ramp bars, `0.5 pt` between-row hairlines and bidirectional More
+  categories / Show fewer folding; Net worth change lists nonzero attribution
+  parts with subtle magnitude micro-bars, item counts and aligned right-hand
+  amounts.
+  In Health, Daily intake leads with its `Scale::Section` average and coverage,
+  followed by an interactive weekly bar chart (tapping any logged day reveals
+  its exact readout above the plot; amber past goal, cobalt for today, blank
+  tracks for unlogged days) or a month calendar with a compact key (shaded by
+  share of the goal, amber past it, a dot on weighed days, today outlined; a
+  day opens in Records), and a flat `6 pt` `macro_ribbon` with three aligned
+  columns beneath it (replacing grey tiles). An empty intake section shows a
+  short message. Weight pairs its 30 / 90 day chips inline with the heading,
+  presents a single `InspectionPlot` lead figure (falling back to the latest
+  reading when sparse), expands in place, and folds body-fat curves behind a
+  `Body fat` disclosure row that keeps each estimation algorithm separate.
+  Recovery mirrors Today's hairline 2×2 instrument grid with semantic line icons
+  and symmetric day-coverage captions. A quiet closing note header pairs its
+  title with the entry date, accepts up to 280 characters (counter for the final
+  20) and retains failed autosaves with a retry action.
 - **Settings keep every change as it is made; there is no Save.** Recognition
   model / 识别模型 has its own page with one continuous form for API protocol,
   base URL, model and key. The protocol field shows the current choice;
