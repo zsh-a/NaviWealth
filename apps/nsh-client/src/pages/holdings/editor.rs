@@ -1,11 +1,15 @@
+use super::lookup::{self, CatalogMatch, ExistingHolding};
 use super::*;
-use crate::i18n::catalog::copy;
+use crate::i18n::catalog::{copy, is_zh};
+use crate::pages::rows::PRESS_BLEED;
 use crate::ui::{
+    Size,
     account_purpose::{label as purpose_label, settlement_accounts},
     field::{field, text_input},
+    radius,
     segmented::{Segment, segmented},
     sheet::{initial_focus, retained, task_sheet},
-    surface::disclosure,
+    surface::{HAIRLINE, disclosure},
 };
 use navi_finance::{
     account::{Account, AccountKind, AccountPurpose},
@@ -36,63 +40,6 @@ fn guarded(
         }
         crate::ui::feedback::confirm_discard(asking, close);
     }
-}
-
-/// Deleting a holding's last trade keeps its security, quotes and listing.
-/// It can still be opened from the new-holding picker.
-fn saved_securities(query: Signal<String>) -> Vec<(Security, Option<String>)> {
-    let book = finance::holdings_snapshot();
-    let traded: std::collections::HashSet<_> = book.trades.iter().map(|t| &t.security).collect();
-    let mut unused = book
-        .securities
-        .iter()
-        .filter(|s| !traded.contains(&s.id))
-        .peekable();
-    if unused.peek().is_none() {
-        return Vec::new();
-    }
-    let bindings = catalog::bindings();
-    let q = query.get().trim().to_lowercase();
-    unused
-        .filter_map(|sec| {
-            let code = bindings
-                .iter()
-                .find(|b| b.security == sec.id)
-                .map(|b| &b.symbol);
-            (sec.name.to_lowercase().contains(&q)
-                || code.is_some_and(|s| s.to_lowercase().contains(&q)))
-            .then(|| (sec.clone(), code.cloned()))
-        })
-        .collect()
-}
-
-fn saved_security_rows(
-    matches: Vec<(Security, Option<String>)>,
-    dirty: impl Fn() -> bool + Copy + 'static,
-    visit: impl Fn(String) + Copy + 'static,
-) -> AnyElement {
-    if matches.is_empty() {
-        return view().into_element();
-    }
-    view()
-        .child(super::super::assets::asset_group_title(|| {
-            copy("Saved securities", "已保存的证券")
-        }))
-        .children(matches.into_iter().map(|(security, code)| {
-            let id = stored(security.id);
-            row_button(guarded(dirty, move || visit(id.get())))
-                .px_0()
-                .child(
-                    text(security.name)
-                        .typo(Type::Body)
-                        .text_color(color::INK)
-                        .min_w(px(0.0))
-                        .flex_1(),
-                )
-                .child(code.map(|code| text(code).typo(Type::Caption).text_color(color::MUTED)))
-                .child(crate::ui::icon(Icon::ChevronRight, 16.0, color::MUTED))
-        }))
-        .into_element()
 }
 
 fn decimal(
@@ -360,9 +307,11 @@ pub fn trade_task(
                         .unwrap_or(Currency::CNY),
                 );
                 let listing = signal(None::<navi_finance::catalog::Entry>);
+                let linked_existing = signal(None::<ExistingHolding>);
                 let embedded = crate::ui::sheet::is_task_panel();
                 let search = crate::pages::security_picker::Search::new();
                 let manual = signal(false);
+                let custom_name = signal(false);
                 let quantity = signal(String::new());
                 let price = signal(String::new());
                 let dividend = signal(String::new());
@@ -370,6 +319,7 @@ pub fn trade_task(
                 let cash = signal(only_cash_account(currency.get_untracked()));
                 let new_cash_name = signal(String::new());
                 let new_cash_purpose = signal(AccountPurpose::Brokerage);
+                let existing_holdings = computed(lookup::current_holdings);
                 let set_currency = move |c| {
                     if currency.get_untracked() != c {
                         currency.set(c);
@@ -378,6 +328,19 @@ pub fn trade_task(
                         new_cash_purpose.set(AccountPurpose::Brokerage);
                     }
                 };
+                let creating_new = move || new && linked_existing.with(Option::is_none);
+                let has_empty_history = move || {
+                    linked_existing
+                        .with(|h| h.as_ref().map_or(empty_history, |h| !h.state.has_trades()))
+                };
+                let live_conflict = computed(move || {
+                    if !creating_new() {
+                        return None;
+                    }
+                    let current = name.get();
+                    existing_holdings
+                        .with(|all| lookup::find_name_conflict(&current, all, None).cloned())
+                });
                 let day = signal(clock::today().to_string());
                 let details = signal(false);
                 let panel = signal(if new { Panel::Security } else { Panel::Main });
@@ -385,6 +348,24 @@ pub fn trade_task(
                     matches!(panel.get(), Panel::Security | Panel::NewCash)
                 });
                 let error = signal(None::<String>);
+                let attach_existing = move |held: ExistingHolding| {
+                    set_currency(held.security.currency());
+                    name.set(held.security.name.clone());
+                    listing.set(None);
+                    manual.set(false);
+                    custom_name.set(false);
+                    if held.state.has_trades() {
+                        if kind.get_untracked() == Kind::Opening {
+                            kind.set(Kind::Buy);
+                        }
+                    } else if matches!(kind.get_untracked(), Kind::Sell | Kind::Dividend) {
+                        kind.set(Kind::Opening);
+                    }
+                    linked_existing.set(Some(held));
+                    error.set(None);
+                    dismiss_keyboard();
+                    panel.set(Panel::Main);
+                };
                 let open_cash = move || {
                     error.set(None);
                     dismiss_keyboard();
@@ -414,6 +395,20 @@ pub fn trade_task(
                         || new_cash_purpose.get_untracked() != AccountPurpose::Brokerage
                 };
                 let discard = guarded(dirty, move || open.set(None));
+                let visit_asking = signal(false);
+                let open_holding = move |target_id: String| {
+                    dismiss_keyboard();
+                    let go = move || {
+                        saved();
+                        open.set(None);
+                        nav::push(Route::Holding(target_id.clone()));
+                    };
+                    if !dirty() {
+                        go();
+                    } else {
+                        crate::ui::feedback::confirm_discard(visit_asking, go);
+                    }
+                };
                 // Swipe or backdrop leaves the whole task, not just this panel.
                 crate::ui::sheet::task_dismiss(guarded(dirty, move || {
                     saved();
@@ -425,6 +420,7 @@ pub fn trade_task(
                         && quantity.get_untracked().is_empty()
                         && price.get_untracked().is_empty()
                         && !manual.get_untracked()
+                        && linked_existing.with_untracked(Option::is_none)
                     {
                         discard();
                     } else if panel.get_untracked() != Panel::Main {
@@ -450,7 +446,7 @@ pub fn trade_task(
                         text(move || match panel.get() {
                             Panel::Cash => s().cash_account,
                             Panel::NewCash => new_cash_label(currency.get()),
-                            _ if new => s().add_holding,
+                            _ if creating_new() => s().add_holding,
                             _ => s().record_trade,
                         })
                         .typo(Type::Title)
@@ -476,29 +472,79 @@ pub fn trade_task(
                     let current_panel = panel.get();
                     let current_kind = kind.get();
                     let current_currency = currency.get();
+                    let current_existing = linked_existing.get();
+                    let current_empty_history = has_empty_history();
                     untracked(move || {
                         if current_panel == Panel::Security {
-                            let local = computed(move || saved_securities(search.query));
-                            let catalog_results = search.results(
+                            let local = computed(move || {
+                                let q = search.query.get();
+                                existing_holdings.with(|all| lookup::matching_holdings(all, &q))
+                            });
+                            let catalog_results = search.results_annotated(
                                 move || !local.with(Vec::is_empty),
                                 move |entry| {
-                                    if let Some(c) = Currency::parse(&entry.currency) {
-                                        set_currency(c);
+                                    existing_holdings.with(|all| {
+                                        all.iter()
+                                            .find(|h| h.matches_entry(entry))
+                                            .map(|h| lookup::status_pill(h.state))
+                                    })
+                                },
+                                move |entry| {
+                                    let book = finance::holdings_snapshot();
+                                    let matched = existing_holdings.with_untracked(|all| {
+                                        lookup::match_catalog_entry(&entry, all, &book.securities)
+                                    });
+                                    match matched {
+                                        CatalogMatch::Existing(held) => attach_existing(held),
+                                        CatalogMatch::NameCollision { suggested_name, .. } => {
+                                            linked_existing.set(None);
+                                            if let Some(c) = Currency::parse(&entry.currency) {
+                                                set_currency(c);
+                                            }
+                                            name.set(suggested_name);
+                                            listing.set(Some(entry));
+                                            manual.set(false);
+                                            custom_name.set(true);
+                                            if matches!(
+                                                kind.get_untracked(),
+                                                Kind::Sell | Kind::Dividend
+                                            ) {
+                                                kind.set(Kind::Opening);
+                                            }
+                                            error.set(None);
+                                            dismiss_keyboard();
+                                            panel.set(Panel::Main);
+                                        }
+                                        CatalogMatch::Fresh(suggested_name) => {
+                                            linked_existing.set(None);
+                                            if let Some(c) = Currency::parse(&entry.currency) {
+                                                set_currency(c);
+                                            }
+                                            name.set(suggested_name);
+                                            listing.set(Some(entry));
+                                            manual.set(false);
+                                            custom_name.set(false);
+                                            if matches!(
+                                                kind.get_untracked(),
+                                                Kind::Sell | Kind::Dividend
+                                            ) {
+                                                kind.set(Kind::Opening);
+                                            }
+                                            error.set(None);
+                                            dismiss_keyboard();
+                                            panel.set(Panel::Main);
+                                        }
                                     }
-                                    name.set(entry.name().to_owned());
-                                    listing.set(Some(entry));
-                                    manual.set(false);
-                                    dismiss_keyboard();
-                                    panel.set(Panel::Main);
                                 },
                             );
                             return view()
                                 .child(dynamic(move || {
-                                    saved_security_rows(local.get(), dirty, move |id| {
-                                        saved();
-                                        open.set(None);
-                                        nav::push(Route::Holding(id));
-                                    })
+                                    let query_empty = search.query.get().trim().is_empty();
+                                    lookup::existing_holding_rows(
+                                        local.get(),
+                                        query_empty,
+                                        move |item| open_holding(item.security.id),
+                                    )
                                 }))
                                 .child(catalog_results)
                                 .into_element();
@@ -557,7 +603,7 @@ pub fn trade_task(
                                 .child(note(move || error.get().map(Into::into), || true))
                                 .into_element();
                         }
-                        let options = if empty_history {
+                        let options = if current_empty_history {
                             vec![
                                 Segment::new(Kind::Opening, || s().opening_holding.into()),
                                 Segment::new(Kind::Buy, || s().buy.into()),
@@ -579,64 +625,232 @@ pub fn trade_task(
                                     error.set(None);
                                 },
                             ))
-                            .child(if new {
+                            .child(if let Some(held) = current_existing {
+                                let title = held.security.name.clone();
+                                let detail = held.binding.as_ref().map_or_else(
+                                    || held.subtitle(clock::today().0),
+                                    |b| {
+                                        format!(
+                                            "{} · {} · {}",
+                                            crate::i18n::catalog::market(&b.market),
+                                            b.symbol,
+                                            b.currency,
+                                        )
+                                    },
+                                );
+                                let open_id = held.security.id;
                                 view()
+                                    .bg(color::SURFACE_2)
+                                    .rounded(px(radius::WELL))
+                                    .border_curve(BorderCurve::Continuous)
+                                    .border(px(HAIRLINE))
+                                    .border_color(color::LINE)
+                                    .px(px(14.0))
+                                    .py_3()
                                     .gap_2()
                                     .child(
-                                        row_button(move || {
-                                            dismiss_keyboard();
-                                            panel.set(Panel::Security);
-                                        })
-                                        .accessibility_label(|| {
-                                            Some(crate::i18n::catalog::choose().into())
-                                        })
-                                        .px_0()
-                                        .min_h(px(56.0))
-                                        .child(
-                                            view()
-                                                .flex_1()
-                                                .min_w(px(0.0))
-                                                .gap_1()
+                                        view()
+                                            .flex_row()
+                                            .items_center()
+                                            .gap_2()
+                                            .child(
+                                                view()
+                                                    .flex_1()
+                                                    .min_w(px(0.0))
+                                                    .gap(px(2.0))
+                                                    .child(
+                                                        text(title)
+                                                            .typo(Type::Headline)
+                                                            .text_color(color::INK),
+                                                    )
+                                                    .child(
+                                                        text(detail)
+                                                            .typo(Type::Caption)
+                                                            .tabular_nums()
+                                                            .text_color(color::MUTED),
+                                                    ),
+                                            )
+                                            .child(lookup::status_pill(held.state)),
+                                    )
+                                    .child(hairline(0.0))
+                                    .child(
+                                        view()
+                                            .flex_row()
+                                            .flex_wrap()
+                                            .items_center()
+                                            .justify_between()
+                                            .gap_2()
+                                            .child(
+                                                text(copy(
+                                                    "Recording into this existing holding",
+                                                    "将直接记入该已有持仓",
+                                                ))
+                                                .typo(Type::Caption)
+                                                .text_color(color::MUTED),
+                                            )
+                                            .child(
+                                                view()
+                                                    .flex_row()
+                                                    .items_center()
+                                                    .gap_1()
+                                                    .child(
+                                                        Btn::ghost()
+                                                            .size(Size::Small)
+                                                            .label(|| copy("View", "查看").into())
+                                                            .on_press(move || {
+                                                                open_holding(open_id.clone())
+                                                            }),
+                                                    )
+                                                    .child(
+                                                        Btn::ghost()
+                                                            .size(Size::Small)
+                                                            .label(|| copy("Change", "更换").into())
+                                                            .on_press(move || {
+                                                                dismiss_keyboard();
+                                                                panel.set(Panel::Security);
+                                                            })
+                                                            .accessibility_label(|| {
+                                                                Some(
+                                                                    crate::i18n::catalog::choose()
+                                                                        .into(),
+                                                                )
+                                                            }),
+                                                    ),
+                                            ),
+                                    )
+                                    .into_element()
+                            } else if new {
+                                view()
+                                    .gap_3()
+                                    .child(dynamic(move || {
+                                        let picked = listing.get();
+                                        untracked(move || {
+                                            if let Some(entry) = picked {
+                                                let meta = format!(
+                                                    "{} · {} · {}",
+                                                    crate::i18n::catalog::market(&entry.market),
+                                                    entry.symbol,
+                                                    entry.currency,
+                                                );
+                                                view()
+                                                    .bg(color::SURFACE_2)
+                                                    .rounded(px(radius::WELL))
+                                                    .border_curve(BorderCurve::Continuous)
+                                                    .border(px(HAIRLINE))
+                                                    .border_color(color::LINE)
+                                                    .flex_row()
+                                                    .items_center()
+                                                    .pr_1()
+                                                    .child(
+                                                        row_button(move || {
+                                                            dismiss_keyboard();
+                                                            panel.set(Panel::Security);
+                                                        })
+                                                        .accessibility_label(|| {
+                                                            Some(
+                                                                crate::i18n::catalog::choose()
+                                                                    .into(),
+                                                            )
+                                                        })
+                                                        .flex_1()
+                                                        .min_w(px(0.0))
+                                                        .min_h(px(56.0))
+                                                        .px(px(14.0))
+                                                        .py(px(10.0))
+                                                        .rounded(px(radius::WELL))
+                                                        .child(
+                                                            view()
+                                                                .flex_1()
+                                                                .min_w(px(0.0))
+                                                                .gap(px(2.0))
+                                                                .child(
+                                                                    text(move || {
+                                                                        if name.get().is_empty() {
+                                                                            s().security_name
+                                                                                .to_owned()
+                                                                        } else {
+                                                                            name.get()
+                                                                        }
+                                                                    })
+                                                                    .typo(Type::Headline)
+                                                                    .text_color(color::INK),
+                                                                )
+                                                                .child(
+                                                                    text(meta)
+                                                                        .typo(Type::Caption)
+                                                                        .tabular_nums()
+                                                                        .text_color(color::MUTED),
+                                                                ),
+                                                        )
+                                                        .child(crate::ui::icon(
+                                                            Icon::ChevronRight,
+                                                            15.0,
+                                                            color::FAINT,
+                                                        )),
+                                                    )
+                                                    .child(
+                                                        IconBtn::new(Icon::Pencil, || {
+                                                            copy(
+                                                                "Customize holding name",
+                                                                "自定义持仓名称",
+                                                            )
+                                                            .into()
+                                                        })
+                                                        .variant(Variant::Ghost)
+                                                        .on_press(move || {
+                                                            custom_name.update(|v| *v = !*v)
+                                                        }),
+                                                    )
+                                                    .into_element()
+                                            } else {
+                                                row_button(move || {
+                                                    dismiss_keyboard();
+                                                    panel.set(Panel::Security);
+                                                })
+                                                .accessibility_label(|| {
+                                                    Some(crate::i18n::catalog::choose().into())
+                                                })
+                                                .mx(px(-PRESS_BLEED))
+                                                .px(px(PRESS_BLEED))
+                                                .rounded(px(radius::FIELD))
+                                                .min_h(px(56.0))
+                                                .py_2()
                                                 .child(
-                                                    text(move || {
-                                                        if name.get().is_empty() {
-                                                            s().security_name.to_owned()
-                                                        } else {
-                                                            name.get()
-                                                        }
-                                                    })
-                                                    .typo(Type::Headline)
-                                                    .text_color(color::INK),
-                                                )
-                                                .child(
-                                                    text(move || {
-                                                        listing.get().map_or_else(
-                                                            || {
+                                                    view()
+                                                        .flex_1()
+                                                        .min_w(px(0.0))
+                                                        .gap(px(2.0))
+                                                        .child(
+                                                            text(move || {
+                                                                if name.get().is_empty() {
+                                                                    s().security_name.to_owned()
+                                                                } else {
+                                                                    name.get()
+                                                                }
+                                                            })
+                                                            .typo(Type::Headline)
+                                                            .text_color(color::INK),
+                                                        )
+                                                        .child(
+                                                            text(|| {
                                                                 crate::i18n::catalog::search()
                                                                     .to_owned()
-                                                            },
-                                                            |entry| {
-                                                                format!(
-                                                                    "{} · {} · {}",
-                                                                    crate::i18n::catalog::market(
-                                                                        &entry.market
-                                                                    ),
-                                                                    entry.symbol,
-                                                                    entry.currency,
-                                                                )
-                                                            },
-                                                        )
-                                                    })
-                                                    .typo(Type::Caption)
-                                                    .text_color(color::MUTED),
-                                                ),
-                                        )
-                                        .child(
-                                            crate::ui::icon(Icon::ChevronRight, 20.0, color::MUTED),
-                                        ),
-                                    )
+                                                            })
+                                                            .typo(Type::Caption)
+                                                            .text_color(color::MUTED),
+                                                        ),
+                                                )
+                                                .child(crate::ui::icon(
+                                                    Icon::ChevronRight,
+                                                    15.0,
+                                                    color::FAINT,
+                                                ))
+                                                .into_element()
+                                            }
+                                        })
+                                    }))
                                     .child(when(
-                                        move || manual.get(),
+                                        move || manual.get() || custom_name.get(),
                                         move || {
                                             view()
                                                 .gap_3()
@@ -644,33 +858,56 @@ pub fn trade_task(
                                                     || s().security_name,
                                                     text_input(name)
                                                         .label(|| s().security_name)
-                                                        .placeholder(|| s().security_hint),
+                                                        .placeholder(|| s().security_hint)
+                                                        .on_change(move |v: &str| {
+                                                            name.set(v.to_owned());
+                                                            error.set(None);
+                                                        }),
                                                 ))
-                                                .child(segmented(
-                                                    [Currency::CNY, Currency::HKD, Currency::USD]
-                                                        .into_iter()
-                                                        .map(|c| {
-                                                            Segment::new(c, move || {
-                                                                c.to_string().into()
+                                                .child(when(
+                                                    move || manual.get(),
+                                                    move || {
+                                                        segmented(
+                                                            [
+                                                                Currency::CNY,
+                                                                Currency::HKD,
+                                                                Currency::USD,
+                                                            ]
+                                                            .into_iter()
+                                                            .map(|c| {
+                                                                Segment::new(c, move || {
+                                                                    c.to_string().into()
+                                                                })
                                                             })
-                                                        })
-                                                        .collect(),
-                                                    move || currency.get(),
-                                                    move |c| {
-                                                        set_currency(c);
-                                                        listing.set(None);
+                                                            .collect(),
+                                                            move || currency.get(),
+                                                            move |c| {
+                                                                set_currency(c);
+                                                                listing.set(None);
+                                                            },
+                                                        )
                                                     },
                                                 ))
                                         },
                                     ))
+                                    .child(dynamic(move || {
+                                        live_conflict.get().map(|conflict| {
+                                            lookup::conflict_callout(
+                                                conflict,
+                                                attach_existing,
+                                                open_holding,
+                                            )
+                                        })
+                                    }))
                                     .child(when(
                                         move || !manual.get() && listing.get().is_none(),
                                         move || {
                                             Btn::ghost()
-                                                .size(crate::ui::Size::Small)
+                                                .size(Size::Small)
                                                 .label(|| crate::i18n::catalog::manual().into())
                                                 .on_press(move || {
                                                     manual.set(true);
+                                                    custom_name.set(false);
                                                     listing.set(None);
                                                 })
                                         },
@@ -688,6 +925,7 @@ pub fn trade_task(
                                 view()
                                     .flex_row()
                                     .gap_3()
+                                    .style_when(|| font_scale() > 1.2, |s| s.flex_col())
                                     .child(
                                         view()
                                             .flex_1()
@@ -709,7 +947,9 @@ pub fn trade_task(
                             .child((current_kind != Kind::Opening).then(|| {
                                 row_button(open_cash)
                                     .accessibility_label(|| Some(s().cash_account.into()))
-                                    .px_0()
+                                    .mx(px(-PRESS_BLEED))
+                                    .px(px(PRESS_BLEED))
+                                    .rounded(px(radius::FIELD))
                                     .min_h(px(48.0))
                                     .child(
                                         text(|| s().cash_account)
@@ -726,6 +966,7 @@ pub fn trade_task(
                                         .typo(Type::Body)
                                         .text_color(color::INK),
                                     )
+                                    .child(crate::ui::icon(Icon::ChevronRight, 15.0, color::FAINT))
                             }))
                             .child((current_kind == Kind::Opening).then(|| {
                                 text(s().opening_hint)
@@ -752,7 +993,10 @@ pub fn trade_task(
                                                 .accessibility_label(|| {
                                                     Some(s().transaction_date.into())
                                                 })
-                                                .px_0()
+                                                .mx(px(-PRESS_BLEED))
+                                                .px(px(PRESS_BLEED))
+                                                .rounded(px(radius::FIELD))
+                                                .min_h(px(48.0))
                                                 .child(
                                                     text(|| s().transaction_date)
                                                         .typo(Type::Body)
@@ -768,7 +1012,12 @@ pub fn trade_task(
                                                     })
                                                     .typo(Type::Body)
                                                     .text_color(color::INK),
-                                                ),
+                                                )
+                                                .child(crate::ui::icon(
+                                                    Icon::ChevronRight,
+                                                    15.0,
+                                                    color::FAINT,
+                                                )),
                                             )
                                     })),
                             )
@@ -790,7 +1039,7 @@ pub fn trade_task(
                                 .label(move || {
                                     if panel.get() != Panel::Main {
                                         s().done.into()
-                                    } else if new {
+                                    } else if creating_new() {
                                         s().save_holding.into()
                                     } else {
                                         s().save_trade.into()
@@ -799,6 +1048,8 @@ pub fn trade_task(
                                 .disabled(move || {
                                     panel.get() == Panel::Main
                                         && (name.get().trim().is_empty()
+                                            || (creating_new()
+                                                && live_conflict.with(Option::is_some))
                                             || if kind.get() == Kind::Dividend {
                                                 dividend.get().trim().is_empty()
                                             } else {
@@ -812,50 +1063,64 @@ pub fn trade_task(
                                         return;
                                     }
                                     let form = values();
-                                    let build = || -> Result<(Security, Trade), holdings::Error> {
-                                        let security = Security::new_in(
-                                            &security_id.with(|v| v.clone()),
-                                            &form.name,
-                                            form.currency,
-                                        )?;
-                                        let day = form
-                                            .day
-                                            .parse::<Day>()
-                                            .map_err(|_| holdings::Error::Invalid)?;
-                                        let v = TradeAmounts::parse(
-                                            form.kind,
-                                            &form.quantity,
-                                            &form.price,
-                                            &form.dividend,
-                                            &form.fee,
-                                        )
-                                        .map_err(|_| holdings::Error::Invalid)?;
-                                        Ok((
-                                            security,
-                                            Trade {
-                                                id: trade_id.with(|v| v.clone()),
-                                                security: security_id.with(|v| v.clone()),
-                                                at: day.0.to_datetime(
-                                                    clock::zoned(clock::now_ms()).datetime().time(),
+                                    let existing_target = linked_existing.get_untracked();
+                                    let build =
+                                        || -> Result<(Security, Trade, bool), holdings::Error> {
+                                            let (security, insert_new) = match &existing_target {
+                                                Some(held) => (held.security.clone(), false),
+                                                None => (
+                                                    Security::new_in(
+                                                        &security_id.with(|v| v.clone()),
+                                                        &form.name,
+                                                        form.currency,
+                                                    )?,
+                                                    new,
                                                 ),
-                                                kind: form.kind,
-                                                quantity: v.quantity,
-                                                price: v.price,
-                                                amount: v.amount,
-                                                fee: v.fee,
-                                                cash: if form.kind == Kind::Opening {
-                                                    None
-                                                } else {
-                                                    form.cash.clone()
+                                            };
+                                            let day = form
+                                                .day
+                                                .parse::<Day>()
+                                                .map_err(|_| holdings::Error::Invalid)?;
+                                            let v = TradeAmounts::parse(
+                                                form.kind,
+                                                &form.quantity,
+                                                &form.price,
+                                                &form.dividend,
+                                                &form.fee,
+                                            )
+                                            .map_err(|_| holdings::Error::Invalid)?;
+                                            Ok((
+                                                security.clone(),
+                                                Trade {
+                                                    id: trade_id.with(|v| v.clone()),
+                                                    security: security.id,
+                                                    at: day.0.to_datetime(
+                                                        clock::zoned(clock::now_ms())
+                                                            .datetime()
+                                                            .time(),
+                                                    ),
+                                                    kind: form.kind,
+                                                    quantity: v.quantity,
+                                                    price: v.price,
+                                                    amount: v.amount,
+                                                    fee: v.fee,
+                                                    cash: if form.kind == Kind::Opening {
+                                                        None
+                                                    } else {
+                                                        form.cash.clone()
+                                                    },
                                                 },
-                                            },
-                                        ))
-                                    };
-                                    match build().and_then(|(sec, t)| {
-                                        let binding =
-                                            listing.get_untracked().map(|e| e.binding(&sec.id));
+                                                insert_new,
+                                            ))
+                                        };
+                                    match build().and_then(|(sec, t, insert_new)| {
+                                        let binding = insert_new
+                                            .then(|| {
+                                                listing.get_untracked().map(|e| e.binding(&sec.id))
+                                            })
+                                            .flatten();
                                         finance::add_trade_bound(
-                                            new.then_some(&sec),
+                                            insert_new.then_some(&sec),
                                             &t,
                                             binding.as_ref(),
                                         )?;
@@ -883,7 +1148,9 @@ pub fn trade_task(
                 };
                 let action = dynamic(move || match panel.get() {
                     Panel::Security => crate::pages::security_picker::search_actions(move || {
+                        linked_existing.set(None);
                         manual.set(true);
+                        custom_name.set(false);
                         listing.set(None);
                         dismiss_keyboard();
                         panel.set(Panel::Main);
@@ -1212,6 +1479,15 @@ pub fn holding_editor(
                 let binding = computed(move || {
                     sec_id.with(|id| catalog::bindings().into_iter().find(|b| b.security == *id))
                 });
+                let existing_holdings = computed(lookup::current_holdings);
+                let rename_conflict = computed(move || {
+                    let current = name.get();
+                    sec_id.with(|id| {
+                        existing_holdings.with(|all| {
+                            lookup::find_name_conflict(&current, all, Some(id)).cloned()
+                        })
+                    })
+                });
                 let header = view()
                     .flex_row()
                     .items_center()
@@ -1229,8 +1505,45 @@ pub fn holding_editor(
                         || s().security_name,
                         text_input(name)
                             .element_ref(&focus)
-                            .label(|| s().security_name),
+                            .label(|| s().security_name)
+                            .on_change(move |value: &str| {
+                                name.set(value.to_owned());
+                                error.set(None);
+                            }),
                     ))
+                    .child(dynamic(move || {
+                        rename_conflict.get().map(|conflict| {
+                            let message = if is_zh() {
+                                format!(
+                                    "与已有持仓「{}」（{}）重名，请使用其他名称。",
+                                    conflict.security.name,
+                                    conflict.state.label()
+                                )
+                            } else {
+                                format!(
+                                    "Conflicts with “{}” ({}). Choose a distinct name.",
+                                    conflict.security.name,
+                                    conflict.state.label()
+                                )
+                            };
+                            view()
+                                .bg(color::CAUTION_SOFT)
+                                .rounded(px(radius::WELL))
+                                .border_curve(BorderCurve::Continuous)
+                                .px(px(14.0))
+                                .py(px(10.0))
+                                .flex_row()
+                                .items_center()
+                                .gap_2()
+                                .child(crate::ui::icon(Icon::Alert, 16.0, color::CAUTION))
+                                .child(
+                                    text(message)
+                                        .typo(Type::Caption)
+                                        .text_color(color::BODY)
+                                        .flex_1(),
+                                )
+                        })
+                    }))
                     .child(
                         text(format!("{} · {}", s().currency_label, sec_currency.code()))
                             .typo(Type::Caption)
@@ -1314,7 +1627,9 @@ pub fn holding_editor(
                             .disabled(move || {
                                 let trimmed = name.get();
                                 let trimmed = trimmed.trim();
-                                trimmed.is_empty() || original_name.with(|saved| saved == trimmed)
+                                trimmed.is_empty()
+                                    || original_name.with(|saved| saved == trimmed)
+                                    || rename_conflict.with(Option::is_some)
                             })
                             .on_press(move || {
                                 let trimmed = name.get_untracked();

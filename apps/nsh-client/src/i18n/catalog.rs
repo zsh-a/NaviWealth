@@ -3,6 +3,9 @@ use super::s;
 pub fn copy(en: &'static str, zh: &'static str) -> &'static str {
     if s().zh() { zh } else { en }
 }
+pub fn is_zh() -> bool {
+    s().zh()
+}
 pub fn title() -> &'static str {
     copy("Find a security", "查找证券")
 }

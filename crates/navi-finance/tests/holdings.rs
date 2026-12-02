@@ -565,3 +565,39 @@ fn trade_update_restore_rename_and_quote_withdrawal_preserve_invariants() {
     );
     store::validate(&c).unwrap();
 }
+
+#[test]
+fn suggested_name_preserves_distinct_listings_disambiguates_collisions_and_fits_length() {
+    use navi_finance::currency::Currency;
+    let qqq = Security::new_in("s-qqq", "Invesco QQQ Trust, Series 1", Currency::USD).unwrap();
+    let tqqq = Security::new_in("s-tqqq", "ProShares UltraPro QQQ", Currency::USD).unwrap();
+    let goog = Security::new_in("s-goog", "Alphabet Inc.", Currency::USD).unwrap();
+    let existing = vec![qqq, tqqq, goog];
+
+    assert_eq!(
+        holdings::suggested_name("ProShares Ultra QQQ", "QLD", &existing),
+        "ProShares Ultra QQQ"
+    );
+    assert_eq!(
+        holdings::suggested_name("Alphabet Inc.", "GOOGL", &existing),
+        "Alphabet Inc. (GOOGL)"
+    );
+
+    let long = holdings::suggested_name(
+        "Defiance Nasdaq 100 LightningSpread Income ETF",
+        "QLDY",
+        &existing,
+    );
+    assert!(long.chars().count() <= Security::MAX_NAME);
+    assert!(Security::new_in("s-qldy", &long, Currency::USD).is_ok());
+
+    let book = Book {
+        securities: existing,
+        ..Book::default()
+    };
+    assert_eq!(
+        book.find_by_name("  alphabet inc. ").map(|s| s.id.as_str()),
+        Some("s-goog")
+    );
+    assert!(book.find_by_name("   ").is_none());
+}

@@ -144,11 +144,12 @@ fn resolve_security(
         Currency::CNY => "C",
     };
     let id = format!("{prefix}{}", symbol.replace('-', "-h").replace('.', "-p"));
-    let sec = Security::new_in(&id, row.name(), currency).ok()?;
+    let display = holdings::suggested_name(row.name(), &row.symbol, &book.securities);
+    let sec = Security::new_in(&id, &display, currency).ok()?;
     if book
         .securities
         .iter()
-        .any(|s| s.id == sec.id || s.name.to_lowercase() == sec.name.to_lowercase())
+        .any(|s| s.id == sec.id || Security::name_key(&s.name) == Security::name_key(&sec.name))
     {
         return None;
     }

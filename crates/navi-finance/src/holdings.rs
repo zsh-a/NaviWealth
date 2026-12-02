@@ -23,6 +23,11 @@ pub struct Security {
     pub account: Account,
 }
 impl Security {
+    pub const MAX_NAME: usize = 40;
+
+    pub fn name_key(name: &str) -> String {
+        name.trim().to_lowercase()
+    }
     pub fn new(id: &str, name: &str) -> Result<Self, Error> {
         Self::new_in(id, name, Currency::CNY)
     }
@@ -35,7 +40,7 @@ impl Security {
             || id.len() > 30
             || !id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
             || name.is_empty()
-            || name.chars().count() > 40
+            || name.chars().count() > Self::MAX_NAME
             || name.chars().any(char::is_control)
         {
             return Err(Error::Invalid);
@@ -51,6 +56,68 @@ impl Security {
             .map_err(|_| Error::Invalid)?,
         })
     }
+}
+
+fn fit_name(raw: &str, max_chars: usize) -> String {
+    let cleaned: String = raw.chars().filter(|c| !c.is_control()).collect();
+    let trimmed = cleaned.trim();
+    if trimmed.chars().count() <= max_chars {
+        return trimmed.to_owned();
+    }
+    let prefix: String = trimmed.chars().take(max_chars).collect();
+    // Prefer cutting cleanly at the last whitespace when it keeps most of the name.
+    let tidy = match prefix.rfind(char::is_whitespace) {
+        Some(pos) if pos >= prefix.len() / 2 => &prefix[..pos],
+        _ => prefix.as_str(),
+    };
+    tidy.trim_end_matches(|c: char| c.is_whitespace() || matches!(c, ',' | '-' | '/' | '·'))
+        .to_owned()
+}
+
+/// Suggests a valid, conflict-free display name for a catalog listing.
+/// Preserves the listing name verbatim when it fits within [`Security::MAX_NAME`]
+/// and does not collide with an existing security; otherwise trims cleanly or
+/// appends the ticker symbol (e.g. `Alphabet Inc. (GOOGL)`).
+pub fn suggested_name(preferred: &str, symbol: &str, existing: &[Security]) -> String {
+    let taken = |candidate: &str| {
+        let key = Security::name_key(candidate);
+        existing.iter().any(|s| Security::name_key(&s.name) == key)
+    };
+    let sym = fit_name(symbol, Security::MAX_NAME);
+    let base = fit_name(preferred, Security::MAX_NAME);
+    let base = if base.is_empty() { sym.clone() } else { base };
+    if !base.is_empty() && !taken(&base) {
+        return base;
+    }
+    if !sym.is_empty() {
+        let suffix = format!(" ({sym})");
+        let suffix_len = suffix.chars().count();
+        if suffix_len < Security::MAX_NAME {
+            let head = fit_name(preferred, Security::MAX_NAME - suffix_len);
+            if !head.is_empty() {
+                let candidate = format!("{head}{suffix}");
+                if !taken(&candidate) {
+                    return candidate;
+                }
+            }
+        }
+        if !taken(&sym) {
+            return sym;
+        }
+    }
+    for n in 2..=99 {
+        let suffix = format!(" ({n})");
+        let head = fit_name(&base, Security::MAX_NAME - suffix.chars().count());
+        let candidate = if head.is_empty() {
+            format!("Holding {n}")
+        } else {
+            format!("{head}{suffix}")
+        };
+        if !taken(&candidate) {
+            return candidate;
+        }
+    }
+    base
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Kind {
@@ -331,6 +398,17 @@ pub struct ValuedOverview {
 }
 
 impl Book {
+    /// Looks up a security by case-insensitive trimmed display name.
+    pub fn find_by_name(&self, name: &str) -> Option<&Security> {
+        let key = Security::name_key(name);
+        if key.is_empty() {
+            return None;
+        }
+        self.securities
+            .iter()
+            .find(|s| Security::name_key(&s.name) == key)
+    }
+
     pub fn validate_values(&self) -> Result<(), Error> {
         for security in &self.securities {
             let dates: std::collections::BTreeSet<_> = self

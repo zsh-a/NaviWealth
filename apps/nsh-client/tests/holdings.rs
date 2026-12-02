@@ -930,3 +930,251 @@ fn holding_rename_unbind_manual_price_override_and_trade_edit_undo_stay_atomic()
     assert!(catalog::bindings(&db).unwrap().is_empty());
     Ok(())
 }
+
+fn write_custom_catalog(dir: &std::path::Path, entries: &[(&str, &str, &str, &str, &str)]) {
+    let mut rows: Vec<serde_json::Value> = entries
+        .iter()
+        .map(|(symbol, market, kind, currency, english)| {
+            serde_json::json!({
+                "c": currency,
+                "m": market,
+                "ne": english,
+                "s": symbol,
+                "t": kind,
+            })
+        })
+        .collect();
+    rows.sort_by(|a, b| {
+        (a["m"].as_str().unwrap_or(""), a["s"].as_str().unwrap_or(""))
+            .cmp(&(b["m"].as_str().unwrap_or(""), b["s"].as_str().unwrap_or("")))
+    });
+    let mut hash = 0xcbf29ce484222325u64;
+    let mut lines = Vec::with_capacity(rows.len() + 1);
+    for (i, row) in rows.iter().enumerate() {
+        let map = row.as_object().unwrap();
+        let mut fields: Vec<_> = map.iter().collect();
+        fields.sort_by_key(|(k, _)| *k);
+        let canonical = format!(
+            "{{{}}}",
+            fields
+                .into_iter()
+                .map(|(k, v)| format!(
+                    "{}: {}",
+                    serde_json::to_string(k).unwrap(),
+                    serde_json::to_string(v).unwrap()
+                ))
+                .collect::<Vec<_>>()
+                .join(", ")
+        );
+        if i > 0 {
+            hash = (hash ^ 10).wrapping_mul(0x100000001b3);
+        }
+        for b in canonical.bytes() {
+            hash = (hash ^ u64::from(b)).wrapping_mul(0x100000001b3);
+        }
+        lines.push(serde_json::to_string(row).unwrap());
+    }
+    let header = serde_json::json!({
+        "version": "v1.20261201",
+        "checksum": format!("{hash:016x}"),
+        "count": rows.len(),
+    });
+    let mut body = format!("{}\n", serde_json::to_string(&header).unwrap());
+    for line in lines {
+        body.push_str(&line);
+        body.push('\n');
+    }
+    std::fs::write(dir.join("catalog-seed.ndjson"), body).unwrap();
+}
+
+#[test]
+fn closed_holding_reopen_shared_catalog_names_and_conflict_recovery_work_cleanly()
+-> Result<(), String> {
+    use navi_finance::{
+        catalog::{self, SecurityBinding},
+        currency::Currency,
+        holdings::{Kind, Security, Trade},
+    };
+    let dir = tempfile::tempdir().unwrap();
+    write_custom_catalog(
+        dir.path(),
+        &[
+            ("GOOG", "us_stock", "stock", "USD", "Alphabet Inc."),
+            ("GOOGL", "us_stock", "stock", "USD", "Alphabet Inc."),
+            ("QLD", "us_stock", "etf", "USD", "ProShares Ultra QQQ"),
+            (
+                "QLDY",
+                "us_stock",
+                "etf",
+                "USD",
+                "Defiance Nasdaq 100 LightningSpread Income ETF",
+            ),
+            (
+                "QQQ",
+                "us_stock",
+                "etf",
+                "USD",
+                "Invesco QQQ Trust, Series 1",
+            ),
+            ("TQQQ", "us_stock", "etf", "USD", "ProShares UltraPro QQQ"),
+        ],
+    );
+    let (app, storage) = start_in(Some(dir.path()), Vec::new(), None);
+    drop(app);
+    let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
+    let broker = Account::parse("资产/USD:IBKR").unwrap();
+    repository::create_account(&db, &broker).unwrap();
+    let day = today();
+
+    // Seed open QQQ, open TQQQ, open GOOG, and a previously closed QLD.
+    for (id, name, symbol, closed) in [
+        ("s-qqq", "Invesco QQQ Trust, Series 1", "QQQ", false),
+        ("s-tqqq", "ProShares UltraPro QQQ", "TQQQ", false),
+        ("s-goog", "Alphabet Inc.", "GOOG", false),
+        ("s-qld", "ProShares Ultra QQQ", "QLD", true),
+    ] {
+        let sec = Security::new_in(id, name, Currency::USD).unwrap();
+        let opening = Trade {
+            id: format!("open-{id}"),
+            security: sec.id.clone(),
+            at: day.plus_days(-10).0.at(10, 0, 0, 0),
+            kind: Kind::Opening,
+            quantity: 10 * holdings::SCALE,
+            price: 100 * holdings::SCALE,
+            amount: 0,
+            fee: 0,
+            cash: None,
+        };
+        store::add_trade(&db, Some(&sec), &opening, day.0).unwrap();
+        catalog::bind(
+            &db,
+            &SecurityBinding {
+                security: sec.id.clone(),
+                market: "us_stock".into(),
+                symbol: symbol.into(),
+                currency: "USD".into(),
+            },
+        )
+        .unwrap();
+        if closed {
+            store::add_trade(
+                &db,
+                None,
+                &Trade {
+                    id: format!("close-{id}"),
+                    at: day.plus_days(-3).0.at(15, 0, 0, 0),
+                    kind: Kind::Sell,
+                    cash: Some(broker.clone()),
+                    ..opening
+                },
+                day.0,
+            )
+            .unwrap();
+        }
+    }
+
+    let (mut app, _) = start_in(
+        Some(dir.path()),
+        storage.entries().into_iter().collect(),
+        None,
+    );
+    app.press("label:Assets")?;
+    app.press("label:Manage")?;
+    app.press("Add holding")?;
+
+    // 1. Searching QLD surfaces the closed holding and selecting QLD from the
+    //    catalog seamlessly records a new Buy on that existing security.
+    app.type_text("security-search", "qld")?;
+    app.wait_for("text:Your holdings")?;
+    app.wait_for("text:Securities catalog")?;
+    app.wait_for("label:/^ProShares Ultra QQQ, United States · QLD · USD/")?;
+    app.press("label:/^ProShares Ultra QQQ, United States · QLD · USD/")?;
+    app.wait_for("text:Recording into this existing holding")?;
+    app.type_text("label:Quantity", "5")?;
+    app.type_text("label:Price per unit", "90")?;
+    app.press("Save trade")?;
+    app.wait_for("Trade saved")?;
+    let book = store::load(&db).unwrap();
+    assert_eq!(book.securities.len(), 4);
+    let qld = book.securities.iter().find(|s| s.id == "s-qld").unwrap();
+    assert_eq!(
+        book.position(qld, day.0).unwrap().quantity,
+        5 * holdings::SCALE
+    );
+
+    // 2. Adding GOOGL when GOOG already uses "Alphabet Inc." disambiguates automatically.
+    app.press("label:Back")?;
+    app.press("label:Manage")?;
+    app.press("Add holding")?;
+    app.type_text("security-search", "googl")?;
+    app.wait_for("label:/^Alphabet Inc., United States · GOOGL · USD/")?;
+    app.press("label:/^Alphabet Inc., United States · GOOGL · USD/")?;
+    assert_eq!(
+        app.screen().input_text("label:Name or code")?,
+        Some("Alphabet Inc. (GOOGL)")
+    );
+    app.type_text("label:Quantity", "2")?;
+    app.type_text("label:Cost per unit", "180")?;
+    app.press("Save holding")?;
+    app.wait_for("Trade saved")?;
+    let book = store::load(&db).unwrap();
+    assert!(book.find_by_name("Alphabet Inc. (GOOGL)").is_some());
+    assert!(
+        catalog::bindings(&db)
+            .unwrap()
+            .iter()
+            .any(|b| b.symbol == "GOOGL")
+    );
+
+    // 3. Long catalog name (>40 chars) trims safely and can be customized inline while keeping link.
+    app.press("label:Back")?;
+    app.press("label:Manage")?;
+    app.press("Add holding")?;
+    app.type_text("security-search", "qldy")?;
+    app.wait_for("label:/^Defiance Nasdaq 100 LightningSpread Income ETF, United States · QLDY/")?;
+    app.press("label:/^Defiance Nasdaq 100 LightningSpread Income ETF, United States · QLDY/")?;
+    app.press("label:Customize holding name")?;
+    app.clear("label:Name or code")?;
+    app.type_text("label:Name or code", "QLDY")?;
+    app.type_text("label:Quantity", "3")?;
+    app.type_text("label:Cost per unit", "50")?;
+    app.press("Save holding")?;
+    app.wait_for("Trade saved")?;
+    let book = store::load(&db).unwrap();
+    let qldy = book.find_by_name("QLDY").expect("custom named QLDY");
+    assert!(
+        catalog::bindings(&db)
+            .unwrap()
+            .iter()
+            .any(|b| b.security == qldy.id && b.symbol == "QLDY")
+    );
+
+    // 4. Manual entry colliding with an existing holding offers inline recovery preserving input.
+    app.press("label:Back")?;
+    app.press("label:Manage")?;
+    app.press("Add holding")?;
+    app.press("Enter manually")?;
+    app.type_text("label:Name or code", "ProShares Ultra QQQ")?;
+    app.type_text("label:Quantity", "1")?;
+    app.type_text("label:Cost per unit", "95")?;
+    app.wait_for("text:/already exists/")?;
+    app.press("Record into it")?;
+    app.wait_for("text:Recording into this existing holding")?;
+    assert_eq!(app.screen().input_text("label:Quantity")?, Some("1"));
+    assert_eq!(app.screen().input_text("label:Price per unit")?, Some("95"));
+    app.press("Save trade")?;
+    app.wait_for("Trade saved")?;
+    let book = store::load(&db).unwrap();
+    let qld = book.securities.iter().find(|s| s.id == "s-qld").unwrap();
+    assert_eq!(
+        book.position(qld, day.0).unwrap().quantity,
+        6 * holdings::SCALE
+    );
+
+    // 5. Rename sheet catches duplicate names live before Save.
+    app.press("label:Edit holding")?;
+    app.clear("label:Name or code")?;
+    app.type_text("label:Name or code", "Invesco QQQ Trust, Series 1")?;
+    app.wait_for("text:/Conflicts with/")?;
+    Ok(())
+}

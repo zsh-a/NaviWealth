@@ -222,10 +222,11 @@ pub fn add_trade_in_transaction(
             return Err(Error::Invalid);
         }
         let book = load(tx)?;
+        let key = Security::name_key(&s.name);
         if book
             .securities
             .iter()
-            .any(|old| old.id == s.id || old.name.to_lowercase() == s.name.to_lowercase())
+            .any(|old| old.id == s.id || Security::name_key(&old.name) == key)
         {
             return Err(Error::Duplicate);
         }
@@ -420,11 +421,11 @@ pub fn rename_security(c: &Connection, id: &str, name: &str) -> Result<Saved, Er
         .find(|s| s.id == id)
         .ok_or(Error::Missing)?;
     let updated = Security::new_in(id, name, existing.currency())?;
-    let next_key = updated.name.to_lowercase();
+    let next_key = Security::name_key(&updated.name);
     if before
         .securities
         .iter()
-        .any(|s| s.id != id && s.name.to_lowercase() == next_key)
+        .any(|s| s.id != id && Security::name_key(&s.name) == next_key)
     {
         return Err(Error::Duplicate);
     }

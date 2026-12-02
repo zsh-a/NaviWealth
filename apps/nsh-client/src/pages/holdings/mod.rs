@@ -1,6 +1,7 @@
 //! A compact portfolio inside Assets: one list, one detail, short editors.
 mod editor;
 mod list;
+mod lookup;
 mod receipt;
 use crate::{
     data::{catalog, clock, finance, history},
