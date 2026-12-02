@@ -23,6 +23,88 @@ fn add_holding(app: &mut Headless, name: &str, qty: &str, cost: &str) -> Result<
 }
 
 #[test]
+fn us_quote_status_advances_at_new_york_midnight() -> Result<(), String> {
+    use jiff::{Timestamp, civil::date};
+    use navi_finance::{
+        catalog::SecurityBinding,
+        currency::Currency,
+        holdings::{Kind, Security, Trade},
+        market::{self, MarketQuote},
+    };
+    use nsh_core::{
+        platform::{Locale, TimeZone},
+        time::Clock,
+    };
+    use std::time::SystemTime;
+
+    let instant = |s: &str| s.parse::<Timestamp>().unwrap();
+    let system_time =
+        |s| SystemTime::UNIX_EPOCH + Duration::from_secs(instant(s).as_second() as u64);
+    let start = system_time("2026-11-18T02:00:00Z");
+    let dir = tempfile::tempdir().unwrap();
+    let (app, _) = start_in_with_clock(Some(dir.path()), Vec::new(), None, Clock::manual(start));
+    drop(app);
+
+    let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
+    let security = Security::new_in("qld", "Ultra QQQ", Currency::USD).unwrap();
+    let day = date(2026, 11, 17);
+    let trade = Trade {
+        id: "opening".into(),
+        security: security.id.clone(),
+        at: day.at(12, 0, 0, 0),
+        kind: Kind::Opening,
+        quantity: 1_000_000,
+        price: 70_000_000,
+        amount: 0,
+        fee: 0,
+        cash: None,
+    };
+    let binding = SecurityBinding {
+        security: security.id.clone(),
+        market: "us_stock".into(),
+        symbol: "QLD".into(),
+        currency: "USD".into(),
+    };
+    store::add_trade_bound(&db, Some(&security), &trade, day, Some(&binding)).unwrap();
+    let quote = MarketQuote {
+        security: security.id,
+        symbol: "QLD.US".into(),
+        currency: "USD".into(),
+        provider: "tencent".into(),
+        price: 75_980_000,
+        observed_at: instant("2026-11-17T21:00:01Z"),
+        fetched_at: instant("2026-11-18T01:00:00Z"),
+        previous_close_only: false,
+    };
+    assert!(market::save(&db, &quote, instant("2026-11-18T02:00:00Z")).unwrap());
+    drop(db);
+
+    let (mut app, _) =
+        start_in_with_clock(Some(dir.path()), Vec::new(), None, Clock::manual(start));
+    app.set_environment("Shanghai time, English labels", |e| {
+        e.locale = Locale::parse("en").unwrap();
+        e.locale_settings.time_zone = TimeZone::parse("Asia/Shanghai").unwrap();
+    })?;
+    app.fast_forward(Duration::from_secs(30))?;
+    app.press("label:Assets")?;
+    let holding = "label:/^Ultra QQQ, USD 75[.]98, Tencent price/";
+    app.wait_for(holding)?;
+    assert!(!app.shows("text:/Tencent price/"));
+
+    app.press(holding)?;
+    app.wait_for("text:/Tencent price · 2026-11-18 05:00/")?;
+    assert!(!app.shows("text:/Earlier quote/"));
+
+    // Beijing is still on November 18 when the market date advances.
+    app.set_system_time(system_time("2026-11-18T05:01:00Z"))?;
+    app.fast_forward(Duration::from_secs(30))?;
+    app.wait_for("text:/Tencent price .* Earlier quote/")?;
+    app.back()?;
+    app.wait_for("text:/Tencent price/")?;
+    Ok(())
+}
+
+#[test]
 fn detail_prioritizes_trade_and_keeps_price_and_listing_actions_readable() -> Result<(), String> {
     use nsh_core::{
         ApproxTextEngine, TextEngine,

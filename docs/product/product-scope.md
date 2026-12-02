@@ -261,13 +261,15 @@ uses the catalog downloaded from the rolling GitHub release, checked lazily.
 Linking
 an existing holding requires confirmation and preserves its identity and trades.
 Initial supported markets are mainland China, Hong Kong and US stocks and
-ETFs, in CNY, HKD and USD. A holding’s currency is immutable; buy, sell and
+ETFs, in CNY, HKD and USD. US listings include American depositary receipts
+for ordinary equity. A holding’s currency is immutable; buy, sell and
 dividend settlement accounts must match it. The picker lists brokerage cash
 first, then bank accounts, then unclassified asset accounts. The trade editor
 can create and select a matching account while keeping the draft. Completed
 trades retain their settlement history when an account is reclassified. Unit prices and dividend amounts
 use separate inputs. Costs and gains remain native amounts.
 Tencent quotes update automatically for open linked holdings when the app is active.
+The earlier-quote indicator compares dates in the security's market timezone.
 Unlinked holdings can be priced by hand. Existing manual prices win on the same or newer day. Failed updates retain the previous dated mark.
 
 The asset overview converts to CNY using the latest rate dated on or before

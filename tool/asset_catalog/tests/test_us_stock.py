@@ -10,6 +10,7 @@ NASDAQ_FIXTURE = """\
 Symbol|Security Name|Market Category|Test Issue|Financial Status|Round Lot Size|ETF|NextShares
 AAPL|Apple Inc. - Common Stock|Q|N|N|100|N|N
 QQQ|Invesco QQQ Trust|Q|N|N|100|Y|N
+JD|JD.com, Inc. - American Depositary Shares|Q|N|N|100|N|N
 ZTEST|Nasdaq Test Stock|Q|Y|N|100|N|N
 ZWRT|Foobar Corp - Warrant|Q|N|N|100|N|N
 File Creation Time: 2026050100:00|||||||
@@ -19,6 +20,11 @@ OTHERLISTED_FIXTURE = """\
 ACT Symbol|Security Name|Exchange|CQS Symbol|ETF|Round Lot Size|Test Issue|NASDAQ Symbol
 SPY|SPDR S&P 500 ETF Trust|P|SPY|Y|100|N|SPY
 JPM|JPMorgan Chase & Co. Common Stock|N|JPM|N|100|N|JPM
+BABA|Alibaba Group Holding Limited American Depositary Shares each representing eight Ordinary shares|N|BABA|N|100|N|BABA
+ADR|Example Corp American Depositary Receipts|N|ADR|N|100|N|ADR
+ADW|Example Corp American Depositary Shares - Warrants|N|ADW|N|100|N|ADW
+ADP|Example Corp American Depositary Shares representing preference shares|N|ADP|N|100|N|ADP
+JPM$D|JPMorgan Chase & Co. Depositary Shares representing Preferred Stock|N|JPMpD|N|100|N|JPM-D
 ZTST|TEST ISSUE|N|ZTST|N|100|Y|ZTST
 File Creation Time: 2026050100:00|||||||
 """
@@ -94,16 +100,14 @@ class TestParseNasdaqTrader:
     def test_full_nasdaq_file(self):
         rows = parse_nasdaq_trader(NASDAQ_FIXTURE, kind="nasdaq")
         symbols = {r["symbol"] for r in rows}
-        assert "AAPL" in symbols
-        assert "QQQ" in symbols
-        assert "ZTEST" not in symbols
-        assert "ZWRT" not in symbols
-        assert len(rows) == 2
+        assert symbols == {"AAPL", "QQQ", "JD"}
+        adr = next(r for r in rows if r["symbol"] == "JD")
+        assert (adr["type"], adr["currency"]) == ("stock", "USD")
 
     def test_full_other_file(self):
         rows = parse_nasdaq_trader(OTHERLISTED_FIXTURE, kind="other")
         symbols = {r["symbol"] for r in rows}
-        assert symbols == {"SPY", "JPM"}
+        assert symbols == {"SPY", "JPM", "BABA", "ADR"}
 
 
 class TestMergeWithSec:

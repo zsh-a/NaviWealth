@@ -4,8 +4,10 @@
 
 use jiff::{
     Timestamp, ZonedDateTime,
+    civil::Date,
     tz::{Offset, TimeZone},
 };
+use navi_finance::{currency::Currency, market};
 use nsh_core::prelude::*;
 
 use crate::domain::meal::Day;
@@ -126,10 +128,46 @@ pub fn today() -> Day {
     global::<CurrentDay>().get().0
 }
 
-/// Moves [`today`] on when midnight passed; the root calls it every minute
-/// and on resume.
+#[derive(Clone, Copy, PartialEq)]
+pub(super) struct MarketDays {
+    new_york: Date,
+    east_asia: Date,
+}
+
+impl MarketDays {
+    fn at(ms: i64) -> Self {
+        let now = Timestamp::from_millisecond(ms).unwrap_or(Timestamp::UNIX_EPOCH);
+        Self {
+            new_york: market::trading_date(now, Currency::USD.code()),
+            east_asia: market::trading_date(now, Currency::CNY.code()),
+        }
+    }
+
+    pub(super) fn for_currency(self, currency: Currency) -> Date {
+        match currency {
+            Currency::USD => self.new_york,
+            Currency::CNY | Currency::HKD => self.east_asia,
+        }
+    }
+}
+
+impl Default for MarketDays {
+    fn default() -> Self {
+        Self::at(now_ms())
+    }
+}
+
+pub(super) fn market_days() -> MarketDays {
+    global::<MarketDays>().get()
+}
+
+/// Refresh the device and market dates periodically and on resume.
 pub fn tick() {
-    global::<CurrentDay>().set(CurrentDay(day_of(now_ms())));
+    let now = now_ms();
+    batch(|| {
+        global::<CurrentDay>().set(CurrentDay(day_of(now)));
+        global::<MarketDays>().set(MarketDays::at(now));
+    });
 }
 
 #[cfg(test)]

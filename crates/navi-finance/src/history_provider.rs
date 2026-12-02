@@ -43,8 +43,8 @@ pub fn tencent(
     if request != expected
         && !(b.market == "us_stock"
             && request
-                .strip_prefix(&expected)
-                .is_some_and(|s| matches!(s, ".OQ" | ".N" | ".A" | ".P")))
+                .strip_prefix("us")
+                .is_some_and(|id| market::tencent_us_id_matches(&b.symbol, id)))
     {
         return Err(Error::Invalid);
     }

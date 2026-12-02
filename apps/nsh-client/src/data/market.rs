@@ -40,6 +40,7 @@ fn publish_quotes(quotes: Vec<MarketQuote>) {
 pub struct PriceSources {
     bindings: Vec<catalog::SecurityBinding>,
     quotes: std::rc::Rc<Vec<MarketQuote>>,
+    days: clock::MarketDays,
 }
 
 pub enum PriceSource {
@@ -56,11 +57,16 @@ impl PriceSources {
         Self {
             bindings: super::catalog::bindings(),
             quotes: global::<Quotes>().with(|s| s.0.clone()),
+            days: clock::market_days(),
         }
     }
 
     pub fn binding(&self, security: &str) -> Option<&catalog::SecurityBinding> {
         self.bindings.iter().find(|b| b.security == security)
+    }
+
+    pub fn is_earlier(&self, q: &holdings::Quote, currency: Currency) -> bool {
+        q.day < self.days.for_currency(currency)
     }
 
     pub fn source(&self, q: &holdings::Quote) -> Option<PriceSource> {

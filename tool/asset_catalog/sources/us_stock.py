@@ -15,9 +15,9 @@ Two complementary feeds:
   disagree.
 
 We intentionally do NOT pull warrants, units, rights, or preferred
-classes — they explode the row count without helping search. The
-NASDAQ Trader files mark these in the security name (e.g. trailing
-``- Warrant``) so a substring filter is sufficient.
+classes. The NASDAQ Trader files mark these in the security name (e.g.
+trailing ``- Warrant``). American depositary shares and receipts for
+ordinary equity are included as stocks.
 """
 from __future__ import annotations
 
@@ -26,6 +26,7 @@ import csv
 import io
 import logging
 import pathlib
+import re
 import sys
 from typing import Mapping
 
@@ -38,17 +39,13 @@ OTHERLISTED_URL = "https://www.nasdaqtrader.com/dynamic/symdir/otherlisted.txt"
 SEC_TICKERS_URL = "https://www.sec.gov/files/company_tickers_exchange.json"
 
 NAME_DROP_TOKENS = (
-    " - Warrant",
-    " - Warrants",
-    " - Units",
-    " - Unit",
-    " - Rights",
-    " - Right",
-    " Depositary Shares",
-    " Depositary Receipt",
-    "Test Stock",
-    "TEST ISSUE",
+    " - warrant",
+    " - unit",
+    " - right",
+    "test stock",
+    "test issue",
 )
+DEPOSITARY_SECURITY = re.compile(r"\b(american )?depositary (?:shares?|receipts?)\b")
 
 
 # ---------------------------------------------------------------------------
@@ -57,7 +54,14 @@ NAME_DROP_TOKENS = (
 
 
 def _drop_name(name: str) -> bool:
-    return any(token.lower() in name.lower() for token in NAME_DROP_TOKENS)
+    name = " ".join(name.casefold().split())
+    if any(token in name for token in NAME_DROP_TOKENS):
+        return True
+    depositary = DEPOSITARY_SECURITY.search(name)
+    return depositary is not None and (
+        depositary.group(1) is None
+        or any(term in name for term in ("preferred stock", "preferred share", "preference share"))
+    )
 
 
 def parse_nasdaqlisted_line(row: Mapping[str, str]) -> dict[str, str] | None:

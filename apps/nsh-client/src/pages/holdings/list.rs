@@ -24,20 +24,19 @@ pub fn section(subtotal: Option<String>) -> impl IntoElement {
                 ))
                 .children(open.into_iter().enumerate().map(|(index, (sec, p))| {
                     let id = sec.id.clone();
-                    let status = p
-                        .quote
-                        .as_ref()
-                        .map(|q| quote_caption(q, &sources, false))
-                        .unwrap_or_else(|| s().unpriced.into());
                     // Show price provenance only when manual, stale, or falling back to cost;
                     // fresh automatic quotes stay quiet so unrealized P&L leads cleanly.
-                    let (show_status, status_tint) = match p.quote.as_ref() {
-                        None => (true, color::CAUTION),
+                    let (status, show_status, status_tint) = match p.quote.as_ref() {
+                        None => (s().unpriced.into(), true, color::CAUTION),
                         Some(q) => {
                             let source = sources.source(q);
                             let manual = matches!(source, Some(PriceSource::Manual));
-                            let stale = q.day < day.0;
-                            (manual || stale, color::MUTED)
+                            let earlier = sources.is_earlier(q, sec.currency());
+                            (
+                                quote_caption(q, source, earlier, false),
+                                manual || earlier,
+                                color::MUTED,
+                            )
                         }
                     };
                     let pnl = p

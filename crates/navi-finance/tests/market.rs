@@ -1,6 +1,7 @@
 use jiff::{Timestamp, civil::date};
 use navi_finance::{
     catalog::{self, SecurityBinding},
+    history_provider,
     holdings::{self, Kind, Quote, Security, Trade, store},
     market::{self, MarketQuote},
     repository,
@@ -157,10 +158,10 @@ fn foreign_binding(hk: bool) -> SecurityBinding {
         currency: if hk { "HKD" } else { "USD" }.into(),
     }
 }
-fn tencent_fixture(hk: bool) -> String {
+fn tencent_fields(hk: bool, id: &str) -> Vec<&str> {
     let mut fields = vec![""; 77];
     fields[0] = if hk { "100" } else { "200" };
-    fields[2] = if hk { "00700" } else { "AAPL.OQ" };
+    fields[2] = id;
     fields[3] = "386.600";
     fields[30] = if hk {
         "2026/11/13 16:08:22"
@@ -168,18 +169,16 @@ fn tencent_fixture(hk: bool) -> String {
         "2026-11-13 16:00:01"
     };
     fields[if hk { 75 } else { 35 }] = if hk { "HKD" } else { "USD" };
-    format!(
-        "v_{}=\"{}\";",
-        if hk { "hk00700" } else { "usAAPL" },
-        fields.join("~")
-    )
+    fields
 }
 #[test]
 fn foreign_provider_checks_identity_currency_time_and_exchange_day() {
     let fetched = ts("2026-11-14T02:00:00Z");
     for hk in [true, false] {
         let b = foreign_binding(hk);
-        let raw = tencent_fixture(hk);
+        let request = if hk { "hk00700" } else { "usAAPL" };
+        let fields = tencent_fields(hk, if hk { "00700" } else { "AAPL.OQ" });
+        let raw = format!("v_{request}=\"{}\";", fields.join("~"));
         let q = market::parse_tencent(&b, &raw, fetched).unwrap();
         assert_eq!(q.price, 386600000);
         assert_eq!(q.day(), date(2026, 11, 13));
@@ -201,6 +200,56 @@ fn foreign_provider_checks_identity_currency_time_and_exchange_day() {
         }
     }
 }
+
+#[test]
+fn tencent_us_quotes_and_daily_bars_validate_the_same_security_codes() {
+    let now = ts("2026-11-14T02:00:00Z");
+    let day = date(2026, 11, 12);
+    for (symbol, id, accepted) in [
+        ("QLD", "QLD.AM", true),
+        ("DRAM", "DRAM.AM", true),
+        ("AAPL", "AAPL.OQ", true),
+        ("AAPL", "AAPL.A", true),
+        ("AAPL", "AAPL.P", true),
+        ("BRK.B", "BRK.B.N", true),
+        ("DRAM", "DRAM", true),
+        ("DRAM", "DRAM.AM.EXTRA", false),
+        ("DRAM", "QLD.AM", false),
+    ] {
+        let binding = SecurityBinding {
+            symbol: symbol.into(),
+            ..foreign_binding(false)
+        };
+        let fields = tencent_fields(false, id);
+        let quote = format!("v_us{symbol}=\"{}\";", fields.join("~"));
+        let request = format!("us{id}");
+        let history = serde_json::json!({
+            "code": 0,
+            "data": {
+                (&request): {
+                    "qt": { (&request): fields },
+                    "day": [[day.to_string(), "72.40", "72.55", "73", "72", "100"]]
+                }
+            }
+        });
+        let quote_result = market::parse_tencent(&binding, &quote, now);
+        let derived_request = history_provider::us_request_symbol(&binding, &quote);
+        let bars =
+            history_provider::tencent(&binding, &request, &history.to_string(), day, day, now);
+        if accepted {
+            let canonical = format!("{symbol}.US");
+            assert_eq!(quote_result.unwrap().symbol, canonical);
+            assert_eq!(derived_request.unwrap(), request);
+            let bars = bars.unwrap();
+            assert_eq!(bars.len(), 1);
+            assert_eq!(bars[0].symbol, canonical);
+            assert_eq!(bars[0].close, 72_550_000);
+        } else {
+            assert!(quote_result.is_err() && derived_request.is_err() && bars.is_err());
+        }
+    }
+}
+
 #[test]
 fn fx_reference_rate_is_exact_dated_and_never_assumes_parity() {
     use navi_finance::currency::Currency;

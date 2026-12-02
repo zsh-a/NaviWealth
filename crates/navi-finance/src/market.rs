@@ -30,13 +30,7 @@ pub struct MarketQuote {
 }
 impl MarketQuote {
     pub fn day(&self) -> Date {
-        self.observed_at
-            .to_zoned_datetime(if self.currency == "USD" {
-                jiff::tz::TimeZone::get("America/New_York").expect("bundled US timezone")
-            } else {
-                jiff::tz::TimeZone::fixed(jiff::tz::Offset::from_hours(8).expect("fixed offset"))
-            })
-            .date()
+        trading_date(self.observed_at, &self.currency)
     }
     pub fn validate(
         &self,
@@ -69,6 +63,16 @@ impl MarketQuote {
         Ok(())
     }
 }
+/// Civil date in the same market timezone used to date stored quotes.
+pub fn trading_date(at: Timestamp, currency: &str) -> Date {
+    at.to_zoned_datetime(if currency == "USD" {
+        jiff::tz::TimeZone::get("America/New_York").expect("bundled US timezone")
+    } else {
+        jiff::tz::TimeZone::fixed(jiff::tz::Offset::from_hours(8).expect("fixed offset"))
+    })
+    .date()
+}
+
 /// Same exchange inference as the A-share SDK; unsupported prefixes stay unsupported.
 pub fn canonical_symbol(code: &str) -> Option<String> {
     if code.len() != 6 || !code.bytes().all(|b| b.is_ascii_digit()) {
@@ -104,6 +108,15 @@ pub fn canonical_binding(binding: &catalog::SecurityBinding) -> Option<String> {
         _ => None,
     }
 }
+
+/// Tencent's US codes may append an exchange suffix to the full catalog symbol.
+pub(crate) fn tencent_us_id_matches(symbol: &str, id: &str) -> bool {
+    matches!(
+        id.strip_prefix(symbol),
+        Some("" | ".OQ" | ".N" | ".A" | ".P" | ".AM")
+    )
+}
+
 /// Strict Tencent HK/US boundary. Display names are deliberately ignored (GBK).
 pub fn parse_tencent(
     binding: &catalog::SecurityBinding,
@@ -135,13 +148,7 @@ pub fn parse_tencent(
         }
         (field(75)?, "Asia/Hong_Kong")
     } else {
-        let id = field(2)?;
-        if field(0)? != "200"
-            || !(id == binding.symbol
-                || id
-                    .strip_prefix(&binding.symbol)
-                    .is_some_and(|s| matches!(s, ".OQ" | ".N" | ".A" | ".P")))
-        {
+        if field(0)? != "200" || !tencent_us_id_matches(&binding.symbol, field(2)?) {
             return Err(Error::Invalid);
         }
         (field(35)?, "America/New_York")

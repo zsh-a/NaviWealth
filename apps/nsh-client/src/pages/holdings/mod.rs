@@ -32,14 +32,14 @@ pub(super) use receipt::trade_receipt;
 /// Identify the observation used for this holding's value.
 fn quote_caption(
     q: &holdings::Quote,
-    sources: &crate::data::market::PriceSources,
+    source: Option<crate::data::market::PriceSource>,
+    earlier: bool,
     show_observed_time: bool,
 ) -> String {
     use crate::{data::market::PriceSource, i18n::market::source_label};
     let today = clock::today().0;
     let mut date = s().axis_date(Day(q.day), q.day.year() != today.year());
-    let observed = sources.source(q);
-    let source = match observed {
+    let source = match source {
         Some(PriceSource::Manual) => source_label("manual"),
         Some(PriceSource::Close(ref provider)) => source_label(provider),
         Some(PriceSource::Sampled {
@@ -50,7 +50,7 @@ fn quote_caption(
                 date = clock::zoned(observed_at.as_millisecond())
                     .strftime("%Y-%m-%d %H:%M %Z")
                     .to_string();
-                if q.day < today {
+                if earlier {
                     date.push_str(" · ");
                     date.push_str(crate::i18n::catalog::stale());
                 }
@@ -218,8 +218,14 @@ pub(crate) fn holding_page_with_receipt(id: &str, initial_trade: Option<String>)
                                     let p =
                                         book.position(&sec, today.0).expect("validated holdings");
                                     let value_minor = p.value.unwrap_or(p.cost);
-                                    let quote =
-                                        p.quote.as_ref().map(|q| quote_caption(q, &sources, true));
+                                    let quote = p.quote.as_ref().map(|q| {
+                                        quote_caption(
+                                            q,
+                                            sources.source(q),
+                                            sources.is_earlier(q, currency),
+                                            true,
+                                        )
+                                    });
                                     let prices = book.dated_prices(&sec, today.0);
                                     let single_price =
                                         p.quote.as_ref().filter(|_| prices.len() == 1).map(|q| {
