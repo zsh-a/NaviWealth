@@ -212,47 +212,50 @@ pub(crate) fn page() -> Screen {
                         .z_index(1)
                         .child(
                             view()
+                                .absolute()
+                                .left_0()
+                                .right_0()
+                                .bottom(px(-12.0))
+                                .h(px(12.0))
+                                .pointer_events(PointerEvents::None)
+                                .accessibility_elements_hidden(true)
+                                .bg_linear_to_b()
+                                .gradient_from(color::CANVAS)
+                                .gradient_to(color::CANVAS.opacity(0.0)),
+                        )
+                        .child(
+                            view()
                                 .flex_row()
                                 .items_center()
-                                .gap_1()
-                                .pt_safe_area_plus(px(6.0))
-                                .pb_2()
-                                .px_3()
+                                .justify_between()
+                                .gap_3()
+                                .pt_safe_area_plus(px(10.0))
+                                .pb(px(10.0))
+                                .px(px(space::GUTTER))
                                 .child(
-                                    IconBtn::new(Icon::ChevronLeft, || s().back.into())
-                                        .on_press(back),
+                                    crate::ui::toolbar::ToolbarIcon::new(Icon::ChevronLeft, || {
+                                        s().back.into()
+                                    })
+                                    .on_press(back),
                                 )
-                                .child(
-                                    view()
-                                        .flex_1()
-                                        .min_w(px(0.0))
-                                        .flex_row()
-                                        .items_center()
-                                        .child(
-                                            Btn::ghost()
-                                                .size(Size::Small)
-                                                .icon(Icon::List)
-                                                .label(|| {
-                                                    copy("Conversations", "对话记录").into()
-                                                })
-                                                .on_press(move || {
-                                                    dismiss_keyboard();
-                                                    panel.set(Panel::History);
-                                                })
-                                                .px_3(),
-                                        ),
-                                )
-                                .child(
-                                    Btn::ghost()
-                                        .size(Size::Small)
-                                        .icon(Icon::Plus)
-                                        .label(|| copy("New conversation", "新对话").into())
-                                        .disabled(assistant::busy)
-                                        .on_press(start)
-                                        .px_3(),
-                                ),
+                                .child(crate::ui::toolbar::toolbar_cluster(vec![
+                                    crate::ui::toolbar::cluster_action(
+                                        Some(Icon::List),
+                                        || copy("Conversations", "对话记录").into(),
+                                        None,
+                                        move || {
+                                            dismiss_keyboard();
+                                            panel.set(Panel::History);
+                                        },
+                                    ),
+                                    crate::ui::toolbar::cluster_action(
+                                        Some(Icon::Plus),
+                                        || copy("New conversation", "新对话").into(),
+                                        Some(std::rc::Rc::new(assistant::busy)),
+                                        start,
+                                    ),
+                                ])),
                         )
-                        .child(hairline(0.0))
                         .into_element(),
                     Panel::History => {
                         top_bar(|| copy("Conversations", "对话记录").into(), back, None)

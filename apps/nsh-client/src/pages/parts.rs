@@ -5,7 +5,10 @@ use nsh_core::prelude::*;
 
 use crate::{
     i18n::s,
-    ui::{Icon, IconBtn, Type, Typo, color, space, theme::size},
+    ui::{
+        Icon, Type, Typo, color, space,
+        toolbar::{BAR_CONTROL, ToolbarIcon},
+    },
 };
 
 /// The height a [`bottom_bar`]'s controls take above the safe area.
@@ -18,11 +21,10 @@ const FADE: f32 = 40.0;
 /// canvas instead of being cut by a hard edge.
 const TOP_FADE: f32 = 12.0;
 
-/// A pushed page's top bar: a quiet round Back (no surface or shadow; it is
-/// a frequent, low-weight action), the title centered, and an optional
-/// trailing action (or the room one takes, so the title stays centered).
-/// The page's system header is hidden, so this is what every platform
-/// shows; the system back gesture and button still pop the page.
+/// A pushed page's top bar: a circular light-surface Back button, the title
+/// centered, and an optional trailing control (or a matching spacer so the
+/// title stays balanced). The page's system header is hidden, so this is what
+/// every platform shows; the system back gesture and button still pop the page.
 pub fn top_bar(
     title: impl Fn() -> SharedString + 'static,
     back: impl Fn() + 'static,
@@ -31,10 +33,10 @@ pub fn top_bar(
     view()
         .flex_row()
         .items_center()
-        .gap_2()
-        .pt_safe_area_plus(px(6.0))
-        .pb_2()
-        .px_3()
+        .gap_3()
+        .pt_safe_area_plus(px(10.0))
+        .pb(px(10.0))
+        .px(px(space::GUTTER))
         .bg(color::CANVAS)
         // Above the page's scroll view, so the fade lies over its content.
         .z_index(1)
@@ -51,7 +53,7 @@ pub fn top_bar(
                 .gradient_from(color::CANVAS)
                 .gradient_to(color::CANVAS.opacity(0.0)),
         )
-        .child(IconBtn::new(Icon::ChevronLeft, || s().back.into()).on_press(back))
+        .child(ToolbarIcon::new(Icon::ChevronLeft, || s().back.into()).on_press(back))
         .child(
             text(title)
                 .typo(Type::Headline)
@@ -61,7 +63,7 @@ pub fn top_bar(
                 .flex_1()
                 .role(AccessibilityRole::Header),
         )
-        .child(trailing.unwrap_or_else(|| view().size(px(size::TOUCH)).into_element()))
+        .child(trailing.unwrap_or_else(|| view().size(px(BAR_CONTROL)).into_element()))
 }
 
 /// A bar pinned to the bottom of a page, fading the content that scrolls

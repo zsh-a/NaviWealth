@@ -44,6 +44,17 @@ pub fn hairline(inset: f32) -> View {
         .bg(color::LINE)
 }
 
+/// A hairline with independent leading and trailing insets (for aligning
+/// row dividers to icon-prefixed titles).
+pub fn inset_hairline(left: f32, right: f32) -> View {
+    view()
+        .h(|| px(HAIRLINE.max(pixel_ratio().recip())))
+        .flex_shrink_0()
+        .ml(px(left))
+        .mr(px(right))
+        .bg(color::LINE)
+}
+
 /// A section's title, a header for screen readers, with an optional
 /// trailing element on the same line.
 pub fn section_header(

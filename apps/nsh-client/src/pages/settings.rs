@@ -16,9 +16,9 @@ use crate::{
         Icon, Type, Typo, color,
         field::{note, number_input},
         icon,
-        segmented::{Segment, segmented},
+        segmented::{Segment, pill_segmented},
         space,
-        surface::{card, group_label, hairline, row_button},
+        surface::{HAIRLINE, card, group_label, hairline, inset_hairline, row_button},
         theme::motion,
         toggle::switch_row,
     },
@@ -51,18 +51,19 @@ pub fn settings_page() -> Screen {
                                     card()
                                         .overflow_hidden()
                                         .child(super::settings_body::profile_row())
-                                        .child(hairline(space::CARD))
+                                        .child(row_divider())
                                         .child(goal())
-                                        .child(hairline(space::CARD))
+                                        .child(row_divider())
                                         .child(super::settings_body::goal_weight()),
                                 ))
                                 .child(settings_group(
                                     || s().settings_connections,
                                     card()
                                         .overflow_hidden()
-                                        .child(super::settings_body::scale_row().map(|row| {
-                                            view().child(row).child(hairline(space::CARD))
-                                        }))
+                                        .child(
+                                            super::settings_body::scale_row()
+                                                .map(|row| view().child(row).child(row_divider())),
+                                        )
                                         .child(super::settings_garmin::garmin_section()),
                                 ))
                                 .child(settings_group(|| s().recognition, recognition()))
@@ -87,10 +88,18 @@ fn settings_group(
     view().gap_2().child(group_label(title)).child(content)
 }
 
+/// Leading inset matching `space::CARD + icon column (24) + gap (12)` so row
+/// dividers align cleanly to each row's title text.
+const ROW_DIVIDER_INSET: f32 = space::CARD + 24.0 + 12.0;
+
+fn row_divider() -> impl IntoElement {
+    inset_hairline(ROW_DIVIDER_INSET, space::CARD)
+}
+
 /// Light, dark, or the device's choice. Each press applies at once: the
 /// root's effect hands the choice to the engine, and it is kept.
 fn appearance_group() -> impl IntoElement {
-    segmented(
+    pill_segmented(
         vec![
             Segment::new(settings::Appearance::System, || {
                 s().appearance_system.into()
@@ -103,18 +112,19 @@ fn appearance_group() -> impl IntoElement {
     )
 }
 
-/// An icon in its well: the fixed anchor every settings row leads with.
+/// A crisp 24 pt leading icon column without a boxed well, matching Assets and
+/// Today's flat Instrument row grammar.
 pub(super) fn icon_well(glyph: Icon) -> impl IntoElement {
     view()
-        .size(px(36.0))
+        .w(px(24.0))
+        .flex_shrink_0()
         .items_center()
         .justify_center()
-        .rounded(px(12.0))
-        .bg(color::SURFACE_2)
-        .child(icon(glyph, 18.0, color::MUTED))
+        .child(icon(glyph, 20.0, color::MUTED))
 }
 
-/// A row that opens another page: icon, name, tinted summary, chevron.
+/// A row that opens another page: 20 pt line icon, name, status-tinted summary,
+/// and quiet FAINT chevron.
 pub(super) fn entry_row(
     glyph: Icon,
     title: impl Fn() -> &'static str + Copy + 'static,
@@ -135,16 +145,22 @@ pub(super) fn entry_list_row(
     press: impl Fn() + 'static,
 ) -> impl IntoElement {
     row_button(press)
+        .min_h(px(58.0))
+        .py(px(11.0))
         .accessibility_label(move || Some(format!("{}, {}", title(), summary()).into()))
         .child(icon_well(glyph))
         .child(entry_text(title, summary, tint))
-        .child(icon(Icon::ChevronRight, 18.0, color::MUTED))
+        .child(icon(Icon::ChevronRight, 15.0, color::FAINT))
+}
+
+fn has_status_dot(tint: AdaptiveColor) -> bool {
+    tint == color::POSITIVE || tint == color::CAUTION || tint == color::DANGER
 }
 
 fn entry_text(
     title: impl Fn() -> &'static str + 'static,
     summary: impl Fn() -> String + 'static,
-    tint: impl Fn() -> AdaptiveColor + 'static,
+    tint: impl Fn() -> AdaptiveColor + Copy + 'static,
 ) -> impl IntoElement {
     view()
         .flex_1()
@@ -152,10 +168,29 @@ fn entry_text(
         .gap(px(2.0))
         .child(text(title).typo(Type::Headline).text_color(color::INK))
         .child(
-            text(summary)
-                .typo(Type::Subhead)
-                .text_color(tint)
-                .number_of_lines(2),
+            view()
+                .flex_row()
+                .items_center()
+                .gap(px(6.0))
+                .child(when(
+                    move || has_status_dot(tint()),
+                    move || {
+                        view()
+                            .size(px(6.0))
+                            .flex_shrink_0()
+                            .rounded_full()
+                            .bg(tint)
+                            .accessibility_elements_hidden(true)
+                    },
+                ))
+                .child(
+                    text(summary)
+                        .typo(Type::Subhead)
+                        .text_color(tint)
+                        .number_of_lines(2)
+                        .flex_1()
+                        .min_w(px(0.0)),
+                ),
         )
 }
 
@@ -194,7 +229,7 @@ pub(super) fn setting_details_row(
         .content(
             view()
                 .child(hairline(space::CARD))
-                .child(view().p(px(space::CARD)).child(content)),
+                .child(view().px(px(space::CARD)).py(px(14.0)).child(content)),
         )
         .child(
             view()
@@ -211,9 +246,9 @@ pub(super) fn setting_details_row(
                 .flex_row()
                 .items_center()
                 .gap_3()
-                .min_h(px(68.0))
+                .min_h(px(58.0))
                 .px(px(space::CARD))
-                .py_3()
+                .py(px(11.0))
                 .transition_colors()
                 .duration(motion::INSTANT)
                 .hover(|s| s.bg(color::SURFACE_2))
@@ -259,7 +294,7 @@ fn recognition() -> impl IntoElement {
     };
     let tint = move || {
         if settings::ready_account().is_some() {
-            color::MUTED
+            color::POSITIVE
         } else {
             color::CAUTION
         }
@@ -276,10 +311,10 @@ fn recognition() -> impl IntoElement {
         .child(
             view()
                 .px(px(space::CARD))
-                .pt_1()
+                .pt_2()
                 .pb_3()
                 .gap_1()
-                .border_t(px(0.75))
+                .border_t(px(HAIRLINE))
                 .border_color(color::LINE)
                 .child(switch_row(ask, || s().ask_each_photo.into()))
                 .child(note(|| Some(s().ask_each_photo_note.into()), || false)),

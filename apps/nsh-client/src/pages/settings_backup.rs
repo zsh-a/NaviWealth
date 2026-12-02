@@ -3,7 +3,7 @@
 //! the WebDAV restore list. It lives on its own page; Settings carries one
 //! row that says whether the day is protected and when it was last backed up.
 
-use nsh_base::{alert_dialog, nav_page};
+use nsh_base::nav_page;
 use nsh_core::{
     element::{AutoCapitalize, KeyboardType, Screen},
     prelude::*,
@@ -24,7 +24,7 @@ use crate::{
     i18n::s,
     nav::{self, Route},
     ui::{
-        Btn, Icon, Size, Type, Typo, color,
+        Btn, Icon, Size, Type, Typo, color, confirm,
         feedback::{Tone, badge},
         field::{field, note, text_input},
         space,
@@ -78,6 +78,9 @@ fn summary() -> String {
 fn tint() -> AdaptiveColor {
     match backup::status() {
         Status::Failed(_) => color::DANGER,
+        Status::Idle if backup::configured() && backup::last_backup_ms().is_some() => {
+            color::POSITIVE
+        }
         Status::Idle if backup::configured() && backup::last_backup_ms().is_none() => {
             color::CAUTION
         }
@@ -378,17 +381,14 @@ fn confirm_restore(
     listed: Signal<Option<Vec<String>>>,
     message: Signal<Option<Note>>,
 ) {
-    let answer = alert_dialog()
-        .title(s().restore_title)
-        .description(s().restore_body)
-        .cancel("keep", s().cancel)
-        .destructive("restore", s().restore_confirm)
-        .show();
+    let (title, body, cancel, action) = (
+        s().restore_title,
+        s().restore_body,
+        s().cancel,
+        s().restore_confirm,
+    );
     tasks::spawn_app(async move {
-        if !answer
-            .await
-            .is_ok_and(|answer| answer.action.as_deref() == Some("restore"))
-        {
+        if !confirm::destructive(title, body, cancel, action).await {
             return;
         }
         match backup::restore(name).await {

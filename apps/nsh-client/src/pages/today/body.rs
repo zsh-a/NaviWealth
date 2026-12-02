@@ -8,10 +8,10 @@ use crate::{
     i18n::s,
     pages::home::Sheets,
     ui::{
-        Btn, Icon, IconBtn, Type, Typo, Variant, color,
+        Btn, Icon, Type, Typo, Variant, color,
         figures::{Scale, stat},
         icon,
-        sheet::task_sheet,
+        sheet::{sheet_header, task_sheet},
         space,
         surface::{HAIRLINE, disclosure, row_button},
     },
@@ -227,38 +227,19 @@ pub fn body_overview(day: Day) -> impl IntoElement {
     let data = computed(move || snapshot(day));
     let more = signal(false);
     let close = move || sheets.body.set(None);
-    let header = view()
-        .flex_row()
-        .items_center()
-        .gap_3()
-        .child(
-            view()
-                .flex_1()
-                .min_w(px(0.0))
-                .gap_1()
-                .child(
-                    text(|| s().body_metrics)
-                        .typo(Type::Title)
-                        .text_color(color::INK)
-                        .role(AccessibilityRole::Header),
-                )
-                .child(
-                    text(move || {
-                        data.with(|d| {
-                            d.as_ref()
-                                .map(|d| s().long_date(d.weight.day))
-                                .unwrap_or_else(|| s().long_date(day))
-                        })
-                    })
-                    .typo(Type::Caption)
-                    .text_color(color::MUTED),
-                ),
-        )
-        .child(
-            IconBtn::new(Icon::Close, || s().back.into())
-                .side(48.0)
-                .on_press(close),
-        );
+    let header = sheet_header(
+        || s().body_metrics.into(),
+        Some(Box::new(move || {
+            data.with(|d| {
+                d.as_ref()
+                    .map(|d| s().long_date(d.weight.day))
+                    .unwrap_or_else(|| s().long_date(day))
+            })
+            .into()
+        })),
+        || s().back.into(),
+        close,
+    );
     let body = view()
         .gap_4()
         .child(when(

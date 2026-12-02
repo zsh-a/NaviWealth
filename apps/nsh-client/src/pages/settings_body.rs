@@ -33,22 +33,30 @@ pub(crate) fn open_body_profile() {
 }
 
 pub(super) fn profile_row() -> impl IntoElement {
+    let is_complete = || {
+        settings::height_cm().is_some()
+            && settings::birth_date().is_some()
+            && settings::age_years().is_some()
+            && settings::sex().is_some()
+    };
     super::settings::entry_list_row(
         Icon::Profile,
         || s().body_profile,
-        || {
-            let complete = settings::height_cm().is_some()
-                && settings::birth_date().is_some()
-                && settings::age_years().is_some()
-                && settings::sex().is_some();
-            if complete {
+        move || {
+            if is_complete() {
                 s().body_profile_complete
             } else {
                 s().body_profile_incomplete
             }
             .into()
         },
-        || color::MUTED,
+        move || {
+            if is_complete() {
+                color::POSITIVE
+            } else {
+                color::CAUTION
+            }
+        },
         open_body_profile,
     )
 }
@@ -58,6 +66,8 @@ pub(super) fn scale_row() -> Option<impl IntoElement> {
     crate::scale::launch_action().map(|open| {
         let label = crate::scale::launch_label;
         row_button(open)
+            .min_h(px(58.0))
+            .py(px(11.0))
             .accessibility_label(move || Some(label().into()))
             .child(super::settings::icon_well(Icon::Scale))
             .child(
@@ -67,7 +77,7 @@ pub(super) fn scale_row() -> Option<impl IntoElement> {
                     .typo(Type::Headline)
                     .text_color(color::INK),
             )
-            .child(icon(Icon::ChevronRight, 18.0, color::MUTED))
+            .child(icon(Icon::ChevronRight, 15.0, color::FAINT))
     })
 }
 

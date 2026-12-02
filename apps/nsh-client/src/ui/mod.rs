@@ -4,6 +4,7 @@
 
 pub mod account_purpose;
 pub mod button;
+pub mod confirm;
 pub mod currency;
 pub mod feedback;
 pub mod field;
@@ -17,6 +18,7 @@ pub mod surface;
 pub mod theme;
 pub mod toast;
 pub mod toggle;
+pub mod toolbar;
 pub mod trend;
 
 use nsh_core::{LineHeight, element::BoxShadow, prelude::*};

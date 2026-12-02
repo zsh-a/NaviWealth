@@ -557,27 +557,37 @@ dark appearance.
 
 `Btn` (primary accent with sheen / tonal / secondary raised / ghost /
 danger / glass / dock; three pill sizes), `IconBtn` (circles of the same
-variants), `chip` (selected: `ACCENT_SOFT` with `ACCENT_INK`),
-`card`, `section`, `row_button`, `hairline`, `section_header`, `group_label`,
-`disclosure`, `segmented`, fields (visible labels and placeholders in
-`MUTED`, ink focus edge),
-`checkbox_row` / `switch_row`, `bottom_sheet`, toast (ink pill with one
-action, usually Undo), `spinner`, `shimmer` + `skeleton`, `badge`,
-`empty_state`, `appear`, `stat` with `counted` (a figure easing to its new
-value), `macro_tiles`, the energy `ring` (an accent arc), and one icon
-family (24 pt line glyphs, plus four filled tab glyphs for the dock). Exclusive
-choices in page headers, filters and forms use accent text and a sliding 2 pt
-underline anchored on a 0.5 pt `LINE` baseline rail. Tabs keep 48 pt minimum
-touch heights and labels can wrap. Disclosure chevrons rotate smoothly over
-`motion::FAST` (instant with reduced motion). Flat canvas list rows use an 8 pt
-horizontal press bleed with rounded field corners. Primary icon buttons share
-the quiet `SUNKEN`/`FAINT` disabled state of primary buttons. New
-account forms label the account type and currency separately. Compact choices
-such as food portions and chart ranges use an accent fill on the current value.
-Portion shortcuts wrap in groups of three when space is tight. Pushed pages
-use ghost toolbar actions and a centered title. Meal controls use glass over a photo.
-The month calendar (`pages/review_calendar.rs`) serves Review's month and
-the go-to-day sheet in Records.
+variants), `ToolbarIcon` / `ToolbarPill` / `toolbar_cluster` (40 pt visual,
+48 pt touch light-surface header controls echoing the floating dock, joining
+multi-action corners with `0.5 pt` vertical dividers), `chip` (selected:
+`ACCENT_SOFT` with `ACCENT_INK`), `card`, `section`, `row_button`, `hairline`,
+`inset_hairline`, `section_header`, `group_label`, `disclosure`, `segmented`
+(underline tabs for filter strips) and `pill_segmented` (inset capsule switcher
+for 2–3 compact choices such as Week / Month and Appearance), fields (visible
+labels and placeholders in `MUTED`, ink focus edge), `checkbox_row` /
+`switch_row`, `bottom_sheet` / `task_sheet` with `sheet_header`, `sheet_close`
+(32 pt circular tonal close with 48 pt touch target), `action_menu_group`,
+`action_menu_row`, top highlight edge and soft scroll-edge fades, `confirm`
+(centralized destructive confirmations), toast (ink pill with one action,
+usually Undo), `spinner`, `shimmer` + `skeleton`, `badge`, `empty_state`,
+`appear`, `stat` with `counted` (a figure easing to its new value),
+`macro_ribbon` and `macro_tiles`, the energy `ring` (an accent arc), and one
+icon family (24 pt line glyphs, plus four filled tab glyphs for the dock).
+Settings index rows use a 24 pt borderless icon column, 6 pt semantic status
+dots (`POSITIVE`, `CAUTION`, `DANGER`), title-aligned indented hairlines and
+`FAINT` 15 pt chevrons. Exclusive filter choices use accent text and a sliding
+2 pt underline anchored on a 0.5 pt `LINE` baseline rail. Tabs keep 48 pt
+minimum touch heights and labels can wrap. Disclosure chevrons rotate smoothly
+over `motion::FAST` (instant with reduced motion). Flat canvas list rows use an
+8 pt horizontal press bleed with rounded field corners. Primary icon buttons
+share the quiet `SUNKEN`/`FAINT` disabled state of primary buttons. New account
+forms label the account type and currency separately. Compact choices such as
+food portions and chart ranges use an accent fill on the current value. Portion
+shortcuts wrap in groups of three when space is tight. Pushed pages use
+light-surface `ToolbarIcon` / `toolbar_cluster` header controls and a centered
+title. Meal controls use glass over a photo. The month calendar
+(`pages/review_calendar.rs`) serves Review's month and the go-to-day sheet in
+Records.
 
 Button feedback is restrained: buttons and chips press to 98%, icon buttons
 to 96%. Primary buttons lose their sheen and settle to `shadow::CONTACT`

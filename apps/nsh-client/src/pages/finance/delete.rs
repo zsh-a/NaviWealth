@@ -4,14 +4,13 @@
 use std::rc::Rc;
 
 use navi_finance::{journal::Transaction, repository::RemovedTransaction};
-use nsh_base::alert_dialog;
 use nsh_core::prelude::*;
 
 use super::rows::*;
 use crate::{
     data::{clock, finance},
     i18n::s,
-    ui::toast::show_toast,
+    ui::{confirm, toast::show_toast},
 };
 
 pub(crate) fn confirm_delete(
@@ -50,27 +49,19 @@ pub(crate) fn confirm_delete(
             s().delete_transaction_body
         },
     );
-    let answer = alert_dialog()
-        .title(if balance {
-            s().revoke_balance_title
-        } else {
-            s().delete_transaction_title
-        })
-        .description(summary)
-        .cancel("keep", s().cancel)
-        .destructive(
-            "delete",
-            if balance {
-                s().revoke_balance
-            } else {
-                s().delete_transaction
-            },
-        )
-        .show();
+    let title = if balance {
+        s().revoke_balance_title
+    } else {
+        s().delete_transaction_title
+    };
+    let cancel = s().cancel;
+    let action = if balance {
+        s().revoke_balance
+    } else {
+        s().delete_transaction
+    };
     spawn(async move {
-        let confirmed = answer
-            .await
-            .is_ok_and(|a| a.action.as_deref() == Some("delete"));
+        let confirmed = confirm::destructive(title, summary, cancel, action).await;
         asking.set(false);
         if !confirmed || open.get_untracked().as_deref() != Some(entry.id.as_str()) {
             return;

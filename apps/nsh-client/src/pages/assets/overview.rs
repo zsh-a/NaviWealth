@@ -5,7 +5,13 @@ use super::summary::net_summary;
 use super::*;
 use crate::{
     i18n::catalog::copy,
-    ui::sheet::{fitted_task_sheet, task_host_with_keyboard},
+    ui::{
+        sheet::{
+            action_menu_group, action_menu_row, fitted_task_sheet, sheet_header,
+            task_host_with_keyboard,
+        },
+        toolbar::ToolbarPill,
+    },
 };
 
 #[derive(Clone, Copy, PartialEq)]
@@ -82,11 +88,10 @@ pub fn assets_tab() -> impl IntoElement {
                                     .role(AccessibilityRole::Header),
                             )
                             .child(
-                                Btn::ghost()
-                                    .label(|| s().manage_assets.into())
-                                    .on_press(move || menu.set(true))
-                                    .accessibility_label(|| Some(s().manage_assets.into()))
-                                    .min_h(px(48.0)),
+                                ToolbarPill::new(|| s().manage_assets.into())
+                                    .icon(Icon::Sliders)
+                                    .accessibility_label(|| s().manage_assets.into())
+                                    .on_press(move || menu.set(true)),
                             ),
                     )
                     .child(dynamic(move || {
@@ -226,92 +231,69 @@ pub fn assets_tab() -> impl IntoElement {
                         Panel::Menu => fitted_task_sheet(
                             sheet_open,
                             finish,
+                            sheet_header(
+                                || s().manage_assets.into(),
+                                None,
+                                || s().close.into(),
+                                finish,
+                            ),
                             view()
-                                .flex_row()
-                                .items_center()
-                                .child(
-                                    text(|| s().manage_assets)
-                                        .typo(Type::Title)
-                                        .text_color(color::INK)
-                                        .flex_1()
-                                        .role(AccessibilityRole::Header),
-                                )
-                                .child(
-                                    IconBtn::new(Icon::Close, || s().close.into()).on_press(finish),
-                                ),
-                            view()
-                                .gap_3()
-                                .child(
-                                    view()
-                                        .gap_1()
-                                        .child(
-                                            text(|| copy("Add", "添加"))
-                                                .typo(Type::Caption)
-                                                .font_weight(FontWeight::SEMIBOLD)
-                                                .text_color(color::MUTED)
-                                                .role(AccessibilityRole::Header),
-                                        )
-                                        .child(manage_row(
+                                .gap_4()
+                                .child(action_menu_group(
+                                    || copy("Add", "添加"),
+                                    vec![
+                                        action_menu_row(
+                                            Icon::Wallet,
                                             || s().add_account,
                                             Some(|| s().manage_add_account_note),
                                             None,
-                                            Icon::Wallet,
                                             move || create.set(true),
-                                        ))
-                                        .child(manage_row(
+                                        ),
+                                        action_menu_row(
+                                            Icon::Plus,
                                             || s().add_holding,
                                             Some(|| s().manage_add_holding_note),
                                             None,
-                                            Icon::Plus,
                                             move || holding.set(Some(String::new())),
-                                        )),
-                                )
+                                        ),
+                                    ],
+                                ))
                                 .child(hairline(0.0))
-                                .child(
-                                    view()
-                                        .gap_1()
-                                        .child(
-                                            text(|| copy("Prices & archives", "价格与归档"))
-                                                .typo(Type::Caption)
-                                                .font_weight(FontWeight::SEMIBOLD)
-                                                .text_color(color::MUTED)
-                                                .role(AccessibilityRole::Header),
-                                        )
-                                        .child(manage_row(
+                                .child(dynamic(move || {
+                                    let archived = finance::archived_accounts().len();
+                                    let closed = super::super::holdings::closed_holdings().len();
+                                    untracked(move || {
+                                        let mut rows = vec![action_menu_row(
+                                            Icon::Chart,
                                             super::super::prices_and_rates::title,
                                             None,
                                             None,
-                                            Icon::Chart,
                                             || nav::push(Route::PricesAndRates(None)),
-                                        ))
-                                        .child(dynamic(move || {
-                                            let count = finance::archived_accounts().len();
-                                            (count > 0).then(|| {
-                                                manage_row(
-                                                    lifecycle::archived_title,
-                                                    None,
-                                                    Some(count),
-                                                    Icon::Archive,
-                                                    || nav::push(Route::ArchivedAccounts),
-                                                )
-                                            })
-                                        }))
-                                        .child(dynamic(move || {
-                                            let count =
-                                                super::super::holdings::closed_holdings().len();
-                                            if count == 0 {
-                                                return view().into_element();
-                                            }
-                                            manage_row(
+                                        )];
+                                        if archived > 0 {
+                                            rows.push(action_menu_row(
+                                                Icon::Archive,
+                                                lifecycle::archived_title,
+                                                None,
+                                                Some(archived),
+                                                || nav::push(Route::ArchivedAccounts),
+                                            ));
+                                        }
+                                        if closed > 0 {
+                                            rows.push(action_menu_row(
+                                                Icon::List,
                                                 || s().closed_holdings,
                                                 None,
-                                                Some(count),
-                                                Icon::List,
+                                                Some(closed),
                                                 || nav::push(Route::ClosedHoldings),
-                                            )
-                                            .into_element()
-                                        })),
-                                ),
+                                            ));
+                                        }
+                                        action_menu_group(
+                                            || copy("Prices & archives", "价格与归档"),
+                                            rows,
+                                        )
+                                    })
+                                })),
                             view(),
                         )
                         .into_element(),

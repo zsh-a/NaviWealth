@@ -34,7 +34,7 @@ use crate::{
         feedback::appear,
         figures::{Scale, macro_ribbon, stat},
         icon, radius,
-        segmented::{Segment, segmented},
+        segmented::{Segment, pill_segmented},
         space,
         surface::{HAIRLINE, disclosure_chevron, hairline, row_button, section},
         theme::motion,
@@ -203,10 +203,10 @@ fn top_controls(
                 )
                 .child(
                     view()
-                        .w(|| px(112.0 * font_scale().max(1.0)))
+                        .w(|| px(118.0 * font_scale().max(1.0)))
                         .max_w(relative(1.0))
                         .ml(auto())
-                        .child(segmented(
+                        .child(pill_segmented(
                             vec![
                                 Segment::new(Period::Week, || s().week_label.into()),
                                 Segment::new(Period::Month, || s().month_label.into()),

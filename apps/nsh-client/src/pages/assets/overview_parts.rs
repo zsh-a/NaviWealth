@@ -2,45 +2,6 @@ use super::current::GroupSubtotal;
 use super::*;
 use crate::pages::rows::{ICON_COLUMN, PRESS_BLEED};
 
-pub(super) fn manage_row(
-    label: fn() -> &'static str,
-    note: Option<fn() -> &'static str>,
-    count: Option<usize>,
-    glyph: Icon,
-    press: impl Fn() + 'static,
-) -> impl IntoElement {
-    row_button(press)
-        .mx(px(-PRESS_BLEED))
-        .px(px(PRESS_BLEED))
-        .py_2()
-        .rounded(px(crate::ui::radius::FIELD))
-        .min_h(px(56.0))
-        .gap(px(14.0))
-        .child(
-            view()
-                .w(px(ICON_COLUMN))
-                .flex_shrink_0()
-                .items_center()
-                .justify_center()
-                .child(icon(glyph, 20.0, color::MUTED)),
-        )
-        .child(
-            view()
-                .flex_1()
-                .min_w(px(0.0))
-                .gap(px(2.0))
-                .child(text(label).typo(Type::Headline).text_color(color::INK))
-                .child(note.map(|note| text(note).typo(Type::Caption).text_color(color::MUTED))),
-        )
-        .child(count.map(|n| {
-            text(n.to_string())
-                .typo(Type::Subhead)
-                .tabular_nums()
-                .text_color(color::MUTED)
-        }))
-        .child(icon(Icon::ChevronRight, 15.0, color::FAINT))
-}
-
 /// The name still opens the account when the owner wants to rename it or see its history.
 fn new_account_row(account: &Account, glyph: Icon) -> AnyElement {
     let name = crate::ui::currency::account_label(account);

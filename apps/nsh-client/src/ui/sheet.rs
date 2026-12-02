@@ -2,7 +2,7 @@
 //! back, swipe down) in the app's surface, with a grabber, the safe area
 //! and the keyboard taken into account.
 
-use nsh_base::{OpenChangeReason, SheetEvent, sheet};
+use nsh_base::{ButtonElement, OpenChangeReason, SheetEvent, button, sheet};
 use nsh_core::prelude::*;
 use std::rc::Rc;
 
@@ -164,8 +164,11 @@ pub fn task_host_with_keyboard(
 }
 
 use super::{
+    Typo,
+    icons::{Icon, icon},
     material::{self, Glass},
-    theme::{color, radius, space},
+    surface::{HAIRLINE, hairline, row_button},
+    theme::{Type, color, motion, radius, size, space},
 };
 
 /// A sheet shown while `open` reads true; `close` is asked to set it false
@@ -253,15 +256,49 @@ fn task_layout(
                 .test_id("task-header")
                 .flex_shrink(0.0)
                 .px(px(space::GUTTER))
-                .py_2()
+                .pt_2()
+                .pb(px(10.0))
                 .child(header),
         )
+        .child(hairline(0.0))
         .child(
-            scroll()
+            view()
+                .relative()
                 .flex_shrink(1.0)
                 .style_when(move || fill_height().is_some(), |s| s.flex_1())
                 .min_h(px(0.0))
-                .child(view().px(px(space::GUTTER)).py_2().child(body)),
+                .child(
+                    scroll()
+                        .flex_1()
+                        .min_h(px(0.0))
+                        .child(view().px(px(space::GUTTER)).py(px(12.0)).child(body)),
+                )
+                .child(
+                    view()
+                        .absolute()
+                        .left_0()
+                        .right_0()
+                        .top_0()
+                        .h(px(10.0))
+                        .pointer_events(PointerEvents::None)
+                        .accessibility_elements_hidden(true)
+                        .bg_linear_to_b()
+                        .gradient_from(color::SURFACE)
+                        .gradient_to(color::SURFACE.opacity(0.0)),
+                )
+                .child(
+                    view()
+                        .absolute()
+                        .left_0()
+                        .right_0()
+                        .bottom_0()
+                        .h(px(10.0))
+                        .pointer_events(PointerEvents::None)
+                        .accessibility_elements_hidden(true)
+                        .bg_linear_to_t()
+                        .gradient_from(color::SURFACE)
+                        .gradient_to(color::SURFACE.opacity(0.0)),
+                ),
         )
         .child(
             view()
@@ -382,6 +419,9 @@ fn shell(
             material::glass(s, Glass::Sheet)
                 .rounded_t(px(radius::SHEET))
                 .border_curve(BorderCurve::Continuous)
+                .border_t(px(0.75))
+                .border_color(color::LINE)
+                .dark(|d| d.border_color(color::GLASS_EDGE))
                 .bottom(move || px(panel_bottom(root.get())))
         })
         .child(
@@ -398,10 +438,10 @@ fn shell(
                 .max_h(move || px(height()))
                 .child(
                     view()
-                        .w(px(36.0))
-                        .h(px(5.0))
+                        .w(px(34.0))
+                        .h(px(4.0))
                         .mt_2()
-                        .mb_1()
+                        .mb(px(2.0))
                         .self_center()
                         .rounded_full()
                         .bg(color::LINE_STRONG)
@@ -409,4 +449,140 @@ fn shell(
                 )
                 .child(content),
         )
+}
+
+/// Refined 32 pt circular sheet close button with a full 48 pt touch area.
+pub fn sheet_close(
+    label: impl Fn() -> SharedString + 'static,
+    close: impl Fn() + 'static,
+) -> ButtonElement {
+    let visual = 32.0;
+    let slop = (size::TOUCH - visual) / 2.0;
+    let scale = animated_value(1.0);
+    button()
+        .on_press(close)
+        .accessibility_label(move || Some(label()))
+        .on_press_down(move || {
+            if !reduce_motion() {
+                scale.spring(motion::PRESS_SCALE_ICON, motion::PRESS);
+            }
+        })
+        .on_press_up(move || {
+            if !reduce_motion() {
+                scale.spring(1.0, motion::PRESS);
+            }
+        })
+        .bind_scale(&scale)
+        .size(px(visual))
+        .hit_slop(EdgeInsets::all(px(slop)))
+        .items_center()
+        .justify_center()
+        .rounded_full()
+        .bg(color::SURFACE_2)
+        .border(px(HAIRLINE))
+        .border_color(color::LINE)
+        .transition_colors()
+        .duration(motion::INSTANT)
+        .hover(|s| s.bg(color::SUNKEN))
+        .active(|s| s.bg(color::SUNKEN))
+        .focus_visible(|s| s.outline(px(2.0)).outline_color(color::INK))
+        .child(icon(Icon::Close, 15.0, color::MUTED))
+}
+
+/// Standard sheet header: Title + optional Caption subtitle + circular close button.
+pub fn sheet_header(
+    title: impl Fn() -> SharedString + 'static,
+    subtitle: Option<Box<dyn Fn() -> SharedString>>,
+    close_label: impl Fn() -> SharedString + 'static,
+    close: impl Fn() + 'static,
+) -> View {
+    view()
+        .flex_row()
+        .items_center()
+        .gap_3()
+        .child(
+            view()
+                .flex_1()
+                .min_w(px(0.0))
+                .gap(px(2.0))
+                .child(
+                    text(title)
+                        .typo(Type::Title)
+                        .text_color(color::INK)
+                        .role(AccessibilityRole::Header),
+                )
+                .child(subtitle.map(|sub| {
+                    text(sub)
+                        .typo(Type::Caption)
+                        .tabular_nums()
+                        .text_color(color::MUTED)
+                })),
+        )
+        .child(sheet_close(close_label, close))
+}
+
+/// Standard grouped action list inside an Action Menu sheet, with indented
+/// 0.5 pt hairlines between consecutive rows.
+pub fn action_menu_group(
+    title: impl Fn() -> &'static str + 'static,
+    rows: Vec<AnyElement>,
+) -> View {
+    view()
+        .gap_1()
+        .child(
+            text(title)
+                .typo(Type::Caption)
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(color::MUTED)
+                .role(AccessibilityRole::Header),
+        )
+        .child(
+            view().children(
+                rows.into_iter()
+                    .enumerate()
+                    .map(|(idx, row)| view().child((idx > 0).then(|| hairline(42.0))).child(row)),
+            ),
+        )
+}
+
+/// Standard row inside an [`action_menu_group`]: 28 pt icon column, title,
+/// optional subtitle note, optional count, and a quiet FAINT chevron.
+pub fn action_menu_row(
+    glyph: Icon,
+    label: impl Fn() -> &'static str + 'static,
+    note: Option<fn() -> &'static str>,
+    count: Option<usize>,
+    press: impl Fn() + 'static,
+) -> AnyElement {
+    row_button(press)
+        .mx(px(-8.0))
+        .px(px(8.0))
+        .py_2()
+        .rounded(px(radius::FIELD))
+        .min_h(px(54.0))
+        .gap(px(14.0))
+        .child(
+            view()
+                .w(px(28.0))
+                .flex_shrink_0()
+                .items_center()
+                .justify_center()
+                .child(icon(glyph, 20.0, color::MUTED)),
+        )
+        .child(
+            view()
+                .flex_1()
+                .min_w(px(0.0))
+                .gap(px(2.0))
+                .child(text(label).typo(Type::Headline).text_color(color::INK))
+                .child(note.map(|n| text(n).typo(Type::Caption).text_color(color::MUTED))),
+        )
+        .child(count.map(|n| {
+            text(n.to_string())
+                .typo(Type::Subhead)
+                .tabular_nums()
+                .text_color(color::MUTED)
+        }))
+        .child(icon(Icon::ChevronRight, 15.0, color::FAINT))
+        .into_element()
 }

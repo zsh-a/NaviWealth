@@ -186,10 +186,9 @@ pub(crate) fn holding_page_with_receipt(id: &str, initial_trade: Option<String>)
                     move || title().into(),
                     nav::pop,
                     Some(
-                        IconBtn::new(Icon::Pencil, || {
+                        crate::ui::toolbar::ToolbarIcon::new(Icon::Pencil, || {
                             crate::i18n::catalog::copy("Edit holding", "编辑持仓").into()
                         })
-                        .variant(Variant::Ghost)
                         .on_press(move || edit_holding.set(true))
                         .into_element(),
                     ),

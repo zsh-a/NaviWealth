@@ -14,7 +14,7 @@ use crate::{
     data::{clock, finance, meals, settings, weights},
     domain::review::{self, Period},
     i18n::s,
-    ui::{Icon, IconBtn, Type, Typo, color},
+    ui::{Icon, IconBtn, Type, Typo, color, sheet::sheet_header},
 };
 
 /// The sheet's content; `sheets.jump` opens it.
@@ -26,12 +26,12 @@ pub fn jump_sheet(sheets: Sheets) -> impl IntoElement {
     });
     view()
         .gap_4()
-        .child(
-            text(|| s().go_to_day)
-                .typo(Type::Title)
-                .text_color(color::INK)
-                .role(AccessibilityRole::Header),
-        )
+        .child(sheet_header(
+            || s().go_to_day.into(),
+            None,
+            || s().close.into(),
+            move || sheets.jump.set(false),
+        ))
         .child(
             view()
                 .flex_row()

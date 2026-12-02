@@ -6,9 +6,9 @@ use nsh_base::{tab, tabs};
 use nsh_core::{Haptic, prelude::*};
 
 use super::{
-    Typo,
+    Lift, Typo,
     surface::HAIRLINE,
-    theme::{Type, color, size},
+    theme::{Type, color, motion, shadow, size},
 };
 
 /// One choice: its value and its label (read in a binding).
@@ -76,6 +76,70 @@ pub fn segmented<T: Copy + PartialEq + 'static>(
                         .text_color(move || {
                             if is_selected() {
                                 color::ACCENT_INK
+                            } else {
+                                color::MUTED
+                            }
+                        }),
+                )
+        }))
+}
+
+/// Compact pill segmented switcher: an inset track holding a crisp elevated
+/// pill for the chosen option. Ideal for 2–3 choices in headers and Settings
+/// (Week / Month, Appearance), keeping native `Tabs` accessibility semantics.
+pub fn pill_segmented<T: Copy + PartialEq + 'static>(
+    segments: Vec<Segment<T>>,
+    selected: impl Fn() -> T + Copy + 'static,
+    select: impl Fn(T) + Copy + 'static,
+) -> impl IntoElement {
+    tabs()
+        .flex_row()
+        .items_center()
+        .p(px(3.0))
+        .rounded_full()
+        .bg(color::SURFACE_2)
+        .border(px(HAIRLINE))
+        .border_color(color::LINE)
+        .indicator_style(|s| s.hidden())
+        .children(segments.into_iter().map(move |segment| {
+            let value = segment.value;
+            let label = segment.label;
+            let is_selected = move || selected() == value;
+            tab()
+                .selected(is_selected)
+                .on_press(move |_: &()| {
+                    if selected() != value {
+                        haptic(Haptic::Selection);
+                        select(value);
+                    }
+                })
+                .flex_1()
+                .min_w(px(0.0))
+                .min_h(px(38.0))
+                .px(px(10.0))
+                .py(px(7.0))
+                .items_center()
+                .justify_center()
+                .rounded_full()
+                .transition_colors()
+                .duration(motion::FAST)
+                .focus_visible(|s| s.outline(px(2.0)).outline_color(color::INK))
+                .style_when(is_selected, |s| {
+                    s.bg(color::SURFACE)
+                        .border(px(HAIRLINE))
+                        .border_color(color::LINE)
+                        .lift(&shadow::CONTACT)
+                        .dark(|d| d.bg(color::SURFACE).border_color(color::LINE_STRONG))
+                })
+                .child(
+                    text(move || label())
+                        .typo(Type::Subhead)
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .number_of_lines(1)
+                        .text_center()
+                        .text_color(move || {
+                            if is_selected() {
+                                color::INK
                             } else {
                                 color::MUTED
                             }

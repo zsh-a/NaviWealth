@@ -30,11 +30,12 @@ use crate::{
     },
     i18n::s,
     ui::{
-        Btn, Icon, IconBtn, Size, Type, Typo, Variant, color,
+        Btn, Icon, IconBtn, Size, Type, Typo, color,
         feedback::empty_state,
         icon,
         segmented::{Segment, segmented},
         space,
+        toolbar::{cluster_action, cluster_icon, toolbar_cluster},
     },
 };
 
@@ -195,19 +196,21 @@ pub fn records_tab() -> impl IntoElement {
                             .text_color(color::INK)
                             .role(AccessibilityRole::Header),
                     )
-                    .child(
-                        IconBtn::new(Icon::Calendar, || s().go_to_day.into())
-                            .variant(Variant::Ghost)
-                            .on_press(move || sheets.jump.set(true)),
-                    )
-                    .child(
-                        // The primary way money is recorded gets words, not
-                        // an icon to guess.
-                        Btn::ghost()
-                            .label(|| crate::i18n::statement_import::title().into())
-                            .on_press(|| crate::nav::push(crate::nav::Route::StatementImport))
-                            .min_h(px(48.0)),
-                    ),
+                    .child(toolbar_cluster(vec![
+                        cluster_icon(
+                            Icon::Calendar,
+                            || s().go_to_day.into(),
+                            move || sheets.jump.set(true),
+                        ),
+                        // The primary way money is recorded keeps explicit words
+                        // inside the shared top-right action capsule.
+                        cluster_action(
+                            None,
+                            || crate::i18n::statement_import::title().into(),
+                            None,
+                            || crate::nav::push(crate::nav::Route::StatementImport),
+                        ),
+                    ])),
             )
             .child(
                 when(

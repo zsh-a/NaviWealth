@@ -23,10 +23,11 @@ use crate::{
     i18n::s,
     nav::{self, Route},
     ui::{
-        Btn, Icon, IconBtn, Size, Type, Typo, color, icon,
-        sheet::bottom_sheet,
+        Btn, Icon, Size, Type, Typo, color, icon,
+        sheet::{bottom_sheet, sheet_header},
         space,
         surface::{card, row_button},
+        toolbar::ToolbarIcon,
     },
 };
 
@@ -91,8 +92,7 @@ fn header() -> impl IntoElement {
                 ),
         )
         .child(
-            IconBtn::new(Icon::Sliders, || s().settings.into())
-                .side(48.0)
+            ToolbarIcon::new(Icon::Sliders, || s().settings.into())
                 .on_press(|| nav::push(Route::Settings)),
         )
 }
@@ -132,11 +132,12 @@ pub fn setup_sheet(sheets: Sheets) -> impl IntoElement {
             .child(
                 view()
                     .gap_2()
-                    .child(
-                        text(|| s().setup_title)
-                            .typo(Type::Title)
-                            .text_color(color::INK),
-                    )
+                    .child(sheet_header(
+                        || s().setup_title.into(),
+                        None,
+                        || s().close.into(),
+                        move || open.set(false),
+                    ))
                     .child(
                         text(|| s().setup_body)
                             .typo(Type::Body)

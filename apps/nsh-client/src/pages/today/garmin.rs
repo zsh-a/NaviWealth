@@ -12,41 +12,33 @@ use crate::{
     },
     domain::format,
     i18n::s,
-    ui::{Type, Typo, color, radius},
+    pages::home::Sheets,
+    ui::{
+        Icon, Type, Typo, color, icon,
+        sheet::sheet_header,
+        surface::{HAIRLINE, hairline},
+    },
 };
 
 /// Today's Garmin data in full, opened from a Garmin vital.
 pub fn garmin_sheet() -> impl IntoElement {
+    let sheets = Sheets::get();
     let summary = computed(|| garmin::on(clock::today()));
     view()
         .gap_4()
-        .child(
-            view()
-                .flex_row()
-                .items_baseline()
-                .justify_between()
-                .gap_3()
-                .child(
-                    text(|| s().garmin)
-                        .typo(Type::Title)
-                        .text_color(color::INK)
-                        .role(AccessibilityRole::Header),
-                )
-                .child(
-                    text(status)
-                        .typo(Type::Caption)
-                        .text_color(move || {
-                            if matches!(garmin::sync_state(), SyncState::Failed(_)) {
-                                color::CAUTION
-                            } else {
-                                color::MUTED
-                            }
-                        })
-                        .number_of_lines(2)
-                        .flex_shrink(1.0)
-                        .text_right(),
-                ),
-        )
+        .child(sheet_header(
+            || s().garmin.into(),
+            Some(Box::new(|| {
+                let st = status();
+                if st.is_empty() {
+                    s().long_date(clock::today()).into()
+                } else {
+                    st.into()
+                }
+            })),
+            || s().close.into(),
+            move || sheets.garmin.set(false),
+        ))
         .child(
             when(
                 move || summary.with(Option::is_some),
@@ -70,14 +62,34 @@ fn status() -> String {
     }
 }
 
-/// Three rows of two tiles.
+/// Three hairline-divided rows of two flat Instrument metric tiles.
 fn metrics(day: impl Fn() -> GarminDay + Copy + 'static) -> impl IntoElement {
     let dash = || "—".to_owned();
-    let row = |a: AnyElement, b: AnyElement| view().flex_row().gap(px(10.0)).child(a).child(b);
+    let stacked = || font_scale() > 1.2 || window().width.0 < 340.0;
+    let divider = move || {
+        view()
+            .w(px(HAIRLINE))
+            .my(px(10.0))
+            .mx(px(4.0))
+            .style_when(stacked, |s| {
+                s.w_full().h(px(HAIRLINE)).my(px(0.0)).mx(px(0.0))
+            })
+            .bg(color::LINE)
+    };
+    let row = move |a: AnyElement, b: AnyElement| {
+        view()
+            .flex_row()
+            .items_stretch()
+            .style_when(stacked, |s| s.flex_col())
+            .child(a)
+            .child(divider())
+            .child(b)
+    };
     view()
-        .gap(px(10.0))
+        .child(hairline(0.0))
         .child(row(
             tile(
+                Icon::Moon,
                 || s().sleep,
                 move || {
                     day()
@@ -86,15 +98,20 @@ fn metrics(day: impl Fn() -> GarminDay + Copy + 'static) -> impl IntoElement {
                         .unwrap_or_else(dash)
                 },
                 move || day().sleep_score.map(|v| s().sleep_score(v)),
+                stacked,
             ),
             tile(
+                Icon::Pulse,
                 || s().hrv,
                 move || day().hrv_ms.map(|v| format!("{v} ms")).unwrap_or_else(dash),
                 move || day().hrv_status.map(|v| hrv_status(&v)),
+                stacked,
             ),
         ))
+        .child(hairline(0.0))
         .child(row(
             tile(
+                Icon::Heart,
                 || s().resting_hr,
                 move || {
                     day()
@@ -103,8 +120,10 @@ fn metrics(day: impl Fn() -> GarminDay + Copy + 'static) -> impl IntoElement {
                         .unwrap_or_else(dash)
                 },
                 || None,
+                stacked,
             ),
             tile(
+                Icon::Bolt,
                 || s().body_battery,
                 move || {
                     day()
@@ -113,10 +132,13 @@ fn metrics(day: impl Fn() -> GarminDay + Copy + 'static) -> impl IntoElement {
                         .unwrap_or_else(dash)
                 },
                 || None,
+                stacked,
             ),
         ))
+        .child(hairline(0.0))
         .child(row(
             tile(
+                Icon::Steps,
                 || s().steps,
                 move || {
                     day()
@@ -125,13 +147,17 @@ fn metrics(day: impl Fn() -> GarminDay + Copy + 'static) -> impl IntoElement {
                         .unwrap_or_else(dash)
                 },
                 || None,
+                stacked,
             ),
             tile(
+                Icon::Watch,
                 || s().stress,
                 move || day().stress_avg.map(|v| v.to_string()).unwrap_or_else(dash),
                 || None,
+                stacked,
             ),
         ))
+        .child(hairline(0.0))
 }
 
 /// Garmin's HRV status words, readable.
@@ -144,19 +170,33 @@ fn hrv_status(status: &str) -> String {
 }
 
 fn tile(
+    glyph: Icon,
     label: fn() -> &'static str,
     value: impl Fn() -> String + Copy + 'static,
     detail: impl Fn() -> Option<String> + Copy + 'static,
+    stacked: impl Fn() -> bool + Copy + 'static,
 ) -> AnyElement {
     view()
         .flex_1()
         .min_w(px(0.0))
-        .gap(px(4.0))
-        .px_3()
+        .style_when(stacked, |s| s.flex_grow(0.0).basis(auto()))
+        .gap(px(5.0))
+        .px(px(6.0))
         .py(px(12.0))
-        .rounded(px(radius::WELL))
-        .bg(color::SURFACE_2)
-        .child(text(label).typo(Type::Caption).text_color(color::MUTED))
+        .child(
+            view()
+                .flex_row()
+                .items_center()
+                .gap(px(6.0))
+                .child(icon(glyph, 15.0, color::MUTED))
+                .child(
+                    text(label)
+                        .typo(Type::Caption)
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(color::MUTED)
+                        .number_of_lines(1),
+                ),
+        )
         .child(
             text(value)
                 .typo(Type::Figure)

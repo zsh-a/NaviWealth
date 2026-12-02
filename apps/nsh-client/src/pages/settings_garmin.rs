@@ -89,7 +89,7 @@ pub fn garmin_section() -> impl IntoElement {
                         move || failure.get().is_some(),
                     ))
                     .child(
-                        Btn::tonal()
+                        Btn::primary()
                             .size(Size::Small)
                             .label(|| s().garmin_connect.into())
                             .busy(move || busy.get())

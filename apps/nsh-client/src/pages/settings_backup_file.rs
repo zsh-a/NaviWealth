@@ -3,7 +3,6 @@
 //! file. Both use the page's passphrase field, else the kept passphrase, so
 //! a fresh install without WebDAV can still be recovered.
 
-use nsh_base::alert_dialog;
 use nsh_core::{file_dialog::FileFilter, picker::FilePickRequest, prelude::*};
 
 use super::settings_backup::{Note, failure_copy};
@@ -88,15 +87,13 @@ pub fn file_group(passphrase: Signal<String>) -> impl IntoElement {
                 busy.try_set(false);
                 return;
             };
-            let answer = alert_dialog()
-                .title(s().restore_title)
-                .description(s().restore_body)
-                .cancel("keep", s().cancel)
-                .destructive("restore", s().restore_confirm)
-                .show();
-            if !answer
-                .await
-                .is_ok_and(|answer| answer.action.as_deref() == Some("restore"))
+            if !crate::ui::confirm::destructive(
+                s().restore_title,
+                s().restore_body,
+                s().cancel,
+                s().restore_confirm,
+            )
+            .await
             {
                 busy.try_set(false);
                 return;

@@ -20,7 +20,7 @@ use crate::{
     i18n::s,
     nav::{self, Route},
     ui::{
-        Btn, Icon, IconBtn, Type, Typo, Variant, color, icon, space,
+        Btn, Icon, Type, Typo, color, icon, space,
         surface::{hairline, row_button},
         toast::toast_view,
     },
@@ -337,10 +337,11 @@ pub fn account_page(name: &str, check_on_open: bool) -> Screen {
                     move || own.with(|a| a.name().to_owned().into()),
                     nav::pop,
                     Some(
-                        IconBtn::new(Icon::Pencil, || s().edit_account.into())
-                            .variant(Variant::Ghost)
-                            .on_press(move || rename.set(true))
-                            .into_element(),
+                        crate::ui::toolbar::ToolbarIcon::new(Icon::Pencil, || {
+                            s().edit_account.into()
+                        })
+                        .on_press(move || rename.set(true))
+                        .into_element(),
                     ),
                 ))
                 .child(
