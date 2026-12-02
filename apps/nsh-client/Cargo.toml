@@ -36,7 +36,7 @@ rusqlite = { version = "0.43", features = ["bundled"] }
 # Backups: Argon2id from the passphrase, XChaCha20-Poly1305 over the database.
 argon2 = "0.6"
 chacha20poly1305 = "0.11"
-getrandom = { version = "0.3", features = ["std"] }
+getrandom = { version = "0.4", features = ["std"] }
 thiserror = "2"
 # WebDAV needs HTTP extension methods such as PROPFIND and MKCOL.
 ureq = { version = "3", default-features = false, features = ["rustls"] }
