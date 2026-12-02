@@ -42,7 +42,7 @@ checks that are present for the changed paths.
 The `nsh client` manual workflow runs the Linux client checks in parallel with
 `tool/build-nsh-android-host.sh release`. Its Gradle unit tests, lint and
 assembly are the Android host checks for release.
-The app-owned host packages the app-linked NSH 0.7.1 native library and TSX
+The app-owned host packages the app-linked NSH 0.8.0 native library and TSX
 bundle. The signing job waits for both jobs to pass, downloads the unsigned
 APK from a one-day workflow artifact, and uses the fixed repository keystore.
 It verifies the certificate and APK before uploading `naviwealth-release-arm64-v8a`

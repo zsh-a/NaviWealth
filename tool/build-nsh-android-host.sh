@@ -6,7 +6,7 @@ repo_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 app_dir="$repo_dir/apps/nsh-client"
 host_dir="$app_dir/android"
 nsh_bin="${NSH_BIN:-$(command -v nsh)}"
-nsh_version=0.7.1
+nsh_version=0.8.0
 if [[ "$("$nsh_bin" --version)" != "nsh $nsh_version "* ]]; then
   echo "NSH $nsh_version is required; set NSH_BIN to the pinned CLI." >&2
   exit 1
@@ -43,20 +43,20 @@ if [[ -z "$nsh_aar" || ! -f "$nsh_aar" ]]; then
     curl -fsSL --retry 3 "https://github.com/longbridge/nsh/releases/download/v$nsh_version/nsh-embed-android.zip" -o "$archive.download"
     mv "$archive.download" "$archive"
   fi
-  printf 'ab814f429362bdc0d82da004b704bb46526d763cefbcf4da81adc26e5f88be65  %s\n' "$archive" | sha256sum -c -
+  printf 'd3a80d0992d620f0d249305ea82d5b90880e6057eb411a6d891f234c80f8835b  %s\n' "$archive" | sha256sum -c -
   python3 - "$archive" "$nsh_aar" <<'PYTHON'
 import pathlib, sys, zipfile
 with zipfile.ZipFile(sys.argv[1]) as archive:
     pathlib.Path(sys.argv[2]).write_bytes(archive.read("nsh-embed-android/nsh.aar"))
 PYTHON
 fi
-python3 - "$nsh_aar" "$host_dir/app/generated/nsh" "$app_dir/icon.png" <<'PYTHON'
+python3 - "$nsh_aar" "$host_dir/app/generated/nsh" "$app_dir/icon.png" "$nsh_version" <<'PYTHON'
 import pathlib, hashlib, sys, zipfile
 out = pathlib.Path(sys.argv[2]); out.mkdir(parents=True, exist_ok=True)
 with zipfile.ZipFile(sys.argv[1]) as aar:
     classes = aar.read("classes.jar")
-    if hashlib.sha256(classes).hexdigest() != "40920f012cf121e73afb413f42ae1d650d8de46de888d53c2d1935c2cc59ff53":
-        raise SystemExit("The NSH Java runtime must match the pinned 0.7.1 release")
+    if hashlib.sha256(classes).hexdigest() != "4b2bd0293abd2bbd003720391116832b155211c171b691e610115afdeb5122e8":
+        raise SystemExit(f"The NSH Java runtime must match the pinned {sys.argv[4]} release")
     (out / "classes.jar").write_bytes(classes)
     (out / "proguard.txt").write_bytes(aar.read("proguard.txt"))
 icon = out.parent / "res/drawable-nodpi/naviwealth_icon.png"

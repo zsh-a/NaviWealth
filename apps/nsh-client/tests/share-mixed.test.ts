@@ -1,8 +1,7 @@
 import { expect, open, test } from "nsh/test";
 
-// The Android host announces a copied share as `share.received`; the TSX
-// entry forwards it to Rust, which opens it once and never sends it to a
-// model. Text needs no copied file, so it exercises the whole bridge here.
+// The Android host announces a copied share as `share.received`. The Rust
+// listener handles it under the mixed app root. Text needs no copied file.
 async function start() {
   const app = await open("..", {
     locale: "en-US",

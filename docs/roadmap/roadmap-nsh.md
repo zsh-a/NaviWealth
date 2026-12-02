@@ -546,7 +546,7 @@ These fixtures do not establish real-model summary quality or phone evidence.
   question and, for a new record type, a removal or written reason.
 - Keep domain truth in `navi-finance` / `navi-health`; the UI only presents
   and confirms. New crates need a current caller.
-- Pin NSH 0.7.1 behind local UI adapters (owner-requested upgrade, 2026-11-26).
+- Pin NSH 0.8.0 behind local UI adapters (owner-requested upgrade, 2026-12-03).
   Headless/build checks and physical-device acceptance remain separate; the
   upgrade still needs keyboard/Back, BLE, TLS and signed data-retention evidence.
 - Record headless tests and Android device evidence separately.

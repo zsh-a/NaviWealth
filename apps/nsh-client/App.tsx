@@ -1,12 +1,18 @@
 import { mount, signal, colorScheme, computed, host } from "nsh";
 import { Sheet } from "nsh/base";
-import { App } from "naviwealth/native";
+import { checkForUpdate, shellInfo } from "nsh/updater";
+import { App, Updates } from "naviwealth/native";
 import { ScalePanel } from "./tsx/ScalePanel";
 import { scaleNative } from "./tsx/scale-bridge";
-import { forwardShares } from "./tsx/share-bridge";
+
+async function connectUpdater() {
+  if ((await shellInfo()).version != null) {
+    await Updates.setChecker(() => checkForUpdate());
+  }
+}
 
 function MixedApp() {
-  forwardShares();
+  void connectUpdater().catch((error) => console.warn("Could not connect the updater", error));
   const open = signal(false);
   const scaleBusy = signal(false);
   const palette = computed(() => scaleNative.palette(colorScheme() === "dark"));

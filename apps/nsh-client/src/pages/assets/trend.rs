@@ -17,7 +17,7 @@ use navi_finance::{
 use nsh_core::{element::Rows, prelude::*};
 use std::collections::BTreeMap;
 
-pub fn history_page(comparison: Option<(Day, Day)>) -> nsh_core::element::Screen {
+pub fn history_page(comparison: Option<(Day, Day)>) -> nsh_core::element::NavPage {
     use crate::data::{clock, finance, history};
     use crate::nav;
     let basis = signal(false);
@@ -129,7 +129,7 @@ pub fn history_page(comparison: Option<(Day, Day)>) -> nsh_core::element::Screen
         )
 }
 
-pub fn snapshots_page() -> nsh_core::element::Screen {
+pub fn snapshots_page() -> nsh_core::element::NavPage {
     use crate::nav;
     let snapshots_window = signal(Window::Month);
     nsh_base::nav_page()

@@ -31,7 +31,7 @@ export function ScalePanel(props: { close: () => void; busy: Signal<boolean> }) 
     processing,
     recalculating,
     algorithms,
-    selectedAlgorithm,
+    preferredAlgorithm,
     activeAlgorithm,
     chooseAlgorithm,
     compositionPhase,
@@ -51,10 +51,7 @@ export function ScalePanel(props: { close: () => void; busy: Signal<boolean> }) 
   } = createScaleSession(labels, props.close, props.busy);
   const locked = props.busy;
   const currentAlgorithm = computed(
-    () =>
-      preview()?.algorithm ??
-      activeAlgorithm() ??
-      algorithms().find((option) => option.id === selectedAlgorithm()),
+    () => preview()?.algorithm ?? activeAlgorithm() ?? preferredAlgorithm(),
   );
   const algorithmLocked = computed(
     () =>

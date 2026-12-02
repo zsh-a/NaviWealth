@@ -5,7 +5,6 @@
 mod data;
 pub mod domain;
 mod i18n;
-mod incoming;
 mod nav;
 mod pages;
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
@@ -33,7 +32,7 @@ fn native(registry: &mut Registry) {
     registry
         .register::<App>()
         .module::<scale::Scale>()
-        .module::<incoming::Incoming>();
+        .module::<updates::Updates>();
 }
 
 /// For headless tests: no quotes or exchange rates from the public
@@ -47,29 +46,6 @@ pub fn disable_live_market_data() {
 #[doc(hidden)]
 pub fn use_host_capture_transport() {
     data::vision::use_host_capture_transport();
-}
-
-/// For headless tests: whether update checks may reach the public
-/// releases API.
-#[doc(hidden)]
-pub fn set_live_updates(live: bool) {
-    data::updates::set_live(live);
-}
-
-/// Shares queued for the next app start, as the TSX entry would forward them.
-static STARTUP_SHARES: std::sync::Mutex<Vec<data::incoming::Shared>> =
-    std::sync::Mutex::new(Vec::new());
-
-/// For headless tests: a share (`Incoming.receive`'s JSON) the next app start
-/// receives once its data is loaded, as from the TSX entry.
-#[doc(hidden)]
-pub fn share_on_start(shared: serde_json::Value) -> Result<(), String> {
-    let shared = serde_json::from_value(shared).map_err(|e| e.to_string())?;
-    STARTUP_SHARES
-        .lock()
-        .map_err(|_| "poisoned".to_owned())?
-        .push(shared);
-    Ok(())
 }
 
 /// The optional capabilities supplied by the mixed TSX entry.
@@ -114,7 +90,6 @@ fn app_content(props: AppProps, cx: Scope<AppEvent>) -> impl IntoElement {
     if cfg!(debug_assertions) && props.test_mode.get() {
         disable_live_market_data();
         use_host_capture_transport();
-        set_live_updates(false);
     }
     scale::provide_launcher(props.scale_enabled.get(), move || {
         cx.emit(AppEvent::OpenScale)
@@ -179,13 +154,7 @@ fn app_content(props: AppProps, cx: Scope<AppEvent>) -> impl IntoElement {
     // change; 跟随系统 hands the decision back to the device.
     set_color_scheme(settings::appearance().scheme());
     effect(move || set_color_scheme(settings::appearance().scheme()));
-    for shared in STARTUP_SHARES
-        .lock()
-        .map(|mut queued| std::mem::take(&mut *queued))
-        .unwrap_or_default()
-    {
-        data::incoming::receive(shared);
-    }
+    data::incoming::listen();
     data::keyboard::track();
     spawn(photos::sweep_orphans());
     data::market::start();
@@ -195,10 +164,14 @@ fn app_content(props: AppProps, cx: Scope<AppEvent>) -> impl IntoElement {
         if lifecycle() == nsh_core::platform::Lifecycle::Active {
             untracked(clock::tick);
             tasks::spawn_app(garmin::refresh(false));
-            data::updates::check(false);
             tasks::spawn_app(async {
                 let _ = backup::backup_now(false).await;
             });
+        }
+    });
+    effect(|| {
+        if lifecycle() == nsh_core::platform::Lifecycle::Active {
+            updates::check(false);
         }
     });
     #[cfg(not(any(target_os = "android", target_os = "ios")))]

@@ -1,9 +1,8 @@
 import { Scale } from "naviwealth/native";
+import type { AlgorithmOption } from "naviwealth/native";
 import { host } from "nsh";
 import type {
   AlgorithmId,
-  AlgorithmOption,
-  Algorithms,
   Composition,
   LiveReading,
   MeasurementSummary,
@@ -182,22 +181,9 @@ function isPalette(value: unknown): value is Palette {
 }
 
 export const scaleNative = {
-  async algorithms(): Promise<Algorithms> {
-    const value = await Scale.algorithms();
-    if (
-      !isRecord(value) ||
-      !isAlgorithmId(value.selected) ||
-      !Array.isArray(value.options) ||
-      !value.options.every(isAlgorithm) ||
-      new Set(value.options.map((option) => option.id)).size !== value.options.length ||
-      !value.options.some((option) => option.id === value.selected)
-    ) {
-      throw new Error("invalid_scale_algorithms");
-    }
-    return { selected: value.selected, options: value.options };
-  },
-  setAlgorithm: (id: AlgorithmId) => Scale.setAlgorithm(id),
-  async reestimate(sessionId: string, token: string, id: AlgorithmId): Promise<Preview> {
+  algorithms: () => Scale.algorithms(),
+  setAlgorithm: (id: string) => Scale.setAlgorithm(id),
+  async reestimate(sessionId: string, token: string, id: string): Promise<Preview> {
     const value = readPreview(await Scale.reestimate(sessionId, token, id));
     if (!value || value.session_id !== sessionId || value.algorithm.id !== id) {
       throw new Error("invalid_scale_reestimate");

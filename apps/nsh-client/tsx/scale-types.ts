@@ -1,3 +1,5 @@
+import type { AlgorithmOption } from "naviwealth/native";
+
 export interface Device {
   sessionId: string;
   address: string;
@@ -24,18 +26,6 @@ export interface ScaleUpdate {
 }
 
 export type AlgorithmId = "segal" | "wu2015" | "sun2003";
-
-export interface AlgorithmOption {
-  id: AlgorithmId;
-  name: string;
-  description: string;
-  experimental: boolean;
-}
-
-export interface Algorithms {
-  selected: AlgorithmId;
-  options: AlgorithmOption[];
-}
 
 export interface Preview {
   algorithm: AlgorithmOption;

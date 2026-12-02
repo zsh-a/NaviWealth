@@ -51,7 +51,7 @@ pub(super) fn account_action(own: Signal<Account>, close: impl Fn() + 'static) -
         ))
 }
 
-pub fn archived_accounts_page() -> Screen {
+pub fn archived_accounts_page() -> NavPage {
     nav_page()
         .title(archived_title)
         .header_visible(false)

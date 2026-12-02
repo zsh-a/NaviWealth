@@ -1,7 +1,7 @@
 //! Settings index: related rows share a surface and show their current state.
 
-use nsh_base::{collapsible, nav_page};
-use nsh_core::{element::Screen, prelude::*};
+use nsh_base::{button, collapsible, nav_page};
+use nsh_core::{element::NavPage, prelude::*};
 
 use super::parts::{status_bar, top_bar};
 use crate::{
@@ -25,7 +25,7 @@ use crate::{
 };
 
 /// The settings page.
-pub fn settings_page() -> Screen {
+pub fn settings_page() -> NavPage {
     nav_page()
         .title(|| SharedString::from(s().settings))
         .header_visible(false)
@@ -232,17 +232,13 @@ pub(super) fn setting_details_row(
                 .child(view().px(px(space::CARD)).py(px(14.0)).child(content)),
         )
         .child(
-            view()
-                .role(AccessibilityRole::Button)
+            button()
                 .on_press(move || {
                     dismiss_keyboard();
                     open.update(|v| *v = !*v);
                 })
-                .optional_label(move || Some(format!("{}, {}", label(), summary()).into()))
-                .accessibility_state(move || AccessibilityState {
-                    expanded: Some(open.get()),
-                    ..AccessibilityState::default()
-                })
+                .accessibility_label(move || Some(format!("{}, {}", label(), summary()).into()))
+                .expanded(move || Some(open.get()))
                 .flex_row()
                 .items_center()
                 .gap_3()

@@ -6,6 +6,9 @@
   "appearance": "system",
   "theme": "theme.json",
   "rust": ".",
+  "android": {
+    "allowBackup": false
+  },
   "capabilities": {
     "network": {
       "hosts": [

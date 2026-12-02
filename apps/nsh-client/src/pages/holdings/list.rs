@@ -106,7 +106,7 @@ fn closed_list() -> AnyElement {
         .into_element()
 }
 
-pub fn closed_page() -> Screen {
+pub fn closed_page() -> NavPage {
     nav_page()
         .title(|| s().closed_holdings)
         .header_visible(false)

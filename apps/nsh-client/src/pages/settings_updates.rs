@@ -1,7 +1,5 @@
-//! Settings' update section: what the running version is, whether a newer
-//! `nsh-v*` release exists, and the release page. The check is read-only
-//! (no credentials, nothing sent); it runs at most daily on open and when
-//! asked.
+//! Settings shows the running version, the most recent check and any offer
+//! from the NSH updater. The owner opens the Android release page to install.
 
 use nsh_base::link;
 use nsh_core::prelude::*;
@@ -24,20 +22,18 @@ pub fn updates_section() -> impl IntoElement {
             .gap_3()
             .child(when(
                 move || updates::checked_at_ms().is_some(),
-                move || {
-                    let when = format!(
-                        "{} {}",
-                        s().long_date(clock::day_of(untracked(|| {
-                            updates::checked_at_ms().unwrap_or_default()
-                        }))),
-                        clock::time_label(untracked(|| {
-                            updates::checked_at_ms().unwrap_or_default()
-                        })),
-                    );
-                    text(move || s().update_checked_at(&when))
-                        .typo(Type::Caption)
-                        .text_color(color::MUTED)
-                        .into_element()
+                || {
+                    text(|| {
+                        let checked = updates::checked_at_ms().unwrap_or_default();
+                        let when = format!(
+                            "{} {}",
+                            s().long_date(clock::day_of(checked)),
+                            clock::time_label(checked),
+                        );
+                        s().update_checked_at(&when)
+                    })
+                    .typo(Type::Caption)
+                    .text_color(color::MUTED)
                 },
             ))
             .child(dynamic(move || {
@@ -89,17 +85,18 @@ pub fn updates_section() -> impl IntoElement {
                     .icon(Icon::Refresh)
                     .label(|| s().update_check.into())
                     .busy(move || updates::status() == Check::Running)
+                    .disabled(|| !updates::enabled())
                     .on_press(|| updates::check(true))
                     .self_start(),
             )
             .child(note(
                 move || {
                     Some(match updates::status() {
-                        Check::Failed(_) => s().update_failed.into(),
+                        Check::Failed => s().update_failed.into(),
                         _ => s().update_note.into(),
                     })
                 },
-                move || matches!(updates::status(), Check::Failed(_)),
+                move || updates::status() == Check::Failed,
             )),
     )
 }
@@ -107,7 +104,7 @@ pub fn updates_section() -> impl IntoElement {
 /// The row's summary: what the owner needs at a glance.
 fn summary() -> String {
     let current = updates::current();
-    if matches!(updates::status(), Check::Failed(_)) {
+    if updates::status() == Check::Failed {
         return format!("v{current} · {}", s().update_failed);
     }
     match updates::latest() {
@@ -120,7 +117,7 @@ fn summary() -> String {
 }
 
 fn tint() -> AdaptiveColor {
-    if matches!(updates::status(), Check::Failed(_)) {
+    if updates::status() == Check::Failed {
         return color::DANGER;
     }
     match updates::latest() {

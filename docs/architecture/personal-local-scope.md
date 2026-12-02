@@ -70,7 +70,7 @@ features. The migration became a reduced rewrite, not a port.
    model/search keys do not. Process death never authorizes tool replay.
 
 Also holds: Android only (no Web, no iOS), domain truth in Rust crates with
-UI only in `apps/nsh-client`, no backend AI relay, NSH 0.7.1 pinned behind
+UI only in `apps/nsh-client`, no backend AI relay, NSH 0.8.0 pinned behind
 local UI adapters.
 
 ## Consequences

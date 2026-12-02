@@ -22,7 +22,7 @@ use navi_finance::{
     currency::Currency,
     history::{DailyBar, Instrument, PriceChange},
 };
-use nsh_core::{element::Screen, prelude::*};
+use nsh_core::{element::NavPage, prelude::*};
 
 pub(crate) fn title() -> &'static str {
     copy("Prices & rates", "价格与汇率")
@@ -52,7 +52,7 @@ fn initial_section(security: Option<&str>) -> Section {
     }
 }
 
-pub fn page(security: Option<String>, initial_rate: Option<Currency>) -> Screen {
+pub fn page(security: Option<String>, initial_rate: Option<Currency>) -> NavPage {
     let scoped = security.is_some();
     let section = signal(untracked(|| initial_section(security.as_deref())));
     let pair = signal(initial_rate);

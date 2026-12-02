@@ -4,7 +4,7 @@ use nsh_base::{
     CalendarEntry, CalendarItemKind, DateTime, PickedDate, collapsible, date_picker, nav_page,
     radio, radio_group,
 };
-use nsh_core::{element::Screen, prelude::*};
+use nsh_core::{element::NavPage, prelude::*};
 
 use super::parts::{status_bar, top_bar};
 
@@ -82,7 +82,7 @@ pub(super) fn scale_row() -> Option<impl IntoElement> {
 }
 
 /// Height, birth date and sex, kept when valid or empty.
-pub(crate) fn body_profile_page() -> Screen {
+pub(crate) fn body_profile_page() -> NavPage {
     nav_page()
         .title(|| SharedString::from(s().body_profile))
         .header_visible(false)

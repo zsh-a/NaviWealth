@@ -20,7 +20,7 @@ use std::{rc::Rc, time::Duration};
 use nsh_base::{alert_dialog, nav_page};
 use nsh_core::{
     Haptic, HapticNotification,
-    element::{AnimatedValue, Screen},
+    element::{AnimatedValue, NavPage},
     prelude::*,
 };
 
@@ -54,7 +54,7 @@ use crate::{
 };
 
 /// A new meal on `day`, from the picked photo `capture` or by hand.
-pub fn new_meal_page(day: Day, capture: Option<u64>) -> Screen {
+pub fn new_meal_page(day: Day, capture: Option<u64>) -> NavPage {
     let draft = Draft::new(day);
     match capture {
         Some(capture) => draft.prepare(capture),
@@ -69,7 +69,7 @@ pub fn new_meal_page(day: Day, capture: Option<u64>) -> Screen {
 }
 
 /// The saved meal `id`, to correct or delete.
-pub fn edit_meal_page(id: &str) -> Screen {
+pub fn edit_meal_page(id: &str) -> NavPage {
     let draft = match untracked(|| meals::get(id)) {
         Some(meal) => Draft::editing_meal(&meal),
         None => Draft::new(untracked(clock::today)),
@@ -97,7 +97,7 @@ fn show_kept_photo(draft: Draft) {
     });
 }
 
-fn page(draft: Draft) -> Screen {
+fn page(draft: Draft) -> NavPage {
     provide_context(draft);
     draft.follow_pending();
     #[cfg(not(any(target_os = "android", target_os = "ios")))]

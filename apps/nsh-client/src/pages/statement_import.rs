@@ -20,7 +20,7 @@ use navi_finance::{
     statement::{self, Kind},
 };
 use nsh_base::nav_page;
-use nsh_core::{element::Screen, prelude::*};
+use nsh_core::{element::NavPage, prelude::*};
 use std::collections::BTreeSet;
 
 #[derive(Clone, PartialEq)]
@@ -52,7 +52,7 @@ fn fail(error: Signal<Option<String>>, result: Result<(), String>) {
     }
 }
 
-pub fn statement_import_page() -> Screen {
+pub fn statement_import_page() -> NavPage {
     let panel = signal(None::<Panel>);
     let error = signal(None::<String>);
     let busy = signal(false);

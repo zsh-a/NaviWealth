@@ -26,7 +26,7 @@ use navi_finance::{
     money,
 };
 use nsh_base::{alert_dialog, nav_page};
-use nsh_core::{element::Screen, prelude::*};
+use nsh_core::{element::NavPage, prelude::*};
 pub(super) use receipt::trade_receipt;
 
 /// Identify the observation used for this holding's value.
@@ -143,11 +143,11 @@ fn watch_price_window(id: Stored<String>, window: Signal<Window>) {
     });
 }
 
-pub fn holding_page(id: &str) -> Screen {
+pub fn holding_page(id: &str) -> NavPage {
     holding_page_with_receipt(id, None)
 }
 
-pub(crate) fn holding_page_with_receipt(id: &str, initial_trade: Option<String>) -> Screen {
+pub(crate) fn holding_page_with_receipt(id: &str, initial_trade: Option<String>) -> NavPage {
     let id = stored(id.to_owned());
     let trade = signal(None::<String>);
     let edit_trade = signal(None::<holdings::Trade>);

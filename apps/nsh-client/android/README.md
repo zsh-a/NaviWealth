@@ -6,7 +6,7 @@ estimates and confirmed database writes remain in Rust.
 
 ## Build
 
-Use NSH **0.7.1**, Android SDK/API 35, build tools 35.0.1, an Android NDK for
+Use NSH **0.8.0**, Android SDK/API 35, build tools 35.0.1, an Android NDK for
 NSH's native build, and JDK 17. The checked Gradle wrapper pins Gradle 8.13;
 AGP 8.9.2 and Kotlin 2.1.20 are pinned in the build files. Target API 35 stays
 aligned with the validated NSH host; newer SDKs preinstalled on CI runners do
@@ -27,7 +27,7 @@ building the mixed native library. `prepare` builds the mixed APK and extracts
 inputs without running Gradle. `NSH_BIN` selects the CLI; `NSH_MIXED_APK` can
 reuse a previously built mixed APK; `NSH_ANDROID_AAR` can select the matching
 SDK. The script installs the CLI-matched Android runtime when it is missing,
-before pinning the runtime path, and verifies the exact 0.7.1 Java SDK digest. The default embedding
+before pinning the runtime path, and verifies the exact 0.8.0 Java SDK digest. The default embedding
 SDK download also verifies its pinned official release archive checksum.
 
 The manual `nsh client` workflow runs release JVM tests and strict lint while
@@ -38,7 +38,9 @@ Only **classes.jar** and the consumer rules are taken from the embedding AAR.
 Its prebuilt `libnsh.so` is never shipped: the application-linked library comes
 from the mixed app's own NSH package. Generated files live under `.nsh/` and
 `android/app/generated/`; both are ignored. The app id, version and build are
-read from `nsh.json`. The default NSH private storage path is retained. Like the official standalone
+read from `nsh.json`. Its `android.allowBackup` setting disables system backup
+in NSH's generated package. The app-owned host has its own manifest and data
+extraction rules. The default NSH private storage path is retained. Like the official standalone
 runner, `NaviStandalone` gives NSH ownership of system-bar appearance so its
 icons follow the app’s light/dark choice.
 
@@ -95,13 +97,29 @@ four `content:` streams of at most 25 MB each into app-private
 `files/naviwealth-incoming/` off the main thread; `file:` URIs and this app's
 own provider are refused, and copies left by an earlier process are deleted on
 start. It then sends one `share.received` event (`{text, files:[{path, name,
-mime}]}`), which NSH keeps until the TSX entry listens, so a share that
-launched the app is not lost. Rust reads only plain files directly inside that
+mime}]}`). NSH queues the event until the Rust app subscribes, including when
+the share launched the app. Rust reads only plain files directly inside that
 folder, removes each copy, and opens images/text as an unsent capture draft or
 a statement file in its review (`src/data/incoming.rs`). No model call, record
 or upload happens without the owner. There is no host call to whitelist.
 
 ## Evidence boundary
+
+The NSH 0.8.0 upgrade passes release lint, debug and release JVM tests and
+unsigned arm64 release assembly (2026-12-03). Both the NSH-generated and
+app-owned APKs declare `allowBackup="false"` and carry data extraction rules.
+On the Android 16 emulator, the weight sheet kept its save action above the
+keyboard and preserved the value when Back dismissed the keyboard. The
+encrypted backup opened the system chooser, and cancelling it left the
+last-export status unset.
+
+The packaged NSH updater checked GitHub at launch and on a manual refresh
+on the Android 16 emulator. Settings showed the installed version was up to
+date and the manual refresh advanced the stored check timestamp.
+
+Text shares reached the unsent conversation composer from a cold launch
+and from a running app on the Android 16 emulator. The running app
+received the second share in the same process.
 
 The NSH 0.7.1 upgrade passes verified runtime preparation, release Kotlin/Java
 compilation, both BLE session-gate JVM tests, strict release lint and complete

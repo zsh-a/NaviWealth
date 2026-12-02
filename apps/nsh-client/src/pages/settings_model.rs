@@ -5,7 +5,7 @@
 
 use nsh_base::{SelectEntry, SelectItem, nav_page};
 use nsh_core::{
-    element::{AutoCapitalize, KeyboardType, Screen},
+    element::{AutoCapitalize, KeyboardType, NavPage},
     prelude::*,
 };
 
@@ -36,7 +36,7 @@ enum Test {
 }
 
 /// The model account page.
-pub fn model_page() -> Screen {
+pub fn model_page() -> NavPage {
     let account = untracked(settings::current)
         .account
         .unwrap_or_else(|| ModelAccount::new(Provider::Anthropic));

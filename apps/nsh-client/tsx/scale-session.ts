@@ -1,16 +1,9 @@
 import { cleanup, effect, lifecycle, signal, untracked } from "nsh";
-import type { Signal } from "nsh";
+import type { Accessor, Signal } from "nsh";
+import type { AlgorithmOption, AlgorithmPreferences } from "naviwealth/native";
 import { scaleBle, scaleNative } from "./scale-bridge";
 import type { ScaleCopy } from "./scale-copy";
-import type {
-  AlgorithmId,
-  AlgorithmOption,
-  Device,
-  LiveReading,
-  Notification,
-  Preview,
-  ScaleIdentity,
-} from "./scale-types";
+import type { Device, LiveReading, Notification, Preview, ScaleIdentity } from "./scale-types";
 
 const SCAN_TIMEOUT_MS = 12_000;
 const MEASUREMENT_TIMEOUT_MS = 30_000;
@@ -28,8 +21,12 @@ export function createScaleSession(labels: ScaleCopy, close: () => void, busy: S
   const finding = signal(false);
   const processing = signal(false);
   const recalculating = signal(false);
-  const algorithms = signal<AlgorithmOption[]>([]);
-  const selectedAlgorithm = signal<AlgorithmId>("segal");
+  const preferences = signal<Accessor<AlgorithmPreferences> | null>(null);
+  const algorithms = () => preferences()?.().options ?? [];
+  const preferredAlgorithm = () => {
+    const config = preferences()?.();
+    return config?.options.find((option) => option.id === config.selected);
+  };
   const activeAlgorithm = signal<AlgorithmOption | null>(null);
   const compositionPhase = signal<
     "none" | "waiting" | "delayed" | "incomplete" | "complete" | "unavailable"
@@ -199,30 +196,11 @@ export function createScaleSession(labels: ScaleCopy, close: () => void, busy: S
     if (!disposed) clearUnverifiedPreview();
   }
 
-  async function recoverPreference() {
-    for (let retry = 0; retry < MAX_RECOVERY_ATTEMPTS && !disposed; retry++) {
-      const attempt = generation;
-      try {
-        const config = await scaleNative.algorithms();
-        if (disposed) return;
-        if (!isCurrent(attempt)) continue;
-        selectedAlgorithm.set(config.selected);
-        activeAlgorithm.set(null);
-        return;
-      } catch {
-        if (disposed) return;
-        if (!isCurrent(attempt)) continue;
-        break;
-      }
-    }
-    if (!disposed) clearUnverifiedPreview();
-  }
-
-  async function chooseAlgorithm(id: AlgorithmId) {
+  async function chooseAlgorithm(id: string) {
     if (busy() || processing() || !profileLoaded() || recalculating()) return;
     const reviewed = preview();
     if (!reviewed && (state() === "connecting" || state() === "measuring")) return;
-    const currentId = reviewed?.algorithm.id ?? activeAlgorithm()?.id ?? selectedAlgorithm();
+    const currentId = reviewed?.algorithm.id ?? activeAlgorithm()?.id ?? preferredAlgorithm()?.id;
     if (id === currentId || !algorithms().some((option) => option.id === id)) return;
     const attempt = generation;
     let needsRecovery = false;
@@ -249,9 +227,7 @@ export function createScaleSession(labels: ScaleCopy, close: () => void, busy: S
         acceptPreview(result, attempt, !!liveId && initialized);
       } else {
         await scaleNative.setAlgorithm(id);
-        if (!isCurrent(attempt) || preview()) return;
-        selectedAlgorithm.set(id);
-        activeAlgorithm.set(null);
+        if (!disposed && !preview()) activeAlgorithm.set(null);
       }
     } catch {
       if (isCurrent(attempt)) message.set(labels.algorithmFailed);
@@ -261,15 +237,14 @@ export function createScaleSession(labels: ScaleCopy, close: () => void, busy: S
     } finally {
       // Backgrounding may pause BLE during the request. Refresh its rotated
       // token instead of reusing the preview that preceded recalculation.
-      if (!disposed && (needsRecovery || attempt !== generation)) {
-        if (reviewed) {
-          // Invalid packets may have explicitly quarantined/cleared the draft
-          // during recalculation. Do not resurrect that rejected preview.
-          if (preview()?.session_id === reviewed.session_id)
-            await recoverPreview(reviewed.session_id);
-        } else {
-          await recoverPreference();
-        }
+      // Invalid packets may already have cleared the draft.
+      if (
+        !disposed &&
+        reviewed &&
+        (needsRecovery || attempt !== generation) &&
+        preview()?.session_id === reviewed.session_id
+      ) {
+        await recoverPreview(reviewed.session_id);
       }
       if (!disposed) {
         recalculating.set(false);
@@ -323,7 +298,7 @@ export function createScaleSession(labels: ScaleCopy, close: () => void, busy: S
     if (busy() || preview() || state() === "connecting" || liveId) return;
     halt();
     finding.set(false);
-    activeAlgorithm.set(algorithms().find((option) => option.id === selectedAlgorithm()) ?? null);
+    activeAlgorithm.set(preferredAlgorithm() ?? null);
     devices.set([]);
     const attempt = generation;
     message.set("");
@@ -548,8 +523,7 @@ export function createScaleSession(labels: ScaleCopy, close: () => void, busy: S
     try {
       const config = await scaleNative.algorithms();
       if (disposed) return;
-      algorithms.set(config.options);
-      selectedAlgorithm.set(config.selected);
+      preferences.set(config);
       const ready = await scaleNative.profileReady();
       if (disposed) return;
       profileReady.set(ready);
@@ -591,7 +565,7 @@ export function createScaleSession(labels: ScaleCopy, close: () => void, busy: S
     processing,
     recalculating,
     algorithms,
-    selectedAlgorithm,
+    preferredAlgorithm,
     activeAlgorithm,
     chooseAlgorithm,
     compositionPhase,

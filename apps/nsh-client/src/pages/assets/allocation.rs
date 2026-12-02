@@ -22,7 +22,7 @@ use navi_finance::{
     journal,
 };
 use nsh_base::nav_page;
-use nsh_core::{canvas::LineCap, element::Screen, prelude::*};
+use nsh_core::{canvas::LineCap, element::NavPage, prelude::*};
 use std::{
     collections::BTreeMap,
     f32::consts::{FRAC_PI_2, TAU},
@@ -828,7 +828,7 @@ fn slice_row(
         }))
 }
 
-pub fn allocation_page() -> Screen {
+pub fn allocation_page() -> NavPage {
     let dimension = signal(Dimension::Type);
     let selected = signal(None::<usize>);
 

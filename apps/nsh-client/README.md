@@ -1,7 +1,7 @@
 # NaviWealth native client (NSH)
 
 NaviWealth's native client, with Rust pages and a small TSX hardware entry on [NSH](https://github.com/longbridge/nsh)
-0.7.1. Capture turns a description or photos into reviewable transaction, meal,
+0.8.0. Capture turns a description or photos into reviewable transaction, meal,
 weight, trade, balance, security price or review note drafts using the owner's model. The home has four tabs: Today
 (spending, intake and vitals), Records (all history), Assets (accounts, book balances and net worth), and Review
 (the week or month, with recorded spending and the attributed net-worth
@@ -132,7 +132,7 @@ nsh run                                     # GTK desktop window (phone-sized)
 nsh run --target android                    # emulator/device dev host: build, debug-sign, install, launch
 nsh check                                   # mixed TSX/native type check
 nsh test tests/scale-mixed.test.ts           # mixed scale flow with local host fixtures
-nsh test tests/share-mixed.test.ts           # shares from other apps through the TSX entry
+nsh test tests/share-mixed.test.ts           # Android host shares received in Rust
 bash ../../tool/build-nsh-android-host.sh release # app-owned Android host, unsigned arm64 APK
 bash ../../tool/build-nsh-android-host.sh debug   # side-by-side com.naviwealth.app.bledev APK
 ```
@@ -214,7 +214,7 @@ These are display-only and do not change stored evidence or old algorithms.
 They are not guaranteed to match the manufacturer's proprietary composition
 model; unknown visceral-fat/body-age/protein scores are not fabricated.
 
-Use NSH CLI **0.7.1** for mixed checks and builds. The host build script pins the
+Use NSH CLI **0.8.0** for mixed checks and builds. The host build script pins the
 matching Java inputs and extracts the app-linked native library from the NSH
 mixed package. Plain `nsh run --target android` uses the generic development
 host and does not provide these BLE handlers. The production unsigned APK is
@@ -223,36 +223,46 @@ in CI. Physical scale and signed upgrade acceptance remain open in the roadmap.
 
 ## Official package reuse
 
-Implemented against the released [NSH 0.7.1 source](https://github.com/longbridge/nsh/tree/v0.7.1)
-on 2026-11-27. Buttons, fields, selectors, switches, sheets, date pickers and
+Built against the released [NSH 0.8.0 source](https://github.com/longbridge/nsh/tree/v0.8.0).
+Buttons, fields, selectors, switches, sheets, date pickers and
 plots already use `nsh-base`. The local `ui/` layer keeps the app's visual
 styles and domain actions; the following additional behavior now uses official APIs:
 
 | Area | Official API now used | App-specific behavior retained |
 |---|---|---|
-| Toasts (`src/ui/toast.rs`) | [`ToastManager`, `ToastStack` and `Toast`](https://github.com/longbridge/nsh/tree/v0.7.1/crates/nsh-base/src/toast) for lifecycle phases, toast semantics and layout | One message at a time, 4.5-second Undo across sheets without restarting its timer, and retiring only View when a new task opens |
-| Scale algorithm choices (`tsx/ScalePanel.tsx`, `src/pages/settings_body.rs`) | [`Radio` / `RadioGroup`](https://github.com/longbridge/nsh/blob/v0.7.1/crates/nsh-base/src/radio.rs) in Settings; controlled `Toggle` / `ToggleGroup` in the scale picker | Existing styles and persistence; the picker keeps its choice selected and closes when that choice is pressed again |
+| Toasts (`src/ui/toast.rs`) | [`ToastManager`, `ToastStack` and `Toast`](https://github.com/longbridge/nsh/tree/v0.8.0/crates/nsh-base/src/toast) for lifecycle phases, toast semantics and layout | One message at a time, 4.5-second Undo across sheets without restarting its timer, and retiring only View when a new task opens |
+| Scale algorithm choices (`tsx/ScalePanel.tsx`, `src/pages/settings_body.rs`) | [`Radio` / `RadioGroup`](https://github.com/longbridge/nsh/blob/v0.8.0/crates/nsh-base/src/radio.rs) in Settings and controlled `Toggle` / `ToggleGroup` in the scale picker | Existing styles and persistence. The picker closes when its selected choice is pressed again |
+| Scale algorithm preference (`src/scale.rs`, `tsx/scale-session.ts`) | [Rust `Memo` as a TSX `Accessor`](https://github.com/longbridge/nsh/pull/3652) keeps the picker in step with the persisted preference | Rust validates and saves the default. Each draft owns its chosen algorithm |
 | Choice chips (`src/ui/button.rs`, capture decisions and meal editing) | `Toggle` / `ToggleGroup` for pressed state and group interaction | Callers own selection, optional deselection and draft changes |
-| Review and Records month calendar (`src/pages/review_calendar.rs`) | [`Calendar`](https://github.com/longbridge/nsh/blob/v0.7.1/crates/nsh-base/src/calendar.rs) for the month grid, weekday alignment and date interaction | Heatmap cells, record markers, locale week start and disabled unrecorded/future days; the surrounding page controls the month |
+| Review and Records month calendar (`src/pages/review_calendar.rs`) | [`Calendar`](https://github.com/longbridge/nsh/blob/v0.8.0/crates/nsh-base/src/calendar.rs) for the month grid, weekday alignment and date interaction | Heatmap cells, record markers, locale week start, disabled unrecorded/future days and page-controlled month |
 | Expandable details in Settings, Assets, Review, editors and grouped Records | `Collapsible` for disclosure content | The app owns each disclosure's state, label and contents |
+| Settings and capture disclosure buttons | `Button.expanded` exposes the current state to assistive technology | Existing labels, styles and actions |
 | Currency-pair choices (`src/pages/prices_and_rates/rates.rs`) | `Tabs` / `Tab`, also used by the existing segmented control | The selected pair and its rates remain app state |
-| Update checks (`src/data/updates.rs`) | [`nsh-updater`](https://github.com/longbridge/nsh/blob/v0.7.1/docs/dev/updater.md) for manifest validation, platform selection and version comparison | Daily/manual checks, cached answers on failure and the explicit Android release-page link; an additional app-id check rejects foreign manifests |
+| Task sheet keyboard placement (`src/ui/sheet.rs`) | [`Sheet`](https://github.com/longbridge/nsh/blob/v0.8.0/crates/nsh-base/src/sheet.rs) now positions the panel using the Android dialog's keyboard inset | Planned sheet height, fixed actions and draft dismissal |
+| Encrypted backup export (`src/data/backup_file.rs`) | [`nsh-extra::share`](https://github.com/longbridge/nsh/tree/v0.8.0/crates/nsh-extra/src/share) for the system chooser and its outcome | Sealed backup contents, last successful export time and the save dialog where sharing is unavailable |
+| Incoming Android shares (`src/data/incoming.rs`) | [`on_host_event`](https://github.com/longbridge/nsh/blob/v0.8.0/crates/nsh-core/src/element/ambient.rs#L1397) receives host events in Rust, including shares queued before the listener is ready | The host batches text and files, and the app stages an unsent conversation or opens statement review |
+| Update checks (`App.tsx`, `src/data/updates.rs`) | [`nsh/updater.checkForUpdate()`](https://nsh.dev/docs/app-updates/#use-it) fetches the manifest and returns the Android update offer | Daily and manual checks, the last successful answer across restarts, and an exact repository and release tag check before opening the link |
 
-The release workflow now generates `latest.json` with the official CLI and
-publishes it beside the APK. The app reads the manifest from GitHub's latest
-release; catalog releases remain prereleases that never become latest. Version 0.21.0 is the first release configured to publish this protocol;
-branch builds do not publish a manifest or backfill historical releases. See the
+The release workflow generates `latest.json` with the official CLI and
+publishes it beside the APK. The packaged updater reads it from GitHub's
+latest release. The settings page can reuse cached results, including the
+previous Rust updater's cache. Development runs without packaged updater
+configuration show a disabled check button. Version 0.21.0 is the first
+release configured to publish this protocol. See the
 [release policy](../../docs/operations/branch-protection.md).
 
 Some adapters still cover behavior absent from these official APIs. Android's
 `ShareReceiver` emits individual file URLs without shared text or batch identity;
 `IncomingShare.kt` keeps text and up to four images together as one unsent draft.
-NSH 0.7.1 has no equivalent BLE transport. Its public Rust `fetch` aggregates the
+NSH 0.8.0 has no equivalent BLE transport. Its public Rust `fetch` aggregates the
 response, so model SSE streaming uses pi-rust's native HTTP transport. Android's HTTP method
 handling does not cover WebDAV's `PROPFIND`/`MKCOL`, which continue through `ureq`.
 Money fields retain exact string decimals because the official `NumberInput`
 uses floating-point values. SQLite repositories retain accounting and health
 truth; NSH's bounded KV store remains a preferences store.
+The searchable `Select` in 0.8.0 filters displayed titles. The securities
+picker queries an offline index by code, pinyin and aliases, pages results,
+and shows listings alongside existing holdings.
 
 ## Health review and backups
 

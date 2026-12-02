@@ -227,7 +227,11 @@ fn attempt_label(status: Option<RateStatus>) -> Option<String> {
     }
 }
 
-pub(crate) fn historical_rate(currency: Currency, from: Day, to: Day) -> nsh_core::element::Screen {
+pub(crate) fn historical_rate(
+    currency: Currency,
+    from: Day,
+    to: Day,
+) -> nsh_core::element::NavPage {
     effect(move || {
         if lifecycle() == nsh_core::platform::Lifecycle::Active
             && nav::open().last() == Some(&nav::Route::HistoricalRate { currency, from, to })

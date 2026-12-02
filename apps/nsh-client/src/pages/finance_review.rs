@@ -14,7 +14,7 @@ use crate::{
 };
 use navi_finance::{account::Account, currency::Currency, review};
 use nsh_base::nav_page;
-use nsh_core::{element::Screen, prelude::*};
+use nsh_core::{element::NavPage, prelude::*};
 
 /// The currencies the ledger holds, as chips beside the card's title.
 fn currency_chips(selected: Signal<Currency>) -> impl IntoElement {
@@ -321,7 +321,7 @@ pub fn spending_section(
     )
 }
 
-pub fn spending_page(from: Day, to: Day, category: Option<String>, currency: Currency) -> Screen {
+pub fn spending_page(from: Day, to: Day, category: Option<String>, currency: Currency) -> NavPage {
     let edit = signal(None::<String>);
     let shown = signal(50usize);
     let title = category

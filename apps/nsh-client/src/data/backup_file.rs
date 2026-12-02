@@ -14,11 +14,8 @@
 
 use std::path::{Path, PathBuf};
 
-use nsh_core::{
-    file_dialog::SaveDialog,
-    prelude::*,
-    share::{ShareAction, ShareRequest},
-};
+use nsh_core::{file_dialog::SaveDialog, prelude::*};
+use nsh_extra::share::{self, ShareAction, ShareRequest};
 
 use super::{
     backup::{self, Failure},
@@ -124,11 +121,11 @@ fn replace_exports(folder: &Path, path: &Path, bytes: &[u8]) -> std::io::Result<
 /// Hands `export` to the share sheet, or to a save dialog where there is
 /// none. A share or save that went through is remembered as the last export.
 pub async fn deliver(export: Export) -> Result<Delivered, Failure> {
-    let delivered = if share_available().await {
+    let delivered = if share::available().await {
         let request = ShareRequest::new()
             .title(export.name.clone())
             .file(export.path.clone());
-        match share(request).await {
+        match share::show(request).await {
             Ok(outcome) if outcome.action == ShareAction::Dismissed => Delivered::Dismissed,
             Ok(_) => Delivered::Shared,
             Err(error) => {

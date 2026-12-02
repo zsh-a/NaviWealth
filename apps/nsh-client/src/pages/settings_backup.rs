@@ -5,7 +5,7 @@
 
 use nsh_base::nav_page;
 use nsh_core::{
-    element::{AutoCapitalize, KeyboardType, Screen},
+    element::{AutoCapitalize, KeyboardType, NavPage},
     prelude::*,
 };
 
@@ -109,7 +109,7 @@ pub(super) struct Note {
 /// The backup page: the passphrase, backup files, the WebDAV folder and
 /// its restore list. The passphrase comes first because every way of
 /// backing up uses it.
-pub fn backup_page() -> Screen {
+pub fn backup_page() -> NavPage {
     let (encryption, file, folder, actions) = form();
     nav_page()
         .title(|| SharedString::from(s().backup))

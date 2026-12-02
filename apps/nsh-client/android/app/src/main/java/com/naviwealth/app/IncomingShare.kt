@@ -16,7 +16,7 @@ import java.util.concurrent.Executors
 /**
  * Content another app shares to NaviWealth (`ACTION_SEND` / `ACTION_SEND_MULTIPLE`). Shared text and
  * up to four `content:` streams are copied off the main thread into the app-private [DIR] and announced
- * once as `share.received`; NSH keeps the event until the TSX entry listens. Rust validates, reads and
+ * once as `share.received`; NSH keeps the event until the Rust app subscribes. Rust validates, reads and
  * removes each copy. Nothing here parses, uploads or saves a record.
  */
 internal class IncomingShare(private val activity: Activity, private val nsh: NshView) {

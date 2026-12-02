@@ -19,7 +19,7 @@ use crate::{
         surface::{card, hairline, row_button},
     },
 };
-use nsh_core::{element::Screen, prelude::*};
+use nsh_core::{element::NavPage, prelude::*};
 use std::rc::Rc;
 
 pub(super) fn view_saved(draft: &Draft, sheets: Sheets) -> impl Fn() + use<> {
@@ -125,7 +125,7 @@ fn subject(record: &Record) -> String {
     }
 }
 
-pub(crate) fn batch_page(batch: String, records: Rc<[Record]>) -> Screen {
+pub(crate) fn batch_page(batch: String, records: Rc<[Record]>) -> NavPage {
     let finance = signal(None);
     let weight = signal(None);
     let count = records.len();
@@ -195,7 +195,7 @@ pub(crate) fn batch_page(batch: String, records: Rc<[Record]>) -> Screen {
 
 /// Notes, quoted prices and reconciliations are dated observations. Their
 /// receipt stays on that day even when a newer value exists on the account.
-pub(crate) fn observation_page(record: Rc<Record>) -> Screen {
+pub(crate) fn observation_page(record: Rc<Record>) -> NavPage {
     let (_, kind, value) = details::headline(&record);
     let day = details::day(&record);
     let mut body = view()

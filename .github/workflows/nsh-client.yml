@@ -20,7 +20,7 @@ concurrency:
 
 env:
   CARGO_TERM_COLOR: always
-  NSH_VERSION: v0.7.1
+  NSH_VERSION: v0.8.0
   ANDROID_BUILD_TOOLS_VERSION: '35.0.1'
 
 jobs:
@@ -160,6 +160,7 @@ jobs:
               "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" "$GITHUB_SHA"
           } > notes.md
           nsh update-manifest --entry apps/nsh-client --notes notes.md \
+            --base-url "https://github.com/${GITHUB_REPOSITORY}/releases/download/$tag" \
             --link "android=https://github.com/${GITHUB_REPOSITORY}/releases/tag/$tag" --out artifact
           (cd artifact && sha256sum NaviWealth.apk latest.json > SHA256SUMS)
           assets=(artifact/NaviWealth.apk artifact/latest.json artifact/SHA256SUMS)

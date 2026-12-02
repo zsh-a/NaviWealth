@@ -1,15 +1,10 @@
-//! Content shared from other apps, as the TSX entry forwards the Android
-//! host's copies: images and text become an unsent conversation message, a statement
+//! Content shared from other apps through the Android host: images and
+//! text become an unsent conversation message, a statement
 //! file opens its review, anything else is declined, and nothing outside the
 //! share folder is read.
 mod common;
 
-use std::sync::Mutex;
-
 use common::*;
-
-/// The startup queue is process-wide; one share flow at a time.
-static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
 
 /// A copy in the host's share folder under `dir`.
 fn copy(dir: &Path, name: &str, bytes: &[u8]) -> PathBuf {
@@ -32,9 +27,18 @@ fn share_in(dir: &Path, text: &str, files: Vec<(&Path, &str, &str)>) -> Headless
         .into_iter()
         .map(|(path, name, mime)| json!({"path": path, "name": name, "mime": mime}))
         .collect();
-    naviwealth_app::share_on_start(json!({"text": text, "files": files})).unwrap();
+    naviwealth_app::disable_live_market_data();
+    naviwealth_app::use_host_capture_transport();
     let network = Arc::new(StubNetwork::new(Vec::<(String, StubResponse)>::new()));
-    let (app, _) = start_in(Some(dir), account(true), Some(network.clone()));
+    let mut config = EngineConfig::new(Root::of::<App>());
+    config.data_dir = Some(dir.to_owned());
+    config.storage = Some(MemoryStorage::new(account(true)));
+    config.network = Some(network.clone());
+    config
+        .host
+        .send("share.received", json!({"text": text, "files": files}))
+        .unwrap();
+    let app = Headless::start(config).unwrap();
     assert!(
         network.requests().is_empty(),
         "nothing is sent before the owner does"
@@ -54,7 +58,6 @@ fn eventually_gone(path: &Path) {
 
 #[test]
 fn shared_images_and_text_open_an_unsent_conversation() -> Result<(), String> {
-    let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
     let source = tempfile::tempdir().unwrap();
     let first = copy(source.path(), "a1.png", &photo());
     let second = copy(source.path(), "a2.png", &photo());
@@ -115,7 +118,6 @@ fn shared_images_and_text_open_an_unsent_conversation() -> Result<(), String> {
 
 #[test]
 fn a_shared_statement_opens_its_review_and_other_files_are_declined() -> Result<(), String> {
-    let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
     let source = tempfile::tempdir().unwrap();
     let csv = format!(
         "支付宝交易记录明细\n交易时间,交易分类,交易对方,商品说明,收/支,金额,收/付款方式,交易状态,交易订单号,商家订单号\n{} 12:00:00,餐饮美食,Shared lunch,午餐,支出,31.50,余额,交易成功,id-one,order-one\n",
@@ -152,7 +154,6 @@ fn a_shared_statement_opens_its_review_and_other_files_are_declined() -> Result<
 
 #[test]
 fn nothing_outside_the_share_folder_is_read_or_removed() -> Result<(), String> {
-    let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
     let source = tempfile::tempdir().unwrap();
     let outside = source.path().join("private.png");
     std::fs::write(&outside, photo()).unwrap();

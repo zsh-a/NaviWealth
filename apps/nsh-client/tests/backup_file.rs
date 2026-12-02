@@ -4,11 +4,15 @@ mod common;
 
 use common::*;
 use naviwealth_app::domain::{backup, backup_bundle::Bundle};
-use nsh_core::share::ShareOutcome;
 use nsh_testing::DialogAnswer;
 
 const PASSPHRASE: &str = "correct horse battery";
 const KEPT: &str = "secret.backup-passphrase.v1";
+const SHARE: &str = "nsh-extra/share";
+
+fn start_backup(dir: &Path, entries: Vec<(String, String)>) -> (Headless, Arc<MemoryStorage>) {
+    start_with_ui_sets(dir, entries, vec![nsh_extra::registry()])
+}
 
 fn open_backup(app: &mut Headless) -> Result<(), String> {
     app.press("label:Settings")?;
@@ -60,19 +64,24 @@ fn a_shared_backup_file_restores_on_a_fresh_install_without_webdav() -> Result<(
     let dir = tempfile::tempdir().unwrap();
     let mut entries = pasta_today();
     entries.extend(kept(PASSPHRASE));
-    let (mut app, storage) = start_in(Some(dir.path()), entries, None);
-    app.on_share(ShareOutcome::shared(Some("Files".into())))?;
+    let (mut app, storage) = start_backup(dir.path(), entries);
+    app.call_fake(
+        SHARE,
+        "answer",
+        &[json!({"action": "shared", "target": "Files"})],
+    )?;
     open_backup(&mut app)?;
     assert!(app.shows("No backup file exported yet"));
     app.press("Export backup file")?;
     app.wait_for("text:Backup file exported")?;
 
-    let shares = app.screen().shares().to_vec();
+    let shares = app.call_fake(SHARE, "shares", &[])?;
+    let shares = shares.as_array().unwrap();
     assert_eq!(shares.len(), 1);
-    let path = PathBuf::from(&shares[0].files[0]);
+    let path = PathBuf::from(shares[0]["files"][0].as_str().unwrap());
     assert_eq!(exports(dir.path()), vec![path.clone()]);
     let name = path.file_name().unwrap().to_string_lossy().into_owned();
-    assert_eq!(shares[0].title.as_deref(), Some(name.as_str()));
+    assert_eq!(shares[0]["title"].as_str(), Some(name.as_str()));
     assert!(name.starts_with(&format!("naviwealth-{}-", today())));
     let file = std::fs::read(&path).unwrap();
     assert!(file.starts_with(b"NWBK"));
@@ -111,8 +120,8 @@ fn a_shared_backup_file_restores_on_a_fresh_install_without_webdav() -> Result<(
 #[test]
 fn without_a_passphrase_nothing_is_sealed_shared_or_picked() -> Result<(), String> {
     let dir = tempfile::tempdir().unwrap();
-    let (mut app, _) = start_in(Some(dir.path()), pasta_today(), None);
-    app.on_share(ShareOutcome::shared(None))?;
+    let (mut app, _) = start_backup(dir.path(), pasta_today());
+    app.call_fake(SHARE, "answer", &[json!({"action": "shared"})])?;
     let picks = Arc::new(std::sync::atomic::AtomicUsize::new(0));
     let seen = picks.clone();
     app.on_pick(move |_| {
@@ -125,7 +134,7 @@ fn without_a_passphrase_nothing_is_sealed_shared_or_picked() -> Result<(), Strin
     app.type_text("label:Backup passphrase", "short")?;
     app.press("Restore from file…")?;
     app.wait_for("text:Enter a backup passphrase of at least 8 characters above.")?;
-    assert!(app.screen().shares().is_empty());
+    assert_eq!(app.call_fake(SHARE, "shares", &[])?, json!([]));
     assert!(exports(dir.path()).is_empty());
     assert_eq!(picks.load(std::sync::atomic::Ordering::Relaxed), 0);
     Ok(())
@@ -175,7 +184,7 @@ fn desktops_save_a_copy_and_only_the_newest_export_stays() -> Result<(), String>
     let saved = dir.path().join("saved.nwbk");
     let mut entries = pasta_today();
     entries.extend(kept(PASSPHRASE));
-    let (mut app, storage) = start_in(Some(dir.path()), entries, None);
+    let (mut app, storage) = start_backup(dir.path(), entries);
     app.on_pick_save_path(Some(saved.clone()))?;
     open_backup(&mut app)?;
     app.press("Export backup file")?;
@@ -206,14 +215,15 @@ fn a_dismissed_share_sheet_is_not_an_export() -> Result<(), String> {
     let dir = tempfile::tempdir().unwrap();
     let mut entries = pasta_today();
     entries.extend(kept(PASSPHRASE));
-    let (mut app, storage) = start_in(Some(dir.path()), entries, None);
-    app.on_share(ShareOutcome::dismissed())?;
+    let (mut app, storage) = start_backup(dir.path(), entries);
+    app.call_fake(SHARE, "answer", &[json!({"action": "dismissed"})])?;
     open_backup(&mut app)?;
     app.press("Export backup file")?;
     eventually("the share sheet", || !exports(dir.path()).is_empty());
     std::thread::sleep(Duration::from_millis(100));
     app.wait_for("No backup file exported yet")?;
-    assert_eq!(app.screen().shares().len(), 1);
+    let shares = app.call_fake(SHARE, "shares", &[])?;
+    assert_eq!(shares.as_array().unwrap().len(), 1);
     assert!(!app.shows("text:Backup file exported"));
     assert_eq!(last_export(&storage), None);
     Ok(())

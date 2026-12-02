@@ -90,16 +90,12 @@ fn sources(fields: &[FieldEvidence]) -> AnyElement {
                 .gap_1()
                 .children(fields.iter().enumerate().map(|(index, item)| {
                     let title = format!("{} · {}", label(&item.field), source_label(&item.source));
-                    view()
-                        .role(AccessibilityRole::Button)
-                        .optional_label({
+                    nsh_base::button()
+                        .accessibility_label({
                             let title = title.clone();
                             move || Some(title.clone().into())
                         })
-                        .accessibility_state(move || AccessibilityState {
-                            expanded: Some(selected.get() == Some(index)),
-                            ..Default::default()
-                        })
+                        .expanded(move || Some(selected.get() == Some(index)))
                         .on_press(move || {
                             selected.update(|open| *open = (*open != Some(index)).then_some(index))
                         })

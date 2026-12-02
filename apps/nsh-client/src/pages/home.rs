@@ -5,7 +5,7 @@
 
 use nsh_base::nav_page;
 use nsh_core::{
-    element::{Easing, Screen},
+    element::{Easing, NavPage},
     prelude::*,
 };
 
@@ -131,7 +131,7 @@ fn open_shared(sheets: Sheets) {
     });
 }
 
-pub fn home_page() -> Screen {
+pub fn home_page() -> NavPage {
     let sheets = Sheets {
         capture: signal(false),
         capture_draft: signal(None),

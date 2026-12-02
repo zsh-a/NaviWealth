@@ -134,7 +134,7 @@ pub fn toast_host(bottom: impl Fn() -> f32 + 'static) -> impl IntoElement {
                 .unwrap();
             // Advance at the manager's phase boundaries, even after suspension.
             // Polling at `now` would discard elapsed time beyond Starting in
-            // NSH 0.7.1 and extend Undo when the app resumes after its deadline.
+            // ToastManager and extend Undo when the app resumes after its deadline.
             // Only this host schedules work; modal mounts never restart it.
             spawn(async move {
                 for elapsed in [

@@ -48,7 +48,22 @@ pub fn start_in_with_clock(
     network: Option<Arc<StubNetwork>>,
     clock: nsh_core::time::Clock,
 ) -> (Headless, Arc<MemoryStorage>) {
-    start_root(dir, entries, network, clock, false)
+    start_root(dir, entries, network, clock, false, Vec::new())
+}
+
+pub fn start_with_ui_sets(
+    dir: &Path,
+    entries: Vec<(String, String)>,
+    ui_sets: Vec<nsh_core::element::Registry>,
+) -> (Headless, Arc<MemoryStorage>) {
+    start_root(
+        Some(dir),
+        entries,
+        None,
+        nsh_core::time::Clock::system(),
+        false,
+        ui_sets,
+    )
 }
 
 pub fn start_legacy(
@@ -63,7 +78,7 @@ pub fn start_legacy_in(
     entries: Vec<(String, String)>,
     network: Option<Arc<StubNetwork>>,
 ) -> (Headless, Arc<MemoryStorage>) {
-    start_root(dir, entries, network, nsh_core::time::Clock::system(), true)
+    start_legacy_in_with_clock(dir, entries, network, nsh_core::time::Clock::system())
 }
 
 pub fn start_legacy_in_with_clock(
@@ -72,7 +87,7 @@ pub fn start_legacy_in_with_clock(
     network: Option<Arc<StubNetwork>>,
     clock: nsh_core::time::Clock,
 ) -> (Headless, Arc<MemoryStorage>) {
-    start_root(dir, entries, network, clock, true)
+    start_root(dir, entries, network, clock, true, Vec::new())
 }
 
 fn start_root(
@@ -81,12 +96,11 @@ fn start_root(
     network: Option<Arc<StubNetwork>>,
     clock: nsh_core::time::Clock,
     legacy: bool,
+    ui_sets: Vec<nsh_core::element::Registry>,
 ) -> (Headless, Arc<MemoryStorage>) {
-    // Tests never depend on reaching the public quote and FX providers,
-    // nor on the releases API the update check reads.
+    // Tests never depend on reaching the public quote and FX providers.
     naviwealth_app::disable_live_market_data();
     naviwealth_app::use_host_capture_transport();
-    naviwealth_app::set_live_updates(false);
     let storage = MemoryStorage::new(entries);
     let mut config = EngineConfig::new(if legacy {
         Root::of::<naviwealth_app::LegacyCaptureHarness>()
@@ -94,6 +108,7 @@ fn start_root(
         Root::of::<App>()
     });
     config.clock = clock;
+    config.ui_sets = ui_sets;
     config.storage = Some(storage.clone());
     config.data_dir = dir.map(Path::to_path_buf);
     if let Some(network) = network {

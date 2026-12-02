@@ -31,7 +31,7 @@ use navi_finance::{
     journal::{self, Transaction},
 };
 use nsh_base::nav_page;
-use nsh_core::{element::Screen, prelude::*};
+use nsh_core::{element::NavPage, prelude::*};
 
 /// Group display digits without changing exact minor units or editable input.
 fn display_money(value: i64) -> String {
@@ -304,7 +304,7 @@ fn backfill_row(open: impl Fn() + 'static) -> impl IntoElement {
         )
 }
 
-pub fn account_page(name: &str, check_on_open: bool) -> Screen {
+pub fn account_page(name: &str, check_on_open: bool) -> NavPage {
     let own = signal(Account::parse(name).expect("account route created from a valid account"));
     let archived = computed(move || finance::archived_accounts().contains(&own.get()));
     let balance = signal(check_on_open && !archived.get_untracked());

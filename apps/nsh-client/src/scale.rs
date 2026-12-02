@@ -5,8 +5,9 @@ use crate::{
     ui::{Btn, Variant},
 };
 use base64::{Engine, engine::general_purpose::STANDARD};
-use navi_health::scale as protocol;
+use navi_health::{bodycomp::Algorithm, scale as protocol};
 use nsh_core::prelude::*;
+use serde::Serialize;
 use serde_json::{Value, json};
 use std::rc::Rc;
 
@@ -53,21 +54,33 @@ pub fn launch_button(before: impl Fn() + 'static) -> Option<AnyElement> {
 #[module]
 pub struct Scale;
 
+#[derive(Clone, PartialEq, JsObject, Serialize)]
+pub struct AlgorithmOption {
+    pub id: String,
+    pub name: String,
+    pub description: String,
+    pub experimental: bool,
+}
+
+#[derive(Clone, PartialEq, JsObject)]
+pub struct AlgorithmPreferences {
+    pub selected: String,
+    pub options: Vec<AlgorithmOption>,
+}
+
 #[module]
 impl Scale {
     /// Available local models and the preference for the next measurement.
-    pub fn algorithms(_cx: &mut ModuleCx) -> Value {
-        use navi_health::bodycomp::Algorithm;
-        json!({
-            "selected": crate::data::settings::scale_algorithm().id(),
-            "options": Algorithm::ALL.into_iter().map(algorithm_option).collect::<Vec<_>>(),
+    pub fn algorithms(_cx: &mut ModuleCx) -> Memo<AlgorithmPreferences> {
+        computed(|| AlgorithmPreferences {
+            selected: crate::data::settings::scale_algorithm().id().into(),
+            options: Algorithm::ALL.into_iter().map(algorithm_option).collect(),
         })
     }
 
     /// Keep the default model for future sessions without altering any draft.
     pub fn set_algorithm(algorithm_id: String, _cx: &mut ModuleCx) -> Result<(), String> {
-        let algorithm =
-            navi_health::bodycomp::Algorithm::from_id(&algorithm_id).ok_or("unknown_algorithm")?;
+        let algorithm = Algorithm::from_id(&algorithm_id).ok_or("unknown_algorithm")?;
         crate::data::settings::save_scale_algorithm(algorithm)
             .map_err(|_| "storage_unavailable".into())
     }
@@ -79,8 +92,7 @@ impl Scale {
         algorithm_id: String,
         _cx: &mut ModuleCx,
     ) -> Result<Value, String> {
-        let algorithm =
-            navi_health::bodycomp::Algorithm::from_id(&algorithm_id).ok_or("unknown_algorithm")?;
+        let algorithm = Algorithm::from_id(&algorithm_id).ok_or("unknown_algorithm")?;
         let preview = crate::data::scale::reestimate(&session_id, &token, algorithm)?;
         Ok(display_preview(&preview))
     }
@@ -306,9 +318,13 @@ pub(crate) fn algorithm_description(algorithm: navi_health::bodycomp::Algorithm)
     }
 }
 
-fn algorithm_option(algorithm: navi_health::bodycomp::Algorithm) -> Value {
-    json!({"id":algorithm.id(),"name":algorithm_name(algorithm),
-        "description":algorithm_description(algorithm),"experimental":algorithm.experimental()})
+fn algorithm_option(algorithm: Algorithm) -> AlgorithmOption {
+    AlgorithmOption {
+        id: algorithm.id().into(),
+        name: algorithm_name(algorithm).into(),
+        description: algorithm_description(algorithm).into(),
+        experimental: algorithm.experimental(),
+    }
 }
 
 fn profile() -> Option<protocol::UserProfile> {

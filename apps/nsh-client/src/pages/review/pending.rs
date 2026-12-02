@@ -4,7 +4,7 @@
 
 use std::rc::Rc;
 
-use nsh_core::{element::Screen, prelude::*};
+use nsh_core::{element::NavPage, prelude::*};
 
 use super::draft::{Draft, Phase, Photo};
 use crate::{
@@ -19,7 +19,7 @@ use crate::{
 };
 
 /// The recognition draft `id`, to confirm, try again or discard.
-pub fn pending_meal_page(id: &str) -> Screen {
+pub fn pending_meal_page(id: &str) -> NavPage {
     let draft = match untracked(|| pending::get(id)) {
         Some(kept) => Draft::from_pending(&kept),
         None => Draft::new(untracked(clock::today)),

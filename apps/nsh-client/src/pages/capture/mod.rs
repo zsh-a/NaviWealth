@@ -444,8 +444,7 @@ fn editor(sheets: Sheets, initial: Draft) -> impl IntoElement {
                                 .then(|| recent::list(input)),
                         )
                         .child(offer_manual.then(|| {
-                            view()
-                                .role(AccessibilityRole::Button)
+                            nsh_base::button()
                                 .focus_visible(|s| s.outline(px(2.0)).outline_color(color::INK))
                                 .active(|s| s.opacity(0.7))
                                 .on_press(move || manual.update(|open| *open = !*open))
@@ -454,11 +453,8 @@ fn editor(sheets: Sheets, initial: Draft) -> impl IntoElement {
                                 .flex_row()
                                 .items_center()
                                 .gap_1()
-                                .optional_label(|| Some(s().capture_manual.into()))
-                                .accessibility_state(move || AccessibilityState {
-                                    expanded: Some(manual.get()),
-                                    ..Default::default()
-                                })
+                                .accessibility_label(|| Some(s().capture_manual.into()))
+                                .expanded(move || Some(manual.get()))
                                 .child(
                                     text(|| s().capture_manual)
                                         .typo(Type::Subhead)

@@ -10,7 +10,7 @@ use thread_scroll::ThreadScroll;
 mod trace;
 
 use nsh_base::{alert_dialog, button, nav_page, text_view};
-use nsh_core::{element::Screen, picker::PickRequest, prelude::*};
+use nsh_core::{element::NavPage, picker::PickRequest, prelude::*};
 
 use super::parts::{status_bar, top_bar};
 use crate::{
@@ -90,7 +90,7 @@ fn visible_messages() -> Vec<Message> {
         .collect()
 }
 
-pub(crate) fn page() -> Screen {
+pub(crate) fn page() -> NavPage {
     let panel = signal(Panel::Chat);
     let root_height = signal(None::<f32>);
     // Android may overlay its IME or resize the native root. Consume only
@@ -605,7 +605,7 @@ fn message_markdown(message: ReadSignal<Message>, tint: AdaptiveColor) -> impl I
         .markdown(move || Some(SharedString::from(message.get().text)))
         .selectable(true)
         // Model-supplied images must not issue implicit network requests.
-        .render_image(|image: &nsh_base::text_view::Image| text(image.alt.clone()))
+        .render_image(|InContext(image, _): &InContext<_, _>| text(image.alt.clone()))
         .on_link_press(|event: &nsh_base::TextViewLinkPressEvent| {
             if url::Url::parse(&event.url).is_ok_and(|u| {
                 matches!(u.scheme(), "http" | "https")

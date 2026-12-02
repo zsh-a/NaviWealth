@@ -538,7 +538,6 @@ fn body_profile_malformed_birth_date_does_not_discard_other_settings() -> Result
 fn body_profile_age_advances_at_the_local_birthday_after_resume() -> Result<(), String> {
     use nsh_core::{platform::Lifecycle, time::Clock};
     naviwealth_app::disable_live_market_data();
-    naviwealth_app::set_live_updates(false);
     let original =
         json!({"height_cm":170,"age_years":99,"sex":"male","birth_date":"1991-11-19"}).to_string();
     let storage = MemoryStorage::new(vec![("settings.v1".into(), original.clone())]);

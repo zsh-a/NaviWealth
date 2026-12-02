@@ -1,7 +1,7 @@
 //! Content another app shares to NaviWealth through Android's share sheet.
 //! The Kotlin host copies each item into the app-private
-//! `naviwealth-incoming` folder, and the TSX entry forwards the copies once
-//! ([`crate::incoming`]). Images, with any shared text, start an unsent
+//! `naviwealth-incoming` folder and sends one host event.
+//! Images, with any shared text, start an unsent
 //! capture draft: nothing reaches a model until the owner sends it, after the
 //! usual consent. A statement file (CSV, XLSX or CMB text) opens the
 //! deterministic statement review, never replacing one in progress.
@@ -27,21 +27,21 @@ const STATEMENTS: [&str; 3] = ["csv", "xlsx", "txt"];
 
 /// What the host copied from one share.
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
-pub struct Shared {
+struct Shared {
     #[serde(default)]
-    pub text: String,
+    text: String,
     #[serde(default)]
-    pub files: Vec<SharedFile>,
+    files: Vec<SharedFile>,
 }
 
 /// One copied item: its private path and the sender's name and type.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
-pub struct SharedFile {
-    pub path: PathBuf,
+struct SharedFile {
+    path: PathBuf,
     #[serde(default)]
-    pub name: String,
+    name: String,
     #[serde(default)]
-    pub mime: String,
+    mime: String,
 }
 
 /// What the home shows for a share.
@@ -121,12 +121,15 @@ fn take(path: &Path) -> Option<Vec<u8>> {
     bytes
 }
 
-/// Receives one share. The work runs under the app root and ends with a
-/// request for the home ([`request`]).
-pub fn receive(shared: Shared) {
-    tasks::spawn_app(async move {
-        let opened = open(shared).await;
-        global::<Request>().set(Request(Some(opened)));
+/// NSH queues shares arriving before the app is ready to receive them.
+pub fn listen() {
+    on_host_event("share.received", |data| {
+        if let Ok(shared) = Shared::deserialize(data) {
+            tasks::spawn_app(async move {
+                let opened = open(shared).await;
+                global::<Request>().set(Request(Some(opened)));
+            });
+        }
     });
 }
 
