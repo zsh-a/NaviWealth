@@ -9,12 +9,15 @@ use crate::{
     data::{
         clock,
         garmin::{self, Failure, SyncState},
+        tasks,
     },
     domain::format,
-    i18n::s,
+    i18n::{s, statement_import::copy},
     pages::home::Sheets,
     ui::{
-        Icon, Type, Typo, color, icon,
+        Btn, Icon, Size, Type, Typo, color,
+        feedback::{Tone, badge},
+        icon,
         sheet::sheet_header,
         surface::{HAIRLINE, hairline},
     },
@@ -24,21 +27,35 @@ use crate::{
 pub fn garmin_sheet() -> impl IntoElement {
     let sheets = Sheets::get();
     let summary = computed(|| garmin::on(clock::today()));
+    let syncing = move || garmin::sync_state() == SyncState::Syncing;
+    let failed = move || matches!(garmin::sync_state(), SyncState::Failed(_));
     view()
         .gap_4()
         .child(sheet_header(
             || s().garmin.into(),
             Some(Box::new(|| {
                 let st = status();
-                if st.is_empty() {
-                    s().long_date(clock::today()).into()
-                } else {
-                    st.into()
+                if !st.is_empty() {
+                    return st.into();
                 }
+                if let Some(ms) = garmin::last_sync_ms() {
+                    let day = clock::day_of(ms);
+                    let time = clock::time_label(ms);
+                    return format!(
+                        "{} · {} {time}",
+                        s().long_date(clock::today()),
+                        s().short_date(day)
+                    )
+                    .into();
+                }
+                s().long_date(clock::today()).into()
             })),
             || s().close.into(),
             move || sheets.garmin.set(false),
         ))
+        .child(when(failed, || {
+            badge(status, Tone::Danger, Some(Icon::Alert))
+        }))
         .child(
             when(
                 move || summary.with(Option::is_some),
@@ -50,6 +67,23 @@ pub fn garmin_sheet() -> impl IntoElement {
                     .text_color(color::MUTED)
             }),
         )
+        .child(when(garmin::connected, move || {
+            Btn::secondary()
+                .size(Size::Small)
+                .icon(Icon::Refresh)
+                .label(move || {
+                    if failed() {
+                        s().try_again.into()
+                    } else {
+                        copy("Sync now", "立即同步").into()
+                    }
+                })
+                .busy(syncing)
+                .on_press(|| {
+                    tasks::spawn_app(garmin::refresh(true));
+                })
+                .self_start()
+        }))
 }
 
 fn status() -> String {
@@ -92,7 +126,7 @@ fn metrics(day: impl Fn() -> GarminDay + Copy + 'static) -> impl IntoElement {
             move || {
                 view()
                     .child(tile(
-                        Icon::Watch,
+                        Icon::Flame,
                         || s().total_burn,
                         move || burn_value(day().total_burned_kcal()),
                         || None,
@@ -237,8 +271,7 @@ fn tile(
                 .child(icon(glyph, 15.0, color::MUTED))
                 .child(
                     text(label)
-                        .typo(Type::Caption)
-                        .font_weight(FontWeight::SEMIBOLD)
+                        .typo(Type::Label)
                         .text_color(color::MUTED)
                         .number_of_lines(1),
                 ),
@@ -255,6 +288,7 @@ fn tile(
             move || {
                 text(move || detail().unwrap_or_default())
                     .typo(Type::Caption)
+                    .tabular_nums()
                     .text_color(color::MUTED)
                     .number_of_lines(1)
             },

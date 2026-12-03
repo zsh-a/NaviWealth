@@ -128,6 +128,11 @@ pub fn sync_state() -> SyncState {
     state().with(|s| s.sync)
 }
 
+/// Epoch ms of the last successful sync (tracked).
+pub fn last_sync_ms() -> Option<i64> {
+    state().with(|s| s.link.last_sync_ms)
+}
+
 /// What Garmin measured on `day` (tracked).
 pub fn on(day: Day) -> Option<GarminDay> {
     state().with(|s| s.days.get(&day).cloned())

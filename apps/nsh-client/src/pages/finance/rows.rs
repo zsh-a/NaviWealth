@@ -292,6 +292,7 @@ pub fn transaction_row(
                 .child(
                     text(sub)
                         .typo(Type::Subhead)
+                        .tabular_nums()
                         .text_color(color::MUTED)
                         .number_of_lines(1),
                 )

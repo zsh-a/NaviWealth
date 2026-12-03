@@ -74,6 +74,7 @@ pub fn summary(day: impl Fn() -> Day + Copy + 'static) -> impl IntoElement {
     .px(px(space::CARD))
     .py_2()
     .gap_3()
+    .rounded(px(crate::ui::radius::FIELD))
     .min_w(px(0.0))
     .accessibility_label(move || {
         let detail = value().map_or_else(

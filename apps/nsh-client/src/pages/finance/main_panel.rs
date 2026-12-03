@@ -148,6 +148,40 @@ pub(super) fn main_panel(
         .child(when(
             move || {
                 form.kind.get() == Kind::Transfer
+                    && form.own.account().is_some()
+                    && form.other.account().is_some()
+            },
+            move || {
+                crate::ui::Btn::ghost()
+                    .size(crate::ui::Size::Small)
+                    .icon(crate::ui::Icon::Refresh)
+                    .label(|| {
+                        crate::i18n::statement_import::copy("Swap accounts", "互换转出与转入账户")
+                            .into()
+                    })
+                    .on_press(move || {
+                        let a_sel = form.own.selected.get_untracked();
+                        let a_create = form.own.creating.get_untracked();
+                        let a_purp = form.own.purpose.get_untracked();
+                        let a_name = form.own.name.get_untracked();
+                        let a_cur = form.own.currency.get_untracked();
+                        form.own.selected.set(form.other.selected.get_untracked());
+                        form.own.creating.set(form.other.creating.get_untracked());
+                        form.own.purpose.set(form.other.purpose.get_untracked());
+                        form.own.name.set(form.other.name.get_untracked());
+                        form.own.currency.set(form.other.currency.get_untracked());
+                        form.other.selected.set(a_sel);
+                        form.other.creating.set(a_create);
+                        form.other.purpose.set(a_purp);
+                        form.other.name.set(a_name);
+                        form.other.currency.set(a_cur);
+                    })
+                    .self_start()
+            },
+        ))
+        .child(when(
+            move || {
+                form.kind.get() == Kind::Transfer
                     && form
                         .own
                         .account()
@@ -155,14 +189,52 @@ pub(super) fn main_panel(
                         .is_some_and(|(a, b)| a.currency() != b.currency())
             },
             move || {
-                field(
-                    || crate::i18n::statement_import::copy("Amount received", "实际到账金额"),
-                    text_input(form.received)
-                        .label(|| {
-                            crate::i18n::statement_import::copy("Amount received", "实际到账金额")
-                        })
-                        .keyboard_type(nsh_core::element::KeyboardType::Decimal),
-                )
+                let implied = move || {
+                    let (from, to) = form.own.account().zip(form.other.account())?;
+                    let sent = navi_finance::money::parse(&form.amount.get(), false)?;
+                    let got = navi_finance::money::parse(&form.received.get(), false)?;
+                    if sent <= 0 || got <= 0 {
+                        return None;
+                    }
+                    let rate = got as f64 / sent as f64;
+                    Some(format!(
+                        "1 {} ≈ {:.4} {}",
+                        from.currency().code(),
+                        rate,
+                        to.currency().code()
+                    ))
+                };
+                view()
+                    .gap_1()
+                    .child(field(
+                        move || {
+                            let base = crate::i18n::statement_import::copy(
+                                "Amount received",
+                                "实际到账金额",
+                            );
+                            match form.other.account() {
+                                Some(to) => format!("{base} ({})", to.currency().code()),
+                                None => base.to_owned(),
+                            }
+                        },
+                        text_input(form.received)
+                            .label(|| {
+                                crate::i18n::statement_import::copy(
+                                    "Amount received",
+                                    "实际到账金额",
+                                )
+                            })
+                            .keyboard_type(nsh_core::element::KeyboardType::Decimal),
+                    ))
+                    .child(when(
+                        move || implied().is_some(),
+                        move || {
+                            text(move || implied().unwrap_or_default())
+                                .typo(Type::Caption)
+                                .tabular_nums()
+                                .text_color(color::MUTED)
+                        },
+                    ))
             },
         ))
         .child(choice(

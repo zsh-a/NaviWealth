@@ -188,7 +188,7 @@ pub(super) fn list(timeline: Memo<Timeline>, expanded: Signal<BTreeSet<Day>>) ->
         },
     )
     .keys(move || timeline.with(|t| t.rows.iter().map(Row::key).collect::<Vec<_>>()))
-    .estimated_item_size(px(72.0))
+    .estimated_item_size(px(80.0))
     .viewport(nsh_core::ListViewport::Parent)
 }
 

@@ -364,12 +364,14 @@ pub fn FoodEditor() -> impl IntoElement {
                             parsed_grams().is_some_and(|g| g > 0.0) && per_100g().extra.is_some()
                         },
                         move || {
-                            let eaten = per_100g().for_grams(parsed_grams().unwrap_or(0.0));
-                            let extra = eaten.extra.unwrap_or_default();
-                            text(s().extras_line(&extra, true))
-                                .typo(Type::Subhead)
-                                .tabular_nums()
-                                .text_color(color::MUTED)
+                            text(move || {
+                                let eaten = per_100g().for_grams(parsed_grams().unwrap_or(0.0));
+                                let extra = eaten.extra.unwrap_or_default();
+                                s().extras_line(&extra, true)
+                            })
+                            .typo(Type::Subhead)
+                            .tabular_nums()
+                            .text_color(color::MUTED)
                         },
                     ))
             },

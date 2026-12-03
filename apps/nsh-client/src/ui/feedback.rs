@@ -12,7 +12,7 @@ use super::{
     theme::{Type, color, motion, radius},
 };
 
-const SPINNER: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 3.2a8.8 8.8 0 1 1-8.8 8.8"/></svg>"#;
+const SPINNER: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M12 3.2a8.8 8.8 0 1 1-8.8 8.8"/></svg>"#;
 
 /// An indeterminate spinner `size` points wide; still, with reduced motion.
 pub fn spinner(size: f32, tint: impl IntoReactive<AdaptiveColor>) -> impl IntoElement {
@@ -71,6 +71,12 @@ pub enum Tone {
     Neutral,
     /// Worth a look.
     Caution,
+    /// Completed, synced, healthy.
+    Positive,
+    /// Error or blocked state.
+    Danger,
+    /// Current / highlighted state.
+    Accent,
 }
 
 impl Tone {
@@ -78,6 +84,9 @@ impl Tone {
         match self {
             Tone::Neutral => (color::SURFACE_2, color::MUTED, color::MUTED),
             Tone::Caution => (color::CAUTION_SOFT, color::CAUTION, color::CAUTION),
+            Tone::Positive => (color::POSITIVE_SOFT, color::POSITIVE, color::POSITIVE),
+            Tone::Danger => (color::DANGER_SOFT, color::DANGER, color::DANGER),
+            Tone::Accent => (color::ACCENT_SOFT, color::ACCENT_INK, color::ACCENT_INK),
         }
     }
 }
@@ -162,7 +171,7 @@ impl IntoElement for EmptyState {
                     .gap_1()
                     .child(
                         text(self.title)
-                            .typo(Type::Headline)
+                            .typo(Type::Title)
                             .text_color(color::INK)
                             .text_center(),
                     )

@@ -20,10 +20,11 @@ pub fn note_editor(days: Memo<Vec<Day>>) -> impl IntoElement {
     dynamic(move || {
         let (first, last) = days.with(|d| (d[0], d[d.len() - 1]));
         untracked(move || {
+            let default_day = last.min(crate::data::clock::today()).max(first);
             let day = global::<Unsaved>()
                 .with(|v| v.0.range(first..=last).next_back().map(|(d, _)| *d))
                 .or_else(|| notes::between(first, last).last().map(|(d, _)| *d))
-                .unwrap_or(last);
+                .unwrap_or(default_day);
             section()
                 .gap_3()
                 .child(

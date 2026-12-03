@@ -107,22 +107,11 @@ pub fn records(
             crate::ui::surface::card()
                 .element_ref(&super::flight::origin(index))
                 .style_when(move || editable, |s| s.lift(&shadow::CONTACT))
-                .dark(|s| {
-                    s.bg(color::SURFACE_2)
-                        .border(px(1.0))
-                        .rounded(px(crate::ui::radius::WELL))
-                })
                 .border_color(move || {
                     if revisions.is_some_and(|r| r.0.with(|ids| ids.contains(&index))) {
-                        if dark() {
-                            color::LINE_STRONG
-                        } else {
-                            color::ACCENT_INK.opacity(0.42)
-                        }
-                    } else if dark() {
-                        AdaptiveColor::TRANSPARENT
+                        color::ACCENT_INK.opacity(0.45)
                     } else {
-                        color::INK.opacity(0.15)
+                        color::LINE
                     }
                 })
                 .p_4()

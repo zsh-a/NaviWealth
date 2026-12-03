@@ -243,6 +243,7 @@ fn bubble(message: ReadSignal<Visible>) -> impl IntoElement {
         .rounded_full()
         .bg(color::INK)
         .lift(&shadow::FLOAT)
+        .dark(|s| s.shadow(shadow::FLOAT_DARK))
         .child(
             text(initial.text)
                 .typo(Type::Callout)

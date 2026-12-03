@@ -22,12 +22,12 @@ use crate::{
     },
     i18n::s,
     nav::{self, Route},
-    pages::rows::INSET,
+    pages::rows::{INSET, PRESS_BLEED},
     ui::{
         Btn, Icon, Size, Type, Typo, color,
         feedback::{Tone, appear, badge, shimmer, skeleton},
-        figures::{Scale, counted, macro_tiles, stat},
-        icon, space,
+        figures::{Scale, counted, macro_ribbon, stat},
+        icon, radius, space,
         surface::{card, hairline, row_button, section_header},
     },
 };
@@ -48,20 +48,24 @@ pub fn foods_section(draft: Draft) -> impl IntoElement {
         }))
 }
 
-/// The total, counting up as the foods arrive or change, and its macros.
+/// The total, counting up as the foods arrive or change, and its macros,
+/// flat on the warm canvas to match Today and Review.
 fn summary(draft: Draft) -> impl IntoElement {
     let sum = computed(move || draft.foods.with(|foods| total(foods)));
     appear(
         0,
-        card()
-            .p(px(space::CARD))
+        view()
+            .pt_2()
+            .pb_5()
+            .border_b(px(0.5))
+            .border_color(color::LINE)
             .gap_4()
             .child(
                 view()
-                    .gap(px(2.0))
+                    .gap(px(4.0))
                     .child(
                         text(|| s().total)
-                            .typo(Type::Subhead)
+                            .typo(Type::Label)
                             .text_color(color::MUTED),
                     )
                     .child({
@@ -73,7 +77,7 @@ fn summary(draft: Draft) -> impl IntoElement {
                         )
                     }),
             )
-            .child(macro_tiles(
+            .child(macro_ribbon(
                 [|| s().protein, || s().carbs, || s().fat],
                 move || sum.get(),
                 || true,
@@ -81,12 +85,14 @@ fn summary(draft: Draft) -> impl IntoElement {
             .child(when(
                 move || sum.get().extra.is_some(),
                 move || {
-                    let extra = sum.get().extra.unwrap_or_default();
-                    let complete = draft.foods.with(|foods| extras_complete(foods));
-                    text(s().extras_line(&extra, complete))
-                        .typo(Type::Caption)
-                        .tabular_nums()
-                        .text_color(color::MUTED)
+                    text(move || {
+                        let extra = sum.get().extra.unwrap_or_default();
+                        let complete = draft.foods.with(|foods| extras_complete(foods));
+                        s().extras_line(&extra, complete)
+                    })
+                    .typo(Type::Caption)
+                    .tabular_nums()
+                    .text_color(color::MUTED)
                 },
             )),
     )
@@ -97,13 +103,17 @@ fn placeholders() -> impl IntoElement {
     view()
         .gap_5()
         .child(
-            card()
-                .p(px(space::CARD))
+            view()
+                .pt_2()
+                .pb_5()
+                .border_b(px(0.5))
+                .border_color(color::LINE)
                 .gap_4()
                 .child(skeleton(Some(60.0), 14.0, sweep))
-                .child(skeleton(Some(150.0), 40.0, sweep))
-                .child(view().flex_row().gap(px(10.0)).children(
-                    (0..3).map(move |_| view().flex_1().child(skeleton(None, 76.0, sweep))),
+                .child(skeleton(Some(150.0), 44.0, sweep))
+                .child(skeleton(None, 8.0, sweep))
+                .child(view().flex_row().gap_3().children(
+                    (0..3).map(move |_| view().flex_1().child(skeleton(None, 32.0, sweep))),
                 )),
         )
         .child(view().px(px(INSET)).children((0..3).map(move |index| {
@@ -161,7 +171,9 @@ fn food_row(draft: Draft, food: ReadSignal<Food>, index: ReadSignal<usize>) -> i
         .child(when(move || index.get() > 0, || hairline(INSET)))
         .child(
             row_button(move || draft.editing.set(Some(Editing::Food(id))))
-                .px(px(INSET))
+                .mx(px(-PRESS_BLEED))
+                .px(px(INSET + PRESS_BLEED))
+                .rounded(px(radius::FIELD))
                 .child(
                     view()
                         .flex_1()

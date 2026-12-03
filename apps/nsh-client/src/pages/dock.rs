@@ -199,11 +199,35 @@ pub(super) fn dock(sheets: Sheets, targets: [ElementRef; 4]) -> impl IntoElement
                         })
                         .into_element()
                 } else {
-                    IconBtn::new(Icon::Conversation, || super::assistant::title().into())
-                        .variant(Variant::Dock)
-                        .side(BAR)
-                        .on_press(|| nav::push(crate::nav::Route::Assistant))
-                        .style_when(covered, |s| s.bg(color::SURFACE).backdrop_filter_none())
+                    let has_activity = move || {
+                        crate::data::assistant::busy()
+                            || !crate::data::capture::all().is_empty()
+                            || !crate::data::pending::all().is_empty()
+                    };
+                    view()
+                        .relative()
+                        .child(
+                            IconBtn::new(Icon::Conversation, || super::assistant::title().into())
+                                .variant(Variant::Dock)
+                                .side(BAR)
+                                .on_press(|| nav::push(crate::nav::Route::Assistant))
+                                .style_when(covered, |s| {
+                                    s.bg(color::SURFACE).backdrop_filter_none()
+                                }),
+                        )
+                        .child(when(has_activity, || {
+                            view()
+                                .absolute()
+                                .top(px(8.0))
+                                .right(px(8.0))
+                                .size(px(9.0))
+                                .rounded_full()
+                                .bg(color::ACCENT)
+                                .border(px(1.5))
+                                .border_color(color::SURFACE)
+                                .pointer_events(PointerEvents::None)
+                                .accessibility_elements_hidden(true)
+                        }))
                         .into_element()
                 }),
         )

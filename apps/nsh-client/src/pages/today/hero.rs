@@ -13,7 +13,7 @@ use crate::{
     pages::{home::Sheets, rows::PRESS_BLEED},
     ui::{
         Icon, Type, Typo, color,
-        figures::{Scale, counted, stat},
+        figures::{Scale, counted, macro_ribbon, stat},
         icon, radius,
         ring::goal_ring,
         surface::{hairline, row_button},
@@ -31,6 +31,9 @@ pub fn hero(day: impl Fn() -> Day + Copy + 'static) -> impl IntoElement {
     let total = move || summary.with(|summary| summary.total);
     let logged = move || summary.with(|summary| summary.meals > 0);
     let progress = move || goal.get().filter(|g| *g > 0.0).map(|g| total().kcal / g);
+    let over_goal = move || progress().is_some_and(|p| p > 1.0);
+    let legacy = use_context::<crate::LegacyCaptureMode>().is_some();
+    let sheets = Sheets::get();
     // The page's one headline figure lies on the canvas, not in a card.
     view()
         .pt(px(4.0))
@@ -49,19 +52,32 @@ pub fn hero(day: impl Fn() -> Day + Copy + 'static) -> impl IntoElement {
                         .gap(px(6.0))
                         .child(
                             text(|| s().intake)
-                                .typo(Type::Caption)
-                                .font_weight(FontWeight::SEMIBOLD)
+                                .typo(Type::Label)
                                 .text_color(color::MUTED),
                         )
                         .child(
                             when(logged, move || figure(total, logged))
-                                // Before the first meal: a sentence, not a
-                                // dash the size of a figure.
-                                .otherwise(|| {
-                                    text(|| s().nothing_logged)
-                                        .typo(Type::Title)
-                                        .text_color(color::INK)
-                                        .pt_1()
+                                // Before the first meal: tapping opens Conversation directly.
+                                .otherwise(move || {
+                                    nsh_base::button()
+                                        .on_press(move || {
+                                            if legacy {
+                                                sheets.capture_draft.set(None);
+                                                sheets.capture.set(true);
+                                            } else {
+                                                nav::push(nav::Route::Assistant);
+                                            }
+                                        })
+                                        .mx(px(-PRESS_BLEED))
+                                        .px(px(PRESS_BLEED))
+                                        .py_1()
+                                        .rounded(px(radius::FIELD))
+                                        .active(|s| s.bg(color::SURFACE_2))
+                                        .child(
+                                            text(|| s().nothing_logged)
+                                                .typo(Type::Title)
+                                                .text_color(color::INK),
+                                        )
                                 }),
                         )
                         .child(when(
@@ -70,7 +86,13 @@ pub fn hero(day: impl Fn() -> Day + Copy + 'static) -> impl IntoElement {
                                 text(move || caption(total(), logged(), goal.get()))
                                     .typo(Type::Subhead)
                                     .tabular_nums()
-                                    .text_color(color::MUTED)
+                                    .text_color(move || {
+                                        if over_goal() {
+                                            color::CAUTION
+                                        } else {
+                                            color::MUTED
+                                        }
+                                    })
                             },
                         )),
                 )
@@ -99,28 +121,22 @@ pub fn hero(day: impl Fn() -> Day + Copy + 'static) -> impl IntoElement {
                                         .typo(Type::Callout)
                                         .font_weight(FontWeight::SEMIBOLD)
                                         .tabular_nums()
-                                        .text_color(color::INK),
+                                        .text_color(
+                                            move || {
+                                                if over_goal() {
+                                                    color::CAUTION
+                                                } else {
+                                                    color::INK
+                                                }
+                                            },
+                                        ),
                                     ),
                             )
                     },
                 )),
         )
         .child(when(logged, move || {
-            view()
-                .flex_row()
-                .gap_4()
-                .flex_wrap()
-                .child(macro_mark(
-                    color::PROTEIN,
-                    || s().protein,
-                    move || total().protein,
-                ))
-                .child(macro_mark(
-                    color::CARBS,
-                    || s().carbs,
-                    move || total().carbs,
-                ))
-                .child(macro_mark(color::FAT, || s().fat, move || total().fat))
+            macro_ribbon([|| s().protein, || s().carbs, || s().fat], total, logged)
         }))
         .child(energy_burn(day))
         .child(spending(day))
@@ -129,6 +145,7 @@ pub fn hero(day: impl Fn() -> Day + Copy + 'static) -> impl IntoElement {
 fn energy_burn(day: impl Fn() -> Day + Copy + 'static) -> impl IntoElement {
     let sheets = Sheets::get();
     let total = computed(move || garmin::on(day()).and_then(|day| day.total_burned_kcal()));
+    let meal_summary = computed(move || meals::summary(day()));
     when(
         move || total.with(Option::is_some),
         move || {
@@ -138,6 +155,24 @@ fn energy_burn(day: impl Fn() -> Day + Copy + 'static) -> impl IntoElement {
                         format!("{} {}", format::kcal(f64::from(kcal)), s().kcal)
                     })
                 })
+            };
+            let balance = move || {
+                let burned = total.get()? as f64;
+                let intake = meal_summary.with(|m| (m.meals > 0).then_some(m.total.kcal))?;
+                let delta = (intake - burned).round() as i64;
+                let sign = if delta > 0 {
+                    "+"
+                } else if delta < 0 {
+                    "−"
+                } else {
+                    ""
+                };
+                Some(format!(
+                    "{} {sign}{} {}",
+                    crate::i18n::statement_import::copy("Net", "净差"),
+                    format::kcal(delta.unsigned_abs() as f64),
+                    s().kcal
+                ))
             };
             row_button(move || sheets.garmin.set(true))
                 .mx(px(-PRESS_BLEED))
@@ -150,10 +185,24 @@ fn energy_burn(day: impl Fn() -> Day + Copy + 'static) -> impl IntoElement {
                     Some(format!("{}, {}", s().garmin_burn, value()).into())
                 })
                 .child(
-                    text(|| s().garmin_burn)
+                    view()
                         .flex_1()
-                        .typo(Type::Subhead)
-                        .text_color(color::MUTED),
+                        .min_w(px(0.0))
+                        .gap(px(2.0))
+                        .child(
+                            text(|| s().garmin_burn)
+                                .typo(Type::Subhead)
+                                .text_color(color::MUTED),
+                        )
+                        .child(when(
+                            move || balance().is_some(),
+                            move || {
+                                text(move || balance().unwrap_or_default())
+                                    .typo(Type::Caption)
+                                    .tabular_nums()
+                                    .text_color(color::MUTED)
+                            },
+                        )),
                 )
                 .child(
                     text(value)
@@ -161,7 +210,7 @@ fn energy_burn(day: impl Fn() -> Day + Copy + 'static) -> impl IntoElement {
                         .tabular_nums()
                         .text_color(color::INK),
                 )
-                .child(icon(Icon::ChevronRight, 16.0, color::FAINT))
+                .child(icon(Icon::ChevronRight, 15.0, color::FAINT))
         },
     )
 }
@@ -260,22 +309,4 @@ fn caption(total: Nutrients, logged: bool, goal: Option<f64>) -> String {
         (true, Some(goal)) if goal > 0.0 => s().goal_status(total.kcal, goal),
         (true, _) => s().kcal_today.to_owned(),
     }
-}
-
-fn macro_mark(
-    tint: AdaptiveColor,
-    name: fn() -> &'static str,
-    grams: impl Fn() -> f64 + 'static,
-) -> impl IntoElement {
-    view()
-        .flex_row()
-        .items_center()
-        .gap(px(6.0))
-        .child(view().size(px(6.0)).rounded_full().bg(tint))
-        .child(
-            text(move || format!("{} {} g", name(), format::grams(grams())))
-                .typo(Type::Subhead)
-                .tabular_nums()
-                .text_color(color::BODY),
-        )
 }

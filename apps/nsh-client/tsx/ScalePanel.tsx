@@ -109,6 +109,9 @@ export function ScalePanel(props: { close: () => void; busy: Signal<boolean> }) 
     switch (state()) {
       case "scanning":
         return { label: labels.scan, run: () => void scan(), disabled: true };
+      case "connecting":
+      case "measuring":
+        return { label: labels.close, run: leave, secondary: true };
       case "idle":
       case "failed":
         if (useRemembered()) return { label: labels.connectSaved, run: () => void connect() };
@@ -123,6 +126,7 @@ export function ScalePanel(props: { close: () => void; busy: Signal<boolean> }) 
     label: string;
     run: () => void;
     primary?: boolean;
+    tonal?: boolean;
     disabled?: boolean;
   }) {
     return (
@@ -131,29 +135,33 @@ export function ScalePanel(props: { close: () => void; busy: Signal<boolean> }) 
         disabled={action.disabled}
         onPress={action.run}
         style={{
-          minHeight: action.primary ? 52 : 48,
-          paddingHorizontal: action.primary ? 20 : 12,
+          minHeight: action.primary ? 54 : 48,
+          paddingHorizontal: action.primary ? 22 : action.tonal ? 16 : 12,
           paddingVertical: action.primary ? 12 : 8,
-          borderRadius: 26,
+          borderRadius: 999,
           alignItems: "center",
           justifyContent: "center",
           backgroundColor: action.primary
             ? action.disabled
               ? palette().well
               : palette().action
-            : "transparent",
+            : action.tonal
+              ? palette().surface2
+              : "transparent",
         }}
         activeStyle={
-          action.primary ? { backgroundColor: palette().actionPressed } : { opacity: 0.76 }
+          action.primary
+            ? { backgroundColor: palette().actionPressed }
+            : { backgroundColor: palette().well }
         }
       >
         <Text
           style={{
-            fontSize: 16,
-            lineHeight: 23,
+            fontSize: action.primary ? 16 : 15,
+            lineHeight: 22,
             fontWeight: 600,
             color: action.disabled
-              ? palette().muted
+              ? palette().faint
               : action.primary
                 ? palette().onAction
                 : palette().ink,
@@ -170,12 +178,22 @@ export function ScalePanel(props: { close: () => void; busy: Signal<boolean> }) 
       style={{
         minHeight: Math.min(460, windowSize().height * 0.75),
         maxHeight: windowSize().height * 0.85,
-        paddingTop: 16,
+        paddingTop: 10,
         paddingBottom: "calc(env(safe-area-inset-bottom) + 16px)",
-        paddingHorizontal: 24,
-        gap: 20,
+        paddingHorizontal: 20,
+        gap: 18,
       }}
     >
+      <View style={{ alignItems: "center", paddingBottom: 2 }}>
+        <View
+          style={{
+            width: 34,
+            height: 4,
+            borderRadius: 2,
+            backgroundColor: palette().lineStrong,
+          }}
+        />
+      </View>
       <View
         style={{
           flexDirection: "row",
@@ -191,11 +209,11 @@ export function ScalePanel(props: { close: () => void; busy: Signal<boolean> }) 
           {preview() ? labels.results : labels.title}
         </Text>
         <If when={state() !== "saved"}>
-          <Action label={labels.close} run={leave} disabled={locked()} />
+          <Action tonal label={labels.close} run={leave} disabled={locked()} />
         </If>
       </View>
       <Scroll style={{ flexShrink: 1, flexGrow: 1 }}>
-        <View style={{ gap: 24, paddingBottom: 8 }}>
+        <View style={{ gap: 22, paddingBottom: 8 }}>
           <If
             when={
               profileReady() &&
@@ -212,15 +230,24 @@ export function ScalePanel(props: { close: () => void; busy: Signal<boolean> }) 
                       style={{
                         height: 3,
                         borderRadius: 2,
-                        backgroundColor: stage() > index() ? palette().positive : palette().line,
+                        backgroundColor:
+                          stage() > index()
+                            ? palette().positive
+                            : stage() === index() &&
+                                (state() === "connecting" ||
+                                  state() === "measuring" ||
+                                  state() === "scanning")
+                              ? palette().action
+                              : palette().line,
                         transitionProperty: "background-color",
                         transitionDuration: reduceMotion() ? 0 : 180,
                       }}
                     />
                     <Text
                       style={{
-                        fontSize: 12.5,
-                        lineHeight: 18,
+                        fontSize: 12,
+                        lineHeight: 16,
+                        fontWeight: stage() >= index() ? 600 : 500,
                         color: stage() > index() ? palette().ink : palette().muted,
                       }}
                     >
@@ -498,14 +525,15 @@ export function ScalePanel(props: { close: () => void; busy: Signal<boolean> }) 
             testID="scale-actions"
             style={{
               flexShrink: 0,
-              gap: 4,
-              borderTopWidth: 1,
+              gap: 6,
+              borderTopWidth: 0.5,
               borderColor: palette().line,
-              paddingTop: 16,
+              paddingTop: 14,
             }}
           >
             <Action
-              primary
+              primary={!action().secondary}
+              tonal={action().secondary}
               label={action().label}
               disabled={locked() || action().disabled}
               run={() => action().run()}

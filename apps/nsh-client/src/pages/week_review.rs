@@ -105,7 +105,8 @@ pub fn review_tab() -> impl IntoElement {
     let list = element_ref();
     let anchors = Anchors::new();
     let scroll_to_anchor = move |target: Signal<f32>| {
-        let y = (target.get_untracked() - 12.0).max(0.0);
+        let inset = untracked(|| safe_area().top.0) + 12.0;
+        let y = (target.get_untracked() - inset).max(0.0);
         list.scroll_to(
             Point {
                 x: px(0.0),
@@ -131,29 +132,35 @@ pub fn review_tab() -> impl IntoElement {
         view()
             .px(px(space::GUTTER))
             .pt_safe_area_plus(px(12.0))
-            .pb(move || px(crate::pages::home::dock_top_inset() + 12.0))
+            .pb(move || px(crate::pages::home::dock_top_inset() + 28.0))
             .gap(px(20.0))
             // Unified compact header: page title, Week/Month switch, and date stepper.
             .child(top_controls(period, back, days))
             // Period briefing: one observed headline + 2×2 precision snapshot strip.
             .child(briefing(period, days, before, anchors, scroll_to_anchor))
-            // Chapter 1: Finance (shown only once the ledger has records).
+            // Chapter 1: Finance (shown only once the ledger has records — no phantom gaps).
             .child(when(
                 move || has_ledger.get(),
                 move || chapter_heading(|| copy("Finance", "财务")),
             ))
-            .child(
-                view()
-                    .on_layout(move |b: &Bounds<Points>| anchors.spending.set(b.origin.y.0))
-                    .child(super::finance_review::spending_section(
-                        days, before, period,
-                    )),
-            )
-            .child(
-                view()
-                    .on_layout(move |b: &Bounds<Points>| anchors.net_worth.set(b.origin.y.0))
-                    .child(super::net_worth_review::net_worth_section(days)),
-            )
+            .child(when(
+                move || has_ledger.get(),
+                move || {
+                    view()
+                        .on_layout(move |b: &Bounds<Points>| anchors.spending.set(b.origin.y.0))
+                        .child(super::finance_review::spending_section(
+                            days, before, period,
+                        ))
+                },
+            ))
+            .child(when(
+                move || has_ledger.get(),
+                move || {
+                    view()
+                        .on_layout(move |b: &Bounds<Points>| anchors.net_worth.set(b.origin.y.0))
+                        .child(super::net_worth_review::net_worth_section(days))
+                },
+            ))
             // Chapter 2: Health (chapter heading appears when paired with Finance).
             .child(when(
                 move || has_ledger.get(),
@@ -164,16 +171,19 @@ pub fn review_tab() -> impl IntoElement {
                     .on_layout(move |b: &Bounds<Points>| anchors.intake.set(b.origin.y.0))
                     .child(intake_section(period, days)),
             )
-            .child(
-                view()
-                    .on_layout(move |b: &Bounds<Points>| anchors.weight.set(b.origin.y.0))
-                    .child(weight_section(days)),
-            )
-            .child(
+            .child(when(
+                move || !weights::all().is_empty(),
+                move || {
+                    view()
+                        .on_layout(move |b: &Bounds<Points>| anchors.weight.set(b.origin.y.0))
+                        .child(weight_section(days))
+                },
+            ))
+            .child(when(crate::data::garmin::connected, move || {
                 view()
                     .on_layout(move |b: &Bounds<Points>| anchors.recovery.set(b.origin.y.0))
-                    .child(recovery_section(days)),
-            )
+                    .child(recovery_section(days))
+            }))
             // Closing reflection note.
             .child(super::review_note::note_editor(days)),
     )

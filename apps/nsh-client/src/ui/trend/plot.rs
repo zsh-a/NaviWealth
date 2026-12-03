@@ -1,12 +1,12 @@
 //! Shared pointer, keyboard and accessibility inspection for dated measurements.
 use super::{Date, Day};
 use crate::{
-    i18n::s,
-    ui::{Type, Typo, color},
+    i18n::{s, statement_import::copy},
+    ui::{Btn, Size, Type, Typo, color},
 };
 use nsh_base::plot::{Curve, PlotAccessibilityValue, Scale, area, grid, line, plot};
 use nsh_core::{
-    TouchEvent, TouchPhase,
+    Haptic, TouchEvent, TouchPhase,
     element::{RowAccessor, Rows},
     prelude::*,
 };
@@ -50,10 +50,15 @@ impl InspectionPlot {
         } = self;
         let span = f64::from(Day(end).days_since(Day(from)));
         let x = |d| f64::from(Day(d).days_since(Day(from)));
+        let x_pad = if span == 0.0 {
+            0.0
+        } else {
+            (span * 0.025).max(0.15)
+        };
         let x_domain = if span == 0.0 {
             [-1.0, 1.0]
         } else {
-            [0.0, span]
+            [-x_pad * 0.4, span + x_pad]
         };
         let mut marks = Vec::new();
         for run in samples.split(|p| p.y.is_none()).filter(|r| !r.is_empty()) {
@@ -72,7 +77,11 @@ impl InspectionPlot {
                         .y1(Some("v".into()))
                         .y0(Some(domain[0].into()))
                         .curve(Curve::Linear)
-                        .fill_color(tint.opacity(0.1))
+                        .background_style(move |s| {
+                            s.bg_linear_to_b()
+                                .gradient_from(tint.opacity(0.18))
+                                .gradient_to(tint.opacity(0.0))
+                        })
                         .into_element(),
                 );
             }
@@ -122,6 +131,7 @@ impl InspectionPlot {
                 if let Some(day) = dates.with(|d| d.get(index).copied())
                     && inspected.get_untracked() != Some(day)
                 {
+                    haptic(Haptic::Selection);
                     inspected.set(Some(day));
                 }
             } else if !retained && inspected.get_untracked().is_some() {
@@ -167,6 +177,7 @@ impl InspectionPlot {
                 .map(|p| (p.caption, p.value))
                 .collect::<Vec<_>>(),
         );
+        let touch_origin = stored(None::<(f32, f32, bool)>);
         view()
             .gap_1()
             .child(
@@ -179,10 +190,27 @@ impl InspectionPlot {
                     .shrink_to_fit(0.55),
             )
             .child(
-                text(move || labels.with(|v| v[current()].0.clone()))
-                    .test_id("trend-date")
-                    .typo(Type::Caption)
-                    .text_color(color::MUTED),
+                view()
+                    .flex_row()
+                    .items_center()
+                    .justify_between()
+                    .gap_2()
+                    .child(
+                        text(move || labels.with(|v| v[current()].0.clone()))
+                            .test_id("trend-date")
+                            .typo(Type::Caption)
+                            .tabular_nums()
+                            .text_color(color::MUTED),
+                    )
+                    .child(when(
+                        move || retained && inspected.get().is_some() && current() != last,
+                        move || {
+                            Btn::ghost()
+                                .size(Size::Small)
+                                .label(|| copy("Latest", "回到最新").into())
+                                .on_press(move || inspected.set(None))
+                        },
+                    )),
             )
             .child(
                 view()
@@ -256,7 +284,7 @@ impl InspectionPlot {
                                 .rounded_full()
                                 .bg(tint)
                                 .border_1()
-                                .border_color(color::SURFACE)
+                                .border_color(color::CANVAS)
                                 .pointer_events(PointerEvents::None)
                         })
                         .unwrap_or_else(view)
@@ -267,11 +295,41 @@ impl InspectionPlot {
                             .absolute()
                             .inset_0()
                             .test_id("trend-inspector")
-                            .on_touch(move |e: &TouchEvent| {
-                                if e.phase == TouchPhase::Cancel {
-                                    inspect_index(None);
-                                } else if let Some(p) = e.points.iter().find(|p| p.changed) {
-                                    inspect(p.location.x.0);
+                            .on_touch(move |e: &TouchEvent| match e.phase {
+                                TouchPhase::Start => {
+                                    if let Some(p) = e.points.iter().find(|p| p.changed) {
+                                        touch_origin.replace(Some((
+                                            p.location.x.0,
+                                            p.location.y.0,
+                                            false,
+                                        )));
+                                        inspect(p.location.x.0);
+                                    }
+                                }
+                                TouchPhase::Move => {
+                                    if let Some(p) = e.points.iter().find(|p| p.changed) {
+                                        let horizontal = touch_origin.with(|origin| {
+                                            if let Some((ox, oy, locked)) = origin {
+                                                let dx = (p.location.x.0 - *ox).abs();
+                                                let dy = (p.location.y.0 - *oy).abs();
+                                                if !*locked && dx > 6.0 && dx >= dy {
+                                                    *locked = true;
+                                                }
+                                                *locked || dy < 12.0
+                                            } else {
+                                                true
+                                            }
+                                        });
+                                        if horizontal {
+                                            inspect(p.location.x.0);
+                                        }
+                                    }
+                                }
+                                TouchPhase::End | TouchPhase::Cancel => {
+                                    touch_origin.replace(None);
+                                    if !retained {
+                                        inspect_index(None);
+                                    }
                                 }
                             })
                             .on_mouse_move(move |e: &MouseEvent| inspect(e.position.x.0))

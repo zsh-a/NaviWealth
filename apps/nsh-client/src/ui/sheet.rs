@@ -504,17 +504,16 @@ pub fn action_menu_group(
         .gap_1()
         .child(
             text(title)
-                .typo(Type::Caption)
-                .font_weight(FontWeight::SEMIBOLD)
+                .typo(Type::Label)
                 .text_color(color::MUTED)
                 .role(AccessibilityRole::Header),
         )
         .child(
-            view().children(
-                rows.into_iter()
-                    .enumerate()
-                    .map(|(idx, row)| view().child((idx > 0).then(|| hairline(42.0))).child(row)),
-            ),
+            view().children(rows.into_iter().enumerate().map(|(idx, row)| {
+                view()
+                    .child((idx > 0).then(|| super::surface::inset_hairline(42.0, 0.0)))
+                    .child(row)
+            })),
         )
 }
 

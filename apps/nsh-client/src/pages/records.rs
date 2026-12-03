@@ -100,6 +100,8 @@ impl DayRecords {
 pub fn records_tab() -> impl IntoElement {
     let filter = signal(Filter::All);
     let shown = signal(PAGE);
+    let search_open = signal(false);
+    let query = signal(String::new());
     let days = computed(move || {
         group(
             meals::all(),
@@ -107,6 +109,49 @@ pub fn records_tab() -> impl IntoElement {
             finance::transactions(),
             &clock::zone(),
         )
+    });
+    let filtered_days = computed(move || {
+        let needle = query.get().trim().to_lowercase();
+        if needle.is_empty() {
+            return days.get();
+        }
+        days.with(|all| {
+            all.iter()
+                .filter_map(|day| {
+                    let entries: Vec<Entry> = day
+                        .entries
+                        .iter()
+                        .filter(|entry| match entry {
+                            Entry::Meal(m) => {
+                                m.title
+                                    .as_deref()
+                                    .is_some_and(|t| t.to_lowercase().contains(&needle))
+                                    || m.foods
+                                        .iter()
+                                        .any(|f| f.name.to_lowercase().contains(&needle))
+                            }
+                            Entry::Transaction(t) => {
+                                t.payee.to_lowercase().contains(&needle)
+                                    || t.note.to_lowercase().contains(&needle)
+                                    || t.postings.iter().any(|p| {
+                                        p.account.as_str().to_lowercase().contains(&needle)
+                                    })
+                            }
+                        })
+                        .cloned()
+                        .collect();
+                    if entries.is_empty() {
+                        None
+                    } else {
+                        Some(DayRecords {
+                            entries,
+                            weight: None,
+                            ..day.clone()
+                        })
+                    }
+                })
+                .collect()
+        })
     });
     let sheets = Sheets::get();
     // The one day the calendar opened, shown alone until All days.
@@ -175,47 +220,105 @@ pub fn records_tab() -> impl IntoElement {
     });
     let timeline = computed(move || {
         let (filter, focus, shown) = (filter.get(), focus.get(), shown.get());
-        days.with(|days| expanded.with(|open| timeline::project(days, filter, focus, shown, open)))
+        filtered_days
+            .with(|days| expanded.with(|open| timeline::project(days, filter, focus, shown, open)))
     });
     scroll().flex_1().element_ref(&list).child(
         view()
             .px(px(space::GUTTER))
             .pt_safe_area_plus(px(12.0))
-            .pb(move || px(crate::pages::home::dock_top_inset() + 12.0))
+            .pb(move || px(crate::pages::home::dock_top_inset() + 28.0))
             .gap_5()
             .child(
                 view()
-                    .flex_row()
-                    .items_center()
-                    .gap_2()
+                    .gap_3()
                     .child(
-                        text(|| s().records)
-                            .flex_1()
-                            .min_w(px(0.0))
-                            .typo(Type::LargeTitle)
-                            .text_color(color::INK)
-                            .role(AccessibilityRole::Header),
+                        view()
+                            .flex_row()
+                            .items_center()
+                            .gap_2()
+                            .child(
+                                text(|| s().records)
+                                    .flex_1()
+                                    .min_w(px(0.0))
+                                    .typo(Type::LargeTitle)
+                                    .text_color(color::INK)
+                                    .number_of_lines(1)
+                                    .shrink_to_fit(0.75)
+                                    .role(AccessibilityRole::Header),
+                            )
+                            .child(toolbar_cluster(vec![
+                                cluster_icon(
+                                    Icon::Search,
+                                    || {
+                                        crate::i18n::statement_import::copy(
+                                            "Search records",
+                                            "搜索记录",
+                                        )
+                                        .into()
+                                    },
+                                    move || {
+                                        let next = !search_open.get_untracked();
+                                        search_open.set(next);
+                                        if !next {
+                                            query.set(String::new());
+                                        }
+                                    },
+                                ),
+                                cluster_icon(
+                                    Icon::Calendar,
+                                    || s().go_to_day.into(),
+                                    move || sheets.jump.set(true),
+                                ),
+                                // The primary way money is recorded keeps explicit words
+                                // inside the shared top-right action capsule.
+                                cluster_action(
+                                    None,
+                                    || crate::i18n::statement_import::title().into(),
+                                    None,
+                                    || crate::nav::push(crate::nav::Route::StatementImport),
+                                ),
+                            ])),
                     )
-                    .child(toolbar_cluster(vec![
-                        cluster_icon(
-                            Icon::Calendar,
-                            || s().go_to_day.into(),
-                            move || sheets.jump.set(true),
-                        ),
-                        // The primary way money is recorded keeps explicit words
-                        // inside the shared top-right action capsule.
-                        cluster_action(
-                            None,
-                            || crate::i18n::statement_import::title().into(),
-                            None,
-                            || crate::nav::push(crate::nav::Route::StatementImport),
-                        ),
-                    ])),
+                    .child(when(
+                        move || search_open.get(),
+                        move || {
+                            view()
+                                .flex_row()
+                                .items_center()
+                                .gap_2()
+                                .child(
+                                    crate::ui::field::text_input(query)
+                                        .label(|| {
+                                            crate::i18n::statement_import::copy(
+                                                "Search records",
+                                                "搜索记录",
+                                            )
+                                        })
+                                        .placeholder(|| {
+                                            crate::i18n::statement_import::copy(
+                                                "Payee, category, or food…",
+                                                "搜索商户、分类或食物…",
+                                            )
+                                            .to_owned()
+                                        })
+                                        .flex_1()
+                                        .min_w(px(0.0)),
+                                )
+                                .child(when(
+                                    move || !query.with(String::is_empty),
+                                    move || {
+                                        IconBtn::new(Icon::Close, || s().close.into())
+                                            .on_press(move || query.set(String::new()))
+                                    },
+                                ))
+                        },
+                    )),
             )
             .child(
                 when(
                     move || focus.get().is_some(),
-                    move || focus_bar(focus, days),
+                    move || focus_bar(focus, filter, days),
                 )
                 .otherwise(move || {
                     segmented(
@@ -272,20 +375,36 @@ pub fn records_tab() -> impl IntoElement {
     )
 }
 
-/// Over a focused day: its short date, steps to the days with records before and after it,
-/// and All days back to the whole list.
-fn focus_bar(focus: Signal<Option<Day>>, days: Memo<Vec<DayRecords>>) -> impl IntoElement {
+/// Over a focused day: its short date, steps to the days matching `filter`
+/// before and after it, and All days back to the whole list.
+fn focus_bar(
+    focus: Signal<Option<Day>>,
+    filter: Signal<Filter>,
+    days: Memo<Vec<DayRecords>>,
+) -> impl IntoElement {
     // Days are newest first: the next index is the earlier day.
+    let matches_filter = |r: &DayRecords, f: Filter| match f {
+        Filter::All => true,
+        Filter::Transactions => r.entries.iter().any(|e| matches!(e, Entry::Transaction(_))),
+        Filter::Meals => r.meals > 0,
+        Filter::Weight => r.weight.is_some(),
+    };
     let step = move |earlier: bool| {
         let day = focus.get()?;
+        let active_filter = filter.get();
         days.with(|d| {
-            let at = d.iter().position(|r| r.day == day)?;
+            let matching: Vec<Day> = d
+                .iter()
+                .filter(|r| r.day == day || matches_filter(r, active_filter))
+                .map(|r| r.day)
+                .collect();
+            let at = matching.iter().position(|d| *d == day)?;
             let to = if earlier {
                 at.checked_add(1)?
             } else {
                 at.checked_sub(1)?
             };
-            d.get(to).map(|r| r.day)
+            matching.get(to).copied()
         })
     };
     view()
@@ -343,9 +462,15 @@ fn day_header(records: &DayHeader) -> impl IntoElement + use<> {
             .flex_row()
             .items_center()
             .gap(px(4.0))
-            .min_h(px(48.0))
+            .min_h(px(30.0))
             .px(px(10.0))
             .rounded_full()
+            .hit_slop(EdgeInsets {
+                top: px(9.0),
+                bottom: px(9.0),
+                left: px(4.0),
+                right: px(4.0),
+            })
             .bg(color::SURFACE_2)
             .active(|s| s.bg(color::SUNKEN))
             .accessibility_label({
@@ -365,14 +490,32 @@ fn day_header(records: &DayHeader) -> impl IntoElement + use<> {
                     .text_color(color::BODY),
             )
     });
+    let mut parts: Vec<String> = Vec::new();
+    if let Some(amount) = records.spending {
+        parts.push(format!(
+            "{} {}",
+            s().spending,
+            crate::ui::currency::format(amount, navi_finance::currency::Currency::CNY)
+        ));
+    }
+    if let Some(kcal) = kcal {
+        parts.push(kcal);
+    }
+    for (currency, amount) in &records.foreign_spending {
+        parts.push(format!(
+            "{} {}",
+            s().spending,
+            crate::ui::currency::format(*amount, *currency)
+        ));
+    }
     view()
-        .gap_3()
+        .gap_1()
         .child(
             view()
                 .flex_row()
                 .items_center()
                 .gap_2()
-                .min_h(px(32.0))
+                .min_h(px(30.0))
                 .child(
                     text(title)
                         .typo(Type::Headline)
@@ -383,41 +526,29 @@ fn day_header(records: &DayHeader) -> impl IntoElement + use<> {
                 )
                 .child(weight),
         )
-        // One meta row under the day's title: spending, intake, each foreign
-        // currency's own line. No negative margins.
-        .child(
-            (records.spending.is_some() || kcal.is_some() || !records.foreign_spending.is_empty())
-                .then(|| {
+        .child((!parts.is_empty()).then(|| {
+            view()
+                .flex_row()
+                .flex_wrap()
+                .items_center()
+                .gap_2()
+                .children(parts.into_iter().enumerate().map(|(idx, part)| {
                     view()
                         .flex_row()
-                        .flex_wrap()
-                        .gap_3()
-                        .child(records.spending.map(|amount| {
-                            text(format!(
-                                "{} ¥{}",
-                                s().spending,
-                                crate::ui::currency::grouped(amount)
-                            ))
-                            .typo(Type::Subhead)
-                            .tabular_nums()
-                            .text_color(color::MUTED)
+                        .items_center()
+                        .gap_2()
+                        .child((idx > 0).then(|| {
+                            text("·")
+                                .typo(Type::Subhead)
+                                .text_color(color::FAINT)
+                                .accessibility_elements_hidden(true)
                         }))
-                        .child(kcal.map(|kcal| {
-                            text(kcal)
+                        .child(
+                            text(part)
                                 .typo(Type::Subhead)
                                 .tabular_nums()
-                                .text_color(color::MUTED)
-                        }))
-                        .children(records.foreign_spending.iter().map(|(currency, amount)| {
-                            text(format!(
-                                "{} {}",
-                                s().spending,
-                                crate::ui::currency::format(*amount, *currency)
-                            ))
-                            .typo(Type::Subhead)
-                            .tabular_nums()
-                            .text_color(color::MUTED)
-                        }))
-                }),
-        )
+                                .text_color(color::MUTED),
+                        )
+                }))
+        }))
 }

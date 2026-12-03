@@ -5,13 +5,14 @@ use nsh_core::{element::AutoCapitalize, prelude::*};
 
 use crate::{
     data::{
+        clock,
         garmin::{self, Failure, SyncState},
         tasks,
     },
     domain::garmin::Region,
-    i18n::s,
+    i18n::{s, statement_import::copy},
     ui::{
-        Btn, Icon, Size, color,
+        Btn, Icon, Size, Type, Typo, color,
         field::{field, note, text_input},
     },
 };
@@ -51,28 +52,83 @@ pub fn garmin_section() -> impl IntoElement {
         signal(false),
         view().gap_4().child(
             when(garmin::connected, move || {
-                view().gap_3().child(
-                    Btn::secondary()
-                        .size(Size::Small)
-                        .label(|| s().garmin_disconnect.into())
-                        .on_press(garmin::disconnect)
-                        .self_start(),
-                )
+                view()
+                    .gap_3()
+                    .child(when(
+                        || garmin::last_sync_ms().is_some(),
+                        || {
+                            text(|| {
+                                let ms = garmin::last_sync_ms().unwrap_or_default();
+                                format!(
+                                    "{} · {} {}",
+                                    copy("Last synced", "上次同步"),
+                                    s().short_date(clock::day_of(ms)),
+                                    clock::time_label(ms)
+                                )
+                            })
+                            .typo(Type::Caption)
+                            .tabular_nums()
+                            .text_color(color::MUTED)
+                        },
+                    ))
+                    .child(
+                        view()
+                            .flex_row()
+                            .flex_wrap()
+                            .gap_2()
+                            .child(
+                                Btn::tonal()
+                                    .size(Size::Small)
+                                    .icon(Icon::Refresh)
+                                    .label(|| copy("Sync now", "立即同步").into())
+                                    .busy(|| garmin::sync_state() == SyncState::Syncing)
+                                    .on_press(|| {
+                                        tasks::spawn_app(garmin::refresh(true));
+                                    }),
+                            )
+                            .child(
+                                Btn::secondary()
+                                    .size(Size::Small)
+                                    .label(|| s().garmin_disconnect.into())
+                                    .on_press(garmin::disconnect),
+                            ),
+                    )
             })
             .otherwise(move || {
+                let show_key = signal(false);
                 view()
                     .gap_3()
                     .child(field(
                         || s().garmin_key,
-                        text_input(key)
-                            .masked(|| true)
-                            .auto_capitalize(AutoCapitalize::None)
-                            .auto_correct(false)
-                            .placeholder(|| s().garmin_key_placeholder.to_owned())
-                            .style_when(
-                                move || failure.get().is_some(),
-                                |s| s.border_color(color::DANGER),
-                            ),
+                        view()
+                            .flex_row()
+                            .items_center()
+                            .gap_2()
+                            .child(
+                                text_input(key)
+                                    .masked(move || !show_key.get())
+                                    .auto_capitalize(AutoCapitalize::None)
+                                    .auto_correct(false)
+                                    .placeholder(|| s().garmin_key_placeholder.to_owned())
+                                    .style_when(
+                                        move || failure.get().is_some(),
+                                        |s| s.border_color(color::DANGER),
+                                    )
+                                    .flex_1()
+                                    .min_w(px(0.0)),
+                            )
+                            .child(dynamic(move || {
+                                let shown = show_key.get();
+                                untracked(|| {
+                                    crate::ui::IconBtn::new(
+                                        if shown { Icon::EyeOff } else { Icon::Eye },
+                                        move || {
+                                            if shown { s().hide_key } else { s().show_key }.into()
+                                        },
+                                    )
+                                    .on_press(move || show_key.set(!shown))
+                                })
+                            })),
                     ))
                     .child(note(
                         move || {

@@ -90,32 +90,41 @@ fn sources(fields: &[FieldEvidence]) -> AnyElement {
                 .gap_1()
                 .children(fields.iter().enumerate().map(|(index, item)| {
                     let title = format!("{} · {}", label(&item.field), source_label(&item.source));
+                    let active = move || selected.get() == Some(index);
                     nsh_base::button()
                         .accessibility_label({
                             let title = title.clone();
                             move || Some(title.clone().into())
                         })
-                        .expanded(move || Some(selected.get() == Some(index)))
+                        .expanded(move || Some(active()))
                         .on_press(move || {
                             selected.update(|open| *open = (*open != Some(index)).then_some(index))
                         })
-                        .min_h(px(44.0))
-                        .px_2()
-                        .rounded(px(radius::BADGE))
+                        .min_h(px(30.0))
+                        .px(px(10.0))
+                        .rounded_full()
+                        .hit_slop(EdgeInsets {
+                            top: px(9.0),
+                            bottom: px(9.0),
+                            left: px(2.0),
+                            right: px(2.0),
+                        })
                         .justify_center()
                         .bg(move || {
-                            if selected.get() == Some(index) {
+                            if active() {
                                 color::ACCENT_SOFT
                             } else {
-                                AdaptiveColor::TRANSPARENT
+                                color::SURFACE_2
                             }
                         })
                         .focus_visible(|s| s.outline(px(2.0)).outline_color(color::INK))
-                        .child(
-                            text(title)
-                                .typo(Type::Caption)
-                                .text_color(color::ACCENT_INK),
-                        )
+                        .child(text(title).typo(Type::Caption).text_color(move || {
+                            if active() {
+                                color::ACCENT_INK
+                            } else {
+                                color::MUTED
+                            }
+                        }))
                 })),
         )
         .child(dynamic(move || {

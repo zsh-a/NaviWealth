@@ -70,11 +70,19 @@ export interface Start {
 export interface Palette {
   canvas: string;
   surface: string;
+  surface2: string;
   ink: string;
   muted: string;
+  faint: string;
   line: string;
+  lineStrong: string;
   well: string;
   danger: string;
+  dangerSoft: string;
+  caution: string;
+  cautionSoft: string;
+  accentSoft: string;
+  accentInk: string;
   action: string;
   actionPressed: string;
   onAction: string;

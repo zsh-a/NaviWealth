@@ -21,49 +21,49 @@ pub mod color {
         AdaptiveColor::rgb(light, dark)
     }
 
-    /// The page: a quiet near-white / near-black.
-    pub const CANVAS: AdaptiveColor = c(0xFAFAF8, 0x0A0A0C);
+    /// The page: a warm fine-paper near-white / deep obsidian near-black.
+    pub const CANVAS: AdaptiveColor = c(0xF8F7F4, 0x0B0B0D);
     /// Objects on the page: sheets, the rows of a group, a pending draft.
-    pub const SURFACE: AdaptiveColor = c(0xFFFFFF, 0x161619);
+    pub const SURFACE: AdaptiveColor = c(0xFFFFFF, 0x16161A);
     /// A well inside a surface: detail rows, chips, quiet buttons.
-    pub const SURFACE_2: AdaptiveColor = c(0xF3F3F0, 0x1F1F24);
-    /// Fields and tracks: recessed beneath SURFACE in both appearances.
-    pub const SUNKEN: AdaptiveColor = c(0xEDEDEA, 0x111114);
+    pub const SURFACE_2: AdaptiveColor = c(0xF1EFEA, 0x202026);
+    /// Fields: recessed beneath SURFACE in both appearances.
+    pub const SUNKEN: AdaptiveColor = c(0xEAE7E0, 0x121216);
     /// Hairlines.
-    pub const LINE: AdaptiveColor = c(0xE6E6E2, 0x2A2A30);
+    pub const LINE: AdaptiveColor = c(0xE4E1DA, 0x2B2B33);
     /// Stronger edges: unchecked boxes, the grabber.
-    pub const LINE_STRONG: AdaptiveColor = c(0xD1D1CC, 0x42424A);
+    pub const LINE_STRONG: AdaptiveColor = c(0xCBC7BE, 0x454550);
 
     /// Titles and figures.
-    pub const INK: AdaptiveColor = c(0x111113, 0xF2F2F0);
+    pub const INK: AdaptiveColor = c(0x141413, 0xF3F2EE);
     /// Copy.
-    pub const BODY: AdaptiveColor = c(0x2B2B2F, 0xD8D8D5);
+    pub const BODY: AdaptiveColor = c(0x2C2B29, 0xD8D6D0);
     /// Secondary text.
-    pub const MUTED: AdaptiveColor = c(0x6B6B70, 0x96969B);
+    pub const MUTED: AdaptiveColor = c(0x63615C, 0x989691);
     /// Tertiary marks and inactive controls; readable secondary text uses MUTED.
-    pub const FAINT: AdaptiveColor = c(0xA1A1A6, 0x5A5A5F);
+    pub const FAINT: AdaptiveColor = c(0x9C9992, 0x5E5D5A);
 
     /// The accent: cobalt, for the one action of a screen and for "now".
-    pub const ACCENT: AdaptiveColor = c(0x2F5BEA, 0x7C9BFF);
+    pub const ACCENT: AdaptiveColor = c(0x2A56E4, 0x7E9EFF);
     /// The accent as text or a glyph on light fills (the soft platter
     /// included), a step deeper so small labels keep their contrast.
-    pub const ACCENT_INK: AdaptiveColor = c(0x2448C8, 0x9FB5FF);
+    pub const ACCENT_INK: AdaptiveColor = c(0x2044BD, 0xA1B7FF);
     /// A soft accent fill: the chosen tab's platter, an accent chip.
-    pub const ACCENT_SOFT: AdaptiveColor = c(0xE1E6FB, 0x1B2140);
+    pub const ACCENT_SOFT: AdaptiveColor = c(0xE4E9FA, 0x1C2342);
 
     /// The primary action's fill: the accent.
     pub const ACTION: AdaptiveColor = ACCENT;
     /// Its pressed fill.
-    pub const ACTION_PRESSED: AdaptiveColor = c(0x2449C9, 0x6A88F0);
+    pub const ACTION_PRESSED: AdaptiveColor = c(0x2145BC, 0x6A8BF2);
     /// The top of its sheen.
-    pub const ACTION_SHEEN: AdaptiveColor = c(0x4A73F5, 0x93AEFF);
+    pub const ACTION_SHEEN: AdaptiveColor = c(0x456EF2, 0x96B0FF);
     /// Text and icons on the action fill.
-    pub const ON_ACTION: AdaptiveColor = c(0xFFFFFF, 0x0B0B0C);
+    pub const ON_ACTION: AdaptiveColor = c(0xFFFFFF, 0x0B0B0D);
 
     /// The tint of floating glass (the dock and its capture button).
-    pub const GLASS: AdaptiveColor = c(0xF6F6F4, 0x24242A);
+    pub const GLASS: AdaptiveColor = c(0xF5F3EE, 0x23232A);
     /// Secondary navigation text over translucent material (not ordinary surfaces).
-    pub const ON_GLASS_MUTED: AdaptiveColor = c(0x45454A, 0xB8B8BD);
+    pub const ON_GLASS_MUTED: AdaptiveColor = c(0x464440, 0xBAB8B2);
     /// Reflected light on the edge of a floating material.
     pub const GLASS_EDGE: AdaptiveColor = AdaptiveColor {
         light: super::rgba(0xFFFFFFD9).to_hsla(),
@@ -71,35 +71,36 @@ pub mod color {
     };
 
     /// Destructive actions and errors.
-    pub const DANGER: AdaptiveColor = c(0xB0262F, 0xFF6369);
-    pub const DANGER_SOFT: AdaptiveColor = c(0xFCEBEB, 0x3A1618);
-    /// Estimates to check.
-    pub const CAUTION: AdaptiveColor = c(0x8A5810, 0xFFC046);
-    pub const CAUTION_SOFT: AdaptiveColor = c(0xFFF3DA, 0x372809);
+    pub const DANGER: AdaptiveColor = c(0xB42830, 0xFF6B70);
+    pub const DANGER_SOFT: AdaptiveColor = c(0xFCEBEC, 0x3B171A);
+    /// Estimates to check and over-goal states.
+    pub const CAUTION: AdaptiveColor = c(0x88530A, 0xFFC34D);
+    pub const CAUTION_SOFT: AdaptiveColor = c(0xFDF1D8, 0x38290A);
     /// Done, connected.
-    pub const POSITIVE: AdaptiveColor = c(0x1F7350, 0x4CC38A);
+    pub const POSITIVE: AdaptiveColor = c(0x1B6D4B, 0x4FC890);
+    pub const POSITIVE_SOFT: AdaptiveColor = c(0xE3F4EC, 0x143326);
 
     /// Energy from protein: the full accent. The macronutrients are three
     /// steps of one accent ramp, so the ring reads as one quiet figure.
     pub const PROTEIN: AdaptiveColor = ACCENT;
-    /// Energy from carbohydrates: the accent at about 55%.
-    pub const CARBS: AdaptiveColor = c(0x8AA3F0, 0x495A92);
-    /// Energy from fat: the accent at about 26%.
-    pub const FAT: AdaptiveColor = c(0xC5D1F4, 0x2E375A);
+    /// Energy from carbohydrates: the accent at about 58%.
+    pub const CARBS: AdaptiveColor = c(0x7F9AEF, 0x5B73B8);
+    /// Energy from fat: the accent at about 28%, lifted in dark for legibility.
+    pub const FAT: AdaptiveColor = c(0xC2CFF5, 0x3D4C7A);
     /// A logged day in the month calendar at its fullest, from the same
     /// accent ramp; lighter days fade it toward the surface.
-    pub const HEAT: AdaptiveColor = c(0x9FB3F2, 0x3E4E85);
-    /// Five-step cobalt-to-stone ramp for asset distribution segments, keeping
-    /// the Instrument monochrome language across both light and dark surfaces.
+    pub const HEAT: AdaptiveColor = c(0x93A9F0, 0x4B5FA0);
+    /// Five-step cobalt-to-stone ramp for asset distribution segments, strictly
+    /// monotonic in luminance across both light and dark surfaces.
     pub const ALLOCATION: [AdaptiveColor; 5] = [
         ACCENT,
-        c(0x5E80EE, 0x5A78D9),
-        c(0x95ADF4, 0x425699),
-        c(0xC5D2F6, 0x2F3B66),
-        c(0xB8B8C0, 0x54545E),
+        c(0x5579EB, 0x6280DC),
+        c(0x88A3F2, 0x4C65B4),
+        c(0xB4C4F5, 0x3D4F8A),
+        c(0xA8A59E, 0x3A3D47),
     ];
-    /// The ring's empty track.
-    pub const TRACK: AdaptiveColor = SUNKEN;
+    /// Empty tracks for rings, ribbons and bar charts; distinct from CANVAS in dark.
+    pub const TRACK: AdaptiveColor = c(0xEAE7E0, 0x222229);
 
     /// Behind modal surfaces. The alpha is part of the material on both hosts.
     pub const SCRIM: AdaptiveColor = AdaptiveColor {
@@ -186,6 +187,8 @@ pub enum Type {
     Callout,
     /// Metadata, labels.
     Subhead,
+    /// Quiet semibold micro-labels (field titles, metric captions).
+    Label,
     /// Units, badges.
     Caption,
 }
@@ -205,6 +208,7 @@ impl Type {
             Type::Body => (15.5, 22.0, 400, 0.0),
             Type::Callout => (14.5, 20.0, 400, 0.0),
             Type::Subhead => (13.0, 18.0, 500, 0.0),
+            Type::Label => (12.0, 16.0, 600, 0.2),
             Type::Caption => (12.0, 16.0, 500, 0.1),
         }
     }
@@ -239,17 +243,15 @@ pub mod shadow {
 }
 
 /// Typefaces. The engine resolves a family from the app's registered font
-/// assets first, then the system. Both roles fall back to the platform sans
-/// until the app ships its own faces: put a `.ttf` in the crate's
-/// `assets/` directory, list it with `assets!()`, and set these constants
-/// to its family name — every text picks the change up through
-/// [`Typo`](crate::ui::Typo).
+/// assets first (`assets/AdwaitaSans-Regular.ttf`, variable Inter, SIL OFL 1.1),
+/// then falls back to the system sans for CJK and other scripts.
 pub mod font {
     /// Body, labels and controls.
     pub const TEXT: &str = "sans-serif";
-    /// The figures: Display and Figure sizes. A face with a tabular-minded
-    /// numeral set earns its keep here first.
-    pub const DISPLAY: &str = "sans-serif";
+    /// The figures: Display, Lead and Figure sizes. Variable Inter (`Adwaita Sans`)
+    /// gives light weights and tabular numerals an authored Instrument voice,
+    /// falling back to system sans for non-Latin units.
+    pub const DISPLAY: &str = "Adwaita Sans, sans-serif";
 }
 
 /// Motion: durations in ms, curves and springs. Reduced motion turns every

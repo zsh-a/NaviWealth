@@ -48,21 +48,40 @@ pub fn today_tab() -> impl IntoElement {
             );
         }
     });
-    scroll().flex_1().element_ref(&list).child(
-        view()
-            .px(px(space::GUTTER))
-            .pt_safe_area_plus(px(12.0))
-            .pb(move || px(crate::pages::home::dock_top_inset() + 12.0))
-            // Groups breathe more than their parts: 24 pt between the summary
-            // groups, 32 pt before the day's records.
-            .gap_6()
-            .child(header())
-            .child(hero::hero(day))
-            .child(drafts_section(false))
-            .child(vitals::vitals(day))
-            .child(view().mt_2().child(meal_list::meal_list(day)))
-            .child(setup_row()),
-    )
+    view()
+        .flex_1()
+        .relative()
+        .child(
+            scroll().flex_1().element_ref(&list).child(
+                view()
+                    .px(px(space::GUTTER))
+                    .pt_safe_area_plus(px(12.0))
+                    .pb(move || px(crate::pages::home::dock_top_inset() + 28.0))
+                    // Groups breathe more than their parts: 24 pt between the summary
+                    // groups, 32 pt before the day's records.
+                    .gap_6()
+                    .child(header())
+                    .child(hero::hero(day))
+                    .child(drafts_section(true))
+                    .child(vitals::vitals(day))
+                    .child(view().mt_2().child(meal_list::meal_list(day)))
+                    .child(setup_row()),
+            ),
+        )
+        .child(
+            // Soft top status-bar dissolve so scrolled content never collides with system icons.
+            view()
+                .absolute()
+                .top_0()
+                .left_0()
+                .right_0()
+                .h(move || px(safe_area().top.0 + 10.0))
+                .pointer_events(PointerEvents::None)
+                .accessibility_elements_hidden(true)
+                .bg_linear_to_b()
+                .gradient_from(color::CANVAS.opacity(0.95))
+                .gradient_to(color::CANVAS.opacity(0.0)),
+        )
 }
 
 /// Today's date and title, Assistant and Settings.

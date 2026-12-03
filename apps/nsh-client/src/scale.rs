@@ -108,12 +108,29 @@ impl Scale {
             let color = if dark { role.dark } else { role.light };
             format!("#{:08X}", u32::from(color.to_rgb()))
         };
-        json!({"canvas":hex(color::CANVAS),"surface":hex(color::SURFACE),
-            "ink":hex(color::INK),"muted":hex(color::MUTED),"line":hex(color::LINE),
-            "well":hex(color::SUNKEN),"danger":hex(color::DANGER),
-            "action":hex(color::ACTION),"actionPressed":hex(color::ACTION_PRESSED),
-            "onAction":hex(color::ON_ACTION),"positive":hex(color::POSITIVE),
-            "scrim":hex(color::SCRIM),"sheetRadius":radius::SHEET})
+        json!({
+            "canvas": hex(color::CANVAS),
+            "surface": hex(color::SURFACE),
+            "surface2": hex(color::SURFACE_2),
+            "ink": hex(color::INK),
+            "muted": hex(color::MUTED),
+            "faint": hex(color::FAINT),
+            "line": hex(color::LINE),
+            "lineStrong": hex(color::LINE_STRONG),
+            "well": hex(color::SUNKEN),
+            "danger": hex(color::DANGER),
+            "dangerSoft": hex(color::DANGER_SOFT),
+            "caution": hex(color::CAUTION),
+            "cautionSoft": hex(color::CAUTION_SOFT),
+            "accentSoft": hex(color::ACCENT_SOFT),
+            "accentInk": hex(color::ACCENT_INK),
+            "action": hex(color::ACTION),
+            "actionPressed": hex(color::ACTION_PRESSED),
+            "onAction": hex(color::ON_ACTION),
+            "positive": hex(color::POSITIVE),
+            "scrim": hex(color::SCRIM),
+            "sheetRadius": radius::SHEET
+        })
     }
 
     /// Whether the explicit body profile is ready for a measurement.

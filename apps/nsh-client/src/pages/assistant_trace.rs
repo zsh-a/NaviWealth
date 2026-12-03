@@ -107,17 +107,28 @@ pub(super) fn run_details(message: ReadSignal<Message>) -> impl IntoElement {
                         .text_color(tint)
                         .number_of_lines(1),
                 )
-                .child(
+                .child({
+                    let angle = animated_value(if untracked(|| open.get()) {
+                        std::f32::consts::PI
+                    } else {
+                        0.0
+                    });
+                    effect(move || {
+                        let target = if open.get() {
+                            std::f32::consts::PI
+                        } else {
+                            0.0
+                        };
+                        if untracked(reduce_motion) {
+                            angle.set(target);
+                        } else {
+                            angle.timing(target, motion::FAST, motion::SETTLE);
+                        }
+                    });
                     view()
-                        .rotate(move || {
-                            Radians(if open.get() {
-                                std::f32::consts::PI
-                            } else {
-                                0.0
-                            })
-                        })
-                        .child(icon(Icon::ChevronDown, 14.0, tint)),
-                ),
+                        .bind_transform(nsh_core::TransformKind::Rotate, &angle)
+                        .child(icon(Icon::ChevronDown, 14.0, tint))
+                }),
         )
         .child(when(
             move || open.get(),
@@ -299,13 +310,13 @@ fn tool_node(name: String, call_id: String, phase: ToolPhase, error: Option<Stri
                     .gap_2()
                     .child(icon(glyph, 14.0, tint))
                     .child(text(action).typo(Type::Subhead).text_color(color::INK))
-                    .child(text(name).typo(Type::Caption).text_color(color::MUTED)),
+                    .child(text(name).typo(Type::Caption).text_color(color::FAINT)),
             )
             .child(text(outcome).typo(Type::Caption).text_color(tint))
             .child((!call_id.is_empty()).then(|| {
                 text(format!("{} {call_id}", copy("Call ID", "调用 ID")))
                     .typo(Type::Caption)
-                    .text_color(color::MUTED)
+                    .text_color(color::FAINT)
             })),
     )
 }

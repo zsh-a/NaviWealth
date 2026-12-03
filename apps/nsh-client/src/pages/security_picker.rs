@@ -285,7 +285,7 @@ pub fn selector(open: Signal<bool>, choose: impl Fn(Entry) + Copy + 'static) -> 
                         close();
                     },
                 ),
-                search_actions(close),
+                view(),
             )
             .into_element()
         },

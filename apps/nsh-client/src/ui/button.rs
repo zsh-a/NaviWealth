@@ -86,6 +86,8 @@ impl Variant {
                 .lift(&shadow::ACTION),
             Variant::CaptureSave => element.lift(&shadow::ACTION),
             Variant::Secondary => element
+                .border(px(0.5))
+                .border_color(color::LINE)
                 .lift(&shadow::CONTACT)
                 .dark(|s| s.border_1().border_color(color::LINE)),
             Variant::Glass => element.backdrop_blur(px(18.0)),

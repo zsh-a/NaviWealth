@@ -149,7 +149,7 @@ pub fn file_group(passphrase: Signal<String>) -> impl IntoElement {
                     .typo(Type::Subhead)
                     .text_color(move || match message.get() {
                         Some(note) if note.ok => color::POSITIVE,
-                        _ => color::INK,
+                        _ => color::DANGER,
                     })
             },
         ))

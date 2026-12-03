@@ -409,28 +409,29 @@ chosen or system appearance.
 
 | Token | Light | Dark |
 |---|---|---|
-| `CANVAS` | `#FAFAF8` | `#0A0A0C` |
-| `SURFACE` | `#FFFFFF` | `#161619` |
-| `SURFACE_2` | `#F3F3F0` | `#1F1F24` |
-| `SUNKEN` / `TRACK` | `#EDEDEA` | `#111114` |
-| `LINE` | `#E6E6E2` | `#2A2A30` |
-| `LINE_STRONG` | `#D1D1CC` | `#42424A` |
-| `INK` | `#111113` | `#F2F2F0` |
-| `BODY` | `#2B2B2F` | `#D8D8D5` |
-| `MUTED` | `#6B6B70` | `#96969B` |
-| `FAINT` | `#A1A1A6` | `#5A5A5F` |
-| `ACCENT` / `ACTION` | `#2F5BEA` | `#7C9BFF` |
-| `ACCENT_INK` | `#2448C8` | `#9FB5FF` |
-| `ACCENT_SOFT` | `#E1E6FB` | `#1B2140` |
-| `ACTION_PRESSED` | `#2449C9` | `#6A88F0` |
-| `ACTION_SHEEN` | `#4A73F5` | `#93AEFF` |
-| `ON_ACTION` | `#FFFFFF` | `#0B0B0C` |
-| `GLASS` | `#F6F6F4` | `#24242A` |
-| `ON_GLASS_MUTED` | `#45454A` | `#B8B8BD` |
-| `DANGER` / `DANGER_SOFT` | `#B0262F` / `#FCEBEB` | `#FF6369` / `#3A1618` |
-| `CAUTION` / `CAUTION_SOFT` | `#8A5810` / `#FFF3DA` | `#FFC046` / `#372809` |
-| `POSITIVE` | `#1F7350` | `#4CC38A` |
-| `CARBS` / `FAT` / `HEAT` | `#8AA3F0` / `#C5D1F4` / `#9FB3F2` | `#495A92` / `#2E375A` / `#3E4E85` |
+| `CANVAS` | `#F8F7F4` | `#0B0B0D` |
+| `SURFACE` | `#FFFFFF` | `#16161A` |
+| `SURFACE_2` | `#F1EFEA` | `#202026` |
+| `SUNKEN` | `#EAE7E0` | `#121216` |
+| `TRACK` | `#EAE7E0` | `#222229` |
+| `LINE` | `#E4E1DA` | `#2B2B33` |
+| `LINE_STRONG` | `#CBC7BE` | `#454550` |
+| `INK` | `#141413` | `#F3F2EE` |
+| `BODY` | `#2C2B29` | `#D8D6D0` |
+| `MUTED` | `#63615C` | `#989691` |
+| `FAINT` | `#9C9992` | `#5E5D5A` |
+| `ACCENT` / `ACTION` | `#2A56E4` | `#7E9EFF` |
+| `ACCENT_INK` | `#2044BD` | `#A1B7FF` |
+| `ACCENT_SOFT` | `#E4E9FA` | `#1C2342` |
+| `ACTION_PRESSED` | `#2145BC` | `#6A8BF2` |
+| `ACTION_SHEEN` | `#456EF2` | `#96B0FF` |
+| `ON_ACTION` | `#FFFFFF` | `#0B0B0D` |
+| `GLASS` | `#F5F3EE` | `#23232A` |
+| `ON_GLASS_MUTED` | `#464440` | `#BAB8B2` |
+| `DANGER` / `DANGER_SOFT` | `#B42830` / `#FCEBEC` | `#FF6B70` / `#3B171A` |
+| `CAUTION` / `CAUTION_SOFT` | `#88530A` / `#FDF1D8` | `#FFC34D` / `#38290A` |
+| `POSITIVE` / `POSITIVE_SOFT` | `#1B6D4B` / `#E3F4EC` | `#4FC890` / `#143326` |
+| `CARBS` / `FAT` / `HEAT` | `#7F9AEF` / `#C2CFF5` / `#93A9F0` | `#5B73B8` / `#3D4C7A` / `#4B5FA0` |
 
 Use `MUTED` for readable secondary copy, labels, placeholders, missing-value
 dashes, macro percentages and past dates without records. Reserve `FAINT`
@@ -447,8 +448,10 @@ never marks a gain.
   net-worth change, a record's amount, a chart readout, the amount being
   entered), LargeTitle 30/36 600 (page titles), Title 20/600 (sheet titles,
   empty states), Figure 22/28 400 (figures among others), Headline 16/22 600
-  (rows and section headers), Body 15.5, Callout 14.5, Subhead 13, Caption
-  12; tabular numerals everywhere numbers move. Large numbers are light and
+  (rows and section headers), Body 15.5, Callout 14.5, Subhead 13, Label 12/16 600 +0.2 tracking, Caption
+  12; tabular numerals everywhere numbers move. Display, Lead and Figure roles
+  use bundled variable Inter (`assets/AdwaitaSans-Regular.ttf`, `"Adwaita Sans, sans-serif"`, SIL OFL 1.1)
+  so light weights and tabular figures carry an authored Instrument voice while falling back to system sans for CJK. Large numbers are light and
   small labels medium, so the figures lead without shouting.
 - **Numbers:** every standalone number is a `stat`: the whole part in ink,
   decimals one step quieter, the unit muted on the same baseline, a
@@ -574,7 +577,7 @@ labels and placeholders in `MUTED`, ink focus edge), `checkbox_row` /
 (centralized destructive confirmations), toast (ink pill with one action,
 usually Undo), `spinner`, `shimmer` + `skeleton`, `badge`, `empty_state`,
 `appear`, `stat` with `counted` (a figure easing to its new value),
-`macro_ribbon` and `macro_tiles`, the energy `ring` (an accent arc), and one
+`macro_ribbon` (shared across Today, Meal review and Review), the energy `ring` (an accent arc that turns `CAUTION` past 100%), and one
 icon family (24 pt line glyphs, plus four filled tab glyphs for the dock).
 Settings index rows use a 24 pt borderless icon column, 6 pt semantic status
 dots (`POSITIVE`, `CAUTION`, `DANGER`), title-aligned indented hairlines and

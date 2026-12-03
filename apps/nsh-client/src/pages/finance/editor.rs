@@ -245,13 +245,12 @@ fn editor(
         .child(when(
             move || panel.get() == Panel::Main && kept.with(|t| t.is_some()),
             move || {
-                Btn::ghost()
+                Btn::new(crate::ui::Variant::Danger)
                     .size(Size::Small)
                     .label(|| s().delete_transaction_action.into())
                     .disabled(move || asking.get())
                     .on_press(delete)
                     .accessibility_label(|| Some(s().delete_transaction.into()))
-                    .min_h(px(48.0))
             },
         ))
         .child(

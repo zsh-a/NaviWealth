@@ -58,7 +58,8 @@ pub fn drafts_section(heading: bool) -> impl IntoElement {
                         view().gap_2().children(drafts.into_iter().map(|draft| {
                             let legacy = use_context::<crate::LegacyCaptureMode>().is_some();
                             let sheets = super::home::Sheets::get();
-                            let title = match draft.status {
+                            let status = draft.status;
+                            let title = match status {
                                 crate::domain::capture::Status::Analyzing => s().capture_reading,
                                 crate::domain::capture::Status::Failed => s().capture_failed,
                                 crate::domain::capture::Status::Editing => s().capture_prompt,
@@ -68,6 +69,23 @@ pub fn drafts_section(heading: bool) -> impl IntoElement {
                                 s().capture_photo.to_owned()
                             } else {
                                 draft.input.clone()
+                            };
+                            let hint = detail.clone();
+                            let scale = animated_value(1.0);
+                            let leading: AnyElement = match status {
+                                crate::domain::capture::Status::Analyzing => {
+                                    crate::ui::feedback::spinner(20.0, color::ACCENT_INK)
+                                        .into_element()
+                                }
+                                crate::domain::capture::Status::Failed => {
+                                    icon(Icon::Alert, 20.0, color::DANGER).into_element()
+                                }
+                                crate::domain::capture::Status::Ready => {
+                                    icon(Icon::Check, 20.0, color::ACCENT_INK).into_element()
+                                }
+                                crate::domain::capture::Status::Editing => {
+                                    icon(Icon::Pencil, 20.0, color::MUTED).into_element()
+                                }
                             };
                             crate::ui::surface::row_button(move || {
                                 if legacy {
@@ -81,10 +99,32 @@ pub fn drafts_section(heading: bool) -> impl IntoElement {
                                     crate::ui::toast::show_toast(problem, None);
                                 }
                             })
+                            .on_press_down(move || {
+                                if !reduce_motion() {
+                                    scale.spring(motion::PRESS_SCALE_CARD, motion::PRESS);
+                                }
+                            })
+                            .on_press_up(move || {
+                                if reduce_motion() {
+                                    scale.set(1.0);
+                                } else {
+                                    scale.spring(1.0, motion::PRESS);
+                                }
+                            })
+                            .bind_scale(&scale)
                             .accessibility_label(move || Some(title.into()))
+                            .accessibility_hint(move || Some(hint.clone().into()))
                             .rounded(px(radius::CARD))
+                            .border_curve(BorderCurve::Continuous)
                             .bg(color::SURFACE)
-                            .child(icon(Icon::Pencil, 22.0, color::MUTED))
+                            .border(px(crate::ui::surface::HAIRLINE))
+                            .border_color(if status == crate::domain::capture::Status::Failed {
+                                color::DANGER.opacity(0.35)
+                            } else {
+                                color::LINE
+                            })
+                            .lift(&shadow::CONTACT)
+                            .child(leading)
                             .child(
                                 view()
                                     .gap_1()
@@ -93,7 +133,14 @@ pub fn drafts_section(heading: bool) -> impl IntoElement {
                                     .child(
                                         text(title)
                                             .typo(Type::Headline)
-                                            .text_color(color::INK)
+                                            .text_color(
+                                                if status == crate::domain::capture::Status::Failed
+                                                {
+                                                    color::DANGER
+                                                } else {
+                                                    color::INK
+                                                },
+                                            )
                                             .number_of_lines(1),
                                     )
                                     .child(
@@ -105,8 +152,8 @@ pub fn drafts_section(heading: bool) -> impl IntoElement {
                             )
                             .child(icon(
                                 Icon::ChevronRight,
-                                18.0,
-                                color::MUTED,
+                                15.0,
+                                color::FAINT,
                             ))
                         }))
                     })
@@ -144,7 +191,6 @@ fn card(draft: PendingMeal) -> impl IntoElement {
         Some(detail) => format!("{headline}, {detail}"),
         None => headline.clone(),
     });
-    // The AI's light as a 1.5 pt edge: a gradient behind an inset surface.
     nsh_base::button()
         .accessibility_label(move || Some(label.clone()))
         .on_press_down(move || {
@@ -153,23 +199,29 @@ fn card(draft: PendingMeal) -> impl IntoElement {
             }
         })
         .on_press_up(move || {
-            scale.spring(1.0, motion::PRESS);
+            if reduce_motion() {
+                scale.set(1.0);
+            } else {
+                scale.spring(1.0, motion::PRESS);
+            }
         })
         .on_press(move || nav::push(Route::Pending(id.clone())))
         .bind_scale(&scale)
-        .p(px(1.5))
         .rounded(px(radius::CARD))
-        .bg(color::LINE)
+        .border_curve(BorderCurve::Continuous)
+        .bg(color::SURFACE)
+        .border(px(crate::ui::surface::HAIRLINE))
+        .border_color(color::LINE)
         .lift(&shadow::CONTACT)
+        .focus_visible(|s| s.outline(px(2.0)).outline_color(color::INK))
+        .active(|s| s.bg(color::SURFACE_2))
         .child(
             view()
                 .flex_row()
                 .items_center()
                 .gap(px(14.0))
-                .p(px(10.5))
+                .p(px(12.0))
                 .pr(px(14.0))
-                .rounded(px(radius::CARD - 1.5))
-                .bg(color::SURFACE)
                 .child(thumbnail(draft.photo.clone()))
                 .child(
                     view()

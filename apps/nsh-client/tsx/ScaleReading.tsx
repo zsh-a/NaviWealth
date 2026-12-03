@@ -65,9 +65,10 @@ export function ScaleReading(props: {
         <Text
           accessibilityLabel={`${metric.label} ${metric.value}${metric.unit ?? ""}`}
           style={{
-            fontSize: 26,
-            lineHeight: 33,
-            fontWeight: 500,
+            fontSize: 24,
+            lineHeight: 30,
+            fontWeight: 400,
+            letterSpacing: -0.3,
             fontVariant: ["tabular-nums"],
             color: palette().ink,
           }}
@@ -284,9 +285,25 @@ export function ScaleReading(props: {
         </View>
       </If>
       <If when={props.replacement()}>
-        <Text style={{ fontSize: 15, lineHeight: 22, color: palette().ink }}>
-          {`${labels.replace} ${reading().existing_kg?.toFixed(1)} kg`}
-        </Text>
+        <View
+          style={{
+            backgroundColor: palette().cautionSoft,
+            borderRadius: 12,
+            paddingHorizontal: 14,
+            paddingVertical: 10,
+          }}
+        >
+          <Text
+            style={{
+              fontSize: 14,
+              lineHeight: 20,
+              fontWeight: 500,
+              color: palette().caution,
+            }}
+          >
+            {`${labels.replace} ${reading().existing_kg?.toFixed(1)} kg`}
+          </Text>
+        </View>
       </If>
     </View>
   );

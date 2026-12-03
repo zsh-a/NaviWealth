@@ -54,15 +54,15 @@ pub(crate) fn money_hero(
     view()
         .flex_row()
         .items_baseline()
-        .flex_wrap()
         .min_w(px(0.0))
         .accessible(true)
         .label(move || crate::ui::currency::format(value, currency))
         .child((value < 0).then(|| {
             text("−")
-                .typo(Type::Figure)
+                .typo(Type::Lead)
                 .font_weight(FontWeight::LIGHT)
                 .text_color(color::BODY)
+                .mr(px(1.0))
         }))
         .child(
             text(prefix)
@@ -85,6 +85,8 @@ pub(crate) fn money_hero(
             text(format!(".{fraction}"))
                 .typo(Type::Figure)
                 .font_weight(FontWeight::LIGHT)
+                .flex_shrink_0()
+                .number_of_lines(1)
                 .tabular_nums()
                 .text_color(color::MUTED),
         )

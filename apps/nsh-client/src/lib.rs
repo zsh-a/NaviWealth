@@ -30,6 +30,7 @@ use crate::{
 #[native_module("naviwealth/native")]
 fn native(registry: &mut Registry) {
     registry
+        .assets(assets!())
         .register::<App>()
         .module::<scale::Scale>()
         .module::<updates::Updates>();

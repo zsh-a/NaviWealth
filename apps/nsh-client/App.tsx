@@ -35,6 +35,8 @@ function MixedApp() {
           backgroundColor: palette().surface,
           borderTopLeftRadius: palette().sheetRadius,
           borderTopRightRadius: palette().sheetRadius,
+          borderTopWidth: 0.75,
+          borderColor: palette().line,
         }}
         backdropStyle={{ backgroundColor: palette().scrim }}
       >

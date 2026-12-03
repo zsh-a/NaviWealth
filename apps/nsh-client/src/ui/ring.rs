@@ -30,8 +30,13 @@ pub fn goal_ring(
         if fraction() <= 0.0 {
             return track;
         }
+        let arc_tint = if fraction() > 1.0 {
+            color::CAUTION
+        } else {
+            color::ACCENT
+        };
         track
-            .stroke_color(nsh_core::prelude::color(color::ACCENT))
+            .stroke_color(nsh_core::prelude::color(arc_tint))
             .begin_path()
             .arc(center, center, radius, -FRAC_PI_2, &end)
             .stroke()

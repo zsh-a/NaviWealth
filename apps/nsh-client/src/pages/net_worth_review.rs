@@ -48,6 +48,7 @@ struct Detail {
     title: String,
     amount: i64,
     transaction: Option<String>,
+    holding: Option<String>,
 }
 
 pub fn net_worth_section(days: Memo<Vec<Day>>) -> impl IntoElement {
@@ -68,13 +69,36 @@ pub fn net_worth_section(days: Memo<Vec<Day>>) -> impl IntoElement {
             let start_day = days[0].plus_days(-1);
             untracked(move || match outcome {
                 None => view().into_element(),
-                Some(Outcome::Missing(missing)) => frame()
-                    .child(
-                        text(s().net_worth_missing(&missing))
-                            .typo(Type::Subhead)
-                            .text_color(color::MUTED),
-                    )
-                    .into_element(),
+                Some(Outcome::Missing(missing)) => {
+                    let first_missing = missing.first().copied();
+                    frame()
+                        .child(
+                            row_button(move || {
+                                crate::nav::push(match first_missing {
+                                    Some(currency) => crate::nav::Route::ExchangeRate(currency),
+                                    None => crate::nav::Route::PricesAndRates(None),
+                                });
+                            })
+                            .mx(px(-PRESS_BLEED))
+                            .px(px(PRESS_BLEED))
+                            .min_h(px(48.0))
+                            .py_2()
+                            .rounded(px(radius::FIELD))
+                            .child(
+                                text(s().net_worth_missing(&missing))
+                                    .flex_1()
+                                    .min_w(px(0.0))
+                                    .typo(Type::Subhead)
+                                    .text_color(color::CAUTION),
+                            )
+                            .child(crate::ui::icon(
+                                crate::ui::Icon::ChevronRight,
+                                15.0,
+                                color::FAINT,
+                            )),
+                        )
+                        .into_element()
+                }
                 Some(Outcome::Complete(a)) => complete(a, start_day, edit, shown).into_element(),
             })
         }))
@@ -166,17 +190,17 @@ fn details(a: &Attribution, part: Part) -> Vec<Detail> {
             let book = finance::holdings_snapshot();
             a.holdings
                 .iter()
-                .map(|(id, amount)| Detail {
-                    title: book
-                        .securities
-                        .iter()
-                        .find(|security| security.id == *id)
-                        .map_or_else(
+                .map(|(id, amount)| {
+                    let found = book.securities.iter().find(|security| security.id == *id);
+                    Detail {
+                        title: found.map_or_else(
                             || s().net_worth_other_investments().to_owned(),
                             |security| security.name.clone(),
                         ),
-                    amount: *amount,
-                    transaction: None,
+                        amount: *amount,
+                        transaction: None,
+                        holding: found.map(|security| security.id.clone()),
+                    }
                 })
                 .collect()
         }
@@ -195,6 +219,7 @@ fn details(a: &Attribution, part: Part) -> Vec<Detail> {
                         title: format!("{title} · {}", s().short_date(Day(c.day))),
                         amount: c.amount,
                         transaction: Some(c.transaction.clone()),
+                        holding: None,
                     }
                 })
                 .collect()
@@ -343,8 +368,8 @@ fn part_row(
                 .pb(px(4.0))
                 .children(details.iter().map(|d| {
                     let row = line(d.title.clone(), None, d.amount, Type::Subhead, color::BODY);
-                    match d.transaction.clone() {
-                        Some(id) => row_button(move || edit.set(Some(id.clone())))
+                    match (d.transaction.clone(), d.holding.clone()) {
+                        (Some(id), _) => row_button(move || edit.set(Some(id.clone())))
                             .mx(px(-PRESS_BLEED))
                             .px(px(PRESS_BLEED))
                             .min_h(px(48.0))
@@ -352,7 +377,22 @@ fn part_row(
                             .rounded(px(radius::FIELD))
                             .child(row)
                             .into_element(),
-                        None => view()
+                        (None, Some(holding_id)) => row_button(move || {
+                            crate::nav::push(crate::nav::Route::Holding(holding_id.clone()));
+                        })
+                        .mx(px(-PRESS_BLEED))
+                        .px(px(PRESS_BLEED))
+                        .min_h(px(48.0))
+                        .py(px(6.0))
+                        .rounded(px(radius::FIELD))
+                        .child(row)
+                        .child(crate::ui::icon(
+                            crate::ui::Icon::ChevronRight,
+                            15.0,
+                            color::FAINT,
+                        ))
+                        .into_element(),
+                        (None, None) => view()
                             .min_h(px(40.0))
                             .flex_row()
                             .items_center()

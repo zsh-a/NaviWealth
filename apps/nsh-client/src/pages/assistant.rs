@@ -24,7 +24,7 @@ use crate::{
     nav::{self, Route},
     ui::{
         Btn, Icon, IconBtn, Lift, Size, Type, Typo, Variant, color,
-        feedback::{appear, confirm_discard, empty_state, spinner},
+        feedback::{Tone, appear, badge, confirm_discard, empty_state, spinner},
         field::{composer_input, field, text_input},
         icon, space,
         surface::{HAIRLINE, card, hairline, row_button, section},
@@ -238,6 +238,27 @@ pub(crate) fn page() -> NavPage {
                                     })
                                     .on_press(back),
                                 )
+                                .child(
+                                    text(move || {
+                                        let name = assistant::current_view()
+                                            .map(|s| s.title)
+                                            .unwrap_or_default();
+                                        let trimmed = name.trim();
+                                        if trimmed.is_empty()
+                                            || trimmed == "New conversation"
+                                            || trimmed == "新对话"
+                                        {
+                                            String::new()
+                                        } else {
+                                            trimmed.to_owned()
+                                        }
+                                    })
+                                    .flex_1()
+                                    .min_w(px(0.0))
+                                    .typo(Type::Headline)
+                                    .text_color(color::INK)
+                                    .number_of_lines(1),
+                                )
                                 .child(crate::ui::toolbar::toolbar_cluster(vec![
                                     crate::ui::toolbar::cluster_action(
                                         Some(Icon::List),
@@ -319,7 +340,7 @@ pub(crate) fn page() -> NavPage {
                                                 .gap_4()
                                                 .child(when(
                                                     || visible_messages().is_empty(),
-                                                    empty,
+                                                    move || empty(input, error),
                                                 ))
                                                 .child(when(
                                                     move || visible_messages().len() > shown.get(),
@@ -362,11 +383,29 @@ pub(crate) fn page() -> NavPage {
                                                             .items_center()
                                                             .gap_2()
                                                             .py_1()
-                                                            .child(spinner(14.0, color::ACCENT_INK))
+                                                            .child(dynamic(|| {
+                                                                if assistant::busy() {
+                                                                    spinner(14.0, color::ACCENT_INK)
+                                                                        .into_element()
+                                                                } else {
+                                                                    icon(
+                                                                        Icon::Alert,
+                                                                        14.0,
+                                                                        color::CAUTION,
+                                                                    )
+                                                                    .into_element()
+                                                                }
+                                                            }))
                                                             .child(
                                                                 text(assistant::status_text)
                                                                     .typo(Type::Subhead)
-                                                                    .text_color(color::MUTED),
+                                                                    .text_color(move || {
+                                                                        if assistant::busy() {
+                                                                            color::MUTED
+                                                                        } else {
+                                                                            color::CAUTION
+                                                                        }
+                                                                    }),
                                                             )
                                                     },
                                                 ))
@@ -498,7 +537,35 @@ fn photo_lightbox(preview_photo: Signal<Option<String>>) -> impl IntoElement {
     )
 }
 
-fn empty() -> impl IntoElement {
+fn empty(input: Signal<String>, error: Signal<Option<String>>) -> impl IntoElement {
+    let starter = move |label: fn() -> &'static str, prompt: fn() -> &'static str| {
+        button()
+            .on_press(move || {
+                let text_val = prompt().to_owned();
+                input.set(text_val.clone());
+                report(error, assistant::set_composer(text_val));
+            })
+            .min_h(px(36.0))
+            .px_3()
+            .py(px(6.0))
+            .rounded_full()
+            .hit_slop(EdgeInsets {
+                top: px(6.0),
+                bottom: px(6.0),
+                left: px(2.0),
+                right: px(2.0),
+            })
+            .bg(color::SURFACE)
+            .border(px(HAIRLINE))
+            .border_color(color::LINE)
+            .active(|s| s.bg(color::SURFACE_2))
+            .child(
+                text(label)
+                    .typo(Type::Subhead)
+                    .text_color(color::BODY)
+                    .number_of_lines(1),
+            )
+    };
     view()
         .items_center()
         .gap_3()
@@ -533,6 +600,48 @@ fn empty() -> impl IntoElement {
             .text_center()
             .max_w(px(300.0)),
         )
+        .child(when(
+            assistant::ready,
+            move || {
+                view()
+                    .items_center()
+                    .gap_3()
+                    .pt_2()
+                    .child(
+                        view()
+                            .flex_row()
+                            .flex_wrap()
+                            .justify_center()
+                            .gap_2()
+                            .child(starter(
+                                || copy("Log an expense", "记一笔消费"),
+                                || copy("Lunch 35 CNY ", "午饭花了 35 元 "),
+                            ))
+                            .child(starter(
+                                || copy("Log a meal", "记录一餐"),
+                                || copy("Breakfast: two eggs and milk", "早餐：两个鸡蛋和一杯牛奶"),
+                            ))
+                            .child(starter(
+                                || copy("This week's summary", "回顾本周"),
+                                || copy(
+                                    "Summarize my spending and intake this week",
+                                    "帮我总结这周的支出和饮食摄入",
+                                ),
+                            )),
+                    )
+                    .child(
+                        text(|| {
+                            copy(
+                                "Use + below for manual entry, favorites, or statement import.",
+                                "点下方 ＋ 可手动记录、使用收藏餐食或导入账单。",
+                            )
+                        })
+                        .typo(Type::Caption)
+                        .text_color(color::MUTED)
+                        .text_center(),
+                    )
+            },
+        ))
         .child(when(
             || !assistant::ready(),
             || {
@@ -660,11 +769,15 @@ fn message_row(message: ReadSignal<Message>) -> impl IntoElement {
                         .bg(color::SURFACE_2)
                         .border(px(HAIRLINE))
                         .border_color(color::LINE)
-                        .rounded(px(18.0))
+                        .rounded(px(radius::CARD))
                         .border_curve(BorderCurve::Continuous)
                         .px_4()
                         .py(px(10.0))
-                        .child(message_markdown(message, color::INK))
+                        .child(
+                            text(move || message.with(|m| m.text.clone()))
+                                .typo(Type::Body)
+                                .text_color(color::INK),
+                        )
                 },
             ))
             .into_element()
@@ -1000,7 +1113,15 @@ fn composer(
                                         favorites.set(true);
                                     }),
                                 ))
-                                .child(view().flex_1()),
+                                .child(tile(
+                                    Icon::Receipt,
+                                    crate::i18n::statement_import::title,
+                                    None,
+                                    Box::new(move || {
+                                        options.set(false);
+                                        nav::push(Route::StatementImport);
+                                    }),
+                                )),
                         ),
                 )
             },
@@ -1150,7 +1271,7 @@ fn composer(
                                     .size(Size::Small)
                                     .label(|| copy("Stop", "停止").into())
                                     .on_press(assistant::cancel)
-                                    .min_h(px(44.0))
+                                    .min_h(px(48.0))
                                     .into_element()
                             } else {
                                 IconBtn::new(Icon::Send, || copy("Send message", "发送消息").into())
@@ -1257,7 +1378,28 @@ fn pick_photos(picking: Signal<bool>, error: Signal<Option<String>>) {
 }
 
 fn send(input: Signal<String>, error: Signal<Option<String>>) {
-    match assistant::send(input.get_untracked()) {
+    let text = input.get_untracked();
+    // If an unresolved question card already has staged option choices, submit
+    // them together with the typed answer instead of silently bypassing them.
+    if let Some((pending_id, answers)) = assistant::current_view().and_then(|session| {
+        session.pending.into_iter().find_map(|p| match p.kind {
+            assistant::PendingKind::Questions { answers, .. } if !answers.is_empty() => {
+                Some((p.id, answers))
+            }
+            _ => None,
+        })
+    }) {
+        match assistant::answer_questions(&pending_id, answers, text) {
+            Ok(()) => {
+                input.set(String::new());
+                error.set(None);
+                dismiss_keyboard();
+            }
+            Err(problem) => error.set(Some(problem)),
+        }
+        return;
+    }
+    match assistant::send(text) {
         Ok(()) => {
             input.set(String::new());
             error.set(None);
@@ -1374,9 +1516,31 @@ fn questions(
             view()
                 .gap_2()
                 .child(
-                    text(question.text)
-                        .typo(Type::Headline)
-                        .text_color(color::INK),
+                    view()
+                        .flex_row()
+                        .items_baseline()
+                        .justify_between()
+                        .gap_2()
+                        .child(
+                            text(question.text)
+                                .flex_1()
+                                .min_w(px(0.0))
+                                .typo(Type::Headline)
+                                .text_color(color::INK),
+                        )
+                        .child(
+                            text(if question.required {
+                                copy("Required", "必选")
+                            } else {
+                                copy("Optional", "可选")
+                            })
+                            .typo(Type::Caption)
+                            .text_color(if question.required {
+                                color::CAUTION
+                            } else {
+                                color::MUTED
+                            }),
+                        ),
                 )
                 .child((!question.reason.is_empty()).then(|| {
                     text(question.reason)
@@ -1644,20 +1808,60 @@ fn history(panel: Signal<Panel>, error: Signal<Option<String>>) -> impl IntoElem
                                                                 }
                                                             }),
                                                     )
-                                                    .child(when(
-                                                        move || {
-                                                            session.with(|s| s.updated_at_ms > 0)
-                                                        },
-                                                        move || {
-                                                            text(move || {
-                                                                s().short_date(clock::day_of(
-                                                                    session.get().updated_at_ms,
-                                                                ))
-                                                            })
-                                                            .typo(Type::Caption)
-                                                            .text_color(color::MUTED)
-                                                        },
-                                                    )),
+                                                    .child(
+                                                        view()
+                                                            .flex_row()
+                                                            .items_center()
+                                                            .flex_wrap()
+                                                            .gap_2()
+                                                            .child(when(
+                                                                move || {
+                                                                    session.with(|s| {
+                                                                        s.updated_at_ms > 0
+                                                                    })
+                                                                },
+                                                                move || {
+                                                                    text(move || {
+                                                                        s().short_date(
+                                                                            clock::day_of(
+                                                                                session
+                                                                                    .get()
+                                                                                    .updated_at_ms,
+                                                                            ),
+                                                                        )
+                                                                    })
+                                                                    .typo(Type::Caption)
+                                                                    .tabular_nums()
+                                                                    .text_color(color::MUTED)
+                                                                },
+                                                            ))
+                                                            .child(dynamic(move || {
+                                                                use crate::data::assistant_store::Status;
+                                                                match session.get().status {
+                                                                    Status::Running => badge(
+                                                                        copy("Working", "处理中"),
+                                                                        Tone::Accent,
+                                                                        None,
+                                                                    )
+                                                                    .into_element(),
+                                                                    Status::Interrupted => badge(
+                                                                        copy("Stopped", "已中断"),
+                                                                        Tone::Caution,
+                                                                        None,
+                                                                    )
+                                                                    .into_element(),
+                                                                    Status::Failed => badge(
+                                                                        copy("Failed", "失败"),
+                                                                        Tone::Danger,
+                                                                        None,
+                                                                    )
+                                                                    .into_element(),
+                                                                    Status::Idle => {
+                                                                        view().into_element()
+                                                                    }
+                                                                }
+                                                            })),
+                                                    ),
                                             ),
                                         )
                                         .child(

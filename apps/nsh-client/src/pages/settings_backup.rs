@@ -210,6 +210,8 @@ fn form() -> (
         });
     };
 
+    let show_password = signal(false);
+    let show_passphrase = signal(false);
     let folder = card()
         .p(px(space::CARD))
         .gap_4()
@@ -229,10 +231,28 @@ fn form() -> (
         ))
         .child(field(
             || s().webdav_password,
-            text_input(password)
-                .masked(|| true)
-                .auto_capitalize(AutoCapitalize::None)
-                .auto_correct(false),
+            view()
+                .flex_row()
+                .items_center()
+                .gap_2()
+                .child(
+                    text_input(password)
+                        .masked(move || !show_password.get())
+                        .auto_capitalize(AutoCapitalize::None)
+                        .auto_correct(false)
+                        .flex_1()
+                        .min_w(px(0.0)),
+                )
+                .child(dynamic(move || {
+                    let shown = show_password.get();
+                    untracked(|| {
+                        crate::ui::IconBtn::new(
+                            if shown { Icon::EyeOff } else { Icon::Eye },
+                            move || if shown { s().hide_key } else { s().show_key }.into(),
+                        )
+                        .on_press(move || show_password.set(!shown))
+                    })
+                })),
         ))
         .child(
             text(|| s().backup_note)
@@ -242,19 +262,37 @@ fn form() -> (
     let encryption = card().p(px(space::CARD)).gap_3().child(
         field(
             || s().backup_passphrase,
-            text_input(passphrase)
-                .label(|| s().backup_passphrase)
-                .masked(|| true)
-                .auto_capitalize(AutoCapitalize::None)
-                .auto_correct(false)
-                .placeholder(move || {
-                    if backup::has_passphrase() {
-                        s().backup_passphrase_kept.to_owned()
-                    } else {
-                        String::new()
-                    }
-                })
-                .style_when(passphrase_short, |s| s.border_color(color::DANGER)),
+            view()
+                .flex_row()
+                .items_center()
+                .gap_2()
+                .child(
+                    text_input(passphrase)
+                        .label(|| s().backup_passphrase)
+                        .masked(move || !show_passphrase.get())
+                        .auto_capitalize(AutoCapitalize::None)
+                        .auto_correct(false)
+                        .placeholder(move || {
+                            if backup::has_passphrase() {
+                                s().backup_passphrase_kept.to_owned()
+                            } else {
+                                String::new()
+                            }
+                        })
+                        .style_when(passphrase_short, |s| s.border_color(color::DANGER))
+                        .flex_1()
+                        .min_w(px(0.0)),
+                )
+                .child(dynamic(move || {
+                    let shown = show_passphrase.get();
+                    untracked(|| {
+                        crate::ui::IconBtn::new(
+                            if shown { Icon::EyeOff } else { Icon::Eye },
+                            move || if shown { s().hide_key } else { s().show_key }.into(),
+                        )
+                        .on_press(move || show_passphrase.set(!shown))
+                    })
+                })),
         )
         .child(note(
             || Some(s().backup_passphrase_note.into()),
@@ -271,8 +309,7 @@ fn form() -> (
                 .flex_wrap()
                 .gap_2()
                 .child(
-                    // The page's main action: protect the day.
-                    Btn::primary()
+                    Btn::tonal()
                         .size(Size::Small)
                         .label(|| s().backup_save.into())
                         .busy(|| backup::status() == Status::Running)
@@ -303,7 +340,7 @@ fn form() -> (
                     .typo(Type::Subhead)
                     .text_color(move || match message.get() {
                         Some(note) if note.ok => color::POSITIVE,
-                        _ => color::INK,
+                        _ => color::DANGER,
                     })
             },
         ))

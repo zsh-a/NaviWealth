@@ -25,6 +25,12 @@ pub fn day_chip(draft: Draft) -> impl IntoElement {
             .pl(px(12.0))
             .pr(px(10.0))
             .rounded_full()
+            .hit_slop(EdgeInsets {
+                top: px(6.0),
+                bottom: px(6.0),
+                left: px(2.0),
+                right: px(2.0),
+            })
             .bg(color::SURFACE_2)
             .active(|s| s.bg(color::SUNKEN))
             .accessibility_label(move || {

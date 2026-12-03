@@ -66,6 +66,10 @@ pub fn segmented<T: Copy + PartialEq + 'static>(
                 .items_center()
                 .justify_center()
                 .rounded_full()
+                .transition_colors()
+                .duration(motion::INSTANT)
+                .hover(|s| s.bg(color::SURFACE_2.opacity(0.6)))
+                .active(|s| s.bg(color::SURFACE_2))
                 .focus_visible(|s| s.outline(px(2.0)).outline_color(color::INK))
                 .child(
                     text(move || label())
@@ -118,11 +122,19 @@ pub fn pill_segmented<T: Copy + PartialEq + 'static>(
                 .min_h(px(38.0))
                 .px(px(10.0))
                 .py(px(7.0))
+                .hit_slop(EdgeInsets {
+                    top: px(5.0),
+                    bottom: px(5.0),
+                    left: px(0.0),
+                    right: px(0.0),
+                })
                 .items_center()
                 .justify_center()
                 .rounded_full()
                 .transition_colors()
                 .duration(motion::FAST)
+                .hover(|s| s.bg(color::SURFACE.opacity(0.5)))
+                .active(|s| s.bg(color::SUNKEN))
                 .focus_visible(|s| s.outline(px(2.0)).outline_color(color::INK))
                 .style_when(is_selected, |s| {
                     s.bg(color::SURFACE)
