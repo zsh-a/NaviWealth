@@ -366,11 +366,16 @@ pub fn garmin_cn() -> Arc<StubNetwork> {
 
 pub fn garmin_cn_with_delay(delay: Duration) -> Arc<StubNetwork> {
     let day = today().to_string();
+    let older_day = today().plus_days(-10).to_string();
     let not_here =
         r#"{"message":"Personal API Key with ID x does not exist.","error":"NotFoundException"}"#;
-    let daily = json!({"data": [{"calendarDate": day, "heartRate": {"restingValue": 44},
-        "bodyBattery": {"maxValue": 97}, "stress": {"avgLevel": 26},
-        "movement": {"steps": {"value": 13794}}}]});
+    let daily = json!({"data": [
+        {"calendarDate": day, "heartRate": {"restingValue": 44},
+         "bodyBattery": {"maxValue": 97}, "stress": {"avgLevel": 26},
+         "movement": {"steps": {"value": 13794}},
+         "calories": {"burnedTotal": 2314, "burnedActive": 546, "burnedResting": 1768}},
+        {"calendarDate": older_day, "calories": {"burnedTotal": 2197}}
+    ]});
     let sleep = json!([{"calendarDate": day, "sleepTimeSeconds": 27120,
         "sleepScores": {"overall": {"value": 89}}}]);
     let hrv =

@@ -1,6 +1,6 @@
 //! What Garmin measured today in full: last night's sleep, HRV, resting
-//! heart rate, Body Battery, steps and stress, in a sheet opened from the
-//! vitals. A failed update keeps the last data and says so.
+//! heart rate, Body Battery, steps, stress and calories burned. A failed
+//! update keeps the last data and says so.
 
 use navi_health::garmin::GarminDay;
 use nsh_core::prelude::*;
@@ -62,7 +62,7 @@ fn status() -> String {
     }
 }
 
-/// Three hairline-divided rows of two flat Instrument metric tiles.
+/// Hairline-divided rows of flat metric tiles.
 fn metrics(day: impl Fn() -> GarminDay + Copy + 'static) -> impl IntoElement {
     let dash = || "—".to_owned();
     let stacked = || font_scale() > 1.2 || window().width.0 < 340.0;
@@ -87,6 +87,41 @@ fn metrics(day: impl Fn() -> GarminDay + Copy + 'static) -> impl IntoElement {
     };
     view()
         .child(hairline(0.0))
+        .child(when(
+            move || day().total_burned_kcal().is_some() || has_burn_breakdown(&day()),
+            move || {
+                view()
+                    .child(tile(
+                        Icon::Watch,
+                        || s().total_burn,
+                        move || burn_value(day().total_burned_kcal()),
+                        || None,
+                        stacked,
+                    ))
+                    .child(when(
+                        move || has_burn_breakdown(&day()),
+                        move || {
+                            row(
+                                tile(
+                                    Icon::Steps,
+                                    || s().active_burn,
+                                    move || burn_value(day().active_burned_kcal),
+                                    || None,
+                                    stacked,
+                                ),
+                                tile(
+                                    Icon::Pulse,
+                                    || s().resting_burn,
+                                    move || burn_value(day().resting_burned_kcal),
+                                    || None,
+                                    stacked,
+                                ),
+                            )
+                        },
+                    ))
+                    .child(hairline(0.0))
+            },
+        ))
         .child(row(
             tile(
                 Icon::Moon,
@@ -158,6 +193,17 @@ fn metrics(day: impl Fn() -> GarminDay + Copy + 'static) -> impl IntoElement {
             ),
         ))
         .child(hairline(0.0))
+}
+
+fn has_burn_breakdown(day: &GarminDay) -> bool {
+    day.active_burned_kcal.is_some() || day.resting_burned_kcal.is_some()
+}
+
+fn burn_value(value: Option<u32>) -> String {
+    value.map_or_else(
+        || "—".to_owned(),
+        |kcal| format!("{} {}", format::kcal(f64::from(kcal)), s().kcal),
+    )
 }
 
 /// Garmin's HRV status words, readable.

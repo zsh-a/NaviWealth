@@ -6,7 +6,7 @@
 use nsh_core::prelude::*;
 
 use crate::{
-    data::{finance, meals, settings},
+    data::{finance, garmin, meals, settings},
     domain::{format, meal::Day, nutrition::Nutrients},
     i18n::s,
     nav::{self, Tab},
@@ -122,7 +122,48 @@ pub fn hero(day: impl Fn() -> Day + Copy + 'static) -> impl IntoElement {
                 ))
                 .child(macro_mark(color::FAT, || s().fat, move || total().fat))
         }))
+        .child(energy_burn(day))
         .child(spending(day))
+}
+
+fn energy_burn(day: impl Fn() -> Day + Copy + 'static) -> impl IntoElement {
+    let sheets = Sheets::get();
+    let total = computed(move || garmin::on(day()).and_then(|day| day.total_burned_kcal()));
+    when(
+        move || total.with(Option::is_some),
+        move || {
+            let value = move || {
+                total.with(|total| {
+                    total.map_or_else(String::new, |kcal| {
+                        format!("{} {}", format::kcal(f64::from(kcal)), s().kcal)
+                    })
+                })
+            };
+            row_button(move || sheets.garmin.set(true))
+                .mx(px(-PRESS_BLEED))
+                .px(px(PRESS_BLEED))
+                .min_h(px(48.0))
+                .rounded(px(radius::FIELD))
+                .gap_2()
+                .flex_wrap()
+                .accessibility_label(move || {
+                    Some(format!("{}, {}", s().garmin_burn, value()).into())
+                })
+                .child(
+                    text(|| s().garmin_burn)
+                        .flex_1()
+                        .typo(Type::Subhead)
+                        .text_color(color::MUTED),
+                )
+                .child(
+                    text(value)
+                        .typo(Type::Headline)
+                        .tabular_nums()
+                        .text_color(color::INK),
+                )
+                .child(icon(Icon::ChevronRight, 16.0, color::FAINT))
+        },
+    )
 }
 
 /// The day's spending in each currency (exact, never converted; opening

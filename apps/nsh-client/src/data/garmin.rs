@@ -48,6 +48,8 @@ pub enum SyncState {
 struct Link {
     region: Option<Region>,
     last_sync_ms: Option<i64>,
+    #[serde(default)]
+    energy_history_synced: bool,
 }
 
 #[derive(Clone, Default, PartialEq)]
@@ -148,7 +150,10 @@ pub async fn connect(key: String) -> Result<Region, Failure> {
                 state().update(|s| {
                     s.generation = s.generation.wrapping_add(1);
                     s.key = key.clone();
-                    s.link.region = Some(region);
+                    s.link = Link {
+                        region: Some(region),
+                        ..Link::default()
+                    };
                     s.token = Some((token, clock::now_ms() + TOKEN_MS));
                     s.sync = SyncState::Idle;
                     persist_link(&s.link);
@@ -179,16 +184,18 @@ pub fn disconnect() {
 /// Pulls recent days when connected: always when `force`, else only when
 /// the last pull is older than 30 minutes. One pull at a time.
 pub async fn refresh(force: bool) {
-    let (key, region, last, syncing, token, generation) = state().with_untracked(|s| {
-        (
-            s.key.clone(),
-            s.link.region,
-            s.link.last_sync_ms,
-            s.sync == SyncState::Syncing,
-            s.token.clone(),
-            s.generation,
-        )
-    });
+    let (key, region, last, syncing, token, generation, energy_history_synced) = state()
+        .with_untracked(|s| {
+            (
+                s.key.clone(),
+                s.link.region,
+                s.link.last_sync_ms,
+                s.sync == SyncState::Syncing,
+                s.token.clone(),
+                s.generation,
+                s.link.energy_history_synced,
+            )
+        });
     let Some(region) = region.filter(|_| !key.is_empty()) else {
         return;
     };
@@ -197,23 +204,38 @@ pub async fn refresh(force: bool) {
         return;
     }
     state().update(|s| s.sync = SyncState::Syncing);
-    let result = pull(region, &key, token.filter(|(_, until)| *until > now)).await;
+    // Existing installations have recent rows without calories. Backfill
+    // once, and let a manual sync refill the window after restoring a backup.
+    let fill_history = force || !energy_history_synced;
+    let result = pull(
+        region,
+        &key,
+        token.filter(|(_, until)| *until > now),
+        fill_history,
+    )
+    .await;
     // A root task can finish after disconnect, reconnect or restore.
     // It must not write or revive the previous connection's state.
     if state().with_untracked(|s| s.generation != generation) {
         return;
     }
-    if let Ok((_, days)) = &result {
-        let written = db::with(|c| write_days(c, days));
-        if let Some(Err(error)) = written {
-            log::error!("garmin: days were not kept: {error}");
-        }
-    }
+    let persisted =
+        result
+            .as_ref()
+            .is_ok_and(|(_, days)| match db::with(|c| write_days(c, days)) {
+                Some(Ok(())) => true,
+                Some(Err(error)) => {
+                    log::error!("garmin: days were not kept: {error}");
+                    false
+                }
+                None => false,
+            });
     state().update(|s| match result {
         Ok((token, days)) => {
             s.token = Some(token);
             s.days.extend(days);
             s.link.last_sync_ms = Some(clock::now_ms());
+            s.link.energy_history_synced |= fill_history && persisted;
             s.sync = SyncState::Idle;
             persist_link(&s.link);
         }
@@ -228,12 +250,18 @@ pub async fn refresh(force: bool) {
 
 type Pulled = ((String, i64), BTreeMap<Day, GarminDay>);
 
-async fn pull(region: Region, key: &str, token: Option<(String, i64)>) -> Result<Pulled, Failure> {
+async fn pull(
+    region: Region,
+    key: &str,
+    token: Option<(String, i64)>,
+    fill_history: bool,
+) -> Result<Pulled, Failure> {
     let today = clock::today();
     let latest = state().with_untracked(|s| s.days.keys().next_back().copied());
     let first_allowed = today.plus_days(1 - FIRST_DAYS);
     // Re-read the last two days: a night or a day may have filled in since.
     let start = latest
+        .filter(|_| !fill_history)
         .map(|day| day.plus_days(-2).max(first_allowed))
         .unwrap_or(first_allowed);
     let mut token = match token {

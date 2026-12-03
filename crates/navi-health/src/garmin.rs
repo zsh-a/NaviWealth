@@ -113,9 +113,24 @@ pub struct GarminDay {
     pub steps: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stress_avg: Option<u8>,
+    /// Total energy expenditure reported by Garmin for the day, in kcal.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub burned_kcal: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub active_burned_kcal: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resting_burned_kcal: Option<u32>,
 }
 
 impl GarminDay {
+    /// Prefer Garmin's reported total, or add the complete breakdown.
+    pub fn total_burned_kcal(&self) -> Option<u32> {
+        self.burned_kcal.or_else(|| {
+            self.active_burned_kcal?
+                .checked_add(self.resting_burned_kcal?)
+        })
+    }
+
     /// Whether anything was measured.
     pub fn is_empty(&self) -> bool {
         self.sleep_seconds.is_none()
@@ -124,6 +139,9 @@ impl GarminDay {
             && self.body_battery_high.is_none()
             && self.steps.is_none()
             && self.stress_avg.is_none()
+            && self.burned_kcal.is_none()
+            && self.active_burned_kcal.is_none()
+            && self.resting_burned_kcal.is_none()
     }
 }
 
@@ -167,6 +185,9 @@ pub fn merge(
                 day.body_battery_high = measured(row, &["bodyBattery", "maxValue"]);
                 day.steps = measured(row, &["movement", "steps", "value"]);
                 day.stress_avg = measured(row, &["stress", "avgLevel"]);
+                day.burned_kcal = measured(row, &["calories", "burnedTotal"]);
+                day.active_burned_kcal = measured(row, &["calories", "burnedActive"]);
+                day.resting_burned_kcal = measured(row, &["calories", "burnedResting"]);
             }
             Feed::Sleep => {
                 day.sleep_seconds = measured::<u32>(row, &["sleepTimeSeconds"]).filter(|s| *s > 0);
@@ -275,6 +296,45 @@ mod tests {
     }
 
     #[test]
+    fn daily_calories_distinguish_reported_totals_breakdowns_and_missing_data() {
+        let mut days = BTreeMap::new();
+        merge(
+            &mut days,
+            Feed::Daily,
+            r#"{"data":[
+                {"calendarDate":"2026-11-10","calories":{"burnedTotal":2100,"burnedActive":500,"burnedResting":1601}},
+                {"calendarDate":"2026-11-11","calories":{"burnedTotal":null,"burnedActive":0,"burnedResting":1600}},
+                {"calendarDate":"2026-11-12","calories":{"burnedTotal":-1,"burnedActive":400,"burnedResting":-1}},
+                {"calendarDate":"2026-11-13","calories":{"burnedTotal":0,"burnedActive":-1,"burnedResting":null}},
+                {"calendarDate":"2026-11-14","calories":{"consumedValue":1700}},
+                {"calendarDate":"2026-11-15","calories":null},
+                {"calendarDate":"2026-11-16","calories":{"burnedActive":4294967295,"burnedResting":1}}
+            ]}"#,
+        )
+        .unwrap();
+        let reported = &days["2026-11-10"];
+        assert_eq!(reported.total_burned_kcal(), Some(2100));
+        assert_eq!(reported.active_burned_kcal, Some(500));
+        assert_eq!(reported.resting_burned_kcal, Some(1601));
+
+        let calculated = &days["2026-11-11"];
+        assert_eq!(calculated.burned_kcal, None);
+        assert_eq!(calculated.total_burned_kcal(), Some(1600));
+        assert_eq!(calculated.active_burned_kcal, Some(0));
+        assert!(!calculated.is_empty());
+
+        let partial = &days["2026-11-12"];
+        assert_eq!(partial.total_burned_kcal(), None);
+        assert_eq!(partial.resting_burned_kcal, None);
+        assert!(!partial.is_empty());
+        assert_eq!(days["2026-11-13"].total_burned_kcal(), Some(0));
+        assert!(!days["2026-11-13"].is_empty());
+        assert!(days["2026-11-14"].is_empty());
+        assert!(days["2026-11-15"].is_empty());
+        assert_eq!(days["2026-11-16"].total_burned_kcal(), None);
+    }
+
+    #[test]
     fn requests_and_tokens() {
         assert_eq!(
             Region::China.token_url(),
@@ -296,5 +356,8 @@ mod tests {
         })
         .unwrap();
         assert_eq!(stored, r#"{"day":"2026-11-13","steps":5}"#);
+        let legacy: GarminDay = serde_json::from_str(&stored).unwrap();
+        assert_eq!(legacy.total_burned_kcal(), None);
+        assert_eq!(legacy.steps, Some(5));
     }
 }

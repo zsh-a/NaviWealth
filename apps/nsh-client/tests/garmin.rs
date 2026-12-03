@@ -74,6 +74,14 @@ fn a_garmin_key_connects_in_its_region_and_brings_todays_numbers() -> Result<(),
     app.wait_for("text:44 bpm")?;
     app.wait_for("text:75 ms")?;
     app.wait_for("text:13,794")?;
+    app.press("label:Close")?;
+    app.press("label:Garmin burn, 2,314 kcal")?;
+    app.wait_for("text:Total burn")?;
+    app.wait_for("text:546 kcal")?;
+    app.wait_for("text:1,768 kcal")?;
+    app.press("label:Close")?;
+    app.press("label:Review")?;
+    app.wait_for("text:Average daily burn")?;
     drop(app);
 
     // Kept: a restart within 30 minutes shows them without asking Garmin.
@@ -84,7 +92,57 @@ fn a_garmin_key_connects_in_its_region_and_brings_todays_numbers() -> Result<(),
         Some(quiet.clone()),
     );
     app.wait_for("text:7h 32m")?;
+    app.wait_for("label:Garmin burn, 2,314 kcal")?;
     assert!(quiet.requests().is_empty());
+    Ok(())
+}
+
+#[test]
+fn an_existing_garmin_connection_backfills_energy_for_the_last_thirty_days() -> Result<(), String> {
+    let dir = tempfile::tempdir().unwrap();
+    let (app, _) = start_in(Some(dir.path()), Vec::new(), None);
+    drop(app);
+    let yesterday = today().plus_days(-1);
+    let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
+    db.execute(
+        "INSERT INTO garmin_days (day, body, fetched_at_ms) VALUES (?1, ?2, 0)",
+        rusqlite::params![
+            yesterday.to_string(),
+            json!({"day": yesterday.to_string(), "steps": 7600}).to_string()
+        ],
+    )
+    .unwrap();
+    drop(db);
+
+    let stub = garmin_cn();
+    let (mut app, storage) = start_in(
+        Some(dir.path()),
+        vec![
+            ("secret.garmin-key.v1".into(), "GCDC-test-key".into()),
+            (
+                "garmin.v1".into(),
+                json!({"region": "china", "last_sync_ms": 0}).to_string(),
+            ),
+        ],
+        Some(stub.clone()),
+    );
+    app.wait_for("label:Garmin burn, 2,314 kcal")?;
+    let start = today().plus_days(-29);
+    assert!(stub.requests().iter().any(|request| {
+        request.url.contains("/v2/dailysummaries?")
+            && request.url.contains(&format!("startDate={start}&"))
+    }));
+    let link: Value = serde_json::from_str(&storage.entries()["garmin.v1"]).unwrap();
+    assert_eq!(link["energy_history_synced"], true);
+    let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
+    let older_burn: u32 = db
+        .query_row(
+            "SELECT json_extract(body, '$.burned_kcal') FROM garmin_days WHERE day=?1",
+            [today().plus_days(-10).to_string()],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(older_burn, 2197);
     Ok(())
 }
 

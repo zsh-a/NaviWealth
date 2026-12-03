@@ -275,7 +275,10 @@ at least three measured days and a measurement in the last three days. Sparse
 or stale windows and gaps longer than a week produce no delta. Missing days
 are never filled in. Records All shows the day's weight as a chip in its header that opens the editor;
 the Weight filter keeps individual measurements without deltas.
-Garmin averages each measurement over the days that contain it.
+Garmin averages each measurement over the days that contain it. Today shows
+Garmin's total energy expenditure with the active and resting split in the
+Garmin sheet. Review averages the available daily totals and shows their day
+count. The first sync after the update backfills the last 30 days.
 
 Settings → Backup also accepts an HTTPS WebDAV folder (for example Jianguoyun,
 Nextcloud or Synology), account, app password and a backup passphrase of at

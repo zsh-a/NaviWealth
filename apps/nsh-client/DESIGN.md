@@ -123,7 +123,9 @@ AI capture drafts and a general assistant using the owner's model account.
   the one Display figure, what is left of the goal, and an accent progress
   ring when a goal is set. The ring fills up to one
   turn and its center reports the actual percentage, including values above
-  100%. Protein, carbohydrate and fat appear separately in grams. Once the
+  100%. Protein, carbohydrate and fat appear separately in grams. A Garmin
+  burn row appears below when a daily total is available and opens the
+  existing Garmin sheet, which shows the active and resting split. Once the
   ledger has any entry, a hairline separates Spent today / 今日支出 with the
   day's spending in each currency (a dash when nothing was spent). Before the
   first meal the figure is replaced by the sentence Nothing logged yet and a
@@ -305,7 +307,8 @@ AI capture drafts and a general assistant using the owner's model account.
   reading when sparse), expands in place, and folds body-fat curves behind a
   `Body fat` disclosure row that keeps each estimation algorithm separate.
   Recovery mirrors Today's hairline 2×2 instrument grid with semantic line icons
-  and symmetric day-coverage captions. A quiet closing note header pairs its
+  and symmetric day-coverage captions. Daily energy expenditure appears
+  beneath it with the number of days that have a usable total. A quiet closing note header pairs its
   title with the entry date, accepts up to 280 characters (counter for the final
   20) and retains failed autosaves with a retry action.
 - **Settings keep every change as it is made; there is no Save.** Recognition

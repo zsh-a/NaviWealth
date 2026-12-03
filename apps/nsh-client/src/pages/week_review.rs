@@ -1166,7 +1166,28 @@ fn recovery_section(days: Memo<Vec<Day>>) -> impl IntoElement {
                                     }),
                                 )),
                         )
-                        .child(hairline(0.0)),
+                        .child(hairline(0.0))
+                        .child(when(
+                            move || summary.with(|(a, ..)| a.burned_kcal.is_some()),
+                            move || {
+                                view()
+                                    .child(tile(
+                                        Icon::Watch,
+                                        || s().avg_daily_burn,
+                                        Box::new(move || {
+                                            summary.with(|(a, ..)| {
+                                                a.burned_kcal.map(|kcal| {
+                                                    (format::kcal(kcal), s().kcal.to_owned())
+                                                })
+                                            })
+                                        }),
+                                        Box::new(move || {
+                                            summary.with(|(a, ..)| days_count_label(a.burned_days))
+                                        }),
+                                    ))
+                                    .child(hairline(0.0))
+                            },
+                        )),
                 )
         },
     )

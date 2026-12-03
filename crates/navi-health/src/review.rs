@@ -116,7 +116,7 @@ pub fn weight_change(weights: &[Weight], first: Day, last: Day) -> Option<f64> {
     weight::trend_change(weights, first, last)
 }
 
-/// Garmin's week: averages over the days it measured.
+/// Garmin's averages over the days it measured in the period.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Recovery {
     pub sleep_seconds: Option<f64>,
@@ -124,6 +124,9 @@ pub struct Recovery {
     pub resting_hr: Option<f64>,
     pub hrv_ms: Option<f64>,
     pub steps: Option<f64>,
+    pub burned_kcal: Option<f64>,
+    /// Days with an energy total or a complete breakdown.
+    pub burned_days: usize,
     /// Days with any Garmin number.
     pub days: usize,
 }
@@ -133,12 +136,24 @@ pub fn recovery(days: &[GarminDay]) -> Recovery {
         let present: Vec<f64> = values.flatten().collect();
         (!present.is_empty()).then(|| present.iter().sum::<f64>() / present.len() as f64)
     }
+    let (burned_sum, burned_days) = days
+        .iter()
+        .filter_map(GarminDay::total_burned_kcal)
+        .fold((0.0, 0), |(sum, count), kcal| {
+            (sum + f64::from(kcal), count + 1)
+        });
     Recovery {
         sleep_seconds: average(days.iter().map(|d| d.sleep_seconds.map(f64::from))),
         sleep_score: average(days.iter().map(|d| d.sleep_score.map(f64::from))),
         resting_hr: average(days.iter().map(|d| d.resting_hr.map(f64::from))),
         hrv_ms: average(days.iter().map(|d| d.hrv_ms.map(f64::from))),
         steps: average(days.iter().map(|d| d.steps.map(f64::from))),
+        burned_kcal: if burned_days == 0 {
+            None
+        } else {
+            Some(burned_sum / burned_days as f64)
+        },
+        burned_days,
         days: days.iter().filter(|d| !d.is_empty()).count(),
     }
 }
@@ -267,5 +282,30 @@ mod tests {
         assert_eq!(week.resting_hr, Some(42.0));
         assert_eq!(week.hrv_ms, None);
         assert_eq!(week.days, 3);
+        assert_eq!(week.burned_kcal, None);
+        assert_eq!(week.burned_days, 0);
+    }
+
+    #[test]
+    fn garmin_energy_averages_only_complete_totals() {
+        let period = recovery(&[
+            GarminDay {
+                burned_kcal: Some(2400),
+                ..GarminDay::default()
+            },
+            GarminDay {
+                active_burned_kcal: Some(450),
+                resting_burned_kcal: Some(1650),
+                ..GarminDay::default()
+            },
+            GarminDay {
+                active_burned_kcal: Some(300),
+                ..GarminDay::default()
+            },
+            GarminDay::default(),
+        ]);
+        assert_eq!(period.burned_kcal, Some(2250.0));
+        assert_eq!(period.burned_days, 2);
+        assert_eq!(period.days, 3);
     }
 }
