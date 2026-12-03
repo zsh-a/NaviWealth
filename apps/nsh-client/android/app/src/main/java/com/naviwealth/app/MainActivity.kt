@@ -5,6 +5,7 @@ import android.content.Intent
 import android.content.res.Configuration
 import android.os.Bundle
 import com.longbridge.nsh.NaviStandalone
+import java.io.File
 
 /** Android owns hardware and lifecycle; the existing UI and domain core stay in NSH/Rust. */
 class MainActivity : Activity() {
@@ -16,6 +17,9 @@ class MainActivity : Activity() {
         super.onCreate(state)
         NaviStandalone.configure(this)
         nsh = NaviStandalone(this)
+        nsh.handle("storage.exportCache") { _, reply ->
+            reply.resolve(File(cacheDir, "naviwealth-exports").absolutePath)
+        }
         ble = ScaleBleBridge(this, nsh)
         shares = IncomingShare(this, nsh)
         setContentView(nsh)

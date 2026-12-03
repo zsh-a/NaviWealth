@@ -156,7 +156,9 @@ fn app_content(props: AppProps, cx: Scope<AppEvent>) -> impl IntoElement {
     effect(move || set_color_scheme(settings::appearance().scheme()));
     data::incoming::listen();
     data::keyboard::track();
-    spawn(photos::sweep_orphans());
+    photos::sweep_orphans();
+    #[cfg(target_os = "android")]
+    spawn(data::backup_file::sweep_exports());
     data::market::start();
     // Midnight, and coming back to the app, move "today" on.
     set_interval(Duration::from_secs(30), clock::tick);

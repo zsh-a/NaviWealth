@@ -15,7 +15,7 @@ import java.util.concurrent.Executors
 
 /**
  * Content another app shares to NaviWealth (`ACTION_SEND` / `ACTION_SEND_MULTIPLE`). Shared text and
- * up to four `content:` streams are copied off the main thread into the app-private [DIR] and announced
+ * up to four `content:` streams are copied off the main thread into the app's cache [DIR] and announced
  * once as `share.received`; NSH keeps the event until the Rust app subscribes. Rust validates, reads and
  * removes each copy. Nothing here parses, uploads or saves a record.
  */
@@ -26,16 +26,20 @@ internal class IncomingShare(private val activity: Activity, private val nsh: Ns
         private const val MAX_FILES = 4
         private const val MAX_BYTES = 25L * 1024 * 1024
         private const val MAX_TEXT = 4000
+        private const val STALE_MS = 24L * 60 * 60 * 1000
     }
 
     private val main = Handler(Looper.getMainLooper())
     private val worker = Executors.newSingleThreadExecutor()
-    private val folder = File(activity.filesDir, DIR)
+    private val folder = File(activity.cacheDir, DIR)
     @Volatile private var destroyed = false
 
     init {
-        // Copies an earlier process never handed over; queued before any new copy.
-        worker.execute { folder.listFiles()?.forEach { it.delete() } }
+        worker.execute {
+            // Earlier app versions staged copies in filesDir; this process uses cacheDir.
+            clearCopies(File(activity.filesDir, DIR), Long.MAX_VALUE)
+            clearCopies(folder, System.currentTimeMillis() - STALE_MS)
+        }
     }
 
     fun receive(intent: Intent?) {
@@ -44,9 +48,12 @@ internal class IncomingShare(private val activity: Activity, private val nsh: Ns
         val text = intent.getStringExtra(Intent.EXTRA_TEXT)?.take(MAX_TEXT).orEmpty()
         val uris = streams(intent).filter(::acceptable).take(MAX_FILES)
         worker.execute {
+            if (destroyed) return@execute
             val files = uris.mapNotNull(::copy)
             main.post {
-                if (!destroyed && (files.isNotEmpty() || text.isNotBlank())) {
+                if (destroyed) {
+                    files.forEach { File(it.getValue("path")).delete() }
+                } else if (files.isNotEmpty() || text.isNotBlank()) {
                     nsh.send("share.received", mapOf("text" to text, "files" to files))
                 }
             }
@@ -56,6 +63,15 @@ internal class IncomingShare(private val activity: Activity, private val nsh: Ns
     fun destroy() {
         destroyed = true
         worker.shutdown()
+    }
+
+    private fun clearCopies(directory: File, olderThan: Long) {
+        directory.listFiles()?.forEach { file ->
+            val generatedName = runCatching { UUID.fromString(file.name).toString() }.getOrNull()
+            if (generatedName == file.name && file.isFile && file.lastModified() < olderThan) {
+                file.delete()
+            }
+        }
     }
 
     @Suppress("DEPRECATION")

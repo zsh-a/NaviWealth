@@ -35,7 +35,8 @@
       "ble.scan.stop",
       "ble.connect",
       "ble.disconnect",
-      "ble.write"
+      "ble.write",
+      "storage.exportCache"
     ],
     "fs": {
       "read": [

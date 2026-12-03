@@ -57,12 +57,19 @@ fn header_alone_matches_the_full_parse_and_rejects_bad_headers() {
 fn update_verification_and_atomic_install_retain_old_catalog() {
     let c = db();
     let old = catalog::install(&c, SAMPLE).unwrap();
-    let mut gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+    let mut gz = flate2::GzBuilder::new()
+        .filename("securities.ndjson")
+        .write(Vec::new(), flate2::Compression::default());
     gz.write_all(SAMPLE.as_bytes()).unwrap();
     let gz = gz.finish().unwrap();
     let json = serde_json::json!({"schema":1,"version":old.header.version,"checksum":old.header.checksum,"count":old.header.count,"sha256":navi_finance::sha256_hex(SAMPLE.as_bytes()),"asset":"securities.ndjson.gz","gzip_sha256":navi_finance::sha256_hex(&gz),"gzip_size":gz.len()});
     let m = Manifest::parse(&json.to_string()).unwrap();
     assert_eq!(m.verify(&gz).unwrap(), SAMPLE);
+    catalog::install_prepared(&c, m.prepare(&gz).unwrap()).unwrap();
+    let stored: Vec<u8> = c
+        .query_row("SELECT body FROM securities_catalog", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(stored, gz);
     let mut corrupt = gz.clone();
     corrupt[20] ^= 1;
     assert!(m.verify(&corrupt).is_err());
@@ -97,6 +104,31 @@ fn update_verification_and_atomic_install_retain_old_catalog() {
     bad = json;
     bad["schema"] = 2.into();
     assert!(Manifest::parse(&bad.to_string()).is_err());
+}
+
+#[test]
+fn legacy_text_is_replaced_with_gzip_without_changing_search() {
+    let c = db();
+    let metadata = catalog::header(SAMPLE).unwrap();
+    c.execute(
+        "INSERT INTO securities_catalog VALUES(1,?1,?2,?3)",
+        navi_storage::sqlite::params![metadata.version, metadata.checksum, SAMPLE],
+    )
+    .unwrap();
+    let search = || catalog::current(&c).unwrap().unwrap().search("payh", 10);
+    let original = search();
+    assert!(!original.is_empty());
+    c.execute_batch("CREATE TRIGGER fail_catalog BEFORE UPDATE ON securities_catalog BEGIN SELECT RAISE(ABORT,'storage full'); END;").unwrap();
+    assert!(catalog::compress_legacy(&c).is_err());
+    assert_eq!(search(), original);
+    c.execute_batch("DROP TRIGGER fail_catalog").unwrap();
+    catalog::compress_legacy(&c).unwrap();
+    catalog::compress_legacy(&c).unwrap();
+    let stored: Vec<u8> = c
+        .query_row("SELECT body FROM securities_catalog", [], |row| row.get(0))
+        .unwrap();
+    assert!(stored.len() < SAMPLE.len());
+    assert_eq!(search(), original);
 }
 #[test]
 fn explicit_binding_preserves_security_and_rejects_foreign_currency() {

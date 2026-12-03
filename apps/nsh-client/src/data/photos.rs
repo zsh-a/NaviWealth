@@ -5,21 +5,108 @@
 use std::{
     collections::{HashMap, HashSet},
     io::{self, Write},
-    path::PathBuf,
+    path::{Path, PathBuf},
     rc::Rc,
     sync::{
-        Mutex,
+        Arc, Mutex, MutexGuard,
         atomic::{AtomicU64, Ordering},
     },
 };
 
 use base64::Engine;
 use nsh_core::prelude::*;
+#[cfg(unix)]
+use sha2::{Digest, Sha256};
 
-// A startup sweep must finish before any restore creates new files. If a
-// restore wins that race, leave cleanup to the next cold start: its reference
-// snapshot may no longer describe the database. Locked only on workers.
-static RESTORE_STARTED: Mutex<bool> = Mutex::new(false);
+// Startup cleanup and restore preparation coordinate with foreground writes.
+#[derive(Clone, Default)]
+struct PhotoFiles(Arc<Mutex<bool>>);
+
+impl PartialEq for PhotoFiles {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+impl PhotoFiles {
+    /// The flag records whether a restore has invalidated the startup inventory.
+    fn lock(&self) -> io::Result<MutexGuard<'_, bool>> {
+        self.0
+            .lock()
+            .map_err(|_| io::Error::other("photo storage lock failed"))
+    }
+}
+
+fn files() -> PhotoFiles {
+    global::<PhotoFiles>().get_untracked()
+}
+
+fn write_new_file(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    let mut file = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(path)?;
+    if let Err(error) = file.write_all(bytes).and_then(|()| file.sync_all()) {
+        drop(file);
+        let _ = std::fs::remove_file(path);
+        return Err(error);
+    }
+    Ok(())
+}
+
+fn replace_file(path: &Path, write: impl FnOnce(&Path) -> io::Result<()>) -> io::Result<()> {
+    let mut name = std::ffi::OsString::from(".");
+    name.push(path.file_name().expect("a photo path names a file"));
+    name.push(".part");
+    let partial = path.with_file_name(name);
+    let _ = std::fs::remove_file(&partial);
+    let result = write(&partial).and_then(|()| std::fs::rename(&partial, path));
+    if result.is_err() {
+        let _ = std::fs::remove_file(partial);
+    }
+    result
+}
+
+#[cfg(unix)]
+const BLOBS: &str = ".blobs";
+
+/// Android allows private relative symlinks but restricts hard links. Store the
+/// backing image once and keep each logical name as a link within this folder.
+#[cfg(unix)]
+fn write_photo(path: &Path, bytes: &[u8], replace: bool) -> io::Result<()> {
+    use std::os::unix::fs::symlink;
+
+    if !replace && std::fs::symlink_metadata(path).is_ok() {
+        return Err(io::ErrorKind::AlreadyExists.into());
+    }
+    let dir = path.parent().expect("a kept photo belongs to a folder");
+    let hash = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(Sha256::digest(bytes));
+    let target = Path::new(BLOBS).join(hash);
+    let blob = dir.join(&target);
+    match std::fs::read(&blob) {
+        Ok(stored) if stored == bytes => {}
+        Ok(_) => return Err(io::Error::other("photo blob has unexpected contents")),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            std::fs::create_dir_all(dir.join(BLOBS))?;
+            replace_file(&blob, |partial| write_new_file(partial, bytes))?;
+        }
+        Err(error) => return Err(error),
+    }
+    if replace {
+        replace_file(path, |partial| symlink(&target, partial))
+    } else {
+        symlink(target, path)
+    }
+}
+
+#[cfg(not(unix))]
+fn write_photo(path: &Path, bytes: &[u8], replace: bool) -> io::Result<()> {
+    if replace {
+        replace_file(path, |partial| write_new_file(partial, bytes))
+    } else {
+        write_new_file(path, bytes)
+    }
+}
 
 /// Legacy meal preparation uses the shared health core.
 pub fn prepare(bytes: &[u8]) -> Option<(Vec<u8>, Vec<u8>)> {
@@ -65,17 +152,16 @@ pub fn keep(name: &str, jpeg: &[u8]) -> Result<(), String> {
         return Err("invalid photo name".into());
     }
     if let Some(path) = path_of(name) {
-        let partial = path.with_extension("part");
         let written = path
             .parent()
             .map(std::fs::create_dir_all)
             .transpose()
             .and_then(|_| {
-                std::fs::write(&partial, jpeg)?;
-                std::fs::rename(&partial, &path)
+                let files = files();
+                let _guard = files.lock()?;
+                write_photo(&path, jpeg, true)
             });
         if let Err(error) = written {
-            let _ = std::fs::remove_file(partial);
             log::error!("photos: could not keep {name}: {error}");
             return Err(error.to_string());
         }
@@ -132,11 +218,12 @@ pub async fn read_for_backup() -> Vec<(String, Vec<u8>)> {
 /// New photo files prepared before the database commits. Existing files are
 /// never overwritten: collisions receive fresh names in the restored rows.
 /// Dropping an uncommitted preparation removes only files it created.
-#[derive(Default)]
 pub struct RestoredPhotos {
     restored: HashMap<String, String>,
     names: Vec<String>,
     created: Vec<PathBuf>,
+    dir: Option<PathBuf>,
+    files: PhotoFiles,
     committed: bool,
 }
 
@@ -156,11 +243,20 @@ impl RestoredPhotos {
         });
     }
 
-    fn write_in(dir: Option<PathBuf>, photos: Vec<(String, Vec<u8>)>) -> io::Result<Self> {
-        let mut prepared = Self::default();
-        *RESTORE_STARTED
-            .lock()
-            .map_err(|_| io::Error::other("photo cleanup lock failed"))? = true;
+    fn write_in(
+        files: &PhotoFiles,
+        dir: Option<PathBuf>,
+        photos: Vec<(String, Vec<u8>)>,
+    ) -> io::Result<Self> {
+        let mut prepared = Self {
+            restored: HashMap::new(),
+            names: Vec::new(),
+            created: Vec::new(),
+            dir: None,
+            files: files.clone(),
+            committed: false,
+        };
+        *files.lock()? = true;
         if photos.is_empty() {
             return Ok(prepared);
         }
@@ -175,20 +271,15 @@ impl RestoredPhotos {
             ));
         }
         std::fs::create_dir_all(&dir)?;
+        prepared.dir = Some(dir.clone());
         for (original, bytes) in photos {
             let mut name = original.clone();
             loop {
                 let path = dir.join(&name);
-                match std::fs::OpenOptions::new()
-                    .write(true)
-                    .create_new(true)
-                    .open(&path)
-                {
-                    Ok(mut file) => {
-                        // Track the file before writing, so even a partial write is removed.
+                let _guard = files.lock()?;
+                match write_photo(&path, &bytes, false) {
+                    Ok(()) => {
                         prepared.created.push(path);
-                        file.write_all(&bytes)?;
-                        file.sync_all()?;
                         break;
                     }
                     Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
@@ -214,11 +305,20 @@ impl RestoredPhotos {
 
 impl Drop for RestoredPhotos {
     fn drop(&mut self) {
-        if !self.committed {
+        if self.committed {
+            return;
+        }
+        if self.dir.is_some()
+            && let Ok(_guard) = self.files.lock()
+        {
             for path in &self.created {
                 if let Err(error) = std::fs::remove_file(path) {
                     log::error!("photos: could not remove an uncommitted restore file: {error}");
                 }
+            }
+            #[cfg(unix)]
+            if let Some(dir) = &self.dir {
+                let _ = sweep_blobs(dir);
             }
         }
     }
@@ -228,7 +328,8 @@ impl Drop for RestoredPhotos {
 /// records and photos intact; a crash can leave only unreferenced new files.
 pub async fn prepare_restore(photos: Vec<(String, Vec<u8>)>) -> io::Result<RestoredPhotos> {
     let dir = folder();
-    blocking(move || RestoredPhotos::write_in(dir, photos))
+    let files = files();
+    blocking(move || RestoredPhotos::write_in(&files, dir, photos))
         .await
         .map_err(|_| io::Error::other("photo preparation was interrupted"))?
 }
@@ -256,7 +357,7 @@ fn remove_candidates(candidates: Vec<PathBuf>) {
 /// Deletes kept photos no meal, favorite or draft refers to (meals deleted
 /// earlier, after their Undo window). Only initial candidates are considered;
 /// file deletion runs off the engine thread.
-pub async fn sweep_orphans() {
+pub fn sweep_orphans() {
     let Some(dir) = folder() else {
         return;
     };
@@ -273,16 +374,85 @@ pub async fn sweep_orphans() {
     let Ok(candidates) = orphan_candidates(&dir, &referenced) else {
         return;
     };
-    let _ = blocking(move || {
-        let Ok(restoring) = RESTORE_STARTED.lock() else {
-            return;
-        };
-        if *restoring {
-            return;
+    let files = files();
+    spawn(async move {
+        let _ = blocking(move || sweep_files(files, &dir, referenced, candidates)).await;
+    });
+}
+
+fn sweep_files(
+    files: PhotoFiles,
+    dir: &Path,
+    referenced: HashSet<String>,
+    candidates: Vec<PathBuf>,
+) {
+    let Ok(restoring) = files.lock() else {
+        return;
+    };
+    // If a restore won the race, the startup inventory may describe old rows.
+    if *restoring {
+        return;
+    }
+    remove_candidates(candidates);
+    drop(restoring);
+
+    #[cfg(unix)]
+    {
+        // Migrate legacy files one at a time. Each replacement keeps its
+        // original name and bytes, including if it shares data with another.
+        for name in referenced {
+            if !crate::domain::backup_bundle::is_photo_name(&name) {
+                continue;
+            }
+            let path = dir.join(name);
+            let Ok(_guard) = files.lock() else {
+                return;
+            };
+            if std::fs::symlink_metadata(&path).is_ok_and(|meta| meta.is_file())
+                && let Ok(bytes) = std::fs::read(&path)
+            {
+                let _ = write_photo(&path, &bytes, true);
+            }
         }
-        remove_candidates(candidates);
-    })
-    .await;
+        if let Ok(_guard) = files.lock()
+            && let Err(error) = sweep_blobs(dir)
+        {
+            log::debug!("photos: could not sweep image blobs: {error}");
+        }
+    }
+    #[cfg(not(unix))]
+    let _ = (dir, referenced);
+}
+
+#[cfg(unix)]
+fn sweep_blobs(dir: &Path) -> io::Result<()> {
+    // Include every surviving link, including captures staged after the
+    // startup reference snapshot. A new write holds the same lock.
+    let mut live = HashSet::new();
+    let mut logical_bytes = 0;
+    let mut duplicate_count = 0;
+    for entry in std::fs::read_dir(dir)? {
+        let entry = entry?;
+        if let Ok(target) = std::fs::read_link(entry.path())
+            && target.parent() == Some(Path::new(BLOBS))
+        {
+            duplicate_count += usize::from(!live.insert(target));
+            if let Ok(metadata) = std::fs::metadata(entry.path()) {
+                logical_bytes += metadata.len();
+            }
+        }
+    }
+    let blob_dir = dir.join(BLOBS);
+    if blob_dir.is_dir() {
+        for entry in std::fs::read_dir(&blob_dir)?.flatten() {
+            if !live.contains(&Path::new(BLOBS).join(entry.file_name())) {
+                let _ = std::fs::remove_file(entry.path());
+            }
+        }
+        let _ = std::fs::remove_dir(blob_dir);
+    }
+    log::debug!("photos: {logical_bytes} logical image bytes, {duplicate_count} shared references");
+    Ok(())
 }
 
 #[derive(Clone, Default, PartialEq)]
@@ -424,6 +594,7 @@ mod tests {
         std::fs::write(dir.path().join("m1.jpg"), b"existing").unwrap();
         std::fs::write(dir.path().join("same.jpg"), b"same").unwrap();
         let prepared = RestoredPhotos::write_in(
+            &PhotoFiles::default(),
             Some(dir.path().to_owned()),
             vec![
                 ("m1.jpg".into(), b"restored".to_vec()),
@@ -455,6 +626,7 @@ mod tests {
         std::fs::write(dir.path().join("kept.jpg"), b"kept").unwrap();
         assert!(
             RestoredPhotos::write_in(
+                &PhotoFiles::default(),
                 Some(dir.path().to_owned()),
                 vec![
                     ("new.jpg".into(), b"new".to_vec()),
@@ -466,6 +638,60 @@ mod tests {
         assert!(!dir.path().join("new.jpg").exists());
         assert_eq!(std::fs::read(dir.path().join("kept.jpg")).unwrap(), b"kept");
         assert!(dir.path().join("blocked.jpg").is_dir());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn equal_photos_share_disk_blocks_and_replacing_one_preserves_the_other() {
+        use std::os::unix::fs::MetadataExt;
+
+        let dir = tempfile::tempdir().unwrap();
+        let first = dir.path().join("old.jpg");
+        let second = dir.path().join("other-old.jpg");
+        let third = dir.path().join("new.jpg");
+        let bytes = png(200, 100);
+        std::fs::write(&first, &bytes).unwrap();
+        std::fs::write(&second, &bytes).unwrap();
+        let inode = |path| std::fs::metadata(path).unwrap().ino();
+        assert_ne!(inode(&first), inode(&second));
+
+        let files = PhotoFiles::default();
+        sweep_files(
+            files.clone(),
+            dir.path(),
+            HashSet::from(["old.jpg".to_owned(), "other-old.jpg".to_owned()]),
+            Vec::new(),
+        );
+        write_photo(&third, &bytes, true).unwrap();
+        assert_eq!(inode(&first), inode(&second));
+        assert_eq!(inode(&first), inode(&third));
+        assert_eq!(
+            std::fs::read_dir(dir.path().join(BLOBS)).unwrap().count(),
+            1
+        );
+
+        let prepared = RestoredPhotos::write_in(
+            &files,
+            Some(dir.path().into()),
+            vec![("restored.jpg".into(), bytes.clone())],
+        )
+        .unwrap();
+        let restored = dir.path().join("restored.jpg");
+        assert_eq!(inode(&restored), inode(&second));
+        drop(prepared);
+        assert!(!restored.exists());
+
+        write_photo(&first, b"different photo", true).unwrap();
+        assert_ne!(inode(&first), inode(&second));
+        assert_eq!(std::fs::read(&third).unwrap(), bytes);
+        assert_eq!(std::fs::read(&first).unwrap(), b"different photo");
+        remove_candidates(vec![second, third]);
+        sweep_blobs(dir.path()).unwrap();
+        assert_eq!(
+            std::fs::read_dir(dir.path().join(BLOBS)).unwrap().count(),
+            1
+        );
+        assert_eq!(std::fs::read(&first).unwrap(), b"different photo");
     }
 
     #[test]

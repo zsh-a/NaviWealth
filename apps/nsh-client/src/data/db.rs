@@ -7,7 +7,12 @@
 //! Schema changes are appended to [`MIGRATIONS`]; `PRAGMA user_version`
 //! records how many have run, and each runs in its own transaction.
 
-use std::{path::Path, rc::Rc};
+use std::{
+    fs::{self, File, OpenOptions},
+    io,
+    path::{Path, PathBuf},
+    rc::Rc,
+};
 
 use nsh_core::prelude::*;
 use rusqlite::Connection;
@@ -154,7 +159,10 @@ pub fn open() -> Result<(), String> {
         return Ok(());
     }
     let connection = match data_dir() {
-        Some(dir) => open_file(&dir),
+        Some(dir) => {
+            sweep_scratch(&dir);
+            open_file(&dir)
+        }
         None => navi_storage::memory(MIGRATIONS),
     }
     .map_err(|error| {
@@ -205,43 +213,110 @@ pub enum RestoreError {
     Storage,
 }
 
-/// A scratch file in the app's data directory (the temp directory without one).
-fn scratch(name: &str) -> std::path::PathBuf {
-    let dir = data_dir().unwrap_or_else(std::env::temp_dir);
-    let _ = std::fs::create_dir_all(&dir);
-    dir.join(format!("{name}-{}.sqlite", std::process::id()))
+const SCRATCH_SIDECARS: &[&str] = &["", "-wal", "-shm", "-journal"];
+
+fn scratch_lock(dir: &Path) -> io::Result<File> {
+    fs::create_dir_all(dir)?;
+    let lock = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(dir.join(".naviwealth-backup.lock"))?;
+    lock.try_lock()?;
+    Ok(lock)
 }
 
-fn remove_scratch(path: &Path) {
-    for suffix in ["", "-wal", "-shm", "-journal"] {
-        let _ = std::fs::remove_file(format!("{}{suffix}", path.display()));
+/// Decrypted snapshots and restores used these names in earlier releases too.
+fn is_scratch_name(name: &str) -> bool {
+    let Some((pid, suffix)) = name
+        .strip_prefix("snapshot-")
+        .or_else(|| name.strip_prefix("restore-"))
+        .and_then(|name| name.split_once(".sqlite"))
+    else {
+        return false;
+    };
+    !pid.is_empty()
+        && pid.bytes().all(|b| b.is_ascii_digit())
+        && pid.parse::<u32>().is_ok()
+        && SCRATCH_SIDECARS.contains(&suffix)
+}
+
+fn sweep_scratch(dir: &Path) {
+    // An app process using this directory may already be backing up or restoring.
+    let Ok(_lock) = scratch_lock(dir) else {
+        return;
+    };
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        if entry.file_name().to_str().is_some_and(is_scratch_name) {
+            let _ = fs::remove_file(entry.path());
+        }
     }
 }
 
-/// The market tables a snapshot empties: provider quotes and daily bars
-/// are caches the app re-fetches on demand (history refreshes from each
-/// holding's first trade), not records. Manual dated prices, valuations
-/// and FX rates stay: the owner entered or kept them.
-const MARKET_CACHES: &[&str] = &["finance_market_quotes", "finance_daily_bars"];
+struct Scratch {
+    path: PathBuf,
+    _lock: File,
+}
+
+impl Scratch {
+    fn new(dir: &Path, name: &str) -> io::Result<Self> {
+        let lock = scratch_lock(dir)?;
+        let scratch = Self {
+            path: dir.join(format!("{name}-{}.sqlite", std::process::id())),
+            _lock: lock,
+        };
+        scratch.remove_files();
+        Ok(scratch)
+    }
+
+    fn remove_files(&self) {
+        for suffix in SCRATCH_SIDECARS {
+            let mut path = self.path.as_os_str().to_owned();
+            path.push(suffix);
+            let _ = fs::remove_file(path);
+        }
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        self.remove_files();
+    }
+}
+
+fn scratch(name: &str) -> io::Result<Scratch> {
+    let dir = data_dir().unwrap_or_else(|| std::env::temp_dir().join("naviwealth-backup"));
+    Scratch::new(&dir, name)
+}
+
+/// Provider quotes, daily bars and the public catalog can be fetched again.
+/// Manual prices, valuations, FX rates and the owner's security bindings
+/// travel with the backup.
+const PUBLIC_CACHES: &[&str] = &[
+    "finance_market_quotes",
+    "finance_daily_bars",
+    "securities_catalog",
+];
 
 /// Device-local recognition evidence and concurrency guards are not records.
 /// Statement import reviews keep their existing finance backup contract.
 const PRIVATE_TABLES: &[&str] = &["meal_drafts", "scale_drafts", "weight_revisions"];
 
-/// A consistent copy of the whole database, as file bytes, with the market
+/// A consistent copy of the whole database, as file bytes, with public
 /// caches emptied and their pages reclaimed.
 pub fn snapshot() -> Result<Vec<u8>, String> {
-    let path = scratch("snapshot");
-    remove_scratch(&path);
-    let result = with(|c| snapshot_file(c, &path)).ok_or("the database is not open")?;
-    remove_scratch(&path);
-    result
+    let temp = scratch("snapshot").map_err(|error| error.to_string())?;
+    with(|c| snapshot_file(c, &temp.path)).ok_or("the database is not open")?
 }
 
 fn snapshot_file(connection: &Connection, path: &Path) -> Result<Vec<u8>, String> {
     navi_storage::snapshot(connection, path).map_err(|error| error.to_string())?;
     let copy = Connection::open(path).map_err(|error| error.to_string())?;
-    for table in MARKET_CACHES.iter().chain(PRIVATE_TABLES) {
+    for table in PUBLIC_CACHES.iter().chain(PRIVATE_TABLES) {
         copy.execute(&format!("DELETE FROM {table}"), [])
             .map_err(|error| error.to_string())?;
     }
@@ -260,13 +335,9 @@ pub fn replace_with(
     file: &[u8],
     photos: &std::collections::HashMap<String, String>,
 ) -> Result<(), RestoreError> {
-    let path = scratch("restore");
-    remove_scratch(&path);
-    std::fs::write(&path, file).map_err(|_| RestoreError::Storage)?;
-    let result =
-        with(|c| restore_file_with_photos(c, &path, photos)).unwrap_or(Err(RestoreError::Storage));
-    remove_scratch(&path);
-    result
+    let temp = scratch("restore").map_err(|_| RestoreError::Storage)?;
+    fs::write(&temp.path, file).map_err(|_| RestoreError::Storage)?;
+    with(|c| restore_file_with_photos(c, &temp.path, photos)).unwrap_or(Err(RestoreError::Storage))
 }
 
 #[cfg(test)]
@@ -529,6 +600,51 @@ mod tests {
             )
             .unwrap(),
         );
+    }
+
+    #[test]
+    fn scratch_sweep_reclaims_interrupted_files_without_touching_active_or_unrelated_files() {
+        let dir = tempfile::tempdir().unwrap();
+        for name in [
+            "snapshot-123.sqlite",
+            "snapshot-123.sqlite-wal",
+            "restore-456.sqlite-shm",
+            "restore-456.sqlite-journal",
+            "snapshot-123.sqlite.keep",
+            "restore-manual.sqlite",
+            FILE,
+        ] {
+            fs::write(dir.path().join(name), b"fixture").unwrap();
+        }
+        let active = Scratch::new(dir.path(), "restore").unwrap();
+        fs::write(&active.path, b"active").unwrap();
+        let active_journal = active.path.with_extension("sqlite-journal");
+        fs::write(&active_journal, b"active journal").unwrap();
+
+        sweep_scratch(dir.path());
+        assert!(active.path.exists());
+        assert!(dir.path().join("snapshot-123.sqlite").exists());
+        let active_path = active.path.clone();
+        drop(active);
+        assert!(!active_path.exists());
+        assert!(!active_journal.exists());
+
+        sweep_scratch(dir.path());
+        for name in [
+            "snapshot-123.sqlite",
+            "snapshot-123.sqlite-wal",
+            "restore-456.sqlite-shm",
+            "restore-456.sqlite-journal",
+        ] {
+            assert!(!dir.path().join(name).exists(), "{name}");
+        }
+        for name in ["snapshot-123.sqlite.keep", "restore-manual.sqlite", FILE] {
+            assert_eq!(
+                fs::read(dir.path().join(name)).unwrap(),
+                b"fixture",
+                "{name}"
+            );
+        }
     }
 
     #[test]
@@ -1283,7 +1399,7 @@ mod tests {
     }
 
     #[test]
-    fn snapshots_empty_market_caches_and_keep_the_records() {
+    fn snapshots_empty_public_caches_and_keep_the_records() {
         // Leave a full day before now: the fixture fetches the bar at 01:00
         // on the following day, which must not be in the future before 01:00 UTC.
         // Quotes and bars only make sense on trading days.
@@ -1347,6 +1463,9 @@ mod tests {
             Ok(()) => {}
             Err(error) => panic!("seed is invalid: {error}"),
         }
+        let catalog =
+            include_str!("../../../../tool/asset_catalog/tests/fixtures/catalog-sample.ndjson");
+        navi_finance::catalog::install(&connection, catalog).unwrap();
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("copy.sqlite");
         snapshot_file(&connection, &path).unwrap();
@@ -1363,7 +1482,19 @@ mod tests {
             "market quotes are caches"
         );
         assert_eq!(count("finance_daily_bars"), 0, "daily bars are caches");
+        assert_eq!(count("securities_catalog"), 0, "the catalog is a cache");
+        assert_eq!(
+            count("finance_security_bindings"),
+            1,
+            "owner-selected bindings are records"
+        );
         assert_eq!(count("finance_quotes"), 1, "manual prices are records");
+        drop(copy);
+        restore_file(&connection, &path).unwrap();
+        let installed = navi_finance::catalog::current(&connection)
+            .unwrap()
+            .unwrap();
+        assert_eq!(installed.header.count, 45);
     }
 
     #[test]

@@ -1378,7 +1378,8 @@ fn batch_view_returns_to_both_records_and_opens_a_note_on_its_own_day() -> Resul
         )?;
         app.press("label:Send")?;
         app.press("Confirm and save (2)")?;
-        app.press("View")?;
+        // During the sheet exit, both surfaces can show the same receipt action.
+        app.press("View >> nth=0")?;
         app.wait_for("text:Saved 2 records")?;
         app.press("label:/^Review note, Evening walk/")?;
         app.wait_for("Evening walk")?;

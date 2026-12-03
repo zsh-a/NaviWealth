@@ -4,8 +4,13 @@
 use std::io::Cursor;
 
 use image::{
-    DynamicImage, ImageDecoder, ImageReader, Limits, codecs::jpeg::JpegEncoder,
-    imageops::FilterType, metadata::Orientation,
+    DynamicImage, ImageDecoder, ImageEncoder, ImageReader, Limits, RgbImage,
+    codecs::{
+        jpeg::JpegEncoder,
+        png::{CompressionType, FilterType as PngFilter, PngEncoder},
+    },
+    imageops::FilterType,
+    metadata::Orientation,
 };
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
@@ -122,11 +127,13 @@ pub fn prepare_capture(bytes: &[u8]) -> Result<(Vec<u8>, Vec<u8>), PhotoError> {
         image
     };
     loop {
-        let mut png = Cursor::new(Vec::new());
-        DynamicImage::ImageRgb8(image.to_rgb8())
-            .write_to(&mut png, image::ImageFormat::Png)
-            .map_err(|_| PhotoError::Encode)?;
-        let png = png.into_inner();
+        let rgb = image.to_rgb8();
+        let mut png = encode_png(&rgb, CompressionType::Default)?;
+        if png.len() > MAX_PHOTO_BYTES {
+            // PNG filters and compression levels can rank differently on
+            // some images. Keep the previous lossless option before JPEG.
+            png = encode_png(&rgb, CompressionType::Fast)?;
+        }
         if png.len() <= MAX_PHOTO_BYTES {
             return Ok((png.clone(), png));
         }
@@ -143,6 +150,19 @@ pub fn prepare_capture(bytes: &[u8]) -> Result<(Vec<u8>, Vec<u8>), PhotoError> {
             FilterType::Lanczos3,
         );
     }
+}
+
+fn encode_png(image: &RgbImage, compression: CompressionType) -> Result<Vec<u8>, PhotoError> {
+    let mut bytes = Vec::new();
+    PngEncoder::new_with_quality(&mut bytes, compression, PngFilter::Adaptive)
+        .write_image(
+            image,
+            image.width(),
+            image.height(),
+            image::ExtendedColorType::Rgb8,
+        )
+        .map_err(|_| PhotoError::Encode)?;
+    Ok(bytes)
 }
 
 fn decode(bytes: &[u8]) -> Result<DynamicImage, PhotoError> {
@@ -219,12 +239,39 @@ mod tests {
             .unwrap();
         let (upload, keep) = prepare_capture(input.get_ref()).unwrap();
         assert!(upload.starts_with(b"\x89PNG\r\n\x1a\n"));
+        assert!(upload.len() < input.get_ref().len());
         assert_eq!(upload, keep, "retry uses the exact prepared image");
         assert_eq!(
             image::load_from_memory(&upload).unwrap().to_rgb8(),
             screenshot
         );
         assert!(upload.len() <= MAX_PHOTO_BYTES);
+    }
+
+    #[test]
+    fn receipt_strokes_and_barcode_stay_pixel_exact_in_a_smaller_png() {
+        let receipt = RgbImage::from_fn(800, 2200, |x, y| {
+            let barcode = (1880..2000).contains(&y) && (70..720).contains(&x) && x % 11 < 5;
+            let letters = (60..740).contains(&x)
+                && (120..1750).contains(&y)
+                && y % 30 < 14
+                && x % 13 < 9
+                && (y % 11 == 0 || (x + y / 30) % 9 < 2);
+            let shade = if barcode || letters {
+                26
+            } else {
+                250 - (x / 40) as u8
+            };
+            image::Rgb([shade, shade, shade])
+        });
+        let baseline = encode_png(&receipt, CompressionType::Fast).unwrap();
+        let (prepared, retry) = prepare_capture(&baseline).unwrap();
+        assert_eq!(prepared, retry);
+        assert!(prepared.len() < baseline.len());
+        assert_eq!(
+            image::load_from_memory(&prepared).unwrap().to_rgb8(),
+            receipt
+        );
     }
 
     #[test]

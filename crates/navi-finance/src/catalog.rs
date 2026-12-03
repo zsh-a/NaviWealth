@@ -1,7 +1,10 @@
 //! Verified public listing data and explicit links to the owner's stable securities.
-use navi_storage::sqlite::{Connection, params};
+use navi_storage::sqlite::{Connection, OptionalExtension, params, types::Value};
 use serde::{Deserialize, Serialize};
-use std::{collections::BTreeSet, io::Read};
+use std::{
+    collections::BTreeSet,
+    io::{Read, Write},
+};
 
 pub const SCHEMA: &str = "CREATE TABLE finance_security_bindings(security TEXT PRIMARY KEY NOT NULL REFERENCES finance_securities(id),market TEXT NOT NULL,symbol TEXT NOT NULL,currency TEXT NOT NULL); CREATE TABLE securities_catalog(singleton INTEGER PRIMARY KEY CHECK(singleton=1),version TEXT NOT NULL,checksum TEXT NOT NULL,body TEXT NOT NULL);";
 pub const BINDING_TABLES: &[&str] = &["finance_security_bindings"];
@@ -415,10 +418,10 @@ impl Catalog {
             .collect()
     }
 }
-/// Validated bytes and their already parsed search index. Private fields prevent
+/// Validated gzip bytes and their already parsed search index. Private fields prevent
 /// callers from installing unverified data through the short database path.
 pub struct Prepared {
-    raw: String,
+    gzip: Vec<u8>,
     catalog: Catalog,
 }
 impl Prepared {
@@ -428,12 +431,14 @@ impl Prepared {
 }
 pub fn prepare(raw: String) -> Result<Prepared, Error> {
     let catalog = parse(&raw)?;
-    Ok(Prepared { raw, catalog })
+    let gzip = compress(&raw)?;
+    Ok(Prepared { gzip, catalog })
 }
+
 pub fn install_prepared(c: &Connection, prepared: Prepared) -> Result<Catalog, Error> {
-    let Prepared { raw, catalog } = prepared;
+    let Prepared { gzip, catalog } = prepared;
     let tx = c.unchecked_transaction()?;
-    tx.execute("INSERT INTO securities_catalog VALUES(1,?1,?2,?3) ON CONFLICT(singleton) DO UPDATE SET version=excluded.version,checksum=excluded.checksum,body=excluded.body",params![catalog.header.version,catalog.header.checksum,raw])?;
+    tx.execute("INSERT INTO securities_catalog VALUES(1,?1,?2,?3) ON CONFLICT(singleton) DO UPDATE SET version=excluded.version,checksum=excluded.checksum,body=excluded.body",params![catalog.header.version,catalog.header.checksum,gzip])?;
     tx.commit()?;
     Ok(catalog)
 }
@@ -443,16 +448,60 @@ pub fn install(c: &Connection, raw: &str) -> Result<Catalog, Error> {
 }
 
 pub fn current(c: &Connection) -> Result<Option<Catalog>, Error> {
-    use navi_storage::sqlite::OptionalExtension;
-    let raw: Option<String> = c
+    let body: Option<Value> = c
         .query_row(
             "SELECT body FROM securities_catalog WHERE singleton=1",
             [],
             |r| r.get(0),
         )
         .optional()?;
-    raw.map(|v| parse(&v)).transpose()
+    match body {
+        Some(Value::Blob(gzip)) => parse(&decompress(&gzip)?).map(Some),
+        Some(Value::Text(raw)) => parse(&raw).map(Some),
+        None => Ok(None),
+        _ => Err(Error::Invalid),
+    }
 }
+
+/// Rewrite an old TEXT row after it has been loaded. SQLite preserves BLOB
+/// values in this column, so backup schemas need no change.
+pub fn compress_legacy(c: &Connection) -> Result<(), Error> {
+    let raw: Option<String> = c
+        .query_row(
+            "SELECT body FROM securities_catalog WHERE singleton=1 AND typeof(body)='text'",
+            [],
+            |r| r.get(0),
+        )
+        .optional()?;
+    if let Some(raw) = raw {
+        c.execute(
+            "UPDATE securities_catalog SET body=?1 WHERE singleton=1 AND body=?2",
+            params![compress(&raw)?, raw],
+        )?;
+    }
+    Ok(())
+}
+
+fn compress(raw: &str) -> Result<Vec<u8>, Error> {
+    let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+    encoder
+        .write_all(raw.as_bytes())
+        .map_err(|_| Error::Invalid)?;
+    encoder.finish().map_err(|_| Error::Invalid)
+}
+
+fn decompress(gzip: &[u8]) -> Result<String, Error> {
+    let mut raw = String::new();
+    flate2::read::GzDecoder::new(gzip)
+        .take((MAX_BYTES + 1) as u64)
+        .read_to_string(&mut raw)
+        .map_err(|_| Error::Invalid)?;
+    if raw.len() > MAX_BYTES {
+        return Err(Error::Invalid);
+    }
+    Ok(raw)
+}
+
 #[derive(Debug, Deserialize)]
 pub struct Manifest {
     pub schema: u32,
@@ -500,22 +549,26 @@ impl Manifest {
             || (self.version == h.version && self.checksum != h.checksum)
     }
     pub fn verify(&self, gzip: &[u8]) -> Result<String, Error> {
-        self.prepare(gzip).map(|p| p.raw)
+        self.verified(gzip).map(|(raw, _)| raw)
     }
+
     /// Verify download, decompression, catalog schema and manifest identity once.
     pub fn prepare(&self, gzip: &[u8]) -> Result<Prepared, Error> {
+        let (_, catalog) = self.verified(gzip)?;
+        Ok(Prepared {
+            gzip: gzip.to_vec(),
+            catalog,
+        })
+    }
+
+    fn verified(&self, gzip: &[u8]) -> Result<(String, Catalog), Error> {
         if gzip.len() != self.gzip_size || crate::sha256_hex(gzip) != self.gzip_sha256 {
             return Err(Error::Invalid);
         }
-        let mut bytes = Vec::new();
-        flate2::read::GzDecoder::new(gzip)
-            .take((MAX_BYTES + 1) as u64)
-            .read_to_end(&mut bytes)
-            .map_err(|_| Error::Invalid)?;
-        if bytes.len() > MAX_BYTES || crate::sha256_hex(&bytes) != self.sha256 {
+        let raw = decompress(gzip)?;
+        if crate::sha256_hex(raw.as_bytes()) != self.sha256 {
             return Err(Error::Invalid);
         }
-        let raw = String::from_utf8(bytes).map_err(|_| Error::Invalid)?;
         let c = parse(&raw)?;
         if c.header.version != self.version
             || c.header.count != self.count
@@ -523,6 +576,6 @@ impl Manifest {
         {
             return Err(Error::Invalid);
         }
-        Ok(Prepared { raw, catalog: c })
+        Ok((raw, c))
     }
 }

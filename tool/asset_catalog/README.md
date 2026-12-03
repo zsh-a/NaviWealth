@@ -138,7 +138,9 @@ The NSH client keeps its catalog current without a new app release:
    assets.
 4. At most once per 24 hours (or on demand from the app), the client fetches
    the manifest, compares versions, downloads the asset, verifies it against
-   the manifest, and installs it atomically.
+   the manifest, and installs the verified gzip bytes atomically in SQLite.
+   Earlier plaintext rows are compressed after a successful offline read.
+   Backups carry the owner's security bindings and omit the public catalog.
 
 Bump `MANIFEST_SCHEMA` in `publish.py` when the manifest fields change.
 Clients that do not recognise the schema keep the catalog they already have.

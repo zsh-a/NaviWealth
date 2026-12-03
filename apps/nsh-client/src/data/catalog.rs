@@ -35,7 +35,12 @@ pub fn load() -> Result<(), String> {
     // directory is not available there.
     let seed = db::catalog_seed();
     let catalog = db::with(|c| match catalog::current(c) {
-        Ok(Some(current)) => Ok(Some(current)),
+        Ok(Some(current)) => {
+            if let Err(error) = catalog::compress_legacy(c) {
+                log::warn!("catalog: could not compress the existing offline copy: {error}");
+            }
+            Ok(Some(current))
+        }
         // A seed beside the database bootstraps an empty install — tests and
         // manual recovery drop one there; the rolling release replaces it.
         Ok(None) => match seed {

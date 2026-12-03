@@ -289,8 +289,9 @@ Backups contain confirmed meals, favorites, notes, weights, composition and
 scale provenance, imported Garmin days, the ledger, holdings, dated manual
 prices/FX, price audit and valuation observations, plus assistant conversations,
 unapproved proposals and approved memories. Recognition threads, meal
-review drafts, scale drafts and local revision guards are excluded. Provider
-quotes and daily bars are excluded as re-fetchable caches. Statement-import
+review drafts, scale drafts and local revision guards are excluded. The public
+securities catalog, provider quotes and daily bars are excluded as re-fetchable
+caches. Statement-import
 reviews remain part of the finance backup contract. Save and back up
 (by hand) also carries the meal photos
 of meals and favorites, named `…-photos.nwbk` and marked "With photos" in the
@@ -307,9 +308,12 @@ Restore lists the ten newest files and asks before replacing records. Decryption
 schema and record validation happen before one transaction replaces the data.
 Photos are written and synced first without overwriting existing files. A
 same-name photo with different contents receives a new name in the restored
-records. Photo or database failure removes newly staged files and preserves
-current records and photos. A process crash can leave unreferenced files for
-the next orphan sweep; SQLite and the filesystem are not one transaction.
+records. On Android, equal photo contents share one image file identified by
+its SHA-256 hash. Each record keeps its own photo reference.
+Capture uses lossless PNG for legible screenshots and receipts when it fits the
+per-image limit; Retry sends the stored bytes. Photo or database failure removes
+newly staged files and preserves current records and photos. On startup, the
+app reclaims unreferenced photos and interrupted backup or restore scratch files.
 Wrong passphrases, changed files, invalid records and newer schemas leave
 existing records intact. Settings and credentials stay on this device. Older
 daily-name backups remain readable.
@@ -323,10 +327,12 @@ they need no live service or personal key.
 Backup files need no WebDAV. The backup page leads with the passphrase, then
 Export backup file and Restore from file…, each using the typed passphrase or
 else the kept one. Export seals the same `NWBK` bundle (meal photos optional,
-on by default) into the app's `exports` folder, keeping only the newest file,
-and hands it to the system share sheet (`share` capability, NSH's
-`FilesProvider`); without a share sheet, as on desktops, a save dialog writes a
-copy. A dismissed sheet is not an export; a completed one is shown as Last
+on by default) and hands it to the system share sheet through NSH's
+`FilesProvider`. On Android, export handoff copies can be cleared by the system.
+The app expires them from its cache after 24 hours when it starts or exports
+again. Incoming shared files also use Android's cache until the app reads them.
+On desktop, a save dialog writes the copy. A dismissed sheet is not an export;
+a completed one is shown as Last
 exported on the page and, while automatic backups are off, on the Settings row.
 A typed passphrase that sealed an export becomes the kept one; one that opened a
 restored file is kept only when none was, so a restore never changes the
