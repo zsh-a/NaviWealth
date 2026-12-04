@@ -1367,6 +1367,8 @@ fn only_a_committed_save_animates_and_reduced_motion_keeps_the_receipt() -> Resu
 
 #[test]
 fn batch_view_returns_to_both_records_and_opens_a_note_on_its_own_day() -> Result<(), String> {
+    let saved_note = "label:/^Review note, Evening walk/";
+    let saved_meal = "label:/^Meals · Beef noodle soup/";
     let day = today().plus_days(-7);
     let note = json!({"kind":"note","day":day.to_string(),"trade":null,"balance":null,"price":null,"note":"Evening walk","evidence":[],"weight_kg":null,"money":null,"meal":null,"slot":null});
     for records in [vec![note.clone(), meal_record()], vec![meal_record(), note]] {
@@ -1378,17 +1380,19 @@ fn batch_view_returns_to_both_records_and_opens_a_note_on_its_own_day() -> Resul
         )?;
         app.press("label:Send")?;
         app.press("Confirm and save (2)")?;
-        // During the sheet exit, both surfaces can show the same receipt action.
-        app.press("View >> nth=0")?;
-        app.wait_for("text:Saved 2 records")?;
-        app.press("label:/^Review note, Evening walk/")?;
+        // The closing sheet mirrors the home receipt until it unmounts.
+        app.wait_for_gone("task-sheet", GONE)?;
+        app.wait_for("View")?;
+        app.press("View")?;
+        app.wait_for(saved_note)?;
+        app.press(saved_note)?;
         app.wait_for("Evening walk")?;
         app.press("label:Back")?;
-        app.wait_for("text:Saved 2 records")?;
-        app.press("label:/^Meals · Beef noodle soup/")?;
+        app.wait_for(saved_meal)?;
+        app.press(saved_meal)?;
         app.wait_for("text:Edit meal")?;
         app.press("label:Back")?;
-        app.wait_for("text:Saved 2 records")?;
+        app.wait_for(saved_meal)?;
         app.press("label:Back")?;
         app.press("label:Review")?;
         assert!(app.screen().enabled("label:Next week")?);
