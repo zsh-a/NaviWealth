@@ -28,7 +28,6 @@ use self::{
     consent::consent_sheet,
     day::{day_chip, day_sheet},
     draft::{Draft, Editing, Phase, Photo},
-    food_editor::food_editor,
 };
 use super::{
     parts::{bottom_bar, bottom_clearance, status_bar},
@@ -190,11 +189,7 @@ fn page(draft: Draft) -> NavPage {
                     move || draft.choosing_day.set(false),
                     day_sheet(draft),
                 ))
-                .child(bottom_sheet(
-                    move || draft.editing.with(Option::is_some),
-                    move || draft.editing.set(None),
-                    food_editor(),
-                )),
+                .child(food_editor::food_editor_sheet(draft)),
         )
 }
 

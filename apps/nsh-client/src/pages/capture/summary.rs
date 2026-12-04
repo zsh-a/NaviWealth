@@ -629,7 +629,7 @@ fn record_view(
     }
 }
 
-/// Edits a single recognized value locally. Confirmation still owns every ledger/health write.
+/// Edits recognized values locally. Confirmation still owns every ledger/health write.
 pub(super) fn edit_value(
     draft: Signal<Draft>,
     input: Signal<String>,
@@ -640,133 +640,274 @@ pub(super) fn edit_value(
     let Some(record) = draft.with_untracked(|d| d.records.get(index).cloned()) else {
         return view().into_element();
     };
+    use crate::domain::meal::{Day, MealSlot};
     use navi_finance::{assets, holdings, money};
-    let (label, field, current) = match record {
-        Record::Money { draft, .. } => {
-            (s().money_amount, "amount", draft.amount.unwrap_or_default())
-        }
-        Record::Meal { estimate, .. } => (s().name, "title", estimate.title.unwrap_or_default()),
+    let (label, field, current) = match &record {
+        Record::Money { draft, .. } => (
+            s().money_amount,
+            "amount",
+            draft.amount.clone().unwrap_or_default(),
+        ),
+        Record::Meal { estimate, .. } => (
+            s().name,
+            "title",
+            estimate.title.clone().unwrap_or_default(),
+        ),
         Record::Weight { kg, .. } => (s().weight, "weight_kg", kg.to_string()),
         Record::Trade {
             kind: holdings::Kind::Dividend,
             amount,
             ..
-        } => (s().dividend_amount, "amount", money::format(amount)),
+        } => (s().dividend_amount, "amount", money::format(*amount)),
         Record::Trade { quantity, .. } => {
-            (s().quantity, "quantity", holdings::format_units(quantity))
+            (s().quantity, "quantity", holdings::format_units(*quantity))
         }
         Record::Balance {
             actual, account, ..
         } => (
             s().actual_balance,
             "actual",
-            money::format(assets::displayed(&account, actual)),
+            money::format(assets::displayed(account, *actual)),
         ),
-        Record::Price { price, .. } => (s().holding_price, "price", holdings::format_units(price)),
-        Record::Note { text, .. } => (s().review_note, "text", text),
+        Record::Price { price, .. } => (s().holding_price, "price", holdings::format_units(*price)),
+        Record::Note { text, .. } => (s().review_note, "text", text.clone()),
     };
     let value = signal(current);
-    view()
-        .gap_4()
-        .child(crate::ui::field::field(
-            label,
-            crate::ui::field::text_input(value).label(label),
-        ))
-        .child(
-            crate::ui::Btn::primary()
-                .label(|| s().done.into())
-                .on_press(move || {
-                    let mut next = draft.get_untracked();
-                    if next.status != Status::Ready || next.pending_ask_user().is_some() {
-                        return;
-                    }
-                    let written = value.get_untracked();
-                    let written = written.trim();
-                    match next.records.get_mut(index) {
-                        Some(Record::Money { draft, .. })
-                            if navi_finance::money::parse(written, false)
-                                .is_some_and(|n| n > 0) =>
-                        {
-                            draft.amount = Some(written.into())
-                        }
-                        Some(Record::Meal { estimate, .. }) if !written.is_empty() => {
-                            estimate.title = Some(written.into())
-                        }
-                        Some(Record::Weight { kg, .. }) => match written
-                            .parse()
-                            .ok()
-                            .filter(|v| crate::domain::weight::valid_kg(*v))
-                        {
-                            Some(v) => *kg = v,
-                            None => {
-                                error.set(Some(s().error_weight.into()));
-                                return;
-                            }
-                        },
-                        Some(Record::Trade {
-                            kind: holdings::Kind::Dividend,
-                            amount,
-                            ..
-                        }) => {
-                            let Some(value) = money::parse(written, false).filter(|v| *v > 0)
-                            else {
-                                error.set(Some(s().error_transaction.into()));
-                                return;
-                            };
-                            *amount = value;
-                        }
-                        Some(Record::Trade { quantity, .. }) => {
-                            let Some(value) = holdings::parse_units(written).filter(|v| *v > 0)
-                            else {
-                                error.set(Some(s().holding_error.into()));
-                                return;
-                            };
-                            *quantity = value;
-                        }
-                        Some(Record::Price { price, .. }) => {
-                            let Some(value) = holdings::parse_units(written) else {
-                                error.set(Some(s().holding_error.into()));
-                                return;
-                            };
-                            *price = value;
-                        }
-                        Some(Record::Balance {
-                            actual, account, ..
-                        }) => {
-                            let Some(value) = money::parse(written, true)
-                                .and_then(|v| assets::book_value(account, v))
-                            else {
-                                error.set(Some(s().error_transaction.into()));
-                                return;
-                            };
-                            *actual = value;
-                        }
-                        Some(Record::Note { text, .. }) if crate::data::notes::valid(written) => {
-                            *text = written.into()
-                        }
-                        Some(Record::Money { .. }) => {
-                            error.set(Some(s().capture_need_amount.into()));
-                            return;
-                        }
-                        _ => {
-                            error.set(Some(s().error_name.into()));
-                            return;
-                        }
-                    }
-                    next.mark_owner_field(index, field);
-                    next.correction = input.get_untracked();
-                    if let Err(cause) = crate::data::capture::put(next.clone()) {
-                        log::error!("capture: could not keep edited value: {cause}");
-                        error.set(Some(s().error_transaction_storage.into()));
-                        return;
-                    }
-                    dismiss_keyboard();
-                    error.set(None);
-                    draft.set(next);
-                    choosing.set(None);
+    // Secondary inline fields so owners can fix meal slot/grams or money payee/date locally.
+    let extra_payee = signal(match &record {
+        Record::Money { draft, .. } => draft.payee.clone(),
+        _ => String::new(),
+    });
+    let extra_day = signal(match &record {
+        Record::Money { day, .. } => day.0.to_string(),
+        Record::Weight { day, .. } => day.0.to_string(),
+        Record::Meal { day, .. } => day.0.to_string(),
+        _ => String::new(),
+    });
+    let meal_slot = signal(match &record {
+        Record::Meal { slot, .. } => *slot,
+        _ => MealSlot::Lunch,
+    });
+    let meal_grams: Vec<(String, Signal<String>)> = match &record {
+        Record::Meal { estimate, .. } => estimate
+            .foods
+            .iter()
+            .map(|f| (f.name.clone(), signal(format::grams(f.grams))))
+            .collect(),
+        _ => Vec::new(),
+    };
+    let meal_gram_signals: Vec<Signal<String>> = meal_grams.iter().map(|(_, s)| *s).collect();
+    let is_money = matches!(record, Record::Money { .. });
+    let is_meal = matches!(record, Record::Meal { .. });
+    let is_weight = matches!(record, Record::Weight { .. });
+    let mut form = view().gap_4().child(crate::ui::field::field(
+        label,
+        crate::ui::field::text_input(value).label(label),
+    ));
+    if is_money {
+        form = form
+            .child(crate::ui::field::field(
+                || s().transaction_payee,
+                crate::ui::field::text_input(extra_payee).label(|| s().transaction_payee),
+            ))
+            .child(crate::ui::field::field(
+                || s().transaction_date,
+                crate::ui::field::text_input(extra_day)
+                    .label(|| s().transaction_date)
+                    .placeholder("YYYY-MM-DD"),
+            ));
+    }
+    if is_weight {
+        form = form.child(crate::ui::field::field(
+            || s().transaction_date,
+            crate::ui::field::text_input(extra_day)
+                .label(|| s().transaction_date)
+                .placeholder("YYYY-MM-DD"),
+        ));
+    }
+    if is_meal {
+        form = form.child(
+            view().flex_row().flex_wrap().gap_2().children(
+                [
+                    MealSlot::Breakfast,
+                    MealSlot::Lunch,
+                    MealSlot::Dinner,
+                    MealSlot::Snack,
+                ]
+                .map(|slot| {
+                    crate::ui::chip(
+                        move || super::super::today::slot_name(s(), slot).into(),
+                        move || meal_slot.get() == slot,
+                        move || meal_slot.set(slot),
+                    )
                 }),
-        )
-        .into_element()
+            ),
+        );
+        for (food_name, grams_sig) in meal_grams {
+            form = form.child(
+                view()
+                    .flex_row()
+                    .items_center()
+                    .gap_3()
+                    .child(
+                        text(food_name)
+                            .flex_1()
+                            .min_w(px(0.0))
+                            .typo(Type::Body)
+                            .text_color(color::INK)
+                            .number_of_lines(1),
+                    )
+                    .child(
+                        crate::ui::field::text_input(grams_sig)
+                            .w(px(96.0))
+                            .keyboard_type(nsh_core::element::KeyboardType::Decimal)
+                            .placeholder("g"),
+                    ),
+            );
+        }
+        form = form.child(crate::ui::field::field(
+            || s().transaction_date,
+            crate::ui::field::text_input(extra_day)
+                .label(|| s().transaction_date)
+                .placeholder("YYYY-MM-DD"),
+        ));
+    }
+    form.child(
+        crate::ui::Btn::primary()
+            .label(|| s().done.into())
+            .on_press(move || {
+                let mut next = draft.get_untracked();
+                if next.status != Status::Ready || next.pending_ask_user().is_some() {
+                    return;
+                }
+                let written = value.get_untracked();
+                let written = written.trim();
+                match next.records.get_mut(index) {
+                    Some(Record::Money { day, draft, .. })
+                        if navi_finance::money::parse(written, false).is_some_and(|n| n > 0) =>
+                    {
+                        draft.amount = Some(written.into());
+                        let p = extra_payee.get_untracked();
+                        draft.payee = p.trim().to_owned();
+                        if let Ok(parsed_day) = extra_day
+                            .get_untracked()
+                            .trim()
+                            .parse::<jiff::civil::Date>()
+                        {
+                            *day = Day(parsed_day);
+                        }
+                    }
+                    Some(Record::Meal {
+                        estimate,
+                        slot,
+                        day,
+                        ..
+                    }) => {
+                        if !written.is_empty() {
+                            estimate.title = Some(written.into());
+                        }
+                        *slot = meal_slot.get_untracked();
+                        for (food, grams_sig) in
+                            estimate.foods.iter_mut().zip(meal_gram_signals.iter())
+                        {
+                            let raw = grams_sig.get_untracked();
+                            if let Ok(parsed) = raw.trim().parse::<f64>()
+                                && parsed > 0.0
+                                && parsed <= 10_000.0
+                            {
+                                food.grams = parsed;
+                            }
+                        }
+                        if let Ok(parsed_day) = extra_day
+                            .get_untracked()
+                            .trim()
+                            .parse::<jiff::civil::Date>()
+                        {
+                            *day = Day(parsed_day);
+                        }
+                    }
+                    Some(Record::Weight { day, kg }) => match written
+                        .parse()
+                        .ok()
+                        .filter(|v| crate::domain::weight::valid_kg(*v))
+                    {
+                        Some(v) => {
+                            *kg = v;
+                            if let Ok(parsed_day) = extra_day
+                                .get_untracked()
+                                .trim()
+                                .parse::<jiff::civil::Date>()
+                            {
+                                *day = Day(parsed_day);
+                            }
+                        }
+                        None => {
+                            error.set(Some(s().error_weight.into()));
+                            return;
+                        }
+                    },
+                    Some(Record::Trade {
+                        kind: holdings::Kind::Dividend,
+                        amount,
+                        ..
+                    }) => {
+                        let Some(value) = money::parse(written, false).filter(|v| *v > 0) else {
+                            error.set(Some(s().error_transaction.into()));
+                            return;
+                        };
+                        *amount = value;
+                    }
+                    Some(Record::Trade { quantity, .. }) => {
+                        let Some(value) = holdings::parse_units(written).filter(|v| *v > 0) else {
+                            error.set(Some(s().holding_error.into()));
+                            return;
+                        };
+                        *quantity = value;
+                    }
+                    Some(Record::Price { price, .. }) => {
+                        let Some(value) = holdings::parse_units(written) else {
+                            error.set(Some(s().holding_error.into()));
+                            return;
+                        };
+                        *price = value;
+                    }
+                    Some(Record::Balance {
+                        actual, account, ..
+                    }) => {
+                        let Some(value) = money::parse(written, true)
+                            .and_then(|v| assets::book_value(account, v))
+                        else {
+                            error.set(Some(s().error_transaction.into()));
+                            return;
+                        };
+                        *actual = value;
+                    }
+                    Some(Record::Note { text, .. }) if crate::data::notes::valid(written) => {
+                        *text = written.into()
+                    }
+                    Some(Record::Money { .. }) => {
+                        error.set(Some(s().capture_need_amount.into()));
+                        return;
+                    }
+                    _ => {
+                        error.set(Some(s().error_name.into()));
+                        return;
+                    }
+                }
+                next.mark_owner_field(index, field);
+                next.correction = input.get_untracked();
+                if let Err(cause) = crate::data::capture::put(next.clone()) {
+                    log::error!("capture: could not keep edited value: {cause}");
+                    error.set(Some(s().error_transaction_storage.into()));
+                    return;
+                }
+                dismiss_keyboard();
+                error.set(None);
+                draft.set(next);
+                choosing.set(None);
+            }),
+    )
+    .into_element()
 }
 
 pub(super) fn amount_text(currency: &str, amount: &str) -> String {

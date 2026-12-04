@@ -13,7 +13,7 @@ use crate::{
         account_purpose,
         figures::grown,
         radius,
-        segmented::{Segment, segmented},
+        segmented::{Segment, pill_segmented},
     },
 };
 use navi_finance::{
@@ -22,7 +22,7 @@ use navi_finance::{
     journal,
 };
 use nsh_base::nav_page;
-use nsh_core::{canvas::LineCap, element::NavPage, prelude::*};
+use nsh_core::{TouchEvent, TouchPhase, canvas::LineCap, element::NavPage, prelude::*};
 use std::{
     collections::BTreeMap,
     f32::consts::{FRAC_PI_2, TAU},
@@ -468,13 +468,77 @@ fn allocation_ring(
     let total_items: usize = slices.iter().map(|s| s.items.len()).sum();
     let count_buckets = slices.len();
     let ring_slices = stored(slices.clone());
+    let hit_slices = stored(slices.clone());
     let readout_slices = stored(slices);
+    let touch_start = stored(None::<(f32, f32)>);
+
+    let pick_at = move |x: f32, y: f32| {
+        if total <= 0 {
+            return;
+        }
+        let dx = x - CENTER;
+        let dy = y - CENTER;
+        let dist = dx.hypot(dy);
+        if dist < RADIUS - FOCUS_STROKE * 0.9 {
+            if selected.get_untracked().is_some() {
+                haptic(Haptic::Selection);
+                selected.set(None);
+            }
+            return;
+        }
+        if dist > RADIUS + FOCUS_STROKE * 1.15 {
+            return;
+        }
+        let angle = (dy.atan2(dx) + FRAC_PI_2).rem_euclid(TAU);
+        let hit = hit_slices.with(|items| {
+            let mut cursor = 0.0_f32;
+            for (i, slice) in items.iter().enumerate() {
+                let span = TAU * (slice.cny_amount as f64 / total as f64) as f32;
+                if angle >= cursor && angle <= cursor + span {
+                    return Some(i);
+                }
+                cursor += span;
+            }
+            None
+        });
+        if let Some(index) = hit {
+            haptic(Haptic::Selection);
+            selected.update(|cur| {
+                *cur = if *cur == Some(index) {
+                    None
+                } else {
+                    Some(index)
+                };
+            });
+        }
+    };
 
     view().items_center().py_2().child(
         view()
             .size(px(SIZE))
             .items_center()
             .justify_center()
+            .on_touch(move |e: &TouchEvent| match e.phase {
+                TouchPhase::Start => {
+                    if let Some(p) = e.points.iter().find(|p| p.changed) {
+                        touch_start.replace(Some((p.location.x.0, p.location.y.0)));
+                    }
+                }
+                TouchPhase::End => {
+                    if let Some(p) = e.points.iter().find(|p| p.changed) {
+                        let is_tap = touch_start.replace(None).is_none_or(|(sx, sy)| {
+                            (p.location.x.0 - sx).hypot(p.location.y.0 - sy) < 12.0
+                        });
+                        if is_tap {
+                            pick_at(p.location.x.0, p.location.y.0);
+                        }
+                    }
+                }
+                TouchPhase::Cancel => {
+                    touch_start.replace(None);
+                }
+                TouchPhase::Move => {}
+            })
             .child(
                 canvas(move || {
                     let progress = sweep.get().clamp(0.0, 1.0);
@@ -493,40 +557,44 @@ fn allocation_ring(
                         let mut painter = painter;
                         let n = items.len();
                         let gap_angle = if n > 1 { GAP_PX / RADIUS } else { 0.0 };
+                        let sweep_limit = -FRAC_PI_2 + TAU * progress;
                         let mut cursor = -FRAC_PI_2;
                         for (i, slice) in items.iter().enumerate() {
                             let raw_span = TAU * (slice.cny_amount as f64 / total as f64) as f32;
                             let start = cursor + gap_angle * 0.5;
-                            let full_end = cursor + raw_span - gap_angle * 0.5;
-                            let span = (full_end - start).max(0.012);
-                            let end = start + span * progress;
-                            let focused = active == Some(i);
-                            let dimmed = active.is_some() && !focused;
-                            let base_tint = slice_color(i);
-                            let tint = if dimmed {
-                                base_tint.opacity(0.22)
-                            } else {
-                                base_tint
-                            };
-                            let width = if focused { FOCUS_STROKE } else { BASE_STROKE };
-                            painter = painter
-                                .line_width(width)
-                                .line_cap(LineCap::Butt)
-                                .stroke_color(nsh_core::prelude::color(tint))
-                                .begin_path()
-                                .arc(CENTER, CENTER, RADIUS, start, end)
-                                .stroke();
+                            let full_end = (cursor + raw_span - gap_angle * 0.5).max(start + 0.012);
+                            let end = full_end.min(sweep_limit);
+                            if end > start + 0.004 {
+                                let focused = active == Some(i);
+                                let dimmed = active.is_some() && !focused;
+                                let base_tint = slice_color(i);
+                                let tint = if dimmed {
+                                    base_tint.opacity(0.22)
+                                } else {
+                                    base_tint
+                                };
+                                let width = if focused { FOCUS_STROKE } else { BASE_STROKE };
+                                painter = painter
+                                    .line_width(width)
+                                    .line_cap(LineCap::Butt)
+                                    .stroke_color(nsh_core::prelude::color(tint))
+                                    .begin_path()
+                                    .arc(CENTER, CENTER, RADIUS, start, end)
+                                    .stroke();
+                            }
                             cursor += raw_span;
                         }
                         painter
                     })
                 })
                 .size(px(SIZE))
+                .pointer_events(PointerEvents::None)
                 .accessibility_elements_hidden(true),
             )
             .child(
                 view()
                     .test_id("allocation-center")
+                    .pointer_events(PointerEvents::None)
                     .absolute()
                     .inset_0()
                     .px(px(28.0))
@@ -592,7 +660,7 @@ fn allocation_ring(
                                     .child(
                                         text(value)
                                             .typo(Type::Figure)
-                                            .font_weight(FontWeight::SEMIBOLD)
+                                            .font_weight(FontWeight::NORMAL)
                                             .tabular_nums()
                                             .text_color(color::INK)
                                             .number_of_lines(1)
@@ -613,10 +681,15 @@ fn allocation_ring(
     )
 }
 
-fn member_row(item: AllocationItem, total: i64, tint: AdaptiveColor) -> impl IntoElement {
+fn member_row(
+    item: AllocationItem,
+    total: i64,
+    group_max: i64,
+    tint: AdaptiveColor,
+) -> impl IntoElement {
     let share = format_share(item.cny_amount, total);
     let cny_text = crate::ui::currency::format(item.cny_amount, Currency::CNY);
-    let ratio = (item.cny_amount as f64 / total.max(1) as f64).clamp(0.02, 1.0) as f32;
+    let ratio = (item.cny_amount as f64 / group_max.max(1) as f64).clamp(0.04, 1.0) as f32;
     let subtitle = if item.currency != Currency::CNY {
         let native = crate::ui::currency::format(item.native_amount, item.currency);
         if item.at_cost {
@@ -738,6 +811,7 @@ fn slice_row(
         .gap_1()
         .child(
             row_button(move || {
+                haptic(Haptic::Selection);
                 selected.update(|cur| {
                     *cur = if *cur == Some(index) {
                         None
@@ -818,18 +892,33 @@ fn slice_row(
             })),
         )
         .child(when(is_selected, move || {
-            view().pl(px(12.0)).pb_2().children(members.with(|items| {
-                items
-                    .iter()
-                    .cloned()
-                    .map(|item| member_row(item, total, tint))
-                    .collect::<Vec<_>>()
-            }))
+            view()
+                .ml(px(4.0))
+                .pl(px(12.0))
+                .pb_2()
+                .border_l(px(2.0))
+                .border_color(tint.opacity(0.38))
+                .children(members.with(|items| {
+                    let group_max = items.iter().map(|i| i.cny_amount).max().unwrap_or(1).max(1);
+                    items
+                        .iter()
+                        .cloned()
+                        .map(|item| member_row(item, total, group_max, tint))
+                        .collect::<Vec<_>>()
+                }))
         }))
 }
 
 pub fn allocation_page() -> NavPage {
-    let dimension = signal(Dimension::Type);
+    let initial_dim = untracked(|| {
+        let alloc = Allocation::compute();
+        if alloc.by_type.len() < 2 && alloc.by_currency.len() >= 2 {
+            Dimension::Currency
+        } else {
+            Dimension::Type
+        }
+    });
+    let dimension = signal(initial_dim);
     let selected = signal(None::<usize>);
 
     nav_page()
@@ -881,7 +970,7 @@ pub fn allocation_page() -> NavPage {
                                     view()
                                         .gap_5()
                                         .child(alloc.has_currency_dimension().then(|| {
-                                            segmented(
+                                            pill_segmented(
                                                 vec![
                                                     Segment::new(Dimension::Type, || {
                                                         copy("By type", "按类型").into()

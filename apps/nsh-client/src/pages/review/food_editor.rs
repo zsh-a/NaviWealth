@@ -36,16 +36,29 @@ const PORTIONS: [(f64, &str); 6] = [
     (2.0, "2×"),
 ];
 
-/// The editor's content, made on each opening for the food the draft's
-/// `editing` names.
-#[component]
-pub fn FoodEditor() -> impl IntoElement {
-    let draft = use_context::<Draft>().expect("the review page provides its draft");
-    let original = match untracked(|| draft.editing.get()) {
-        Some(Editing::Food(id)) => draft
+/// Fixed-header, fixed-footer `task_sheet` hosting the food editor so Done/Cancel
+/// never scroll behind the keyboard when nutrition details expand.
+pub fn food_editor_sheet(draft: Draft) -> impl IntoElement {
+    crate::ui::sheet::retained(
+        move || draft.editing.get(),
+        move |editing| {
+            let open = move || draft.editing.with(Option::is_some);
+            let close = move || {
+                dismiss_keyboard();
+                draft.editing.set(None);
+            };
+            let (header, body, actions) = food_editor_parts(draft, editing);
+            crate::ui::sheet::task_sheet(open, close, header, body, actions).into_element()
+        },
+    )
+}
+
+fn food_editor_parts(draft: Draft, editing: Editing) -> (View, View, View) {
+    let original = match editing {
+        Editing::Food(id) => draft
             .foods
             .with_untracked(|foods| foods.iter().find(|food| food.id == id).cloned()),
-        _ => None,
+        Editing::New => None,
     };
     let is_new = original.is_none();
     let base = original.clone().unwrap_or_else(|| Food {
@@ -241,30 +254,29 @@ pub fn FoodEditor() -> impl IntoElement {
     let source = base.source.clone();
     let model = draft.model.get_untracked();
 
-    view()
-        .gap_5()
+    let header = view()
+        .flex_row()
+        .items_center()
+        .justify_between()
         .child(
-            view()
-                .flex_row()
-                .items_center()
-                .justify_between()
-                .child(
-                    text(move || if is_new { s().add_food } else { s().edit_food })
-                        .typo(Type::Title)
-                        .text_color(color::INK)
-                        .role(AccessibilityRole::Header),
-                )
-                .child((!is_new).then(|| {
-                    Btn::new(Variant::Danger)
-                        .size(Size::Small)
-                        .icon(Icon::Trash)
-                        .label(|| s().remove.into())
-                        .on_press(move || {
-                            draft.remove_food(food_id);
-                            draft.editing.set(None);
-                        })
-                })),
+            text(move || if is_new { s().add_food } else { s().edit_food })
+                .typo(Type::Title)
+                .text_color(color::INK)
+                .role(AccessibilityRole::Header),
         )
+        .child((!is_new).then(|| {
+            Btn::new(Variant::Danger)
+                .size(Size::Small)
+                .icon(Icon::Trash)
+                .label(|| s().remove.into())
+                .on_press(move || {
+                    draft.remove_food(food_id);
+                    draft.editing.set(None);
+                })
+        }));
+
+    let body = view()
+        .gap_5()
         .child((!recent.is_empty()).then(|| {
             field(
                 || s().recent_foods,
@@ -436,24 +448,27 @@ pub fn FoodEditor() -> impl IntoElement {
             })
             .typo(Type::Caption)
             .text_color(color::MUTED),
+        );
+
+    let actions = view()
+        .flex_row()
+        .gap_3()
+        .child(
+            Btn::secondary()
+                .label(|| s().cancel.into())
+                .on_press(move || {
+                    dismiss_keyboard();
+                    draft.editing.set(None);
+                })
+                .flex_1(),
         )
         .child(
-            view()
-                .flex_row()
-                .gap_3()
-                .child(
-                    Btn::secondary()
-                        .label(|| s().cancel.into())
-                        .on_press(move || draft.editing.set(None))
-                        .flex_1(),
-                )
-                .child(
-                    Btn::primary()
-                        .label(|| s().done.into())
-                        .on_press(done)
-                        .flex_1(),
-                ),
-        )
+            Btn::primary()
+                .label(|| s().done.into())
+                .on_press(done)
+                .flex_1(),
+        );
+    (header, body, actions)
 }
 
 fn nutrient(

@@ -21,7 +21,7 @@ use crate::{
         webdav::Folder,
     },
     domain::backup::{self as backup_file, MIN_PASSPHRASE},
-    i18n::s,
+    i18n::{catalog::copy, s},
     nav::{self, Route},
     ui::{
         Btn, Icon, Size, Type, Typo, color, confirm,
@@ -132,6 +132,31 @@ pub fn backup_page() -> NavPage {
                                 .gap_3()
                                 .child(group_label(|| s().backup_group_encryption))
                                 .child(encryption)
+                                .child(
+                                    view()
+                                        .px_1()
+                                        .gap(px(4.0))
+                                        .child(
+                                            text(|| {
+                                                copy(
+                                                    "Includes: ledger, holdings, meals, weights, Garmin days, conversations & saved memories.",
+                                                    "包含内容：账本、持仓、餐食、体重、Garmin 数据、对话与已保存记忆。",
+                                                )
+                                            })
+                                            .typo(Type::Caption)
+                                            .text_color(color::MUTED),
+                                        )
+                                        .child(
+                                            text(|| {
+                                                copy(
+                                                    "Excluded: API keys, model consent & market caches. Manual backups include meal photos; daily automatic backups omit photos.",
+                                                    "不包含：API 密钥、模型授权与行情缓存。手动备份附带餐食照片，每日自动备份不含照片以保持轻量。",
+                                                )
+                                            })
+                                            .typo(Type::Caption)
+                                            .text_color(color::FAINT),
+                                        ),
+                                )
                                 .child(view().h_3())
                                 .child(group_label(|| s().backup_group_file()))
                                 .child(file)
@@ -258,7 +283,36 @@ fn form() -> (
             text(|| s().backup_note)
                 .typo(Type::Caption)
                 .text_color(color::MUTED),
-        );
+        )
+        .child(when(backup::has_folder, move || {
+            Btn::new(crate::ui::Variant::Danger)
+                .size(Size::Small)
+                .label(|| copy("Remove WebDAV configuration", "清除 WebDAV 配置").into())
+                .disabled(|| backup::status() == Status::Running)
+                .on_press(move || {
+                    tasks::spawn_app(async move {
+                        let ok = confirm::destructive(
+                            copy("Remove WebDAV configuration?", "清除 WebDAV 配置？"),
+                            copy(
+                                "Automatic cloud backups will stop. Files already in your WebDAV folder and your local backup passphrase are not deleted.",
+                                "每日自动云备份将停止。WebDAV 目录中已有文件以及本机备份口令不会被删除。",
+                            ),
+                            s().cancel,
+                            copy("Remove", "清除"),
+                        )
+                        .await;
+                        if !ok {
+                            return;
+                        }
+                        backup::clear_folder();
+                        url.try_set(String::new());
+                        username.try_set(String::new());
+                        password.try_set(String::new());
+                        listed.try_set(None);
+                        message.try_set(None);
+                    });
+                })
+        }));
     let encryption = card().p(px(space::CARD)).gap_3().child(
         field(
             || s().backup_passphrase,

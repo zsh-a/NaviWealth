@@ -31,7 +31,7 @@ pub(crate) struct InspectionPlot {
 
 impl InspectionPlot {
     pub fn draw(self, height: impl Fn() -> f32 + Copy + 'static) -> AnyElement {
-        self.draw_with_selection(height, None)
+        self.draw_with_selection(height, Some(signal(None::<Date>)))
     }
 
     pub(super) fn draw_with_selection(
@@ -303,7 +303,6 @@ impl InspectionPlot {
                                             p.location.y.0,
                                             false,
                                         )));
-                                        inspect(p.location.x.0);
                                     }
                                 }
                                 TouchPhase::Move => {
@@ -312,12 +311,12 @@ impl InspectionPlot {
                                             if let Some((ox, oy, locked)) = origin {
                                                 let dx = (p.location.x.0 - *ox).abs();
                                                 let dy = (p.location.y.0 - *oy).abs();
-                                                if !*locked && dx > 6.0 && dx >= dy {
+                                                if !*locked && dx >= 1.0 && dx >= dy && dy < 8.0 {
                                                     *locked = true;
                                                 }
-                                                *locked || dy < 12.0
+                                                *locked
                                             } else {
-                                                true
+                                                false
                                             }
                                         });
                                         if horizontal {
@@ -325,7 +324,29 @@ impl InspectionPlot {
                                         }
                                     }
                                 }
-                                TouchPhase::End | TouchPhase::Cancel => {
+                                TouchPhase::End => {
+                                    let tap =
+                                        touch_origin.replace(None).and_then(|(ox, oy, locked)| {
+                                            if locked {
+                                                return None;
+                                            }
+                                            e.points
+                                                .iter()
+                                                .find(|p| p.changed)
+                                                .filter(|p| {
+                                                    (p.location.x.0 - ox).abs() < 10.0
+                                                        && (p.location.y.0 - oy).abs() < 10.0
+                                                })
+                                                .map(|p| p.location.x.0)
+                                        });
+                                    if let Some(x) = tap {
+                                        inspect(x);
+                                    }
+                                    if !retained {
+                                        inspect_index(None);
+                                    }
+                                }
+                                TouchPhase::Cancel => {
                                     touch_origin.replace(None);
                                     if !retained {
                                         inspect_index(None);

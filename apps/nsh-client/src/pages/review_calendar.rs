@@ -15,8 +15,8 @@ use crate::{
     ui::{Type, Typo, color, theme::radius},
 };
 
-/// A cell's height.
-const CELL: f32 = 40.0;
+/// A cell's height (48 pt meets the platform touch-target floor).
+const CELL: f32 = 48.0;
 
 /// What one day of the month shows.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -194,6 +194,12 @@ fn day_face(cell: CalendarDay, goal: Option<f64>, today: Day, can_pick: bool) ->
 /// Compact key beneath Review's monthly calendar explaining heat shading,
 /// over-goal amber cells, and weigh-in markers.
 pub fn legend(has_goal: bool, has_weights: bool) -> impl IntoElement {
+    legend_for(has_goal, has_weights, false)
+}
+
+/// Calendar legend that distinguishes weigh-in-only dots (Review Health) from
+/// combined weight/money dots (Records Jump).
+pub fn legend_for(has_goal: bool, has_weights: bool, has_money: bool) -> impl IntoElement {
     let swatch = |fill: AdaptiveColor, border: Option<AdaptiveColor>, label: &'static str| {
         let mut mark = view().size(px(8.0)).rounded(px(2.5)).bg(fill);
         if let Some(edge) = border {
@@ -205,6 +211,12 @@ pub fn legend(has_goal: bool, has_weights: bool) -> impl IntoElement {
             .gap(px(5.0))
             .child(mark)
             .child(text(label).typo(Type::Caption).text_color(color::MUTED))
+    };
+    let dot_label = match (has_weights, has_money) {
+        (true, true) => Some(copy("Weight / Money", "称重 / 流水")),
+        (true, false) => Some(copy("Weighed", "已称重")),
+        (false, true) => Some(copy("Money", "流水")),
+        (false, false) => None,
     };
     view()
         .flex_row()
@@ -221,17 +233,13 @@ pub fn legend(has_goal: bool, has_weights: bool) -> impl IntoElement {
                 copy("Over goal", "超出目标"),
             )
         }))
-        .child(has_weights.then(|| {
+        .child(dot_label.map(|label| {
             view()
                 .flex_row()
                 .items_center()
                 .gap(px(5.0))
                 .child(view().size(px(4.5)).rounded_full().bg(color::MUTED))
-                .child(
-                    text(copy("Weighed", "已称重"))
-                        .typo(Type::Caption)
-                        .text_color(color::MUTED),
-                )
+                .child(text(label).typo(Type::Caption).text_color(color::MUTED))
         }))
 }
 

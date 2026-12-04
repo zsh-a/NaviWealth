@@ -152,73 +152,141 @@ fn snapshot_row(b: valuation::Summary) -> AnyElement {
                     return history_read_error();
                 };
                 let b = snapshot.body;
-                v = v.child(
-                    text(format!(
-                        "{} {} · {} {}",
-                        copy("Assets", "资产"),
-                        crate::ui::currency::format(
-                            b.assets,
-                            navi_finance::currency::Currency::CNY
-                        ),
-                        copy("Debt", "负债"),
-                        crate::ui::currency::format(b.debt, navi_finance::currency::Currency::CNY)
-                    ))
-                    .typo(Type::Caption)
-                    .text_color(color::MUTED),
-                );
-                for a in b.balances.iter().filter(|a| a.account.is_cash()) {
-                    v = v.child(
+                let pair_row = |left: String, right: String, subtitle: Option<String>| {
+                    view()
+                        .gap(px(1.0))
+                        .py(px(3.0))
+                        .child(
+                            view()
+                                .flex_row()
+                                .items_baseline()
+                                .gap_2()
+                                .child(
+                                    text(left)
+                                        .typo(Type::Subhead)
+                                        .text_color(color::BODY)
+                                        .flex_1()
+                                        .min_w(px(0.0)),
+                                )
+                                .child(
+                                    text(right)
+                                        .typo(Type::Subhead)
+                                        .font_weight(FontWeight::MEDIUM)
+                                        .tabular_nums()
+                                        .text_color(color::INK),
+                                ),
+                        )
+                        .child(subtitle.map(|sub| {
+                            text(sub)
+                                .typo(Type::Caption)
+                                .tabular_nums()
+                                .text_color(color::MUTED)
+                        }))
+                };
+                let mut inner = view()
+                    .ml(px(4.0))
+                    .pl(px(12.0))
+                    .border_l(px(1.5))
+                    .border_color(color::LINE)
+                    .gap_3()
+                    .child(
                         text(format!(
-                            "{} {}",
-                            a.account.name(),
-                            crate::ui::currency::format(a.native, a.account.currency())
+                            "{} {} · {} {}",
+                            copy("Assets", "资产"),
+                            crate::ui::currency::format(
+                                b.assets,
+                                navi_finance::currency::Currency::CNY
+                            ),
+                            copy("Debt", "负债"),
+                            crate::ui::currency::format(
+                                b.debt,
+                                navi_finance::currency::Currency::CNY
+                            )
                         ))
                         .typo(Type::Caption)
+                        .tabular_nums()
                         .text_color(color::MUTED),
                     );
-                }
-                for h in &b.holdings {
-                    let security = b.securities.iter().find(|s| s.id == h.security);
-                    let currency = security.map(|s| s.currency());
-                    v = v.child(
-                        text(format!(
-                            "{} · {} {} · {} {} · {}",
-                            security
-                                .map(|s| s.name.clone())
-                                .unwrap_or_else(|| h.security.clone()),
-                            copy("Quantity", "数量"),
-                            navi_finance::holdings::format_units(h.quantity),
-                            copy("Cost", "成本"),
-                            currency
-                                .map(|c| crate::ui::currency::format(h.cost, c))
-                                .unwrap_or_else(|| crate::ui::currency::grouped(h.cost)),
-                            h.price_day
-                                .map(|d| format!(
-                                    "{d} · {} · {}",
-                                    h.price
-                                        .map(|p| crate::ui::currency::observed_price(p, currency))
-                                        .unwrap_or_default(),
-                                    crate::i18n::market::source_label(&h.source)
-                                ))
-                                .unwrap_or_else(|| copy("At cost", "按成本").into())
-                        ))
-                        .typo(Type::Caption)
-                        .text_color(color::MUTED),
+                let cash_rows: Vec<_> = b.balances.iter().filter(|a| a.account.is_cash()).collect();
+                if !cash_rows.is_empty() {
+                    inner = inner.child(
+                        view()
+                            .gap(px(2.0))
+                            .child(
+                                text(copy("Accounts", "账户"))
+                                    .typo(Type::Label)
+                                    .text_color(color::MUTED),
+                            )
+                            .children(cash_rows.into_iter().map(|a| {
+                                pair_row(
+                                    a.account.name().to_owned(),
+                                    crate::ui::currency::format(a.native, a.account.currency()),
+                                    None,
+                                )
+                            })),
                     );
                 }
-                for r in &b.rates {
-                    v = v.child(
-                        text(format!(
-                            "{} → CNY · {} · {} · {}",
-                            r.currency,
-                            r.day,
-                            navi_finance::holdings::format_units(r.rate),
-                            crate::i18n::market::source_label(&r.source)
-                        ))
-                        .typo(Type::Caption)
-                        .text_color(color::MUTED),
+                if !b.holdings.is_empty() {
+                    inner = inner.child(
+                        view()
+                            .gap(px(2.0))
+                            .child(
+                                text(copy("Holdings", "持仓"))
+                                    .typo(Type::Label)
+                                    .text_color(color::MUTED),
+                            )
+                            .children(b.holdings.iter().map(|h| {
+                                let security = b.securities.iter().find(|s| s.id == h.security);
+                                let currency = security.map(|s| s.currency());
+                                let name = security
+                                    .map(|s| s.name.clone())
+                                    .unwrap_or_else(|| h.security.clone());
+                                let price_text = h
+                                    .price
+                                    .map(|p| crate::ui::currency::observed_price(p, currency))
+                                    .unwrap_or_else(|| copy("At cost", "按成本").into());
+                                let detail = format!(
+                                    "{} {} · {} {}{}",
+                                    copy("Qty", "数量"),
+                                    navi_finance::holdings::format_units(h.quantity),
+                                    copy("Cost", "成本"),
+                                    currency
+                                        .map(|c| crate::ui::currency::format(h.cost, c))
+                                        .unwrap_or_else(|| crate::ui::currency::grouped(h.cost)),
+                                    h.price_day
+                                        .map(|d| format!(
+                                            " · {d} · {}",
+                                            crate::i18n::market::source_label(&h.source)
+                                        ))
+                                        .unwrap_or_default()
+                                );
+                                pair_row(name, price_text, Some(detail))
+                            })),
                     );
                 }
+                if !b.rates.is_empty() {
+                    inner = inner.child(
+                        view()
+                            .gap(px(2.0))
+                            .child(
+                                text(copy("Exchange rates", "汇率"))
+                                    .typo(Type::Label)
+                                    .text_color(color::MUTED),
+                            )
+                            .children(b.rates.iter().map(|r| {
+                                pair_row(
+                                    format!("{} → CNY", r.currency),
+                                    navi_finance::holdings::format_units(r.rate),
+                                    Some(format!(
+                                        "{} · {}",
+                                        r.day,
+                                        crate::i18n::market::source_label(&r.source)
+                                    )),
+                                )
+                            })),
+                    );
+                }
+                v = v.child(inner);
             }
             v.into_element()
         }))

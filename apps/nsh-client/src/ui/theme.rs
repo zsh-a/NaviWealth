@@ -90,14 +90,16 @@ pub mod color {
     /// A logged day in the month calendar at its fullest, from the same
     /// accent ramp; lighter days fade it toward the surface.
     pub const HEAT: AdaptiveColor = c(0x93A9F0, 0x4B5FA0);
-    /// Five-step cobalt-to-stone ramp for asset distribution segments, strictly
-    /// monotonic in luminance across both light and dark surfaces.
-    pub const ALLOCATION: [AdaptiveColor; 5] = [
+    /// Six-step cobalt-to-stone ramp for asset distribution segments (covering
+    /// all six TypeBucket variants with no color collision), strictly monotonic
+    /// in luminance across both light and dark surfaces.
+    pub const ALLOCATION: [AdaptiveColor; 6] = [
         ACCENT,
-        c(0x5579EB, 0x6280DC),
-        c(0x88A3F2, 0x4C65B4),
-        c(0xB4C4F5, 0x3D4F8A),
-        c(0xA8A59E, 0x3A3D47),
+        c(0x4E72E8, 0x6785E0),
+        c(0x7895F0, 0x526DC0),
+        c(0xA1B6F4, 0x42569A),
+        c(0x98958E, 0x454A58),
+        c(0xC2BEB4, 0x333742),
     ];
     /// Empty tracks for rings, ribbons and bar charts; distinct from CANVAS in dark.
     pub const TRACK: AdaptiveColor = c(0xEAE7E0, 0x222229);

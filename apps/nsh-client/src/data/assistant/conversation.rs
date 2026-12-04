@@ -269,6 +269,32 @@ pub fn view_capture(id: &str) -> Result<(), String> {
         .iter()
         .find(|a| a.capture_id == id && a.status == store::RecordStatus::Saved)
         .ok_or("saved_record_missing")?;
+    if let [single] = action.records.as_slice() {
+        let record_id = capture::record_id(id, 0);
+        match single {
+            crate::domain::capture::Record::Meal { .. }
+                if crate::data::meals::get(&record_id).is_some() =>
+            {
+                crate::nav::push(crate::nav::Route::EditMeal(record_id));
+                return Ok(());
+            }
+            crate::domain::capture::Record::Balance { account, .. } => {
+                crate::nav::push(crate::nav::Route::Account(account.to_string()));
+                return Ok(());
+            }
+            crate::domain::capture::Record::Trade { security, .. } => {
+                if let Some(found) = crate::data::finance::holdings_snapshot()
+                    .securities
+                    .iter()
+                    .find(|s| s.name == *security)
+                {
+                    crate::nav::push(crate::nav::Route::Holding(found.id.clone()));
+                    return Ok(());
+                }
+            }
+            _ => {}
+        }
+    }
     crate::nav::push(crate::nav::Route::SavedBatch {
         id: id.into(),
         records: action.records.clone().into(),

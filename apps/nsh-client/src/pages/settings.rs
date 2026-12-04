@@ -54,7 +54,9 @@ pub fn settings_page() -> NavPage {
                                         .child(row_divider())
                                         .child(goal())
                                         .child(row_divider())
-                                        .child(super::settings_body::goal_weight()),
+                                        .child(super::settings_body::goal_weight())
+                                        .child(row_divider())
+                                        .child(monthly_budget()),
                                 ))
                                 .child(settings_group(
                                     || s().settings_connections,
@@ -295,6 +297,9 @@ fn recognition() -> impl IntoElement {
             color::CAUTION
         }
     };
+    let search_key = signal(untracked(crate::data::assistant::search_key));
+    let show_search_key = signal(false);
+    let search_error = signal(None::<String>);
     card()
         .overflow_hidden()
         .child(entry_list_row(
@@ -304,6 +309,93 @@ fn recognition() -> impl IntoElement {
             tint,
             || nav::push(Route::ModelSettings),
         ))
+        .child(
+            view()
+                .border_t(px(HAIRLINE))
+                .border_color(color::LINE)
+                .child(setting_details_row(
+                    Icon::Search,
+                    || crate::i18n::catalog::copy("Web search", "网页搜索"),
+                    || {
+                        if crate::data::assistant::search_configured() {
+                            crate::i18n::catalog::copy("Ready", "已就绪").into()
+                        } else {
+                            s().not_set_up.into()
+                        }
+                    },
+                    || {
+                        if crate::data::assistant::search_configured() {
+                            color::POSITIVE
+                        } else {
+                            color::MUTED
+                        }
+                    },
+                    signal(false),
+                    view()
+                        .gap_2()
+                        .child(
+                            view()
+                                .flex_row()
+                                .items_center()
+                                .gap_2()
+                                .child(
+                                    crate::ui::field::text_input(search_key)
+                                        .label(|| {
+                                            crate::i18n::catalog::copy(
+                                                "Brave Search API key",
+                                                "Brave Search API key",
+                                            )
+                                        })
+                                        .placeholder(|| {
+                                            crate::i18n::catalog::copy(
+                                                "Optional Brave Search API key",
+                                                "可选 · 填写 Brave Search API key",
+                                            )
+                                            .to_owned()
+                                        })
+                                        .masked(move || !show_search_key.get())
+                                        .on_change(move |raw: &str| {
+                                            search_key.set(raw.to_owned());
+                                            search_error.set(
+                                                crate::data::assistant::set_search_key(raw).err(),
+                                            );
+                                        })
+                                        .flex_1()
+                                        .min_w(px(0.0)),
+                                )
+                                .child(dynamic(move || {
+                                    let shown = show_search_key.get();
+                                    untracked(|| {
+                                        crate::ui::IconBtn::new(
+                                            if shown { Icon::EyeOff } else { Icon::Eye },
+                                            move || {
+                                                if shown { s().hide_key } else { s().show_key }
+                                                    .into()
+                                            },
+                                        )
+                                        .on_press(move || show_search_key.set(!shown))
+                                    })
+                                })),
+                        )
+                        .child(note(
+                            move || {
+                                Some(
+                                    search_error
+                                        .get()
+                                        .map(SharedString::from)
+                                        .unwrap_or_else(|| {
+                                            crate::i18n::catalog::copy(
+                                                "Used by the assistant for public web search. Kept only on this device and excluded from backups.",
+                                                "供助手执行公开网页搜索使用，仅保存在本机且不进入备份。",
+                                            )
+                                            .into()
+                                        }),
+                                )
+                            },
+                            move || search_error.get().is_some(),
+                        )),
+                )),
+        )
         .child(
             view()
                 .px(px(space::CARD))
@@ -370,6 +462,70 @@ fn goal() -> impl IntoElement {
                             s().error_goal
                         } else {
                             s().goal_note
+                        }
+                        .into(),
+                    )
+                },
+                error,
+            )),
+    )
+}
+
+/// Optional single monthly CNY spending budget (Product Scope).
+fn monthly_budget() -> impl IntoElement {
+    use crate::i18n::statement_import::copy;
+    let text_of = signal(
+        untracked(settings::monthly_budget)
+            .map(navi_finance::money::format)
+            .unwrap_or_default(),
+    );
+    let value = move || -> Result<Option<i64>, ()> {
+        text_of.with(|raw| {
+            let trimmed = raw.trim();
+            if trimmed.is_empty() {
+                return Ok(None);
+            }
+            navi_finance::money::parse(trimmed, false)
+                .filter(|v| *v > 0 && *v <= 10_000_000_000)
+                .map(Some)
+                .ok_or(())
+        })
+    };
+    effect(move || {
+        if let Ok(budget) = value()
+            && untracked(settings::monthly_budget) != budget
+        {
+            untracked(|| settings::save_monthly_budget(budget));
+        }
+    });
+    let error = move || value().is_err();
+    setting_details_row(
+        Icon::Wallet,
+        || copy("Monthly budget", "月度总预算"),
+        || {
+            settings::monthly_budget()
+                .map(|v| crate::ui::currency::format(v, navi_finance::currency::Currency::CNY))
+                .unwrap_or_else(|| s().goal_unset.into())
+        },
+        || color::MUTED,
+        signal(false),
+        view()
+            .gap_3()
+            .child(number_input(
+                text_of,
+                || "CNY",
+                || copy("Monthly budget", "月度总预算"),
+            ))
+            .child(note(
+                move || {
+                    Some(
+                        if error() {
+                            copy("Enter a positive amount.", "请输入正数金额。")
+                        } else {
+                            copy(
+                                "Shown as a pacing bar under monthly spending in Review. Clear to turn off.",
+                                "在回顾的月度支出下展示预算进度，清空即关闭。",
+                            )
                         }
                         .into(),
                     )

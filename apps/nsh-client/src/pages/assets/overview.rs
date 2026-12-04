@@ -68,13 +68,14 @@ pub fn assets_tab() -> impl IntoElement {
     crate::preview::assets_opened(menu, holding);
     view()
         .flex_1()
+        .relative()
         .child(
             scroll().flex_1().element_ref(&list).child(
                 view()
                     .px(px(space::GUTTER))
                     .pt_safe_area_plus(px(12.0))
-                    .pb(move || px(crate::pages::home::dock_top_inset() + 12.0))
-                    .gap_6()
+                    .pb(move || px(crate::pages::home::dock_top_inset() + 28.0))
+                    .gap_5()
                     .child(
                         view()
                             .flex_row()
@@ -89,7 +90,7 @@ pub fn assets_tab() -> impl IntoElement {
                             )
                             .child(
                                 ToolbarPill::new(|| s().manage_assets.into())
-                                    .icon(Icon::Sliders)
+                                    .icon(Icon::List)
                                     .accessibility_label(|| s().manage_assets.into())
                                     .on_press(move || menu.set(true)),
                             ),
@@ -172,27 +173,55 @@ pub fn assets_tab() -> impl IntoElement {
                                     )
                                     .into_element();
                             };
+                            let has_values = !overview.balances.is_empty()
+                                || !checks.is_empty()
+                                || !portfolio.securities.is_empty();
                             view()
-                                .gap_6()
-                                .child(
-                                    (!overview.balances.is_empty()
-                                        || !checks.is_empty()
-                                        || !portfolio.securities.is_empty())
-                                    .then(|| {
-                                        net_summary(
-                                            overview.clone(),
-                                            super::trend::NetWorthHistory::load(
-                                                &entries, &portfolio, &rates, today,
-                                            ),
+                                .gap_5()
+                                .child(if has_values {
+                                    net_summary(
+                                        overview.clone(),
+                                        super::trend::NetWorthHistory::load(
+                                            &entries, &portfolio, &rates, today,
+                                        ),
+                                    )
+                                    .into_element()
+                                } else {
+                                    view()
+                                        .pt_1()
+                                        .gap(px(4.0))
+                                        .child(
+                                            text(|| s().portfolio_net)
+                                                .typo(Type::Caption)
+                                                .font_weight(FontWeight::SEMIBOLD)
+                                                .text_color(color::MUTED),
                                         )
-                                    }),
-                                )
+                                        .child(
+                                            text("—")
+                                                .typo(Type::Display)
+                                                .text_color(color::MUTED),
+                                        )
+                                        .child(
+                                            text(|| {
+                                                copy(
+                                                    "Set an opening balance on an account below to calculate net worth.",
+                                                    "在下方账户填写起始余额后，净资产会自动汇总。",
+                                                )
+                                            })
+                                            .typo(Type::Subhead)
+                                            .text_color(color::MUTED),
+                                        )
+                                        .into_element()
+                                })
                                 .child(account_group(
                                     AccountKind::Assets,
                                     &accounts,
                                     &overview.balances,
                                     &checks,
                                     &archived,
+                                    &rates,
+                                    today,
+                                    &overview.excluded,
                                     &overview.cash_subtotal,
                                 ))
                                 .child(overview.has_open_holdings.then(|| {
@@ -206,12 +235,29 @@ pub fn assets_tab() -> impl IntoElement {
                                     &overview.balances,
                                     &checks,
                                     &archived,
+                                    &rates,
+                                    today,
+                                    &overview.excluded,
                                     &overview.debt_subtotal,
                                 ))
                                 .into_element()
                         })
                     })),
             ),
+        )
+        // Subtle status-bar dissolve so scrolled numerals never collide with system icons.
+        .child(
+            view()
+                .absolute()
+                .top_0()
+                .left_0()
+                .right_0()
+                .h(move || px(safe_area().top.0 + 14.0))
+                .bg_linear_to_b()
+                .gradient_from(color::CANVAS)
+                .gradient_to(color::CANVAS.opacity(0.0))
+                .pointer_events(PointerEvents::None)
+                .accessibility_elements_hidden(true),
         )
         .child(task_host_with_keyboard(
             sheet_open,
@@ -262,12 +308,15 @@ pub fn assets_tab() -> impl IntoElement {
                                 .child(dynamic(move || {
                                     let archived = finance::archived_accounts().len();
                                     let closed = super::super::holdings::closed_holdings().len();
+                                    let price_alerts = super::current::get()
+                                        .map(|o| o.excluded.len() + o.at_cost.len())
+                                        .filter(|&n| n > 0);
                                     untracked(move || {
                                         let mut rows = vec![action_menu_row(
                                             Icon::Chart,
                                             super::super::prices_and_rates::title,
                                             None,
-                                            None,
+                                            price_alerts,
                                             || nav::push(Route::PricesAndRates(None)),
                                         )];
                                         if archived > 0 {

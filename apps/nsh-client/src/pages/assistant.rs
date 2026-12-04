@@ -2007,12 +2007,48 @@ fn memory(
                                             .pr_2()
                                             .py_3()
                                             .child(
-                                                text(move || memory.get().text)
-                                                    .typo(Type::Body)
-                                                    .text_color(color::BODY)
+                                                view()
                                                     .flex_1()
                                                     .min_w(px(0.0))
-                                                    .pt_2(),
+                                                    .gap(px(3.0))
+                                                    .pt_2()
+                                                    .child(
+                                                        text(move || memory.get().text)
+                                                            .typo(Type::Body)
+                                                            .text_color(color::BODY),
+                                                    )
+                                                    .child(
+                                                        text(move || {
+                                                            let m = memory.get();
+                                                            let date = s().short_date(
+                                                                clock::day_of(m.updated_at_ms),
+                                                            );
+                                                            let source = m
+                                                                .source_session
+                                                                .as_deref()
+                                                                .and_then(|sid| {
+                                                                    assistant::conversation_list()
+                                                                        .into_iter()
+                                                                        .find(|c| c.id == sid)
+                                                                        .map(|c| c.title)
+                                                                })
+                                                                .filter(|t| !t.trim().is_empty());
+                                                            match source {
+                                                                Some(title) => format!(
+                                                                    "{date} · {} {title}",
+                                                                    copy("From", "来自")
+                                                                ),
+                                                                None => format!(
+                                                                    "{date} · {}",
+                                                                    copy("Manual", "手动添加")
+                                                                ),
+                                                            }
+                                                        })
+                                                        .typo(Type::Caption)
+                                                        .tabular_nums()
+                                                        .text_color(color::MUTED)
+                                                        .number_of_lines(1),
+                                                    ),
                                             )
                                             .child(
                                                 IconBtn::new(Icon::Pencil, || {
@@ -2091,12 +2127,43 @@ fn memory(
                         )
                         .child(field(
                             || copy("Brave Search API key", "Brave Search API key"),
-                            text_input(key)
-                                .label(|| copy("Search API key", "搜索 API key"))
-                                .masked(true)
-                                .on_blur(move || {
-                                    report(error, assistant::set_search_key(&key.get_untracked()))
-                                }),
+                            {
+                                let show_key = signal(false);
+                                view()
+                                    .flex_row()
+                                    .items_center()
+                                    .gap_2()
+                                    .child(
+                                        text_input(key)
+                                            .label(|| copy("Search API key", "搜索 API key"))
+                                            .masked(move || !show_key.get())
+                                            .on_change(move |raw: &str| {
+                                                key.set(raw.to_owned());
+                                                report(error, assistant::set_search_key(raw));
+                                            })
+                                            .on_blur(move || {
+                                                report(
+                                                    error,
+                                                    assistant::set_search_key(&key.get_untracked()),
+                                                )
+                                            })
+                                            .flex_1()
+                                            .min_w(px(0.0)),
+                                    )
+                                    .child(dynamic(move || {
+                                        let shown = show_key.get();
+                                        untracked(|| {
+                                            IconBtn::new(
+                                                if shown { Icon::EyeOff } else { Icon::Eye },
+                                                move || {
+                                                    if shown { s().hide_key } else { s().show_key }
+                                                        .into()
+                                                },
+                                            )
+                                            .on_press(move || show_key.set(!shown))
+                                        })
+                                    }))
+                            },
                         ))
                         .child(
                             text(|| {
@@ -2107,8 +2174,8 @@ fn memory(
                                     )
                                 } else {
                                     copy(
-                                        "Add a key to enable web search. Changes are saved when you leave the field.",
-                                        "填写密钥后即可搜索。离开输入框时保存。",
+                                        "Add a key to enable web search. Changes save automatically.",
+                                        "填写密钥后即可搜索，输入时自动保存。",
                                     )
                                 }
                             })

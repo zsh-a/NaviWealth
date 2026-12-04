@@ -76,6 +76,9 @@ pub struct Settings {
     /// The goal weight, in kilograms (`None` clears it).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub goal_kg: Option<f64>,
+    /// Optional monthly CNY spending budget, in integer minor units (`None` clears it).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub monthly_budget_minor: Option<i64>,
     /// Light, dark, or the device's choice.
     #[serde(default)]
     pub appearance: Appearance,
@@ -105,6 +108,9 @@ pub fn load() {
         .goal_kg
         .filter(|goal| weight::valid_kg(*goal))
         .map(weight::rounded);
+    loaded.monthly_budget_minor = loaded
+        .monthly_budget_minor
+        .filter(|budget| *budget > 0 && *budget <= 10_000_000_000);
     settings().set(loaded);
 }
 
@@ -142,6 +148,19 @@ pub fn ready_account() -> Option<ModelAccount> {
 /// The daily goal in kcal, when set (tracked).
 pub fn goal() -> Option<f64> {
     settings().with(|s| s.goal_kcal)
+}
+
+/// Optional monthly spending budget in CNY minor units (tracked).
+pub fn monthly_budget() -> Option<i64> {
+    settings().with(|s| s.monthly_budget_minor)
+}
+
+/// Keeps (or clears) the optional monthly spending budget in CNY minor units.
+pub fn save_monthly_budget(budget: Option<i64>) {
+    settings().update(|s| {
+        s.monthly_budget_minor = budget.filter(|v| *v > 0 && *v <= 10_000_000_000);
+        persist(s);
+    });
 }
 
 /// Whether photos may go to `account` without asking (tracked).

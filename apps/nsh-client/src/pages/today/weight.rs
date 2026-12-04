@@ -14,7 +14,7 @@ use crate::{
     i18n::s,
     ui::{
         Btn, Icon, IconBtn, Type, Typo, Variant, color,
-        field::{field, note, number_input},
+        field::{field, note},
         sheet::{retained, task_dismiss, task_sheet},
         toast::show_toast,
     },
@@ -170,13 +170,19 @@ fn editor(day: Day, open: Signal<Option<Day>>, overview: Signal<Option<Day>>) ->
             .side(48.0)
             .on_press(move || leave(false)),
         );
+    let kg_focus = crate::ui::sheet::initial_focus();
     let body = view()
         .gap_5()
         .child(
             field(
                 || s().weight,
-                number_input(value, || "kg", || s().weight)
-                    .style_when(error, |s| s.border_color(color::DANGER)),
+                crate::ui::field::number_input_focused(
+                    value,
+                    || "kg",
+                    || s().weight,
+                    Some(kg_focus),
+                )
+                .style_when(error, |s| s.border_color(color::DANGER)),
             )
             .child(note(
                 move || {

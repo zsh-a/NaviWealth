@@ -4,11 +4,12 @@ use crate::data::market::PriceSource;
 pub fn section(subtotal: Option<String>) -> impl IntoElement {
     dynamic(move || {
         let book = finance::holdings_snapshot();
+        let rates = finance::rates_snapshot();
         let day = clock::today();
         let sources = crate::data::market::PriceSources::current();
         let subtotal = subtotal.clone();
         untracked(move || {
-            let open: Vec<_> = book
+            let mut open: Vec<_> = book
                 .securities
                 .iter()
                 .filter_map(|sec| {
@@ -16,6 +17,13 @@ pub fn section(subtotal: Option<String>) -> impl IntoElement {
                     (p.quantity != 0).then_some((sec, p))
                 })
                 .collect();
+            open.sort_by_key(|(sec, p)| {
+                let native = p.value.unwrap_or(p.cost);
+                let cny = navi_finance::currency::rate_in(&rates, sec.currency(), day.0)
+                    .and_then(|r| navi_finance::currency::convert_to_cny(native, r.rate).ok())
+                    .unwrap_or(native);
+                (std::cmp::Reverse(cny), sec.name.clone())
+            });
             let last_index = open.len().saturating_sub(1);
             view()
                 .child(super::super::assets::asset_group_header(

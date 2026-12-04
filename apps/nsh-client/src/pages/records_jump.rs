@@ -8,13 +8,13 @@ use nsh_core::prelude::*;
 
 use super::{
     home::Sheets,
-    review_calendar::{calendar, month_days},
+    review_calendar::{calendar, legend_for, month_days},
 };
 use crate::{
     data::{clock, finance, meals, settings, weights},
     domain::review::{self, Period},
-    i18n::s,
-    ui::{Icon, IconBtn, Type, Typo, color, sheet::sheet_header},
+    i18n::{catalog::copy, s},
+    ui::{Btn, Icon, IconBtn, Size, Type, Typo, color, sheet::sheet_header},
 };
 
 /// The sheet's content; `sheets.jump` opens it.
@@ -46,8 +46,18 @@ pub fn jump_sheet(sheets: Sheets) -> impl IntoElement {
                         .flex_1()
                         .text_center()
                         .typo(Type::Headline)
+                        .tabular_nums()
                         .text_color(color::INK),
                 )
+                .child(when(
+                    move || back.get() > 0,
+                    move || {
+                        Btn::ghost()
+                            .size(Size::Small)
+                            .label(|| copy("Today", "今天").into())
+                            .on_press(move || back.set(0))
+                    },
+                ))
                 .child(
                     IconBtn::new(Icon::ChevronRight, || s().next_month.into())
                         .on_press(move || back.update(|b| *b = (*b - 1).max(0)))
@@ -69,13 +79,18 @@ pub fn jump_sheet(sheets: Sheets) -> impl IntoElement {
             for cell in &mut cells {
                 cell.has_transactions = transactions.iter().any(|t| t.at.date() == cell.day.0);
             }
+            let has_weights = weighed.iter().any(|w| *w);
+            let has_money = cells.iter().any(|c| c.has_transactions);
             let (goal, start) = (settings::goal(), s().week_start());
             untracked(move || {
                 let pick = Rc::new(move |day| {
                     sheets.jump.set(false);
                     sheets.jump_to.set(Some(day));
                 });
-                calendar(cells, goal, start, Some(pick))
+                view()
+                    .gap_3()
+                    .child(calendar(cells, goal, start, Some(pick)))
+                    .child(legend_for(goal.is_some(), has_weights, has_money))
             })
         }))
 }

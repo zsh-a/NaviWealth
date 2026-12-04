@@ -2,7 +2,10 @@
 use crate::{
     data::{clock, finance},
     domain::meal::Day,
-    i18n::{catalog::copy, s},
+    i18n::{
+        catalog::{copy, is_zh},
+        s,
+    },
     nav::{self, Route},
     pages::rows::PRESS_BLEED,
     ui::{
@@ -16,12 +19,12 @@ use navi_finance::{account::Account, currency::Currency, review};
 use nsh_base::nav_page;
 use nsh_core::{element::NavPage, prelude::*};
 
-/// The currencies the ledger holds, as chips beside the card's title.
-fn currency_chips(selected: Signal<Currency>) -> impl IntoElement {
+/// Currencies present in accounts (always including CNY), as chips beside the card title.
+fn currency_chips(selected: Signal<Currency>, available: Vec<Currency>) -> impl IntoElement {
     nsh_base::toggle_group()
         .flex_row()
         .gap_2()
-        .children(Currency::ALL.into_iter().map(move |c| {
+        .children(available.into_iter().map(move |c| {
             chip(
                 move || c.code().into(),
                 move || selected.get() == c,
@@ -30,13 +33,122 @@ fn currency_chips(selected: Signal<Currency>) -> impl IntoElement {
         }))
 }
 
+/// Optional monthly total budget progress bar (CNY only), with an elapsed-day pacing tick.
+fn monthly_budget_bar(
+    spent: i64,
+    budget: i64,
+    from: Day,
+    full_end: jiff::civil::Date,
+    today: jiff::civil::Date,
+) -> impl IntoElement {
+    let ratio = if budget > 0 {
+        (spent as f64 / budget as f64).max(0.0)
+    } else {
+        0.0
+    };
+    let fill_frac = ratio.min(1.0) as f32;
+    let over = spent > budget;
+    let fill_color = if over { color::CAUTION } else { color::ACCENT };
+    let status_text = if over {
+        let diff = crate::ui::currency::format(spent - budget, Currency::CNY);
+        if is_zh() {
+            format!("月预算已超 {diff}")
+        } else {
+            format!("Over budget by {diff}")
+        }
+    } else {
+        let left = crate::ui::currency::format(budget - spent, Currency::CNY);
+        let pct = (ratio * 100.0).round() as i64;
+        if is_zh() {
+            format!("月预算 {pct}% · 剩余 {left}")
+        } else {
+            format!("{pct}% of budget · {left} left")
+        }
+    };
+    let budget_cap = crate::ui::currency::format(budget, Currency::CNY);
+    let pace = (today >= from.0 && today <= full_end).then(|| {
+        let total_days = from
+            .0
+            .until(full_end)
+            .map(|s| s.get_days() + 1)
+            .unwrap_or(30)
+            .max(1);
+        let elapsed = from
+            .0
+            .until(today)
+            .map(|s| s.get_days() + 1)
+            .unwrap_or(1)
+            .clamp(1, total_days);
+        let frac = (elapsed as f32 / total_days as f32).clamp(0.02, 0.98);
+        let label = if is_zh() {
+            format!("第 {elapsed}/{total_days} 天")
+        } else {
+            format!("Day {elapsed}/{total_days}")
+        };
+        (frac, label)
+    });
+    let cap_line = match &pace {
+        Some((_, day_label)) => format!("{day_label} · {budget_cap}"),
+        None => budget_cap,
+    };
+    view()
+        .pt_2()
+        .gap(px(6.0))
+        .child(
+            view()
+                .flex_row()
+                .items_baseline()
+                .justify_between()
+                .gap_2()
+                .child(
+                    text(status_text)
+                        .typo(Type::Caption)
+                        .tabular_nums()
+                        .text_color(if over { color::CAUTION } else { color::MUTED }),
+                )
+                .child(
+                    text(cap_line)
+                        .typo(Type::Caption)
+                        .tabular_nums()
+                        .text_color(color::MUTED),
+                ),
+        )
+        .child(
+            view()
+                .relative()
+                .h(px(6.0))
+                .rounded_full()
+                .bg(color::TRACK)
+                .child(
+                    view()
+                        .h_full()
+                        .w(relative(fill_frac))
+                        .rounded_full()
+                        .bg(fill_color),
+                )
+                .child(pace.map(|(p, _)| {
+                    view()
+                        .absolute()
+                        .top(px(-2.0))
+                        .bottom(px(-2.0))
+                        .left(relative(p))
+                        .w(px(2.0))
+                        .rounded_full()
+                        .bg(color::INK)
+                        .opacity(0.45)
+                        .accessibility_elements_hidden(true)
+                })),
+        )
+}
+
 pub fn spending_section(
     days: Memo<Vec<Day>>,
     before: Memo<Vec<Day>>,
     period: Signal<crate::domain::review::Period>,
+    selected: Signal<Currency>,
+    first_in_chapter: bool,
 ) -> impl IntoElement {
     let more = signal(false);
-    let selected = signal(Currency::CNY);
     // The card's figure lives above the rebuild boundary so an edited
     // ledger rolls the number instead of jumping it.
     let total = computed(move || {
@@ -73,8 +185,24 @@ pub fn spending_section(
                 );
                 let currency = selected.get();
                 let entries = finance::transactions_snapshot();
+                let accounts = finance::accounts_snapshot();
+                let available_currencies: Vec<Currency> = Currency::ALL
+                    .into_iter()
+                    .filter(|&c| {
+                        c == Currency::CNY
+                            || accounts.iter().any(|a| a.currency() == c)
+                            || entries
+                                .iter()
+                                .any(|e| e.postings.iter().any(|p| p.account.currency() == c))
+                    })
+                    .collect();
                 let current = review::spending_in(&entries, from.0, to.0, currency);
                 let previous = review::spending_in(&entries, p[0].0, previous_to, currency);
+                let budget = (period.get() == crate::domain::review::Period::Month
+                    && currency == Currency::CNY)
+                    .then(crate::data::settings::monthly_budget)
+                    .flatten();
+                let today_date = clock::today().0;
                 let expanded = more.get();
                 // One caption: the delta sentence names the compared span
                 // instead of a second line under it.
@@ -84,16 +212,20 @@ pub fn spending_section(
                     currency,
                 );
                 if previous.records > 0 {
-                    comparison.push_str(&format!(
-                        " · {} – {}",
-                        s().short_date(p[0]),
-                        s().short_date(Day(previous_to))
-                    ));
+                    comparison.push_str(&format!(" · {}", s().week_span(p[0], Day(previous_to))));
                 }
+                let prev_by_cat: std::collections::BTreeMap<String, i64> =
+                    previous.categories.into_iter().collect();
+                let has_prior = previous.records > 0;
                 let total_categories = current.categories.len();
                 let remaining = total_categories.saturating_sub(3);
                 untracked(move || {
-                    section()
+                    let container = if first_in_chapter {
+                        view().pt_1()
+                    } else {
+                        section()
+                    };
+                    container
                         .gap_3()
                         .child(
                             view()
@@ -108,14 +240,9 @@ pub fn spending_section(
                                         .flex_1()
                                         .role(AccessibilityRole::Header),
                                 )
-                                .child(when(
-                                    || {
-                                        finance::accounts()
-                                            .iter()
-                                            .any(|a| a.currency() != Currency::CNY)
-                                    },
-                                    move || currency_chips(selected),
-                                )),
+                                .child((available_currencies.len() > 1).then(move || {
+                                    currency_chips(selected, available_currencies.clone())
+                                })),
                         )
                         .child(if current.records == 0 {
                             text(s().spending_empty())
@@ -177,7 +304,16 @@ pub fn spending_section(
                                                 .typo(Type::Caption)
                                                 .tabular_nums()
                                                 .text_color(color::MUTED),
-                                        ),
+                                        )
+                                        .child(budget.map(|b| {
+                                            monthly_budget_bar(
+                                                current.total,
+                                                b,
+                                                from,
+                                                full_end,
+                                                today_date,
+                                            )
+                                        })),
                                 )
                                 .child(
                                     view().children(
@@ -190,20 +326,44 @@ pub fn spending_section(
                                                 let title = Account::parse(&category)
                                                     .map(|a| super::finance::category_label(&a))
                                                     .unwrap_or_else(|_| category.clone());
-                                                let share = if current.total > 0 {
+                                                let share = if current.total > 0 && amount > 0 {
                                                     (amount as f64 / current.total as f64)
                                                         .clamp(0.0, 1.0)
                                                         as f32
                                                 } else {
                                                     0.0
                                                 };
-                                                let pct = if current.total > 0 {
-                                                    Some(format!("{:.0}%", share * 100.0))
-                                                } else {
-                                                    None
+                                                let meta_text = {
+                                                    let mut parts = Vec::new();
+                                                    if current.total > 0 && amount > 0 {
+                                                        parts.push(format!("{:.0}%", share * 100.0));
+                                                    }
+                                                    if has_prior {
+                                                        let prev_amt = prev_by_cat
+                                                            .get(&category)
+                                                            .copied()
+                                                            .unwrap_or(0);
+                                                        let delta =
+                                                            i128::from(amount) - i128::from(prev_amt);
+                                                        if delta != 0 {
+                                                            let mag = crate::ui::currency::difference_magnitude(
+                                                                amount, prev_amt, currency,
+                                                            );
+                                                            let sign = if delta > 0 { "+" } else { "−" };
+                                                            parts.push(format!("{sign}{mag}"));
+                                                        }
+                                                    }
+                                                    (!parts.is_empty()).then(|| parts.join(" · "))
                                                 };
-                                                let fill = color::ALLOCATION
-                                                    [index.min(color::ALLOCATION.len() - 1)];
+                                                // Quiet neutral graphite ramp so top expense categories
+                                                // never compete with the cobalt budget bar or "now" accent.
+                                                let fill = match index {
+                                                    0 => color::INK.opacity(0.46),
+                                                    1 => color::INK.opacity(0.32),
+                                                    2 => color::INK.opacity(0.22),
+                                                    _ => color::INK.opacity(0.15),
+                                                };
+                                                let show_bar = current.total > 0 && amount > 0;
                                                 view()
                                                     .child((index > 0).then(|| hairline(0.0)))
                                                     .child(
@@ -235,7 +395,7 @@ pub fn spending_section(
                                                                         .flex_1()
                                                                         .min_w(px(0.0)),
                                                                 )
-                                                                .child(pct.map(|p| {
+                                                                .child(meta_text.map(|p| {
                                                                     text(p)
                                                                         .typo(Type::Caption)
                                                                         .tabular_nums()
@@ -260,7 +420,7 @@ pub fn spending_section(
                                                                     color::FAINT,
                                                                 )),
                                                         )
-                                                        .child(
+                                                        .child(show_bar.then(|| {
                                                             view()
                                                                 .h(px(3.0))
                                                                 .flex_row()
@@ -281,8 +441,8 @@ pub fn spending_section(
                                                                         .h_full()
                                                                         .basis(px(0.0))
                                                                         .flex_grow(1.0 - share),
-                                                                ),
-                                                        ),
+                                                                )
+                                                        })),
                                                     )
                                             }),
                                     ),
@@ -310,11 +470,11 @@ pub fn spending_section(
                                 }))
                                 .into_element()
                         })
-                        .child(
+                        .child((current.records > 0).then(|| {
                             text(|| s().spending_basis())
                                 .typo(Type::Caption)
-                                .text_color(color::MUTED),
-                        )
+                                .text_color(color::MUTED)
+                        }))
                 })
             })
         },
@@ -348,11 +508,6 @@ pub fn spending_page(from: Day, to: Day, category: Option<String>, currency: Cur
                             .px(px(space::GUTTER))
                             .pb_safe_area_plus(px(32.0))
                             .gap_3()
-                            .child(
-                                text(format!("{} – {}", s().short_date(from), s().short_date(to)))
-                                    .typo(Type::Subhead)
-                                    .text_color(color::MUTED),
-                            )
                             .child(dynamic(move || {
                                 let entries = review::transactions_in(
                                     &finance::transactions(),
@@ -361,25 +516,102 @@ pub fn spending_page(from: Day, to: Day, category: Option<String>, currency: Cur
                                     category.as_deref(),
                                     currency,
                                 );
-                                let more = entries.len() > shown.get();
+                                let total_minor: i64 = entries
+                                    .iter()
+                                    .flat_map(|t| t.postings.iter())
+                                    .filter(|p| {
+                                        p.account.kind()
+                                            == navi_finance::account::AccountKind::Expenses
+                                            && p.account.currency() == currency
+                                            && category
+                                                .as_deref()
+                                                .is_none_or(|c| p.account.to_string() == c)
+                                    })
+                                    .map(|p| p.amount)
+                                    .sum();
+                                let count = entries.len();
+                                let more = count > shown.get();
                                 let limit = shown.get();
+                                let count_label = if is_zh() {
+                                    format!("{count} 笔 · {}", s().week_span(from, to))
+                                } else {
+                                    format!(
+                                        "{count} {} · {}",
+                                        if count == 1 { "record" } else { "records" },
+                                        s().week_span(from, to)
+                                    )
+                                };
                                 untracked(move || {
+                                    let visible: Vec<_> = entries.into_iter().take(limit).collect();
+                                    let mut grouped: Vec<(Day, Vec<_>)> = Vec::new();
+                                    for t in visible {
+                                        let day = Day(t.at.date());
+                                        if let Some((last_day, list)) = grouped.last_mut()
+                                            && *last_day == day
+                                        {
+                                            list.push(t);
+                                        } else {
+                                            grouped.push((day, vec![t]));
+                                        }
+                                    }
                                     view()
-                                        .gap_2()
-                                        .child(entries.is_empty().then(|| {
+                                        .gap_3()
+                                        .child((count > 0).then(|| {
+                                            view()
+                                                .gap(px(2.0))
+                                                .pb_2()
+                                                .border_b(px(crate::ui::surface::HAIRLINE))
+                                                .border_color(color::LINE)
+                                                .child(
+                                                    text(crate::ui::currency::format(
+                                                        total_minor,
+                                                        currency,
+                                                    ))
+                                                    .typo(Type::Lead)
+                                                    .tabular_nums()
+                                                    .text_color(color::INK),
+                                                )
+                                                .child(
+                                                    text(count_label)
+                                                        .typo(Type::Caption)
+                                                        .tabular_nums()
+                                                        .text_color(color::MUTED),
+                                                )
+                                        }))
+                                        .child((count == 0).then(|| {
                                             text(s().spending_empty())
                                                 .typo(Type::Body)
                                                 .text_color(color::MUTED)
                                         }))
-                                        .children(entries.into_iter().take(limit).map(move |t| {
-                                            let id = t.id.clone();
+                                        .children(grouped.into_iter().map(move |(day, rows)| {
                                             view()
-                                                .child(super::finance::transaction_row(
-                                                    t,
-                                                    super::rows::ICON_COLUMN,
-                                                    move || edit.set(Some(id.clone())),
+                                                .gap(px(2.0))
+                                                .child(
+                                                    text(s().long_date(day))
+                                                        .pt_1()
+                                                        .typo(Type::Caption)
+                                                        .font_weight(FontWeight::SEMIBOLD)
+                                                        .tabular_nums()
+                                                        .text_color(color::MUTED),
+                                                )
+                                                .children(rows.into_iter().enumerate().map(
+                                                    move |(idx, t)| {
+                                                        let id = t.id.clone();
+                                                        view()
+                                                            .child((idx > 0).then(|| {
+                                                                super::rows::divider(
+                                                                    super::rows::text_inset(
+                                                                        super::rows::ICON_COLUMN,
+                                                                    ),
+                                                                )
+                                                            }))
+                                                            .child(super::finance::transaction_row(
+                                                                t,
+                                                                super::rows::ICON_COLUMN,
+                                                                move || edit.set(Some(id.clone())),
+                                                            ))
+                                                    },
                                                 ))
-                                                .child(hairline(0.0))
                                         }))
                                         .child(more.then(|| {
                                             Btn::secondary()

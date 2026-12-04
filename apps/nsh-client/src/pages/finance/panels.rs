@@ -360,8 +360,36 @@ pub(super) fn details_panel(
     asking: Signal<bool>,
     delete: impl Fn() + Copy + 'static,
 ) -> View {
+    let mut recent_payees: Vec<String> = Vec::new();
+    for t in finance::transactions_snapshot().iter() {
+        let p = t.payee.trim();
+        if !p.is_empty() && !recent_payees.iter().any(|x| x == p) {
+            recent_payees.push(p.to_owned());
+            if recent_payees.len() >= 6 {
+                break;
+            }
+        }
+    }
     view()
         .gap_4()
+        .child((!recent_payees.is_empty()).then(|| {
+            field(
+                || crate::i18n::statement_import::copy("Recent payees", "常用商户"),
+                nsh_base::toggle_group()
+                    .flex_row()
+                    .flex_wrap()
+                    .gap(px(6.0))
+                    .children(recent_payees.into_iter().map(move |name| {
+                        let label: SharedString = name.clone().into();
+                        let chosen = stored(name.clone());
+                        crate::ui::button::suggestion_chip(
+                            move || label.clone(),
+                            move || chosen.with(|c| form.payee.with(|p| p == c)),
+                            move || form.payee.set(name.clone()),
+                        )
+                    })),
+            )
+        }))
         .child(field(
             || s().transaction_payee,
             text_input(form.payee).label(|| s().transaction_payee),

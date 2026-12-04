@@ -92,7 +92,7 @@ fn editor(
                 .unwrap_or_default(),
         ),
         day: signal(at.date().to_string()),
-        time: signal(if existing.is_some() {
+        time: signal(if existing.is_some() && at.second() != 0 {
             at.time().to_string()
         } else {
             format!("{:02}:{:02}", at.hour(), at.minute())
@@ -291,6 +291,21 @@ fn editor(
             }
         })
     });
+    effect(move || {
+        let _ = (
+            form.amount.get(),
+            form.received.get(),
+            form.own.selected.get(),
+            form.other.selected.get(),
+            form.time.get(),
+            form.kind.get(),
+        );
+        untracked(|| {
+            if error.get_untracked().is_some() {
+                error.set(None);
+            }
+        });
+    });
     let actions = view()
         .gap_2()
         .child(note(move || error.get().map(Into::into), || true))
@@ -317,15 +332,7 @@ fn editor(
                         dismiss_keyboard();
                         panel.set(Panel::Main);
                     })
-                    .style_when(
-                        move || {
-                            matches!(
-                                panel.get(),
-                                Panel::Own | Panel::Other | Panel::NewOwn | Panel::NewOther
-                            )
-                        },
-                        |s| s.hidden(),
-                    )
+                    .style_when(move || panel.get() != Panel::Details, |s| s.hidden())
             }),
         );
     task_sheet(move || open.get().is_some(), close, header, body, actions).into_element()

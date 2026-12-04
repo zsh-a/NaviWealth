@@ -138,6 +138,32 @@ pub fn number_input(
     unit: impl IntoReactive<SharedString>,
     accessibility_label: impl IntoReactive<SharedString>,
 ) -> View {
+    number_input_focused(value, unit, accessibility_label, None)
+}
+
+/// Like [`number_input`], wiring an optional [`ElementRef`] for `initial_focus`.
+pub fn number_input_focused(
+    value: Signal<String>,
+    unit: impl IntoReactive<SharedString>,
+    accessibility_label: impl IntoReactive<SharedString>,
+    focus: Option<nsh_core::element::ElementRef>,
+) -> View {
+    let field = styled(
+        input()
+            .value(move || value.get())
+            .on_change(move |text: &str| value.set(text.to_owned())),
+    )
+    .keyboard_type(KeyboardType::Decimal)
+    .label(accessibility_label)
+    .flex_1()
+    .min_w(px(0.0))
+    .min_h(px(size::MEDIUM))
+    .px_4()
+    .tabular_nums();
+    let field = match focus {
+        Some(el) => field.element_ref(&el),
+        None => field,
+    };
     view()
         .flex_row()
         .items_center()
@@ -147,21 +173,10 @@ pub fn number_input(
         .rounded(px(radius::FIELD))
         .border(px(1.5))
         .border_color(AdaptiveColor::TRANSPARENT)
+        .transition_colors()
+        .duration(super::theme::motion::INSTANT)
         .focus_within(|s| s.border_color(color::INK).bg(color::SURFACE))
-        .child(
-            styled(
-                input()
-                    .value(move || value.get())
-                    .on_change(move |text: &str| value.set(text.to_owned())),
-            )
-            .keyboard_type(KeyboardType::Decimal)
-            .label(accessibility_label)
-            .flex_1()
-            .min_w(px(0.0))
-            .min_h(px(size::MEDIUM))
-            .px_4()
-            .tabular_nums(),
-        )
+        .child(field)
         .child(text(unit).typo(Type::Callout).text_color(color::MUTED))
 }
 

@@ -241,8 +241,9 @@ and screenshots fill gaps.
   transaction drafts through the owner's own model account. This capture
   path was brought forward by the owner's 2026-11-14 AI-native direction;
   statement import remains the primary bulk ingestion path.
-- Planned, not yet implemented: one optional monthly budget against total
-  expenses. No per-category budgets.
+- Implemented: one optional monthly CNY budget against total expenses (configured
+  in Settings and tracked with a calendar-paced progress bar in Monthly Review).
+  No per-category budgets.
 
 ### Holdings (detail required)
 

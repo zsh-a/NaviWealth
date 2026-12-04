@@ -42,57 +42,25 @@ pub(super) fn net_summary(
             view()
                 .gap(px(6.0))
                 .child(
-                    view()
-                        .flex_row()
-                        .items_center()
-                        .gap_2()
-                        .style_when(|| font_scale() > 1.2, |s| s.flex_col().items_start())
-                        .child(
-                            text(if partial {
-                                copy("Known value · CNY", "已折算净资产 · CNY")
-                            } else {
-                                s().portfolio_net
-                            })
-                            .typo(Type::Caption)
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(color::MUTED)
-                            .flex_1(),
-                        )
-                        .child((count > 0).then(|| {
-                            row_button(move || expanded.update(|v| *v = !*v))
-                                .min_h(px(48.0))
-                                .py_1()
-                                .px_2()
-                                .mx(px(-8.0))
-                                .rounded(px(radius::FIELD))
-                                .gap_1()
-                                .accessibility_label(move || Some(s().cost_holdings(count).into()))
-                                .child(
-                                    text(s().cost_count(count))
-                                        .typo(Type::Caption)
-                                        .text_color(color::CAUTION),
-                                )
-                                .child(dynamic(move || {
-                                    icon(
-                                        if expanded.get() {
-                                            Icon::ChevronDown
-                                        } else {
-                                            Icon::ChevronRight
-                                        },
-                                        14.0,
-                                        color::FAINT,
-                                    )
-                                    .into_element()
-                                }))
-                        })),
+                    text(if partial {
+                        copy("Known value · CNY", "已折算净资产 · CNY")
+                    } else {
+                        s().portfolio_net
+                    })
+                    .typo(Type::Caption)
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(color::MUTED),
                 )
                 .child(money_hero(net.net, Currency::CNY)),
         )
         .child(
             view()
+                .border_t(px(crate::ui::surface::HAIRLINE))
+                .border_b(px(crate::ui::surface::HAIRLINE))
+                .border_color(color::LINE)
                 .flex_row()
-                .gap_6()
-                .style_when(stacked, |s| s.flex_col().gap_3())
+                .items_stretch()
+                .style_when(stacked, |s| s.flex_col())
                 .child(total(
                     if partial {
                         copy("Included assets", "已计入资产")
@@ -102,6 +70,19 @@ pub(super) fn net_summary(
                     net.assets,
                     false,
                 ))
+                .child(
+                    view()
+                        .w(px(crate::ui::surface::HAIRLINE))
+                        .my(px(10.0))
+                        .mx(px(12.0))
+                        .style_when(stacked, |s| {
+                            s.w_full()
+                                .h(px(crate::ui::surface::HAIRLINE))
+                                .my(px(0.0))
+                                .mx(px(0.0))
+                        })
+                        .bg(color::LINE),
+                )
                 .child(total(
                     if partial {
                         copy("Included debt", "已计入负债")
@@ -121,23 +102,56 @@ pub(super) fn net_summary(
                 .iter()
                 .map(|(&currency, group)| missing_pair(currency, group)),
         )
-        .child(when(
-            move || expanded.get(),
-            move || {
-                view()
-                    .test_id("cost-holdings")
-                    .children(overview.at_cost.iter().cloned().map(|(id, name)| {
-                        row_button(move || nav::push(Route::Holding(id.clone())))
-                            .mx(px(-PRESS_BLEED))
-                            .px(px(PRESS_BLEED))
-                            .rounded(px(radius::FIELD))
-                            .min_h(px(48.0))
-                            .py_2()
-                            .child(text(name).typo(Type::Body).text_color(color::INK).flex_1())
-                            .child(icon(Icon::ChevronRight, 15.0, color::FAINT))
-                    }))
-            },
-        ))
+        .child((count > 0).then(|| {
+            view()
+                .child(
+                    row_button(move || expanded.update(|v| *v = !*v))
+                        .mx(px(-PRESS_BLEED))
+                        .px(px(PRESS_BLEED))
+                        .min_h(px(48.0))
+                        .py_2()
+                        .rounded(px(radius::FIELD))
+                        .gap_2()
+                        .accessibility_label(move || Some(s().cost_holdings(count).into()))
+                        .child(
+                            text(s().cost_count(count))
+                                .typo(Type::Subhead)
+                                .text_color(color::CAUTION)
+                                .flex_1(),
+                        )
+                        .child(dynamic(move || {
+                            icon(
+                                if expanded.get() {
+                                    Icon::ChevronDown
+                                } else {
+                                    Icon::ChevronRight
+                                },
+                                15.0,
+                                color::FAINT,
+                            )
+                            .into_element()
+                        })),
+                )
+                .child(when(
+                    move || expanded.get(),
+                    move || {
+                        view().test_id("cost-holdings").pl(px(12.0)).children(
+                            overview.at_cost.iter().cloned().map(|(id, name)| {
+                                row_button(move || nav::push(Route::Holding(id.clone())))
+                                    .mx(px(-PRESS_BLEED))
+                                    .px(px(PRESS_BLEED))
+                                    .rounded(px(radius::FIELD))
+                                    .min_h(px(48.0))
+                                    .py_2()
+                                    .child(
+                                        text(name).typo(Type::Body).text_color(color::INK).flex_1(),
+                                    )
+                                    .child(icon(Icon::ChevronRight, 15.0, color::FAINT))
+                            }),
+                        )
+                    },
+                ))
+        }))
         .child(
             view().gap_1().child(hairline(0.0)).child(
                 row_button(move || {
@@ -257,11 +271,17 @@ fn total(label: &'static str, value: i64, quiet: bool) -> impl IntoElement {
     view()
         .flex_1()
         .min_w(px(0.0))
-        .gap(px(2.0))
-        .child(text(label).typo(Type::Caption).text_color(color::MUTED))
+        .py(px(12.0))
+        .gap(px(4.0))
+        .child(
+            text(label)
+                .typo(Type::Caption)
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(color::MUTED),
+        )
         .child(
             text(crate::ui::currency::format(value, Currency::CNY))
-                .typo(Type::Headline)
+                .typo(Type::Figure)
                 .number_of_lines(1)
                 .shrink_to_fit(0.65)
                 .min_w(px(0.0))

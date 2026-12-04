@@ -30,7 +30,7 @@ use crate::{
     },
     nav::{self, Tab},
     ui::{
-        Btn, Icon, IconBtn, Type, Typo, chip, color, currency,
+        Btn, Icon, IconBtn, Size, Type, Typo, chip, color, currency,
         feedback::appear,
         figures::{Scale, macro_ribbon, stat},
         icon, radius,
@@ -102,6 +102,24 @@ pub fn review_tab() -> impl IntoElement {
         )
     });
     let has_ledger = computed(|| !finance::transactions_snapshot().is_empty());
+    let selected_currency = signal(Currency::CNY);
+    // Keep Briefing and Recorded Spending on the exact same currency: if CNY has
+    // no spending in the current period while a foreign currency does, switch
+    // seamlessly so the two views never contradict each other.
+    effect(move || {
+        let current_days = days.get();
+        let from = current_days[0];
+        let to = Day(current_days[current_days.len() - 1].0.min(clock::today().0));
+        let entries = finance::transactions_snapshot();
+        let cur = selected_currency.get_untracked();
+        if finance_review::spending_in(&entries, from.0, to.0, cur).records == 0
+            && let Some(active) = Currency::ALL
+                .into_iter()
+                .find(|&c| finance_review::spending_in(&entries, from.0, to.0, c).records > 0)
+        {
+            selected_currency.set(active);
+        }
+    });
     let list = element_ref();
     let anchors = Anchors::new();
     let scroll_to_anchor = move |target: Signal<f32>| {
@@ -128,65 +146,101 @@ pub fn review_tab() -> impl IntoElement {
             );
         }
     });
-    scroll().flex_1().element_ref(&list).child(
-        view()
-            .px(px(space::GUTTER))
-            .pt_safe_area_plus(px(12.0))
-            .pb(move || px(crate::pages::home::dock_top_inset() + 28.0))
-            .gap(px(20.0))
-            // Unified compact header: page title, Week/Month switch, and date stepper.
-            .child(top_controls(period, back, days))
-            // Period briefing: one observed headline + 2×2 precision snapshot strip.
-            .child(briefing(period, days, before, anchors, scroll_to_anchor))
-            // Chapter 1: Finance (shown only once the ledger has records — no phantom gaps).
-            .child(when(
-                move || has_ledger.get(),
-                move || chapter_heading(|| copy("Finance", "财务")),
-            ))
-            .child(when(
-                move || has_ledger.get(),
-                move || {
-                    view()
-                        .on_layout(move |b: &Bounds<Points>| anchors.spending.set(b.origin.y.0))
-                        .child(super::finance_review::spending_section(
-                            days, before, period,
-                        ))
-                },
-            ))
-            .child(when(
-                move || has_ledger.get(),
-                move || {
-                    view()
-                        .on_layout(move |b: &Bounds<Points>| anchors.net_worth.set(b.origin.y.0))
-                        .child(super::net_worth_review::net_worth_section(days))
-                },
-            ))
-            // Chapter 2: Health (chapter heading appears when paired with Finance).
-            .child(when(
-                move || has_ledger.get(),
-                move || chapter_heading(|| copy("Health", "健康")),
-            ))
-            .child(
+    view()
+        .flex_1()
+        .relative()
+        .child(
+            scroll().flex_1().element_ref(&list).child(
                 view()
-                    .on_layout(move |b: &Bounds<Points>| anchors.intake.set(b.origin.y.0))
-                    .child(intake_section(period, days)),
-            )
-            .child(when(
-                move || !weights::all().is_empty(),
-                move || {
-                    view()
-                        .on_layout(move |b: &Bounds<Points>| anchors.weight.set(b.origin.y.0))
-                        .child(weight_section(days))
-                },
-            ))
-            .child(when(crate::data::garmin::connected, move || {
-                view()
-                    .on_layout(move |b: &Bounds<Points>| anchors.recovery.set(b.origin.y.0))
-                    .child(recovery_section(days))
-            }))
-            // Closing reflection note.
-            .child(super::review_note::note_editor(days)),
-    )
+                    .px(px(space::GUTTER))
+                    .pt_safe_area_plus(px(12.0))
+                    .pb(move || px(crate::pages::home::dock_top_inset() + 28.0))
+                    .gap(px(20.0))
+                    // Unified compact header: page title, Week/Month switch, and centered date stepper.
+                    .child(top_controls(period, back, days))
+                    // Period briefing: one observed headline + jumpable cross-domain snapshot strip.
+                    .child(briefing(
+                        period,
+                        days,
+                        before,
+                        selected_currency,
+                        anchors,
+                        scroll_to_anchor,
+                    ))
+                    // Chapter 1: Finance (shown only once the ledger has records — no phantom gaps).
+                    .child(when(
+                        move || has_ledger.get(),
+                        move || chapter_heading(|| copy("Finance", "财务")),
+                    ))
+                    .child(when(
+                        move || has_ledger.get(),
+                        move || {
+                            view()
+                                .on_layout(move |b: &Bounds<Points>| {
+                                    anchors.spending.set(b.origin.y.0)
+                                })
+                                .child(super::finance_review::spending_section(
+                                    days,
+                                    before,
+                                    period,
+                                    selected_currency,
+                                    true,
+                                ))
+                        },
+                    ))
+                    .child(when(
+                        move || has_ledger.get(),
+                        move || {
+                            view()
+                                .on_layout(move |b: &Bounds<Points>| {
+                                    anchors.net_worth.set(b.origin.y.0)
+                                })
+                                .child(super::net_worth_review::net_worth_section(days))
+                        },
+                    ))
+                    // Chapter 2: Health (chapter heading appears when paired with Finance).
+                    .child(when(
+                        move || has_ledger.get(),
+                        move || chapter_heading(|| copy("Health", "健康")),
+                    ))
+                    .child(
+                        view()
+                            .on_layout(move |b: &Bounds<Points>| anchors.intake.set(b.origin.y.0))
+                            .child(intake_section(period, days, has_ledger)),
+                    )
+                    .child(when(
+                        move || !weights::all().is_empty(),
+                        move || {
+                            view()
+                                .on_layout(move |b: &Bounds<Points>| {
+                                    anchors.weight.set(b.origin.y.0)
+                                })
+                                .child(weight_section(days))
+                        },
+                    ))
+                    .child(when(crate::data::garmin::connected, move || {
+                        view()
+                            .on_layout(move |b: &Bounds<Points>| anchors.recovery.set(b.origin.y.0))
+                            .child(recovery_section(days, before))
+                    }))
+                    // Closing reflection note.
+                    .child(super::review_note::note_editor(days)),
+            ),
+        )
+        // Subtle status-bar dissolve so scrolled numerals never collide with system icons.
+        .child(
+            view()
+                .absolute()
+                .top_0()
+                .left_0()
+                .right_0()
+                .h(move || px(safe_area().top.0 + 14.0))
+                .bg_linear_to_b()
+                .gradient_from(color::CANVAS)
+                .gradient_to(color::CANVAS.opacity(0.0))
+                .pointer_events(PointerEvents::None)
+                .accessibility_elements_hidden(true),
+        )
 }
 
 /// Compact title + Week/Month switcher paired tightly with the period stepper.
@@ -213,20 +267,73 @@ fn top_controls(
                 )
                 .child(
                     view()
-                        .w(|| px(118.0 * font_scale().max(1.0)))
-                        .max_w(relative(1.0))
+                        .flex_row()
+                        .items_center()
+                        .gap_2()
                         .ml(auto())
-                        .child(pill_segmented(
-                            vec![
-                                Segment::new(Period::Week, || s().week_label.into()),
-                                Segment::new(Period::Month, || s().month_label.into()),
-                            ],
-                            move || period.get(),
-                            move |p| {
-                                period.set(p);
-                                back.set(0);
+                        .child(when(
+                            move || back.get() > 0,
+                            move || {
+                                Btn::ghost()
+                                    .size(Size::Small)
+                                    .label(move || {
+                                        if month() {
+                                            copy("This month", "本月")
+                                        } else {
+                                            copy("This week", "本周")
+                                        }
+                                        .into()
+                                    })
+                                    .on_press(move || back.set(0))
                             },
-                        )),
+                        ))
+                        .child(
+                            view()
+                                .min_w(|| px(132.0 * font_scale().max(1.0)))
+                                .max_w(relative(1.0))
+                                .child(pill_segmented(
+                                    vec![
+                                        Segment::new(Period::Week, || s().week_label.into()),
+                                        Segment::new(Period::Month, || s().month_label.into()),
+                                    ],
+                                    move || period.get(),
+                                    move |p| {
+                                        if p == period.get_untracked() {
+                                            return;
+                                        }
+                                        let next_back = if back.get_untracked() == 0 {
+                                            0
+                                        } else {
+                                            let today = clock::today();
+                                            let anchor =
+                                                days.with_untracked(|d| d[d.len() - 1].min(today));
+                                            match p {
+                                                Period::Month => {
+                                                    let months = (today.0.year() as i32
+                                                        - anchor.0.year() as i32)
+                                                        * 12
+                                                        + (today.0.month() as i32
+                                                            - anchor.0.month() as i32);
+                                                    months.max(0)
+                                                }
+                                                Period::Week => {
+                                                    let start = review::period_days_starting(
+                                                        Period::Week,
+                                                        today,
+                                                        0,
+                                                        s().week_start(),
+                                                    )[0];
+                                                    (start.days_since(anchor) + 6)
+                                                        .div_euclid(7)
+                                                        .max(0)
+                                                }
+                                            }
+                                        };
+                                        period.set(p);
+                                        back.set(next_back);
+                                    },
+                                )),
+                        ),
                 ),
         )
         .child(
@@ -247,11 +354,12 @@ fn top_controls(
                 )
                 .child(
                     text(move || {
+                        let today = clock::today();
                         days.with(|d| {
                             if month() {
                                 s().month_name(d[0])
                             } else {
-                                s().week_span(d[0], d[d.len() - 1])
+                                s().week_span_for(d[0], d[d.len() - 1], today)
                             }
                         })
                     })
@@ -261,21 +369,6 @@ fn top_controls(
                     .tabular_nums()
                     .text_color(color::INK),
                 )
-                .child(when(
-                    move || back.get() > 0,
-                    move || {
-                        Btn::ghost()
-                            .label(move || {
-                                if month() {
-                                    copy("This month", "本月")
-                                } else {
-                                    copy("This week", "本周")
-                                }
-                                .into()
-                            })
-                            .on_press(move || back.set(0))
-                    },
-                ))
                 .child(
                     IconBtn::new(Icon::ChevronRight, move || {
                         if month() {
@@ -292,12 +385,16 @@ fn top_controls(
 }
 
 fn chapter_heading(title: fn() -> &'static str) -> impl IntoElement {
-    text(title)
-        .pt(px(8.0))
-        .typo(Type::Subhead)
-        .font_weight(FontWeight::SEMIBOLD)
-        .text_color(color::MUTED)
-        .role(AccessibilityRole::Header)
+    view()
+        .pt(px(10.0))
+        .gap(px(8.0))
+        .child(view().h(px(1.0)).bg(color::LINE_STRONG))
+        .child(
+            text(title)
+                .typo(Type::Label)
+                .text_color(color::MUTED)
+                .role(AccessibilityRole::Header),
+        )
 }
 
 fn intake_of(days: Vec<Day>) -> Intake {
@@ -314,11 +411,12 @@ struct SnapshotCell {
 }
 
 /// Executive briefing at the top of Review: one observed change sentence
-/// paired with a flat hairline 2×2 snapshot grid across active domains.
+/// paired with a jumpable cross-domain index sharing exact state with the chapters below.
 fn briefing(
     period: Signal<Period>,
     days: Memo<Vec<Day>>,
     before: Memo<Vec<Day>>,
+    selected_currency: Signal<Currency>,
     anchors: Anchors,
     jump: impl Fn(Signal<f32>) + Copy + 'static,
 ) -> impl IntoElement {
@@ -346,11 +444,17 @@ fn briefing(
             let mut cells: Vec<SnapshotCell> = Vec::with_capacity(4);
 
             if has_ledger {
-                // Spending cell: prefer CNY, else first currency with records.
-                let spending_currency = Currency::ALL
+                // Use the exact same selected currency as Recorded Spending,
+                // noting any additional active currencies in the same period.
+                let spending_currency = selected_currency.get();
+                let extra_currencies: Vec<&'static str> = Currency::ALL
                     .into_iter()
-                    .find(|&c| finance_review::spending_in(&entries, from.0, to.0, c).records > 0)
-                    .unwrap_or(Currency::CNY);
+                    .filter(|&c| {
+                        c != spending_currency
+                            && finance_review::spending_in(&entries, from.0, to.0, c).records > 0
+                    })
+                    .map(|c| c.code())
+                    .collect();
                 let cur_spend =
                     finance_review::spending_in(&entries, from.0, to.0, spending_currency);
                 let prev_spend = finance_review::spending_in(
@@ -361,7 +465,7 @@ fn briefing(
                 );
                 let spend_value = (cur_spend.records > 0)
                     .then(|| currency::format(cur_spend.total, spending_currency));
-                let spend_caption = if cur_spend.records == 0 {
+                let mut spend_caption = if cur_spend.records == 0 {
                     copy("No spending", "暂无支出").to_owned()
                 } else if prev_spend.records > 0 {
                     let delta = i128::from(cur_spend.total) - i128::from(prev_spend.total);
@@ -379,6 +483,9 @@ fn briefing(
                 } else {
                     copy("No prior data", "无上期对比").to_owned()
                 };
+                if !extra_currencies.is_empty() {
+                    spend_caption.push_str(&format!(" · +{}", extra_currencies.join("/")));
+                }
                 cells.push(SnapshotCell {
                     label: copy("Spending", "支出"),
                     value: spend_value,
@@ -466,7 +573,7 @@ fn briefing(
                     caption,
                     target: anchors.weight,
                 });
-            } else {
+            } else if garmin::connected() {
                 let measured: Vec<_> = current_days
                     .iter()
                     .copied()
@@ -567,11 +674,20 @@ fn snapshot_tile(
         .focus_visible(|s| s.bg(color::SURFACE_2))
         .accessibility_label(move || Some(accessible.clone().into()))
         .child(
-            text(label)
-                .typo(Type::Caption)
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(color::MUTED)
-                .number_of_lines(1),
+            view()
+                .flex_row()
+                .items_center()
+                .justify_between()
+                .gap_1()
+                .child(
+                    text(label)
+                        .typo(Type::Caption)
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(color::MUTED)
+                        .number_of_lines(1)
+                        .flex_1(),
+                )
+                .child(icon(Icon::ChevronDown, 12.0, color::FAINT)),
         )
         .child(
             view()
@@ -655,8 +771,11 @@ fn summary(
         .average
         .map(|a| a.kcal);
         let change = average.zip(previous).map(|(a, p)| a - p);
-        let weight = review::weight_change(&weights::all(), from, to);
-        // Health leads; a ledger-only period still gets its one change.
+        let weight = (from != to)
+            .then(|| review::weight_change(&weights::all(), from, to))
+            .flatten();
+        // Health leads when it has a real period change; a ledger-only or
+        // steady-health period still surfaces its net-worth change.
         s().review_summary(change, weight)
             .or_else(|| match net_worth {
                 Some(Outcome::Complete(a)) if a.change() != 0 => Some(s().net_worth_summary(
@@ -676,11 +795,20 @@ fn summary(
     )
 }
 
-fn intake_section(period: Signal<Period>, days: Memo<Vec<Day>>) -> impl IntoElement {
+fn intake_section(
+    period: Signal<Period>,
+    days: Memo<Vec<Day>>,
+    has_ledger: Memo<bool>,
+) -> impl IntoElement {
     let intake = computed(move || intake_of(days.get()));
     let goal = computed(settings::goal);
     let average = move || intake.with(|i| i.average.map(|a| a.kcal));
-    section()
+    let container = if has_ledger.get_untracked() {
+        view().pt_1()
+    } else {
+        section()
+    };
+    container
         .gap_4()
         .child(
             view()
@@ -812,11 +940,13 @@ impl WeightRange {
 fn weight_section(days: Memo<Vec<Day>>) -> impl IntoElement {
     let range = signal(WeightRange::D30);
     let fat_open = signal(false);
-    let entries = computed(move || {
-        let (first, last) = days.with(|d| (d[0], d[d.len() - 1]));
-        weights::window(last, last.days_since(first) + 1)
+    // Show whenever there is any weight recorded in the trailing 90-day chart
+    // window ending at this period, so the chart never vanishes on Monday morning.
+    let window_entries = computed(move || {
+        let last = days.with(|d| d[d.len() - 1]).min(clock::today());
+        weights::window(last, 90)
     });
-    let latest = move || entries.with(|e| e.last().copied());
+    let latest = move || window_entries.with(|e| e.last().copied());
     when(
         move || latest().is_some(),
         move || {
@@ -854,7 +984,12 @@ fn weight_section(days: Memo<Vec<Day>>) -> impl IntoElement {
                 )
                 .child(dynamic(move || {
                     let last = days.with(|d| d[d.len() - 1]).min(clock::today());
-                    let days_span = range.get().days();
+                    let active_range = range.get();
+                    let days_span = active_range.days();
+                    let range_tag = match active_range {
+                        WeightRange::D30 => s().range_30d,
+                        WeightRange::D90 => s().range_90d,
+                    };
                     // The first plotted mean also needs the preceding six days.
                     let history = weights::window(last, days_span + 6);
                     let first = last.plus_days(1 - days_span);
@@ -864,7 +999,12 @@ fn weight_section(days: Memo<Vec<Day>>) -> impl IntoElement {
                             (day, crate::domain::weight::trend_weight(&history, day))
                         })
                         .collect();
-                    let has_trend = points.iter().any(|(_, y)| y.is_some());
+                    let trend_count = points.iter().filter(|(_, y)| y.is_some()).count();
+                    let raw_in_window: Vec<(Day, Option<f64>)> = history
+                        .iter()
+                        .filter(|w| w.day >= first && w.day <= last)
+                        .map(|w| (w.day, Some(w.kg)))
+                        .collect();
                     let goal = settings::goal_kg();
                     let latest_reading = latest();
                     let latest_trend = points.iter().rev().find_map(|(_, y)| *y);
@@ -878,7 +1018,8 @@ fn weight_section(days: Memo<Vec<Day>>) -> impl IntoElement {
                             ""
                         };
                         if !sign.is_empty() {
-                            note_parts.push(format!("{sign}{} kg", s().kg(delta.abs())));
+                            note_parts
+                                .push(format!("{range_tag} {sign}{} kg", s().kg(delta.abs())));
                         }
                     }
                     if let (Some(current_kg), Some(goal_kg)) = (latest_trend, goal) {
@@ -888,27 +1029,42 @@ fn weight_section(days: Memo<Vec<Day>>) -> impl IntoElement {
 
                     // A model switch is not a change in the body. Keep each
                     // algorithm's observations in its own labelled curve.
-                    let mut fat = std::collections::BTreeMap::<String, Vec<(Day, f64)>>::new();
-                    let mut latest_fat: Option<(Day, f64)> = None;
+                    let mut fat_all = std::collections::BTreeMap::<String, Vec<(Day, f64)>>::new();
+                    let mut latest_fat: Option<(Day, f64, String)> = None;
                     for metric in body_metrics::window(last, days_span) {
-                        if latest_fat.is_none_or(|(d, _)| metric.day >= d) {
-                            latest_fat = Some((metric.day, metric.metrics.body_fat_percent));
-                        }
                         let algorithm =
                             navi_health::bodycomp::Algorithm::from_model_id(&metric.metrics.model);
                         let key = algorithm
                             .map(|a| a.id())
                             .unwrap_or(&metric.metrics.model)
                             .to_owned();
-                        fat.entry(key)
+                        if latest_fat.as_ref().is_none_or(|(d, _, _)| metric.day >= *d) {
+                            let algo_label = algorithm
+                                .map(crate::scale::algorithm_name)
+                                .unwrap_or(s().scale_estimate)
+                                .to_owned();
+                            latest_fat =
+                                Some((metric.day, metric.metrics.body_fat_percent, algo_label));
+                        }
+                        fat_all
+                            .entry(key)
                             .or_default()
                             .push((metric.day, metric.metrics.body_fat_percent));
                     }
-                    let fat: Vec<_> = fat.into_iter().filter(|(_, pts)| pts.len() >= 2).collect();
+                    let fat_curves: Vec<_> = fat_all
+                        .iter()
+                        .filter(|(_, pts)| pts.len() >= 2)
+                        .map(|(k, v)| (k.clone(), v.clone()))
+                        .collect();
+                    let fat_singles: Vec<_> = fat_all
+                        .iter()
+                        .filter(|(_, pts)| pts.len() == 1)
+                        .map(|(k, v)| (k.clone(), v[0]))
+                        .collect();
 
                     untracked(move || {
                         let mut body = view().gap_3();
-                        if has_trend {
+                        if trend_count >= 1 {
                             body = body.child(health_trend(
                                 s().trend_average.into(),
                                 first,
@@ -918,6 +1074,17 @@ fn weight_section(days: Memo<Vec<Day>>) -> impl IntoElement {
                                 color::ACCENT,
                                 |v| format!("{} kg", s().kg(v)),
                                 summary_note,
+                            ));
+                        } else if raw_in_window.len() >= 2 {
+                            body = body.child(health_trend(
+                                copy("Weigh-ins", "单次称重").into(),
+                                first,
+                                last,
+                                raw_in_window,
+                                goal,
+                                color::ACCENT,
+                                |v| format!("{} kg", s().kg(v)),
+                                None,
                             ));
                         } else if let Some(w) = latest_reading {
                             body = body
@@ -933,10 +1100,16 @@ fn weight_section(days: Memo<Vec<Day>>) -> impl IntoElement {
                                         .text_color(color::MUTED),
                                 );
                         }
-                        if !fat.is_empty() {
-                            let fat_readout = latest_fat
-                                .map(|(_, pct)| format!("{pct:.1}%"))
-                                .unwrap_or_else(|| "—".to_owned());
+                        if !fat_curves.is_empty() {
+                            let (fat_readout, fat_meta) = latest_fat
+                                .as_ref()
+                                .map(|(d, pct, algo)| {
+                                    (
+                                        format!("{pct:.1}%"),
+                                        format!("{algo} · {}", s().short_date(*d)),
+                                    )
+                                })
+                                .unwrap_or_else(|| ("—".to_owned(), String::new()));
                             let readout_for_label = fat_readout.clone();
                             body = body.child(hairline(0.0)).child(
                                 nsh_base::collapsible()
@@ -961,10 +1134,21 @@ fn weight_section(days: Memo<Vec<Day>>) -> impl IntoElement {
                                                 )
                                             })
                                             .child(
-                                                text(|| s().body_fat)
-                                                    .typo(Type::Body)
-                                                    .text_color(color::INK)
-                                                    .flex_1(),
+                                                view()
+                                                    .flex_1()
+                                                    .min_w(px(0.0))
+                                                    .gap(px(1.0))
+                                                    .child(
+                                                        text(|| s().body_fat)
+                                                            .typo(Type::Body)
+                                                            .text_color(color::INK),
+                                                    )
+                                                    .child((!fat_meta.is_empty()).then(|| {
+                                                        text(fat_meta)
+                                                            .typo(Type::Caption)
+                                                            .tabular_nums()
+                                                            .text_color(color::MUTED)
+                                                    })),
                                             )
                                             .child(
                                                 text(fat_readout)
@@ -976,8 +1160,10 @@ fn weight_section(days: Memo<Vec<Day>>) -> impl IntoElement {
                                             .child(disclosure_chevron(fat_open)),
                                     )
                                     .content(dynamic(move || {
-                                        view().pt_2().gap_4().children(fat.iter().map(
-                                            move |(model, pts)| {
+                                        view()
+                                            .pt_2()
+                                            .gap_4()
+                                            .children(fat_curves.iter().map(move |(model, pts)| {
                                                 let label =
                                                     navi_health::bodycomp::Algorithm::from_id(
                                                         model,
@@ -996,9 +1182,64 @@ fn weight_section(days: Memo<Vec<Day>>) -> impl IntoElement {
                                                     |v| format!("{v:.1}%"),
                                                     None,
                                                 )
-                                            },
-                                        ))
+                                            }))
+                                            .children(fat_singles.iter().map(|(model, (d, v))| {
+                                                let label =
+                                                    navi_health::bodycomp::Algorithm::from_id(
+                                                        model,
+                                                    )
+                                                    .map(crate::scale::algorithm_name)
+                                                    .unwrap_or(s().scale_estimate);
+                                                view()
+                                                    .flex_row()
+                                                    .items_baseline()
+                                                    .gap_2()
+                                                    .child(
+                                                        text(format!(
+                                                            "{label} · {}",
+                                                            s().short_date(*d)
+                                                        ))
+                                                        .typo(Type::Caption)
+                                                        .tabular_nums()
+                                                        .text_color(color::MUTED)
+                                                        .flex_1(),
+                                                    )
+                                                    .child(
+                                                        text(format!("{v:.1}%"))
+                                                            .typo(Type::Subhead)
+                                                            .font_weight(FontWeight::SEMIBOLD)
+                                                            .tabular_nums()
+                                                            .text_color(color::INK),
+                                                    )
+                                            }))
                                     })),
+                            );
+                        } else if let Some((fat_day, pct, algo)) = latest_fat {
+                            body = body.child(hairline(0.0)).child(
+                                view()
+                                    .flex_row()
+                                    .items_baseline()
+                                    .gap_2()
+                                    .py(px(6.0))
+                                    .child(
+                                        text(|| s().body_fat)
+                                            .typo(Type::Body)
+                                            .text_color(color::INK)
+                                            .flex_1(),
+                                    )
+                                    .child(
+                                        text(format!("{algo} · {}", s().short_date(fat_day)))
+                                            .typo(Type::Caption)
+                                            .tabular_nums()
+                                            .text_color(color::MUTED),
+                                    )
+                                    .child(
+                                        text(format!("{pct:.1}%"))
+                                            .typo(Type::Subhead)
+                                            .font_weight(FontWeight::SEMIBOLD)
+                                            .tabular_nums()
+                                            .text_color(color::INK),
+                                    ),
                             );
                         }
                         body.into_element()
@@ -1021,10 +1262,14 @@ fn days_count_label(n: usize) -> String {
     }
 }
 
-fn recovery_section(days: Memo<Vec<Day>>) -> impl IntoElement {
+fn recovery_section(days: Memo<Vec<Day>>, before: Memo<Vec<Day>>) -> impl IntoElement {
     let summary = computed(move || {
-        let measured: Vec<_> = days.get().into_iter().filter_map(garmin::on).collect();
+        let cur_days = days.get();
+        let total_days = cur_days.len();
+        let measured: Vec<_> = cur_days.into_iter().filter_map(garmin::on).collect();
+        let prev_measured: Vec<_> = before.get().into_iter().filter_map(garmin::on).collect();
         let rec = review::recovery(&measured);
+        let prev = review::recovery(&prev_measured);
         let sleep_days = measured
             .iter()
             .filter(|d| d.sleep_seconds.is_some())
@@ -1032,9 +1277,35 @@ fn recovery_section(days: Memo<Vec<Day>>) -> impl IntoElement {
         let hr_days = measured.iter().filter(|d| d.resting_hr.is_some()).count();
         let hrv_days = measured.iter().filter(|d| d.hrv_ms.is_some()).count();
         let steps_days = measured.iter().filter(|d| d.steps.is_some()).count();
-        (rec, sleep_days, hr_days, hrv_days, steps_days)
+        (
+            rec, prev, total_days, sleep_days, hr_days, hrv_days, steps_days,
+        )
     });
     let stacked = || font_scale() > 1.2 || window().width.0 < 340.0;
+    let delta_int = |cur: Option<f64>,
+                     prev: Option<f64>,
+                     unit: &'static str,
+                     fallback_days: usize,
+                     total: usize| {
+        if let (Some(c), Some(p)) = (cur, prev) {
+            let d = (c - p).round() as i64;
+            if d == 0 {
+                return copy("Same as prior", "与上期持平").to_owned();
+            }
+            let sign = if d > 0 { "+" } else { "−" };
+            let mag = format::kcal(d.abs() as f64);
+            return if unit.is_empty() {
+                format!("{sign}{mag} {}", copy("vs prior", "较上期"))
+            } else {
+                format!("{sign}{mag} {unit}")
+            };
+        }
+        if fallback_days < total && fallback_days > 0 {
+            days_count_label(fallback_days)
+        } else {
+            String::new()
+        }
+    };
     let tile = move |glyph: Icon,
                      name: fn() -> &'static str,
                      value: Box<dyn Fn() -> Option<(String, String)>>,
@@ -1094,9 +1365,18 @@ fn recovery_section(days: Memo<Vec<Day>>) -> impl IntoElement {
                                 .role(AccessibilityRole::Header),
                         )
                         .child(
-                            text(|| copy("Garmin averages", "Garmin 均值"))
-                                .typo(Type::Caption)
-                                .text_color(color::MUTED),
+                            text(move || {
+                                summary.with(|(a, _, total, ..)| {
+                                    if is_zh() {
+                                        format!("Garmin 均值 · {}/{} 天", a.days, total)
+                                    } else {
+                                        format!("Garmin · {}/{} days", a.days, total)
+                                    }
+                                })
+                            })
+                            .typo(Type::Caption)
+                            .tabular_nums()
+                            .text_color(color::MUTED),
                         ),
                 )
                 .child(
@@ -1117,10 +1397,36 @@ fn recovery_section(days: Memo<Vec<Day>>) -> impl IntoElement {
                                         })
                                     }),
                                     Box::new(move || {
-                                        summary.with(|(a, sleep_days, ..)| {
+                                        summary.with(|(a, prev, total, sleep_days, ..)| {
+                                            if let (Some(c), Some(p)) =
+                                                (a.sleep_seconds, prev.sleep_seconds)
+                                            {
+                                                let mins = ((c - p) / 60.0).round() as i64;
+                                                let mut parts = Vec::new();
+                                                if let Some(sc) = a.sleep_score {
+                                                    parts.push(s().sleep_score(sc.round() as u8));
+                                                }
+                                                if mins != 0 {
+                                                    let sign = if mins > 0 { "+" } else { "−" };
+                                                    parts.push(if is_zh() {
+                                                        format!("{sign}{}分", mins.abs())
+                                                    } else {
+                                                        format!("{sign}{}m", mins.abs())
+                                                    });
+                                                }
+                                                if !parts.is_empty() {
+                                                    return parts.join(" · ");
+                                                }
+                                            }
                                             a.sleep_score
                                                 .map(|v| s().sleep_score(v.round() as u8))
-                                                .unwrap_or_else(|| days_count_label(*sleep_days))
+                                                .unwrap_or_else(|| {
+                                                    if *sleep_days < *total {
+                                                        days_count_label(*sleep_days)
+                                                    } else {
+                                                        String::new()
+                                                    }
+                                                })
                                         })
                                     }),
                                 ))
@@ -1135,8 +1441,15 @@ fn recovery_section(days: Memo<Vec<Day>>) -> impl IntoElement {
                                         })
                                     }),
                                     Box::new(move || {
-                                        summary
-                                            .with(|(_, _, hr_days, ..)| days_count_label(*hr_days))
+                                        summary.with(|(a, prev, total, _, hr_days, ..)| {
+                                            delta_int(
+                                                a.resting_hr,
+                                                prev.resting_hr,
+                                                "bpm",
+                                                *hr_days,
+                                                *total,
+                                            )
+                                        })
                                     }),
                                 )),
                         )
@@ -1155,8 +1468,14 @@ fn recovery_section(days: Memo<Vec<Day>>) -> impl IntoElement {
                                         })
                                     }),
                                     Box::new(move || {
-                                        summary.with(|(_, _, _, hrv_days, _)| {
-                                            days_count_label(*hrv_days)
+                                        summary.with(|(a, prev, total, _, _, hrv_days, _)| {
+                                            delta_int(
+                                                a.hrv_ms,
+                                                prev.hrv_ms,
+                                                "ms",
+                                                *hrv_days,
+                                                *total,
+                                            )
                                         })
                                     }),
                                 ))
@@ -1170,32 +1489,64 @@ fn recovery_section(days: Memo<Vec<Day>>) -> impl IntoElement {
                                         })
                                     }),
                                     Box::new(move || {
-                                        summary.with(|(_, _, _, _, steps_days)| {
-                                            days_count_label(*steps_days)
+                                        summary.with(|(a, prev, total, _, _, _, steps_days)| {
+                                            delta_int(a.steps, prev.steps, "", *steps_days, *total)
                                         })
                                     }),
                                 )),
                         )
-                        .child(hairline(0.0))
                         .child(when(
                             move || summary.with(|(a, ..)| a.burned_kcal.is_some()),
                             move || {
-                                view()
-                                    .child(tile(
-                                        Icon::Watch,
-                                        || s().avg_daily_burn,
-                                        Box::new(move || {
-                                            summary.with(|(a, ..)| {
-                                                a.burned_kcal.map(|kcal| {
-                                                    (format::kcal(kcal), s().kcal.to_owned())
+                                view().child(hairline(0.0)).child(
+                                    view()
+                                        .flex_row()
+                                        .items_center()
+                                        .gap_2()
+                                        .px(px(6.0))
+                                        .py(px(12.0))
+                                        .child(icon(Icon::Flame, 15.0, color::MUTED))
+                                        .child(
+                                            text(|| s().avg_daily_burn)
+                                                .typo(Type::Body)
+                                                .text_color(color::INK)
+                                                .flex_1(),
+                                        )
+                                        .child(
+                                            text(move || {
+                                                summary.with(|(a, prev, ..)| {
+                                                    let val = a
+                                                        .burned_kcal
+                                                        .map(|k| {
+                                                            format!(
+                                                                "{} {}",
+                                                                format::kcal(k),
+                                                                s().kcal
+                                                            )
+                                                        })
+                                                        .unwrap_or_default();
+                                                    if let (Some(c), Some(p)) =
+                                                        (a.burned_kcal, prev.burned_kcal)
+                                                    {
+                                                        let d = (c - p).round() as i64;
+                                                        if d != 0 {
+                                                            let sign =
+                                                                if d > 0 { "+" } else { "−" };
+                                                            return format!(
+                                                                "{val} ({sign}{})",
+                                                                format::kcal(d.abs() as f64)
+                                                            );
+                                                        }
+                                                    }
+                                                    val
                                                 })
                                             })
-                                        }),
-                                        Box::new(move || {
-                                            summary.with(|(a, ..)| days_count_label(a.burned_days))
-                                        }),
-                                    ))
-                                    .child(hairline(0.0))
+                                            .typo(Type::Subhead)
+                                            .font_weight(FontWeight::SEMIBOLD)
+                                            .tabular_nums()
+                                            .text_color(color::INK),
+                                        ),
+                                )
                             },
                         )),
                 )

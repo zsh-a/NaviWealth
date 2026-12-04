@@ -51,6 +51,8 @@ pub(crate) fn money_hero(
     } else {
         format!("{} ", currency.code())
     };
+    let whole_str = whole.trim_start_matches('-').to_owned();
+    let long_whole = whole_str.len() >= 10;
     view()
         .flex_row()
         .items_baseline()
@@ -59,10 +61,10 @@ pub(crate) fn money_hero(
         .label(move || crate::ui::currency::format(value, currency))
         .child((value < 0).then(|| {
             text("−")
-                .typo(Type::Lead)
+                .typo(Type::Figure)
                 .font_weight(FontWeight::LIGHT)
                 .text_color(color::BODY)
-                .mr(px(1.0))
+                .mr(px(2.0))
         }))
         .child(
             text(prefix)
@@ -72,18 +74,22 @@ pub(crate) fn money_hero(
                 .mr(px(2.0)),
         )
         .child(
-            text(whole.trim_start_matches('-').to_owned())
+            text(whole_str)
                 .typo(Type::Display)
                 .min_w(px(0.0))
                 .flex_shrink(1.0_f32)
                 .number_of_lines(1)
-                .shrink_to_fit(0.35)
+                .shrink_to_fit(0.45)
                 .tabular_nums()
                 .text_color(color::INK),
         )
         .child(
             text(format!(".{fraction}"))
-                .typo(Type::Figure)
+                .typo(if long_whole {
+                    Type::Subhead
+                } else {
+                    Type::Figure
+                })
                 .font_weight(FontWeight::LIGHT)
                 .flex_shrink_0()
                 .number_of_lines(1)
@@ -117,23 +123,27 @@ pub(super) fn asset_group_header(
 ) -> impl IntoElement {
     let stacked = || font_scale() > 1.2 || window().width.0 < 350.0;
     view()
+        .pt(px(16.0))
+        .pb(px(6.0))
+        .border_t(px(crate::ui::surface::HAIRLINE))
+        .border_color(color::LINE)
         .flex_row()
         .items_baseline()
         .justify_between()
         .gap_2()
-        .pb_1()
         .style_when(stacked, |s| s.flex_col().items_start().gap(px(2.0)))
         .child(
             text(label)
-                .typo(Type::Headline)
-                .text_color(color::INK)
+                .typo(Type::Label)
+                .text_color(color::MUTED)
                 .role(AccessibilityRole::Header),
         )
         .child(subtotal.map(|total| {
             text(total)
                 .typo(Type::Subhead)
+                .font_weight(FontWeight::SEMIBOLD)
                 .tabular_nums()
-                .text_color(color::MUTED)
+                .text_color(color::BODY)
         }))
 }
 
@@ -197,10 +207,10 @@ pub(super) fn asset_row_detailed(
         Some(extra) => format!("{name}, {amount}, {status}, {extra}"),
         None => format!("{name}, {amount}, {status}"),
     };
-    let long_amount = amount.chars().count() >= 16
+    let long_amount = amount.chars().count() >= 18
         || trailing_caption
             .as_ref()
-            .is_some_and(|c| c.chars().count() >= 18);
+            .is_some_and(|c| c.chars().count() >= 26);
     let stacked = move || font_scale() > 1.2 || window().width.0 < 350.0 || long_amount;
     row_button(press)
         .accessibility_label(move || Some(label.clone().into()))
@@ -546,10 +556,21 @@ pub fn account_page(name: &str, check_on_open: bool) -> NavPage {
                                                                             .number_of_lines(1),
                                                                         ),
                                                                 )
-                                                                .child(amount_in(
-                                                                    value,
-                                                                    Type::Headline,
-                                                                    a.currency(),
+                                                                .child(
+                                                                    text(crate::ui::currency::signed(
+                                                                        value,
+                                                                        a.currency(),
+                                                                    ))
+                                                                    .typo(Type::Headline)
+                                                                    .number_of_lines(1)
+                                                                    .shrink_to_fit(0.65)
+                                                                    .tabular_nums()
+                                                                    .text_color(color::INK),
+                                                                )
+                                                                .child(icon(
+                                                                    Icon::ChevronRight,
+                                                                    15.0,
+                                                                    color::FAINT,
                                                                 )),
                                                             )
                                                             .child(
@@ -846,7 +867,7 @@ pub(super) fn balance_entry(t: Transaction, open: Signal<Option<String>>) -> Any
                     }
                 }),
         );
-    crate::ui::sheet::task_sheet(
+    crate::ui::sheet::fitted_task_sheet(
         move || open.get().is_some(),
         move || {
             if !asking.get_untracked() {

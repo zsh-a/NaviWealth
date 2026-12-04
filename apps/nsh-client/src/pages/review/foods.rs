@@ -194,7 +194,15 @@ fn food_row(draft: Draft, food: ReadSignal<Food>, index: ReadSignal<usize>) -> i
                                 .child(
                                     text(move || {
                                         food.with(|f| {
-                                            format!("{} {}", format::grams(f.grams), s().grams_unit)
+                                            let a = f.amount();
+                                            format!(
+                                                "{} {} · P {} · C {} · F {}",
+                                                format::grams(f.grams),
+                                                s().grams_unit,
+                                                format::grams(a.protein),
+                                                format::grams(a.carbs),
+                                                format::grams(a.fat),
+                                            )
                                         })
                                     })
                                     .typo(Type::Subhead)

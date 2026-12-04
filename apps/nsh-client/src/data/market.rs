@@ -26,6 +26,15 @@ pub(super) use fx::set_rate_status;
 use fx::{FetchRates, fetch_fx};
 pub(crate) use fx::{RateStatus, rate_status};
 
+/// Immediately retry fetching the latest exchange rate for one currency.
+pub(crate) fn retry_fx(currency: Currency) {
+    let day = clock::today().0;
+    let epoch = generation();
+    super::tasks::spawn_app(async move {
+        fx::refresh(fetch_fx, vec![currency], day, epoch, false).await;
+    });
+}
+
 #[derive(Clone, Default, PartialEq, Eq)]
 struct Quotes(std::rc::Rc<Vec<MarketQuote>>);
 

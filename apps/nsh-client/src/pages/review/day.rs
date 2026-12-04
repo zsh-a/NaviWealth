@@ -48,9 +48,11 @@ pub fn day_chip(draft: Draft) -> impl IntoElement {
     )
 }
 
-/// The last four weeks; choosing a day moves the meal there.
+/// The last four weeks, with an optional full calendar for earlier dates.
 pub fn day_sheet(draft: Draft) -> impl IntoElement {
+    let calendar_mode = signal(false);
     let offset = signal(untracked(|| draft.day.get().days_since(clock::today())));
+    let iso_day = signal(untracked(|| draft.day.get().0.to_string()));
     effect(move || {
         let day = clock::today().plus_days(offset.get());
         if untracked(|| draft.day.get()) != day {
@@ -62,10 +64,47 @@ pub fn day_sheet(draft: Draft) -> impl IntoElement {
     view()
         .gap_4()
         .child(
-            text(|| s().meal_day)
-                .typo(Type::Title)
-                .text_color(color::INK)
-                .role(AccessibilityRole::Header),
+            view()
+                .flex_row()
+                .items_center()
+                .justify_between()
+                .gap_2()
+                .child(
+                    text(|| s().meal_day)
+                        .typo(Type::Title)
+                        .text_color(color::INK)
+                        .role(AccessibilityRole::Header),
+                )
+                .child(
+                    crate::ui::Btn::ghost()
+                        .size(crate::ui::Size::Small)
+                        .label(move || {
+                            if calendar_mode.get() {
+                                crate::i18n::statement_import::copy("Recent 4 weeks", "最近 4 周")
+                            } else {
+                                crate::i18n::statement_import::copy("Calendar", "完整日历")
+                            }
+                            .into()
+                        })
+                        .on_press(move || calendar_mode.update(|v| *v = !*v)),
+                ),
         )
-        .child(day_strip(offset))
+        .child(dynamic(move || {
+            if calendar_mode.get() {
+                crate::pages::finance::date_picker_through(
+                    iso_day,
+                    Some(clock::today()),
+                    move || {
+                        if let Ok(date) = iso_day.get_untracked().parse::<jiff::civil::Date>() {
+                            draft.day.set(crate::domain::meal::Day(date));
+                            draft.dirty.set(true);
+                        }
+                        draft.choosing_day.set(false);
+                    },
+                )
+                .into_element()
+            } else {
+                day_strip(offset).into_element()
+            }
+        }))
 }

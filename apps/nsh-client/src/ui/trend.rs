@@ -428,7 +428,10 @@ fn series(
                 color: color::ACCENT,
                 goal: None,
             }
-            .draw_with_selection(move || height, selection),
+            .draw_with_selection(
+                move || height,
+                Some(selection.unwrap_or_else(|| signal(None::<Date>))),
+            ),
         )
         .child((low != high).then(|| {
             text(format!(

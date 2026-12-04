@@ -15,13 +15,35 @@ impl Strings {
 
     /// Compact dates for the review header and a run of measurements.
     pub fn week_span(&self, first: Day, last: Day) -> String {
+        self.week_span_with_year(first, last, first.0.year() != last.0.year())
+    }
+
+    /// Like [`week_span`], including the year when outside `today`'s year or spanning years.
+    pub fn week_span_for(&self, first: Day, last: Day, today: Day) -> String {
+        let with_year = first.0.year() != today.0.year() || last.0.year() != today.0.year();
+        self.week_span_with_year(first, last, with_year)
+    }
+
+    fn week_span_with_year(&self, first: Day, last: Day, with_year: bool) -> String {
         let (a, b) = (first.0, last.0);
         if first == last {
-            return self.axis_date(first, false);
+            return self.axis_date(first, with_year);
         }
         if a.year() == b.year() && a.month() == b.month() {
             return if self.zh() {
-                format!("{}月{}–{}日", a.month(), a.day(), b.day())
+                if with_year {
+                    format!("{}年{}月{}–{}日", a.year(), a.month(), a.day(), b.day())
+                } else {
+                    format!("{}月{}–{}日", a.month(), a.day(), b.day())
+                }
+            } else if with_year {
+                format!(
+                    "{} {}–{}, {}",
+                    self.month_short(a.month()),
+                    a.day(),
+                    b.day(),
+                    a.year()
+                )
             } else {
                 format!("{} {}–{}", self.month_short(a.month()), a.day(), b.day())
             };
@@ -29,8 +51,8 @@ impl Strings {
         let separator = if self.zh() { "–" } else { " – " };
         format!(
             "{}{separator}{}",
-            self.axis_date(first, false),
-            self.axis_date(last, false)
+            self.axis_date(first, with_year),
+            self.axis_date(last, with_year)
         )
     }
 

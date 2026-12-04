@@ -132,5 +132,6 @@ pub(in crate::pages) fn trade_receipt(
                     });
                 }),
         );
-    crate::ui::sheet::task_sheet(move || open.get(), close, header, body, action).into_element()
+    crate::ui::sheet::fitted_task_sheet(move || open.get(), close, header, body, action)
+        .into_element()
 }

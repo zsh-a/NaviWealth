@@ -325,7 +325,12 @@ fn change_explanation(
         }))
         // Keep the retained slot's root stable while inspection switches its
         // contents between a breakdown view and a missing-valuation text node.
+        // Skip full-ledger attribution while the disclosure is collapsed so
+        // horizontal scrubbing stays 60 fps.
         .content(view().child(dynamic(move || {
+            if !open.get() {
+                return view().into_element();
+            }
             let selected = selected.get();
             let last = points.with(|p| {
                 selected

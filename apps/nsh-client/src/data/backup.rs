@@ -128,6 +128,11 @@ pub fn folder() -> Folder {
     state().with_untracked(|s| s.kept.folder.clone())
 }
 
+/// Whether any WebDAV folder configuration is saved (tracked).
+pub fn has_folder() -> bool {
+    state().with(|s| s.kept.folder.is_complete())
+}
+
 /// Whether a passphrase is kept (tracked).
 pub fn has_passphrase() -> bool {
     state().with(|s| !s.passphrase.is_empty())
@@ -204,6 +209,21 @@ pub fn configure(folder: Folder, passphrase: Option<String>) {
         if let Some(passphrase) = passphrase {
             s.passphrase = passphrase;
         }
+        s.status = Status::Idle;
+        persist(&s.kept);
+    });
+}
+
+/// Removes the saved WebDAV folder and password while preserving the local
+/// backup passphrase for manual file exports.
+pub fn clear_folder() {
+    if status() == Status::Running {
+        return;
+    }
+    Storage::remove_item(KEY_PASSWORD);
+    state().update(|s| {
+        s.kept.folder = Folder::default();
+        s.kept.last_backup_day = None;
         s.status = Status::Idle;
         persist(&s.kept);
     });

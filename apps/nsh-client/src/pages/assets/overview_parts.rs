@@ -60,12 +60,19 @@ fn new_account_row(account: &Account, glyph: Icon) -> AnyElement {
         .into_element()
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(super) fn account_group(
     kind: AccountKind,
     accounts: &[Account],
     balances: &std::collections::BTreeMap<Account, i64>,
     checks: &[navi_finance::repository::BalanceCheck],
     archived: &[Account],
+    rates: &[navi_finance::currency::FxRate],
+    today: Day,
+    excluded: &std::collections::BTreeMap<
+        navi_finance::currency::Currency,
+        super::current::Excluded,
+    >,
     subtotal: &GroupSubtotal,
 ) -> Option<AnyElement> {
     let mut own: Vec<_> = accounts
@@ -75,7 +82,21 @@ pub(super) fn account_group(
                 && (!archived.contains(a) || balances.get(a).copied().unwrap_or(0) != 0)
         })
         .collect();
-    own.sort_by_key(|a| archived.contains(a));
+    // Deterministic descending value order: active accounts before archived,
+    // largest CNY-equivalent value first, ties broken by name.
+    let rank = |a: &Account| -> (bool, i64, String) {
+        let inactive = archived.contains(a);
+        let native = balances
+            .get(a)
+            .copied()
+            .map(|v| assets::displayed(a, v))
+            .unwrap_or(0);
+        let cny = navi_finance::currency::rate_in(rates, a.currency(), today.0)
+            .and_then(|r| navi_finance::currency::convert_to_cny(native, r.rate).ok())
+            .unwrap_or(native);
+        (inactive, -cny, a.name().to_owned())
+    };
+    own.sort_by_key(|a| rank(a));
     if own.is_empty() {
         return None;
     }
@@ -98,8 +119,11 @@ pub(super) fn account_group(
                 let row = if balance.is_none() && checked.is_none() {
                     new_account_row(a, glyph)
                 } else {
+                    let missing_fx = excluded.contains_key(&a.currency());
                     let detail = if inactive {
                         lifecycle::archived_status().into()
+                    } else if missing_fx && checked.is_some() {
+                        crate::i18n::catalog::copy("No FX rate", "缺少汇率").into()
                     } else {
                         checked
                             .map(checked_through)
@@ -109,9 +133,8 @@ pub(super) fn account_group(
                     let route = a.to_string();
                     let value = assets::displayed(a, balance.unwrap_or(0));
                     let status_tint = if !inactive
-                        && checked.is_none()
-                        && kind == AccountKind::Assets
-                        && value < 0
+                        && (missing_fx
+                            || (checked.is_none() && kind == AccountKind::Assets && value < 0))
                     {
                         color::CAUTION
                     } else {
@@ -122,7 +145,7 @@ pub(super) fn account_group(
                         crate::ui::currency::format(value, a.currency()),
                         None,
                         detail,
-                        inactive || checked.is_none(),
+                        inactive || checked.is_none() || missing_fx,
                         status_tint,
                         glyph,
                         move || nav::push(Route::Account(route.clone())),

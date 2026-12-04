@@ -194,6 +194,22 @@ pub fn select(id: &str) -> Result<(), String> {
     Ok(())
 }
 pub fn new_session() -> Result<(), String> {
+    // Reuse the current session if it is completely empty so repeated taps do
+    // not litter history with blank conversations.
+    if let Some(current) = state().with_untracked(|s| {
+        s.selected
+            .as_deref()
+            .and_then(|id| s.sessions.iter().find(|v| v.id == id))
+            .cloned()
+    }) && current.messages.is_empty()
+        && current.composer.trim().is_empty()
+        && current.attachments.is_empty()
+        && current.pending.is_empty()
+        && current.record_actions.is_empty()
+    {
+        state().update(|s| s.error = None);
+        return Ok(());
+    }
     let now = clock::now_ms();
     let session = Session {
         id: id(),

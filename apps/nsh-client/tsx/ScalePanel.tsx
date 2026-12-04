@@ -264,8 +264,10 @@ export function ScalePanel(props: { close: () => void; busy: Signal<boolean> }) 
                 accessibilityLabel={
                   algorithmsOpen() ? labels.hideAlgorithms : labels.chooseAlgorithm
                 }
-                onPress={() => algorithmsOpen.set(!algorithmsOpen())}
-                disabled={locked()}
+                onPress={() => {
+                  if (!algorithmLocked()) algorithmsOpen.set(!algorithmsOpen());
+                }}
+                disabled={algorithmLocked()}
                 style={{
                   minHeight: 52,
                   flexDirection: "row",
@@ -274,6 +276,7 @@ export function ScalePanel(props: { close: () => void; busy: Signal<boolean> }) 
                   paddingVertical: 8,
                   borderBottomWidth: 0.5,
                   borderColor: palette().line,
+                  opacity: algorithmLocked() ? 0.55 : 1,
                 }}
                 activeStyle={{ opacity: 0.7 }}
               >
@@ -316,7 +319,7 @@ export function ScalePanel(props: { close: () => void; busy: Signal<boolean> }) 
                   }}
                 />
               </Button>
-              <If when={algorithmsOpen()}>
+              <If when={algorithmsOpen() && !algorithmLocked()}>
                 <ToggleGroup testID="scale-algorithm-options" style={{ gap: 4 }}>
                   <Text style={noteStyle()}>
                     {preview() ? labels.draftAlgorithmHint : labels.defaultAlgorithmHint}
@@ -449,13 +452,23 @@ export function ScalePanel(props: { close: () => void; busy: Signal<boolean> }) 
             </Text>
           </If>
           <If when={progress() && !preview()}>
-            <View style={{ gap: 8 }}>
-              <Text
-                style={{ fontSize: 24, lineHeight: 32, fontWeight: 600, color: palette().ink }}
-                android={{ accessibilityLiveRegion: "polite" }}
-              >
-                {progress()}
-              </Text>
+            <View style={{ gap: 10 }}>
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+                <View
+                  style={{
+                    width: 8,
+                    height: 8,
+                    borderRadius: 4,
+                    backgroundColor: palette().action,
+                  }}
+                />
+                <Text
+                  style={{ fontSize: 24, lineHeight: 32, fontWeight: 600, color: palette().ink }}
+                  android={{ accessibilityLiveRegion: "polite" }}
+                >
+                  {progress()}
+                </Text>
+              </View>
               <If when={state() === "measuring"}>
                 <Text style={noteStyle()}>{labels.connectedHint}</Text>
               </If>
@@ -570,7 +583,7 @@ export function ScalePanel(props: { close: () => void; busy: Signal<boolean> }) 
                 !preview() &&
                 !needsProfile() &&
                 useRemembered() &&
-                (state() === "idle" || state() === "failed")
+                (state() === "idle" || state() === "failed" || state() === "connecting")
               }
             >
               <Action label={labels.findAnother} run={() => void scan()} disabled={locked()} />
