@@ -5,7 +5,7 @@ use serde_json::{Value, json};
 
 use super::{
     assistant::{self, PendingKind, copy},
-    clock, finance, meals, notes, weights,
+    body_metrics, clock, finance, garmin, meals, notes, weights,
 };
 use crate::domain::meal::Day;
 
@@ -48,7 +48,7 @@ pub fn specs() -> Vec<ToolSpec> {
             "read_records",
             "Read confirmed local records or domain-calculated balances. Date range at most 366 days, defaults past 30 days. Use offset for all pages; never infer totals from a partial page.",
             json!({
-            "kind":{"type":"string","enum":["transactions","meals","weights","notes","accounts","holdings"]},
+            "kind":{"type":"string","enum":["transactions","meals","weights","body_metrics","garmin","notes","accounts","holdings"]},
             "from":{"type":"string","description":"Inclusive YYYY-MM-DD"},"to":{"type":"string","description":"Inclusive YYYY-MM-DD"},
             "offset":{"type":"integer","minimum":0,"maximum":100000},"limit":{"type":"integer","minimum":1,"maximum":50}}),
             &["kind"],
@@ -194,6 +194,31 @@ fn read(args: &Value) -> Result<Value, String> {
             .map(|m|json!({"id":m.id,"day":m.day,"slot":m.slot,"title":m.title,"foods":m.foods})).collect(),
         "weights"=>weights::all().into_iter().rev().filter(|w|between(w.day))
             .map(|w|json!({"day":w.day,"kg":w.kg})).collect(),
+        "body_metrics"=>body_metrics::window(to, to.days_since(from) + 1).into_iter().rev()
+            .map(|m|json!({
+                "day":m.day,
+                "body_fat_percent":m.metrics.body_fat_percent,
+                "muscle_percent":m.metrics.muscle_percent,
+                "water_percent":m.metrics.water_percent,
+                "resistance_ohm":m.metrics.resistance_ohm,
+                "model":m.metrics.model
+            })).collect(),
+        "garmin"=>garmin::between(from, to).into_iter().rev()
+            .map(|(day, g)|json!({
+                "day":day,
+                "sleep_seconds":g.sleep_seconds,
+                "sleep_score":g.sleep_score,
+                "resting_hr":g.resting_hr,
+                "hrv_ms":g.hrv_ms,
+                "hrv_status":g.hrv_status,
+                "body_battery_high":g.body_battery_high,
+                "steps":g.steps,
+                "stress_avg":g.stress_avg,
+                "total_burned_kcal":g.total_burned_kcal(),
+                "burned_kcal":g.burned_kcal,
+                "active_burned_kcal":g.active_burned_kcal,
+                "resting_burned_kcal":g.resting_burned_kcal
+            })).collect(),
         "notes"=>notes::between(from,to).into_iter().map(|(day,text)|json!({"day":day,"text":text})).collect(),
         "accounts"=> {
             let snapshot=finance::transactions_snapshot();
@@ -228,10 +253,20 @@ fn read(args: &Value) -> Result<Value, String> {
     if rows.is_empty() && total > offset {
         return Err("record_too_large".into());
     }
-    Ok(
-        json!({"kind":kind,"from":from,"to":to,"records":rows,"total":total,
-        "next_offset":if next<total {Some(next)}else{None},"money_format":"exact integer minor units, grouped by currency"}),
-    )
+    let mut out = json!({"kind":kind,"from":from,"to":to,"records":rows,"total":total,
+        "next_offset":if next<total {Some(next)}else{None},"money_format":"exact integer minor units, grouped by currency"});
+    if kind == "garmin" {
+        let bounds = garmin::coverage_bounds();
+        out["garmin_coverage"] = json!({
+            "connected": garmin::connected(),
+            "earliest_day": bounds.map(|(d, _)| d),
+            "latest_day": bounds.map(|(_, d)| d),
+            "covered_spans": garmin::synced_spans(),
+            "requested_range_covered": garmin::is_range_covered(from, to),
+            "note": "Days outside covered_spans have not been fetched from Garmin on this device yet; they are unsynced, not proof of no measurement."
+        });
+    }
+    Ok(out)
 }
 
 pub fn label(name: &str) -> String {
@@ -393,5 +428,11 @@ mod tests {
         );
         assert!(string(&json!({"text":"   "}), "text", 1000).is_err());
         assert!(string(&json!({"text":"a".repeat(1001)}), "text", 1000).is_err());
+        let read_spec = tools.iter().find(|t| t.name == "read_records").unwrap();
+        let kinds = read_spec.parameters["properties"]["kind"]["enum"]
+            .as_array()
+            .unwrap();
+        assert!(kinds.iter().any(|k| k == "garmin"));
+        assert!(kinds.iter().any(|k| k == "body_metrics"));
     }
 }

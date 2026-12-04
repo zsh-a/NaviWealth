@@ -166,6 +166,7 @@ fn app_content(props: AppProps, cx: Scope<AppEvent>) -> impl IntoElement {
     effect(move || {
         if lifecycle() == nsh_core::platform::Lifecycle::Active {
             untracked(clock::tick);
+            garmin::resume();
             tasks::spawn_app(garmin::refresh(false));
             tasks::spawn_app(async {
                 let _ = backup::backup_now(false).await;

@@ -26,6 +26,7 @@ pub struct CalendarDay {
     pub kcal: Option<f64>,
     pub weighed: bool,
     pub has_transactions: bool,
+    pub has_garmin: bool,
 }
 
 /// How strongly a logged day is shaded: its share of the goal, kept above a
@@ -49,6 +50,7 @@ pub fn month_days(days: &[Day], kcal: &[Option<f64>], weighed: &[bool]) -> Vec<C
             kcal,
             weighed,
             has_transactions: false,
+            has_garmin: false,
         })
         .collect();
     if let Some(last) = out.last().map(|d| d.day) {
@@ -59,6 +61,7 @@ pub fn month_days(days: &[Day], kcal: &[Option<f64>], weighed: &[bool]) -> Vec<C
                 kcal: None,
                 weighed: false,
                 has_transactions: false,
+                has_garmin: false,
             });
             next = next.plus_days(1);
         }
@@ -100,7 +103,10 @@ pub fn calendar(
             !can_pick
                 || enabled.get(&date.to_string()).is_none_or(|cell| {
                     cell.day > today
-                        || (cell.kcal.is_none() && !cell.weighed && !cell.has_transactions)
+                        || (cell.kcal.is_none()
+                            && !cell.weighed
+                            && !cell.has_transactions
+                            && !cell.has_garmin)
                 })
         }))
         .month_style(|s| s.gap(px(6.0)))
@@ -142,8 +148,10 @@ fn day_face(cell: CalendarDay, goal: Option<f64>, today: Day, can_pick: bool) ->
         Some(_) if over => (Some(color::CAUTION_SOFT), color::CAUTION),
         Some(kcal) => (Some(color::HEAT.opacity(shade(kcal, goal))), color::INK),
         None if future => (None, color::FAINT.opacity(0.5)),
-        // A weight alone makes a day a place to go when picking.
-        None if (cell.weighed || cell.has_transactions) && can_pick => (None, color::BODY),
+        // A body record or transaction alone makes a day a place to go when picking.
+        None if (cell.weighed || cell.has_transactions || cell.has_garmin) && can_pick => {
+            (None, color::BODY)
+        }
         None => (None, color::MUTED),
     };
     let label = match cell.kcal {
@@ -176,16 +184,13 @@ fn day_face(cell: CalendarDay, goal: Option<f64>, today: Day, can_pick: bool) ->
                 .tabular_nums()
                 .text_color(ink),
         )
-        .child(
-            view()
-                .size(px(4.0))
-                .rounded_full()
-                .bg(if cell.weighed || cell.has_transactions {
-                    color::MUTED
-                } else {
-                    AdaptiveColor::TRANSPARENT
-                }),
-        )
+        .child(view().size(px(4.0)).rounded_full().bg(
+            if cell.weighed || cell.has_transactions || cell.has_garmin {
+                color::MUTED
+            } else {
+                AdaptiveColor::TRANSPARENT
+            },
+        ))
         .accessible(true)
         .label(SharedString::from(label))
         .into_element()
@@ -213,8 +218,8 @@ pub fn legend_for(has_goal: bool, has_weights: bool, has_money: bool) -> impl In
             .child(text(label).typo(Type::Caption).text_color(color::MUTED))
     };
     let dot_label = match (has_weights, has_money) {
-        (true, true) => Some(copy("Weight / Money", "称重 / 流水")),
-        (true, false) => Some(copy("Weighed", "已称重")),
+        (true, true) => Some(copy("Body / Money", "身体 / 流水")),
+        (true, false) => Some(copy("Body", "身体")),
         (false, true) => Some(copy("Money", "流水")),
         (false, false) => None,
     };

@@ -60,7 +60,8 @@ pub struct Sheets {
     pub body: Signal<Option<Day>>,
     /// Empty id creates a transaction; an existing id opens its editor.
     pub finance: Signal<Option<String>>,
-    pub garmin: Signal<bool>,
+    /// The day whose Garmin summary the sheet shows.
+    pub garmin: Signal<Option<Day>>,
     /// The Records calendar for going to a day.
     pub jump: Signal<bool>,
     /// The day Records should scroll to, set by the calendar.
@@ -77,7 +78,7 @@ impl Sheets {
             || self.weight.with(Option::is_some)
             || self.body.with(Option::is_some)
             || self.finance.with(Option::is_some)
-            || self.garmin.get()
+            || self.garmin.with(Option::is_some)
             || self.jump.get()
     }
 }
@@ -139,7 +140,7 @@ pub fn home_page() -> NavPage {
         weight: signal(None),
         body: signal(None),
         finance: signal(None),
-        garmin: signal(false),
+        garmin: signal(None),
         jump: signal(false),
         jump_to: signal(None),
         jump_transactions: signal(None),
@@ -222,9 +223,9 @@ pub fn home_page() -> NavPage {
                     },
                 ))
                 .child(bottom_sheet(
-                    move || sheets.garmin.get(),
-                    move || sheets.garmin.set(false),
-                    garmin_sheet(),
+                    move || sheets.garmin.with(Option::is_some),
+                    move || sheets.garmin.set(None),
+                    garmin_sheet(sheets.garmin),
                 ))
                 .child(bottom_sheet(
                     move || sheets.jump.get(),

@@ -160,21 +160,27 @@ AI capture drafts and a general assistant using the owner's model account.
   Undo. Confirmation consumes the draft and writes all its records together.
   A draft never contributes to totals. Recognized food nutrition remains an
   estimate, and unknown payment accounts are never silently guessed.
-- **Records:** days appear newest first. The date and optional weight action
-  head each group, followed by its recorded totals. Meals and money use the same
-  flat timeline rows as Today. The filters cover all records, money, meals and
-  weight. The timeline loads 21 days at a time. The calendar button
-  opens a month calendar and shares the header with the statement import action.
-  In All days, consecutive weight-only entries collapse into one light
-  summary with the date span as its title and logged-day count plus oldest → newest
-  weight as secondary text. The whole row is one accessible button, labelled
+- **Records:** days appear newest first. The date and optional weight / Garmin
+  actions head each group, followed by its recorded totals. Meals and money use
+  the same flat timeline rows as Today. The filters cover all records, money,
+  meals and body (merging weight, estimated body composition and Garmin daily
+  summaries, with a compact `With weight` toggle chip when both weigh-ins and
+  Garmin data exist). Tapping a weight row with body composition opens its
+  dated `Body metrics` overview; tapping a Garmin row opens the day-stepping
+  Garmin sheet. The timeline loads 21 days at a time, and Body offers loading
+  earlier 90-day Garmin windows on demand when connected. The calendar button
+  opens a month calendar (including Garmin-only days) and shares the header
+  with the statement import action. In All days, consecutive body-only entries
+  (weight-only or Garmin-only/mixed) collapse into one light summary with the
+  date span as its title and logged-day count plus oldest → newest weight when
+  present as secondary text. The whole row is one accessible button, labelled
   Show daily records / 展开每日记录 with the full summary and a visible right
-  chevron; its expanded state exposes Collapse with a downward chevron. Mixed days break runs, single days remain individual,
-  and filters or a chosen day show individual entries. Day headers show spending
-  only for currencies with expense records; opening balances, adjustments,
-  income and transfers alone never create a zero-spending summary.
-  A chosen day is shown alone, under a bar with its date, steps to adjacent
-  days with records, and All days.
+  chevron; its expanded state exposes Collapse with a downward chevron. Mixed
+  days break runs, single days remain individual, and filters or a chosen day
+  show individual entries. Day headers show spending only for currencies with
+  expense records; opening balances, adjustments, income and transfers alone
+  never create a zero-spending summary. A chosen day is shown alone, under a bar
+  with its date, steps to adjacent days with records, and All days.
 - **Assets:** net worth leads, flat on the canvas. Asset and debt totals sit together
   in `Type::Headline` above an optional 8 pt cobalt-ramp segmented allocation ribbon
   (present when at least two positive asset buckets or currencies exist; opens the

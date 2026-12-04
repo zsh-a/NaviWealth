@@ -219,9 +219,9 @@ fn scale_context_shows_on_today_in_the_editor_in_review_and_records() -> Result<
     app.press("text:Collapse")?;
     app.wait_for("text:Body fat")?;
 
-    // Records: the weight row carries the estimate.
+    // Records: the body view carries the weight row and estimate.
     app.press("label:Records")?;
-    app.press("Weight")?;
+    app.press("Body")?;
     app.wait_for("label:/^Weight, 70\\.0 kg/")?;
     app.wait_for("text:/Body fat 18\\.3%/")?;
     Ok(())

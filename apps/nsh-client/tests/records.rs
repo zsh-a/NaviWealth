@@ -138,7 +138,7 @@ fn records_fold_weight_into_summary_and_weight_filter_opens_editor() -> Result<(
     app.wait_for("label:/^Edit weight, /")?;
     app.wait_for("label:Tomato pasta, 300 kcal")?;
 
-    app.press("Weight")?;
+    app.press("Body")?;
     app.wait_for_gone("label:Tomato pasta, 300 kcal", GONE)?;
     app.wait_for("label:Weight, 70.0 kg")?;
     app.press("label:Weight, 70.0 kg")?;
@@ -260,8 +260,85 @@ fn weight_only_runs_expand_to_visible_daily_editors() -> Result<(), String> {
     app.press("label:Back")?;
     app.press("label:/Collapse daily records$/")?;
     assert!(!app.shows("label:/^Edit weight, /"));
-    app.press("text:Weight")?;
+    app.press("text:Body")?;
     assert!(!app.shows("label:/Show daily records$/"));
+    Ok(())
+}
+
+#[test]
+fn body_filter_merges_weight_composition_and_garmin_with_weights_only_chip() -> Result<(), String> {
+    let dir = tempfile::tempdir().unwrap();
+    let (app, _) = start_in(Some(dir.path()), Vec::new(), None);
+    drop(app);
+    let today = today();
+    let d1 = today.plus_days(-1);
+    let d2 = today.plus_days(-2);
+    let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
+    db.execute(
+        "INSERT INTO weights (day, kg, logged_at_ms) VALUES (?1, 70.0, 0)",
+        [d1.to_string()],
+    )
+    .unwrap();
+    db.execute(
+        "INSERT INTO body_metrics (day, body, fetched_at_ms) VALUES (?1, ?2, 0)",
+        rusqlite::params![
+            d1.to_string(),
+            json!({"body_fat_percent": 18.3, "muscle_percent": 76.9, "water_percent": 56.9, "resistance_ohm": 506.0, "model": "segal_3a_male_lt20"}).to_string()
+        ],
+    )
+    .unwrap();
+    for (day, steps, sleep) in [(d1, 9200, 27000), (d2, 6500, 25200)] {
+        db.execute(
+            "INSERT INTO garmin_days (day, body, fetched_at_ms) VALUES (?1, ?2, 0)",
+            rusqlite::params![
+                day.to_string(),
+                json!({"day": day.to_string(), "steps": steps, "sleep_seconds": sleep}).to_string()
+            ],
+        )
+        .unwrap();
+    }
+    drop(db);
+
+    let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
+    app.press("label:Records")?;
+    // Consecutive body-only days collapse in All view.
+    app.wait_for("text:/2 body-only days/")?;
+
+    // Body filter expands both days, showing weight + composition and Garmin rows.
+    app.press("Body")?;
+    app.wait_for("label:Weight, 70.0 kg")?;
+    app.wait_for(&format!("label:/^Garmin, {d1}, /"))?;
+    app.wait_for(&format!("label:/^Garmin, {d2}, /"))?;
+
+    // Tapping a weight row with composition opens body overview (showing muscle/water).
+    app.press("label:Weight, 70.0 kg")?;
+    app.wait_for("text:76.9%")?;
+    app.press("label:Back")?;
+
+    // Tapping a historical Garmin row opens the day-parameterized Garmin sheet.
+    app.press(&format!("label:/^Garmin, {d2}, /"))?;
+    app.wait_for("text:6,500")?;
+    app.press("label:Next day")?;
+    app.wait_for("text:9,200")?;
+    app.press("label:Close")?;
+
+    // With weight chip narrows to days with a weigh-in while preserving that day's Garmin.
+    app.press("With weight")?;
+    app.wait_for_gone(&format!("label:/^Garmin, {d2}, /"), GONE)?;
+    app.wait_for("label:Weight, 70.0 kg")?;
+    app.wait_for(&format!("label:/^Garmin, {d1}, /"))?;
+
+    // Jump calendar allows picking a Garmin-only day.
+    app.press("label:Go to a day")?;
+    app.wait_for("text:Go to a day")?;
+    let months_back = (today.0.year() as i32 * 12 + today.0.month() as i32)
+        - (d2.0.year() as i32 * 12 + d2.0.month() as i32);
+    for _ in 0..months_back {
+        app.press("label:Previous month")?;
+    }
+    app.press(&format!("label:{d2}"))?;
+    app.wait_for_gone("text:Go to a day", GONE)?;
+    app.wait_for(&format!("label:/^Garmin, {d2}, /"))?;
     Ok(())
 }
 

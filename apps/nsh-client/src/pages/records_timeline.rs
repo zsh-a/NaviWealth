@@ -1,7 +1,12 @@
 //! The current page holds references into the day index. NSH builds a view
 //! only when a heading, disclosure or individual record enters its window.
 use super::*;
-use crate::ui::surface::row_button;
+use crate::{
+    data::body_metrics,
+    i18n::statement_import::copy,
+    pages::rows::{ICON_COLUMN, garmin_row},
+    ui::surface::row_button,
+};
 
 #[derive(Clone, PartialEq)]
 pub(super) enum Row {
@@ -12,9 +17,18 @@ pub(super) enum Row {
         leading: f32,
     },
     Weight(Weight),
+    Garmin {
+        day: Day,
+        summary: navi_health::garmin::GarminDay,
+        after_weight: bool,
+    },
     Run {
-        newest: Weight,
-        oldest: Weight,
+        newest_day: Day,
+        oldest_day: Day,
+        newest_weight: Option<Weight>,
+        oldest_weight: Option<Weight>,
+        weight_days: usize,
+        garmin_days: usize,
         count: usize,
         open: bool,
     },
@@ -29,7 +43,8 @@ impl Row {
                 Entry::Transaction(t) => format!("transaction:{}", t.id),
             },
             Self::Weight(w) => format!("weight:{}", w.day),
-            Self::Run { newest, .. } => format!("run:{}", newest.day),
+            Self::Garmin { day, .. } => format!("garmin:{day}"),
+            Self::Run { newest_day, .. } => format!("run:{newest_day}"),
         }
     }
 
@@ -70,18 +85,53 @@ impl Row {
                 let sheets = Sheets::get();
                 let day = w.day;
                 view()
-                    .pt_3()
-                    .child(weight_row(*w, move || sheets.weight.set(Some(day))))
+                    .pt_2()
+                    .child(weight_row(*w, move || {
+                        if body_metrics::on(day).is_some() {
+                            sheets.body.set(Some(day));
+                        } else {
+                            sheets.weight.set(Some(day));
+                        }
+                    }))
+                    .into_element()
+            }
+            Self::Garmin {
+                day,
+                summary,
+                after_weight,
+            } => {
+                let sheets = Sheets::get();
+                let day = *day;
+                view()
+                    .pt(if *after_weight { px(0.0) } else { px(8.0) })
+                    .child((*after_weight).then(|| divider(text_inset(ICON_COLUMN))))
+                    .child(garmin_row(summary.clone(), move || {
+                        sheets.garmin.set(Some(day));
+                    }))
                     .into_element()
             }
             Self::Run {
-                newest,
-                oldest,
+                newest_day,
+                oldest_day,
+                newest_weight,
+                oldest_weight,
+                weight_days,
+                garmin_days,
                 count,
                 open,
             } => view()
                 .pt(if top { px(0.0) } else { px(20.0) })
-                .child(disclosure(*newest, *oldest, *count, *open, expanded))
+                .child(disclosure(
+                    *newest_day,
+                    *oldest_day,
+                    *newest_weight,
+                    *oldest_weight,
+                    *weight_days,
+                    *garmin_days,
+                    *count,
+                    *open,
+                    expanded,
+                ))
                 .into_element(),
         }
     }
@@ -91,11 +141,13 @@ impl Row {
 pub(super) struct Timeline {
     pub(super) rows: Vec<Row>,
     pub(super) has_earlier: bool,
+    pub(super) oldest_shown: Option<Day>,
 }
 
 pub(super) fn project(
     days: &[DayRecords],
     filter: Filter,
+    weights_only: bool,
     focus: Option<Day>,
     shown: usize,
     expanded: &BTreeSet<Day>,
@@ -106,45 +158,89 @@ pub(super) fn project(
                 Filter::All => true,
                 Filter::Transactions => d.entries.len() > d.meals,
                 Filter::Meals => d.meals > 0,
-                Filter::Weight => d.weight.is_some(),
+                Filter::Body => {
+                    if weights_only {
+                        d.weight.is_some()
+                    } else {
+                        d.weight.is_some() || d.garmin.is_some()
+                    }
+                }
             }
     });
     let page: Vec<_> = matching.by_ref().take(shown).collect();
+    let oldest_shown = page.last().map(|d| d.day);
     let collapse = filter == Filter::All && focus.is_none();
+    let focused = focus.is_some();
     let mut rows = Vec::new();
     for group in page.chunk_by(|a, b| collapse && a.entries.is_empty() && b.entries.is_empty()) {
-        if let [first, .., last] = group
-            && let (Some(newest), Some(oldest)) = (first.weight, last.weight)
-        {
-            let open = expanded.contains(&newest.day);
+        if let [first, .., last] = group {
+            let newest_day = first.day;
+            let oldest_day = last.day;
+            let newest_weight = group.iter().find_map(|d| d.weight);
+            let oldest_weight = group.iter().rev().find_map(|d| d.weight);
+            let weight_days = group.iter().filter(|d| d.weight.is_some()).count();
+            let garmin_days = group.iter().filter(|d| d.garmin.is_some()).count();
+            let open = expanded.contains(&newest_day);
             rows.push(Row::Run {
-                newest,
-                oldest,
+                newest_day,
+                oldest_day,
+                newest_weight,
+                oldest_weight,
+                weight_days,
+                garmin_days,
                 count: group.len(),
                 open,
             });
             if open {
-                rows.extend(group.iter().map(|day| Row::Header(day.header(filter))));
+                rows.extend(
+                    group
+                        .iter()
+                        .map(|day| Row::Header(day.header(filter, false))),
+                );
             }
         } else {
             for day in group {
-                append_day(&mut rows, day, filter);
+                append_day(&mut rows, day, filter, focused);
             }
         }
     }
     Timeline {
         rows,
         has_earlier: matching.next().is_some(),
+        oldest_shown,
     }
 }
 
-fn append_day(rows: &mut Vec<Row>, day: &DayRecords, filter: Filter) {
-    rows.push(Row::Header(day.header(filter)));
-    if filter == Filter::Weight {
+fn append_day(rows: &mut Vec<Row>, day: &DayRecords, filter: Filter, focused: bool) {
+    rows.push(Row::Header(day.header(filter, focused)));
+    if filter == Filter::Body {
+        let mut had_weight = false;
         if let Some(weight) = day.weight {
             rows.push(Row::Weight(weight));
+            had_weight = true;
+        }
+        if let Some(summary) = &day.garmin {
+            rows.push(Row::Garmin {
+                day: day.day,
+                summary: summary.clone(),
+                after_weight: had_weight,
+            });
         }
         return;
+    }
+    if focused && filter == Filter::All {
+        let mut had_weight = false;
+        if let Some(weight) = day.weight {
+            rows.push(Row::Weight(weight));
+            had_weight = true;
+        }
+        if let Some(summary) = &day.garmin {
+            rows.push(Row::Garmin {
+                day: day.day,
+                summary: summary.clone(),
+                after_weight: had_weight,
+            });
+        }
     }
     let leading = leading_width(
         filter != Filter::Transactions
@@ -192,29 +288,51 @@ pub(super) fn list(timeline: Memo<Timeline>, expanded: Signal<BTreeSet<Day>>) ->
     .viewport(nsh_core::ListViewport::Parent)
 }
 
+#[allow(clippy::too_many_arguments)]
 fn disclosure(
-    newest: Weight,
-    oldest: Weight,
+    newest_day: Day,
+    oldest_day: Day,
+    newest_weight: Option<Weight>,
+    oldest_weight: Option<Weight>,
+    weight_days: usize,
+    garmin_days: usize,
     count: usize,
     open: bool,
     expanded: Signal<BTreeSet<Day>>,
 ) -> impl IntoElement {
-    let span = if oldest.day.0.year() == newest.day.0.year() {
-        s().week_span(oldest.day, newest.day)
+    let span = if oldest_day.0.year() == newest_day.0.year() {
+        s().week_span(oldest_day, newest_day)
     } else {
-        format!("{} – {}", oldest.day, newest.day)
+        format!("{oldest_day} – {newest_day}")
     };
-    let detail = format!(
-        "{} · {} → {} kg",
-        s().weight_only_days.replace("{n}", &count.to_string()),
-        s().kg(oldest.kg),
-        s().kg(newest.kg)
-    );
+    let detail = if garmin_days == 0
+        && let (Some(oldest), Some(newest)) = (oldest_weight, newest_weight)
+    {
+        format!(
+            "{} · {} → {} kg",
+            s().weight_only_days.replace("{n}", &count.to_string()),
+            s().kg(oldest.kg),
+            s().kg(newest.kg)
+        )
+    } else {
+        let mut parts =
+            vec![copy("{n} body-only days", "仅身体 {n} 天").replace("{n}", &count.to_string())];
+        if weight_days >= 2
+            && let (Some(oldest), Some(newest)) = (oldest_weight, newest_weight)
+        {
+            parts.push(format!("{} → {} kg", s().kg(oldest.kg), s().kg(newest.kg)));
+        } else if let Some(w) = newest_weight {
+            parts.push(format!("{} kg", s().kg(w.kg)));
+        } else if garmin_days > 0 {
+            parts.push(s().garmin.to_owned());
+        }
+        parts.join(" · ")
+    };
     let summary = format!("{span} · {detail}");
     row_button(move || {
         expanded.update(|days| {
-            if !days.remove(&newest.day) {
-                days.insert(newest.day);
+            if !days.remove(&newest_day) {
+                days.insert(newest_day);
             }
         })
     })

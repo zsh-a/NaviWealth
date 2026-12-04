@@ -12,6 +12,7 @@ use std::{
 };
 
 use navi_finance::{journal::Transaction, money};
+use navi_health::garmin::GarminDay;
 use nsh_base::button;
 use nsh_core::{geometry::Point, prelude::*};
 
@@ -22,15 +23,15 @@ use super::{
     rows::{divider, leading_width, meal_row, text_inset, weight_row},
 };
 use crate::{
-    data::{clock, finance, meals, photos, weights},
+    data::{clock, finance, garmin, meals, photos, weights},
     domain::{
         format,
         meal::{Day, Meal},
         weight::Weight,
     },
-    i18n::s,
+    i18n::{s, statement_import::copy},
     ui::{
-        Btn, Icon, IconBtn, Size, Type, Typo, color,
+        Btn, Icon, IconBtn, Size, Type, Typo, chip, color,
         feedback::empty_state,
         icon,
         segmented::{Segment, segmented},
@@ -46,7 +47,7 @@ const PAGE: usize = 21;
 enum Filter {
     All,
     Meals,
-    Weight,
+    Body,
     Transactions,
 }
 
@@ -64,6 +65,7 @@ struct DayRecords {
     kcal: f64,
     meals: usize,
     weight: Option<Weight>,
+    garmin: Option<GarminDay>,
     spending: Option<money::Minor>,
     foreign_spending: Vec<(navi_finance::currency::Currency, i64)>,
     entries: Vec<Entry>,
@@ -75,17 +77,20 @@ struct DayHeader {
     day: Day,
     kcal: Option<f64>,
     weight: Option<Weight>,
+    garmin: Option<GarminDay>,
     spending: Option<money::Minor>,
     foreign_spending: Vec<(navi_finance::currency::Currency, i64)>,
 }
 
 impl DayRecords {
-    fn header(&self, filter: Filter) -> DayHeader {
+    fn header(&self, filter: Filter, focused: bool) -> DayHeader {
         let money = matches!(filter, Filter::All | Filter::Transactions);
         let meals = matches!(filter, Filter::All | Filter::Meals);
+        let fold_body_into_header = filter == Filter::All && !focused;
         DayHeader {
             day: self.day,
-            weight: self.weight.filter(|_| filter == Filter::All),
+            weight: self.weight.filter(|_| fold_body_into_header),
+            garmin: self.garmin.clone().filter(|_| fold_body_into_header),
             kcal: (meals && self.meals > 0).then_some(self.kcal),
             spending: self.spending.filter(|_| money),
             foreign_spending: if money {
@@ -99,6 +104,7 @@ impl DayRecords {
 
 pub fn records_tab() -> impl IntoElement {
     let filter = signal(Filter::All);
+    let weights_only = signal(false);
     let shown = signal(PAGE);
     let search_open = signal(false);
     let query = signal(String::new());
@@ -106,9 +112,17 @@ pub fn records_tab() -> impl IntoElement {
         group(
             meals::all(),
             weights::all(),
+            garmin::all(),
             finance::transactions(),
             &clock::zone(),
         )
+    });
+    let has_both_body_sources = computed(move || {
+        days.with(|all| {
+            let has_w = all.iter().any(|d| d.weight.is_some());
+            let has_g = all.iter().any(|d| d.garmin.is_some());
+            has_w && has_g
+        })
     });
     let filtered_days = computed(move || {
         let needle = query.get().trim().to_lowercase();
@@ -146,6 +160,7 @@ pub fn records_tab() -> impl IntoElement {
                         Some(DayRecords {
                             entries,
                             weight: None,
+                            garmin: None,
                             ..day.clone()
                         })
                     }
@@ -219,9 +234,15 @@ pub fn records_tab() -> impl IntoElement {
         }
     });
     let timeline = computed(move || {
-        let (filter, focus, shown) = (filter.get(), focus.get(), shown.get());
-        filtered_days
-            .with(|days| expanded.with(|open| timeline::project(days, filter, focus, shown, open)))
+        let (filter, only_w, focus, shown) = (
+            filter.get(),
+            weights_only.get() && has_both_body_sources.get(),
+            focus.get(),
+            shown.get(),
+        );
+        filtered_days.with(|days| {
+            expanded.with(|open| timeline::project(days, filter, only_w, focus, shown, open))
+        })
     });
     scroll().flex_1().element_ref(&list).child(
         view()
@@ -250,13 +271,7 @@ pub fn records_tab() -> impl IntoElement {
                             .child(toolbar_cluster(vec![
                                 cluster_icon(
                                     Icon::Search,
-                                    || {
-                                        crate::i18n::statement_import::copy(
-                                            "Search records",
-                                            "搜索记录",
-                                        )
-                                        .into()
-                                    },
+                                    || copy("Search records", "搜索记录").into(),
                                     move || {
                                         let next = !search_open.get_untracked();
                                         search_open.set(next);
@@ -289,14 +304,9 @@ pub fn records_tab() -> impl IntoElement {
                                 .gap_2()
                                 .child(
                                     crate::ui::field::text_input(query)
-                                        .label(|| {
-                                            crate::i18n::statement_import::copy(
-                                                "Search records",
-                                                "搜索记录",
-                                            )
-                                        })
+                                        .label(|| copy("Search records", "搜索记录"))
                                         .placeholder(|| {
-                                            crate::i18n::statement_import::copy(
+                                            copy(
                                                 "Payee, category, or food…",
                                                 "搜索商户、分类或食物…",
                                             )
@@ -321,19 +331,39 @@ pub fn records_tab() -> impl IntoElement {
                     move || focus_bar(focus, filter, days),
                 )
                 .otherwise(move || {
-                    segmented(
-                        vec![
-                            Segment::new(Filter::All, || s().all_records.into()),
-                            Segment::new(Filter::Transactions, || s().transactions.into()),
-                            Segment::new(Filter::Meals, || s().meals.into()),
-                            Segment::new(Filter::Weight, || s().weight.into()),
-                        ],
-                        move || filter.get(),
-                        move |f| {
-                            expanded.update(BTreeSet::clear);
-                            filter.set(f);
-                        },
-                    )
+                    view()
+                        .gap_3()
+                        .child(segmented(
+                            vec![
+                                Segment::new(Filter::All, || s().all_records.into()),
+                                Segment::new(Filter::Transactions, || s().transactions.into()),
+                                Segment::new(Filter::Meals, || s().meals.into()),
+                                Segment::new(Filter::Body, || copy("Body", "身体").into()),
+                            ],
+                            move || filter.get(),
+                            move |f| {
+                                expanded.update(BTreeSet::clear);
+                                filter.set(f);
+                            },
+                        ))
+                        .child(when(
+                            move || filter.get() == Filter::Body && has_both_body_sources.get(),
+                            move || {
+                                nsh_base::toggle_group()
+                                    .flex_row()
+                                    .gap_2()
+                                    .child(chip(
+                                        || copy("All body", "全部身体").into(),
+                                        move || !weights_only.get(),
+                                        move || weights_only.set(false),
+                                    ))
+                                    .child(chip(
+                                        || copy("With weight", "仅看含体重").into(),
+                                        move || weights_only.get(),
+                                        move || weights_only.set(true),
+                                    ))
+                            },
+                        ))
                 }),
             )
             .child(drafts_section(true))
@@ -359,6 +389,12 @@ pub fn records_tab() -> impl IntoElement {
                     },
                 )
                 .otherwise(move || {
+                    let can_pull_earlier_garmin = move || {
+                        filter.get() == Filter::Body
+                            && !weights_only.get()
+                            && focus.get().is_none()
+                            && garmin::connected()
+                    };
                     view()
                         .gap_5()
                         .child(timeline::list(timeline, expanded))
@@ -368,6 +404,44 @@ pub fn records_tab() -> impl IntoElement {
                                 Btn::secondary()
                                     .label(|| s().show_earlier.into())
                                     .on_press(move || shown.update(|n| *n += PAGE))
+                            },
+                        ))
+                        .child(when(
+                            move || can_pull_earlier_garmin() && timeline.with(|t| !t.has_earlier),
+                            move || {
+                                Btn::secondary()
+                                    .icon(Icon::Refresh)
+                                    .busy(|| garmin::sync_state() == garmin::SyncState::Syncing)
+                                    .label(|| {
+                                        if let Some(p) = garmin::progress() {
+                                            format!(
+                                                "{} {}/{}",
+                                                copy(
+                                                    "Syncing earlier Garmin",
+                                                    "正在加载更早 Garmin"
+                                                ),
+                                                p.completed,
+                                                p.total
+                                            )
+                                            .into()
+                                        } else {
+                                            copy(
+                                                "Load earlier 90 days from Garmin",
+                                                "从 Garmin 加载更早 90 天",
+                                            )
+                                            .into()
+                                        }
+                                    })
+                                    .on_press(move || {
+                                        let anchor = garmin::coverage_bounds()
+                                            .map(|(from, _)| from)
+                                            .or_else(|| timeline.with_untracked(|t| t.oldest_shown))
+                                            .unwrap_or_else(clock::today);
+                                        let to = anchor.plus_days(-1);
+                                        let from = anchor.plus_days(-90);
+                                        garmin::request_range(from, to, false);
+                                        shown.update(|n| *n += 90);
+                                    })
                             },
                         ))
                 }),
@@ -387,7 +461,7 @@ fn focus_bar(
         Filter::All => true,
         Filter::Transactions => r.entries.iter().any(|e| matches!(e, Entry::Transaction(_))),
         Filter::Meals => r.meals > 0,
-        Filter::Weight => r.weight.is_some(),
+        Filter::Body => r.weight.is_some() || r.garmin.is_some(),
     };
     let step = move |earlier: bool| {
         let day = focus.get()?;
@@ -490,6 +564,43 @@ fn day_header(records: &DayHeader) -> impl IntoElement + use<> {
                     .text_color(color::BODY),
             )
     });
+    let garmin_pill = records.garmin.as_ref().map(|g| {
+        let day = records.day;
+        let short = g
+            .sleep_seconds
+            .map(|secs| s().sleep_time(secs))
+            .or_else(|| {
+                g.total_burned_kcal()
+                    .map(|k| format!("{} {}", format::kcal(f64::from(k)), s().kcal))
+            })
+            .or_else(|| g.steps.map(|st| format::kcal(f64::from(st))))
+            .unwrap_or_else(|| s().garmin.to_owned());
+        let label = format!("{}, {}, {short}", s().garmin, s().long_date(day));
+        button()
+            .on_press(move || sheets.garmin.set(Some(day)))
+            .flex_row()
+            .items_center()
+            .gap(px(4.0))
+            .min_h(px(30.0))
+            .px(px(10.0))
+            .rounded_full()
+            .hit_slop(EdgeInsets {
+                top: px(9.0),
+                bottom: px(9.0),
+                left: px(4.0),
+                right: px(4.0),
+            })
+            .bg(color::SURFACE_2)
+            .active(|s| s.bg(color::SUNKEN))
+            .accessibility_label(move || Some(label.clone().into()))
+            .child(icon(Icon::Watch, 13.0, color::MUTED))
+            .child(
+                text(short)
+                    .typo(Type::Caption)
+                    .tabular_nums()
+                    .text_color(color::BODY),
+            )
+    });
     let mut parts: Vec<String> = Vec::new();
     if let Some(amount) = records.spending {
         parts.push(format!(
@@ -513,6 +624,7 @@ fn day_header(records: &DayHeader) -> impl IntoElement + use<> {
         .child(
             view()
                 .flex_row()
+                .flex_wrap()
                 .items_center()
                 .gap_2()
                 .min_h(px(30.0))
@@ -524,6 +636,7 @@ fn day_header(records: &DayHeader) -> impl IntoElement + use<> {
                         .flex_1()
                         .role(AccessibilityRole::Header),
                 )
+                .child(garmin_pill)
                 .child(weight),
         )
         .child((!parts.is_empty()).then(|| {

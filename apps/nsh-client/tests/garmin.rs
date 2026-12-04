@@ -168,3 +168,171 @@ fn a_garmin_key_neither_region_knows_is_refused_and_not_kept() -> Result<(), Str
     assert!(!storage.entries().contains_key("secret.garmin-key.v1"));
     Ok(())
 }
+
+#[test]
+fn garmin_backfills_ninety_days_in_chunks_and_keeps_review_history_after_disconnect()
+-> Result<(), String> {
+    let dir = tempfile::tempdir().unwrap();
+    let today = today();
+    let old_day = today.plus_days(-55);
+    let very_old_day = today.plus_days(-80);
+    let not_here = r#"{"message":"does not exist","error":"NotFoundException"}"#;
+    let daily = json!({"data": [
+        {"calendarDate": today.to_string(), "heartRate": {"restingValue": 45},
+         "bodyBattery": {"maxValue": 90}, "movement": {"steps": {"value": 10000}},
+         "calories": {"burnedTotal": 2200}},
+        {"calendarDate": old_day.to_string(), "heartRate": {"restingValue": 48},
+         "movement": {"steps": {"value": 8123}}, "calories": {"burnedTotal": 2050}},
+        {"calendarDate": very_old_day.to_string(), "heartRate": {"restingValue": 47},
+         "movement": {"steps": {"value": 7456}}, "calories": {"burnedTotal": 1980}}
+    ]});
+    let sleep = json!([
+        {"calendarDate": today.to_string(), "sleepTimeSeconds": 27000,
+         "sleepScores": {"overall": {"value": 85}}},
+        {"calendarDate": old_day.to_string(), "sleepTimeSeconds": 25200,
+         "sleepScores": {"overall": {"value": 80}}}
+    ]);
+    let hrv = json!({"hrvSummaries": [
+        {"calendarDate": today.to_string(), "lastNightAvg": 72, "status": "BALANCED"},
+        {"calendarDate": old_day.to_string(), "lastNightAvg": 66, "status": "BALANCED"}
+    ]});
+    let stub = Arc::new(StubNetwork::new([
+        (
+            format!("POST {GARMIN_COM}/personalapitoken-service/*"),
+            raw(404, not_here),
+        ),
+        (
+            format!("POST {GARMIN_CN}/personalapitoken-service/*"),
+            raw(200, "aaa.bbb.ccc"),
+        ),
+        (
+            format!("GET {GARMIN_CN}/usersummary-service/v2/dailysummaries*"),
+            raw(200, &daily.to_string()),
+        ),
+        (
+            format!("GET {GARMIN_CN}/sleep-service/*"),
+            raw(200, &sleep.to_string()),
+        ),
+        (
+            format!("GET {GARMIN_CN}/hrv-service/*"),
+            raw(200, &hrv.to_string()),
+        ),
+    ]));
+
+    let (mut app, storage) = start_in(Some(dir.path()), Vec::new(), Some(stub.clone()));
+    app.press("label:Settings")?;
+    app.press("label:/^Garmin, /")?;
+    app.type_text("text:Paste your Garmin key", "GCDC-test-key")?;
+    app.press("Connect")?;
+    app.wait_for("text:Connected · garmin.cn")?;
+    // Wait for the initial 30-day pull to finish.
+    app.wait_for("text:Last 90 days")?;
+    let initial_gets = stub
+        .requests()
+        .into_iter()
+        .filter(|r| r.method == "GET")
+        .count();
+    assert_eq!(initial_gets, 3);
+
+    // Trigger explicit 90-day backfill: pulls the two older 30-day chunks plus the hot window.
+    app.press("text:Last 90 days")?;
+    // Wait until coverage reaches 90 days back (old_day & very_old_day stored in SQLite).
+    for _ in 0..80 {
+        let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
+        let count: i64 = db
+            .query_row(
+                "SELECT COUNT(*) FROM garmin_days WHERE day IN (?1, ?2)",
+                [old_day.to_string(), very_old_day.to_string()],
+                |r| r.get(0),
+            )
+            .unwrap();
+        if count == 2 {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    app.wait_for("text:Last 90 days")?;
+    let daily_urls: Vec<String> = stub
+        .requests()
+        .into_iter()
+        .filter(|r| r.method == "GET" && r.url.contains("/v2/dailysummaries?"))
+        .map(|r| r.url)
+        .collect();
+    assert!(
+        daily_urls.len() >= 3,
+        "expected chunked 90-day daily requests, got {daily_urls:?}"
+    );
+    assert!(storage.entries().contains_key("garmin.coverage.v1"));
+
+    // Disconnect Garmin; saved historical days must remain visible in Review!
+    app.press("Disconnect")?;
+    app.wait_for("text:Connect")?;
+    app.press("label:Back")?;
+    app.press("label:Review")?;
+    app.wait_for("text:Recovery")?;
+    app.wait_for("text:Average daily burn")?;
+    Ok(())
+}
+
+#[test]
+fn garmin_rate_limit_keeps_completed_chunk_and_surfaces_status() -> Result<(), String> {
+    let dir = tempfile::tempdir().unwrap();
+    let today = today();
+    let older_chunk_end = today.plus_days(-30);
+    let not_here = r#"{"message":"does not exist","error":"NotFoundException"}"#;
+    let daily = json!({"data": [
+        {"calendarDate": today.to_string(), "movement": {"steps": {"value": 11111}},
+         "calories": {"burnedTotal": 2300}}
+    ]});
+    let sleep = json!([]);
+    let hrv = json!({"hrvSummaries": []});
+    // Return 429 when any request covers the older chunk ending at today - 30.
+    let stub = Arc::new(StubNetwork::new([
+        (
+            format!("POST {GARMIN_COM}/personalapitoken-service/*"),
+            raw(404, not_here),
+        ),
+        (
+            format!("POST {GARMIN_CN}/personalapitoken-service/*"),
+            raw(200, "aaa.bbb.ccc"),
+        ),
+        (
+            format!(
+                "GET {GARMIN_CN}/usersummary-service/v2/dailysummaries*endDate={older_chunk_end}*"
+            ),
+            raw(429, "Too Many Requests"),
+        ),
+        (
+            format!("GET {GARMIN_CN}/usersummary-service/v2/dailysummaries*"),
+            raw(200, &daily.to_string()),
+        ),
+        (
+            format!("GET {GARMIN_CN}/sleep-service/*"),
+            raw(200, &sleep.to_string()),
+        ),
+        (
+            format!("GET {GARMIN_CN}/hrv-service/*"),
+            raw(200, &hrv.to_string()),
+        ),
+    ]));
+
+    let (mut app, _) = start_in(Some(dir.path()), Vec::new(), Some(stub));
+    app.press("label:Settings")?;
+    app.press("label:/^Garmin, /")?;
+    app.type_text("text:Paste your Garmin key", "GCDC-test-key")?;
+    app.press("Connect")?;
+    app.wait_for("text:Last 90 days")?;
+    // Trigger 90-day backfill -> older chunk hits 429; today's data remains kept.
+    app.press("text:Last 90 days")?;
+    app.wait_for("text:/Garmin rate limit reached/")?;
+    let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
+    let steps: u32 = db
+        .query_row(
+            "SELECT json_extract(body, '$.steps') FROM garmin_days WHERE day=?1",
+            [today.to_string()],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(steps, 11111);
+    Ok(())
+}

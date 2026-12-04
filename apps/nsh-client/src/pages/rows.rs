@@ -2,15 +2,16 @@
 //! one, and a weight entry, separated by hairlines on the canvas. Without a photo, meals use the same leading footprint with the
 //! semantic meal icon.
 
+use navi_health::garmin::GarminDay;
 use nsh_core::prelude::*;
 
 use crate::{
     data::{body_metrics, clock, photos},
     domain::{format, meal::Meal, weight::Weight},
-    i18n::s,
+    i18n::{s, statement_import::copy},
     nav::{self, Route},
     ui::{
-        Icon, Type, Typo, color, radius,
+        Icon, Type, Typo, color, icon, radius,
         surface::{hairline, row_button},
     },
 };
@@ -107,9 +108,13 @@ pub fn meal_row(meal: Meal, leading: f32) -> impl IntoElement {
         ))
 }
 
-/// A weight entry; pressing it opens its editor.
+/// A weight entry; pressing it opens its body overview (when composition is
+/// kept) or its editor directly.
 pub fn weight_row(entry: Weight, open: impl Fn() + 'static) -> impl IntoElement {
     let kg = s().kg(entry.kg);
+    let body_fat = body_metrics::on(entry.day)
+        .map(|m| format!(" · {} {:.1}%", s().body_fat, m.metrics.body_fat_percent));
+    let has_composition = body_fat.is_some();
     row_button(open)
         .mx(px(-PRESS_BLEED))
         .px(px(INSET + PRESS_BLEED))
@@ -120,6 +125,7 @@ pub fn weight_row(entry: Weight, open: impl Fn() + 'static) -> impl IntoElement 
             let label = format!("{}, {kg} kg", s().weight);
             move || Some(label.clone().into())
         })
+        .child(glyph(Icon::Scale, ICON_COLUMN, 36.0))
         .child(
             view()
                 .flex_1()
@@ -136,15 +142,92 @@ pub fn weight_row(entry: Weight, open: impl Fn() + 'static) -> impl IntoElement 
                         "{} · {}{}",
                         s().weight,
                         clock::time_label(entry.logged_at_ms),
-                        body_metrics::on(entry.day).map_or_else(String::new, |m| {
-                            format!(" · {} {:.1}%", s().body_fat, m.metrics.body_fat_percent)
-                        }),
+                        body_fat.unwrap_or_default(),
                     ))
                     .typo(Type::Subhead)
                     .tabular_nums()
                     .text_color(color::MUTED),
                 ),
         )
+        .child(has_composition.then(|| icon(Icon::ChevronRight, 15.0, color::FAINT)))
+}
+
+/// Compact summary of one day's Garmin physiology; pressing opens its full sheet.
+pub fn garmin_row(summary: GarminDay, open: impl Fn() + 'static) -> impl IntoElement {
+    let mut primary = Vec::new();
+    if let Some(secs) = summary.sleep_seconds {
+        let mut sleep = format!("{} {}", s().sleep, s().sleep_time(secs));
+        if let Some(score) = summary.sleep_score {
+            sleep.push_str(&format!(" ({})", s().sleep_score(score)));
+        }
+        primary.push(sleep);
+    }
+    if let Some(rhr) = summary.resting_hr {
+        primary.push(format!("{} {rhr} bpm", s().resting));
+    }
+    if let Some(hrv) = summary.hrv_ms {
+        primary.push(format!("{} {hrv} ms", s().hrv));
+    }
+
+    let mut secondary = Vec::new();
+    if let Some(bb) = summary.body_battery_high {
+        secondary.push(format!("{} {bb}", copy("Battery", "电量")));
+    }
+    if let Some(steps) = summary.steps {
+        secondary.push(format!("{} {}", s().steps, format::kcal(f64::from(steps))));
+    }
+    if let Some(burn) = summary.total_burned_kcal() {
+        secondary.push(format!(
+            "{} {} {}",
+            copy("Burn", "消耗"),
+            format::kcal(f64::from(burn)),
+            s().kcal
+        ));
+    }
+    if let Some(stress) = summary.stress_avg
+        && secondary.len() < 3
+    {
+        secondary.push(format!("{} {stress}", s().stress));
+    }
+
+    let (line1, line2) = if primary.is_empty() {
+        (secondary.join(" · "), String::new())
+    } else {
+        (primary.join(" · "), secondary.join(" · "))
+    };
+    let label = if line2.is_empty() {
+        format!("{}, {}, {line1}", s().garmin, summary.day)
+    } else {
+        format!("{}, {}, {line1}, {line2}", s().garmin, summary.day)
+    };
+    row_button(open)
+        .mx(px(-PRESS_BLEED))
+        .px(px(INSET + PRESS_BLEED))
+        .py(px(10.0))
+        .rounded(px(radius::FIELD))
+        .gap(px(14.0))
+        .accessibility_label(move || Some(label.clone().into()))
+        .child(glyph(Icon::Watch, ICON_COLUMN, 36.0))
+        .child(
+            view()
+                .flex_1()
+                .min_w(px(0.0))
+                .gap(px(3.0))
+                .child(
+                    text(line1)
+                        .typo(Type::Callout)
+                        .font_weight(FontWeight::MEDIUM)
+                        .tabular_nums()
+                        .text_color(color::INK),
+                )
+                .child((!line2.is_empty()).then(|| {
+                    text(line2)
+                        .typo(Type::Subhead)
+                        .tabular_nums()
+                        .text_color(color::MUTED)
+                })),
+        )
+        .child(icon(Icon::ChevronRight, 15.0, color::FAINT))
 }
 
 fn figure(value: String, unit: &'static str) -> impl IntoElement {

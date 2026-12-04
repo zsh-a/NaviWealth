@@ -123,7 +123,9 @@ pub struct Recovery {
     pub sleep_score: Option<f64>,
     pub resting_hr: Option<f64>,
     pub hrv_ms: Option<f64>,
+    pub body_battery_high: Option<f64>,
     pub steps: Option<f64>,
+    pub stress_avg: Option<f64>,
     pub burned_kcal: Option<f64>,
     /// Days with an energy total or a complete breakdown.
     pub burned_days: usize,
@@ -147,7 +149,9 @@ pub fn recovery(days: &[GarminDay]) -> Recovery {
         sleep_score: average(days.iter().map(|d| d.sleep_score.map(f64::from))),
         resting_hr: average(days.iter().map(|d| d.resting_hr.map(f64::from))),
         hrv_ms: average(days.iter().map(|d| d.hrv_ms.map(f64::from))),
+        body_battery_high: average(days.iter().map(|d| d.body_battery_high.map(f64::from))),
         steps: average(days.iter().map(|d| d.steps.map(f64::from))),
+        stress_avg: average(days.iter().map(|d| d.stress_avg.map(f64::from))),
         burned_kcal: if burned_days == 0 {
             None
         } else {

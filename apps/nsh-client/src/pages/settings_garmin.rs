@@ -71,6 +71,44 @@ pub fn garmin_section() -> impl IntoElement {
                             .text_color(color::MUTED)
                         },
                     ))
+                    .child(when(
+                        || garmin::coverage_bounds().is_some(),
+                        || {
+                            text(|| {
+                                let Some((from, to)) = garmin::coverage_bounds() else {
+                                    return String::new();
+                                };
+                                let span = if from.0.year() == to.0.year() {
+                                    s().week_span(from, to)
+                                } else {
+                                    format!("{from} – {to}")
+                                };
+                                format!("{} · {span}", copy("History covered", "已覆盖历史"))
+                            })
+                            .typo(Type::Caption)
+                            .tabular_nums()
+                            .text_color(color::MUTED)
+                        },
+                    ))
+                    .child(when(
+                        || garmin::progress().is_some(),
+                        || {
+                            text(|| {
+                                let Some(p) = garmin::progress() else {
+                                    return String::new();
+                                };
+                                format!(
+                                    "{} {}/{}",
+                                    copy("Syncing history", "正在回溯历史"),
+                                    p.completed,
+                                    p.total
+                                )
+                            })
+                            .typo(Type::Caption)
+                            .tabular_nums()
+                            .text_color(color::ACCENT_INK)
+                        },
+                    ))
                     .child(
                         view()
                             .flex_row()
@@ -86,6 +124,33 @@ pub fn garmin_section() -> impl IntoElement {
                                         tasks::spawn_app(garmin::refresh(true));
                                     }),
                             )
+                            .child(when(
+                                || garmin::sync_state() != SyncState::Syncing,
+                                || {
+                                    Btn::secondary()
+                                        .size(Size::Small)
+                                        .label(|| copy("Last 90 days", "同步近90天").into())
+                                        .on_press(|| garmin::backfill_days(90))
+                                },
+                            ))
+                            .child(when(
+                                || garmin::sync_state() != SyncState::Syncing,
+                                || {
+                                    Btn::secondary()
+                                        .size(Size::Small)
+                                        .label(|| copy("Last 1 year", "同步近1年").into())
+                                        .on_press(|| garmin::backfill_days(365))
+                                },
+                            ))
+                            .child(when(
+                                || garmin::sync_state() == SyncState::Syncing,
+                                || {
+                                    Btn::secondary()
+                                        .size(Size::Small)
+                                        .label(|| copy("Stop", "停止").into())
+                                        .on_press(garmin::stop_backfill)
+                                },
+                            ))
                             .child(
                                 Btn::secondary()
                                     .size(Size::Small)
@@ -135,6 +200,10 @@ pub fn garmin_section() -> impl IntoElement {
                             Some(
                                 match failure.get() {
                                     Some(garmin::Failure::KeyRejected) => s().garmin_key_rejected,
+                                    Some(garmin::Failure::RateLimited) => copy(
+                                        "Garmin rate limit reached. Saved history is kept; try again later.",
+                                        "触发 Garmin 请求限流，已同步的数据已保留，请稍后再试。",
+                                    ),
                                     Some(garmin::Failure::Network) => s().garmin_network,
                                     Some(garmin::Failure::Unreadable) => s().garmin_unreadable,
                                     None => s().garmin_note,
@@ -163,8 +232,24 @@ fn summary() -> String {
         return s().garmin_disconnected.into();
     }
     match garmin::sync_state() {
-        SyncState::Syncing => s().garmin_syncing.into(),
+        SyncState::Syncing => {
+            if let Some(p) = garmin::progress() {
+                format!(
+                    "{} {}/{}",
+                    copy("Syncing history", "正在回溯历史"),
+                    p.completed,
+                    p.total
+                )
+            } else {
+                s().garmin_syncing.into()
+            }
+        }
         SyncState::Failed(Failure::KeyRejected) => s().garmin_key_rejected.into(),
+        SyncState::Failed(Failure::RateLimited) => copy(
+            "Garmin rate limit reached. Try again later.",
+            "触发 Garmin 限流，请稍后再试。",
+        )
+        .into(),
         SyncState::Failed(Failure::Network) => s().garmin_network.into(),
         SyncState::Failed(Failure::Unreadable) => s().garmin_unreadable.into(),
         SyncState::Idle => s().garmin_connected(match garmin::region() {

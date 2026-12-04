@@ -58,12 +58,21 @@ pub fn execute(name: &str, args: &Value) -> Option<Result<Value, String>> {
             )?
         } else {
             let weights = weights::all();
+            let bounds = garmin::coverage_bounds();
             json!({
                 "source":"confirmed local meals, weights and imported Garmin observations; navi-health Review calculations",
                 "current":health(spans.current, &weights, meals::summary, garmin::on),
                 "previous":health(spans.previous, &weights, meals::summary, garmin::on),
                 "comparison_basis":spans.basis,
-                "missing_data":"Unlogged days are unknown, not zero. Averages describe recorded days, not all intake or activity. Weight trends require at least three measurements in each trailing seven-day window."
+                "garmin_coverage":{
+                    "connected":garmin::connected(),
+                    "earliest_day":bounds.map(|(d, _)| d),
+                    "latest_day":bounds.map(|(_, d)| d),
+                    "covered_spans":garmin::synced_spans(),
+                    "current_range_covered":garmin::is_range_covered(spans.current.from, spans.current.to),
+                    "previous_range_covered":garmin::is_range_covered(spans.previous.from, spans.previous.to)
+                },
+                "missing_data":"Unlogged days are unknown, not zero. Averages describe recorded days, not all intake or activity. Garmin days outside covered_spans are unsynced, not proof of no measurement. Weight trends require at least three measurements in each trailing seven-day window."
             })
         };
         if result.to_string().len() > OUTPUT_LIMIT {
@@ -343,7 +352,19 @@ fn health(
         "range":span.json(),
         "nutrition":{"logged_days":intake.logged_days,"unknown_days":span.days() as usize-intake.logged_days,"meal_records":summaries.iter().map(|s|s.meals).sum::<usize>(),"average_per_logged_day":intake.average.map(|n|json!({"kcal":n.kcal,"protein_g":n.protein,"carbs_g":n.carbs,"fat_g":n.fat}))},
         "weight":{"recorded_days":recorded_weights,"start_trend_kg":weight::trend_weight(weights,span.from),"end_trend_kg":weight::trend_weight(weights,span.to),"trend_change_kg":review::weight_change(weights,span.from,span.to),"basis":"trailing seven-day means at each endpoint, including measurements before the requested range"},
-        "garmin":{"measured_days":recovery.days,"average_sleep_seconds":recovery.sleep_seconds,"average_sleep_score":recovery.sleep_score,"average_resting_hr_bpm":recovery.resting_hr,"average_hrv_ms":recovery.hrv_ms,"average_steps":recovery.steps,"basis":"each metric averages only days with that metric"}
+        "garmin":{
+            "measured_days":recovery.days,
+            "average_sleep_seconds":recovery.sleep_seconds,
+            "average_sleep_score":recovery.sleep_score,
+            "average_resting_hr_bpm":recovery.resting_hr,
+            "average_hrv_ms":recovery.hrv_ms,
+            "average_body_battery_high":recovery.body_battery_high,
+            "average_steps":recovery.steps,
+            "average_stress_avg":recovery.stress_avg,
+            "average_burned_kcal":recovery.burned_kcal,
+            "burned_days":recovery.burned_days,
+            "basis":"each metric averages only days with that metric"
+        }
     })
 }
 
@@ -535,6 +556,9 @@ mod tests {
             |day| {
                 (day == span.to).then(|| GarminDay {
                     steps: Some(5000),
+                    body_battery_high: Some(88),
+                    stress_avg: Some(24),
+                    burned_kcal: Some(2150),
                     ..Default::default()
                 })
             },
@@ -547,6 +571,10 @@ mod tests {
         );
         assert_eq!(result["weight"]["trend_change_kg"], -1.3);
         assert_eq!(result["garmin"]["average_steps"], 5000.0);
+        assert_eq!(result["garmin"]["average_body_battery_high"], 88.0);
+        assert_eq!(result["garmin"]["average_stress_avg"], 24.0);
+        assert_eq!(result["garmin"]["average_burned_kcal"], 2150.0);
+        assert_eq!(result["garmin"]["burned_days"], 1);
         assert_eq!(result["garmin"]["average_resting_hr_bpm"], Value::Null);
         let empty = health(span, &[], |_| DaySummary::default(), |_| None);
         assert_eq!(empty["nutrition"]["average_per_logged_day"], Value::Null);

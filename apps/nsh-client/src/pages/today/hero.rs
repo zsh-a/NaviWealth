@@ -174,7 +174,7 @@ fn energy_burn(day: impl Fn() -> Day + Copy + 'static) -> impl IntoElement {
                     s().kcal
                 ))
             };
-            row_button(move || sheets.garmin.set(true))
+            row_button(move || sheets.garmin.set(Some(day())))
                 .mx(px(-PRESS_BLEED))
                 .px(px(PRESS_BLEED))
                 .min_h(px(48.0))

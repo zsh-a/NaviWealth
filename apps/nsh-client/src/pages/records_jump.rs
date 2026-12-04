@@ -11,7 +11,7 @@ use super::{
     review_calendar::{calendar, legend_for, month_days},
 };
 use crate::{
-    data::{clock, finance, meals, settings, weights},
+    data::{clock, finance, garmin, meals, settings, weights},
     domain::review::{self, Period},
     i18n::{catalog::copy, s},
     ui::{Btn, Icon, IconBtn, Size, Type, Typo, color, sheet::sheet_header},
@@ -23,6 +23,18 @@ pub fn jump_sheet(sheets: Sheets) -> impl IntoElement {
     let back = signal(0_i32);
     let days = computed(move || {
         review::period_days_starting(Period::Month, clock::today(), back.get(), s().week_start())
+    });
+    // Stepping back in the jump calendar pulls uncovered Garmin months on demand.
+    effect(move || {
+        if !sheets.jump.get() || !garmin::connected() {
+            return;
+        }
+        let span = days.get();
+        if let (Some(&first), Some(&last)) = (span.first(), span.last())
+            && !garmin::is_range_covered(first, last)
+        {
+            garmin::request_range(first, last, false);
+        }
     });
     view()
         .gap_4()
@@ -78,8 +90,9 @@ pub fn jump_sheet(sheets: Sheets) -> impl IntoElement {
             let mut cells = month_days(&days, &kcal, &weighed);
             for cell in &mut cells {
                 cell.has_transactions = transactions.iter().any(|t| t.at.date() == cell.day.0);
+                cell.has_garmin = garmin::on(cell.day).is_some_and(|g| !g.is_empty());
             }
-            let has_weights = weighed.iter().any(|w| *w);
+            let has_body = weighed.iter().any(|w| *w) || cells.iter().any(|c| c.has_garmin);
             let has_money = cells.iter().any(|c| c.has_transactions);
             let (goal, start) = (settings::goal(), s().week_start());
             untracked(move || {
@@ -90,7 +103,7 @@ pub fn jump_sheet(sheets: Sheets) -> impl IntoElement {
                 view()
                     .gap_3()
                     .child(calendar(cells, goal, start, Some(pick)))
-                    .child(legend_for(goal.is_some(), has_weights, has_money))
+                    .child(legend_for(goal.is_some(), has_body, has_money))
             })
         }))
 }

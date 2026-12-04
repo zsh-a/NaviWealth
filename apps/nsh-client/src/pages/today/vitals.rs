@@ -25,7 +25,7 @@ pub fn vitals(day: impl Fn() -> Day + Copy + 'static) -> impl IntoElement {
         move || garmin::connected() || summary.with(|d| d.as_ref().is_some_and(|d| !d.is_empty()));
     let open_garmin = move || {
         if has_garmin() {
-            sheets.garmin.set(true);
+            sheets.garmin.set(Some(day()));
         } else {
             nav::push(Route::Settings);
         }

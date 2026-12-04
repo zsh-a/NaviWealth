@@ -342,6 +342,7 @@ pub(super) async fn apply(bundle: Bundle) -> Result<(), Failure> {
     weights::load();
     body_metrics::load();
     garmin::load();
+    garmin::clear_coverage();
     finance::load().map_err(|_| Failure::Storage)?;
     super::statement_import::load().map_err(|_| Failure::Storage)?;
     super::catalog::load().map_err(|_| Failure::Storage)?;
