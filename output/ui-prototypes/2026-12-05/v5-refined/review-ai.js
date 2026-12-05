@@ -26,7 +26,7 @@ const NRV = (() => {
       const gap = Math.round(other.reduce((s, x) => s + x, 0) / other.length - hd.reduce((s, x) => s + x, 0) / hd.length);
       f.sleep_gap = { label: '头疼前一晚睡眠差', v: `${Math.floor(gap / 60)} 小时 ${gap % 60} 分`, src: [`头疼 ${hd.length} 天前一晚平均 vs 其余 ${other.length} 天平均`, '样本较少，仅作观察'] };
     }
-    return f;
+    return Object.assign(f, typeof NXP !== 'undefined' ? NXP.facts() : {});  // fact providers (extensions)
   }
   // Scripted "model output": text segments with fact references, highlight picks and suggested questions.
   const OUTPUT = {
@@ -76,9 +76,10 @@ const NRV = (() => {
     if (s.status === 'running') return `<section class="rv-reading running" aria-busy="true"><div class="rv-by">${icon('sparkle')}正在读这一${p === 'month' ? '月' : '周'}…</div><div class="skeleton"><i style="width:92%"></i><i style="width:78%"></i><i style="width:64%"></i></div><button class="ghost-button quiet compact" data-rv="stop">停止</button></section>`;
     if (s.status === 'error') return `<section class="rv-reading">${C.notice('info', `<b>${s.error.title}</b> ${s.error.text}<span class="err-code">代码 ${s.error.code}</span>`, 'warn')}<div class="chat-error-actions">${s.error.fix.map(([a, l], i) => `<button class="${i === 0 ? 'tonal-button' : 'ghost-button'}" data-rv="${a}">${l}</button>`).join('')}</div></section>`;
     if (s.status !== 'done') return `<section class="rv-reading empty"><p class="rv-invite">让 AI 读一读这一${p === 'month' ? '月' : '周'}，说说哪里变了。</p><button class="tonal-button" data-rv="generate">${icon('sparkle')}生成解读</button><p class="rv-fine">发送本期汇总数字（支出分类、净资产变化、体重、事件次数），不含逐条记录。${s.stopped ? '上次已停止，未发送结果。' : ''}</p></section>`;
-    const o = OUTPUT[p];
+    const o = OUTPUT[p], ext = facts(p)['ext:subs.monthly'];
+    const hl = ext ? [...o.highlights, { ic: 'history', claim: ['订阅每月 ', ['ext:subs.monthly']], note: '来自扩展「订阅追踪」', ask: '哪些订阅可以取消？' }] : o.highlights;
     return `<section class="rv-reading done"><p class="rv-text">${render(p, o.reading)}</p><div class="rv-by"><span>${icon('sparkle')}${by} · 数字来自你的记录，点数字看来源</span><button class="text-button" data-rv="generate">重新生成</button></div>
-      <div class="rv-highlights">${o.highlights.map((h) => `<button class="rv-card" ${h.open || `data-rv="ask" data-q="${h.ask}"`}>${C.disc(h.ic)}<span class="row-main"><span class="row-title">${render(p, h.claim, false)}</span><span class="row-sub">${h.note}</span></span><span class="rv-go">${h.open ? '查看' : '问问为什么'}</span></button>`).join('')}</div></section>`;
+      <div class="rv-highlights">${hl.map((h) => `<button class="rv-card" ${h.open || `data-rv="ask" data-q="${h.ask}"`}>${C.disc(h.ic)}<span class="row-main"><span class="row-title">${render(p, h.claim, false)}</span><span class="row-sub">${h.note}</span></span><span class="rv-go">${h.open ? '查看' : '问问为什么'}</span></button>`).join('')}</div></section>`;
   }
   function ask(state, p) {
     const o = OUTPUT[p];
@@ -109,6 +110,7 @@ const NRV = (() => {
     if (/花在哪|去哪/.test(text)) return { rich: p === 'month' ? `11月支出 ${fact('month', 'spend')}，留存 ${fact('month', 'kept')}。餐饮是最大的一项，其次是日用。` : `上周支出 ${fact('week', 'spend')}，餐饮最多，其次是日用；娱乐少了 ${fact('week', 'ent_drop')}。` };
     if (/体重/.test(text)) return { rich: `这个月体重轻了 ${fact('month', 'weight_drop')}，日均摄入低于目标。饮食记录完整，趋势比较可信。` };
     if (/上上周|10月|变了|比/.test(text)) return { rich: `和之前比，支出少了 ${fact(p, 'spend_pct')}，净资产 ${fact(p, 'net')}。` };
+    if (/订阅/.test(text) && facts('week')['ext:subs.monthly']) return { rich: `订阅每月合计 ${fact('week', 'ext:subs.monthly')}，最大的是健身房月卡。下次续费是 ${fact('week', 'ext:subs.next')}。` };
     if (/注意/.test(text)) return { rich: `纳指100 本月 ${fact('month', 'ndx_move')}，波动较大；饮食和支出都在目标内。` };
     return null;
   }
@@ -131,7 +133,7 @@ const NRV = (() => {
       case 'model': NSec.openModel(phone); break;
       case 'fact': {
         const x = facts(d.p)[d.id];
-        h.sheet(phone, x.label, `<div class="rv-fact-figure number">${x.v}</div>${C.section('怎么算的')}${C.list(x.src.map((l) => `<div class="detail-row"><span>${l}</span></div>`))}${C.note('来自已确认的记录与价格；AI 只引用这个数字，不生成它。')}`);
+        h.sheet(phone, x.label, `<div class="rv-fact-figure number">${x.v}</div>${x.by ? `<p class="rv-fact-by">${icon('puzzle')}来源：${x.by}</p>` : ''}${C.section('怎么算的')}${C.list(x.src.map((l) => `<div class="detail-row"><span>${l}</span></div>`))}${C.note('来自已确认的记录与价格；AI 只引用这个数字，不生成它。')}`);
         break;
       }
       case 'ask': NCUI.ask(phone, d.q); break;

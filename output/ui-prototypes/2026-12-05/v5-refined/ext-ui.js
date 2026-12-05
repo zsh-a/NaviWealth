@@ -33,7 +33,9 @@ const NXUI = (() => {
       ${T.actions([{ ic: e.enabled ? 'close' : 'check', label: e.enabled ? '停用' : '启用', attrs: `data-ext="toggle" data-id="${e.id}"` }, { ic: 'sparkle', label: '用 AI 修改', attrs: `data-ext="ai-edit" data-id="${e.id}"` }])}
       ${C.section('挂载位置')}${C.tags(e.mounts)}
       ${C.section('权限')}${C.list(perms)}
-      ${e.settings ? `${C.section('设置')}${C.kvList([['每日上限', `${e.settings.limitMg} mg`], ['每杯估算', `${e.settings.mgPerCup} mg`]])}` : ''}
+      ${NXP.settingsView(e.id) ? `${C.section('设置')}${NXP.settingsView(e.id)}` : e.settings ? `${C.section('设置')}${C.kvList([['每日上限', `${e.settings.limitMg} mg`], ['每杯估算', `${e.settings.mgPerCup} mg`]])}` : ''}
+      ${e.published ? `${C.section('公开的事实')}${C.kvList(e.published.map((f) => [f.label, NX.granted(e.id, 'publish-facts') ? '回顾解读可引用' : '未公开']))}${C.note('其他扩展不能读取；跨扩展读取需要单独授权（尚未开放）。')}` : ''}
+      ${e.api ? `${C.section('兼容与测试')}${C.kvList([['宿主 API', `v${e.api} · 与本机 v${NXP.API} 兼容`], ...e.tests.map(([t, ok]) => [t, ok ? '通过' : '<span class="warn">未通过</span>'])])}${C.section('预算')}${C.kvList(e.budget)}` : ''}
       ${C.section('数据')}${C.kvList([['占用', `约 ${e.storageKb} KB · 含在加密备份中`], ['导出扩展与数据', '', `data-ext="export" data-id="${e.id}"`]])}
       ${C.section('版本')}${C.list(versions)}
       ${C.section('最近调用')}${log.length ? C.list(log) : C.note('暂无调用。')}
@@ -147,7 +149,7 @@ const NXUI = (() => {
       case 'proposal-edit': { const ta = phone.querySelector('.composer textarea'); if (ta) { ta.value = '把鱼油改成每两天一次，并在周日提醒我看本周情况'; ta.dispatchEvent(new Event('input')); ta.focus(); } break; }
       case 'proposal-dismiss': P().dismissed = true; refreshProposalCards(); break;
       case 'ai-review': aiReview(phone); break;
-      default: break;
+      default: if (typeof NXP !== 'undefined') NXP.click(phone, b); break;
     }
   }
 

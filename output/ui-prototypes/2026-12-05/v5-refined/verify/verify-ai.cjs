@@ -38,7 +38,7 @@ const shot = (n) => path.join(dir, theme === 'dark' ? n : n.replace(/\.png$/, '-
   await page.click(`${V} [data-rv="generate"]`); await wait(1300);
   const facts = await page.locator(`${V} .rv-text .fact`).allInnerTexts();
   flow('reading cites 4 ledger facts exactly', facts.join('|') === '¥170.00|12.0%|0.4 kg|1 小时 28 分', facts.join('|'));
-  flow('three highlights: two ask, one opens the holding', await count(`${V} .rv-card[data-rv="ask"]`) === 2 && await count(`${V} .rv-card[data-holding="csi300"]`) === 1);
+  flow('highlights: two core asks, one opens the holding, one from the subscription extension', await count(`${V} .rv-card[data-rv="ask"]`) === 3 && await count(`${V} .rv-card[data-holding="csi300"]`) === 1 && await count(`${V} .rv-card[data-q="哪些订阅可以取消？"]`) === 1);
   flow('Today ritual card hides once read', await count(`${T} .rv-ritual`) === 0 || (await page.evaluate(() => { window.__nv.refresh(); return document.querySelectorAll('#phone-today .rv-ritual').length; })) === 0);
   await page.locator(V).screenshot({ path: shot('ai-review-reading.png') });
   await page.click(`${V} .rv-text .fact >> nth=0`); await wait(450);

@@ -67,6 +67,7 @@ const NDUI = (() => {
       ${T.spark(x.spark, `${a.name}近 30 天余额走势`)}
       ${T.actions([{ ic: 'shield', label: '核对余额', attrs: `data-dt="check" data-id="${a.id}"` }, { ic: 'chat', label: '记一笔', attrs: `data-dt="log" data-id="${a.id}"` }])}
       ${T.section('信息', T.facts([[debt ? '起始欠款' : '期初余额', `${money(debt ? -x.opening : x.opening)} · ${x.openedOn}`], ['余额来源', '由流水推导，核对差额计入权益'], ['上次核对', lastCheck ? `${dayLabel(lastCheck.key)} · ${lastCheck.diff ? '已调整' : '相符'}` : '还没有核对']]))}
+      ${typeof NXP !== 'undefined' ? NXP.accountSection(a.id) : ''}
       ${T.section('流水与核对', T.history(activity(a), '暂无流水。记一笔或核对余额后会出现在这里。'))}
       ${a.archived ? T.quiet([{ label: '恢复使用', attrs: `data-set="unarchive" data-id="${a.id}"`, note: `停用于 ${a.archived}；余额仍计入净资产。` }]) : T.quiet([{ label: '停用账户', attrs: `data-dt="archive" data-id="${a.id}"`, note: '停用后不再出现在资产列表和账户选择中；余额与流水保留。' }])}`;
   }

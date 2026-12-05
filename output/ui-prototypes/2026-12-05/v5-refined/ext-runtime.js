@@ -41,6 +41,10 @@ const NX = (() => {
   function view(node) {
     if (!node) return '';
     switch (node.type) {
+      case 'stack': return (node.children || []).map(view).join('');
+      case 'list': return `<div class="ext-list">${node.items.map((r) => `<div class="ext-list-row"><span class="row-main"><span class="row-title">${r.title}</span>${r.sub ? `<span class="row-sub">${r.sub}</span>` : ''}</span><span class="number">${r.value}</span></div>`).join('')}</div>`;
+      case 'bars': return `<div class="ext-bars" role="img" aria-label="${node.items.map((x) => `${x.label} ${x.display}`).join('，')}">${node.items.map((x) => `<div class="ext-bar"><span class="ext-bar-label">${x.label}</span><span class="ext-bar-track"><i style="width:${(x.value / x.max) * 100}%"></i></span><span class="number">${x.display}</span></div>`).join('')}</div>`;
+      case 'choice': return `<div class="ext-choice"><span>${node.label}</span><div class="choice-chips" role="radiogroup" aria-label="${node.label}">${node.options.map(([v, l]) => `<button role="radio" aria-checked="${v === node.value}" class="${v === node.value ? 'selected' : ''}" data-ext="setting" data-id="${node.ext}" data-key="${node.key}" data-v="${v}">${l}</button>`).join('')}</div></div>`;
       case 'card': return `<section class="ext-card"><header class="ext-card-head"><h4>${node.title}</h4><span class="ext-badge">${icon('puzzle')}${node.by}</span></header>${(node.children || []).map(view).join('')}${node.foot ? `<p class="ext-foot">${node.foot}</p>` : ''}</section>`;
       case 'metric': return `<div class="ext-metric"><span class="number ${node.tone || ''}">${node.value}<small>${node.unit || ''}</small></span>${node.note ? `<span class="ext-metric-note">${node.note}</span>` : ''}</div>`;
       case 'progress': return `<div class="goal-track ${node.over ? 'over' : ''}" role="meter" aria-label="${node.label}" aria-valuenow="${node.value}" aria-valuemin="0" aria-valuemax="${node.max}"><span style="width:${Math.min(node.value / node.max, 1) * 100}%"></span></div>`;

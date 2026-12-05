@@ -58,10 +58,14 @@ const NIMP = (() => {
     const day = NW.days.find((d) => d.key === r.key);
     return day?.records.find((x) => x.kind === 'money' && x.minor === r.minor && x.note.split(' · ')[0] === a.name && !x.imported) || null;
   }
+  // Extension importers contribute sources: their script parses the picked file into the same rows.
+  const extSource = (src) => (typeof NXP !== 'undefined' ? NXP.importers().find((x) => x.src === src) : null);
   function start(src = 'alipay') {
     if (draft && draft.status === 'review') return draft.src === src;  // one import at a time
-    const S = SOURCES[src];
-    draft = { status: 'review', src, title: S.title, file: S.file, filter: 'all', rows: S.rows.map((r) => ({ ...r })), imported: [] };
+    const X = extSource(src);
+    if (X && !methods[X.method.name]) methods[X.method.name] = { account: null, wallet: X.method.wallet, type: X.method.type, icon: X.method.icon };
+    const S = X ? { title: X.docTitle, file: X.file, rows: X.parse(), by: X.ext } : SOURCES[src];
+    draft = { status: 'review', src, by: S.by, title: S.title, file: S.file, filter: 'all', rows: S.rows.map((r) => ({ ...r })), imported: [] };
     draft.rows.forEach((r) => { r.dup = !r.skip && !!duplicateOf(r); r.selected = !r.skip && !r.dup && !r.ambiguous; });
     return true;
   }
@@ -94,7 +98,7 @@ const NIMP = (() => {
     const filters = [['all', `全部 ${c.all}`], ['pending', `待处理 ${c.pending}`], ['dup', `疑似重复 ${c.dup}`], ['skipped', `跳过 ${c.skipped}`]];
     const shown = draft.rows.filter((r) => draft.filter === 'all' || state(r) === draft.filter);
     const block = blockers(), reason = block.length ? (block.some(unmapped) ? `先映射付款方式「${[...new Set(block.filter(unmapped).map((r) => r.method))].join('、')}」` : `先确认「${block.find((r) => r.ambiguous).payee}」的类型`) : '';
-    return `${T.hero({ ic: 'file', title: draft.title, sub: `${draft.file} · ${draft.rows.length} 行`, figure: `<i class="state-dot warn"></i><span>待确认 · 已选 ${t.n} 条</span>`, figureClass: 'is-status', line: '确认前不会写入；离开页面后草稿仍保留' })}
+    return `${T.hero({ ic: 'file', title: draft.title, sub: `${draft.file} · ${draft.rows.length} 行${draft.by ? ` · 由扩展「${NX.ext(draft.by).name}」解析` : ''}`, figure: `<i class="state-dot warn"></i><span>待确认 · 已选 ${t.n} 条</span>`, figureClass: 'is-status', line: '确认前不会写入；离开页面后草稿仍保留' })}
       ${C.section('付款方式')}${C.list(methodRows.filter((x) => !x.startsWith('<div class="imp-map">')))}${methodRows.filter((x) => x.startsWith('<div class="imp-map">')).join('')}
       ${C.section('交易')}<div class="filters imp-filters" role="group" aria-label="筛选">${filters.map(([id, l]) => `<button class="${draft.filter === id ? 'selected' : ''}" aria-pressed="${draft.filter === id}" data-imp="filter" data-v="${id}">${l}</button>`).join('')}</div>
       <div class="detail-group imp-list">${shown.map(rowView).join('') || C.note('当前筛选下没有记录。')}</div>
@@ -129,6 +133,7 @@ const NIMP = (() => {
       draft.imported.push({ id, key: r.key });
     }));
     Object.assign(draft, { status: 'imported', spend: t.spend, income: t.income });
+    if (typeof NXP !== 'undefined') NXP.hook('import.committed', rows.map((r) => ({ payee: r.payee, minor: r.minor, accountId: account(r)?.id })));
   }
   function undo() {
     NDUI.write(() => draft.imported.forEach(({ id, key }) => {
@@ -145,7 +150,7 @@ const NIMP = (() => {
   function click(phone, b) {
     const d = b.dataset, h = host(), r = d.id ? draft?.rows.find((x) => x.id === d.id) : null;
     switch (d.imp) {
-      case 'start': h.sheet(phone, '导入账单', `${C.notice('file', '用系统文件选择器选取账单文件。PDF 不解析。')}${C.list([C.row({ ic: 'wallet', title: '支付宝账单', sub: 'CSV · 演示 alipay_202612.csv', attrs: 'data-imp="pick" data-src="alipay"' }), C.row({ ic: 'chat', title: '微信支付账单', sub: 'XLSX · 演示 微信支付账单_202612.xlsx', attrs: 'data-imp="pick" data-src="wechat"' }), C.row({ ic: 'card', title: '招商银行信用卡账单', sub: '账单文本 · 演示 对账单.txt', attrs: 'data-imp="pick" data-src="cmb"' })])}`); break;
+      case 'start': h.sheet(phone, '导入账单', `${C.notice('file', '用系统文件选择器选取账单文件。PDF 不解析。')}${C.list([C.row({ ic: 'wallet', title: '支付宝账单', sub: 'CSV · 演示 alipay_202612.csv', attrs: 'data-imp="pick" data-src="alipay"' }), C.row({ ic: 'chat', title: '微信支付账单', sub: 'XLSX · 演示 微信支付账单_202612.xlsx', attrs: 'data-imp="pick" data-src="wechat"' }), C.row({ ic: 'card', title: '招商银行信用卡账单', sub: '账单文本 · 演示 对账单.txt', attrs: 'data-imp="pick" data-src="cmb"' }), ...(typeof NXP !== 'undefined' ? NXP.importers().map((x) => C.row({ ic: 'puzzle', title: x.title, sub: x.sub, attrs: `data-imp="pick" data-src="${x.src}"` })) : [])])}`); break;
       case 'pick': h.closeSheet(phone.querySelector('.sheet-backdrop'), () => open(phone, d.src || 'alipay')); break;
       case 'open': open(phone); break;
       case 'filter': draft.filter = d.v; refresh(phone); break;
@@ -153,7 +158,7 @@ const NIMP = (() => {
       case 'row': if (r && !r.skip) rowSheet(phone, r); break;
       case 'map': methods[d.m].account = d.v; refresh(phone); h.toast(phone, `已记住 · ${d.m} → ${NW.accounts.find((a) => a.id === d.v).name}`); break;
       case 'map-new': {
-        const v = methods[d.m], name = v.wallet || d.m, acc = v.liability ? { id: `acct-${Date.now()}`, name, type: '消费信贷 · 负债', icon: 'card', minor: 0 } : { id: `acct-${Date.now()}`, name, type: '数字钱包', icon: 'wallet', minor: 0 };
+        const v = methods[d.m], name = v.wallet || d.m, acc = v.liability ? { id: `acct-${Date.now()}`, name, type: '消费信贷 · 负债', icon: 'card', minor: 0 } : { id: `acct-${Date.now()}`, name, type: v.type || '数字钱包', icon: v.icon || 'wallet', minor: 0 };
         NW.accounts.push(acc); v.account = acc.id; NSUI.refreshAll(phone); h.toast(phone, `已新建${v.liability ? '负债' : ''}账户「${name}」并记住映射`); break;
       }
       case 'type': {

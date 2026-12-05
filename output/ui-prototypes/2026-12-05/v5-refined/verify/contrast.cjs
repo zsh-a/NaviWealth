@@ -15,6 +15,14 @@ const theme = process.argv[3] || 'dark';
       await p.click('#phone-review [data-chat="consent-send"]'); await p.waitForTimeout(1000);
     }
   }
+  if (process.env.PLATFORM) {
+    await p.click('#phone-assets [data-account="card"]'); await p.waitForTimeout(500);
+    await p.evaluate(() => document.querySelector('#phone-assets .ext-detail-section')?.scrollIntoView({ block: 'center' }));
+    await p.evaluate(() => NXUI.openManagement(document.getElementById('phone-records'))); await p.waitForTimeout(400);
+    await p.click('#phone-records [data-ext="detail"][data-id="subs"]'); await p.waitForTimeout(500);
+    await p.evaluate(() => { const s = document.querySelector('#phone-records .sub-page:last-of-type .sub-body'); s.scrollTop = 420; });
+    await p.waitForTimeout(300);
+  }
   if (process.env.AI) {
     await p.click('#phone-review [data-rv="generate"]'); await p.waitForTimeout(300);
     if (await p.locator('#phone-review [data-rv="consent"]').count()) await p.click('#phone-review [data-rv="consent"]');

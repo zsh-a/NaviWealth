@@ -12,8 +12,8 @@ const args = process.argv.slice(2);
 const themes = args.filter((a) => a === 'dark' || a === 'light');
 const runThemes = themes.length ? themes : ['dark', 'light'];
 const withContrast = !args.includes('--no-contrast');
-const FLOWS = ['verify-v5', 'verify-ext', 'verify-settings', 'verify-detail', 'verify-unify', 'verify-chat', 'verify-forms', 'verify-import', 'verify-states', 'verify-alloc', 'verify-polish', 'verify-ai', 'verify-fontscale'];
-const CONTRAST = ['', 'PAGES', 'DETAIL', 'DOCK', 'CHAT', 'BUTTONS', 'FORMS', 'IMPORT', 'STATES', 'STATESOFF', 'STATESERR', 'ALLOC', 'AI'];
+const FLOWS = ['verify-v5', 'verify-ext', 'verify-settings', 'verify-detail', 'verify-unify', 'verify-chat', 'verify-forms', 'verify-import', 'verify-states', 'verify-alloc', 'verify-polish', 'verify-ai', 'verify-platform', 'verify-fontscale'];
+const CONTRAST = ['', 'PAGES', 'DETAIL', 'DOCK', 'CHAT', 'BUTTONS', 'FORMS', 'IMPORT', 'STATES', 'STATESOFF', 'STATESERR', 'ALLOC', 'AI', 'PLATFORM'];
 
 let failures = 0;
 const run = (script, theme, env = {}) => spawnSync(process.execPath, [path.join(here, `${script}.cjs`), proto, theme],

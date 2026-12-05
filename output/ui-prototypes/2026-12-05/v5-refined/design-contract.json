@@ -238,5 +238,14 @@
     "deactivation": "Allowed with a balance: confirmation states the balance stays in net worth, history is kept and remembered statement mappings are released. Deactivated accounts leave the Assets list and every account picker; the accounts line shows 已停用 N 个 · balance; the page lists them with 恢复使用; their detail stays reachable.",
     "former_placeholders": "Smart-scale measurement (waiting → reading → save weight and composition), Garmin one-year backfill, quote retry (progress, then the banner clears), holding unlink/relink and rename (code stays linked to the catalog), WebDAV clear (confirmation, unset state with 设置 WebDAV and 从文件恢复).",
     "forms": "No account, holding or trade forms remain. Remaining forms are corrections of one value (balance check, manual price, record fields, names) and secure fields."
+  },
+  "extension_platform_v1": {
+    "host_api": "v1.0, a per-extension facade checked against that extension's grants: query (read-only, date-bounded transactions), facts (publish, citable by the Review reading), storage (namespaced), hooks (foreground only: import committed). Extensions never write business data.",
+    "contributions": "importer (a picked file parsed into the existing statement review, labelled with the parsing extension); fact provider (facts with value, calculation and provenance 'extension · version · grant'; the Review reading adds a highlight citing them); suggestion cards on Today (dismissible, extension badge); object detail sections on account pages; a post-import hook that only suggests and, on the owner's 更新, changes the extension's own data.",
+    "views": "Host-rendered vocabulary adds list, bars (chart) and choice (a setting control that saves automatically), alongside card, metric, progress, dots, rows and text.",
+    "studio": "Each extension page shows host API compatibility, contract tests run on sample data, budgets (run time, model use, drafts) and which facts it publishes and who may read them.",
+    "revocation": "Turning off a grant removes every dependent contribution immediately (sections, highlights, facts, suggestions); re-granting restores them.",
+    "examples": "订阅追踪 (fact provider + suggestion + account section + hook; 4 subscriptions, ¥246.00 a month, Apple Music renews in 3 days) and 建设银行导入 (importer; 5 transactions + 1 reversal skipped; ¥11,196.72 after import).",
+    "not_built": "Reading another extension's published facts (needs an owner scope decision); facts from extensions are readable by the core Review reading only."
   }
 }

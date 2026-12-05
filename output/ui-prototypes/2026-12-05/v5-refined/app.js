@@ -2,7 +2,7 @@
 const NV = (() => {
   'use strict';
   const titles = { today: '今日', records: '记录', assets: '资产', review: '回顾' };
-  const captions = { today: '摄入与支出并重，待确认先行', records: '跨天的时间线，草稿置顶', assets: '净资产走势，持仓成本与盈亏', review: '支出分类、资产变化与身体趋势' };
+  const captions = { today: '摄入与支出，续费提醒来自扩展', records: '时间线与待确认草稿，账单可一次导入', assets: '净资产、资产分配与账户持仓', review: 'AI 解读本期，数字来自账本可追问' };
   const shared = { confirmed: new Set(), dismissed: new Set() };
 
   const fmtInt = (n) => Math.round(n).toLocaleString('en-US');
@@ -51,7 +51,7 @@ const NV = (() => {
     const ratio = Math.min(t.kcal / h.goalKcal, 1), left = h.goalKcal - t.kcal;
     const meal = recs.find((r) => r.photo), moneyRows = recs.filter((r) => r.kind === 'money' || r.kind === 'event').slice(0, 4);
     if (typeof NST !== 'undefined' && NST.is('empty')) return NST.emptyToday(pageHeader('today'), `<p class="date-line">${NW.today.label}，${NW.today.weekday}</p>`);
-    return `${pageHeader('today')}<p class="date-line">${NW.today.label}，${NW.today.weekday}</p>${typeof NST !== 'undefined' ? NST.bannerFor('today') : ''}${draftBanner()}${typeof NRV !== 'undefined' ? NRV.todayCard() : ''}
+    return `${pageHeader('today')}<p class="date-line">${NW.today.label}，${NW.today.weekday}</p>${typeof NST !== 'undefined' ? NST.bannerFor('today') : ''}${draftBanner()}${typeof NRV !== 'undefined' ? NRV.todayCard() : ''}${typeof NXP !== 'undefined' ? NXP.suggestions() : ''}
       <section class="today-summary" aria-label="今日摘要">
         <div class="primary-pair">
           <div><div class="eyeline">饮食摄入</div><div class="intake-number number">${fmtInt(t.kcal)}<span class="unit">kcal</span></div></div>

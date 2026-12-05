@@ -33,7 +33,43 @@ const NXData = (() => {
         { v: '1.0.0', date: '12月3日', note: 'AI 生成' }
       ],
       storageKb: 1
+    },
+    {
+      id: 'subs', name: '订阅追踪', icon: 'history', version: '1.0.0', publisher: '由 AI 生成', source: 'AI 生成 · 12月5日', api: '1.0',
+      enabled: true, description: '从交易里识别订阅，在今日提醒续费，在账户页列出扣款，并把每月合计提供给回顾解读。',
+      mounts: ['今日建议', '账户详情', '回顾事实', '导入后检查'],
+      permissions: [
+        permission('storage', '自有数据空间', '已确认的订阅与提醒设置 · <1 KB', { required: true }),
+        permission('read-finance', '读取交易', '只读 · 近 90 天支出的商户与金额'),
+        permission('publish-facts', '公开事实', '订阅每月合计、下次续费 · 回顾解读可引用')
+      ],
+      published: [{ id: 'monthly', label: '订阅每月合计' }, { id: 'next', label: '下次续费' }],
+      settings: { leadDays: 3 },
+      tests: [['识别每月固定扣款（样例 8 笔 → 4 个订阅）', true], ['每月合计等于订阅金额之和', true], ['停用的订阅不计入', true]],
+      budget: [['单次运行', '8 ms · 上限 100 ms'], ['模型调用', '不使用'], ['每次最多草稿', '0（只提建议）']],
+      versions: [{ v: '1.0.0', date: '12月5日', note: 'AI 生成' }],
+      storageKb: 1
+    },
+    {
+      id: 'ccb', name: '建设银行导入', icon: 'bank', version: '1.0.0', publisher: '由 AI 生成', source: 'AI 生成 · 12月5日', api: '1.0',
+      enabled: true, description: '解析建设银行储蓄卡导出的 CSV，结果进入账单核对，确认前不写入。',
+      mounts: ['账单导入'],
+      permissions: [
+        permission('storage', '自有数据空间', '列映射与付款方式 · <1 KB', { required: true }),
+        permission('file', '读取你选的文件', '只在你选择文件时 · 不保留原文件', { required: true })
+      ],
+      tests: [['样例 CSV 7 行 → 6 笔交易 + 1 行跳过', true], ['金额与日期格式校验', true], ['冲正行标为跳过', true]],
+      budget: [['单次运行', '12 ms · 上限 200 ms'], ['网络', '无'], ['写入', '只产生核对草稿']],
+      versions: [{ v: '1.0.0', date: '12月5日', note: 'AI 生成' }],
+      storageKb: 1
     }
+  ];
+  // Subscription tracker's own data: subscriptions the owner confirmed (detected from transactions).
+  const subs = [
+    { id: 'apple', name: 'Apple Music', minor: 1100, day: 8, account: 'card' },
+    { id: 'icloud', name: 'iCloud+ 200GB', minor: 2100, day: 15, account: 'card' },
+    { id: 'netease', name: '网易云音乐', minor: 1500, day: 20, account: 'alipay' },
+    { id: 'gym', name: '健身房月卡', minor: 19900, day: 1, account: 'cmb' }
   ];
 
   // Event kinds owned by the "events" extension. Value types are deliberately few.
@@ -111,5 +147,5 @@ const NXData = (() => {
     installed: false
   };
 
-  return { extensions, kinds, events, reviewWeek, reviewMonth, audit, proposal };
+  return { extensions, kinds, events, reviewWeek, reviewMonth, audit, proposal, subs };
 })();

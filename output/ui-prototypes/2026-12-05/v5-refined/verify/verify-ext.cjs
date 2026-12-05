@@ -60,10 +60,10 @@ const shot = (n) => path.join(dir, theme === 'dark' ? n : n.replace(/\.png$/, '-
   // Management: list, toggle, permission
   await page.click(`${T} [data-action="settings"]`); await wait(500);
   await page.click(`${T} [data-ext="manage"]`); await wait(500);
-  flow('settings → 扩展 opens as a page listing 2 extensions', await page.locator(`${T} .sub-page[data-page-id="extensions"] .ext-row`).count() === 2);
+  flow('settings → 扩展 opens as a page listing 4 extensions (incl. 订阅追踪, 建设银行导入)', await page.locator(`${T} .sub-page[data-page-id="extensions"] .ext-row`).count() === 4);
   await page.locator(T).screenshot({ path: shot('ext-manage.png') });
   await page.click(`${T} .switch[data-id="caffeine"]`); await wait(300);
-  flow('disabling 咖啡因估算 removes its Today card (sheet stays open)', await page.locator(`${T} .ext-card`).count() === 0 && await page.locator(`${T} .ext-row`).count() === 2);
+  flow('disabling 咖啡因估算 removes its Today card (sheet stays open)', await page.locator(`${T} .ext-card`).count() === 0 && await page.locator(`${T} .ext-row`).count() === 4);
   await page.click(`${T} .switch[data-id="caffeine"]`); await wait(300);
   flow('re-enabling restores the card', await page.locator(`${T} .ext-card`).count() === 1);
   await page.click(`${T} .ext-row-main[data-id="events"]`); await wait(500);
@@ -98,7 +98,7 @@ const shot = (n) => path.join(dir, theme === 'dark' ? n : n.replace(/\.png$/, '-
   await page.click(`${T} .ext-row-main[data-id="supplements"]`); await wait(450);
   await page.click(`${T} [data-ext="uninstall"]`); await wait(450);
   await page.click(`${T} [data-ext="uninstall-keep"]`); await wait(800);
-  flow('uninstall removes its mounts and returns to the list (2)', await page.locator(`${T} .quick-chip`).count() === 2 && await page.locator(`${T} .sub-page:last-of-type .ext-row`).count() === 2 && await page.locator(`${T} .sub-page`).count() === 2);
+  flow('uninstall removes its mounts and returns to the list (4)', await page.locator(`${T} .quick-chip`).count() === 2 && await page.locator(`${T} .sub-page:last-of-type .ext-row`).count() === 4 && await page.locator(`${T} .sub-page`).count() === 2);
   for (let i = 0; i < 2; i++) { await page.click(`${T} .sub-page:last-of-type [data-set="back"]`); await wait(320); }
   flow('phone frames never scroll', await page.evaluate(() => [...document.querySelectorAll('.phone')].every((p) => p.scrollTop === 0)));
 

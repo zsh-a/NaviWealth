@@ -101,3 +101,21 @@ button.detail-row { width: 100%; text-align: left; color: inherit; }
 .header-actions { display: flex; align-items: center; gap: 2px; }
 /* Icons inside text buttons sit inline with the label. */
 .solid-button svg, .ghost-button svg { display: inline-block; width: 16px; height: 16px; vertical-align: -3px; margin-right: 6px; }
+
+/* Platform contributions: suggestion cards, detail sections, list/bars/choice views, provenance. */
+.ext-suggest { margin: 10px 16px 0; padding: 12px 14px 8px; border-radius: 20px; background: var(--glass-1-bg); box-shadow: var(--glass-1-edge); backdrop-filter: var(--glass-blur); }
+.ext-suggest-main { display: flex; align-items: center; gap: 12px; }
+.ext-suggest-main > svg { width: 20px; height: 20px; color: var(--secondary); flex-shrink: 0; }
+.ext-suggest .ext-badge { flex-shrink: 0; font-style: normal; }
+.ext-suggest-actions { display: flex; justify-content: flex-end; gap: 6px; margin-top: 4px; }
+.ext-detail-section { margin-top: 18px; }
+.ext-list-row { display: flex; align-items: center; gap: 12px; min-height: 52px; border-top: 1px solid var(--line); }
+.ext-list-row:first-child { border-top: 0; }
+.ext-bars { display: flex; flex-direction: column; gap: 10px; margin: 4px 0 12px; }
+.ext-bar { display: grid; grid-template-columns: 96px 1fr auto; align-items: center; gap: 10px; font-size: var(--fs-support); }
+.ext-bar-label { color: var(--secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ext-bar-track { height: 8px; border-radius: 4px; background: rgb(var(--ink-rgb) / .08); overflow: hidden; }
+.ext-bar-track i { display: block; height: 100%; border-radius: 4px; background: var(--al-2, var(--accent)); }
+.ext-choice { display: flex; flex-direction: column; gap: 8px; margin-top: 6px; font-size: var(--fs-support); color: var(--secondary); }
+.rv-fact-by { display: flex; align-items: center; gap: 6px; margin: 0 0 8px; font-size: var(--fs-caption); color: var(--muted); }
+.rv-fact-by svg { width: 13px; height: 13px; }

@@ -19,7 +19,7 @@ const shot = (n) => path.join(dir, theme === 'dark' ? n : n.replace(/\.png$/, '-
   await page.goto(`file://${dir}/index.html?mode=overview&theme=${theme}`); await wait(500);
 
   await page.click(`${A} [data-set="add"]`); await wait(450); await page.click(`${A} [data-imp="start"]`); await wait(450);
-  flow('import starts from Assets "+" with the three statement sources', await page.locator(`${S} .set-row`).count() === 3 && /PDF 不解析/.test(await text(S)));
+  flow('import starts from Assets "+" with three built-in sources and one extension importer', await page.locator(`${S} .set-row`).count() === 4 && await page.locator(`${S} [data-src="ext-ccb"]`).count() === 1 && /PDF 不解析/.test(await text(S)));
   await page.click(`${A} [data-imp="pick"]`); await wait(800);
   flow('review page: 15 rows, 4 possible duplicates, 3 pending, 3 skipped', /全部 15[\s\S]*待处理 3[\s\S]*疑似重复 4[\s\S]*跳过 3/.test(await text(`${P} .imp-filters`)));
   flow('remembered methods shown; 花呗 asks to be mapped', /余额 已记住 → 支付宝/.test(await text(P)) && /花呗[\s\S]*待映射/.test(await text(`${P} .imp-map`)));
