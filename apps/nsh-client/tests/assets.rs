@@ -159,18 +159,14 @@ fn deactivated_account_keeps_its_balance_and_can_be_restored_from_manage() -> Re
         None,
     );
     app.press("label:Assets")?;
-    app.press("label:Manage")?;
-    app.press("task-sheet >> Inactive accounts")?;
+    app.press("label:/^Inactive accounts \\(1\\)/")?;
     app.press("label:/^Reserve, ¥135.50/")?;
     app.press("Reactivate account")?;
     app.wait_for("Check balance")?;
     app.press("label:Back")?;
     app.wait_for("No inactive accounts")?;
     app.press("label:Back")?;
-    app.wait_for("task-sheet >> Tell AI what to add")?;
-    assert!(!app.shows("text:Inactive accounts"));
-    app.press("label:Close")?;
-    app.wait_for_gone("task-sheet", GONE)?;
+    assert!(!app.shows("text:/^Inactive accounts/"));
     app.wait_for("label:/^Reserve, ¥135.50, Balance checked through/")?;
     Ok(())
 }
@@ -208,8 +204,7 @@ fn new_account_keeps_its_opening_action_until_a_balance_is_recorded() -> Result<
     app.wait_for_gone("task-sheet", GONE)?;
     app.press("label:Back")?;
     assert!(!app.shows("text:Wallet"));
-    app.press("label:Manage")?;
-    app.press("task-sheet >> Inactive accounts")?;
+    app.press("label:/^Inactive accounts \\(1\\)/")?;
     app.wait_for("label:/^Wallet, ¥0.00,/")?;
     Ok(())
 }
@@ -300,15 +295,11 @@ fn adding_starts_a_sentence_to_the_ai_or_a_statement_import() -> Result<(), Stri
     app.press("Tell AI what to add")?;
     app.wait_for("text:Add")?;
     app.press("label:Back")?;
-    app.press("label:Manage")?;
+    app.press("label:Add an account, holding or statement")?;
     app.wait_for("task-sheet >> Import statement")?;
-    for removed in ["Add account", "Add holding"] {
+    for removed in ["Add account", "Add holding", "Prices & rates"] {
         assert!(!app.shows(&format!("task-sheet >> {removed}")));
     }
-    app.press("task-sheet >> Prices & rates")?;
-    app.wait_for("CNY per US dollar")?;
-    app.wait_for_gone("task-sheet", GONE)?;
-    app.back()?;
     app.press("task-sheet >> Tell AI what to add")?;
     app.wait_for_gone("task-sheet", GONE)?;
     app.wait_for("label:Message")?;
@@ -592,7 +583,7 @@ fn fitted_manage_sheet_preserves_nonzero_scrollable_body_height() -> Result<(), 
     app.set_viewport(Size::new(Points(390.0), Points(844.0)))?;
     app.set_environment("still", |e| e.reduce_motion = true)?;
     app.press("label:Assets")?;
-    app.press("label:Manage")?;
+    app.press("label:Add an account, holding or statement")?;
     app.wait_for("task-sheet >> Tell AI what to add")?;
     let nodes = app.screen().layout_nodes();
     let scroll_bounds = nodes
@@ -604,7 +595,7 @@ fn fitted_manage_sheet_preserves_nonzero_scrollable_body_height() -> Result<(), 
         scroll_bounds.size.height.0 >= 150.0,
         "fitted task sheet scroll viewport must not collapse to zero height: {scroll_bounds:?}"
     );
-    for label in ["Tell AI what to add", "Import statement", "Prices & rates"] {
+    for label in ["Tell AI what to add", "Import statement"] {
         let item = nodes
             .iter()
             .filter(|n| n.text.as_ref().is_some_and(|t| t.text.text == label))

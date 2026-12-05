@@ -306,13 +306,19 @@ pub fn spending_section(
                                                 .text_color(color::MUTED),
                                         )
                                         .child(budget.map(|b| {
-                                            monthly_budget_bar(
-                                                current.total,
-                                                b,
-                                                from,
-                                                full_end,
-                                                today_date,
-                                            )
+                                            // The budget line edits the budget in place.
+                                            nsh_base::button()
+                                                .on_press(|| nav::push(Route::EditBudget))
+                                                .accessibility_label(Some(
+                                                    copy("Monthly budget, edit", "每月预算，修改").into(),
+                                                ))
+                                                .child(monthly_budget_bar(
+                                                    current.total,
+                                                    b,
+                                                    from,
+                                                    full_end,
+                                                    today_date,
+                                                ))
                                         })),
                                 )
                                 .child(

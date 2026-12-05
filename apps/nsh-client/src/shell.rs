@@ -31,6 +31,8 @@ pub fn shell() -> impl IntoElement {
                     Route::ModelSettings => model_page(),
                     Route::BackupSettings => crate::pages::settings_backup::backup_page(),
                     Route::DataFlow => crate::pages::settings_status::data_flow_page(),
+                    Route::EditGoal => crate::pages::quick_edit::goal_page(),
+                    Route::EditBudget => crate::pages::quick_edit::budget_page(),
                     Route::Account(name) => crate::pages::assets::account_page(&name, false),
                     Route::AccountCheck(name) => crate::pages::assets::account_page(&name, true),
                     Route::ArchivedAccounts => crate::pages::assets::archived_accounts_page(),

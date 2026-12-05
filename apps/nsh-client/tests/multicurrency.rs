@@ -148,8 +148,7 @@ fn missing_fx_and_stored_provider_rates_are_visible_without_update_controls() ->
     assert!(!again.shows("Known value · CNY"));
     assert!(!again.shows("Included assets"));
     assert!(!again.shows("label:/excluded · Missing rate/"));
-    again.press("label:Manage")?;
-    again.press("Prices & rates")?;
+    again.press("label:/^Valuation source/")?;
     again.wait_for("text:/ECB$/")?;
     again.press("Changes")?;
     again.press("text:USD → CNY")?;

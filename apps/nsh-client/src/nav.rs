@@ -43,6 +43,10 @@ pub enum Route {
     BackupSettings,
     /// What each connection sends and receives, from Settings.
     DataFlow,
+    /// The daily intake goal, from Today's goal line.
+    EditGoal,
+    /// The monthly budget, from Review's budget line.
+    EditBudget,
     /// An own financial account.
     Account(String),
     AccountCheck(String),

@@ -315,8 +315,7 @@ fn price_history_exposes_daily_revisions_and_fx_audit() -> Result<(), String> {
     app.wait_for(&format!("510300.SH · {day}"))?;
     app.press("label:Back")?;
     app.press("label:Back")?;
-    app.press("label:Manage")?;
-    app.press("Prices & rates")?;
+    app.press("label:/^Valuation source/")?;
     app.wait_for("text:7.1")?;
     app.drag_and_hold(
         "id:trend-inspector",

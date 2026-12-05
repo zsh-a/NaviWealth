@@ -61,9 +61,15 @@ pub fn assets_tab() -> impl IntoElement {
                                     .role(AccessibilityRole::Header),
                             )
                             .child(
-                                ToolbarPill::new(|| s().manage_assets.into())
-                                    .icon(Icon::List)
-                                    .accessibility_label(|| s().manage_assets.into())
+                                ToolbarPill::new(|| copy("Add", "添加").into())
+                                    .icon(Icon::Plus)
+                                    .accessibility_label(|| {
+                                        copy(
+                                            "Add an account, holding or statement",
+                                            "添加账户、持仓或账单",
+                                        )
+                                        .into()
+                                    })
                                     .on_press(move || menu.set(true)),
                             ),
                     )
@@ -196,11 +202,19 @@ pub fn assets_tab() -> impl IntoElement {
                                     &overview.excluded,
                                     &overview.cash_subtotal,
                                 ))
+                                .child(super::foot::accounts_foot(archived.len()))
                                 .child(overview.has_open_holdings.then(|| {
                                     super::super::holdings::section(
                                         overview.holdings_subtotal.display(),
                                     )
                                 }))
+                                .child(super::foot::holdings_foot(
+                                    overview.has_open_holdings,
+                                    accounts.iter().any(|a| {
+                                        a.currency() != navi_finance::currency::Currency::CNY
+                                    }),
+                                    overview.excluded.len() + overview.at_cost.len(),
+                                ))
                                 .child(account_group(
                                     AccountKind::Liabilities,
                                     &accounts,
@@ -242,7 +256,7 @@ pub fn assets_tab() -> impl IntoElement {
                             sheet_open,
                             finish,
                             sheet_header(
-                                || s().manage_assets.into(),
+                                || copy("Add", "添加").into(),
                                 None,
                                 || s().close.into(),
                                 finish,
@@ -283,46 +297,7 @@ pub fn assets_tab() -> impl IntoElement {
                                             },
                                         ),
                                     ],
-                                ))
-                                .child(hairline(0.0))
-                                .child(dynamic(move || {
-                                    let archived = finance::archived_accounts().len();
-                                    let closed = super::super::holdings::closed_holdings().len();
-                                    let price_alerts = super::current::get()
-                                        .map(|o| o.excluded.len() + o.at_cost.len())
-                                        .filter(|&n| n > 0);
-                                    untracked(move || {
-                                        let mut rows = vec![action_menu_row(
-                                            Icon::Chart,
-                                            super::super::prices_and_rates::title,
-                                            None,
-                                            price_alerts,
-                                            || nav::push(Route::PricesAndRates(None)),
-                                        )];
-                                        if archived > 0 {
-                                            rows.push(action_menu_row(
-                                                Icon::Archive,
-                                                lifecycle::archived_title,
-                                                None,
-                                                Some(archived),
-                                                || nav::push(Route::ArchivedAccounts),
-                                            ));
-                                        }
-                                        if closed > 0 {
-                                            rows.push(action_menu_row(
-                                                Icon::List,
-                                                || s().closed_holdings,
-                                                None,
-                                                Some(closed),
-                                                || nav::push(Route::ClosedHoldings),
-                                            ));
-                                        }
-                                        action_menu_group(
-                                            || copy("Prices & archives", "价格与归档"),
-                                            rows,
-                                        )
-                                    })
-                                })),
+                                )),
                             view(),
                         )
                         .into_element()

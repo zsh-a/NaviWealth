@@ -83,16 +83,33 @@ pub fn hero(day: impl Fn() -> Day + Copy + 'static) -> impl IntoElement {
                         .child(when(
                             move || !logged() || goal.get().is_some_and(|goal| goal > 0.0),
                             move || {
-                                text(move || caption(total(), logged(), goal.get()))
-                                    .typo(Type::Subhead)
-                                    .tabular_nums()
-                                    .text_color(move || {
-                                        if over_goal() {
-                                            color::CAUTION
-                                        } else {
-                                            color::MUTED
-                                        }
+                                // The goal line edits the goal in place.
+                                nsh_base::button()
+                                    .on_press(|| crate::nav::push(crate::nav::Route::EditGoal))
+                                    .accessibility_label(move || {
+                                        Some(
+                                            format!(
+                                                "{}, {}",
+                                                caption(total(), logged(), goal.get()),
+                                                crate::i18n::catalog::copy("edit goal", "修改目标")
+                                            )
+                                            .into(),
+                                        )
                                     })
+                                    .min_h(px(32.0))
+                                    .justify_center()
+                                    .child(
+                                        text(move || caption(total(), logged(), goal.get()))
+                                            .typo(Type::Subhead)
+                                            .tabular_nums()
+                                            .text_color(move || {
+                                                if over_goal() {
+                                                    color::CAUTION
+                                                } else {
+                                                    color::MUTED
+                                                }
+                                            }),
+                                    )
                             },
                         )),
                 )

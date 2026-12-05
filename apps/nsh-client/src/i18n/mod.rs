@@ -22,7 +22,6 @@ use crate::domain::{format, meal::Day, nutrition::ExtraNutrients, recognition::L
 pub struct Strings {
     pub lang: Lang,
     // Holdings
-    pub manage_assets: &'static str,
     pub asset_history: &'static str,
     pub closed_holdings: &'static str,
     pub no_closed_holdings: &'static str,

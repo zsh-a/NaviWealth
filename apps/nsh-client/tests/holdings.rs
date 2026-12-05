@@ -260,24 +260,26 @@ fn closed_history_orders_sales_and_a_security_without_trades_can_be_reused() -> 
         None,
     );
     app.press("label:Assets")?;
-    app.press("label:Manage")?;
-    app.wait_for("task-sheet >> text:2")?;
+    // Closed positions are a quiet link at the foot of the list, with their count; at a large
+    // text size on a narrow screen it stays within the width.
+    app.wait_for("label:Closed holdings (2)")?;
     app.set_viewport(Size::new(Points(320.0), Points(690.0)))?;
-    app.set_environment("larger menu labels", |e| e.font_scale = 1.8)?;
-    let menu = app.screen().layout_nodes();
-    let mut first_x = None;
-    for title in ["Tell AI what to add", "Prices & rates", "Closed holdings"] {
-        let bounds = menu
-            .iter()
-            .find(|node| node.text.as_ref().is_some_and(|t| t.text.text == title))
-            .expect("management row title")
-            .bounds;
-        let aligned_x = *first_x.get_or_insert(bounds.origin.x.0);
-        assert!((aligned_x - bounds.origin.x.0).abs() < 0.5, "{title}");
-        assert!(bounds.origin.x.0 + bounds.size.width.0 <= 320.0, "{title}");
-    }
+    app.set_environment("larger labels", |e| e.font_scale = 1.8)?;
+    let bounds = app
+        .screen()
+        .layout_nodes()
+        .into_iter()
+        .find(|n| {
+            n.text
+                .as_ref()
+                .is_some_and(|t| t.text.text == "Closed holdings (2)")
+        })
+        .expect("the closed positions link")
+        .bounds;
+    assert!(bounds.origin.x.0 + bounds.size.width.0 <= 320.0);
     app.set_environment("default text size", |e| e.font_scale = 1.0)?;
-    app.press("text:Closed holdings")?;
+    app.press("label:Closed holdings (2)")?;
+
     app.wait_for("label:/^Zeta, .*Position closed$/")?;
     assert!(!app.shows("text:¥0.00"));
     assert!(!app.shows("text:Saved fund"));
@@ -294,7 +296,7 @@ fn closed_history_orders_sales_and_a_security_without_trades_can_be_reused() -> 
     };
     assert!(top("Zeta") < top("Alpha"));
     app.press("label:Back")?;
-    app.wait_for("task-sheet >> text:2")?;
+    app.wait_for("label:Closed holdings (2)")?;
     Ok(())
 }
 

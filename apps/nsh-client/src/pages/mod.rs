@@ -13,6 +13,7 @@ pub(crate) mod holdings;
 pub(crate) mod home;
 mod net_worth_review;
 mod parts;
+pub(crate) mod quick_edit;
 mod records;
 mod records_jump;
 pub(crate) mod review;

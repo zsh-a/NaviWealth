@@ -5,7 +5,6 @@ use crate::domain::recognition::Lang;
 
 pub(super) static STRINGS: Strings = Strings {
     lang: Lang::En,
-    manage_assets: "Manage",
     asset_history: "Asset changes",
     closed_holdings: "Closed holdings",
     no_closed_holdings: "No closed holdings",

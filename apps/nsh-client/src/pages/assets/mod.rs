@@ -4,6 +4,7 @@ pub(crate) mod allocation;
 mod allocation_flow;
 pub(crate) mod current;
 mod editor;
+mod foot;
 mod lifecycle;
 mod mini;
 mod overview;
