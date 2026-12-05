@@ -252,11 +252,47 @@ Authorized by the owner on 2026-12-05; not yet implemented natively. A browser
 prototype (V5, 2026-12-05) demonstrates the flows. It lets the owner add their
 own record kinds, analyses and AI helpers without growing the core domains.
 
-- **Boundary.** Extensions mount content into fixed points inside the four
-  tabs: record kinds (Records timeline and filter, Today's list, capture drafts),
-  Today quick logging and cards, Review sections, record-detail actions,
-  assistant tools and a Settings page per extension. They never add a tab,
-  nested navigation, or replace or restyle a core screen.
+- **Boundary (widened by owner decision 2026-12-05).** Extensions contribute
+  inside the four tabs at declared points: record kinds (Records timeline and
+  filter, Today's list, capture drafts); Today quick logging, cards and
+  suggestion cards; Review sections and facts the Review reading may cite;
+  sections and actions on record, account and holding details; statement
+  importers; enrichment suggestions on drafts and import rows; assistant tools;
+  a Settings page; and the extension's own full pages, opened from its
+  contributions, one level deep with Back returning. They never add a tab,
+  replace or restyle a core screen, or put their content into another
+  extension's contribution.
+- **Host API (v1).** A versioned API is the only way an extension touches the
+  app; every call is checked against that extension's grants. It offers
+  date-bounded read-only queries over records, transactions, holdings, health
+  series and events; the core's ledger-bound facts (value, calculation,
+  provenance); host-run computations (aggregation, period comparison,
+  co-occurrence with minimum samples) so numbers agree with the core; drafts
+  that pass domain validation and the ordinary Confirm and save; namespaced
+  storage with typed tables and migrations; foreground hooks (page opened,
+  record confirmed, import committed, period closed, the last evaluated when
+  the app is next opened) whose output is suggestions or drafts; model calls;
+  and allowlisted network. The manifest declares the API version; an
+  incompatible extension is disabled with an explanation.
+- **Contribution types.** Importers parse a file the owner picked into the
+  existing statement review, labelled with the parsing extension. Fact
+  providers publish named facts with provenance; the Review reading and the
+  assistant may cite them, the model still never writing a number. Enrichers
+  propose categories, merchants or kinds as suggestion chips. Suggestion cards
+  appear on Today and are dismissible. Detail sections add views to record,
+  account and holding pages. Hooks only suggest, or change the extension's own
+  data after the owner confirms.
+- **Composition.** An extension may read another extension's published facts
+  and record kinds after the owner grants that pair; the grant is listed on
+  both extensions' pages and can be revoked. Private storage is never shared.
+  Dependencies are declared; when a provider is disabled or revokes
+  publishing, dependent contributions disappear without failing their
+  extension.
+- **Views and controls.** Views are host-rendered from a vocabulary of cards,
+  metrics, lists, rows, progress, charts (sparkline, bars, calendar heatmap,
+  Sankey) and controls (chips, stepper, toggle, date, single-line text).
+  Controls write the extension's own storage directly or fill a draft;
+  business data still changes only through drafts and Confirm and save.
 - **Package.** A manifest (identity, version, permissions, contributions),
   JavaScript run by an interpreter embedded in the app, and declarative views.
   The host renders views with its own components, so extensions inherit both
@@ -269,8 +305,9 @@ own record kinds, analyses and AI helpers without growing the core domains.
   save; model calls through the configured profile, consent and task budget;
   network only to allowlisted domains after consent, in the foreground; files
   only when the owner picks them. Extensions cannot run in the background or
-  on a schedule, read another extension's data, or write business data
-  directly. Scripts have time, memory and step limits.
+  on a schedule, read another extension's private data or ungranted facts, or
+  write business data directly. Scripts have time, memory and step limits, and
+  per-extension budgets bound run time, model requests and drafts per run.
 - **AI-native.** In the conversation the assistant can draft an extension
   package as a proposal showing its mounts, the permissions it uses, the data it
   never accesses, a preview rendered with sample data, and its manifest and code.
@@ -283,7 +320,10 @@ own record kinds, analyses and AI helpers without growing the core domains.
   untrusted until reviewed. Updates show added permissions before applying.
   Disabling keeps data; uninstalling keeps or deletes it, with export first.
   Failures stay inside the extension's own mount and repeated failures disable
-  it. Each run, draft and permission change leaves an audit entry. Packages,
+  it. A package may carry sample data and expected output; the host runs this
+  contract check, with a preview, before enabling or updating. Each extension's
+  page shows its API compatibility, contract results, budgets, published facts
+  and who may read them. Each run, draft and permission change leaves an audit entry. Packages,
   grants and extension data enter encrypted backups; extension credentials stay
   in app-private storage and are not backed up. There is no marketplace,
   account or sync.

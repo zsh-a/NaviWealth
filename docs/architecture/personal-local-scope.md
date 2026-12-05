@@ -77,7 +77,14 @@ features. The migration became a reduced rewrite, not a port.
    app itself, not the embedded agent runtime. Extensions run on the phone in an
    interpreter embedded in the app, with per-extension capability grants,
    namespaced storage and time, memory and step limits. They mount inside the
-   four tabs and change business data only through confirmed drafts.
+   four tabs and change business data only through confirmed drafts. The
+   owner widened the boundary the same day: a versioned host API (queries,
+   core facts, computations, drafts, storage, foreground hooks), importers,
+   fact providers, enrichers, suggestion cards, detail sections, extension
+   pages one level deep, controls bound to the extension's own storage or a
+   draft, and reading another extension's published facts after a per-pair
+   grant. Background or scheduled runs, native code, direct business writes,
+   new tabs and model-initiated installs or grants remain excluded.
    [Product Scope](../product/product-scope.md#extension-platform) defines the
    boundary. It is consistent with the local-only scope:
    - **No backend.** There is no marketplace, account, sync or remote code

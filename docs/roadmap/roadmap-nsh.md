@@ -618,14 +618,30 @@ Authorized 2026-12-05
 [runtime boundaries](../architecture/agent-runtime-current.md#app-extensions-and-the-assistant)).
 It starts with a physical-device spike of the embedded JavaScript
 interpreter: binary size, startup and memory, and the time, memory and step
-limits. Next comes the planned `navi-extensions` crate (manifest, capability
-grants, namespaced storage, audit). The first mount points are record kinds,
-Today quick log and cards, and Review sections, with General events as the
-first-party extension. Management and detail pages follow, then
-assistant-drafted packages behind explicit install. Exit: permission and
-proposal-only-write contracts, failure isolation, no replay after restart,
-backup/restore of packages and extension data, and the device spike numbers
-recorded.
+limits. Then, in order:
+
+1. The planned `navi-extensions` crate and host API v1: manifest and API
+   version check, capability grants, queries, core facts, computations,
+   drafts, namespaced storage with migrations, foreground hooks, audit and
+   budgets.
+2. First mounts on the API: record kinds, Today quick log and cards, Review
+   sections, with General events moved onto it as the first-party proof.
+3. Contribution types: importers (the WeChat and CMB parsers become
+   first-party importers), fact providers cited by the Review reading,
+   enrichers, suggestion cards and detail sections on records, accounts and
+   holdings.
+4. Views and pages: charts and controls in the view vocabulary, extension
+   pages one level deep.
+5. Composition: per-pair grants to read published facts and record kinds.
+6. Studio and AI: management pages with API compatibility, contract checks,
+   budgets and published facts; assistant-drafted packages behind explicit
+   install.
+
+The browser prototype demonstrates steps 1, 3 and 4 with 订阅追踪 and
+建设银行导入. Exit: permission, proposal-only-write and per-pair grant
+contracts, failure isolation, contract checks gate enable and update, no replay
+after restart, backup/restore of packages and extension data, and the device
+spike numbers recorded.
 
 ## Operating Rules
 

@@ -182,6 +182,11 @@ owns what they may do; this section owns how they meet the assistant runtime.
   request through `navi-assistant`, with the configured profile, its consent,
   Stop and the current task's request and time budget. Extensions never
   receive provider credentials or raw provider responses.
+- **Extension facts.** Facts published by an enabled fact provider join the
+  ledger facts the Review reading and the assistant may cite, with their
+  provenance (extension, version, grant). The model references fact ids; the
+  host fills every figure. Revoking the provider's grant removes the facts
+  from the next request.
 - **Extension tools.** An enabled extension may contribute assistant tools. The
   host registers them as declared tools only while the extension is enabled and
   the backing permission is granted, validates their schemas and bounds their
