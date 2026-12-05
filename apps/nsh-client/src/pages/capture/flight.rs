@@ -113,8 +113,11 @@ pub(super) fn destination(record: &Record) -> Tab {
                 Tab::Records
             }
         }
-        Record::Trade { .. } | Record::Price { .. } | Record::Balance { .. } => Tab::Assets,
-        Record::Note { .. } => Tab::Review,
+        Record::Trade { .. }
+        | Record::Price { .. }
+        | Record::Balance { .. }
+        | Record::Account { .. } => Tab::Assets,
+        Record::Note { .. } | Record::Budget { .. } => Tab::Review,
     }
 }
 

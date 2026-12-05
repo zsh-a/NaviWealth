@@ -87,6 +87,14 @@ fn open_record(
                 record: Rc::new(record.clone()),
             });
         }
+        Record::Account { account, .. } => {
+            if crate::data::finance::accounts_snapshot().contains(account) {
+                nav::push(Route::Account(account.to_string()));
+            } else {
+                crate::ui::toast::show_toast(s().error_transaction_missing, None);
+            }
+        }
+        Record::Budget { .. } => {}
         Record::Balance { .. } | Record::Price { .. } => {
             nav::push(Route::SavedObservation {
                 id,

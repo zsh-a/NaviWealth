@@ -652,6 +652,12 @@ fn valid_records(records: &[Record], confirmed: bool) -> bool {
                 security, price, ..
             } => !security.trim().is_empty() && security.len() <= 512 && *price >= 0,
             Record::Note { text, .. } => crate::domain::review::valid_note(text),
+            Record::Account {
+                account, purpose, ..
+            } => account.is_cash() && account.kind() == purpose.kind(),
+            Record::Budget { monthly, .. } => {
+                monthly.is_none_or(crate::domain::capture::valid_budget)
+            }
         })
 }
 

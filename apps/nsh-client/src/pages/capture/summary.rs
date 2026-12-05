@@ -671,6 +671,16 @@ pub(super) fn edit_value(
         ),
         Record::Price { price, .. } => (s().holding_price, "price", holdings::format_units(*price)),
         Record::Note { text, .. } => (s().review_note, "text", text.clone()),
+        Record::Account { account, .. } => (
+            crate::i18n::catalog::copy("Account name", "账户名称"),
+            "name",
+            account.name().to_owned(),
+        ),
+        Record::Budget { monthly, .. } => (
+            crate::i18n::catalog::copy("Monthly budget", "每月预算"),
+            "monthly",
+            monthly.map(money::format).unwrap_or_default(),
+        ),
     };
     let value = signal(current);
     // Secondary inline fields so owners can fix meal slot/grams or money payee/date locally.
@@ -884,6 +894,30 @@ pub(super) fn edit_value(
                     }
                     Some(Record::Note { text, .. }) if crate::data::notes::valid(written) => {
                         *text = written.into()
+                    }
+                    Some(Record::Account { account, .. }) => {
+                        let Ok(renamed) = navi_finance::account::Account::new_in(
+                            account.kind(),
+                            written,
+                            account.currency(),
+                        ) else {
+                            error.set(Some(s().error_name.into()));
+                            return;
+                        };
+                        *account = renamed;
+                    }
+                    Some(Record::Budget { monthly, .. }) => {
+                        if written.trim().is_empty() {
+                            *monthly = None;
+                        } else {
+                            let Some(value) = money::parse(written, false)
+                                .filter(|v| crate::domain::capture::valid_budget(*v))
+                            else {
+                                error.set(Some(s().error_transaction.into()));
+                                return;
+                            };
+                            *monthly = Some(value);
+                        }
                     }
                     Some(Record::Money { .. }) => {
                         error.set(Some(s().capture_need_amount.into()));

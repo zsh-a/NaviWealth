@@ -484,6 +484,9 @@ pub fn confirm_review(draft: &Draft) -> Result<CaptureUndo, String> {
     if has_money {
         super::settings::save_ledger_defaults(preferences);
     }
+    if let Some(budget) = undo.budget_change() {
+        super::settings::save_monthly_budget(budget);
+    }
     refresh_records();
     Ok(undo)
 }

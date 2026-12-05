@@ -23,6 +23,7 @@ pub enum CaptureIssue {
     InvalidTrade,
     ExistingPrice,
     ExistingNote,
+    ExistingAccount,
     InvalidDate,
     Overflow,
 }
@@ -332,6 +333,15 @@ pub fn record_issue(draft: &Draft, index: usize) -> Option<CaptureIssue> {
         Record::Note { day, .. } => {
             (!crate::data::notes::between(*day, *day).is_empty()).then_some(ExistingNote)
         }
+        Record::Account { day, account, .. } => {
+            if *day > clock::today() {
+                return Some(InvalidDate);
+            }
+            finance::accounts_snapshot()
+                .iter()
+                .any(|a| a.name().eq_ignore_ascii_case(account.name()))
+                .then_some(ExistingAccount)
+        }
         _ => None,
     }
 }
@@ -424,6 +434,15 @@ pub struct CaptureUndo {
     // A subsequent reconciliation depends on all earlier cash postings.
     balance_days: HashMap<Account, jiff::civil::Date>,
     balance_checks: Vec<repository::BalanceCheck>,
+    /// The monthly budget before and after this batch, when it changed it.
+    budget: Option<(Option<i64>, Option<i64>)>,
+}
+
+impl CaptureUndo {
+    /// The budget this batch set, applied once its transaction has committed.
+    pub fn budget_change(&self) -> Option<Option<i64>> {
+        self.budget.map(|(_, after)| after)
+    }
 }
 
 pub(super) fn commit(c: &Connection, draft: &Draft) -> Result<CaptureUndo, String> {
@@ -455,6 +474,7 @@ fn commit_in(
         trade_history: HashMap::new(),
         balance_days: HashMap::new(),
         balance_checks: Vec::new(),
+        budget: None,
     };
     let original = tx.query_row(
         "SELECT body FROM capture_drafts WHERE id=?1",
@@ -474,10 +494,12 @@ fn commit_in(
     // Baseline balances are compared against what was shown. Within the batch,
     // apply all cash-producing entries before dated balance reconciliations.
     let mut ordered: Vec<_> = draft.records.iter().enumerate().collect();
+    // New accounts exist before anything in the batch posts to them.
     ordered.sort_by_key(|(_, r)| match r {
-        Record::Trade { day, .. } => (0, Some(*day)),
-        Record::Balance { day, .. } => (2, Some(*day)),
-        _ => (1, None),
+        Record::Account { .. } => (0, None),
+        Record::Trade { day, .. } => (1, Some(*day)),
+        Record::Balance { day, .. } => (3, Some(*day)),
+        _ => (2, None),
     });
     for (i, record) in ordered {
         let id = super::record_id(&draft.id, i);
@@ -618,6 +640,33 @@ fn commit_in(
                 undo.written
                     .push(Written::Price(q, quote_revision(&tx, &held.id, *day)?));
             }
+            Record::Account {
+                day,
+                account,
+                purpose,
+                opening,
+            } => {
+                if !repository::create_if_new_with_purpose(&tx, account, *purpose)? {
+                    return Err("account exists".into());
+                }
+                if let Some(actual) = opening {
+                    vacant_id(&tx, &id)?;
+                    let check = repository::BalanceCheck {
+                        id,
+                        account: account.clone(),
+                        actual: *actual,
+                        day: day.0,
+                        checked_at: today.0.to_datetime(clock::zoned(clock::now_ms()).time()),
+                    };
+                    let adjustment = repository::confirm_balance_in_transaction(&tx, &check, 0)?;
+                    undo.written.push(Written::Balance(check, adjustment));
+                }
+            }
+            Record::Budget { monthly, .. } => {
+                // The budget is a preference outside SQLite: it changes only after this
+                // transaction commits, and the receipt keeps the value it replaced.
+                undo.budget = Some((super::super::settings::monthly_budget(), *monthly));
+            }
             Record::Note { day, text } => {
                 if !crate::data::notes::valid(text) {
                     return Err("invalid review note".into());
@@ -684,9 +733,17 @@ fn quote_revision(c: &Connection, security: &str, day: Day) -> rusqlite::Result<
     c.query_row("SELECT max(id) FROM finance_price_audit WHERE kind='manual_quote' AND item_key=?1 AND day=?2",params![security,day.to_string()],|r|r.get(0))
 }
 pub fn undo(receipt: &CaptureUndo) -> Result<(), String> {
+    if let Some((_, after)) = receipt.budget
+        && super::super::settings::monthly_budget() != after
+    {
+        return Err("budget changed".into());
+    }
     db::with(|c| undo_in(c, receipt))
         .ok_or("database unavailable")?
         .map_err(|e| e.to_string())?;
+    if let Some((before, _)) = receipt.budget {
+        super::super::settings::save_monthly_budget(before);
+    }
     refresh_records();
     Ok(())
 }
@@ -823,5 +880,7 @@ fn remove_entry(tx: &Transaction<'_>, entry: &journal::Transaction) -> BatchResu
     Ok(())
 }
 
+#[cfg(test)]
+mod proposal_tests;
 #[cfg(test)]
 mod tests;

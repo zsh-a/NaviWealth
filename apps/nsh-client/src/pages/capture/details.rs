@@ -16,7 +16,9 @@ pub(super) fn day(record: &Record) -> crate::domain::meal::Day {
         | Record::Trade { day, .. }
         | Record::Balance { day, .. }
         | Record::Price { day, .. }
-        | Record::Note { day, .. } => *day,
+        | Record::Note { day, .. }
+        | Record::Account { day, .. }
+        | Record::Budget { day, .. } => *day,
     }
 }
 
@@ -71,6 +73,19 @@ pub(super) fn headline(record: &Record) -> (Icon, &'static str, String) {
             currency::unit_price(*price, *currency),
         ),
         Record::Note { text, .. } => (Icon::Pencil, copy("Review note", "回顾备注"), text.clone()),
+        Record::Account { account, .. } => (
+            Icon::Bank,
+            copy("New account", "新建账户"),
+            account.name().to_owned(),
+        ),
+        Record::Budget { monthly, .. } => (
+            Icon::Target,
+            copy("Monthly budget", "每月预算"),
+            monthly.map_or_else(
+                || copy("Remove", "移除").to_owned(),
+                |v| currency::format(v, navi_finance::currency::Currency::CNY),
+            ),
+        ),
     }
 }
 
@@ -93,6 +108,8 @@ pub(super) fn extended(
         Record::Balance { .. } => s().actual_balance,
         Record::Price { .. } => s().holding_price,
         Record::Note { .. } => copy("Edit review note", "修改回顾备注"),
+        Record::Account { .. } => copy("Account name", "账户名称"),
+        Record::Budget { .. } => copy("Monthly budget", "每月预算"),
         _ => return view().into_element(),
     };
     let date = day(record);
@@ -119,11 +136,13 @@ pub(super) fn extended(
         .child(edit_figure(
             view().child(
                 text(value)
-                    .typo(if matches!(record, Record::Note { .. }) {
-                        Type::Body
-                    } else {
-                        Type::Lead
-                    })
+                    .typo(
+                        if matches!(record, Record::Note { .. } | Record::Account { .. }) {
+                            Type::Body
+                        } else {
+                            Type::Lead
+                        },
+                    )
                     .tabular_nums()
                     .text_color(color::INK),
             ),
@@ -206,7 +225,43 @@ pub(super) fn extended(
                     .text_color(color::MUTED),
             )
             .into_element(),
-
+        Record::Account {
+            account,
+            purpose,
+            opening,
+            ..
+        } => body
+            .child(line(
+                copy("Type", "类型"),
+                crate::ui::account_purpose::label(*purpose).to_owned(),
+                false,
+            ))
+            .child(line(
+                copy("Currency", "币种"),
+                account.currency().to_string(),
+                false,
+            ))
+            .child(line(
+                copy("Opening balance", "期初余额"),
+                opening.map_or_else(
+                    || copy("Not stated", "未说明").to_owned(),
+                    |v| currency::format(assets::displayed(account, v), account.currency()),
+                ),
+                false,
+            ))
+            .into_element(),
+        Record::Budget { .. } => body
+            .child(
+                text(|| {
+                    copy(
+                        "Replaces the current monthly spending budget when saved.",
+                        "保存后替换当前的每月支出预算。",
+                    )
+                })
+                .typo(Type::Caption)
+                .text_color(color::MUTED),
+            )
+            .into_element(),
         _ => body.into_element(),
     }
 }
@@ -223,6 +278,10 @@ pub(super) fn issue(draft: &Draft, index: usize) -> Option<impl IntoElement> {
         ExistingPrice => copy(
             "A manual price already exists for this date. Edit it in Prices & rates.",
             "这一天已有手动价格，请到价格与汇率中修改。",
+        ),
+        ExistingAccount => copy(
+            "An account with this name already exists. Name the new account differently.",
+            "已有同名账户，请给新账户换个名字。",
         ),
         ExistingNote => copy(
             "This day already has a note. Open Review to edit it.",

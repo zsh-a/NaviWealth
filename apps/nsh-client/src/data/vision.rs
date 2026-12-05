@@ -498,6 +498,10 @@ pub(super) fn record_context(
         Record::Price {day,security,currency,price} => json!({"kind":"price","day":day,
             "price":{"security":security,"currency":currency,"unit_price":format_units(*price)}}),
         Record::Note {day,text} => json!({"kind":"note","day":day,"note":text}),
+        Record::Account {day,account,purpose,opening} => json!({"kind":"account","day":day,
+            "account":{"name":account.name(),"purpose":purpose,"currency":account.currency(),
+                "opening":opening.map(|v| format(assets::displayed(account,v)))}}),
+        Record::Budget {day,monthly} => json!({"kind":"budget","day":day,"budget":{"monthly":monthly.map(format)}}),
     }).collect::<Vec<_>>();
     payload["current_records"] = json!(records);
 }

@@ -59,6 +59,8 @@ fn fields(record: &Record) -> &'static [&'static str] {
         Record::Balance { .. } => &["day", "account", "actual"],
         Record::Price { .. } => &["day", "security", "price", "currency"],
         Record::Note { .. } => &["day", "text"],
+        Record::Account { .. } => &["day", "name", "purpose", "currency", "opening"],
+        Record::Budget { .. } => &["day", "monthly"],
     }
 }
 
