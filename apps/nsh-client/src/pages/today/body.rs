@@ -414,7 +414,18 @@ pub fn body_overview(day: Day) -> impl IntoElement {
                         s().log_weight.into()
                     }
                 })
-                .on_press(move || sheets.weight.set(Some(day))),
+                .on_press(move || {
+                    if weights::on(day).is_some() {
+                        sheets.weight.set(Some(day));
+                    } else {
+                        // New weights are spoken or photographed; the form only edits.
+                        close();
+                        crate::pages::assistant::ask(crate::i18n::catalog::copy(
+                            "My weight today: ",
+                            "今天体重 ",
+                        ));
+                    }
+                }),
         );
     task_sheet(
         move || sheets.body.get().is_some(),

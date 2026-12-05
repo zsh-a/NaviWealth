@@ -181,13 +181,10 @@ fn ytd_uses_the_first_complete_date_and_keeps_earlier_fx_gaps_inspectable() -> R
 fn first_balance_creates_one_daily_snapshot_and_history_pages_older_revisions() -> Result<(), String>
 {
     let dir = tempfile::tempdir().unwrap();
+    seed_accounts(dir.path(), &[("资产:Cash", None)]);
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
     app.press("label:Assets")?;
-    app.press("text:Add account")?;
-    app.type_text("label:Account name", "Cash")?;
-    app.press("Create account")?;
-    app.wait_for_gone("task-sheet", GONE)?;
-    app.press("Set opening balance")?;
+    app.press("label:Cash, Set opening balance")?;
     app.type_text("label:Actual balance", "100.00")?;
     app.press("Review difference")?;
     app.press("Confirm balance")?;

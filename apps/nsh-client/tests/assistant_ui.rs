@@ -171,7 +171,7 @@ fn photos_are_staged_locally_without_a_model_and_can_be_removed() -> Result<(), 
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), Some(network.clone()));
     picks_a_photo(&mut app);
     app.press("label:Conversation")?;
-    app.press("label:Attach or add manually")?;
+    app.press("label:Add to conversation")?;
     app.press("text:Add photos")?;
     app.wait_for("label:Remove photo")?;
     app.press("label:Back")?;
@@ -179,10 +179,14 @@ fn photos_are_staged_locally_without_a_model_and_can_be_removed() -> Result<(), 
     app.wait_for("label:Remove photo")?;
     app.press("label:Remove photo")?;
     assert!(network.requests().is_empty());
-    app.press("label:Attach or add manually")?;
-    app.wait_for("Meal by hand")?;
-    app.wait_for("Transaction by hand")?;
-    app.wait_for("Weight by hand")?;
+    app.press("label:Add to conversation")?;
+    app.wait_for("Favorite meals")?;
+    for removed in ["Meal by hand", "Transaction by hand", "Weight by hand"] {
+        assert!(
+            !app.shows(removed),
+            "V5 has no manual entry forms: {removed}"
+        );
+    }
     Ok(())
 }
 
@@ -221,7 +225,7 @@ fn composer_stays_in_a_small_keyboard_sized_viewport_with_large_text() -> Result
         "composer stays above keyboard: {:?}",
         composer.bounds
     );
-    assert!(app.screen().enabled("label:Attach or add manually")?);
+    assert!(app.screen().enabled("label:Add to conversation")?);
     assert_eq!(
         app.screen().input_text("label:Message")?,
         Some("A note to finish later")
@@ -258,7 +262,7 @@ fn reported_keyboard_lifts_composer_when_android_keeps_full_root_height() -> Res
         "composer must meet IME, got {}",
         bottom(&app)
     );
-    assert!(app.screen().enabled("label:Attach or add manually")?);
+    assert!(app.screen().enabled("label:Add to conversation")?);
     app.set_environment("keyboard hidden", |environment| {
         environment.keyboard_height = Points(0.0)
     })?;

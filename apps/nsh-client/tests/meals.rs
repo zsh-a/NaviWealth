@@ -26,7 +26,7 @@ fn logging_without_an_account_explains_the_setup() -> Result<(), String> {
 #[test]
 fn a_meal_added_by_hand_counts_toward_today() -> Result<(), String> {
     let dir = tempfile::tempdir().unwrap();
-    let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
+    let (mut app, _) = start_legacy_in(Some(dir.path()), Vec::new(), None);
     open_manual(&mut app, "Manual meal")?;
     app.wait_for("text:e.g. Beef noodle soup")?;
     app.type_text("text:e.g. Beef noodle soup", "Rice")?;
@@ -240,7 +240,7 @@ fn legacy_meals_move_into_the_database_and_survive_a_restart() -> Result<(), Str
 #[test]
 fn a_recent_food_fills_the_new_food() -> Result<(), String> {
     let dir = tempfile::tempdir().unwrap();
-    let (mut app, _) = start_in(Some(dir.path()), pasta_today(), None);
+    let (mut app, _) = start_legacy_in(Some(dir.path()), pasta_today(), None);
     app.wait_for("text:300")?;
     open_manual(&mut app, "Manual meal")?;
     app.wait_for("Recent")?;
@@ -288,7 +288,7 @@ fn the_api_key_is_kept_apart_from_the_settings() -> Result<(), String> {
 
 #[test]
 fn a_food_without_nutrition_is_not_saved_as_zero() -> Result<(), String> {
-    let (mut app, _) = start(Vec::new(), None);
+    let (mut app, _) = start_legacy(Vec::new(), None);
     open_manual(&mut app, "Manual meal")?;
     app.wait_for("text:e.g. Beef noodle soup")?;
     app.type_text("text:e.g. Beef noodle soup", "Tea")?;
@@ -306,7 +306,7 @@ fn a_food_without_nutrition_is_not_saved_as_zero() -> Result<(), String> {
 #[test]
 fn more_nutrition_edits_save_and_persist() -> Result<(), String> {
     let dir = tempfile::tempdir().unwrap();
-    let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
+    let (mut app, _) = start_legacy_in(Some(dir.path()), Vec::new(), None);
     open_manual(&mut app, "Manual meal")?;
     app.wait_for("text:e.g. Beef noodle soup")?;
     app.type_text("text:e.g. Beef noodle soup", "Oats")?;
@@ -598,7 +598,7 @@ fn body_profile_birth_date_copy_and_calendar_are_available_in_chinese() -> Resul
 #[test]
 fn failed_manual_save_preserves_the_editor_and_can_be_retried() -> Result<(), String> {
     let dir = tempfile::tempdir().unwrap();
-    let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
+    let (mut app, _) = start_legacy_in(Some(dir.path()), Vec::new(), None);
     let dialogs = storage_dialogs(&mut app);
     let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
     db.execute_batch("CREATE TRIGGER reject_meal BEFORE INSERT ON meals BEGIN SELECT RAISE(ABORT,'full disk'); END;").unwrap();

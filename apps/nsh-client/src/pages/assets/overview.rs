@@ -14,42 +14,10 @@ use crate::{
     },
 };
 
-#[derive(Clone, Copy, PartialEq)]
-enum Panel {
-    Menu,
-    Account,
-    Holding,
-}
-
 pub fn assets_tab() -> impl IntoElement {
     let menu = signal(false);
-    let create = signal(false);
-    let holding = signal(None::<String>);
-    let panel = signal(Panel::Menu);
-    let typing_account = signal(true);
-    let sheet_open = move || {
-        (menu.get() || create.get() || holding.with(Option::is_some))
-            && nav::tab() == nav::Tab::Assets
-            && nav::open().is_empty()
-    };
-    let finish = move || {
-        batch(|| {
-            menu.set(false);
-            create.set(false);
-            holding.set(None);
-        })
-    };
-    effect(move || {
-        // Keep the last panel mounted while the sheet animates out. Only a
-        // task entered through Manage has a menu to return to.
-        if create.get() {
-            panel.set(Panel::Account);
-        } else if holding.with(Option::is_some) {
-            panel.set(Panel::Holding);
-        } else if menu.get() {
-            panel.set(Panel::Menu);
-        }
-    });
+    let sheet_open = move || menu.get() && nav::tab() == nav::Tab::Assets && nav::open().is_empty();
+    let finish = move || menu.set(false);
     let list = element_ref();
     let seen = stored(untracked(|| nav::retap_count(nav::Tab::Assets)));
     effect(move || {
@@ -65,7 +33,7 @@ pub fn assets_tab() -> impl IntoElement {
         }
     });
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
-    crate::preview::assets_opened(menu, holding);
+    crate::preview::assets_opened(menu);
     view()
         .flex_1()
         .relative()
@@ -118,8 +86,8 @@ pub fn assets_tab() -> impl IntoElement {
                                 })
                                 .body(|| {
                                     copy(
-                                        "Add a cash account or holding to track net worth automatically.",
-                                        "添加资金账户或投资持仓后，净资产会自动汇总。",
+                                        "Net worth comes from your accounts and holdings. Tell AI about a bank card, wallet or cash, or import a statement.",
+                                        "净资产由账户与持仓推导。告诉 AI 你的银行卡、钱包或现金，或导入账单。",
                                     )
                                     .into()
                                 })
@@ -129,17 +97,17 @@ pub fn assets_tab() -> impl IntoElement {
                                         .gap_2()
                                         .child(
                                             Btn::primary()
-                                                .label(|| s().add_account.into())
-                                                .on_press(move || {
-                                                    create.set(true);
+                                                .label(|| ask_label().into())
+                                                .on_press(|| {
+                                                    crate::pages::assistant::ask(ask_prefill())
                                                 }),
                                         )
                                         .child(
-                                            Btn::ghost().label(|| s().add_holding.into()).on_press(
-                                                move || {
-                                                    holding.set(Some(String::new()));
-                                                },
-                                            ),
+                                            Btn::ghost()
+                                                .label(|| {
+                                                    crate::i18n::statement_import::title().into()
+                                                })
+                                                .on_press(|| nav::push(Route::StatementImport)),
                                         ),
                                 )
                                 .into_element();
@@ -262,19 +230,11 @@ pub fn assets_tab() -> impl IntoElement {
         .child(task_host_with_keyboard(
             sheet_open,
             finish,
-            move || panel.get() == Panel::Account && typing_account.get(),
+            || false,
             move || {
                 dynamic(move || {
-                    let panel = panel.get();
-                    untracked(move || match panel {
-                        Panel::Account => {
-                            editor::account_task(create, None, typing_account, finish)
-                                .into_element()
-                        }
-                        Panel::Holding => {
-                            super::super::holdings::trade_task(holding, finish).into_element()
-                        }
-                        Panel::Menu => fitted_task_sheet(
+                    untracked(move || {
+                        fitted_task_sheet(
                             sheet_open,
                             finish,
                             sheet_header(
@@ -289,18 +249,34 @@ pub fn assets_tab() -> impl IntoElement {
                                     || copy("Add", "添加"),
                                     vec![
                                         action_menu_row(
-                                            Icon::Wallet,
-                                            || s().add_account,
-                                            Some(|| s().manage_add_account_note),
+                                            Icon::Conversation,
+                                            ask_label,
+                                            Some(|| {
+                                                copy(
+                                                    "An account, a buy or a budget, in one sentence; you confirm the card before it saves",
+                                                    "账户、买入或预算，说一句话；确认卡片后才保存",
+                                                )
+                                            }),
                                             None,
-                                            move || create.set(true),
+                                            move || {
+                                                finish();
+                                                crate::pages::assistant::ask(ask_prefill());
+                                            },
                                         ),
                                         action_menu_row(
-                                            Icon::Plus,
-                                            || s().add_holding,
-                                            Some(|| s().manage_add_holding_note),
+                                            Icon::Receipt,
+                                            crate::i18n::statement_import::title,
+                                            Some(|| {
+                                                copy(
+                                                    "From a file; results become a draft to confirm",
+                                                    "从文件导入，结果先成为待确认草稿",
+                                                )
+                                            }),
                                             None,
-                                            move || holding.set(Some(String::new())),
+                                            move || {
+                                                finish();
+                                                nav::push(Route::StatementImport);
+                                            },
                                         ),
                                     ],
                                 ))
@@ -345,10 +321,19 @@ pub fn assets_tab() -> impl IntoElement {
                                 })),
                             view(),
                         )
-                        .into_element(),
+                        .into_element()
                     })
                 })
                 .into_element()
             },
         ))
+}
+
+/// The Assets add action: accounts, holdings and trades start as a sentence to the AI.
+fn ask_label() -> &'static str {
+    copy("Tell AI what to add", "告诉 AI 要添加什么")
+}
+
+fn ask_prefill() -> &'static str {
+    copy("Add ", "加一个")
 }

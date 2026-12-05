@@ -8,8 +8,6 @@ pub(super) static STRINGS: Strings = Strings {
     manage_assets: "Manage",
     asset_history: "Asset changes",
     closed_holdings: "Closed holdings",
-    manage_add_account_note: "Cash, bank or credit card",
-    manage_add_holding_note: "Search by name or code",
     no_closed_holdings: "No closed holdings",
     cash_accounts: "Cash accounts",
     debt_accounts: "Debts",

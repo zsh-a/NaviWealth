@@ -308,7 +308,7 @@ fn photo_run_details_show_reasoning_and_each_tool_outcome_after_restart() -> Res
     let (mut app, storage) = start_in(Some(dir.path()), provider.account(), None);
     picks_a_photo(&mut app);
     app.press("label:Conversation")?;
-    app.press("label:Attach or add manually")?;
+    app.press("label:Add to conversation")?;
     app.press("text:Add photos")?;
     app.wait_for("label:Remove photo")?;
     app.press("label:Send message")?;
@@ -390,7 +390,7 @@ fn minimal_multi_food_meal_photo_succeeds_without_errors_and_surfaces_specific_f
     let (mut app, _) = start_in(Some(dir.path()), provider.account(), None);
     picks_a_photo(&mut app);
     app.press("label:Conversation")?;
-    app.press("label:Attach or add manually")?;
+    app.press("label:Add to conversation")?;
     app.press("text:Add photos")?;
     app.wait_for("label:Remove photo")?;
     app.press("label:Send message")?;
@@ -584,12 +584,14 @@ fn structured_records_survive_restart_then_edit_save_and_undo_without_recognitio
         Reply::Text("The meal and payment were saved."),
     ]);
     let dir = tempfile::tempdir().unwrap();
+    seed_accounts(
+        dir.path(),
+        &[(
+            "资产:Cash",
+            Some(navi_finance::account::AccountPurpose::Bank),
+        )],
+    );
     let (mut app, storage) = start_in(Some(dir.path()), provider.account(), None);
-    app.press("label:Assets")?;
-    app.press("Add account")?;
-    app.type_text("label:Account name", "Cash")?;
-    app.press("Create account")?;
-    app.wait_for("Account added")?;
     app.press("label:Conversation")?;
     send(
         &mut app,
@@ -967,7 +969,7 @@ fn image_questions_restart_revision_and_receipt_share_one_conversation() -> Resu
     let (mut app, storage) = start_in(Some(dir.path()), provider.account(), None);
     picks_a_photo(&mut app);
     app.press("label:Conversation")?;
-    app.press("label:Attach or add manually")?;
+    app.press("label:Add to conversation")?;
     app.press("text:Add photos")?;
     app.wait_for("label:Remove photo")?;
     app.press("label:Send message")?;
@@ -1053,7 +1055,7 @@ fn image_only_interruption_retries_one_user_turn_and_creates_one_card() -> Resul
     let (mut app, _) = start_in(Some(dir.path()), provider.account(), None);
     picks_a_photo(&mut app);
     app.press("label:Conversation")?;
-    app.press("label:Attach or add manually")?;
+    app.press("label:Add to conversation")?;
     app.press("text:Add photos")?;
     app.wait_for("label:Remove photo")?;
     app.press("label:Send message")?;

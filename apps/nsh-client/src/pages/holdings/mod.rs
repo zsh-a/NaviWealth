@@ -17,7 +17,7 @@ use crate::{
     },
 };
 pub(in crate::pages) use editor::trade_edit_editor;
-pub use editor::{trade_editor, trade_task};
+pub use editor::trade_editor;
 pub(crate) use list::closed_holdings;
 pub use list::{closed_page, section};
 use navi_finance::{
@@ -241,7 +241,14 @@ pub(crate) fn holding_page_with_receipt(id: &str, initial_trade: Option<String>)
                                             currency,
                                             unrealized,
                                             &p,
-                                            move || trade.set(Some(id.get())),
+                                            {
+                                                let name = sec.name.clone();
+                                                move || {
+                                                    crate::pages::assistant::ask(&format!(
+                                                        "{name} "
+                                                    ))
+                                                }
+                                            },
                                         ))
                                         .child(
                                             (p.quantity > 0 || p.realized != 0 || p.dividends != 0)

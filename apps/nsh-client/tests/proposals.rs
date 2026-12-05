@@ -46,6 +46,12 @@ fn an_account_and_a_budget_card_save_together_and_undo() -> Result<(), String> {
         !before.contains(&hsbc),
         "nothing is written before confirmation"
     );
+    // A failed write leaves nothing behind and the card can be confirmed again.
+    db.execute_batch("CREATE TRIGGER fail_open BEFORE INSERT ON finance_postings BEGIN SELECT RAISE(ABORT,'disk full'); END;").unwrap();
+    app.press("Confirm and save (2)")?;
+    app.wait_for("Confirm and save (2)")?;
+    assert_eq!(accounts(), before);
+    db.execute_batch("DROP TRIGGER fail_open").unwrap();
     app.press("Confirm and save (2)")?;
     app.wait_for("Saved 2 records")?;
     assert!(accounts().contains(&hsbc));

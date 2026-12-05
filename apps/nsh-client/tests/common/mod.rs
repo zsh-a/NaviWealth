@@ -431,22 +431,12 @@ pub fn money_record(amount: &str) -> Value {
             "category":"支出:餐饮","time":null,"payee":"Lunch shop","note":""}})
 }
 
+/// Opens a manual editor through the legacy desktop capture harness (`start_legacy*`). The
+/// product has no creation forms; the editors themselves remain for editing saved records.
 pub fn open_manual(app: &mut Headless, kind: &str) -> Result<(), String> {
-    if app.screen().enabled("label:New entry").is_ok() {
-        app.press("label:New entry")?;
-        app.press("Enter manually")?;
-        app.press(kind)?;
-    } else {
-        if app.screen().enabled("label:Message").is_err() {
-            app.press("label:Conversation")?;
-        }
-        app.press("label:Attach or add manually")?;
-        app.press(match kind {
-            "Meal" | "Manual meal" => "Meal by hand",
-            "Weight" | "Log weight" => "Weight by hand",
-            _ => "Transaction by hand",
-        })?;
-    }
+    app.press("label:New entry")?;
+    app.press("Enter manually")?;
+    app.press(kind)?;
     Ok(())
 }
 
@@ -498,5 +488,28 @@ impl ConversationNavigation for Headless {
             self.wait_for("label:Conversation")?;
         }
         Ok(())
+    }
+}
+
+/// Creates the app's database under `dir` (one start and stop) and opens it, so a flow can
+/// seed what V5 only adds through AI cards: accounts, holdings and trades.
+pub fn prepared_db(dir: &Path) -> rusqlite::Connection {
+    drop(start_in(Some(dir), Vec::new(), None));
+    rusqlite::Connection::open(database_in(dir)).expect("the database opens")
+}
+
+/// Seeds own accounts as an accepted account card would: `type:name` with an optional purpose.
+pub fn seed_accounts(
+    dir: &Path,
+    accounts: &[(&str, Option<navi_finance::account::AccountPurpose>)],
+) {
+    let db = prepared_db(dir);
+    for (name, purpose) in accounts {
+        let account = navi_finance::account::Account::parse(name).expect("a valid account");
+        navi_finance::repository::create_account(&db, &account).expect("the account is created");
+        if purpose.is_some() {
+            navi_finance::repository::set_account_purpose(&db, &account, *purpose)
+                .expect("the purpose is kept");
+        }
     }
 }

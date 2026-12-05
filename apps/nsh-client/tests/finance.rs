@@ -36,7 +36,7 @@ fn first_expense(app: &mut Headless) -> Result<(), String> {
 #[test]
 fn expense_income_and_transfer_share_one_balanced_persistent_journal() -> Result<(), String> {
     let dir = tempfile::tempdir().unwrap();
-    let (mut app, _) = start_in(Some(dir.path()), pasta_today(), None);
+    let (mut app, _) = start_legacy_in(Some(dir.path()), pasta_today(), None);
     first_expense(&mut app)?;
     open_new(&mut app)?;
     app.press("Income")?;
@@ -87,7 +87,7 @@ fn expense_income_and_transfer_share_one_balanced_persistent_journal() -> Result
     app.wait_for("label:Tomato pasta, 300 kcal")?;
     app.wait_for_gone("label:/^Lunch shop, /", GONE)?;
     drop(app);
-    let (mut again, _) = start_in(Some(dir.path()), Vec::new(), None);
+    let (mut again, _) = start_legacy_in(Some(dir.path()), Vec::new(), None);
     again.wait_for("label:/^Lunch shop, −¥31.50/")?;
     assert_eq!(stored(dir.path()), entries);
     Ok(())
@@ -96,7 +96,7 @@ fn expense_income_and_transfer_share_one_balanced_persistent_journal() -> Result
 #[test]
 fn invalid_money_does_not_write_and_cancel_discards_new_accounts() -> Result<(), String> {
     let dir = tempfile::tempdir().unwrap();
-    let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
+    let (mut app, _) = start_legacy_in(Some(dir.path()), Vec::new(), None);
     open_new(&mut app)?;
     app.type_text("label:Amount", "1.005")?;
     app.press("Account")?;
@@ -123,7 +123,7 @@ fn invalid_money_does_not_write_and_cancel_discards_new_accounts() -> Result<(),
 #[test]
 fn edited_date_is_reachable_from_calendar_and_delete_can_be_undone() -> Result<(), String> {
     let dir = tempfile::tempdir().unwrap();
-    let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
+    let (mut app, _) = start_legacy_in(Some(dir.path()), Vec::new(), None);
     first_expense(&mut app)?;
     app.press("label:/^Lunch shop, −¥31.50/")?;
     let previous = today().plus_days(-1);
@@ -160,7 +160,7 @@ fn edited_date_is_reachable_from_calendar_and_delete_can_be_undone() -> Result<(
 fn delete_is_visible_above_the_keyboard_and_cancel_keeps_unsaved_changes() -> Result<(), String> {
     use nsh_core::geometry::{Points, Size};
     let dir = tempfile::tempdir().unwrap();
-    let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
+    let (mut app, _) = start_legacy_in(Some(dir.path()), Vec::new(), None);
     first_expense(&mut app)?;
     app.press("label:/^Lunch shop, −¥31.50/")?;
     app.set_viewport(Size::new(Points(360.0), Points(640.0)))?;
@@ -203,7 +203,7 @@ fn delete_is_visible_above_the_keyboard_and_cancel_keeps_unsaved_changes() -> Re
 #[test]
 fn failed_delete_and_failed_undo_can_retry_without_partial_postings() -> Result<(), String> {
     let dir = tempfile::tempdir().unwrap();
-    let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
+    let (mut app, _) = start_legacy_in(Some(dir.path()), Vec::new(), None);
     first_expense(&mut app)?;
     let original = stored(dir.path());
     let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
@@ -232,7 +232,7 @@ fn failed_delete_and_failed_undo_can_retry_without_partial_postings() -> Result<
 #[test]
 fn undo_refuses_to_overwrite_a_newer_transaction_with_the_same_identity() -> Result<(), String> {
     let dir = tempfile::tempdir().unwrap();
-    let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
+    let (mut app, _) = start_legacy_in(Some(dir.path()), Vec::new(), None);
     first_expense(&mut app)?;
     let mut newer = stored(dir.path())[0].clone();
     app.press("label:/^Lunch shop, −¥31.50/")?;
@@ -253,7 +253,7 @@ fn unreadable_database_blocks_capture_instead_of_saving_to_memory() -> Result<()
     let dir = tempfile::tempdir().unwrap();
     // First find the runtime's private data directory, then replace the DB with
     // known invalid bytes while it is closed. Startup must preserve those bytes.
-    let (app, _) = start_in(Some(dir.path()), Vec::new(), None);
+    let (app, _) = start_legacy_in(Some(dir.path()), Vec::new(), None);
     let path = database_in(dir.path());
     drop(app);
     std::fs::write(&path, b"not a SQLite database").unwrap();
@@ -270,7 +270,7 @@ fn unreadable_database_blocks_capture_instead_of_saving_to_memory() -> Result<()
 #[test]
 fn failed_save_keeps_editor_open_and_retry_writes_exactly_once() -> Result<(), String> {
     let dir = tempfile::tempdir().unwrap();
-    let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
+    let (mut app, _) = start_legacy_in(Some(dir.path()), Vec::new(), None);
     let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
     db.execute_batch("CREATE TRIGGER reject_second_posting BEFORE INSERT ON finance_postings WHEN NEW.position = 1 BEGIN SELECT RAISE(ABORT, 'simulated full disk'); END;").unwrap();
     open_new(&mut app)?;

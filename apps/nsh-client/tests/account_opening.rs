@@ -2,54 +2,27 @@ mod common;
 use common::*;
 use navi_finance::{
     account::{Account, defaults},
-    assets, journal, repository,
+    journal, repository,
 };
 use nsh_core::geometry::{Points, Size};
 
 #[test]
-fn dated_opening_debt_saves_with_account_and_retries_atomically() -> Result<(), String> {
+fn editing_a_debt_account_keeps_its_purpose_family_and_requires_a_name() -> Result<(), String> {
+    // Accounts arrive through AI account cards (see tests/proposals.rs); editing stays a form.
     let dir = tempfile::tempdir().unwrap();
+    seed_accounts(
+        dir.path(),
+        &[(
+            "负债:Card",
+            Some(navi_finance::account::AccountPurpose::Credit),
+        )],
+    );
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
     app.set_viewport(Size::new(Points(360.0), Points(640.0)))?;
     app.press("label:Assets")?;
-    app.press("text:Add account")?;
-    app.press("label:Account type, Bank account")?;
-    for purpose in [
-        "Cash",
-        "Bank account",
-        "Digital wallet",
-        "Brokerage cash",
-        "Consumer credit",
-        "Loan",
-    ] {
-        app.wait_for(&format!("task-sheet >> label:{purpose}"))?;
-    }
-    app.press("Consumer credit")?;
-    app.type_text("label:Account name", "Card")?;
-    app.press("label:Opening debt, Optional")?;
-    app.type_text("label:Opening debt", "38.45")?;
-    app.press("label:/^As of date, /")?;
-    app.press("Yesterday")?;
-    app.press("Done")?;
-    app.wait_for("label:Opening debt, ¥38.45")?;
-    let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
-    db.execute_batch("CREATE TRIGGER fail_open BEFORE INSERT ON finance_postings BEGIN SELECT RAISE(ABORT,'disk full'); END;").unwrap();
-    app.press("Create account")?;
-    app.wait_for("Could not save changes. Check device storage and try again.")?;
-    let card = Account::parse("负债:Card").unwrap();
-    assert!(!repository::accounts(&db).unwrap().contains(&card));
-    assert!(repository::balance_checks(&db).unwrap().is_empty());
-    db.execute_batch("DROP TRIGGER fail_open").unwrap();
-    app.press("Create account")?;
+    app.press("label:Card, Set opening balance")?;
+    app.press("Cancel")?;
     app.wait_for_gone("task-sheet", GONE)?;
-    let entries = repository::transactions(&db).unwrap();
-    let checks = repository::balance_checks(&db).unwrap();
-    assert_eq!(checks.len(), 1);
-    assert_eq!(checks[0].day, today().plus_days(-1).0);
-    assert_eq!(checks[0].actual, -3845);
-    assert_eq!(assets::displayed(&card, entries[0].amount_in(&card)), 3845);
-    assert_eq!(entries[0].amount_in(&defaults::opening()), 3845);
-    app.press("label:/^Card, /")?;
     app.press("Edit account")?;
     assert!(!app.screen().enabled("Save changes")?);
     assert!(app.screen().enabled("Deactivate account")?);

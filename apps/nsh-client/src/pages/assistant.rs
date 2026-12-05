@@ -39,6 +39,18 @@ fn copy(en: &'static str, zh: &'static str) -> &'static str {
     if s().lang == Lang::Zh { zh } else { en }
 }
 
+/// Opens the conversation. `prefill` goes into an empty composer to start the sentence
+/// (V5 has no creation forms: accounts, trades and records begin here); unsent text wins.
+pub fn ask(prefill: &str) {
+    if !prefill.is_empty()
+        && assistant::current_view().is_none_or(|s| s.composer.trim().is_empty())
+        && let Err(problem) = assistant::set_composer(prefill.to_owned())
+    {
+        log::warn!("assistant: could not prefill the composer: {problem}");
+    }
+    nav::push(Route::Assistant);
+}
+
 pub(super) fn title() -> &'static str {
     copy("Conversation", "对话")
 }
@@ -652,8 +664,8 @@ fn empty(input: Signal<String>, error: Signal<Option<String>>) -> impl IntoEleme
                     .gap_3()
                     .child(
                         text(copy(
-                            "You can also use + to record by hand or reuse a favorite meal without a model.",
-                            "也可以点下方＋手动记录或使用收藏餐食，无需配置模型。",
+                            "Without a model you can still reuse a favorite meal or import a statement from +.",
+                            "未配置模型时，仍可从下方＋使用收藏餐食或导入账单。",
                         ))
                         .typo(Type::Subhead)
                         .text_color(color::MUTED),
@@ -1050,79 +1062,38 @@ fn composer(
                 };
                 appear(
                     0,
-                    card()
-                        .rounded(px(radius::WELL))
-                        .p_2()
-                        .gap_1()
-                        .child(
-                            view()
-                                .flex_row()
-                                .gap_1()
-                                .child(tile(
-                                    Icon::Photo,
-                                    || copy("Add photos", "添加照片"),
-                                    Some(std::rc::Rc::new(move || {
-                                        picking.get() || assistant::busy()
-                                    })),
-                                    Box::new(move || {
-                                        options.set(false);
-                                        pick_photos(picking, error);
-                                    }),
-                                ))
-                                .child(tile(
-                                    Icon::Utensils,
-                                    || copy("Meal by hand", "手动记餐"),
-                                    None,
-                                    Box::new(move || {
-                                        options.set(false);
-                                        nav::push(Route::NewMeal {
-                                            day: clock::today(),
-                                            capture: None,
-                                        });
-                                    }),
-                                ))
-                                .child(tile(
-                                    Icon::Wallet,
-                                    || copy("Transaction by hand", "手动记账"),
-                                    None,
-                                    Box::new(move || {
-                                        options.set(false);
-                                        finance.set(Some(String::new()));
-                                    }),
-                                )),
-                        )
-                        .child(
-                            view()
-                                .flex_row()
-                                .gap_1()
-                                .child(tile(
-                                    Icon::Scale,
-                                    || copy("Weight by hand", "手动记体重"),
-                                    None,
-                                    Box::new(move || {
-                                        options.set(false);
-                                        weight.set(Some(clock::today()));
-                                    }),
-                                ))
-                                .child(tile(
-                                    Icon::Bookmark,
-                                    || copy("Favorite meals", "收藏餐食"),
-                                    None,
-                                    Box::new(move || {
-                                        options.set(false);
-                                        favorites.set(true);
-                                    }),
-                                ))
-                                .child(tile(
-                                    Icon::Receipt,
-                                    crate::i18n::statement_import::title,
-                                    None,
-                                    Box::new(move || {
-                                        options.set(false);
-                                        nav::push(Route::StatementImport);
-                                    }),
-                                )),
-                        ),
+                    card().rounded(px(radius::WELL)).p_2().gap_1().child(
+                        view()
+                            .flex_row()
+                            .gap_1()
+                            .child(tile(
+                                Icon::Photo,
+                                || copy("Add photos", "添加照片"),
+                                Some(std::rc::Rc::new(move || picking.get() || assistant::busy())),
+                                Box::new(move || {
+                                    options.set(false);
+                                    pick_photos(picking, error);
+                                }),
+                            ))
+                            .child(tile(
+                                Icon::Bookmark,
+                                || copy("Favorite meals", "收藏餐食"),
+                                None,
+                                Box::new(move || {
+                                    options.set(false);
+                                    favorites.set(true);
+                                }),
+                            ))
+                            .child(tile(
+                                Icon::Receipt,
+                                crate::i18n::statement_import::title,
+                                None,
+                                Box::new(move || {
+                                    options.set(false);
+                                    nav::push(Route::StatementImport);
+                                }),
+                            )),
+                    ),
                 )
             },
         ))
@@ -1237,7 +1208,7 @@ fn composer(
                         .p(px(4.0))
                         .child(
                             IconBtn::new(Icon::Plus, || {
-                                copy("Attach or add manually", "添加照片或手动记录").into()
+                                copy("Add to conversation", "添加到对话").into()
                             })
                             .on_press(move || {
                                 dismiss_keyboard();

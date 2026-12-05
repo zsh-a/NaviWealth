@@ -9,19 +9,6 @@ use navi_finance::{
 use nsh_core::geometry::{Points, Size};
 use nsh_testing::DialogAnswer;
 
-fn add_holding(app: &mut Headless, name: &str, qty: &str, cost: &str) -> Result<(), String> {
-    app.press("label:Assets")?;
-    app.press("label:Manage")?;
-    app.press("Add holding")?;
-    app.press("Enter manually")?;
-    app.type_text("label:Name or code", name)?;
-    app.type_text("label:Quantity", qty)?;
-    app.type_text("label:Cost per unit", cost)?;
-    app.press("Save holding")?;
-    app.wait_for("Record trade")?;
-    Ok(())
-}
-
 #[test]
 fn us_quote_status_advances_at_new_york_midnight() -> Result<(), String> {
     use jiff::{Timestamp, civil::date};
@@ -111,14 +98,30 @@ fn detail_prioritizes_trade_and_keeps_price_and_listing_actions_readable() -> Re
         platform::{Locale, LocaleSettings},
     };
     let dir = tempfile::tempdir().unwrap();
+    // An accepted opening-lot card for an unlinked fund.
+    let db = prepared_db(dir.path());
+    let fund = holdings::Security::new("fund", "Fund").unwrap();
+    store::add_trade(
+        &db,
+        Some(&fund),
+        &holdings::Trade {
+            id: "open-fund".into(),
+            security: fund.id.clone(),
+            at: today().0.at(9, 0, 0, 0),
+            kind: holdings::Kind::Opening,
+            quantity: 1000 * holdings::SCALE,
+            price: 4_125_000,
+            amount: 0,
+            fee: 0,
+            cash: None,
+        },
+        today().0,
+    )
+    .unwrap();
+    drop(db);
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
     app.press("label:Assets")?;
-    app.press("Add holding")?;
-    app.press("Enter manually")?;
-    app.type_text("label:Name or code", "Fund")?;
-    app.type_text("label:Quantity", "1000")?;
-    app.type_text("label:Cost per unit", "4.125")?;
-    app.press("Save holding")?;
+    app.press("label:/^Fund, /")?;
     app.wait_for("label:Record trade")?;
     app.wait_for("text:¥4.125")?;
     app.wait_for("text:1000 × ¥4.125")?;
@@ -205,298 +208,6 @@ fn detail_prioritizes_trade_and_keeps_price_and_listing_actions_readable() -> Re
     Ok(())
 }
 
-fn check_large_cash_preview(app: &mut Headless, account_label: &str) -> Result<(), String> {
-    use nsh_core::{ApproxTextEngine, TextEngine};
-    app.set_viewport(Size::new(Points(320.0), Points(640.0)))?;
-    app.set_environment("large trade text", |e| e.font_scale = 1.3)?;
-    app.clear("label:Price per unit")?;
-    app.type_text("label:Price per unit", "1234567890")?;
-    let amount = "−¥1,851,851,835.00";
-    app.wait_for(&format!("text:{amount}"))?;
-    let nodes = app.screen().layout_nodes();
-    let mut previous_bottom = 0.0;
-    for label in [account_label, amount] {
-        let node = nodes
-            .iter()
-            .find(|n| n.text.as_ref().is_some_and(|v| v.text.text == label))
-            .unwrap();
-        let frame = node.bounds;
-        assert!(
-            frame.origin.x.0 >= 19.5 && frame.origin.x.0 + frame.size.width.0 <= 300.5,
-            "{frame:?}"
-        );
-        assert!(previous_bottom <= frame.origin.y.0 + 0.5);
-        previous_bottom = frame.origin.y.0 + frame.size.height.0;
-        let content = node.text.as_ref().unwrap();
-        let mut written = (*content.text).clone();
-        written.max_lines = 0;
-        let measured = ApproxTextEngine.measure(
-            &ApproxTextEngine.prepare(&written),
-            Some(content.content.size.width),
-        );
-        assert!(
-            measured.height.0 <= content.content.size.height.0 + 0.5,
-            "{label} clipped"
-        );
-    }
-    app.clear("label:Price per unit")?;
-    app.type_text("label:Price per unit", "4.13")?;
-    app.set_environment("default trade text", |e| e.font_scale = 1.0)?;
-    app.set_viewport(Size::new(Points(360.0), Points(640.0)))?;
-    Ok(())
-}
-
-#[test]
-fn trade_cash_preview_matches_each_saved_posting_including_fees() -> Result<(), String> {
-    let dir = tempfile::tempdir().unwrap();
-    let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
-    let settlement = "Brokerage settlement account 1234";
-    for (name, purpose) in [
-        (settlement, "Brokerage cash"),
-        ("Bank", "Bank account"),
-        ("Wallet", "Digital wallet"),
-    ] {
-        app.press("label:Assets")?;
-        if name != settlement {
-            app.press("label:Manage")?;
-        }
-        app.press("text:Add account")?;
-        app.type_text("label:Account name", name)?;
-        app.press("label:Account type, Bank account")?;
-        app.press(&format!("text:{purpose}"))?;
-        app.press("Create account")?;
-        app.wait_for("Account added")?;
-        app.wait_for_gone("task-sheet", GONE)?;
-    }
-    add_holding(&mut app, "Fund", "10", "4")?;
-    app.set_viewport(Size::new(Points(360.0), Points(640.0)))?;
-    let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
-    let account = Account::parse(&format!("资产:{settlement}")).unwrap();
-    let balance =
-        || journal::balance_on(&repository::transactions(&db).unwrap(), &account, today().0);
-    for (side, expected, minor) in [
-        ("Buy", "−¥6.23", -623),
-        ("Sell", "+¥6.17", 617),
-        ("Dividend", "+¥2.21", 221),
-    ] {
-        let before = balance();
-        app.press("Record trade")?;
-        app.press(side)?;
-        if side == "Buy" {
-            let nodes = app.screen().layout_nodes();
-            let account = nodes
-                .iter()
-                .find(|n| {
-                    n.text
-                        .as_ref()
-                        .is_some_and(|t| t.text.text == "Settlement account")
-                })
-                .unwrap()
-                .bounds;
-            let actions = nodes
-                .iter()
-                .find(|n| n.test_id.as_deref() == Some("task-actions"))
-                .unwrap()
-                .bounds;
-            assert!(
-                account.origin.y.0 + account.size.height.0 <= actions.origin.y.0,
-                "quantity, price and account should fit before the keyboard opens"
-            );
-        }
-        if side == "Dividend" {
-            app.wait_for("text:Cash in")?;
-            app.type_text("label:Dividend amount", "2.33")?;
-            app.wait_for("text:+¥2.33")?;
-        } else {
-            app.wait_for(if side == "Buy" {
-                "text:Cash out"
-            } else {
-                "text:Cash in"
-            })?;
-            app.type_text("label:Quantity", "1.5")?;
-            app.type_text("label:Price per unit", "4.13")?;
-            app.wait_for(if side == "Buy" {
-                "text:−¥6.20"
-            } else {
-                "text:+¥6.20"
-            })?;
-        }
-        app.wait_for("text:Choose a settlement account")?;
-        let direction = if side == "Buy" { "Cash out" } else { "Cash in" };
-        if side == "Buy" {
-            app.press("label:Settlement account")?;
-            assert!(!app.shows("label:Wallet, Digital wallet · CNY"));
-            let nodes = app.screen().layout_nodes();
-            let row_y = |name: &str| {
-                nodes
-                    .iter()
-                    .find(|n| n.text.as_ref().is_some_and(|v| v.text.text == name))
-                    .unwrap()
-                    .bounds
-                    .origin
-                    .y
-                    .0
-            };
-            assert!(
-                row_y(settlement) < row_y("Bank"),
-                "brokerage cash should precede bank settlement"
-            );
-            app.press("label:Bank, Bank account · CNY")?;
-            app.wait_for("Bank · Cash out")?;
-        }
-        app.press("label:Settlement account")?;
-        app.press(&format!("text:{settlement}"))?;
-        let account_label = format!("{settlement} · {direction}");
-        app.wait_for(&account_label)?;
-        if side == "Buy" {
-            check_large_cash_preview(&mut app, &account_label)?;
-        }
-        app.press("Date and fee")?;
-        if side == "Dividend" {
-            app.type_text("label:Fee (optional)", "2.33")?;
-            app.wait_for("The dividend must exceed the fee.")?;
-            assert!(!app.shows("text:+¥2.33"));
-            app.clear("label:Fee (optional)")?;
-        }
-        let fee = if side == "Dividend" { "0.12" } else { "0.03" };
-        app.type_text("label:Fee (optional)", fee)?;
-        app.wait_for(&format!("text:{expected}"))?;
-        app.wait_for(&format!("Includes fee of ¥{fee}"))?;
-        app.set_environment("fee keyboard", |e| e.keyboard_height = Points(280.0))?;
-        let nodes = app.screen().layout_nodes();
-        let actions = nodes
-            .iter()
-            .find(|n| n.test_id.as_deref() == Some("task-actions"))
-            .unwrap()
-            .bounds;
-        let amount = nodes
-            .iter()
-            .find(|n| n.text.as_ref().is_some_and(|t| t.text.text == expected))
-            .unwrap()
-            .bounds;
-        assert!(amount.origin.y.0 >= actions.origin.y.0);
-        assert!(
-            amount.origin.y.0 + amount.size.height.0 <= actions.origin.y.0 + actions.size.height.0
-        );
-        assert!(actions.origin.y.0 + actions.size.height.0 <= 360.5);
-        app.set_environment("keyboard dismissed", |e| e.keyboard_height = Points(0.0))?;
-        assert_eq!(balance(), before);
-        app.press("Save trade")?;
-        app.wait_for("Trade saved")?;
-        assert_eq!(balance() - before, minor);
-    }
-    Ok(())
-}
-#[test]
-fn opening_price_partial_sale_and_cash_survive_restart_without_double_counting()
--> Result<(), String> {
-    let dir = tempfile::tempdir().unwrap();
-    let (mut app, storage) = start_in(Some(dir.path()), Vec::new(), None);
-    app.press("label:Assets")?;
-    app.press("text:Add account")?;
-    app.type_text("label:Account name", "Broker cash")?;
-    app.press("Create account")?;
-    app.wait_for("Account added")?;
-    add_holding(&mut app, "Index ETF", "100", "4")?;
-    app.press("label:Update price")?;
-    app.type_text("label:Price", "5")?;
-    app.press("text:Update price")?;
-    app.wait_for("Price updated")?;
-    app.wait_for("label:¥500.00")?;
-    app.press("Record trade")?;
-    app.press("Sell")?;
-    app.type_text("label:Quantity", "40")?;
-    app.type_text("label:Price per unit", "5")?;
-    app.press("Save trade")?;
-    app.wait_for("Trade saved")?;
-    let c = rusqlite::Connection::open(database_in(dir.path())).unwrap();
-    let book = store::load(&c).unwrap();
-    let s = &book.securities[0];
-    let position = book.position(s, today().0).unwrap();
-    assert_eq!(
-        (position.quantity, position.cost, position.realized),
-        (60_000_000, 24000, 4000)
-    );
-    let entries = repository::transactions(&c).unwrap();
-    assert_eq!(
-        journal::balance_on(
-            &entries,
-            &Account::parse("资产:Broker cash").unwrap(),
-            today().0
-        ),
-        20000
-    );
-    assert_eq!(book.overview(&entries, today().0).unwrap().net, 50000);
-    assert!(journal::spending(&entries, today().0, today().0).is_empty());
-    app.press("label:Back")?;
-    app.wait_for("label:¥500.00")?;
-    assert!(
-        !app.shows("text:/^持仓·/"),
-        "internal cost accounts never become cash accounts"
-    );
-    drop(app);
-    let (mut app, _) = start_in(
-        Some(dir.path()),
-        storage.entries().into_iter().collect(),
-        None,
-    );
-    app.press("label:Assets")?;
-    app.wait_for("label:¥500.00")?;
-    app.press("label:/^Index ETF, ¥300.00, Manual ·/")?;
-    app.wait_for("label:¥300.00")?;
-    app.press("label:/^Sell, 40 /")?;
-    app.on_dialog(|_| DialogAnswer::Press("Delete trade".into()));
-    app.press("Delete trade")?;
-    app.wait_for("Trade deleted")?;
-    let book = store::load(&c).unwrap();
-    assert_eq!(
-        book.position(&book.securities[0], today().0)
-            .unwrap()
-            .quantity,
-        100_000_000
-    );
-    assert_eq!(
-        journal::balance_on(
-            &repository::transactions(&c).unwrap(),
-            &Account::parse("资产:Broker cash").unwrap(),
-            today().0
-        ),
-        0
-    );
-    // Closing removes the holding from the overview, but keeps its history
-    // reachable. Buying again returns it to the overview automatically.
-    app.press("Record trade")?;
-    app.press("Sell")?;
-    app.type_text("label:Quantity", "100")?;
-    app.type_text("label:Price per unit", "5")?;
-    app.press("Save trade")?;
-    app.wait_for("Trade saved")?;
-    app.press("label:Back")?;
-    app.wait_for("label:Manage")?;
-    assert!(!app.shows("text:Index ETF"));
-    app.wait_for("Book balances")?;
-    app.press("label:Manage")?;
-    app.wait_for("task-sheet >> text:1")?;
-    app.press("text:Closed holdings")?;
-    app.press("label:/^Index ETF, .*Position closed$/")?;
-    app.press("Record trade")?;
-    app.type_text("label:Quantity", "10")?;
-    app.type_text("label:Price per unit", "4")?;
-    app.press("Save trade")?;
-    app.wait_for("Trade saved")?;
-    app.press("label:Back")?;
-    app.wait_for("No closed holdings")?;
-    app.press("label:Back")?;
-    app.wait_for("task-sheet >> Add holding")?;
-    assert!(!app.shows("text:Closed holdings"));
-    app.back()?;
-    app.wait_for_gone("task-sheet", GONE)?;
-    app.wait_for("label:/^Index ETF, ¥50.00/")?;
-    app.press("label:Conversation")?;
-    app.wait_for("label:Message")?;
-    Ok(())
-}
-
 #[test]
 fn closed_history_orders_sales_and_a_security_without_trades_can_be_reused() -> Result<(), String> {
     use holdings::{Kind, Security, Trade};
@@ -555,12 +266,7 @@ fn closed_history_orders_sales_and_a_security_without_trades_can_be_reused() -> 
     app.set_environment("larger menu labels", |e| e.font_scale = 1.8)?;
     let menu = app.screen().layout_nodes();
     let mut first_x = None;
-    for title in [
-        "Add account",
-        "Add holding",
-        "Prices & rates",
-        "Closed holdings",
-    ] {
+    for title in ["Tell AI what to add", "Prices & rates", "Closed holdings"] {
         let bounds = menu
             .iter()
             .find(|node| node.text.as_ref().is_some_and(|t| t.text.text == title))
@@ -589,266 +295,6 @@ fn closed_history_orders_sales_and_a_security_without_trades_can_be_reused() -> 
     assert!(top("Zeta") < top("Alpha"));
     app.press("label:Back")?;
     app.wait_for("task-sheet >> text:2")?;
-    app.press("task-sheet >> Add holding")?;
-    app.type_text("label:Code, name or pinyin", "saved")?;
-    assert!(!app.shows("text:/No matching listings|Catalog unavailable|Loading listings/"));
-    app.press("text:Saved fund")?;
-    app.wait_for("Record trade")?;
-    app.press("Record trade")?;
-    app.type_text("label:Quantity", "3")?;
-    app.type_text("label:Cost per unit", "2")?;
-    app.press("Save trade")?;
-    app.wait_for("Trade saved")?;
-    let book = store::load(&db).unwrap();
-    assert_eq!(book.securities.len(), 3);
-    let fund = book
-        .securities
-        .iter()
-        .find(|s| s.name == "Saved fund")
-        .unwrap();
-    assert_eq!(book.position(fund, day.0).unwrap().quantity, 3_000_000);
-    Ok(())
-}
-
-#[test]
-fn failed_new_position_keeps_input_and_overselling_never_changes_the_ledger() -> Result<(), String>
-{
-    let dir = tempfile::tempdir().unwrap();
-    let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
-    app.press("label:Assets")?;
-    app.press("Add holding")?;
-    app.press("Enter manually")?;
-    app.set_viewport(Size::new(Points(360.0), Points(640.0)))?;
-    app.type_text("label:Name or code", "Fund")?;
-    app.type_text("label:Quantity", "10.5")?;
-    app.type_text("label:Cost per unit", "1.2345")?;
-    let c = rusqlite::Connection::open(database_in(dir.path())).unwrap();
-    c.execute_batch("CREATE TRIGGER fail_trade BEFORE INSERT ON finance_trades BEGIN SELECT RAISE(ABORT,'full disk'); END;").unwrap();
-    app.press("Save holding")?;
-    app.wait_for("Could not save changes. Check device storage and try again.")?;
-    assert!(store::load(&c).unwrap().securities.is_empty());
-    assert!(repository::transactions(&c).unwrap().is_empty());
-    c.execute_batch("DROP TRIGGER fail_trade").unwrap();
-    app.press("Save holding")?;
-    app.wait_for("Record trade")?;
-    let before = repository::transactions(&c).unwrap();
-    app.press("Record trade")?;
-    app.press("Sell")?;
-    app.type_text("label:Quantity", "11")?;
-    app.type_text("label:Price per unit", "2")?;
-    app.press("Save trade")?;
-    app.wait_for("This would sell more than was held. Correct later trades first.")?;
-    assert_eq!(repository::transactions(&c).unwrap(), before);
-    assert_eq!(
-        holdings::format_units(
-            store::load(&c)
-                .unwrap()
-                .position(&store::load(&c).unwrap().securities[0], today().0)
-                .unwrap()
-                .quantity
-        ),
-        "10.5"
-    );
-    Ok(())
-}
-
-#[test]
-fn manual_hkd_holding_keeps_currency_when_recording_later_trades() -> Result<(), String> {
-    let dir = tempfile::tempdir().unwrap();
-    let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
-    app.press("label:Assets")?;
-    app.press("Add holding")?;
-    app.press("Enter manually")?;
-    app.press("text:HKD")?;
-    app.type_text("label:Name or code", "Hong Kong fund")?;
-    app.type_text("label:Quantity", "10")?;
-    app.type_text("label:Cost per unit", "12")?;
-    app.press("Save holding")?;
-    app.wait_for("Record trade")?;
-    app.wait_for("text:HKD 120.00")?;
-    app.press("Record trade")?;
-    app.wait_for("Hong Kong fund · HKD")?;
-    app.type_text("label:Quantity", "1")?;
-    app.type_text("label:Price per unit", "13")?;
-    app.press("task-sheet >> text:Dividend")?;
-    assert_eq!(app.screen().input_text("label:Dividend amount")?, Some(""));
-    app.type_text("label:Dividend amount", "2.17")?;
-    app.wait_for("text:+HKD 2.17")?;
-    app.press("task-sheet >> text:Buy")?;
-    assert_eq!(app.screen().input_text("label:Price per unit")?, Some("13"));
-    assert_eq!(app.screen().input_text("label:Quantity")?, Some("1"));
-    app.wait_for("text:−HKD 13.00")?;
-    app.press("Date and fee")?;
-    app.type_text("label:Fee (optional)", "0.10")?;
-    app.press("Save trade")?;
-    app.wait_for("New HKD settlement account")?;
-    let c = rusqlite::Connection::open(database_in(dir.path())).unwrap();
-    let updates = || store::load(&c).unwrap().trades.len();
-    assert_eq!(updates(), 1);
-    app.type_text("label:Account name", "Broker")?;
-    app.press("task-sheet >> text:Back")?;
-    app.wait_for("task-sheet >> Save trade")?;
-    assert_eq!(
-        app.screen().input_text("label:Fee (optional)")?,
-        Some("0.10")
-    );
-    app.wait_for("text:−HKD 13.10")?;
-    app.press("label:Settlement account")?;
-    assert_eq!(
-        app.screen().input_text("label:Account name")?,
-        Some("Broker")
-    );
-    app.press("Create account")?;
-    app.wait_for("Broker · Cash out")?;
-    let account = Account::parse("资产/HKD:Broker").unwrap();
-    assert!(repository::accounts(&c).unwrap().contains(&account));
-    assert_eq!(
-        repository::account_purposes(&c).unwrap().get(&account),
-        Some(&navi_finance::account::AccountPurpose::Brokerage)
-    );
-    assert_eq!(updates(), 1);
-    app.press("label:Settlement account")?;
-    app.press("New HKD settlement account")?;
-    app.type_text("label:Account name", "Broker")?;
-    app.press("Create account")?;
-    app.wait_for("An account with this name already exists.")?;
-    app.press("task-sheet >> text:Back")?;
-    app.press("text:Broker")?;
-    app.press("task-sheet >> text:Dividend")?;
-    assert_eq!(
-        app.screen().input_text("label:Dividend amount")?,
-        Some("2.17")
-    );
-    app.press("task-sheet >> text:Buy")?;
-    app.press("Save trade")?;
-    app.wait_for("Trade saved")?;
-    let book = store::load(&c).unwrap();
-    assert_eq!(book.trades.len(), 2);
-    assert_eq!(book.trades.last().unwrap().cash.as_ref(), Some(&account));
-    assert_eq!(
-        journal::balance_on(&repository::transactions(&c).unwrap(), &account, today().0),
-        -1310
-    );
-    app.press("Record trade")?;
-    app.wait_for("text:Broker")?;
-    // An amount on the inactive tab still belongs to the unsaved draft.
-    app.press("task-sheet >> text:Dividend")?;
-    app.type_text("label:Dividend amount", "6.50")?;
-    app.press("task-sheet >> text:Buy")?;
-    app.on_dialog(|_| DialogAnswer::Press("Keep editing".into()));
-    app.press("task-sheet >> text:Cancel")?;
-    app.wait_for("Save trade")?;
-    app.press("task-sheet >> text:Dividend")?;
-    assert_eq!(
-        app.screen().input_text("label:Dividend amount")?,
-        Some("6.50")
-    );
-    Ok(())
-}
-
-#[test]
-fn security_search_back_preserves_values_query_and_one_fixed_task_viewport() -> Result<(), String> {
-    let dir = tempfile::tempdir().unwrap();
-    seed_catalog(dir.path());
-    let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
-    app.press("label:Assets")?;
-    app.press("Add holding")?;
-    app.press("Enter manually")?;
-    app.type_text("label:Quantity", "2")?;
-    app.type_text("label:Cost per unit", "100")?;
-    let sheet = app
-        .screen()
-        .layout_nodes()
-        .into_iter()
-        .find(|n| n.test_id.as_deref() == Some("task-sheet"))
-        .unwrap()
-        .id;
-    app.press("label:Search securities")?;
-    app.set_viewport(Size::new(Points(360.0), Points(640.0)))?;
-    app.set_environment("search with IME", |e| {
-        e.font_scale = 1.3;
-        e.keyboard_height = Points(280.0);
-    })?;
-    app.type_text("security-search", "aapl")?;
-    app.wait_for("label:/^Apple Inc., United States · AAPL/")?;
-    assert_eq!(app.screen().count("task-sheet")?, 1);
-    let search = app
-        .screen()
-        .layout_nodes()
-        .into_iter()
-        .find(|n| n.test_id.as_deref() == Some("security-search"))
-        .unwrap();
-    let search_frame = search.bounds;
-    for id in ["task-header", "task-actions"] {
-        let node = app
-            .screen()
-            .layout_nodes()
-            .into_iter()
-            .find(|n| n.test_id.as_deref() == Some(id))
-            .unwrap();
-        assert!(node.bounds.origin.y.0 >= 0.0);
-        assert!(
-            node.bounds.origin.y.0 + node.bounds.size.height.0 <= 360.5,
-            "{id} stays above the IME: {:?}",
-            node.bounds
-        );
-    }
-    app.clear("security-search")?;
-    app.wait_for_gone("label:/^Apple Inc., United States · AAPL/", GONE)?;
-    app.type_text("security-search", "600000")?;
-    app.wait_for("label:/^浦发银行, Mainland China · 600000/")?;
-    let after = app
-        .screen()
-        .layout_nodes()
-        .into_iter()
-        .find(|n| n.test_id.as_deref() == Some("security-search"))
-        .unwrap();
-    assert_eq!(
-        (after.id, after.bounds),
-        (search.id, search_frame),
-        "search field stays fixed while only results change"
-    );
-    app.back()?;
-    app.wait_for("Save holding")?;
-    assert_eq!(app.screen().input_text("label:Quantity")?, Some("2"));
-    assert_eq!(app.screen().input_text("label:Cost per unit")?, Some("100"));
-    app.press("label:Search securities")?;
-    assert_eq!(app.screen().input_text("security-search")?, Some("600000"));
-    app.clear("security-search")?;
-    app.type_text("security-search", "aapl")?;
-    app.wait_for("label:/^Apple Inc., United States · AAPL/")?;
-    app.press("label:/^Apple Inc., United States · AAPL/")?;
-    app.set_environment("IME dismissed", |e| {
-        e.keyboard_height = Points(0.0);
-        e.font_scale = 1.0;
-    })?;
-    app.wait_for("United States · AAPL · USD")?;
-    assert_eq!(
-        app.screen()
-            .layout_nodes()
-            .into_iter()
-            .find(|n| n.test_id.as_deref() == Some("task-sheet"))
-            .unwrap()
-            .id,
-        sheet
-    );
-    assert_eq!(app.screen().input_text("label:Quantity")?, Some("2"));
-    app.press("Save holding")?;
-    app.wait_for("Record trade")?;
-    let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
-    let book = store::load(&db).unwrap();
-    assert_eq!(
-        book.securities[0].currency(),
-        navi_finance::currency::Currency::USD
-    );
-    assert_eq!(
-        book.position(&book.securities[0], today().0).unwrap().cost,
-        20000
-    );
-    assert_eq!(
-        navi_finance::catalog::bindings(&db).unwrap()[0].symbol,
-        "AAPL"
-    );
     Ok(())
 }
 
@@ -1070,8 +516,7 @@ fn write_custom_catalog(dir: &std::path::Path, entries: &[(&str, &str, &str, &st
 }
 
 #[test]
-fn closed_holding_reopen_shared_catalog_names_and_conflict_recovery_work_cleanly()
--> Result<(), String> {
+fn renaming_a_holding_catches_a_shared_name_before_save() -> Result<(), String> {
     use navi_finance::{
         catalog::{self, SecurityBinding},
         currency::Currency,
@@ -1160,99 +605,9 @@ fn closed_holding_reopen_shared_catalog_names_and_conflict_recovery_work_cleanly
         storage.entries().into_iter().collect(),
         None,
     );
+    // Holdings arrive through trade cards now; renaming still catches a shared name live.
     app.press("label:Assets")?;
-    app.press("label:Manage")?;
-    app.press("Add holding")?;
-
-    // 1. Searching QLD surfaces the closed holding and selecting QLD from the
-    //    catalog seamlessly records a new Buy on that existing security.
-    app.type_text("security-search", "qld")?;
-    app.wait_for("text:Your holdings")?;
-    app.wait_for("text:Securities catalog")?;
-    app.wait_for("label:/^ProShares Ultra QQQ, United States · QLD · USD/")?;
-    app.press("label:/^ProShares Ultra QQQ, United States · QLD · USD/")?;
-    app.wait_for("text:Recording into this existing holding")?;
-    app.type_text("label:Quantity", "5")?;
-    app.type_text("label:Price per unit", "90")?;
-    app.press("Save trade")?;
-    app.wait_for("Trade saved")?;
-    let book = store::load(&db).unwrap();
-    assert_eq!(book.securities.len(), 4);
-    let qld = book.securities.iter().find(|s| s.id == "s-qld").unwrap();
-    assert_eq!(
-        book.position(qld, day.0).unwrap().quantity,
-        5 * holdings::SCALE
-    );
-
-    // 2. Adding GOOGL when GOOG already uses "Alphabet Inc." disambiguates automatically.
-    app.press("label:Back")?;
-    app.press("label:Manage")?;
-    app.press("Add holding")?;
-    app.type_text("security-search", "googl")?;
-    app.wait_for("label:/^Alphabet Inc., United States · GOOGL · USD/")?;
-    app.press("label:/^Alphabet Inc., United States · GOOGL · USD/")?;
-    assert_eq!(
-        app.screen().input_text("label:Name or code")?,
-        Some("Alphabet Inc. (GOOGL)")
-    );
-    app.type_text("label:Quantity", "2")?;
-    app.type_text("label:Cost per unit", "180")?;
-    app.press("Save holding")?;
-    app.wait_for("Trade saved")?;
-    let book = store::load(&db).unwrap();
-    assert!(book.find_by_name("Alphabet Inc. (GOOGL)").is_some());
-    assert!(
-        catalog::bindings(&db)
-            .unwrap()
-            .iter()
-            .any(|b| b.symbol == "GOOGL")
-    );
-
-    // 3. Long catalog name (>40 chars) trims safely and can be customized inline while keeping link.
-    app.press("label:Back")?;
-    app.press("label:Manage")?;
-    app.press("Add holding")?;
-    app.type_text("security-search", "qldy")?;
-    app.wait_for("label:/^Defiance Nasdaq 100 LightningSpread Income ETF, United States · QLDY/")?;
-    app.press("label:/^Defiance Nasdaq 100 LightningSpread Income ETF, United States · QLDY/")?;
-    app.press("label:Customize holding name")?;
-    app.clear("label:Name or code")?;
-    app.type_text("label:Name or code", "QLDY")?;
-    app.type_text("label:Quantity", "3")?;
-    app.type_text("label:Cost per unit", "50")?;
-    app.press("Save holding")?;
-    app.wait_for("Trade saved")?;
-    let book = store::load(&db).unwrap();
-    let qldy = book.find_by_name("QLDY").expect("custom named QLDY");
-    assert!(
-        catalog::bindings(&db)
-            .unwrap()
-            .iter()
-            .any(|b| b.security == qldy.id && b.symbol == "QLDY")
-    );
-
-    // 4. Manual entry colliding with an existing holding offers inline recovery preserving input.
-    app.press("label:Back")?;
-    app.press("label:Manage")?;
-    app.press("Add holding")?;
-    app.press("Enter manually")?;
-    app.type_text("label:Name or code", "ProShares Ultra QQQ")?;
-    app.type_text("label:Quantity", "1")?;
-    app.type_text("label:Cost per unit", "95")?;
-    app.wait_for("text:/already exists/")?;
-    app.press("Record into it")?;
-    app.wait_for("text:Recording into this existing holding")?;
-    assert_eq!(app.screen().input_text("label:Quantity")?, Some("1"));
-    assert_eq!(app.screen().input_text("label:Price per unit")?, Some("95"));
-    app.press("Save trade")?;
-    app.wait_for("Trade saved")?;
-    let book = store::load(&db).unwrap();
-    let qld = book.securities.iter().find(|s| s.id == "s-qld").unwrap();
-    assert_eq!(
-        book.position(qld, day.0).unwrap().quantity,
-        6 * holdings::SCALE
-    );
-
+    app.press("label:/^ProShares UltraPro QQQ, /")?;
     // 5. Rename sheet catches duplicate names live before Save.
     app.press("label:Edit holding")?;
     app.clear("label:Name or code")?;

@@ -593,12 +593,9 @@ pub fn apply() {
     }
 }
 
-pub fn assets_opened(manage: Signal<bool>, open: Signal<Option<String>>) {
+pub fn assets_opened(manage: Signal<bool>) {
     if env::var("NW_PREVIEW_ROUTE").as_deref() == Ok("assets-manage") {
         manage.set(true);
-    }
-    if env::var("NW_PREVIEW_ROUTE").as_deref() == Ok("holding-new") {
-        open.set(Some(String::new()));
     }
 }
 pub fn holding_detail_opened(trade: Signal<Option<String>>, price: Signal<bool>) {

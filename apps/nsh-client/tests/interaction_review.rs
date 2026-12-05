@@ -193,7 +193,7 @@ fn favorite_meals_are_available_without_a_model_and_keep_unsent_text() -> Result
     app.press("label:Back")?;
     app.press("label:Conversation")?;
     app.type_text("label:Message", "A note for later")?;
-    app.press("label:Attach or add manually")?;
+    app.press("label:Add to conversation")?;
     app.press("text:Favorite meals")?;
     app.wait_for("id:favorites >> label:Tomato pasta, 300 kcal")?;
     app.press("id:favorites >> label:Tomato pasta, 300 kcal")?;

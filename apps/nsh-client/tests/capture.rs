@@ -17,17 +17,20 @@ fn transfer_completion_excludes_its_source_and_view_reveals_a_multi_day_batch() 
     let weight = json!({"kind":"weight","day":today().0.yesterday().unwrap().to_string(),
         "trade":null,"balance":null,"price":null,"note":null,"evidence":[],"weight_kg":74.2,"money":null,"meal":null,"slot":null});
     let stub = network(200, record_reply(vec![transfer, weight]));
+    seed_accounts(
+        dir.path(),
+        &[
+            (
+                "资产:Cash",
+                Some(navi_finance::account::AccountPurpose::Bank),
+            ),
+            (
+                "资产:Bank",
+                Some(navi_finance::account::AccountPurpose::Bank),
+            ),
+        ],
+    );
     let (mut app, _) = start_legacy_in(Some(dir.path()), account(true), Some(stub.clone()));
-    app.press("label:Assets")?;
-    for name in ["Cash", "Bank"] {
-        if name == "Bank" {
-            app.press("Manage")?;
-        }
-        app.press("Add account")?;
-        app.type_text("label:Account name", name)?;
-        app.press("Create account")?;
-        app.wait_for("Account added")?;
-    }
     app.press("label:Records")?;
     app.press("Meals")?;
     app.press("label:New entry")?;
@@ -81,12 +84,14 @@ fn account_completion_is_local_durable_and_never_posts_before_confirmation() -> 
     let mut money = money_record("32.00");
     money["money"]["account"] = Value::Null;
     let stub = network(200, record_reply(vec![money]));
+    seed_accounts(
+        dir.path(),
+        &[(
+            "资产:Cash",
+            Some(navi_finance::account::AccountPurpose::Bank),
+        )],
+    );
     let (mut app, storage) = start_legacy_in(Some(dir.path()), account(true), Some(stub.clone()));
-    app.press("label:Assets")?;
-    app.press("Add account")?;
-    app.type_text("label:Account name", "Cash")?;
-    app.press("Create account")?;
-    app.wait_for("Account added")?;
     app.press("label:New entry")?;
     app.type_text("label:What would you like to record?", "Lunch 32 yuan")?;
     app.press("label:Send")?;
@@ -1130,7 +1135,7 @@ fn an_out_of_scope_question_opens_the_model_selected_tab_without_saving() -> Res
     app.wait_for("There’s no entry to save. You can explore this in the app.")?;
     assert!(!app.shows("text:/^Confirm and save/"));
     app.press("Open Assets")?;
-    app.wait_for("Add account")?;
+    app.wait_for("Tell AI what to add")?;
     let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
     assert!(
         navi_finance::repository::transactions(&db)

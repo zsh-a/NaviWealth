@@ -4,18 +4,20 @@ use common::*;
 use navi_finance::{account::Account, assets, journal, repository};
 use nsh_core::geometry::{Points, Size};
 
-fn create(app: &mut Headless, name: &str, debt: bool) -> Result<(), String> {
+/// Opens a seeded, unused account's page, where an accepted account card lands.
+fn create(app: &mut Headless, name: &str, _debt: bool) -> Result<(), String> {
     app.press("label:Assets")?;
-    app.press("text:Add account")?;
-    if debt {
-        app.press("label:/^Account type, /")?;
-        app.press("Consumer credit")?;
-    }
-    app.type_text("label:Account name", name)?;
-    app.press("Create account")?;
-    app.wait_for("Set opening balance")?;
+    // The unused account's row opens its page with the opening balance task; start from the page.
+    app.press(&format!("label:{name}, Set opening balance"))?;
+    app.wait_for("label:Actual balance")?;
+    app.press("Cancel")?;
     app.wait_for_gone("task-sheet", GONE)?;
     Ok(())
+}
+
+fn cash(dir: &Path, names: &[&str]) {
+    let accounts: Vec<_> = names.iter().map(|n| (*n, None)).collect();
+    seed_accounts(dir, &accounts);
 }
 fn verify(app: &mut Headless, value: &str, debt: bool) -> Result<(), String> {
     app.wait_for_gone("task-sheet", GONE)?;
@@ -52,6 +54,16 @@ fn verify(app: &mut Headless, value: &str, debt: bool) -> Result<(), String> {
 #[test]
 fn accounts_balances_rename_and_net_worth_survive_restart() -> Result<(), String> {
     let dir = tempfile::tempdir().unwrap();
+    seed_accounts(
+        dir.path(),
+        &[
+            ("资产:Cash", None),
+            (
+                "负债:Card",
+                Some(navi_finance::account::AccountPurpose::Credit),
+            ),
+        ],
+    );
     let (mut app, storage) = start_legacy_in(
         Some(dir.path()),
         account(true),
@@ -77,13 +89,8 @@ fn accounts_balances_rename_and_net_worth_survive_restart() -> Result<(), String
     app.wait_for("Account updated")?;
     app.press("label:Back")?;
     app.wait_for("label:/^Wallet, ¥1,000.00/")?;
-    // Creation stays available from the overview management menu.
-    app.press("label:Manage")?;
-    app.press("text:Add account")?;
-    app.press("label:/^Account type, /")?;
-    app.press("Consumer credit")?;
-    app.type_text("label:Account name", "Card")?;
-    app.press("Create account")?;
+    app.press("label:Card, Set opening balance")?;
+    app.press("Cancel")?;
     verify(&mut app, "250.00", true)?;
     app.press("label:Back")?;
     app.wait_for("label:¥750.00")?;
@@ -134,6 +141,7 @@ fn accounts_balances_rename_and_net_worth_survive_restart() -> Result<(), String
 #[test]
 fn deactivated_account_keeps_its_balance_and_can_be_restored_from_manage() -> Result<(), String> {
     let dir = tempfile::tempdir().unwrap();
+    cash(dir.path(), &["资产:Reserve"]);
     let (mut app, storage) = start_in(Some(dir.path()), Vec::new(), None);
     create(&mut app, "Reserve", false)?;
     verify(&mut app, "135.50", false)?;
@@ -159,7 +167,7 @@ fn deactivated_account_keeps_its_balance_and_can_be_restored_from_manage() -> Re
     app.press("label:Back")?;
     app.wait_for("No inactive accounts")?;
     app.press("label:Back")?;
-    app.wait_for("task-sheet >> Add account")?;
+    app.wait_for("task-sheet >> Tell AI what to add")?;
     assert!(!app.shows("text:Inactive accounts"));
     app.press("label:Close")?;
     app.wait_for_gone("task-sheet", GONE)?;
@@ -170,6 +178,7 @@ fn deactivated_account_keeps_its_balance_and_can_be_restored_from_manage() -> Re
 #[test]
 fn new_account_keeps_its_opening_action_until_a_balance_is_recorded() -> Result<(), String> {
     let dir = tempfile::tempdir().unwrap();
+    cash(dir.path(), &["资产:Wallet"]);
     let (mut app, storage) = start_in(Some(dir.path()), Vec::new(), None);
     create(&mut app, "Wallet", false)?;
     assert!(!app.shows("label:¥0.00"));
@@ -208,6 +217,7 @@ fn new_account_keeps_its_opening_action_until_a_balance_is_recorded() -> Result<
 #[test]
 fn failed_balance_confirmation_preserves_preview_and_can_retry_once() -> Result<(), String> {
     let dir = tempfile::tempdir().unwrap();
+    cash(dir.path(), &["资产:Cash"]);
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
     create(&mut app, "Cash", false)?;
     app.press("Set opening balance")?;
@@ -245,6 +255,7 @@ fn failed_balance_confirmation_preserves_preview_and_can_retry_once() -> Result<
 fn balance_entry_revocation_and_undo_keep_the_check_and_journal_together() -> Result<(), String> {
     use nsh_testing::DialogAnswer;
     let dir = tempfile::tempdir().unwrap();
+    cash(dir.path(), &["资产:Cash"]);
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
     create(&mut app, "Cash", false)?;
     verify(&mut app, "500.00", false)?;
@@ -281,198 +292,39 @@ fn balance_entry_revocation_and_undo_keep_the_check_and_journal_together() -> Re
 }
 
 #[test]
-fn direct_creation_returns_to_the_empty_overview() -> Result<(), String> {
-    use nsh_testing::DialogAnswer;
+fn adding_starts_a_sentence_to_the_ai_or_a_statement_import() -> Result<(), String> {
     let (mut app, _) = start(Vec::new(), None);
     app.press("label:Assets")?;
-    app.press("text:Add account")?;
-    app.type_text("label:Account name", "Wallet")?;
-    app.on_dialog(|_| DialogAnswer::Press("Keep editing".into()));
-    app.press("task-header >> Back")?;
-    assert_eq!(
-        app.screen().input_text("label:Account name")?,
-        Some("Wallet")
-    );
-    app.on_dialog(|_| DialogAnswer::Press("Discard".into()));
-    app.press("task-header >> Back")?;
-    app.wait_for_gone("task-sheet", GONE)?;
-    app.press("text:Add holding")?;
-    app.wait_for("security-search")?;
-    app.back()?;
-    app.wait_for_gone("task-sheet", GONE)?;
+    // V5 has no account or holding forms: the empty state offers the two ways in.
+    app.wait_for("Import statement")?;
+    app.press("Tell AI what to add")?;
+    app.wait_for("text:Add")?;
+    app.press("label:Back")?;
     app.press("label:Manage")?;
-    app.wait_for("task-sheet >> Add account")?;
-    assert!(!app.shows("text:Closed holdings"));
+    app.wait_for("task-sheet >> Import statement")?;
+    for removed in ["Add account", "Add holding"] {
+        assert!(!app.shows(&format!("task-sheet >> {removed}")));
+    }
     app.press("task-sheet >> Prices & rates")?;
     app.wait_for("CNY per US dollar")?;
     app.wait_for_gone("task-sheet", GONE)?;
     app.back()?;
-    app.wait_for("task-sheet >> Add account")?;
-    Ok(())
-}
-
-#[test]
-fn manage_back_keeps_one_sheet_and_opening_balance_stays_on_the_account_row() -> Result<(), String>
-{
-    use nsh_testing::DialogAnswer;
-    let (mut app, _) = start(Vec::new(), None);
-    app.press("label:Assets")?;
-    app.press("label:Manage")?;
-    let sheet = app
-        .screen()
-        .layout_nodes()
-        .into_iter()
-        .find(|n| n.test_id.as_deref() == Some("task-sheet"))
-        .unwrap()
-        .id;
-    app.press("task-sheet >> Add account")?;
-    assert_eq!(app.screen().count("task-sheet")?, 1);
-    app.set_viewport(Size::new(Points(360.0), Points(640.0)))?;
-    app.set_environment("IME and large text", |e| {
-        e.font_scale = 1.3;
-        e.keyboard_height = Points(280.0);
-    })?;
-    // Currency and kind alone are meaningful draft changes.
-    app.press("label:Currency")?;
-    app.press("USD")?;
-    app.press("label:/^Account type, /")?;
-    app.press("Consumer credit")?;
-    app.on_dialog(|_| DialogAnswer::Press("Keep editing".into()));
-    app.back()?;
-    app.wait_for("Create account")?;
-    assert!(app.shows("USD"));
-    app.type_text("label:Account name", "Card")?;
-    for id in ["task-header", "task-actions"] {
-        let node = app
-            .screen()
-            .layout_nodes()
-            .into_iter()
-            .find(|n| n.test_id.as_deref() == Some(id))
-            .unwrap();
-        assert!(node.bounds.origin.y.0 >= 0.0, "{id} stays on screen");
-        assert!(
-            node.bounds.origin.y.0 + node.bounds.size.height.0 <= 360.5,
-            "{id} stays above the IME: {:?}",
-            node.bounds
-        );
-    }
-    app.on_dialog(|_| DialogAnswer::Press("Discard".into()));
-    app.press("Back")?;
-    app.wait_for("task-sheet >> Add holding")?;
-    assert_eq!(
-        app.screen()
-            .layout_nodes()
-            .into_iter()
-            .find(|n| n.test_id.as_deref() == Some("task-sheet"))
-            .unwrap()
-            .id,
-        sheet,
-        "Back replaces a frame in the existing sheet"
-    );
-    app.press("task-sheet >> Add holding")?;
-    app.wait_for("security-search")?;
-    app.back()?;
-    app.wait_for("task-sheet >> Add account")?;
-    app.back()?;
+    app.press("task-sheet >> Tell AI what to add")?;
     app.wait_for_gone("task-sheet", GONE)?;
-    app.set_environment("IME dismissed", |e| {
-        e.font_scale = 1.0;
-        e.keyboard_height = Points(0.0);
-        e.reduce_motion = true;
-    })?;
-    app.press("Manage")?;
-    app.press("task-sheet >> Add account")?;
-    assert_eq!(app.screen().input_text("label:Account name")?, Some(""));
-    app.type_text("label:Account name", "Wallet")?;
-    app.press("Create account")?;
-    app.wait_for("Account added")?;
-    app.wait_for_gone("task-sheet", GONE)?;
-    app.wait_for("label:Manage")?;
-    app.press("Set opening balance")?;
-    app.wait_for("label:Actual balance")?;
-    Ok(())
-}
-
-#[test]
-fn saving_resets_the_task_and_a_swipe_leaves_the_whole_task() -> Result<(), String> {
-    use nsh_core::{geometry::Point, time::Clock};
-    use nsh_testing::DialogAnswer;
-    use std::time::{Duration, SystemTime};
-    let motion = Duration::from_millis(500);
-    let mut config = EngineConfig::new(Root::of::<App>());
-    config.clock = Clock::manual(SystemTime::now());
-    config.storage = Some(MemoryStorage::new(Vec::new()));
-    let mut app = Headless::start(config).expect("the app starts");
-    app.wait_for("label:Conversation")?;
-    app.press("label:Assets")?;
-    app.press("label:Manage")?;
-    app.run_for(motion)?;
-    app.press("task-sheet >> Add account")?;
-    app.type_text("label:Account name", "Wallet")?;
-    app.press("Create account")?;
-    app.run_for(motion)?;
-    assert_eq!(app.screen().count("task-sheet")?, 0);
-    // The saved panel does not linger as task state: Manage opens its menu.
-    app.press("label:Manage")?;
-    app.run_for(motion)?;
-    app.wait_for("task-sheet >> Add holding")?;
-    app.back()?;
-    app.run_for(motion)?;
-    assert_eq!(app.screen().count("task-sheet")?, 0);
-
-    // A swipe from a panel leaves the task instead of bouncing to the menu.
-    app.press("label:Manage")?;
-    app.run_for(motion)?;
-    app.press("task-sheet >> Add account")?;
-    app.drag(
-        "task-sheet",
-        Point::new(Points(0.0), Points(500.0)),
-        Default::default(),
-    )?;
-    app.run_for(motion)?;
-    assert_eq!(
-        app.screen().count("task-sheet")?,
-        0,
-        "a clean panel leaves with the swipe"
-    );
-
-    // A dirty panel asks first; keeping the edit keeps the panel.
-    app.press("label:Manage")?;
-    app.run_for(motion)?;
-    app.press("task-sheet >> Add account")?;
-    app.type_text("label:Account name", "Card")?;
-    app.on_dialog(|_| DialogAnswer::Press("Keep editing".into()));
-    app.drag(
-        "task-sheet",
-        Point::new(Points(0.0), Points(500.0)),
-        Default::default(),
-    )?;
-    app.run_for(motion)?;
-    assert!(app.shows("Create account"), "the edit is kept");
-    app.on_dialog(|_| DialogAnswer::Press("Discard".into()));
-    app.drag(
-        "task-sheet",
-        Point::new(Points(0.0), Points(500.0)),
-        Default::default(),
-    )?;
-    app.run_for(motion)?;
-    assert_eq!(
-        app.screen().count("task-sheet")?,
-        0,
-        "discarding leaves the whole task"
-    );
+    app.wait_for("label:Message")?;
     Ok(())
 }
 
 #[test]
 fn a_showing_keyboard_lifts_a_task_sheet_without_resizing_it() -> Result<(), String> {
-    let (mut app, _) = start(Vec::new(), None);
+    let dir = tempfile::tempdir().unwrap();
+    cash(dir.path(), &["资产:Cash"]);
+    let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
     app.set_viewport(Size::new(Points(390.0), Points(844.0)))?;
     app.set_environment("still", |e| e.reduce_motion = true)?;
     app.press("label:Assets")?;
-    app.press("label:Manage")?;
-    app.press("task-sheet >> Add holding")?;
-    app.wait_for("security-search")?;
+    app.press("label:Cash, Set opening balance")?;
+    app.wait_for("label:Actual balance")?;
     let frame = |app: &Headless| {
         app.screen()
             .layout_nodes()
@@ -734,7 +586,7 @@ fn fitted_manage_sheet_preserves_nonzero_scrollable_body_height() -> Result<(), 
     app.set_environment("still", |e| e.reduce_motion = true)?;
     app.press("label:Assets")?;
     app.press("label:Manage")?;
-    app.wait_for("task-sheet >> Add account")?;
+    app.wait_for("task-sheet >> Tell AI what to add")?;
     let nodes = app.screen().layout_nodes();
     let scroll_bounds = nodes
         .iter()
@@ -745,7 +597,7 @@ fn fitted_manage_sheet_preserves_nonzero_scrollable_body_height() -> Result<(), 
         scroll_bounds.size.height.0 >= 150.0,
         "fitted task sheet scroll viewport must not collapse to zero height: {scroll_bounds:?}"
     );
-    for label in ["Add account", "Add holding", "Prices & rates"] {
+    for label in ["Tell AI what to add", "Import statement", "Prices & rates"] {
         let item = nodes
             .iter()
             .filter(|n| n.text.as_ref().is_some_and(|t| t.text.text == label))

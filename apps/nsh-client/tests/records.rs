@@ -85,7 +85,7 @@ fn long_date(day: Day) -> String {
 #[test]
 fn a_meal_logged_late_lands_on_its_day_in_records() -> Result<(), String> {
     let dir = tempfile::tempdir().unwrap();
-    let (mut app, _) = start_in(Some(dir.path()), pasta_today(), None);
+    let (mut app, _) = start_legacy_in(Some(dir.path()), pasta_today(), None);
     app.wait_for("text:300")?;
 
     open_manual(&mut app, "Manual meal")?;

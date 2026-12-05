@@ -8,8 +8,6 @@ pub(super) static STRINGS: Strings = Strings {
     manage_assets: "管理",
     asset_history: "资产变化",
     closed_holdings: "清仓记录",
-    manage_add_account_note: "现金、银行卡或信用卡",
-    manage_add_holding_note: "按名称或代码查找",
     no_closed_holdings: "暂无清仓记录",
     cash_accounts: "资金账户",
     debt_accounts: "负债",

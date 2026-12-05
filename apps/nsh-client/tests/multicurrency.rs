@@ -11,7 +11,7 @@ fn stub() -> Arc<StubNetwork> {
     Arc::new(StubNetwork::new(Vec::<(String, StubResponse)>::new()))
 }
 fn seed(dir: &Path, expense: bool) {
-    let (app, _) = start_in(Some(dir), Vec::new(), Some(stub()));
+    let (app, _) = start_legacy_in(Some(dir), Vec::new(), Some(stub()));
     drop(app);
     let db = rusqlite::Connection::open(database_in(dir)).unwrap();
     let usd = Account::new_in(AccountKind::Assets, "Dollar bank", Currency::USD).unwrap();
@@ -48,7 +48,7 @@ fn seed(dir: &Path, expense: bool) {
 fn editing_foreign_expense_keeps_currency_and_category_after_restart() -> Result<(), String> {
     let dir = tempfile::tempdir().unwrap();
     seed(dir.path(), true);
-    let (mut app, _) = start_in(Some(dir.path()), Vec::new(), Some(stub()));
+    let (mut app, _) = start_legacy_in(Some(dir.path()), Vec::new(), Some(stub()));
     app.press("label:/^Dollar lunch, −USD 31.50/")?;
     app.clear("label:Amount")?;
     app.type_text("label:Amount", "42.25")?;
@@ -68,7 +68,7 @@ fn editing_foreign_expense_keeps_currency_and_category_after_restart() -> Result
         4225
     );
     drop(app);
-    let (mut again, _) = start_in(Some(dir.path()), Vec::new(), Some(stub()));
+    let (mut again, _) = start_legacy_in(Some(dir.path()), Vec::new(), Some(stub()));
     again.wait_for("label:/^Dollar lunch, −USD 42.25/")?;
     Ok(())
 }
@@ -76,7 +76,7 @@ fn editing_foreign_expense_keeps_currency_and_category_after_restart() -> Result
 fn cross_currency_transfer_records_both_explicit_amounts() -> Result<(), String> {
     let dir = tempfile::tempdir().unwrap();
     seed(dir.path(), false);
-    let (mut app, _) = start_in(Some(dir.path()), Vec::new(), Some(stub()));
+    let (mut app, _) = start_legacy_in(Some(dir.path()), Vec::new(), Some(stub()));
     open_manual(&mut app, "Log transaction")?;
     app.press("Transfer")?;
     app.press("From account")?;
@@ -123,7 +123,7 @@ fn missing_fx_and_stored_provider_rates_are_visible_without_update_controls() ->
 {
     let dir = tempfile::tempdir().unwrap();
     seed(dir.path(), false);
-    let (mut app, _) = start_in(Some(dir.path()), Vec::new(), Some(stub()));
+    let (mut app, _) = start_legacy_in(Some(dir.path()), Vec::new(), Some(stub()));
     app.press("label:Assets")?;
     app.wait_for("Included assets")?;
     app.wait_for("Included debt")?;
@@ -142,7 +142,7 @@ fn missing_fx_and_stored_provider_rates_are_visible_without_update_controls() ->
         },
     )
     .unwrap();
-    let (mut again, _) = start_in(Some(dir.path()), Vec::new(), Some(stub()));
+    let (mut again, _) = start_legacy_in(Some(dir.path()), Vec::new(), Some(stub()));
     again.press("label:Assets")?;
     again.wait_for("label:¥7,000.00")?;
     assert!(!again.shows("Known value · CNY"));
@@ -214,7 +214,7 @@ fn missing_rate_routes_to_its_pair_and_names_only_excluded_balances_and_open_pos
         cash: None,
     };
     store::add_trade(&db, Some(&security), &trade, today().0).unwrap();
-    let (mut app, _) = start_in(Some(dir.path()), Vec::new(), Some(stub()));
+    let (mut app, _) = start_legacy_in(Some(dir.path()), Vec::new(), Some(stub()));
     app.press("label:Assets")?;
     app.wait_for("label:/^USD excluded · Missing rate, Cash accounts · Dollar bank/")?;
     app.press("label:HKD excluded · Missing rate, 4 items excluded, View exchange rate")?;
@@ -274,7 +274,7 @@ fn short_history_names_the_first_convertible_day_in_its_change() -> Result<(), S
         },
     )
     .unwrap();
-    let (mut app, _) = start_in(Some(dir.path()), Vec::new(), Some(stub()));
+    let (mut app, _) = start_legacy_in(Some(dir.path()), Vec::new(), Some(stub()));
     app.press("label:Assets")?;
     let expected_date = if first_complete.year() == today().0.year() {
         first_complete.strftime("%b %-d").to_string()

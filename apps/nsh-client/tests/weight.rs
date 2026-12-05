@@ -263,15 +263,13 @@ fn body_summary_joins_by_day_and_dates_old_measurements() -> Result<(), String> 
         !dates.is_empty(),
         "the kept measurement is explicitly dated"
     );
+    // A new weight is spoken or photographed: the conversation opens with the sentence
+    // started, and nothing is written until a weight card is confirmed.
     app.press("Log weight")?;
-    // Prefilled from yesterday; saving today keeps a manual weight only.
-    app.press("Save weight")?;
-    app.wait_for("text:Measure with your scale to add body composition.")?;
-    assert!(!app.shows("text:18.3%"));
-    assert!(!app.shows("Measurement details"));
+    app.wait_for("text:My weight today:")?;
     app.press("label:Back")?;
     app.wait_for("label:/^Body metrics, 70.0 kg, /")?;
-    assert!(!app.shows("text:18.3%"));
+    assert_eq!(stored_weights(dir.path()).len(), 1);
     Ok(())
 }
 
