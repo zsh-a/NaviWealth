@@ -194,6 +194,8 @@ fn natural_correction_then_batch_confirmation_is_atomic_and_survives_restart() -
     )?;
     app.press("label:Send")?;
     app.wait_for("text:¥32.00")?;
+    // The correction shows the value it replaced.
+    app.wait_for("text:Was ¥31.50")?;
     // The second draft sits below the money card in this mixed batch.
     app.scroll("Edit meal name", nsh_core::geometry::Points(240.0))?;
     app.press("Edit meal name")?;

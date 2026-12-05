@@ -45,6 +45,37 @@ fn travel() -> LayoutTransition {
     LayoutTransition::spring(Spring::new(400.0).damping_ratio(0.85))
 }
 
+/// The bar's height while compact: labels hidden while reading downward (V5).
+const COMPACT_BAR: f32 = 52.0;
+
+#[derive(Clone, Copy, Default, PartialEq)]
+struct Compact(bool);
+
+/// Whether the dock is compact (tracked).
+pub(crate) fn compact() -> bool {
+    global::<Compact>().get().0
+}
+
+/// A tab scroll's handler: the dock compacts while reading downward past the top and
+/// expands near the top or on any upward scroll.
+pub(crate) fn follow_scroll() -> impl Fn(&ScrollEvent) + 'static {
+    let last = stored(0.0_f32);
+    move |event: &ScrollEvent| {
+        let y = event.offset.y.0;
+        let delta = y - last.replace(y);
+        let next = if y < 40.0 || delta < -4.0 {
+            false
+        } else if delta > 4.0 && y > 80.0 {
+            true
+        } else {
+            return;
+        };
+        if global::<Compact>().get_untracked().0 != next {
+            global::<Compact>().set(Compact(next));
+        }
+    }
+}
+
 pub(super) fn tab_name(tab: Tab) -> &'static str {
     match tab {
         Tab::Today => s().today,
@@ -115,6 +146,13 @@ pub(super) fn dock(sheets: Sheets, targets: [ElementRef; 4]) -> impl IntoElement
     let bar = stored((0.0_f32, 0.0_f32));
     let steer = stored(Steer::default());
     let covered = move || sheets.any_open() || !nav::open().is_empty();
+    // Another tab starts expanded.
+    effect(move || {
+        nav::tab();
+        if global::<Compact>().get_untracked().0 {
+            untracked(|| global::<Compact>().set(Compact(false)));
+        }
+    });
 
     view()
         .absolute()
@@ -178,7 +216,7 @@ pub(super) fn dock(sheets: Sheets, targets: [ElementRef; 4]) -> impl IntoElement
                         .child(
                             tabs()
                                 .flex_row()
-                                .h(px(BAR))
+                                .h(move || px(if compact() { COMPACT_BAR } else { BAR }))
                                 .p(px(PAD))
                                 .rounded_full()
                                 .style_with(|s| material::glass(s, Glass::Dock))
@@ -337,7 +375,7 @@ fn tab_item(
         })
         .accessibility_label(move || Some(tab_name(tab_of).into()))
         .flex_1()
-        .h(px(BAR - 2.0 * PAD))
+        .h(move || px(if compact() { COMPACT_BAR } else { BAR } - 2.0 * PAD))
         .rounded_full()
         // The lens's target: the whole tab.
         .child(view().absolute().inset_0().element_ref(&target))
@@ -349,12 +387,15 @@ fn tab_item(
                 .gap(px(2.0))
                 .bind_scale(&magnify)
                 .child(icon(glyph, 24.0, tint))
-                .child(
-                    text(move || tab_name(tab_of))
-                        .typo(Type::Caption)
-                        .text_size(px(11.0))
-                        .text_color(tint),
-                ),
+                .child(when(
+                    move || !compact(),
+                    move || {
+                        text(move || tab_name(tab_of))
+                            .typo(Type::Caption)
+                            .text_size(px(11.0))
+                            .text_color(tint)
+                    },
+                )),
         )
 }
 

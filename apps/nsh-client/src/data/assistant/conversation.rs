@@ -458,6 +458,9 @@ pub(in crate::data) fn propose_records(
         draft.id = format!("{request_id}-record");
         draft
     };
+    if explicit_target.is_some() {
+        capture::remember_previous(&draft.id, &draft.records);
+    }
     assistant_proposal::apply_with_images(value, &mut draft, &images, &owner_text)?;
     if explicit_target.is_none() {
         // A retry of the same submitted message never creates another batch.

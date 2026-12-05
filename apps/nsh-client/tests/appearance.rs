@@ -94,3 +94,21 @@ fn settings_lead_with_status_and_open_each_fix() -> Result<(), String> {
     app.wait_for("text:Web search (Brave)")?;
     Ok(())
 }
+
+#[test]
+fn the_dock_compacts_while_reading_down_and_expands_on_the_way_back() -> Result<(), String> {
+    use nsh_core::geometry::{Points, Size};
+    let (mut app, _) = start(Vec::new(), None);
+    app.set_viewport(Size::new(Points(390.0), Points(560.0)))?;
+    app.press("label:Review")?;
+    app.wait_for("text:Today")?;
+    app.scroll("id:review-reading", Points(240.0))?;
+    app.wait_for_gone("text:Today", GONE)?;
+    assert!(
+        app.screen().enabled("label:Today").is_ok(),
+        "the tab keeps its name for assistive technology"
+    );
+    app.scroll("id:review-reading", Points(-200.0))?;
+    app.wait_for("text:Today")?;
+    Ok(())
+}

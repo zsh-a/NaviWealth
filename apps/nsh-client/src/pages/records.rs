@@ -244,209 +244,217 @@ pub fn records_tab() -> impl IntoElement {
             expanded.with(|open| timeline::project(days, filter, only_w, focus, shown, open))
         })
     });
-    scroll().flex_1().element_ref(&list).child(
-        view()
-            .px(px(space::GUTTER))
-            .pt_safe_area_plus(px(12.0))
-            .pb(move || px(crate::pages::home::dock_top_inset() + 28.0))
-            .gap_5()
-            .child(
-                view()
-                    .gap_3()
-                    .child(
-                        view()
-                            .flex_row()
-                            .items_center()
-                            .gap_2()
-                            .child(
-                                text(|| s().records)
-                                    .flex_1()
-                                    .min_w(px(0.0))
-                                    .typo(Type::LargeTitle)
-                                    .text_color(color::INK)
-                                    .number_of_lines(1)
-                                    .shrink_to_fit(0.75)
-                                    .role(AccessibilityRole::Header),
-                            )
-                            .child(toolbar_cluster(vec![
-                                cluster_icon(
-                                    Icon::Search,
-                                    || copy("Search records", "搜索记录").into(),
-                                    move || {
-                                        let next = !search_open.get_untracked();
-                                        search_open.set(next);
-                                        if !next {
-                                            query.set(String::new());
-                                        }
-                                    },
-                                ),
-                                cluster_icon(
-                                    Icon::Calendar,
-                                    || s().go_to_day.into(),
-                                    move || sheets.jump.set(true),
-                                ),
-                                // The primary way money is recorded keeps explicit words
-                                // inside the shared top-right action capsule.
-                                cluster_action(
-                                    None,
-                                    || crate::i18n::statement_import::title().into(),
-                                    None,
-                                    || crate::nav::push(crate::nav::Route::StatementImport),
-                                ),
-                            ])),
-                    )
-                    .child(when(
-                        move || search_open.get(),
-                        move || {
+    scroll()
+        .flex_1()
+        .element_ref(&list)
+        .on_scroll(crate::pages::dock::follow_scroll())
+        .child(
+            view()
+                .px(px(space::GUTTER))
+                .pt_safe_area_plus(px(12.0))
+                .pb(move || px(crate::pages::home::dock_top_inset() + 28.0))
+                .gap_5()
+                .child(
+                    view()
+                        .gap_3()
+                        .child(
                             view()
                                 .flex_row()
                                 .items_center()
                                 .gap_2()
                                 .child(
-                                    crate::ui::field::text_input(query)
-                                        .label(|| copy("Search records", "搜索记录"))
-                                        .placeholder(|| {
-                                            copy(
-                                                "Payee, category, or food…",
-                                                "搜索商户、分类或食物…",
-                                            )
-                                            .to_owned()
-                                        })
+                                    text(|| s().records)
                                         .flex_1()
-                                        .min_w(px(0.0)),
+                                        .min_w(px(0.0))
+                                        .typo(Type::LargeTitle)
+                                        .text_color(color::INK)
+                                        .number_of_lines(1)
+                                        .shrink_to_fit(0.75)
+                                        .role(AccessibilityRole::Header),
                                 )
-                                .child(when(
-                                    move || !query.with(String::is_empty),
-                                    move || {
-                                        IconBtn::new(Icon::Close, || s().close.into())
-                                            .on_press(move || query.set(String::new()))
-                                    },
-                                ))
-                        },
-                    )),
-            )
-            .child(
-                when(
-                    move || focus.get().is_some(),
-                    move || focus_bar(focus, filter, days),
-                )
-                .otherwise(move || {
-                    view()
-                        .gap_3()
-                        .child(segmented(
-                            vec![
-                                Segment::new(Filter::All, || s().all_records.into()),
-                                Segment::new(Filter::Transactions, || s().transactions.into()),
-                                Segment::new(Filter::Meals, || s().meals.into()),
-                                Segment::new(Filter::Body, || copy("Body", "身体").into()),
-                            ],
-                            move || filter.get(),
-                            move |f| {
-                                expanded.update(BTreeSet::clear);
-                                filter.set(f);
-                            },
-                        ))
-                        .child(when(
-                            move || filter.get() == Filter::Body && has_both_body_sources.get(),
-                            move || {
-                                nsh_base::toggle_group()
-                                    .flex_row()
-                                    .gap_2()
-                                    .child(chip(
-                                        || copy("All body", "全部身体").into(),
-                                        move || !weights_only.get(),
-                                        move || weights_only.set(false),
-                                    ))
-                                    .child(chip(
-                                        || copy("With weight", "仅看含体重").into(),
-                                        move || weights_only.get(),
-                                        move || weights_only.set(true),
-                                    ))
-                            },
-                        ))
-                }),
-            )
-            .child(drafts_section(true))
-            .child(
-                when(
-                    move || timeline.with(|t| t.rows.is_empty()),
-                    move || {
-                        let legacy = use_context::<crate::LegacyCaptureMode>().is_some();
-                        // The header's 导入账单 already names the import path;
-                        // the empty state offers the one universal entry.
-                        empty_state(Icon::List, || s().no_records.into()).action(
-                            Btn::primary()
-                                .label(|| s().new_entry.into())
-                                .on_press(move || {
-                                    if legacy {
-                                        sheets.capture_draft.set(None);
-                                        sheets.capture.set(true);
-                                    } else {
-                                        crate::nav::push(crate::nav::Route::Assistant);
-                                    }
-                                }),
+                                .child(toolbar_cluster(vec![
+                                    cluster_icon(
+                                        Icon::Search,
+                                        || copy("Search records", "搜索记录").into(),
+                                        move || {
+                                            let next = !search_open.get_untracked();
+                                            search_open.set(next);
+                                            if !next {
+                                                query.set(String::new());
+                                            }
+                                        },
+                                    ),
+                                    cluster_icon(
+                                        Icon::Calendar,
+                                        || s().go_to_day.into(),
+                                        move || sheets.jump.set(true),
+                                    ),
+                                    // The primary way money is recorded keeps explicit words
+                                    // inside the shared top-right action capsule.
+                                    cluster_action(
+                                        None,
+                                        || crate::i18n::statement_import::title().into(),
+                                        None,
+                                        || crate::nav::push(crate::nav::Route::StatementImport),
+                                    ),
+                                ])),
                         )
-                    },
-                )
-                .otherwise(move || {
-                    let can_pull_earlier_garmin = move || {
-                        filter.get() == Filter::Body
-                            && !weights_only.get()
-                            && focus.get().is_none()
-                            && garmin::connected()
-                    };
-                    view()
-                        .gap_5()
-                        .child(timeline::list(timeline, expanded))
                         .child(when(
-                            move || timeline.with(|t| t.has_earlier),
+                            move || search_open.get(),
                             move || {
-                                Btn::secondary()
-                                    .label(|| s().show_earlier.into())
-                                    .on_press(move || shown.update(|n| *n += PAGE))
-                            },
-                        ))
-                        .child(when(
-                            move || can_pull_earlier_garmin() && timeline.with(|t| !t.has_earlier),
-                            move || {
-                                Btn::secondary()
-                                    .icon(Icon::Refresh)
-                                    .busy(|| garmin::sync_state() == garmin::SyncState::Syncing)
-                                    .label(|| {
-                                        if let Some(p) = garmin::progress() {
-                                            format!(
-                                                "{} {}/{}",
+                                view()
+                                    .flex_row()
+                                    .items_center()
+                                    .gap_2()
+                                    .child(
+                                        crate::ui::field::text_input(query)
+                                            .label(|| copy("Search records", "搜索记录"))
+                                            .placeholder(|| {
                                                 copy(
-                                                    "Syncing earlier Garmin",
-                                                    "正在加载更早 Garmin"
-                                                ),
-                                                p.completed,
-                                                p.total
-                                            )
-                                            .into()
-                                        } else {
-                                            copy(
-                                                "Load earlier 90 days from Garmin",
-                                                "从 Garmin 加载更早 90 天",
-                                            )
-                                            .into()
-                                        }
-                                    })
-                                    .on_press(move || {
-                                        let anchor = garmin::coverage_bounds()
-                                            .map(|(from, _)| from)
-                                            .or_else(|| timeline.with_untracked(|t| t.oldest_shown))
-                                            .unwrap_or_else(clock::today);
-                                        let to = anchor.plus_days(-1);
-                                        let from = anchor.plus_days(-90);
-                                        garmin::request_range(from, to, false);
-                                        shown.update(|n| *n += 90);
-                                    })
+                                                    "Payee, category, or food…",
+                                                    "搜索商户、分类或食物…",
+                                                )
+                                                .to_owned()
+                                            })
+                                            .flex_1()
+                                            .min_w(px(0.0)),
+                                    )
+                                    .child(when(
+                                        move || !query.with(String::is_empty),
+                                        move || {
+                                            IconBtn::new(Icon::Close, || s().close.into())
+                                                .on_press(move || query.set(String::new()))
+                                        },
+                                    ))
                             },
-                        ))
-                }),
-            ),
-    )
+                        )),
+                )
+                .child(
+                    when(
+                        move || focus.get().is_some(),
+                        move || focus_bar(focus, filter, days),
+                    )
+                    .otherwise(move || {
+                        view()
+                            .gap_3()
+                            .child(segmented(
+                                vec![
+                                    Segment::new(Filter::All, || s().all_records.into()),
+                                    Segment::new(Filter::Transactions, || s().transactions.into()),
+                                    Segment::new(Filter::Meals, || s().meals.into()),
+                                    Segment::new(Filter::Body, || copy("Body", "身体").into()),
+                                ],
+                                move || filter.get(),
+                                move |f| {
+                                    expanded.update(BTreeSet::clear);
+                                    filter.set(f);
+                                },
+                            ))
+                            .child(when(
+                                move || filter.get() == Filter::Body && has_both_body_sources.get(),
+                                move || {
+                                    nsh_base::toggle_group()
+                                        .flex_row()
+                                        .gap_2()
+                                        .child(chip(
+                                            || copy("All body", "全部身体").into(),
+                                            move || !weights_only.get(),
+                                            move || weights_only.set(false),
+                                        ))
+                                        .child(chip(
+                                            || copy("With weight", "仅看含体重").into(),
+                                            move || weights_only.get(),
+                                            move || weights_only.set(true),
+                                        ))
+                                },
+                            ))
+                    }),
+                )
+                .child(drafts_section(true))
+                .child(
+                    when(
+                        move || timeline.with(|t| t.rows.is_empty()),
+                        move || {
+                            let legacy = use_context::<crate::LegacyCaptureMode>().is_some();
+                            // The header's 导入账单 already names the import path;
+                            // the empty state offers the one universal entry.
+                            empty_state(Icon::List, || s().no_records.into()).action(
+                                Btn::primary()
+                                    .label(|| s().new_entry.into())
+                                    .on_press(move || {
+                                        if legacy {
+                                            sheets.capture_draft.set(None);
+                                            sheets.capture.set(true);
+                                        } else {
+                                            crate::nav::push(crate::nav::Route::Assistant);
+                                        }
+                                    }),
+                            )
+                        },
+                    )
+                    .otherwise(move || {
+                        let can_pull_earlier_garmin = move || {
+                            filter.get() == Filter::Body
+                                && !weights_only.get()
+                                && focus.get().is_none()
+                                && garmin::connected()
+                        };
+                        view()
+                            .gap_5()
+                            .child(timeline::list(timeline, expanded))
+                            .child(when(
+                                move || timeline.with(|t| t.has_earlier),
+                                move || {
+                                    Btn::secondary()
+                                        .label(|| s().show_earlier.into())
+                                        .on_press(move || shown.update(|n| *n += PAGE))
+                                },
+                            ))
+                            .child(when(
+                                move || {
+                                    can_pull_earlier_garmin() && timeline.with(|t| !t.has_earlier)
+                                },
+                                move || {
+                                    Btn::secondary()
+                                        .icon(Icon::Refresh)
+                                        .busy(|| garmin::sync_state() == garmin::SyncState::Syncing)
+                                        .label(|| {
+                                            if let Some(p) = garmin::progress() {
+                                                format!(
+                                                    "{} {}/{}",
+                                                    copy(
+                                                        "Syncing earlier Garmin",
+                                                        "正在加载更早 Garmin"
+                                                    ),
+                                                    p.completed,
+                                                    p.total
+                                                )
+                                                .into()
+                                            } else {
+                                                copy(
+                                                    "Load earlier 90 days from Garmin",
+                                                    "从 Garmin 加载更早 90 天",
+                                                )
+                                                .into()
+                                            }
+                                        })
+                                        .on_press(move || {
+                                            let anchor = garmin::coverage_bounds()
+                                                .map(|(from, _)| from)
+                                                .or_else(|| {
+                                                    timeline.with_untracked(|t| t.oldest_shown)
+                                                })
+                                                .unwrap_or_else(clock::today);
+                                            let to = anchor.plus_days(-1);
+                                            let from = anchor.plus_days(-90);
+                                            garmin::request_range(from, to, false);
+                                            shown.update(|n| *n += 90);
+                                        })
+                                },
+                            ))
+                    }),
+                ),
+        )
 }
 
 /// Over a focused day: its short date, steps to the days matching `filter`

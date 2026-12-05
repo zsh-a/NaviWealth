@@ -204,6 +204,20 @@ owns what they may do; this section owns how they meet the assistant runtime.
   extension action or tool. Extension runs, tool calls, drafts and permission
   changes leave audit entries that travel in encrypted backups.
 
+## Review Reading (2026-12-06)
+
+The Review reading is one tool-free, schema-constrained call through the same
+provider path as recognition (`data::vision::read_review`), started only by the
+owner's Generate reading after a consent dialog, and stoppable. Its input is the
+period's summary facts (id, label, app-computed value) built in
+`pages/review_facts.rs`; no individual records, notes or photos are sent.
+`domain::review_reading` is the untrusted-output boundary: the reply must cite
+only supplied fact ids and may not contain any digit, otherwise it is rejected
+with a code (`READING-NUMBER`, `READING-FACT`, `READING-SHAPE`). Readings are
+kept per period with the facts they cited (`review_readings`, created on first
+use); there is no rule-written fallback. Highlights and questions only prefill
+the conversation composer; nothing is sent until the owner presses Send.
+
 ## Retained Single-Call Recognition and Legacy Capture
 
 The former Agent Runtime submodule is removed. Meal recognition and the retained

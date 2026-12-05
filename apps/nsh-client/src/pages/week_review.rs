@@ -150,106 +150,112 @@ pub fn review_tab() -> impl IntoElement {
         .flex_1()
         .relative()
         .child(
-            scroll().flex_1().element_ref(&list).child(
-                view()
-                    .px(px(space::GUTTER))
-                    .pt_safe_area_plus(px(12.0))
-                    .pb(move || px(crate::pages::home::dock_top_inset() + 28.0))
-                    .gap(px(20.0))
-                    // Unified compact header: page title, Week/Month switch, and centered date stepper.
-                    .child(top_controls(period, back, days))
-                    .child(super::review_reading::period_strip(period, back))
-                    // Period briefing: one observed headline + jumpable cross-domain snapshot strip.
-                    .child(briefing(
-                        period,
-                        days,
-                        before,
-                        selected_currency,
-                        anchors,
-                        scroll_to_anchor,
-                    ))
-                    .child(super::review_reading::reading_section(
-                        period,
-                        back,
-                        days,
-                        before,
-                        selected_currency,
-                    ))
-                    .child(super::review_reading::ask_bar(days))
-                    // Chapter 1: Finance (shown only once the ledger has records — no phantom gaps).
-                    .child(when(
-                        move || has_ledger.get(),
-                        move || chapter_heading(|| copy("Finance", "财务")),
-                    ))
-                    .child(when(
-                        move || has_ledger.get(),
-                        move || {
-                            view()
-                                .on_layout(move |b: &Bounds<Points>| {
-                                    anchors.spending.set(b.origin.y.0)
-                                })
-                                .child(super::finance_review::spending_section(
-                                    days,
-                                    before,
+            scroll()
+                .flex_1()
+                .element_ref(&list)
+                .on_scroll(crate::pages::dock::follow_scroll())
+                .child(
+                    view()
+                        .px(px(space::GUTTER))
+                        .pt_safe_area_plus(px(12.0))
+                        .pb(move || px(crate::pages::home::dock_top_inset() + 28.0))
+                        .gap(px(20.0))
+                        // Unified compact header: page title, Week/Month switch, and centered date stepper.
+                        .child(top_controls(period, back, days))
+                        .child(super::review_reading::period_strip(period, back))
+                        // Period briefing: one observed headline + jumpable cross-domain snapshot strip.
+                        .child(briefing(
+                            period,
+                            days,
+                            before,
+                            selected_currency,
+                            anchors,
+                            scroll_to_anchor,
+                        ))
+                        .child(super::review_reading::reading_section(
+                            period,
+                            back,
+                            days,
+                            before,
+                            selected_currency,
+                        ))
+                        .child(super::review_reading::ask_bar(days))
+                        // Chapter 1: Finance (shown only once the ledger has records — no phantom gaps).
+                        .child(when(
+                            move || has_ledger.get(),
+                            move || chapter_heading(|| copy("Finance", "财务")),
+                        ))
+                        .child(when(
+                            move || has_ledger.get(),
+                            move || {
+                                view()
+                                    .on_layout(move |b: &Bounds<Points>| {
+                                        anchors.spending.set(b.origin.y.0)
+                                    })
+                                    .child(super::finance_review::spending_section(
+                                        days,
+                                        before,
+                                        period,
+                                        selected_currency,
+                                        true,
+                                    ))
+                            },
+                        ))
+                        .child(when(
+                            move || has_ledger.get(),
+                            move || {
+                                super::review_cashflow::cash_flow_section(
                                     period,
+                                    days,
                                     selected_currency,
-                                    true,
-                                ))
-                        },
-                    ))
-                    .child(when(
-                        move || has_ledger.get(),
-                        move || {
-                            super::review_cashflow::cash_flow_section(
-                                period,
-                                days,
-                                selected_currency,
-                            )
-                        },
-                    ))
-                    .child(when(
-                        move || has_ledger.get(),
-                        move || {
+                                )
+                            },
+                        ))
+                        .child(when(
+                            move || has_ledger.get(),
+                            move || {
+                                view()
+                                    .on_layout(move |b: &Bounds<Points>| {
+                                        anchors.net_worth.set(b.origin.y.0)
+                                    })
+                                    .child(super::net_worth_review::net_worth_section(days))
+                            },
+                        ))
+                        // Chapter 2: Health (chapter heading appears when paired with Finance).
+                        .child(when(
+                            move || has_ledger.get(),
+                            move || chapter_heading(|| copy("Health", "健康")),
+                        ))
+                        .child(
                             view()
                                 .on_layout(move |b: &Bounds<Points>| {
-                                    anchors.net_worth.set(b.origin.y.0)
+                                    anchors.intake.set(b.origin.y.0)
                                 })
-                                .child(super::net_worth_review::net_worth_section(days))
-                        },
-                    ))
-                    // Chapter 2: Health (chapter heading appears when paired with Finance).
-                    .child(when(
-                        move || has_ledger.get(),
-                        move || chapter_heading(|| copy("Health", "健康")),
-                    ))
-                    .child(
-                        view()
-                            .on_layout(move |b: &Bounds<Points>| anchors.intake.set(b.origin.y.0))
-                            .child(intake_section(period, days, has_ledger)),
-                    )
-                    .child(when(
-                        move || !weights::all().is_empty(),
-                        move || {
-                            view()
-                                .on_layout(move |b: &Bounds<Points>| {
-                                    anchors.weight.set(b.origin.y.0)
-                                })
-                                .child(weight_section(days))
-                        },
-                    ))
-                    .child(when(
-                        || garmin::connected() || garmin::has_any_data(),
-                        move || {
-                            view()
-                                .on_layout(move |b: &Bounds<Points>| {
-                                    anchors.recovery.set(b.origin.y.0)
-                                })
-                                .child(recovery_section(days, before))
-                        },
-                    ))
-                    // Closing reflection note.
-                    .child(super::review_note::note_editor(days)),
-            ),
+                                .child(intake_section(period, days, has_ledger)),
+                        )
+                        .child(when(
+                            move || !weights::all().is_empty(),
+                            move || {
+                                view()
+                                    .on_layout(move |b: &Bounds<Points>| {
+                                        anchors.weight.set(b.origin.y.0)
+                                    })
+                                    .child(weight_section(days))
+                            },
+                        ))
+                        .child(when(
+                            || garmin::connected() || garmin::has_any_data(),
+                            move || {
+                                view()
+                                    .on_layout(move |b: &Bounds<Points>| {
+                                        anchors.recovery.set(b.origin.y.0)
+                                    })
+                                    .child(recovery_section(days, before))
+                            },
+                        ))
+                        // Closing reflection note.
+                        .child(super::review_note::note_editor(days)),
+                ),
         )
         // Subtle status-bar dissolve so scrolled numerals never collide with system icons.
         .child(

@@ -266,6 +266,7 @@ pub fn recognize(
                 provider_output,
             }) => {
                 let proposed = records.len();
+                remember_previous(&draft.id, &draft.records);
                 draft.records = records;
                 crate::domain::capture_evidence::attach(&mut draft, &reply, &context);
                 draft.model = model;
@@ -415,6 +416,23 @@ pub fn awaiting_tool_resolution(draft: &Draft) -> bool {
 }
 
 pub(crate) use batch::accepts_account;
+
+thread_local! {
+    /// The records a correction replaced, per draft, for the card's before-and-after.
+    static PREVIOUS: RefCell<HashMap<String, Vec<Record>>> = RefCell::new(HashMap::new());
+}
+
+/// Keeps `records` as what the next revision of `id` replaces (empty drafts have nothing).
+pub fn remember_previous(id: &str, records: &[Record]) {
+    if !records.is_empty() {
+        PREVIOUS.with(|p| p.borrow_mut().insert(id.to_owned(), records.to_vec()));
+    }
+}
+
+/// The record at `index` before the latest correction of `id`, if there was one.
+pub fn previous(id: &str, index: usize) -> Option<Record> {
+    PREVIOUS.with(|p| p.borrow().get(id).and_then(|r| r.get(index).cloned()))
+}
 
 pub fn ready(draft: &Draft) -> bool {
     draft.status == Status::Ready

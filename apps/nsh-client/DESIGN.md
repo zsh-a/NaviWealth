@@ -571,6 +571,19 @@ dark appearance.
 
 ## Components (`src/ui/`)
 
+V5 additions (2026-12-06): `sankey` (shared by the Review month's cash flow
+and the allocation breakdown: canvas ribbons in one tonal ramp with labels as
+views, 44 pt label targets that grow with the font scale, a 3 pt minimum bar,
+and focus on press that dims everything not on the pressed node's paths);
+`surface::light_field` (see Immersion above); the dock's compact state (tab
+labels hide and the bar drops from 62 to 52 pt while a tab scrolls down past
+80 pt; any upward scroll, the top 40 pt or another tab restores it; tabs keep
+their accessible names); the Review reading card (model words with app-filled
+figures, each cited figure a tonal chip that opens its calculation) and ask
+bar; card corrections show the replaced figure as a muted "Was …" line; the
+Settings status card leads with model, Garmin and last backup and lists
+needs-attention rows with a `CAUTION` alert glyph.
+
 `Btn` (primary accent with sheen / tonal / secondary raised / ghost /
 danger / glass / dock; three pill sizes), `IconBtn` (circles of the same
 variants), `ToolbarIcon` / `ToolbarPill` / `toolbar_cluster` (40 pt visual,

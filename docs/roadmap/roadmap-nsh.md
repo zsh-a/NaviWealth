@@ -570,6 +570,22 @@ reactivation available) are prototyped, and no placeholder actions remain.
 Exit: no placeholder
 actions remain, and all prototype checks pass in both themes.
 
+### Native progress (2026-12-06)
+
+On branch `feat/r1-design-tokens`, the NSH client implements:
+
+- the V5 palette and the tab pages' light field;
+- the compact dock;
+- the shared Sankey;
+- AI account and budget cards beside the existing trade, balance and price cards;
+- removal of the creation forms (Assets' add action asks the AI or imports a statement);
+- the AI-native Review: period strip, consented reading with app-filled facts, ask bar, and the month's cash-flow Sankey;
+- the allocation Sankey;
+- status-first Settings with a Data flow page;
+- before/after values on corrected cards.
+
+Headless flows cover each item (full client suite passing). Physical-device evidence (blur cost, frame pacing, reduced motion, font scales) and real-model reading quality are still open, as are R2's full-page details and staged restore.
+
 ### R1 — Visual language and shared components
 
 Adopt light and dark themes that follow the device, one glass recipe in two

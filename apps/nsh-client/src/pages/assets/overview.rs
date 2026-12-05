@@ -38,7 +38,11 @@ pub fn assets_tab() -> impl IntoElement {
         .flex_1()
         .relative()
         .child(
-            scroll().flex_1().element_ref(&list).child(
+            scroll()
+                .flex_1()
+                .element_ref(&list)
+                .on_scroll(crate::pages::dock::follow_scroll())
+                .child(
                 view()
                     .px(px(space::GUTTER))
                     .pt_safe_area_plus(px(12.0))

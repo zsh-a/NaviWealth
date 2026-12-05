@@ -361,10 +361,34 @@ pub(super) fn edit_figure(
     } else {
         figure
     };
+    // A correction shows the value it replaced beside the new one.
+    let was = use_context::<Figures>().and_then(|figures| {
+        figures.draft.with_untracked(|d| {
+            let current = d.records.get(index)?;
+            let old = crate::data::capture::previous(&d.id, index)?;
+            if std::mem::discriminant(&old) != std::mem::discriminant(current) {
+                return None;
+            }
+            let (before, now) = (
+                super::details::headline(&old).2,
+                super::details::headline(current).2,
+            );
+            (before != now).then_some(before)
+        })
+    });
+    let was = was.map(|before| {
+        text(format!(
+            "{} {before}",
+            crate::i18n::catalog::copy("Was", "原为")
+        ))
+        .typo(Type::Caption)
+        .tabular_nums()
+        .text_color(color::MUTED)
+    });
     if !editable {
-        return figure.into_element();
+        return view().child(figure).child(was).into_element();
     }
-    nsh_base::button()
+    let control = nsh_base::button()
         .on_press(move || {
             dismiss_keyboard();
             choosing.set(Some(super::accounts::Choice::Value(index)));
@@ -378,8 +402,8 @@ pub(super) fn edit_figure(
         .active(|s| s.bg(color::SUNKEN))
         .focus_visible(|s| s.outline(px(2.0)).outline_color(color::INK))
         .child(figure.flex_1().min_w(px(0.0)))
-        .child(icon(Icon::Pencil, 18.0, color::MUTED))
-        .into_element()
+        .child(icon(Icon::Pencil, 18.0, color::MUTED));
+    view().child(control).child(was).into_element()
 }
 
 fn record_view(
