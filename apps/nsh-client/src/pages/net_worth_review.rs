@@ -27,7 +27,7 @@ use crate::{
 
 /// The attribution of `days` (a period up to today), or `None` without a
 /// ledger. Reads the ledger, holdings and rates, so callers track them.
-pub(super) fn period_outcome(days: &[Day]) -> Option<Outcome> {
+pub(crate) fn period_outcome(days: &[Day]) -> Option<Outcome> {
     let entries = finance::transactions_snapshot();
     if entries.is_empty() {
         return None;

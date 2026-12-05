@@ -158,6 +158,7 @@ pub fn review_tab() -> impl IntoElement {
                     .gap(px(20.0))
                     // Unified compact header: page title, Week/Month switch, and centered date stepper.
                     .child(top_controls(period, back, days))
+                    .child(super::review_reading::period_strip(period, back))
                     // Period briefing: one observed headline + jumpable cross-domain snapshot strip.
                     .child(briefing(
                         period,
@@ -167,6 +168,14 @@ pub fn review_tab() -> impl IntoElement {
                         anchors,
                         scroll_to_anchor,
                     ))
+                    .child(super::review_reading::reading_section(
+                        period,
+                        back,
+                        days,
+                        before,
+                        selected_currency,
+                    ))
+                    .child(super::review_reading::ask_bar(days))
                     // Chapter 1: Finance (shown only once the ledger has records — no phantom gaps).
                     .child(when(
                         move || has_ledger.get(),
@@ -186,6 +195,16 @@ pub fn review_tab() -> impl IntoElement {
                                     selected_currency,
                                     true,
                                 ))
+                        },
+                    ))
+                    .child(when(
+                        move || has_ledger.get(),
+                        move || {
+                            super::review_cashflow::cash_flow_section(
+                                period,
+                                days,
+                                selected_currency,
+                            )
                         },
                     ))
                     .child(when(
@@ -276,19 +295,13 @@ fn top_controls(
                         .items_center()
                         .gap_2()
                         .ml(auto())
+                        // Weeks return through the period strip; months keep a quick return.
                         .child(when(
-                            move || back.get() > 0,
+                            move || back.get() > 0 && month(),
                             move || {
                                 Btn::ghost()
                                     .size(Size::Small)
-                                    .label(move || {
-                                        if month() {
-                                            copy("This month", "本月")
-                                        } else {
-                                            copy("This week", "本周")
-                                        }
-                                        .into()
-                                    })
+                                    .label(move || copy("This month", "本月").into())
                                     .on_press(move || back.set(0))
                             },
                         ))

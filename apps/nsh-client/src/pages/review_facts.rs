@@ -1,0 +1,196 @@
+//! The facts a Review reading may cite: every figure computed here from confirmed records, with
+//! the lines that show how. The model sees ids, labels and these exact values, never a record.
+
+use navi_finance::{attribution::Outcome, currency::Currency, review};
+
+use crate::{
+    data::{clock, finance, meals, review_reading::Fact, weights},
+    domain::meal::Day,
+    i18n::catalog::copy,
+    ui::currency::{format, signed},
+};
+
+fn fact(id: &str, label: &str, value: String, lines: Vec<String>) -> Fact {
+    Fact {
+        id: id.into(),
+        label: label.into(),
+        value,
+        lines,
+    }
+}
+
+/// An exact one-decimal percentage of `part` over `whole`, in integer arithmetic.
+fn percent(part: i64, whole: i64) -> String {
+    let tenths = (i128::from(part.abs()) * 1000 + i128::from(whole.abs()) / 2)
+        / i128::from(whole.abs().max(1));
+    format!("{}.{}%", tenths / 10, tenths % 10)
+}
+
+fn span(days: &[Day]) -> Option<(Day, Day)> {
+    let first = *days.first()?;
+    let last = Day(days.last()?.0.min(clock::today().0));
+    (first <= last).then_some((first, last))
+}
+
+/// Facts for `days` against the preceding `before`, money in `currency`.
+pub fn facts(days: &[Day], before: &[Day], currency: Currency) -> Vec<Fact> {
+    let mut out = Vec::new();
+    let Some((from, to)) = span(days) else {
+        return out;
+    };
+    let entries = finance::transactions_snapshot();
+    let money = |v: i64| format(v, currency);
+    let spent = review::spending_in(&entries, from.0, to.0, currency);
+    if spent.records > 0 {
+        out.push(fact(
+            "spend",
+            copy("Spending", "支出"),
+            money(spent.total),
+            vec![format!(
+                "{} {} ({} {})",
+                copy("Confirmed spending", "已确认支出合计"),
+                money(spent.total),
+                spent.records,
+                copy("records", "笔")
+            )],
+        ));
+        if let Some((name, amount)) = spent.categories.first() {
+            let label = navi_finance::account::Account::parse(name)
+                .map(|a| crate::pages::finance::rows::category_label(&a))
+                .unwrap_or_else(|_| name.clone());
+            out.push(fact(
+                "top_category",
+                &format!("{}: {label}", copy("Largest category", "最大支出类别")),
+                money(*amount),
+                vec![format!("{label} {}", money(*amount))],
+            ));
+        }
+        if let Some((pf, pt)) = span(before) {
+            let prev = review::spending_in(&entries, pf.0, pt.0, currency);
+            if prev.records > 0 && prev.total > 0 {
+                let delta = spent.total - prev.total;
+                let word = if delta <= 0 {
+                    copy("less", "减少")
+                } else {
+                    copy("more", "增加")
+                };
+                out.push(fact(
+                    "spend_change",
+                    copy("Spending vs the previous period", "支出比上一期"),
+                    format!("{} {word}", percent(delta, prev.total)),
+                    vec![
+                        format!(
+                            "{} − {} = {}",
+                            money(spent.total),
+                            money(prev.total),
+                            signed(delta, currency)
+                        ),
+                        format!("÷ {} = {}", money(prev.total), percent(delta, prev.total)),
+                    ],
+                ));
+            }
+        }
+    }
+    let income = review::income_in(&entries, from.0, to.0, currency);
+    if income.records > 0 {
+        out.push(fact(
+            "income",
+            copy("Income", "收入"),
+            money(income.total),
+            vec![format!(
+                "{} {}",
+                copy("Confirmed income", "已确认收入合计"),
+                money(income.total)
+            )],
+        ));
+        let flow = review::cash_flow(&entries, from.0, to.0, currency);
+        if flow.kept > 0 {
+            out.push(fact(
+                "kept",
+                copy("Kept", "留存"),
+                money(flow.kept),
+                vec![copy("Income − spending − holding buys", "收入 − 支出 − 买入持仓").into()],
+            ));
+        }
+    }
+    if let Some(Outcome::Complete(a)) = super::net_worth_review::period_outcome(days) {
+        out.push(fact(
+            "net_worth_change",
+            copy("Net worth change", "净资产变化"),
+            signed(a.end - a.start, Currency::CNY),
+            vec![
+                format!(
+                    "{} {}",
+                    copy("Income", "收入"),
+                    signed(a.income, Currency::CNY)
+                ),
+                format!(
+                    "{} {}",
+                    copy("Spending", "支出"),
+                    signed(a.spending, Currency::CNY)
+                ),
+                format!(
+                    "{} {}",
+                    copy("Investments", "投资"),
+                    signed(a.investment, Currency::CNY)
+                ),
+                format!(
+                    "{} {}",
+                    copy("Exchange rates", "汇率"),
+                    signed(a.exchange, Currency::CNY)
+                ),
+            ],
+        ));
+    }
+    let weighed: Vec<_> = weights::all()
+        .into_iter()
+        .filter(|w| w.day >= from && w.day <= to)
+        .collect();
+    if let (Some(first), Some(last)) = (weighed.first(), weighed.last())
+        && weighed.len() > 1
+    {
+        let change = last.kg - first.kg;
+        out.push(fact(
+            "weight_change",
+            copy("Weight change", "体重变化"),
+            format!(
+                "{}{:.1} kg",
+                if change < 0.0 { "−" } else { "+" },
+                change.abs()
+            ),
+            vec![format!(
+                "{:.1} kg → {:.1} kg ({} {})",
+                first.kg,
+                last.kg,
+                weighed.len(),
+                copy("weigh-ins", "次称重")
+            )],
+        ));
+    }
+    let summaries: Vec<_> = days.iter().copied().map(meals::summary).collect();
+    let intake = navi_health::review::intake(&summaries);
+    if let Some(average) = intake.average {
+        out.push(fact(
+            "intake_average",
+            copy("Average intake on logged days", "有记录日的平均摄入"),
+            format!("{:.0} kcal", average.kcal),
+            vec![format!(
+                "{} {} / {}",
+                intake.logged_days,
+                copy("logged days of", "天有记录，共"),
+                days.len()
+            )],
+        ));
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn percentages_round_exactly_in_integers() {
+        assert_eq!(super::percent(-150, 1000), "15.0%");
+        assert_eq!(super::percent(1, 3), "33.3%");
+        assert_eq!(super::percent(2, 3), "66.7%");
+    }
+}

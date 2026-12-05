@@ -209,10 +209,8 @@ fn briefing_strip_quick_return_and_interactive_bars_work_together() -> Result<()
     app.wait_for("text:Health")?;
     // Quick return shortcut appears on past periods and returns to current week.
     app.press("label:Previous week")?;
-    app.wait_for("text:This week")?;
-    app.press("text:This week")?;
+    app.press("id:period-strip >> text:This week")?;
     assert!(!app.screen().enabled("label:Next week")?);
-    assert!(!app.shows("text:This week"));
     // Spending categories expand and collapse cleanly.
     app.scroll("Recorded spending", nsh_core::geometry::Points(260.0))?;
     app.wait_for("text:More categories (1)")?;
@@ -222,7 +220,7 @@ fn briefing_strip_quick_return_and_interactive_bars_work_together() -> Result<()
     app.press("text:Show fewer")?;
     app.wait_for("text:More categories (1)")?;
     // Tapping a logged weekly bar reveals its exact day readout; tapping again clears it.
-    app.scroll("Health", nsh_core::geometry::Points(360.0))?;
+    app.scroll("Health", nsh_core::geometry::Points(560.0))?;
     app.press("label:/, 300 kcal$/")?;
     app.wait_for("text:/ · 300 kcal$/")?;
     app.press("label:/, 300 kcal$/")?;

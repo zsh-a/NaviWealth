@@ -11,7 +11,7 @@ mod editor;
 mod form;
 mod main_panel;
 mod panels;
-mod rows;
+pub(crate) mod rows;
 
 pub(super) use delete::confirm_delete;
 pub use editor::finance_editor;

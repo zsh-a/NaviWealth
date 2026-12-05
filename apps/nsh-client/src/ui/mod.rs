@@ -14,6 +14,7 @@ pub mod figures;
 pub mod icons;
 pub mod material;
 pub mod ring;
+pub mod sankey;
 pub mod segmented;
 pub mod sheet;
 pub mod surface;

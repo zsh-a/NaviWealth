@@ -140,6 +140,90 @@ pub fn comparison_end(
         .min(previous_to)
 }
 
+/// A period's cash flow in one currency for the Review Sankey: where money came from and where
+/// it went, from confirmed income and expense postings and holding buys. Transfers between own
+/// accounts and balance-check corrections move nothing here. Both sides sum to [`CashFlow::total`]
+/// exactly: a net refund category counts as a source, a net income reversal as a use, and when
+/// uses exceed sources the difference is drawn from savings.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CashFlow {
+    /// Income categories (and net refunds), largest first.
+    pub sources: Vec<(String, Minor)>,
+    /// Spending categories (and net income reversals), largest first.
+    pub uses: Vec<(String, Minor)>,
+    /// Cost of holdings bought.
+    pub buys: Minor,
+    /// What stayed: sources minus uses and buys, when positive.
+    pub kept: Minor,
+    /// Drawn from savings: uses and buys beyond the sources, when positive.
+    pub drawn: Minor,
+}
+
+impl CashFlow {
+    /// The exact total of each side.
+    pub fn total(&self) -> Minor {
+        let sources: Minor = self.sources.iter().map(|(_, v)| v).sum();
+        sources + self.drawn
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.sources.is_empty() && self.uses.is_empty() && self.buys == 0
+    }
+}
+
+pub fn cash_flow(entries: &[Transaction], from: Date, to: Date, currency: Currency) -> CashFlow {
+    let mut categories = BTreeMap::<String, i128>::new();
+    let mut buys: i128 = 0;
+    for entry in entries
+        .iter()
+        .filter(|t| t.at.date() >= from && t.at.date() <= to)
+        .filter(|t| !matches!(t.source, crate::journal::Source::BalanceCheck))
+    {
+        let investment = matches!(entry.source, crate::journal::Source::Investment { .. });
+        for p in entry
+            .postings
+            .iter()
+            .filter(|p| p.account.currency() == currency)
+        {
+            match p.account.kind() {
+                // Positive: money received (income is credited); negative: money spent.
+                AccountKind::Income => {
+                    *categories.entry(p.account.to_string()).or_default() -= i128::from(p.amount)
+                }
+                AccountKind::Expenses => {
+                    *categories.entry(p.account.to_string()).or_default() -= i128::from(p.amount)
+                }
+                _ if investment && p.account.is_holding() && p.amount > 0 => {
+                    buys += i128::from(p.amount)
+                }
+                _ => {}
+            }
+        }
+    }
+    let mut sources = Vec::new();
+    let mut uses = Vec::new();
+    for (name, value) in categories {
+        match value.cmp(&0) {
+            std::cmp::Ordering::Greater => sources.push((name, money::saturate(value))),
+            std::cmp::Ordering::Less => uses.push((name, money::saturate(-value))),
+            std::cmp::Ordering::Equal => {}
+        }
+    }
+    for list in [&mut sources, &mut uses] {
+        list.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
+    }
+    let income: i128 = sources.iter().map(|(_, v)| i128::from(*v)).sum();
+    let spent: i128 = uses.iter().map(|(_, v)| i128::from(*v)).sum::<i128>() + buys;
+    let left = income - spent;
+    CashFlow {
+        sources,
+        uses,
+        buys: money::saturate(buys),
+        kept: money::saturate(left.max(0)),
+        drawn: money::saturate((-left).max(0)),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -186,5 +270,96 @@ mod tests {
         );
         assert_eq!(income_in(&rows, from, to, Currency::USD).total, 500);
         assert_eq!(income_in(&rows, from, to, Currency::HKD).records, 0);
+    }
+
+    #[test]
+    fn cash_flow_sides_sum_exactly_and_ignore_transfers_and_corrections() {
+        let at = |day: &str| format!("{day}T12:00:00").parse().unwrap();
+        let acct = |kind, name: &str| Account::new_in(kind, name, Currency::CNY).unwrap();
+        let bank = acct(AccountKind::Assets, "Bank");
+        let row = |id: &str, source: Source, postings: Vec<(Account, i64)>| Transaction {
+            id: id.into(),
+            at: at("2026-11-10"),
+            payee: String::new(),
+            note: String::new(),
+            source,
+            postings: postings
+                .into_iter()
+                .map(|(account, amount)| Posting { account, amount })
+                .collect(),
+        };
+        let salary = acct(AccountKind::Income, "Salary");
+        let food = acct(AccountKind::Expenses, "Food");
+        let shop = acct(AccountKind::Expenses, "Shop");
+        let wallet = acct(AccountKind::Assets, "Wallet");
+        let fund = acct(
+            AccountKind::Assets,
+            &format!("{}fund", crate::holdings::ACCOUNT_PREFIX),
+        );
+        assert!(fund.is_holding());
+        let mut rows = vec![
+            row(
+                "pay",
+                Source::Manual,
+                vec![(salary.clone(), -10_000), (bank.clone(), 10_000)],
+            ),
+            row(
+                "eat",
+                Source::Manual,
+                vec![(food.clone(), 3_000), (bank.clone(), -3_000)],
+            ),
+            row(
+                "refund",
+                Source::Manual,
+                vec![(shop.clone(), -500), (bank.clone(), 500)],
+            ),
+            row(
+                "move",
+                Source::Manual,
+                vec![(wallet.clone(), 2_000), (bank.clone(), -2_000)],
+            ),
+            row(
+                "fix",
+                Source::BalanceCheck,
+                vec![(food.clone(), 99), (bank.clone(), -99)],
+            ),
+        ];
+        rows.push(row(
+            "buy",
+            Source::Investment {
+                trade_id: "t".into(),
+            },
+            vec![(fund.clone(), 4_000), (bank.clone(), -4_000)],
+        ));
+        let (from, to) = ("2026-11-01".parse().unwrap(), "2026-11-30".parse().unwrap());
+        let flow = cash_flow(&rows, from, to, Currency::CNY);
+        let uses: Minor = flow.uses.iter().map(|(_, v)| v).sum();
+        assert_eq!(
+            flow.total(),
+            uses + flow.buys + flow.kept,
+            "both sides are equal"
+        );
+        assert_eq!(flow.sources[0], (salary.to_string(), 10_000));
+        assert!(
+            flow.sources.contains(&(shop.to_string(), 500)),
+            "a net refund is a source"
+        );
+        assert_eq!(flow.uses, vec![(food.to_string(), 3_000)]);
+        let buys = 4_000;
+        assert_eq!(flow.buys, buys);
+        assert_eq!(flow.kept, 10_500 - 3_000 - buys);
+        assert_eq!(flow.drawn, 0);
+        // Spending beyond income draws on savings instead of a negative "kept".
+        rows.push(row(
+            "trip",
+            Source::Manual,
+            vec![(food.clone(), 20_000), (bank.clone(), -20_000)],
+        ));
+        let flow = cash_flow(&rows, from, to, Currency::CNY);
+        assert_eq!(flow.kept, 0);
+        assert_eq!(flow.drawn, 23_000 + buys - 10_500);
+        let uses: Minor = flow.uses.iter().map(|(_, v)| v).sum();
+        assert_eq!(flow.total(), uses + flow.buys);
+        assert!(cash_flow(&rows, to, to, Currency::CNY).is_empty());
     }
 }

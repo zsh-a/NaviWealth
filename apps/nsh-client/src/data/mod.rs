@@ -25,6 +25,7 @@ pub mod meals;
 pub mod notes;
 pub mod pending;
 pub mod photos;
+pub mod review_reading;
 pub mod scale;
 pub mod settings;
 pub mod statement_import;

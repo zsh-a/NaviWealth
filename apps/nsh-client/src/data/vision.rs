@@ -108,6 +108,31 @@ pub async fn recognize(
     })
 }
 
+/// One tool-free call for the Review reading: `system` and the period's facts as `user`; the reply
+/// is schema-checked here and parsed by `domain::review_reading`.
+pub async fn read_review(
+    account: ModelAccount,
+    system: String,
+    user: String,
+) -> Result<(String, String), VisionFailure> {
+    let request: LlmRequest = serde_json::from_value(json!({
+        "provider":upload_target(&account).provider,
+        "model":account.model.trim(),
+        "messages":[{"role":"system","content":system},{"role":"user","content":user}],
+        "max_output_tokens":2000,
+        "response_schema":crate::domain::review_reading::schema(),
+    }))
+    .map_err(|_| VisionFailure::Unreadable)?;
+    let response = streaming::complete(account, request, RECOGNIZE_TIMEOUT, |_| {}).await?;
+    match response.finish_reason {
+        runtime::LlmFinishReason::Stop => {}
+        runtime::LlmFinishReason::Length => return Err(VisionFailure::Truncated),
+        runtime::LlmFinishReason::ContentFilter => return Err(VisionFailure::Refused),
+        _ => return Err(VisionFailure::Unreadable),
+    }
+    Ok((response.content, response.model.chars().take(200).collect()))
+}
+
 pub async fn ping(account: ModelAccount) -> Result<(String, f64), VisionFailure> {
     let started = nsh_core::time::now();
     let request: LlmRequest = serde_json::from_value(json!({

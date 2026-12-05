@@ -14,6 +14,7 @@ pub mod format;
 pub mod meal;
 pub mod pending;
 pub mod review;
+pub mod review_reading;
 pub mod weight;
 pub use navi_health::{catalog, garmin, nutrition, recognition};
 

@@ -6,7 +6,7 @@
 mod consent;
 mod day;
 mod draft;
-mod failure;
+pub(crate) mod failure;
 mod food_editor;
 mod foods;
 mod pending;
