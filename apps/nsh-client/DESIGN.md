@@ -182,7 +182,7 @@ AI capture drafts and a general assistant using the owner's model account.
   never create a zero-spending summary. A chosen day is shown alone, under a bar
   with its date, steps to adjacent days with records, and All days.
 - **Assets:** net worth leads, flat on the canvas. Asset and debt totals sit together
-  in `Type::Headline` above an optional 8 pt cobalt-ramp segmented allocation ribbon
+  in `Type::Headline` above an optional 8 pt iris-ramp segmented allocation ribbon
   (present when at least two positive asset buckets or currencies exist; opens the
   interactive Asset allocation page with a Canvas segmented ring, center readout,
   By type / By currency switching and member drill-down) and a tappable trend footer
@@ -297,13 +297,13 @@ AI capture drafts and a general assistant using the owner's model account.
   figure and flat `0.5 pt` hairlines on the canvas rather than cards.
   In Finance, Recorded spending shows its rolling total with a Details chevron,
   exact comparison caption, and category rows with share percentages, `ALLOCATION`
-  cobalt-ramp bars, `0.5 pt` between-row hairlines and bidirectional More
+  iris-ramp bars, `0.5 pt` between-row hairlines and bidirectional More
   categories / Show fewer folding; Net worth change lists nonzero attribution
   parts with subtle magnitude micro-bars, item counts and aligned right-hand
   amounts.
   In Health, Daily intake leads with its `Scale::Section` average and coverage,
   followed by an interactive weekly bar chart (tapping any logged day reveals
-  its exact readout above the plot; amber past goal, cobalt for today, blank
+  its exact readout above the plot; amber past goal, iris for today, blank
   tracks for unlogged days) or a month calendar with a compact key (shaded by
   share of the goal, amber past it, a dot on weighed days, today outlined; a
   day opens in Records), and a flat `6 pt` `macro_ribbon` with three aligned
@@ -386,58 +386,62 @@ AI capture drafts and a general assistant using the owner's model account.
 Missing records never read as zero: an empty day shows "—" and "Nothing
 logged yet", never 0 kcal; a day without meals has no filled bar and no shade.
 
-## Visual language: 精密仪表 · Instrument
+## Visual language: V5 · glass and iris
 
-One plane, one accent, numbers first. A quiet near-white canvas (near-black
-in dark), content grouped by space and hairlines rather than lifted cards,
-and a single cobalt accent reserved for the one action of a screen and for
-"now": the chosen tab, today's bar, the latest point of a trend and the
-progress toward today's goal. Data never takes decorative color; the
-macronutrients are three steps of the accent ramp. Amber is reserved past a
-goal or for estimates to check, red for destructive actions, green for a
-passed connection. Dark is a near-black canvas whose surfaces separate by
-tone and a hairline.
+V5 (2026-12-05, from the approved prototype in
+`output/ui-prototypes/2026-12-05/v5-refined`): one glass material, one iris
+accent, numbers first. A cool near-white canvas (a deep blue-black in dark),
+content grouped by space and hairlines, and iris reserved for what can be
+pressed and for "now": the chosen tab, today's bar, the latest point of a
+trend and the progress toward today's goal. Data never takes decorative color;
+the macronutrients and the allocation ramp are steps of iris. Amber is
+reserved past a goal or for estimates to check, red for destructive actions,
+green for a passed connection. Every text role keeps 4.5:1 on `CANVAS` and
+`SURFACE` in both appearances; the action fill is a deeper iris in dark so
+white text keeps 4.5:1.
 
 | Role | Tokens |
 |---|---|
 | Surfaces | `CANVAS`, `SURFACE`, `SURFACE_2` (wells), `SUNKEN` (fields, tracks), `LINE`, `LINE_STRONG` |
 | Text | `INK` (titles, figures), `BODY`, `MUTED` |
 | Decorative / inactive | `FAINT` (tertiary marks such as chevrons, disabled controls and unavailable dates) |
-| Accent | `ACCENT` (fills, chart lines, the goal ring), `ACCENT_INK` (accent text and glyphs, on the platter too), `ACCENT_SOFT` (the chosen tab's platter, selected chips) |
-| Action | `ACTION` (the accent), `ACTION_PRESSED`, `ACTION_SHEEN`, `ON_ACTION` |
+| Accent | `ACCENT` (glyphs, chart lines, the goal ring), `ACCENT_INK` (accent text, on the platter too), `ACCENT_SOFT` (the chosen tab's platter, selected chips) |
+| Action | `ACTION` (iris fill), `ACTION_PRESSED`, `ACTION_SHEEN`, `ON_ACTION` |
 | Floating material | `GLASS` (the dock's tint), `ON_GLASS_MUTED` (dock labels), `GLASS_EDGE` |
 | Status | `DANGER(_SOFT)`, `CAUTION(_SOFT)` (past a goal, estimates to check), `POSITIVE` |
-| Data | `PROTEIN` / `CARBS` / `FAT` (the accent at 100 / ~55 / ~26%), `ALLOCATION` (5-step cobalt-to-stone ramp), `TRACK`, `HEAT` (calendar shade) |
+| Data | `PROTEIN` / `CARBS` / `FAT` (iris steps), `ALLOCATION` (6-step iris-to-stone ramp), `TRACK`, `HEAT` (calendar shade) |
 | Media | `ON_MEDIA`, `MEDIA_SCRIM`, `PHOTO_WELL` |
+| Immersion | `FIELD`: the tab pages' light field, iris light fading down from the top 420 pt behind content (`surface::light_field`, laid once under all four tabs in `pages/home.rs`); never interactive, never under a sheet |
 
 Core palette from `src/ui/theme.rs`; each adaptive token switches with the
 chosen or system appearance.
 
 | Token | Light | Dark |
 |---|---|---|
-| `CANVAS` | `#F8F7F4` | `#0B0B0D` |
-| `SURFACE` | `#FFFFFF` | `#16161A` |
-| `SURFACE_2` | `#F1EFEA` | `#202026` |
-| `SUNKEN` | `#EAE7E0` | `#121216` |
-| `TRACK` | `#EAE7E0` | `#222229` |
-| `LINE` | `#E4E1DA` | `#2B2B33` |
-| `LINE_STRONG` | `#CBC7BE` | `#454550` |
-| `INK` | `#141413` | `#F3F2EE` |
-| `BODY` | `#2C2B29` | `#D8D6D0` |
-| `MUTED` | `#63615C` | `#989691` |
-| `FAINT` | `#9C9992` | `#5E5D5A` |
-| `ACCENT` / `ACTION` | `#2A56E4` | `#7E9EFF` |
-| `ACCENT_INK` | `#2044BD` | `#A1B7FF` |
-| `ACCENT_SOFT` | `#E4E9FA` | `#1C2342` |
-| `ACTION_PRESSED` | `#2145BC` | `#6A8BF2` |
-| `ACTION_SHEEN` | `#456EF2` | `#96B0FF` |
-| `ON_ACTION` | `#FFFFFF` | `#0B0B0D` |
-| `GLASS` | `#F5F3EE` | `#23232A` |
-| `ON_GLASS_MUTED` | `#464440` | `#BAB8B2` |
-| `DANGER` / `DANGER_SOFT` | `#B42830` / `#FCEBEC` | `#FF6B70` / `#3B171A` |
-| `CAUTION` / `CAUTION_SOFT` | `#88530A` / `#FDF1D8` | `#FFC34D` / `#38290A` |
-| `POSITIVE` / `POSITIVE_SOFT` | `#1B6D4B` / `#E3F4EC` | `#4FC890` / `#143326` |
-| `CARBS` / `FAT` / `HEAT` | `#7F9AEF` / `#C2CFF5` / `#93A9F0` | `#5B73B8` / `#3D4C7A` / `#4B5FA0` |
+| `CANVAS` | `#F2F2F7` | `#06080D` |
+| `SURFACE` | `#FFFFFF` | `#111217` |
+| `SURFACE_2` | `#F4F4F6` | `#1A1B21` |
+| `SUNKEN` | `#ECECF1` | `#0D0E13` |
+| `TRACK` | `#E2E2E7` | `#1B1D22` |
+| `LINE` | `#E2E2E7` | `#181B20` |
+| `LINE_STRONG` | `#CDCDD2` | `#2F3237` |
+| `INK` | `#0C0C0E` | `#F3F5F9` |
+| `BODY` | `#2C2C32` | `#CCD0D6` |
+| `MUTED` | `#636369` | `#909399` |
+| `FAINT` | `#96969B` | `#595C61` |
+| `ACCENT` | `#4D56D1` | `#8C98FF` |
+| `ACTION` | `#4D56D1` | `#545DD8` |
+| `ACCENT_INK` | `#3D46B8` | `#C3C9FF` |
+| `ACCENT_SOFT` | `#E2E2F3` | `#1B1F34` |
+| `ACTION_PRESSED` | `#464FC6` | `#4A52CC` |
+| `ACTION_SHEEN` | `#5A63DC` | `#5F68E4` |
+| `ON_ACTION` | `#FFFFFF` | `#FFFFFF` |
+| `GLASS` | `#F7F7F4` | `#14151B` |
+| `ON_GLASS_MUTED` | `#4C4C52` | `#B5B8BF` |
+| `DANGER` / `DANGER_SOFT` | `#A2382F` / `#F7E6E4` | `#F0ADA3` / `#2A1715` |
+| `CAUTION` / `CAUTION_SOFT` | `#7A520B` / `#F6EDDB` | `#E9C98F` / `#2A2314` |
+| `POSITIVE` / `POSITIVE_SOFT` | `#16694A` / `#E1EFE8` | `#9AD8BB` / `#13261E` |
+| `CARBS` / `FAT` / `HEAT` | `#8C93E3` / `#C6CAF2` / `#9AA0EA` | `#4A51A6` / `#2E3266` / `#3C428C` |
 
 Use `MUTED` for readable secondary copy, labels, placeholders, missing-value
 dashes, macro percentages and past dates without records. Reserve `FAINT`
@@ -523,7 +527,7 @@ existing meanings.
 | Material | Surface | Edge and light | Lift |
 |---|---|---|---|
 | Dock | `GLASS` at 0.84 opacity, 24 pt backdrop blur | 0.75 pt `GLASS_EDGE` around the pill | `shadow::FLOAT` (light), `shadow::FLOAT_DARK` (dark) |
-| Dock conversation button (`DockAction`) | `SURFACE` at 0.92 opacity, 24 pt backdrop blur | 1 pt cobalt-tinted rim (`ACCENT` 22% light / 34% dark) | `shadow::ACTION` (light), `shadow::FLOAT_DARK` (dark) |
+| Dock conversation button (`DockAction`) | `SURFACE` at 0.92 opacity, 24 pt backdrop blur | 1 pt iris-tinted rim (`ACCENT` 22% light / 34% dark) | `shadow::ACTION` (light), `shadow::FLOAT_DARK` (dark) |
 | Dock lens (while a finger is down) | `SURFACE` at 0.46 over the glass, replacing the `ACCENT_SOFT` platter | 0.75 pt `GLASS_EDGE` | `shadow::LENS` |
 | Sheet | Opaque `SURFACE`, no backdrop blur or highlight wash | Shared modal scrim at 30% in light, 55% in dark | None: a large blurred shadow is costly to redraw while the sheet moves with the keyboard |
 | Media controls and captions | `MEDIA_SCRIM` at 0.64 opacity, 18 pt backdrop blur; pressed buttons use 0.74 opacity | White `ON_MEDIA`; caption secondary text at 0.8 opacity | No additional shadow |
@@ -560,7 +564,7 @@ dark appearance.
 | Token | Layers | Use |
 |---|---|---|
 | `CONTACT` | `(0, 1, 2, 0, #1111130A)` | Pending drafts, small raised controls and pressed primary buttons |
-| `ACTION` | `CONTACT` and `(0, 5, 10, -4, #2F5BEA38)` | Cobalt actions and compact capture confirmation |
+| `ACTION` | `CONTACT` and `(0, 5, 10, -4, #2F5BEA38)` | Iris actions and compact capture confirmation |
 | `FLOAT` | `CONTACT` and `(0, 8, 18, -6, #1111131A)` | Dock, pickers and transient notices |
 | `FLOAT_DARK` | `(0, 8, 22, -4, #0000008C)` | Floating dock and conversation button in dark appearance |
 | `LENS` | `(0, 6, 16, -6, #1111131A)` | Dock lens while following a press |

@@ -167,6 +167,7 @@ pub fn home_page() -> NavPage {
             view()
                 .flex_1()
                 .bg(color::CANVAS)
+                .child(crate::ui::surface::light_field())
                 .child(pane(Tab::Today, today_tab()))
                 .child(pane(Tab::Records, records_tab()))
                 .child(pane(Tab::Assets, super::assets::assets_tab()))

@@ -1,11 +1,11 @@
 //! The app's design tokens, the only place raw colors and sizes live.
 //!
-//! "精密仪表 · Instrument": one plane, one accent, numbers first. A quiet
-//! near-white (or near-black) canvas, content grouped by space and hairlines
-//! rather than lifted cards, and a single cobalt accent reserved for the one
-//! action of a screen and for "now" (the chosen tab, today, the latest
-//! point). Money stays in neutral ink, gains and losses included. Every
-//! color is an `AdaptiveColor`, so light and dark switch natively.
+//! V5 (2026-12-05): one glass material, one iris accent, numbers first. A
+//! cool near-white (or deep near-black) canvas, content grouped by space and
+//! hairlines, and iris reserved for what can be pressed and for "now" (the
+//! chosen tab, today, the latest point). Money stays in neutral ink, gains
+//! and losses included. Every color is an `AdaptiveColor`, so light and dark
+//! switch natively; text roles keep 4.5:1 on CANVAS and SURFACE.
 
 use nsh_core::{
     color::rgba,
@@ -21,49 +21,50 @@ pub mod color {
         AdaptiveColor::rgb(light, dark)
     }
 
-    /// The page: a warm fine-paper near-white / deep obsidian near-black.
-    pub const CANVAS: AdaptiveColor = c(0xF8F7F4, 0x0B0B0D);
+    /// The page: a cool near-white / a deep blue-black.
+    pub const CANVAS: AdaptiveColor = c(0xF2F2F7, 0x06080D);
     /// Objects on the page: sheets, the rows of a group, a pending draft.
-    pub const SURFACE: AdaptiveColor = c(0xFFFFFF, 0x16161A);
+    pub const SURFACE: AdaptiveColor = c(0xFFFFFF, 0x111217);
     /// A well inside a surface: detail rows, chips, quiet buttons.
-    pub const SURFACE_2: AdaptiveColor = c(0xF1EFEA, 0x202026);
+    pub const SURFACE_2: AdaptiveColor = c(0xF4F4F6, 0x1A1B21);
     /// Fields: recessed beneath SURFACE in both appearances.
-    pub const SUNKEN: AdaptiveColor = c(0xEAE7E0, 0x121216);
+    pub const SUNKEN: AdaptiveColor = c(0xECECF1, 0x0D0E13);
     /// Hairlines.
-    pub const LINE: AdaptiveColor = c(0xE4E1DA, 0x2B2B33);
+    pub const LINE: AdaptiveColor = c(0xE2E2E7, 0x181B20);
     /// Stronger edges: unchecked boxes, the grabber.
-    pub const LINE_STRONG: AdaptiveColor = c(0xCBC7BE, 0x454550);
+    pub const LINE_STRONG: AdaptiveColor = c(0xCDCDD2, 0x2F3237);
 
     /// Titles and figures.
-    pub const INK: AdaptiveColor = c(0x141413, 0xF3F2EE);
+    pub const INK: AdaptiveColor = c(0x0C0C0E, 0xF3F5F9);
     /// Copy.
-    pub const BODY: AdaptiveColor = c(0x2C2B29, 0xD8D6D0);
+    pub const BODY: AdaptiveColor = c(0x2C2C32, 0xCCD0D6);
     /// Secondary text.
-    pub const MUTED: AdaptiveColor = c(0x63615C, 0x989691);
+    pub const MUTED: AdaptiveColor = c(0x636369, 0x909399);
     /// Tertiary marks and inactive controls; readable secondary text uses MUTED.
-    pub const FAINT: AdaptiveColor = c(0x9C9992, 0x5E5D5A);
+    pub const FAINT: AdaptiveColor = c(0x96969B, 0x595C61);
 
-    /// The accent: cobalt, for the one action of a screen and for "now".
-    pub const ACCENT: AdaptiveColor = c(0x2A56E4, 0x7E9EFF);
+    /// The accent: iris, for what can be pressed and for "now" (as a glyph).
+    pub const ACCENT: AdaptiveColor = c(0x4D56D1, 0x8C98FF);
     /// The accent as text or a glyph on light fills (the soft platter
     /// included), a step deeper so small labels keep their contrast.
-    pub const ACCENT_INK: AdaptiveColor = c(0x2044BD, 0xA1B7FF);
+    pub const ACCENT_INK: AdaptiveColor = c(0x3D46B8, 0xC3C9FF);
     /// A soft accent fill: the chosen tab's platter, an accent chip.
-    pub const ACCENT_SOFT: AdaptiveColor = c(0xE4E9FA, 0x1C2342);
+    pub const ACCENT_SOFT: AdaptiveColor = c(0xE2E2F3, 0x1B1F34);
 
-    /// The primary action's fill: the accent.
-    pub const ACTION: AdaptiveColor = ACCENT;
+    /// The primary action's fill: iris, a deeper step than the dark-appearance
+    /// glyph accent so white text keeps 4.5:1 on it.
+    pub const ACTION: AdaptiveColor = c(0x4D56D1, 0x545DD8);
     /// Its pressed fill.
-    pub const ACTION_PRESSED: AdaptiveColor = c(0x2145BC, 0x6A8BF2);
+    pub const ACTION_PRESSED: AdaptiveColor = c(0x464FC6, 0x4A52CC);
     /// The top of its sheen.
-    pub const ACTION_SHEEN: AdaptiveColor = c(0x456EF2, 0x96B0FF);
+    pub const ACTION_SHEEN: AdaptiveColor = c(0x5A63DC, 0x5F68E4);
     /// Text and icons on the action fill.
-    pub const ON_ACTION: AdaptiveColor = c(0xFFFFFF, 0x0B0B0D);
+    pub const ON_ACTION: AdaptiveColor = c(0xFFFFFF, 0xFFFFFF);
 
     /// The tint of floating glass (the dock and its capture button).
-    pub const GLASS: AdaptiveColor = c(0xF5F3EE, 0x23232A);
+    pub const GLASS: AdaptiveColor = c(0xF7F7F4, 0x14151B);
     /// Secondary navigation text over translucent material (not ordinary surfaces).
-    pub const ON_GLASS_MUTED: AdaptiveColor = c(0x464440, 0xBAB8B2);
+    pub const ON_GLASS_MUTED: AdaptiveColor = c(0x4C4C52, 0xB5B8BF);
     /// Reflected light on the edge of a floating material.
     pub const GLASS_EDGE: AdaptiveColor = AdaptiveColor {
         light: super::rgba(0xFFFFFFD9).to_hsla(),
@@ -71,46 +72,52 @@ pub mod color {
     };
 
     /// Destructive actions and errors.
-    pub const DANGER: AdaptiveColor = c(0xB42830, 0xFF6B70);
-    pub const DANGER_SOFT: AdaptiveColor = c(0xFCEBEC, 0x3B171A);
+    pub const DANGER: AdaptiveColor = c(0xA2382F, 0xF0ADA3);
+    pub const DANGER_SOFT: AdaptiveColor = c(0xF7E6E4, 0x2A1715);
     /// Estimates to check and over-goal states.
-    pub const CAUTION: AdaptiveColor = c(0x88530A, 0xFFC34D);
-    pub const CAUTION_SOFT: AdaptiveColor = c(0xFDF1D8, 0x38290A);
+    pub const CAUTION: AdaptiveColor = c(0x7A520B, 0xE9C98F);
+    pub const CAUTION_SOFT: AdaptiveColor = c(0xF6EDDB, 0x2A2314);
     /// Done, connected.
-    pub const POSITIVE: AdaptiveColor = c(0x1B6D4B, 0x4FC890);
-    pub const POSITIVE_SOFT: AdaptiveColor = c(0xE3F4EC, 0x143326);
+    pub const POSITIVE: AdaptiveColor = c(0x16694A, 0x9AD8BB);
+    pub const POSITIVE_SOFT: AdaptiveColor = c(0xE1EFE8, 0x13261E);
 
     /// Energy from protein: the full accent. The macronutrients are three
     /// steps of one accent ramp, so the ring reads as one quiet figure.
     pub const PROTEIN: AdaptiveColor = ACCENT;
     /// Energy from carbohydrates: the accent at about 58%.
-    pub const CARBS: AdaptiveColor = c(0x7F9AEF, 0x5B73B8);
+    pub const CARBS: AdaptiveColor = c(0x8C93E3, 0x4A51A6);
     /// Energy from fat: the accent at about 28%, lifted in dark for legibility.
-    pub const FAT: AdaptiveColor = c(0xC2CFF5, 0x3D4C7A);
+    pub const FAT: AdaptiveColor = c(0xC6CAF2, 0x2E3266);
     /// A logged day in the month calendar at its fullest, from the same
     /// accent ramp; lighter days fade it toward the surface.
-    pub const HEAT: AdaptiveColor = c(0x93A9F0, 0x4B5FA0);
-    /// Six-step cobalt-to-stone ramp for asset distribution segments (covering
+    pub const HEAT: AdaptiveColor = c(0x9AA0EA, 0x3C428C);
+    /// Six-step iris-to-stone ramp for asset distribution segments (covering
     /// all six TypeBucket variants with no color collision), strictly monotonic
     /// in luminance across both light and dark surfaces.
     pub const ALLOCATION: [AdaptiveColor; 6] = [
-        ACCENT,
-        c(0x4E72E8, 0x6785E0),
-        c(0x7895F0, 0x526DC0),
-        c(0xA1B6F4, 0x42569A),
-        c(0x98958E, 0x454A58),
-        c(0xC2BEB4, 0x333742),
+        c(0x3D46B8, 0xC3C9FF),
+        c(0x737ACB, 0x8A8FB6),
+        c(0x9B9FD9, 0x616581),
+        c(0xBCBEE4, 0x3F4256),
+        c(0x9A9AA2, 0x45474F),
+        c(0xC4C4CC, 0x33353C),
     ];
     /// Empty tracks for rings, ribbons and bar charts; distinct from CANVAS in dark.
-    pub const TRACK: AdaptiveColor = c(0xEAE7E0, 0x222229);
+    pub const TRACK: AdaptiveColor = c(0xE2E2E7, 0x1B1D22);
 
+    /// The page's light field: iris light falling from the top of each tab,
+    /// fading to the canvas (V5's immersion; never behind text it would dim).
+    pub const FIELD: AdaptiveColor = AdaptiveColor {
+        light: super::rgba(0x4D56D11A).to_hsla(),
+        dark: super::rgba(0x5A64E02E).to_hsla(),
+    };
     /// Behind modal surfaces. The alpha is part of the material on both hosts.
     pub const SCRIM: AdaptiveColor = AdaptiveColor {
         light: super::rgba(0x0A0A0B4D).to_hsla(),
         dark: super::rgba(0x0000008C).to_hsla(),
     };
     /// Behind photos while they load.
-    pub const PHOTO_WELL: AdaptiveColor = c(0xE6E6E2, 0x1C1C1F);
+    pub const PHOTO_WELL: AdaptiveColor = c(0xE6E6EC, 0x15161C);
     /// Text and marks over a photo, on [`MEDIA_SCRIM`].
     pub const ON_MEDIA: AdaptiveColor = c(0xFFFFFF, 0xFFFFFF);
     /// The shade that keeps text over a photo readable.
@@ -235,7 +242,7 @@ pub mod shadow {
     /// Just the contact at the foot of a raised control or pending draft.
     pub const CONTACT: [BoxShadow; 1] = [layer(1.0, 2.0, 0.0, 0x1111130A)];
     /// The accent reflecting under a primary action, localized to its base.
-    pub const ACTION: [BoxShadow; 2] = [CONTACT[0], layer(5.0, 10.0, -4.0, 0x2F5BEA38)];
+    pub const ACTION: [BoxShadow; 2] = [CONTACT[0], layer(5.0, 10.0, -4.0, 0x4D56D138)];
     /// A neutral overlay floats in one direction, clear of the reading surface.
     pub const FLOAT: [BoxShadow; 2] = [CONTACT[0], layer(8.0, 18.0, -6.0, 0x1111131A)];
     /// Floating navigation depth in dark appearance so glass clears dark surfaces.

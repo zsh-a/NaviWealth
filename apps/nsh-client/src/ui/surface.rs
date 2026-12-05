@@ -10,6 +10,22 @@ use super::{
     theme::{Type, color, motion, radius, space},
 };
 
+/// The tab pages' light field: an absolute layer of iris light fading down
+/// from the top, behind content and never interactive.
+pub fn light_field() -> View {
+    view()
+        .absolute()
+        .top_0()
+        .left_0()
+        .right_0()
+        .h(px(420.0))
+        .pointer_events(PointerEvents::None)
+        .accessibility_elements_hidden(true)
+        .bg_linear_to_b()
+        .gradient_from(color::FIELD)
+        .gradient_to(color::CANVAS.opacity(0.0))
+}
+
 /// A hairline's thickness.
 pub const HAIRLINE: f32 = 0.5;
 
