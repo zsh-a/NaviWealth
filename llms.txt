@@ -30,6 +30,7 @@
 - `crates/navi-health/`: Meals and favorites, validated repositories, nutrition, weight and health-review calculations, Garmin parsing.
 - `crates/navi-storage/`: Neutral SQLite migrations, snapshots and atomic table replacement.
 - `crates/navi-assistant/`: Pinned pi-rust recognition, Agent loop, provider adaptation, bounded execution and continuation contracts.
+- `crates/navi-extensions/`: App extensions: manifests, the QuickJS sandbox with limits, typed inputs/outputs and the host thread (client feature `extensions`).
 - `third_party/market-data-rs/`: Market-data SDK (Tencent quotes).
 - `tool/asset_catalog/`: Securities catalog source CSVs and its bake/publish pipeline (the client downloads the bundle from the rolling release).
 

@@ -12,6 +12,10 @@ pub mod body_metrics;
 pub mod catalog;
 pub mod clock;
 pub mod db;
+#[cfg(feature = "extensions")]
+mod ext_inputs;
+#[cfg(feature = "extensions")]
+pub mod extensions;
 pub mod favorites;
 pub mod finance;
 pub mod garmin;

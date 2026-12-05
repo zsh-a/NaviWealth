@@ -18,6 +18,7 @@ smallest authoritative context.
 | Health (meals, nutrition, Garmin) | `crates/navi-health/` | Rust |
 | Neutral SQLite infrastructure | `crates/navi-storage/` | Rust |
 | Assistant and recognition runtime | `crates/navi-assistant/` | Rust, pi-rust |
+| App extensions (manifest, sandbox, host) | `crates/navi-extensions/` | Rust, QuickJS |
 | Market data SDK | `third_party/market-data-rs/` | Rust |
 | Catalog source CSVs | `tool/asset_catalog/sources/` | CSV |
 | Catalog build/publish pipeline | `tool/asset_catalog/` | Python |
@@ -84,7 +85,7 @@ rtk cargo test --manifest-path <crate>/Cargo.toml --locked
 ```
 
 Run the three commands for `apps/nsh-client`, `crates/navi-finance`,
-`crates/navi-health`, `crates/navi-storage` and `crates/navi-assistant`; automatic CI runs fmt, clippy
+`crates/navi-health`, `crates/navi-storage`, `crates/navi-assistant` and `crates/navi-extensions`; automatic CI runs fmt, clippy
 (`-D warnings`) and `--locked` tests on relevant pushes and PRs. Signed
 Android packaging remains a separate manual workflow.
 

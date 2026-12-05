@@ -132,6 +132,8 @@ fn app_content(props: AppProps, cx: Scope<AppEvent>) -> impl IntoElement {
     updates::load();
     garmin::load();
     backup::load();
+    #[cfg(feature = "extensions")]
+    data::extensions::load();
     // At start, and as soon as a key is connected. The memo re-runs the
     // effect only when that changes, not on every sync state change (which
     // would cancel the pull it started).

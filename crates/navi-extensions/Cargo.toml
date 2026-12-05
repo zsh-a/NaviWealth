@@ -1,0 +1,23 @@
+[package]
+name = "navi-extensions"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.96"
+publish = false
+description = "NaviWealth app extensions: manifests, the sandboxed script engine, typed inputs/outputs and the host thread."
+
+[workspace]
+
+[dependencies]
+# The same QuickJS NSH's hosts embed (its `js` feature), pinned to NSH 0.8.0's version so the app
+# links one engine; the API is rquickjs's.
+rquickjs = { package = "quickjs-jit", version = "=0.14.2" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }

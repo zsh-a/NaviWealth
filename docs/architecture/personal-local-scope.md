@@ -41,7 +41,7 @@ features. The migration became a reduced rewrite, not a port.
    | `crates/navi-health` | Meal/favorite models and validated repositories, nutrition, weight and review calculations, Garmin request/parsing contracts |
    | `crates/navi-assistant` | Embedded pi-rust Agent loop, provider adaptation, bounded execution and replay contracts |
    | `apps/nsh-client` | Four tabs, settings, reactive adapters, device clock/photos/network, encrypted backup orchestration and cross-domain capture/scale transactions |
-   | `navi-extensions` (planned) | Extension manifest validation, embedded JavaScript sandbox, capability checks, namespaced extension storage and audit (decision 8) |
+   | `navi-extensions` (first slice, client feature `extensions`) | Extension manifest validation, embedded JavaScript sandbox, capability checks, namespaced extension storage and audit (decision 8) |
 
    No `knowledge-core`, `execution-core` or domain registry; the extension
    platform (decision 8) mounts sandboxed extensions inside the fixed four tabs

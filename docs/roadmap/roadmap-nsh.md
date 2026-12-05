@@ -638,7 +638,18 @@ limits. Then, in order:
    install.
 
 The browser prototype demonstrates steps 1, 3 and 4 with 订阅追踪 and
-建设银行导入. Exit: permission, proposal-only-write and per-pair grant
+建设银行导入. A first native slice exists (2026-12-05): the
+`crates/navi-extensions` crate (manifest, typed inputs and outputs, view
+vocabulary, QuickJS sandbox with time, memory and stack limits, host thread
+that disables an extension after three failures) and, behind the client's
+`extensions` feature, a Today slot fed by 订阅追踪 over a grant-filtered ledger
+snapshot, with grants persisted in `ext_grants`. It runs on the QuickJS that
+NSH's hosts already embed (`quickjs-jit` 0.14.2), so the app links one engine.
+Emulator evidence (Android 16, x86_64, 2026-12-05): the crate's tests pass on
+device, sandbox creation takes about 0.25 ms, a warm run 0.08 ms and about
+105 KB per sandbox, the Today card renders from a seeded ledger and a revoked
+grant keeps it away. The feature stays off until physical-device numbers are
+recorded. Exit: permission, proposal-only-write and per-pair grant
 contracts, failure isolation, contract checks gate enable and update, no replay
 after restart, backup/restore of packages and extension data, and the device
 spike numbers recorded.

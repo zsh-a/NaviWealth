@@ -64,6 +64,7 @@ pub fn today_tab() -> impl IntoElement {
                     .child(hero::hero(day))
                     .child(drafts_section(true))
                     .child(vitals::vitals(day))
+                    .children(extension_cards())
                     .child(view().mt_2().child(meal_list::meal_list(day)))
                     .child(setup_row()),
             ),
@@ -82,6 +83,14 @@ pub fn today_tab() -> impl IntoElement {
                 .gradient_from(color::CANVAS.opacity(0.95))
                 .gradient_to(color::CANVAS.opacity(0.0)),
         )
+}
+
+/// Cards extensions contribute to Today (none without the `extensions` feature).
+fn extension_cards() -> Option<AnyElement> {
+    #[cfg(feature = "extensions")]
+    return Some(crate::ui::ext_view::slot(navi_extensions::Slot::TodayCards));
+    #[cfg(not(feature = "extensions"))]
+    None
 }
 
 /// Today's date and title, Assistant and Settings.

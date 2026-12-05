@@ -45,6 +45,7 @@ crates/navi-finance/        复式账本、持仓与证券目录的业务真相
 crates/navi-health/         餐食与收藏模型、持久化、营养、健康汇总与 Garmin 解析
 crates/navi-storage/        中性的 SQLite 迁移、快照与原子表替换
 crates/navi-assistant/      pi-rust 模型适配、识别与通用助手运行时
+crates/navi-extensions/     应用扩展：清单、QuickJS 沙箱、类型化输入输出与宿主线程（客户端 `extensions` 特性）
 third_party/market-data-rs/ 行情 SDK（腾讯源）
 tool/asset_catalog/         证券目录源数据与构建、校验、发布工具链
 ```
@@ -60,6 +61,7 @@ rtk cargo test --manifest-path apps/nsh-client/Cargo.toml --locked
 rtk cargo test --manifest-path crates/navi-finance/Cargo.toml --locked
 rtk cargo test --manifest-path crates/navi-health/Cargo.toml --locked
 rtk cargo test --manifest-path crates/navi-assistant/Cargo.toml --locked
+rtk cargo test --manifest-path crates/navi-extensions/Cargo.toml --locked
 ```
 
 PR 和相关 push 自动运行领域、客户端、混合 TSX 与 Android 宿主检查，无需发布密钥。

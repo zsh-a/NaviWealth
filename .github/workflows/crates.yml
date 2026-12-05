@@ -30,7 +30,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        crate: [navi-storage, navi-finance, navi-health, navi-assistant]
+        crate: [navi-storage, navi-finance, navi-health, navi-assistant, navi-extensions]
     steps:
       - uses: actions/checkout@v7
       - name: Install configured Rust toolchain
