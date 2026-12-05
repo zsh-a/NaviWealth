@@ -2,7 +2,7 @@
 
 Status: active sequencing SSOT; replaces the previous Now/Next plans.
 
-Last reviewed: 2026-11-27.
+Last reviewed: 2026-12-05.
 
 ## Contract And Baseline
 
@@ -539,6 +539,93 @@ tool call returned by the summary request. Storage tests cover schema 23
 compatibility and atomic rejection of malformed summaries. Android ARM64
 library compilation passes with the same four unused-function warnings.
 These fixtures do not establish real-model summary quality or phone evidence.
+
+## V5 Experience Redesign (2026-12-05)
+
+The owner directed a browser prototype (V5, 2026-12-05; local under
+`output/ui-prototypes/2026-12-05/v5-refined/`, not in the repository) covering
+the visual language, settings and management, object details, conversation
+cards, form components and the app extension platform.
+[Product Scope](../product/product-scope.md) records the resulting behavior;
+visual decisions move into `apps/nsh-client/DESIGN.md` only when R1 is
+approved. The prototype's checks run with `node verify/run-all.cjs` from its
+directory: browser evidence only, not device or native acceptance.
+
+### R0 — Close the prototype
+
+Done in the prototype (2026-12-05): add holding (catalog search, held and
+closed routing, existing positions and buys in CNY/HKD/USD with matching
+settlement, unlinked entries valued at cost) and statement import review
+(payment-method mapping, duplicates, ambiguous movements, draft, confirm,
+undo) and the state catalog (first use, offline, loading and error across
+the four tabs and the conversation, with explicit retry) and Android font
+scales 1.15 and 1.3 (text scales like sp while layout stays in dp; the
+Today figures stack and dense action rows reflow at 1.3; no clipping,
+overflow or overlap on 15 key screens). Since then (2026-12-05): the AI-native Review and AI proposals for
+accounts, trades, sells, dividends and budgets replaced the account, holding
+and trade forms; WeChat and CMB credit card imports, Garmin backfill, the
+smart-scale measurement, quote retry, holding unlink and rename, WebDAV clear
+and account deactivation with a balance (history and valuation kept,
+reactivation available) are prototyped, and no placeholder actions remain.
+Exit: no placeholder
+actions remain, and all prototype checks pass in both themes.
+
+### R1 — Visual language and shared components
+
+Adopt light and dark themes that follow the device, one glass recipe in two
+levels, a single iris accent, and the action hierarchy (solid primary for
+commits, tonal for a row's main non-committing action, neutral glass, quiet
+text for cancel/discard, deep-red primary only for irreversible
+confirmations). Shared components cover rows, key-values, section titles,
+notes, fields, the date picker, option lists and secure fields. Keep the
+11 px type floor and 44 px targets; add page light fields, parallax and the
+floating tab bar with its sliding lens and compact state. Deliverables are
+tokens in `apps/nsh-client/src/ui/theme.rs`, components in `src/ui/` and an
+updated DESIGN.md. Exit: headless flows pass with
+contrast measured at 4.5:1 or more on rendered output in both themes.
+Physical-device evidence must also cover blur cost and frame pacing, reduced
+motion, and font scales 1.15 and 1.3.
+
+### R2 — Settings, management and object details
+
+Depends on R1. Settings becomes a status-first page with needs-attention
+items, groups, a Data flow page, and goal and budget edits in context.
+Connection credentials save explicitly. The model account page tests the
+connection and reports diagnostic codes. Backup and restore is staged:
+impact, passphrase, dry-run checks, acknowledgement, then a safety backup.
+Assets gains the add action and list-foot links in place of Manage. Accounts
+and holdings use full-page details (balance check, trades, prices, history);
+records use detail sheets with separate explicit-save edit forms. Exit:
+headless flows per surface; restore stays atomic and still rejects malformed
+or wrong-passphrase backups without touching data; exact-money assertions
+cover balance checks, trades, dividends, manual prices and record
+edit/delete/undo.
+
+### R3 — Conversation card refinements
+
+Depends on the Unified Conversation Entry. Cards name what blocks saving and
+show corrections as before and after values. A send-consent sheet lists text,
+photos, local context and the model destination, with a per-conversation
+opt-out. Stop writes nothing. Exit: loopback-provider flows for the
+blocked-save, correction, consent and stop paths, plus the existing atomic
+save/Undo/retry guarantees.
+
+### R4 — App extension platform
+
+Authorized 2026-12-05
+([Product Scope](../product/product-scope.md#extension-platform),
+[Personal Local Scope](../architecture/personal-local-scope.md),
+[runtime boundaries](../architecture/agent-runtime-current.md#app-extensions-and-the-assistant)).
+It starts with a physical-device spike of the embedded JavaScript
+interpreter: binary size, startup and memory, and the time, memory and step
+limits. Next comes the planned `navi-extensions` crate (manifest, capability
+grants, namespaced storage, audit). The first mount points are record kinds,
+Today quick log and cards, and Review sections, with General events as the
+first-party extension. Management and detail pages follow, then
+assistant-drafted packages behind explicit install. Exit: permission and
+proposal-only-write contracts, failure isolation, no replay after restart,
+backup/restore of packages and extension data, and the device spike numbers
+recorded.
 
 ## Operating Rules
 

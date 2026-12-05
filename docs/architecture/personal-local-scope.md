@@ -2,7 +2,8 @@
 
 Status: accepted.
 
-Date: 2026-11-13. Updated 2026-11-27 for the owner-authorized local general assistant.
+Date: 2026-11-13. Updated 2026-11-27 for the owner-authorized local general assistant
+and 2026-12-05 for the owner-authorized app extension platform.
 
 ## Context
 
@@ -40,13 +41,17 @@ features. The migration became a reduced rewrite, not a port.
    | `crates/navi-health` | Meal/favorite models and validated repositories, nutrition, weight and review calculations, Garmin request/parsing contracts |
    | `crates/navi-assistant` | Embedded pi-rust Agent loop, provider adaptation, bounded execution and replay contracts |
    | `apps/nsh-client` | Four tabs, settings, reactive adapters, device clock/photos/network, encrypted backup orchestration and cross-domain capture/scale transactions |
+   | `navi-extensions` (planned) | Extension manifest validation, embedded JavaScript sandbox, capability checks, namespaced extension storage and audit (decision 8) |
 
-   No `knowledge-core`, `execution-core` or domain registry. Recognition and
+   No `knowledge-core`, `execution-core` or domain registry; the extension
+   platform (decision 8) mounts sandboxed extensions inside the fixed four tabs
+   and is not a domain registry. Recognition and
    the general assistant use pinned pi-rust `rpi-agent` / `rpi-ai` through
    `navi-assistant`. Recognition is a single-turn draft operation; only the
    general assistant uses the multi-step Agent loop. The app owns SQLite sessions,
    memory, permissions and business tools; NSH remains the UI. The pi-rust CLI,
-   desktop shell/file tools, plugin loader and server are not part of the app.
+   desktop shell/file tools, native plugin loader and server are not part of the
+   app; the app's own extension runtime (decision 8) is separate from them.
 5. **No SQLCipher, no Keystore (2026-11-13; host clarification 2026-11-18).**
    The database is plain SQLite in the app's private directory, protected by
    the Android sandbox and file-based encryption; model and Garmin credentials
@@ -68,6 +73,23 @@ features. The migration became a reduced rewrite, not a port.
    owner confirmation; business changes use the existing capture review and
    atomic commit. Conversation and memory tables enter encrypted backups;
    model/search keys do not. Process death never authorizes tool replay.
+8. **App extension platform (2026-12-05).** The owner authorized extending the
+   app itself, not the embedded agent runtime. Extensions run on the phone in an
+   interpreter embedded in the app, with per-extension capability grants,
+   namespaced storage and time, memory and step limits. They mount inside the
+   four tabs and change business data only through confirmed drafts.
+   [Product Scope](../product/product-scope.md#extension-platform) defines the
+   boundary. It is consistent with the local-only scope:
+   - **No backend.** There is no marketplace, account, sync or remote code
+     source. Packages come from owner-picked files or assistant drafts, and
+     both are treated as untrusted until reviewed.
+   - **No native code or shell.** Native code and a device shell stay out of
+     Android releases. Interpreting scripts avoids Android's restrictions on
+     executing code from app-writable storage.
+   - **Network by consent.** Network access is an explicit, allowlisted and
+     foreground-only grant.
+   - **Backups.** Packages, grants and extension data enter encrypted backups;
+     extension credentials stay in app-private storage outside backups.
 
 Also holds: Android only (no Web, no iOS), domain truth in Rust crates with
 UI only in `apps/nsh-client`, no backend AI relay, NSH 0.8.0 pinned behind
@@ -83,3 +105,7 @@ local UI adapters.
 - Removed features stay available only in the archived Flutter backup.
 - Garmin's Personal API was verified against Garmin's own documentation and
   a real key (2026-11-13).
+- The extension platform adds a runtime, permission model and manifest format
+  to maintain, and extension data to every backup and restore. Interpreter size,
+  startup cost and sandbox limits need physical-device evidence before the
+  platform ships.

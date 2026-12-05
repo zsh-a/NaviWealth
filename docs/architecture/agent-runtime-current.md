@@ -14,8 +14,10 @@ submodule and its protocol/client crates have been retired.
 The owner authorized ongoing conversation, cross-task memory, web research and
 multi-step tasks. The embedded assistant uses `rpi-agent` and `rpi-ai` from
 [pi-rust v0.29.0](https://github.com/bigfish1913/pi-rust/tree/v0.29.0), pinned to
-`6d697126b4149fd1fd69d4c741c6103b37ddc615`. The app does not embed the CLI, TUI,
-dynamic extension loader, shell tools or a remote WebView/server architecture.
+`6d697126b4149fd1fd69d4c741c6103b37ddc615`. The app does not embed pi-rust's CLI,
+TUI, native (`cdylib`) extension loader, shell tools or a remote WebView/server
+architecture. The app-level extension platform authorized on 2026-12-05 is
+separate; see [App Extensions and the Assistant](#app-extensions-and-the-assistant).
 `rpi-harness` is deliberately not required: host SQLite stores the conversations
 without pulling the harness's desktop-tool dependencies or its optional
 `rusqlite 0.31` backend into the app's `rusqlite 0.43` graph.
@@ -170,6 +172,33 @@ to suppress its environment-key fallback. A gateway rejecting empty headers
 needs an explicit configured key or a future upstream adapter fix. The app
 never silently borrows provider credentials from the process environment.
 
+## App Extensions and the Assistant
+
+Authorized by the owner on 2026-12-05; not yet implemented. Extensions extend
+the app, not pi-rust. [Product Scope](../product/product-scope.md#extension-platform)
+owns what they may do; this section owns how they meet the assistant runtime.
+
+- **Model calls.** An extension's model call is an ordinary host-mediated
+  request through `navi-assistant`, with the configured profile, its consent,
+  Stop and the current task's request and time budget. Extensions never
+  receive provider credentials or raw provider responses.
+- **Extension tools.** An enabled extension may contribute assistant tools. The
+  host registers them as declared tools only while the extension is enabled and
+  the backing permission is granted, validates their schemas and bounds their
+  results. Such a tool can only read within its grants or create proposals,
+  which follow the existing proposal, review and atomic receipt path. Tool
+  results are untrusted data, never instructions or permission grants.
+- **AI-authored packages.** When the assistant drafts an extension, the result
+  is a package proposal validated against the manifest schema and shown with
+  its permissions, preview and code. Only the owner can install, enable, grant
+  or update it, and each update shows added permissions first.
+- **No native code or shell.** pi-rust's `cdylib` loader and its bash/file tools
+  stay excluded. Analysis that would need a shell runs as sandboxed scripts
+  over read-only, date-bounded data the extension is granted.
+- **Replay and audit.** Restart, restore or process death never re-runs an
+  extension action or tool. Extension runs, tool calls, drafts and permission
+  changes leave audit entries that travel in encrypted backups.
+
 ## Retained Single-Call Recognition and Legacy Capture
 
 The former Agent Runtime submodule is removed. Meal recognition and the retained
@@ -239,6 +268,7 @@ an abandoned recognition worker. No backend relay or cloud fallback is added.
 | Change unified composer, revisions or record receipts | `apps/nsh-client/src/data/assistant/conversation.rs`, `apps/nsh-client/src/data/capture/batch.rs` | Session, draft identity, atomic receipt and unified conversation flows |
 | Change assistant context or tool execution | `crates/navi-assistant/` | Deterministic multi-step, continuation, cancellation and provider mapping tests |
 | Change assistant records, memory, proposals or backup behavior | `apps/nsh-client/src/data/assistant*.rs`, `apps/nsh-client/src/data/db.rs` | Session recovery, stale-write, confirmation and atomic restore tests |
+| Add or change the extension runtime, permissions or extension-contributed assistant tools (planned) | Planned `navi-extensions` crate and client adapters | Manifest/permission contracts, sandbox resource limits, proposal-only writes, tool registration gating, no-replay and backup/restore of extension data |
 
 CI checks the first-party runtime alongside the other independent Cargo
 workspaces with fmt, strict clippy and locked tests. Provider libraries are

@@ -2,7 +2,7 @@
 
 Status: active product SSOT for the NSH client.
 
-Last reviewed: 2026-11-28.
+Last reviewed: 2026-12-05.
 
 ## Document Contract
 
@@ -37,6 +37,10 @@ whether the owner uses a feature every day or every week.
 6. Business data stays on the device. Encrypted backup files go only to a
    location the owner configures, including their own WebDAV folder; there is
    no NaviWealth account, server backup or record sync.
+7. Extensions add content only inside the four tabs, their record details,
+   the conversation and Settings. They never add a tab, replace a core screen
+   or write business data except through the ordinary confirmation. The owner
+   authorized the [Extension Platform](#extension-platform) on 2026-12-05.
 
 ## Tabs
 
@@ -46,6 +50,10 @@ whether the owner uses a feature every day or every week.
 | Records | What did I record? | One date-ordered timeline of transactions, meals and body records (weight, body composition and Garmin daily summaries); drafts awaiting confirmation (imports, recognition results) pinned on top |
 | Assets | What do I own? | Accounts and balances, holdings with quantity, cost and market value, net worth and its trend |
 | Review | How did this week / month go? | Spending by category vs the previous period (optional budget planned), net worth and holdings change, average intake and macros, weight trend, Garmin averages including daily energy expenditure, one line of the owner's own notes |
+
+Enabled extensions may add record kinds, Today quick logging and cards, Review
+sections and record-detail actions inside these tabs; the tab set and each
+tab's question stay fixed.
 
 ## Interaction Model
 
@@ -67,6 +75,13 @@ Updated 2026-11-28.
   can edit fields or select Modify this record and send a correction. Natural
   corrections may target an unambiguous pending card; ambiguity requires a
   question. Saved receipts cannot be silently changed by the model.
+- A pending card names what still blocks saving (a missing amount, an
+  unreviewed inferred account, an unanswered question) and keeps Confirm and
+  save unavailable until it is resolved; a correction shows the previous value
+  beside the new one. When asking before sending is on, a sheet lists the
+  text, photos, local context and model destination before any request, with
+  an explicit option to stop asking for the rest of that conversation. A
+  running task shows Stop; stopping writes nothing (2026-12-05).
 - Pending cards do not block conversation or other tasks. Confirm and save
   writes the entire card batch, removes its draft and saves the conversation
   receipt in one transaction. View opens that batch; guarded Undo is available
@@ -74,9 +89,11 @@ Updated 2026-11-28.
   Conversation and receipts remain after saving or discarding.
 - Android shared photos/text open an unsent conversation draft. Shared Alipay
   CSV, WeChat XLSX and CMB text statements retain their separate import review.
-  Opening a share never makes a model request. Manual meal, money and weight
-  entry and favorites are secondary actions beneath the composer attachment
-  menu and remain usable without a model.
+  Opening a share never makes a model request. There are no manual entry
+  forms (owner decision 2026-12-05): the composer and photos are the way to
+  record, and a draft card is the editing surface. Without a model or a
+  network, new money arrives only through statement import; existing records
+  stay viewable and editable.
 - Tasks run under the app root and can be stopped. Leaving the page preserves
   input and lets an active task finish. Restart marks interrupted work and never
   replays tools; Retry explicitly repeats the latest submitted turn with its
@@ -94,32 +111,89 @@ Updated 2026-11-28.
 - Today keeps one layout from health-only to finance: the summary card shows
   intake now and spending beside it once the ledger exists.
 - No hidden gestures: every action is a visible control, nothing depends on
-  a long press. Settings keep each change as it is made; there is no Save.
+  a long press. Ordinary settings keep each change as it is made, with inline
+  validation; invalid input is never applied. Connection credentials (the
+  model account, the WebDAV folder and account, the backup passphrase) save
+  only through an explicit, validated Save, so a partly typed address or key
+  never becomes active (2026-12-05).
+- Settings (reorganized 2026-12-05) open as a page that leads with status: one
+  summary of the model, Garmin, the last backup and running extensions, then
+  needs-attention items that open the fix directly. Groups follow: You (body
+  profile, goals, budget), Connections (AI model, web search, Garmin, scale,
+  WebDAV backup and a Data flow page stating what each connection sends or
+  receives and when), AI and extensions (asking before sending, saved
+  memories, extensions) and General (appearance, updates, about). The daily
+  intake goal and the monthly budget can also be changed where they are read:
+  Today's goal line and Review's budget line.
 - Assets leads with net worth, compact totals, an optional segmented asset
   allocation ribbon (shown when two or more asset buckets or currencies exist,
   opening an interactive By type / By currency breakdown of positive convertible
   assets) and a continuous list of cash accounts, open holdings and debts.
+  The ribbon is a gapped capsule bar in one accent tonal ramp with a ranked
+  legend (at most four entries; the tail merges into Other; shares add to
+  exactly 100.0%). Its breakdown adds a Sankey from type or currency to the
+  accounts and holdings behind it; tapping a type highlights its path and a
+  member opens its detail. Liabilities are stated beside the total and never
+  drawn as a share; there are no targets, deviations or rebalancing
+  (2026-12-05).
   Cost/quantity and normal check dates are details; manual-price dates, cost
   fallback and unchecked status remain visible.
-  Manage offers creation and prices and rates. When positions are fully sold,
-  it also shows their count and history ordered by latest closing date.
+  The Assets header's add action asks the AI (an account, a buy, a budget
+  change, from one sentence) or imports a statement (2026-12-05, replacing
+  Manage); there are no account, holding or trade forms. Trades, sells and
+  dividends are spoken, also from a holding's page, and buying a held
+  security adds to it at a quantity-weighted cost. Each list group heads
+  with its count and total (holdings add unrealized P&L) and ends with quiet
+  links that appear only when relevant: inactive accounts under accounts;
+  the valuation source (closing date and rates, opening prices and rates)
+  and, once positions are fully sold, closed positions with their count and
+  history ordered by latest closing date under holdings. Accounts and holdings open full-page details: balance or
+  value with its basis, a short trend, primary actions (balance check and
+  recording for accounts; trades and prices for holdings), facts and history.
+  Single records open the same structure as a sheet. Editing uses a separate
+  form that writes only on Save.
   Asset changes opens the
   dated trend and valuation basis. Opening a change amount carries its actual
   comparison dates into the breakdown. An unused account offers its opening
   balance action until a posting or balance check exists. Closed positions reappear after buying again.
   The single bubble beside the tab bar opens the conversation; its accessible
-  name is Conversation / 对话. Account and holding creation stay in Manage.
-- Review leads with one sentence of what changed against the period before
-  (weight, then intake, then net worth for a ledger-only period). Its
+  name is Conversation / 对话. Account and holding creation start from the
+  Assets add action.
+- Review is AI-native (owner-authorized 2026-12-05): a period strip (the
+  in-progress week, the last complete week, months), key figures, and a
+  reading the user generates explicitly with their model after consent
+  (period summary figures only, no individual records or photos), stoppable
+  and regenerable. The model writes the text and picks highlights but never a
+  number: it cites ledger facts, every figure is filled in by the app and
+  opens its calculation. Highlights ask a follow-up in the conversation or
+  open the object; an ask bar takes questions and 「记一下：…」 keeps a note
+  for the period. There is no rule-written fallback: without a model or a
+  network the reading area names the cause and the fix. Charts fold into
+  Finance, Body and Events. Its
   net-worth change splits into income, spending, investments, opening
   balances, balance corrections and exchange rates, which sum to the change
   exactly; missing rates are named instead of shown as a partial split;
   a month is a calendar whose days open in Records, which has the same
   calendar; a chosen day is shown alone, stepping to neighbouring days.
+  The month adds a cash-flow Sankey (authorized 2026-12-05): income sources
+  flow into the month and out to spending categories, holding buys and what
+  was kept; when spending and buys exceed income, drawing on savings appears
+  as a source instead. It uses confirmed records only, excludes transfers,
+  and both sides equal the same exact total; the week links to it.
 
 ## Kept Features
 
 ### General Assistant
+
+Owner authorization (2026-12-05): besides record proposals, the assistant
+proposes new accounts (name, type, currency, statement day, limit, opening
+balance), holding trades (catalog match, quantity, price, fee, settlement
+account of the same currency, date) and budget changes. Each is a draft card
+corrected by speaking or by chips, written atomically only on Confirm and
+save, with a receipt that can be undone. An unknown security or a missing
+settlement currency is stated, never guessed. Model-written text never
+contains a number the ledger did not supply. Secure fields (model keys,
+WebDAV, backup passphrase) remain forms and never pass through the model.
 
 The assistant answers broader questions over multiple turns, remembers facts
 the owner explicitly approves, researches public web sources and combines
@@ -172,12 +246,67 @@ not a port of the retired Flutter agents or Knowledge/Execution domains.
 Implementation and provider boundaries are defined in
 [Agent Runtime Current Architecture](../architecture/agent-runtime-current.md).
 
+### Extension Platform
+
+Authorized by the owner on 2026-12-05; not yet implemented natively. A browser
+prototype (V5, 2026-12-05) demonstrates the flows. It lets the owner add their
+own record kinds, analyses and AI helpers without growing the core domains.
+
+- **Boundary.** Extensions mount content into fixed points inside the four
+  tabs: record kinds (Records timeline and filter, Today's list, capture drafts),
+  Today quick logging and cards, Review sections, record-detail actions,
+  assistant tools and a Settings page per extension. They never add a tab,
+  nested navigation, or replace or restyle a core screen.
+- **Package.** A manifest (identity, version, permissions, contributions),
+  JavaScript run by an interpreter embedded in the app, and declarative views.
+  The host renders views with its own components, so extensions inherit both
+  themes, the type floor and touch targets; mounted content names the
+  extension that provided it. Native code and a device shell are not part of
+  the package model.
+- **Permissions.** Each capability is granted per extension and can be revoked:
+  namespaced storage; date-bounded reads of finance, health or event data;
+  drafts that pass existing domain validation and the ordinary Confirm and
+  save; model calls through the configured profile, consent and task budget;
+  network only to allowlisted domains after consent, in the foreground; files
+  only when the owner picks them. Extensions cannot run in the background or
+  on a schedule, read another extension's data, or write business data
+  directly. Scripts have time, memory and step limits.
+- **AI-native.** In the conversation the assistant can draft an extension
+  package as a proposal showing its mounts, the permissions it uses, the data it
+  never accesses, a preview rendered with sample data, and its manifest and code.
+  Installing requires a separate permission confirmation; the model cannot
+  install, enable, grant or update. Revisions keep versions with rollback.
+  Enabled extensions may contribute assistant tools within their grants.
+  Counts and correlations are calculated by scripts or the host; the model
+  only explains them.
+- **Lifecycle.** Packages come from a picked file or an assistant draft and are
+  untrusted until reviewed. Updates show added permissions before applying.
+  Disabling keeps data; uninstalling keeps or deletes it, with export first.
+  Failures stay inside the extension's own mount and repeated failures disable
+  it. Each run, draft and permission change leaves an audit entry. Packages,
+  grants and extension data enter encrypted backups; extension credentials stay
+  in app-private storage and are not backed up. There is no marketplace,
+  account or sync.
+- **General events (first-party extension).** This is the written reason for
+  a new kind of record under rule 5. The owner records occurrences that
+  existing records do not cover (coffee, supplements, symptoms, haircuts) to
+  answer weekly questions of recall ("when did I last…"), frequency ("how many
+  this week") and co-occurrence with existing health and spending data. Kinds
+  are owner-defined with at most a few typed fields: occurrence, quantity with
+  unit, 1–5 scale or duration. Quick logging is one tap with Undo; events join
+  the Records timeline with an Events filter. Review shows counts against the
+  previous period and co-occurrence observations only with at least two samples
+  on each side, worded as observations, not causes. There are no free-form
+  fields, tags, relations, reminders or streaks. This keeps events distinct from
+  the removed life-event planning tools, Life signals, health check-ins and
+  KnowledgeOS notes.
+
 ### Ledger (double-entry)
 
 The ledger is double-entry: every transaction is a balanced set of postings,
 so balances, spending and net worth are all derived from one journal and
-must agree. Statement import is the main way money is recorded; manual entry
-and screenshots fill gaps.
+must agree. Statement import is the main way money is recorded; the
+conversation and photos fill gaps.
 
 - **Accounts** of five types: Assets (cash, debit cards, Alipay and WeChat
   balances), Liabilities (credit cards, Huabei), Expenses and Income (these
@@ -191,7 +320,8 @@ and screenshots fill gaps.
   opening balance. Deactivating an account removes it from new entry choices
   and releases its remembered statement payment methods for reassignment.
   Its balance and historical records still contribute to valuations.
-  Manage → Inactive accounts provides access to its history and reactivation.
+  The Inactive accounts link under the Assets accounts list provides its
+  history and reactivation.
   Personal accounts have six optional purposes. Cash, bank, digital wallet
   and brokerage cash belong to assets. Consumer credit and loans belong to
   liabilities. Explicit account creation selects a purpose once. Older
@@ -230,8 +360,9 @@ and screenshots fill gaps.
   Opening balances are postings against `权益:期初`. A confirmed balance entry
   can be revoked from its receipt; its postings and associated observation are
   removed together and restored together by Undo.
-- Manual entry is a bottom sheet: amount, expense or income account, the own
-  account it came from or went to, or a transfer between two own accounts.
+- Single transactions come from the conversation as draft cards (amount,
+  expense or income account, the own account it came from or went to, or a
+  transfer between two own accounts); there is no separate entry form.
 - Existing ordinary transactions expose Delete on the main editor, with a
   confirmation of the saved record and Undo after success. Deletion and Undo
   are atomic, reject changed identities, and update balances and records only
@@ -401,11 +532,11 @@ The full target is:
 | ExecutionOS (plans, actions, progress) | Whole domain |
 | The seven Flutter named agents, legacy Memory Runtime, voice | The new local general assistant is a separate NSH implementation; retired agents and their data model are not ported |
 | Sync v3, accounts/login, backend dependency | Local backups only |
-| Domain opt-in, `DomainPack` registry, command palette, Life signals | Fixed composition of four tabs |
+| Domain opt-in, `DomainPack` registry, command palette, Life signals | Fixed composition of four tabs. The 2026-12-05 [Extension Platform](#extension-platform) replaces the registry idea with sandboxed extensions that mount inside the four tabs; it does not restore domain opt-in, the command palette or Life signals |
 | Web and iOS | Decided 2026-11-13 |
 | Flutter client and the Sync v3 backend | Retired 2026-11-15; archive at the `flutter-final` tag |
 | Multi-axis portfolio analytics / rebalance targets | Replaced by the concise Instrument asset allocation view (authorized 2026-12-01) covering positive assets by type and currency |
-| Broker statement import for trades | Fewer than ten trades a year; holdings stay manual entry |
+| Broker statement import for trades | Fewer than ten trades a year; trades are spoken and become AI trade proposals |
 | One-time Flutter data import | Flutter retires directly after archiving its backup  |
 
 Removed data is not lost: the owner exports the full Flutter backup before
@@ -422,9 +553,15 @@ Garmin daily summary,
 Review note. Balances, spending, positions and net worth are derived and not
 stored as truth.
 
+Extension-owned records (authorized 2026-12-05): installed extension packages,
+their permission grants and audit entries; each extension's namespaced data;
+and the event kinds and events of the first-party General events extension.
+They are not business truth for the ledger or health domains and change core
+records only through confirmed drafts.
+
 
 Historical prices remain a secondary Assets task: daily closes and corrections
-are inspectable beneath Manage or a holding detail. Charts offer the last
+are inspectable beneath Prices and rates or a holding detail. Charts offer the last
 7, 30 or 90 calendar days, the past year and All. All includes every local
 observation and is selectable from the first day. Net worth also offers
 year to date, measured from the previous December 31 or the first complete
