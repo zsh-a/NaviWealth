@@ -247,7 +247,7 @@ const NCUI = (() => {
       case 'discard': c.status = 'discarded'; rerender(c.id); break;
       case 'save': {
         const miss = missing(c); if (miss.length) { h.toast(phone, `还需：${miss.join('、')}`); break; }
-        save(phone, c); rerender(c.id); NSUI.refreshAll(phone);  // also rebuilds open detail pages h.toast(phone, `已保存 · ${c.records.length} 条记录`); break;
+        save(phone, c); rerender(c.id); NSUI.refreshAll(phone); h.toast(phone, `已保存 · ${c.records.length} 条记录`); break;
       }
       case 'undo': undo(c); rerender(c.id); NSUI.refreshAll(phone); h.toast(phone, '已撤销 · 记录已删除'); break;
       case 'view': NDRec.open(phone, c.savedIds[c.records.findIndex((r) => r.kind === 'money') >= 0 ? c.records.findIndex((r) => r.kind === 'money') : 0]); break;
