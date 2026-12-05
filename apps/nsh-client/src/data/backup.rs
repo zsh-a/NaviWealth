@@ -301,20 +301,71 @@ pub async fn list() -> Result<Vec<String>, Failure> {
     Ok(folder.list().await?)
 }
 
-/// Replaces Health and ledger records with backup `name`, and writes back
-/// the photos it carries. Older Health-only backups leave the ledger intact.
-pub async fn restore(name: String) -> Result<(), Failure> {
+/// A backup fetched, opened and checked without touching the device: what it holds against
+/// what the device holds now. Restoring it takes a safety copy first.
+#[derive(Clone)]
+pub struct Preview {
+    pub backup: db::Contents,
+    pub current: db::Contents,
+    bundle: std::rc::Rc<Bundle>,
+    /// The passphrase that opened it, which also seals the safety copy.
+    passphrase: String,
+}
+
+impl PartialEq for Preview {
+    /// Two previews are the same check of the same backup.
+    fn eq(&self, other: &Self) -> bool {
+        std::rc::Rc::ptr_eq(&self.bundle, &other.bundle)
+    }
+}
+
+/// Stage one of a restore: fetch `name`, open it with the kept passphrase and dry-run its
+/// database. A wrong passphrase or a malformed backup fails here with nothing changed.
+pub async fn preview(name: String) -> Result<Preview, Failure> {
     let (folder, passphrase) = begin()?;
-    state().update(|s| s.status = Status::Running);
+    let previous = claim().ok_or(Failure::Busy)?;
     let result = async {
         let file = folder.get(&name).await?;
-        let (_, bundle) = background(async move { backup::open(&file, &passphrase) })
-            .await
-            .map_err(|_| Failure::Storage)??;
-        apply(bundle).await
+        open_preview(file, passphrase).await
     }
     .await;
-    finish(result)
+    release(previous);
+    result
+}
+
+/// Opens `file` with `passphrase` off the main thread and dry-runs its database.
+pub(super) async fn open_preview(file: Vec<u8>, passphrase: String) -> Result<Preview, Failure> {
+    let key = passphrase.clone();
+    let (_, bundle) = background(async move { backup::open(&file, &key) })
+        .await
+        .map_err(|_| Failure::Storage)??;
+    // The dry run uses the app's scratch folder, which resolves on this thread.
+    let backup = db::inspect(&bundle.database).map_err(|error| match error {
+        db::RestoreError::Newer => Failure::Newer,
+        db::RestoreError::Unreadable => Failure::NotABackup,
+        db::RestoreError::Storage => Failure::Storage,
+    })?;
+    Ok(Preview {
+        backup,
+        current: db::current_contents().unwrap_or_default(),
+        bundle: std::rc::Rc::new(bundle),
+        passphrase,
+    })
+}
+
+/// The last stage: a safety copy of the device's data, then the atomic replacement. Returns the
+/// safety copy's file name.
+pub async fn restore_previewed(preview: Preview) -> Result<String, Failure> {
+    let previous = claim().ok_or(Failure::Busy)?;
+    let result = async {
+        let safety = super::backup_file::safety_copy(preview.passphrase.clone()).await?;
+        let bundle = std::rc::Rc::try_unwrap(preview.bundle).unwrap_or_else(|rc| (*rc).clone());
+        apply(bundle).await?;
+        Ok(safety)
+    }
+    .await;
+    release(previous);
+    result
 }
 
 /// Puts an opened backup in place: its photos are prepared, the records

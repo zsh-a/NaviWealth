@@ -255,16 +255,41 @@ pub async fn deliver(export: Export) -> Result<Delivered, Failure> {
 
 /// Restores the backup `file` (its bytes, as picked). It is decrypted and
 /// checked before anything on the device changes.
-pub async fn restore(file: Vec<u8>, typed: String) -> Result<(), Failure> {
+/// Seals the current database (no photos) into the app's private safety folder, keeping only
+/// this latest copy, before a restore replaces the data.
+pub(super) async fn safety_copy(passphrase: String) -> Result<String, Failure> {
+    let database = db::snapshot().map_err(|error| {
+        log::error!("backup file: no snapshot for the safety copy: {error}");
+        Failure::Storage
+    })?;
+    let now = clock::now_ms();
+    let name = sealed::file_name(&clock::today().to_string(), now, false);
+    let folder = db::safety_dir();
+    let target = folder.join(&name);
+    background(async move {
+        let bundle = Bundle {
+            database,
+            photos: Vec::new(),
+        };
+        let bytes = sealed::seal(&bundle, &passphrase, db::SCHEMA, now)?;
+        write_export(&folder, &target, &bytes).map_err(|error| {
+            log::error!("backup file: could not write the safety copy: {error}");
+            Failure::Storage
+        })?;
+        remove_exports(&folder, |path, _| path != target);
+        Ok::<_, Failure>(())
+    })
+    .await
+    .map_err(|_| Failure::Storage)??;
+    Ok(name)
+}
+
+/// Stage one of restoring a backup file: open it with the typed (or kept) passphrase and
+/// dry-run it. Nothing changes; `backup::restore_previewed` finishes the restore.
+pub async fn preview(file: Vec<u8>, typed: String) -> Result<backup::Preview, Failure> {
     let passphrase = passphrase(&typed)?;
     let previous = backup::claim().ok_or(Failure::Busy)?;
-    let result = async {
-        let (_, bundle) = background(async move { sealed::open(&file, &passphrase) })
-            .await
-            .map_err(|_| Failure::Storage)??;
-        backup::apply(bundle).await
-    }
-    .await;
+    let result = backup::open_preview(file, passphrase).await;
     backup::release(previous);
     if result.is_ok() && !typed.is_empty() && backup::kept_passphrase().is_none() {
         backup::keep_passphrase(typed);

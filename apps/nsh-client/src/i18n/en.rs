@@ -386,7 +386,6 @@ pub(super) static STRINGS: Strings = Strings {
     backup_storage: "The device could not write.",
     backup_not_configured: "Fill in the folder, account, password and a passphrase of at least 8 characters.",
     restore_title: "Restore this backup?",
-    restore_body: "The backup replaces your health records, favorites, review notes and ledger. Older health-only backups keep the current ledger. Settings and keys stay.",
     restore_confirm: "Restore",
     restored: "Backup restored",
     no_backups: "No backups in this folder yet.",

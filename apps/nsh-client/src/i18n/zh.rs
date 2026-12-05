@@ -386,7 +386,6 @@ pub(super) static STRINGS: Strings = Strings {
     backup_storage: "设备写入失败。",
     backup_not_configured: "请填写文件夹、账号、密码和至少 8 位的备份密码。",
     restore_title: "恢复这个备份？",
-    restore_body: "备份会替换当前健康记录、收藏、回顾笔记和账本。旧版仅含健康数据的备份会保留现有账本。设置和密钥保持不变。",
     restore_confirm: "恢复",
     restored: "已恢复备份",
     no_backups: "这个文件夹里还没有备份。",

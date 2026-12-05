@@ -105,9 +105,25 @@ fn a_shared_backup_file_restores_on_a_fresh_install_without_webdav() -> Result<(
     open_backup(&mut app)?;
     app.type_text("label:Backup passphrase", PASSPHRASE)?;
     pick_backup(&mut app, file);
-    app.on_dialog(|_| DialogAnswer::Press("Restore".into()));
+    app.answer_dialogs_myself();
     app.press("Restore from file…")?;
-    app.wait_for("text:Backup restored")?;
+    // The file is opened and checked first; only then does the impact ask to replace.
+    let deadline = std::time::Instant::now() + Duration::from_secs(30);
+    while app.pending_dialog().is_none() {
+        assert!(std::time::Instant::now() < deadline, "the impact is shown");
+        app.wait(Duration::from_millis(100))?;
+    }
+    let impact = app
+        .pending_dialog()
+        .unwrap()
+        .message
+        .clone()
+        .unwrap_or_default();
+    assert!(impact.contains("passed its checks"), "{impact}");
+    assert!(impact.contains("1 meals"), "{impact}");
+    app.answer_dialog(DialogAnswer::Press("Restore".into()))?;
+    // The safety copy derives the key once more: allow CI time.
+    app.wait_for_within("text:Backup restored", Duration::from_secs(30))?;
     assert_eq!(stored_meals(fresh.path()).len(), 1);
     // The passphrase that opened it protects the next backups.
     assert_eq!(storage.entries()[KEPT], PASSPHRASE);

@@ -340,6 +340,75 @@ pub fn replace_with(
     with(|c| restore_file_with_photos(c, &temp.path, photos)).unwrap_or(Err(RestoreError::Storage))
 }
 
+/// What a database holds, for a restore's impact: counts the owner recognizes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Contents {
+    pub accounts: i64,
+    pub transactions: i64,
+    pub meals: i64,
+    pub weights: i64,
+    pub conversations: i64,
+}
+
+fn contents_of(c: &Connection) -> rusqlite::Result<Contents> {
+    let count = |table: &str| -> rusqlite::Result<i64> {
+        let exists: bool = c.query_row(
+            "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name=?1)",
+            [table],
+            |r| r.get(0),
+        )?;
+        if !exists {
+            return Ok(0);
+        }
+        c.query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |r| r.get(0))
+    };
+    Ok(Contents {
+        accounts: count("finance_accounts")?,
+        transactions: count("finance_transactions")?,
+        meals: count("meals")?,
+        weights: count("weights")?,
+        conversations: count("assistant_sessions")?,
+    })
+}
+
+/// What the device holds now.
+pub fn current_contents() -> Option<Contents> {
+    with(|c| contents_of(c).ok()).flatten()
+}
+
+/// A dry run of a restore: the backup database is checked, migrated and validated on a scratch
+/// copy exactly as a restore would, and its contents counted. Nothing on the device changes.
+pub fn inspect(file: &[u8]) -> Result<Contents, RestoreError> {
+    let temp = scratch("restore").map_err(|_| RestoreError::Storage)?;
+    fs::write(&temp.path, file).map_err(|_| RestoreError::Storage)?;
+    let mut restored = Connection::open(&temp.path).map_err(|_| RestoreError::Unreadable)?;
+    restored
+        .pragma_update(None, "trusted_schema", false)
+        .map_err(|_| RestoreError::Unreadable)?;
+    let ok: String = restored
+        .query_row("PRAGMA integrity_check", [], |r| r.get(0))
+        .map_err(|_| RestoreError::Unreadable)?;
+    let version: u32 = restored
+        .pragma_query_value(None, "user_version", |r| r.get(0))
+        .map_err(|_| RestoreError::Unreadable)?;
+    if ok != "ok" || version == 0 {
+        return Err(RestoreError::Unreadable);
+    }
+    if version > SCHEMA {
+        return Err(RestoreError::Newer);
+    }
+    migrate(&mut restored).map_err(|_| RestoreError::Unreadable)?;
+    validate_restored(&restored).map_err(|_| RestoreError::Unreadable)?;
+    contents_of(&restored).map_err(|_| RestoreError::Unreadable)
+}
+
+/// Where the safety copy taken before a restore is kept: the app's private storage.
+pub fn safety_dir() -> PathBuf {
+    data_dir()
+        .unwrap_or_else(|| std::env::temp_dir().join("naviwealth-backup"))
+        .join("safety")
+}
+
 #[cfg(test)]
 fn restore_file(connection: &Connection, path: &Path) -> Result<(), RestoreError> {
     restore_file_with_photos(connection, path, &Default::default())

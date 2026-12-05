@@ -87,9 +87,30 @@ pub fn file_group(passphrase: Signal<String>) -> impl IntoElement {
                 busy.try_set(false);
                 return;
             };
+            // Stage one: open and dry-run the file; nothing changes yet.
+            let typed = passphrase.try_get().unwrap_or_default();
+            let preview = match backup_file::preview(file.data.bytes().to_vec(), typed).await {
+                Ok(preview) => preview,
+                Err(failure) => {
+                    busy.try_set(false);
+                    say(message, &failure_copy(failure), false);
+                    return;
+                }
+            };
+            let (b, c) = (preview.backup, preview.current);
+            let impact = crate::i18n::catalog::copy(
+                "The backup passed its checks. It holds {b} transactions, {bm} meals and {bw} weights; this phone holds {c} transactions, {cm} meals and {cw} weights. Restoring replaces everything on this phone; a copy of the current data is kept on this phone first.",
+                "备份已通过检查。备份中有 {b} 笔交易、{bm} 餐、{bw} 条体重；本机有 {c} 笔交易、{cm} 餐、{cw} 条体重。恢复会替换本机全部数据；替换前会在本机保留一份当前数据的副本。",
+            )
+            .replace("{bm}", &b.meals.to_string())
+            .replace("{bw}", &b.weights.to_string())
+            .replace("{cm}", &c.meals.to_string())
+            .replace("{cw}", &c.weights.to_string())
+            .replace("{b}", &b.transactions.to_string())
+            .replace("{c}", &c.transactions.to_string());
             if !crate::ui::confirm::destructive(
                 s().restore_title,
-                s().restore_body,
+                impact,
                 s().cancel,
                 s().restore_confirm,
             )
@@ -98,11 +119,10 @@ pub fn file_group(passphrase: Signal<String>) -> impl IntoElement {
                 busy.try_set(false);
                 return;
             }
-            let typed = passphrase.try_get().unwrap_or_default();
-            let result = backup_file::restore(file.data.bytes().to_vec(), typed).await;
+            let result = crate::data::backup::restore_previewed(preview).await;
             busy.try_set(false);
             match result {
-                Ok(()) => {
+                Ok(_) => {
                     passphrase.try_set(String::new());
                     say(message, s().restored, true);
                 }

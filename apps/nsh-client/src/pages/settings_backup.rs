@@ -189,6 +189,9 @@ fn form() -> (
     let listed = signal(None::<Vec<String>>);
     let listing = signal(false);
     let message = signal(None::<Note>);
+    // A backup checked as a dry run, awaiting the owner's acknowledgement.
+    let staged = signal(None::<crate::data::backup::Preview>);
+    let checking = signal(false);
 
     let save = move || {
         let folder = Folder {
@@ -398,9 +401,26 @@ fn form() -> (
                     })
             },
         ))
+        .child(when(
+            move || checking.get(),
+            || {
+                text(|| copy("Checking the backup…", "正在检查备份…"))
+                    .typo(Type::Subhead)
+                    .text_color(color::MUTED)
+            },
+        ))
         .child(dynamic(move || {
+            if let Some(preview) = staged.get() {
+                return untracked(move || {
+                    super::settings_restore::review(preview, staged, listed, message).into_element()
+                });
+            }
             let names = listed.get();
-            untracked(move || names.map(|names| restore_list(names, listed, message)))
+            untracked(move || {
+                names
+                    .map(|names| restore_list(names, staged, checking, message))
+                    .unwrap_or_else(|| view().into_element())
+            })
         }));
     (encryption, file, folder, actions)
 }
@@ -425,9 +445,10 @@ fn status_line() -> String {
 
 fn restore_list(
     names: Vec<String>,
-    listed: Signal<Option<Vec<String>>>,
+    staged: Signal<Option<crate::data::backup::Preview>>,
+    checking: Signal<bool>,
     message: Signal<Option<Note>>,
-) -> impl IntoElement {
+) -> AnyElement {
     if names.is_empty() {
         return text(|| s().no_backups)
             .typo(Type::Subhead)
@@ -449,7 +470,10 @@ fn restore_list(
             let id = name.clone();
             let photos = backup_file::has_photos(&name);
             view().test_id(&id).child(
-                row_button(move || confirm_restore(name.clone(), listed, message)).child(
+                row_button(move || {
+                    super::settings_restore::stage(name.clone(), staged, checking, message)
+                })
+                .child(
                     view()
                         .flex_1()
                         .min_w(px(0.0))
@@ -465,36 +489,4 @@ fn restore_list(
             )
         }))
         .into_element()
-}
-
-fn confirm_restore(
-    name: String,
-    listed: Signal<Option<Vec<String>>>,
-    message: Signal<Option<Note>>,
-) {
-    let (title, body, cancel, action) = (
-        s().restore_title,
-        s().restore_body,
-        s().cancel,
-        s().restore_confirm,
-    );
-    tasks::spawn_app(async move {
-        if !confirm::destructive(title, body, cancel, action).await {
-            return;
-        }
-        match backup::restore(name).await {
-            // The page may have closed meanwhile.
-            Ok(()) => {
-                listed.try_set(None);
-                message.try_set(Some(Note {
-                    text: s().restored.to_owned(),
-                    ok: true,
-                }));
-            }
-            // The status line says why.
-            Err(_) => {
-                message.try_set(None);
-            }
-        }
-    });
 }

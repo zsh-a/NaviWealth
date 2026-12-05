@@ -408,7 +408,6 @@ pub struct Strings {
     pub backup_storage: &'static str,
     pub backup_not_configured: &'static str,
     pub restore_title: &'static str,
-    pub restore_body: &'static str,
     pub restore_confirm: &'static str,
     pub restored: &'static str,
     pub no_backups: &'static str,

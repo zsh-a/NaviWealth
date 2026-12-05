@@ -17,7 +17,6 @@ fn only(database: Vec<u8>) -> Bundle {
         photos: Vec::new(),
     }
 }
-use nsh_testing::DialogAnswer;
 
 /// Settings now carries backup as one row; its form lives on its own page.
 fn open_backup(app: &mut Headless) -> Result<(), String> {
@@ -223,13 +222,34 @@ fn fresh_with(
     (app, storage, dir)
 }
 
+/// Picks the latest backup; a backup that fails its dry run stops there with nothing changed.
+fn check_latest(app: &mut Headless, dav: &Dav) -> Result<(), String> {
+    open_backup(app)?;
+    app.press("Restore…")?;
+    let name = dav.files().last_key_value().unwrap().0.clone();
+    app.wait_for(&format!("id:{name} >> text:/./"))?;
+    app.press(&format!("id:{name} >> text:/./"))?;
+    Ok(())
+}
+
 fn restore_latest(app: &mut Headless, dav: &Dav) -> Result<(), String> {
     open_backup(app)?;
     app.press("Restore…")?;
     let name = dav.files().last_key_value().unwrap().0.clone();
     app.wait_for(&format!("id:{name} >> text:/./"))?;
-    app.on_dialog(|_| DialogAnswer::Press("Restore".into()));
     app.press(&format!("id:{name} >> text:/./"))?;
+    confirm_staged(app)
+}
+
+/// The staged restore: the checked backup's impact, the acknowledgement, then Restore.
+fn confirm_staged(app: &mut Headless) -> Result<(), String> {
+    app.wait_for_within("id:restore-review", Duration::from_secs(30))?;
+    assert!(
+        !app.screen().enabled("id:restore-review >> text:Restore")?,
+        "nothing is replaced before the acknowledgement"
+    );
+    app.press("text:I understand the data on this phone will be replaced")?;
+    app.press("id:restore-review >> text:Restore")?;
     Ok(())
 }
 
@@ -246,7 +266,13 @@ fn encrypted_backup_creates_the_folder_and_restores_on_a_fresh_install() -> Resu
     let (mut app, _, dir) = fresh_with(&dav, "correct horse battery", false);
     assert!(app.shows("Nothing recorded today"));
     restore_latest(&mut app, &dav)?;
-    wait_for_restore(&mut app, "text:Backup restored")?;
+    wait_for_restore(&mut app, "text:/^Backup restored/")?;
+    // The data it replaced was kept first, in the app's private storage.
+    let safety: Vec<_> = std::fs::read_dir(dir.path().join("safety"))
+        .unwrap()
+        .flatten()
+        .collect();
+    assert_eq!(safety.len(), 1, "one safety copy before the restore");
     // Restore happened on the backup page, over Settings; both go.
     app.press("label:Back")?;
     app.press("label:Back")?;
@@ -289,7 +315,7 @@ fn a_wrong_passphrase_keeps_existing_records() -> Result<(), String> {
     backed_up(&dav)?;
     let (mut app, _, dir) = fresh_with(&dav, "another passphrase", true);
     let before = stored_meals(dir.path());
-    restore_latest(&mut app, &dav)?;
+    check_latest(&mut app, &dav)?;
     wait_for_restore(
         &mut app,
         "text:Wrong passphrase, or the backup was changed.",
@@ -359,7 +385,7 @@ fn corrupted_and_newer_databases_leave_existing_records_untouched() -> Result<()
         );
         let (mut app, _, dir) = fresh_with(&dav, "correct horse battery", true);
         let before = stored_meals(dir.path());
-        restore_latest(&mut app, &dav)?;
+        check_latest(&mut app, &dav)?;
         wait_for_restore(
             &mut app,
             if newer {
@@ -504,9 +530,9 @@ fn a_backup_made_by_hand_carries_the_photos_back_to_a_fresh_install() -> Result<
     app.press("Restore…")?;
     app.wait_for(&format!("id:{name} >> text:/./"))?;
     app.wait_for("text:With photos")?;
-    app.on_dialog(|_| DialogAnswer::Press("Restore".into()));
     app.press(&format!("id:{name} >> text:/./"))?;
-    wait_for_restore(&mut app, "text:Backup restored")?;
+    confirm_staged(&mut app)?;
+    wait_for_restore(&mut app, "text:/^Backup restored/")?;
     assert_eq!(
         std::fs::read(photo_dir(fresh.path()).join("m1.jpg")).unwrap(),
         photo()
@@ -647,7 +673,7 @@ fn restore_uses_new_references_for_conflicting_photos_and_preserves_local_files(
     std::fs::write(photos.join("m1.jpg"), b"local photo").unwrap();
     let (mut app, _) = start_in(Some(dir.path()), entries, None);
     restore_latest(&mut app, &dav)?;
-    wait_for_restore(&mut app, "text:Backup restored")?;
+    wait_for_restore(&mut app, "text:/^Backup restored/")?;
     let restored = stored_meals(dir.path());
     let name = restored[0]["photo"].as_str().unwrap();
     assert_ne!(name, "m1.jpg");
