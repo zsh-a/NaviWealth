@@ -576,6 +576,13 @@ fn asset_allocation_ribbon_and_interactive_ring_handle_types_currencies_and_excl
     app.wait_for("id:allocation-center >> text:60.0%")?;
     app.press("label:/^CSI 300 ETF, ¥3,000.00, 30.0%/")?;
     app.wait_for("Record trade")?;
+    app.press("label:Back")?;
+    // The Sankey runs from each share to the accounts and holdings behind it: a type focuses
+    // its path, a member opens its detail.
+    app.wait_for("id:allocation-flow")?;
+    app.press("id:allocation-flow >> label:CNY, 60.0%")?;
+    app.press("id:allocation-flow >> label:CSI 300 ETF, ¥3,000.00")?;
+    app.wait_for("Record trade")?;
     Ok(())
 }
 

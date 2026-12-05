@@ -964,6 +964,10 @@ pub fn allocation_page() -> NavPage {
                                         Dimension::Type => alloc.by_type.clone(),
                                         Dimension::Currency => alloc.by_currency.clone(),
                                     };
+                                    let flow = super::allocation_flow::flow(
+                                        slices.clone(),
+                                        alloc.total_cny,
+                                    );
                                     let partial = !alloc.excluded_currencies.is_empty();
                                     let last_index = slices.len().saturating_sub(1);
 
@@ -1009,6 +1013,7 @@ pub fn allocation_page() -> NavPage {
                                                 },
                                             )),
                                         )
+                                        .child(flow)
                                         .children(alloc.excluded_currencies.into_iter().map(
                                             |cur| {
                                                 let label = s().excluded_currencies(cur.code());

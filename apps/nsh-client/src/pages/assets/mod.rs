@@ -1,6 +1,7 @@
 //! Assets answers what the recorded ledger says the owner owns. Account
 //! details and balance observations use the same journal as Today/Records.
 pub(crate) mod allocation;
+mod allocation_flow;
 pub(crate) mod current;
 mod editor;
 mod lifecycle;
