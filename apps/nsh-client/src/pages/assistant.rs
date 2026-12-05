@@ -51,6 +51,62 @@ pub fn ask(prefill: &str) {
     nav::push(Route::Assistant);
 }
 
+/// With asking before sending on (V5), shows exactly what this message sends — its text, how many
+/// photos, the local context the assistant may add, and where it goes — and offers to stop asking
+/// for the rest of this conversation. Nothing is sent before an answer.
+fn check_then_send(input: Signal<String>, error: Signal<Option<String>>, asking: Signal<bool>) {
+    let Some(session) = assistant::current_view() else {
+        send(input, error);
+        return;
+    };
+    if !crate::data::settings::asks_before_send_in(&session.id) {
+        send(input, error);
+        return;
+    }
+    let typed = input.get_untracked();
+    let excerpt: String = typed.trim().chars().take(140).collect();
+    let more = if typed.trim().chars().count() > 140 {
+        "…"
+    } else {
+        ""
+    };
+    let photos = session.attachments.len();
+    let lines = [
+        format!("{} “{excerpt}{more}”", copy("Text:", "文字：")),
+        format!("{} {photos}", copy("Photos:", "照片：")),
+        copy(
+            "Local context: account and category names; recent records, favorites and approved memories only if the task needs them",
+            "本地上下文：账户与分类名称；仅在任务需要时附带近期记录、收藏与已确认的记忆",
+        )
+        .to_owned(),
+        format!("{} {}", copy("To:", "发送到："), assistant::target()),
+    ];
+    asking.set(true);
+    let answer = alert_dialog()
+        .title(copy("Send this message?", "发送这条消息？"))
+        .description(lines.join("\n"))
+        .cancel("cancel", s().cancel)
+        .action(
+            "quiet",
+            copy("Send, stop asking here", "发送，此对话不再询问"),
+        )
+        .action("send", copy("Send", "发送"))
+        .show();
+    let id = session.id;
+    spawn(async move {
+        let choice = answer.await.ok().and_then(|a| a.action);
+        asking.set(false);
+        match choice.as_deref() {
+            Some("quiet") => {
+                crate::data::settings::stop_asking_in(&id);
+                send(input, error);
+            }
+            Some("send") => send(input, error),
+            _ => {}
+        }
+    });
+}
+
 pub(super) fn title() -> &'static str {
     copy("Conversation", "对话")
 }
@@ -909,7 +965,7 @@ fn composer(
             return;
         }
         if assistant::consented() {
-            send(input, error);
+            check_then_send(input, error, asking);
             return;
         }
         asking.set(true);
@@ -930,7 +986,7 @@ fn composer(
             asking.set(false);
             if accepted {
                 match assistant::grant_consent() {
-                    Ok(()) => send(input, error),
+                    Ok(()) => check_then_send(input, error, asking),
                     Err(problem) => error.set(Some(problem)),
                 }
             }

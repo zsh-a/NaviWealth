@@ -85,6 +85,12 @@ pub struct Settings {
     /// The default for new scale sessions, never a historical recalculation.
     #[serde(default, deserialize_with = "read_scale_algorithm")]
     pub scale_algorithm: Algorithm,
+    /// Show what a conversation message sends before each request (V5).
+    #[serde(default)]
+    pub ask_before_send: bool,
+    /// Conversations where the owner chose to stop being asked.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub send_check_off: Vec<String>,
 }
 
 fn settings() -> Signal<Settings> {
@@ -322,6 +328,36 @@ pub fn appearance() -> Appearance {
 }
 
 /// Keeps the appearance. Takes effect at once; there is no Save.
+/// Whether each conversation message shows what it sends first (tracked).
+pub fn ask_before_send() -> bool {
+    settings().with(|s| s.ask_before_send)
+}
+
+pub fn save_ask_before_send(on: bool) {
+    settings().update(|s| {
+        s.ask_before_send = on;
+        persist(s);
+    });
+}
+
+/// Whether conversation `id` asks before sending (the setting, unless turned off there).
+pub fn asks_before_send_in(id: &str) -> bool {
+    settings().with(|s| s.ask_before_send && !s.send_check_off.iter().any(|x| x == id))
+}
+
+/// Stops asking for the rest of conversation `id`.
+pub fn stop_asking_in(id: &str) {
+    settings().update(|s| {
+        if !s.send_check_off.iter().any(|x| x == id) {
+            s.send_check_off.push(id.to_owned());
+            // Bounded: only recent conversations need remembering.
+            let excess = s.send_check_off.len().saturating_sub(200);
+            s.send_check_off.drain(..excess);
+        }
+        persist(s);
+    });
+}
+
 pub fn save_appearance(appearance: Appearance) {
     settings().update(|s| {
         s.appearance = appearance;

@@ -1153,3 +1153,46 @@ fn retry_after_applied_revision_does_not_apply_a_relative_correction_twice() -> 
     assert_eq!(provider.requests().len(), 4);
     Ok(())
 }
+
+#[test]
+fn asking_before_sending_lists_the_message_and_can_stop_for_one_conversation() -> Result<(), String>
+{
+    use nsh_testing::DialogAnswer;
+    let provider = Provider::new(vec![
+        Reply::Text("First answer."),
+        Reply::Text("Second answer."),
+    ]);
+    let dir = tempfile::tempdir().unwrap();
+    let mut entries = provider.account();
+    let mut settings: Value = serde_json::from_str(&entries[0].1).unwrap();
+    settings["ask_before_send"] = json!(true);
+    entries[0].1 = settings.to_string();
+    let (mut app, storage) = start_in(Some(dir.path()), entries, None);
+    app.press("label:Conversation")?;
+    // Cancelling sends nothing.
+    app.on_dialog(|d| {
+        let body = d.message.as_deref().unwrap_or("");
+        assert!(body.contains("“How was my week?”"), "{body}");
+        assert!(body.contains("Photos: 0"), "{body}");
+        assert!(body.contains("To:"), "{body}");
+        DialogAnswer::Press("Cancel".into())
+    });
+    send(&mut app, "How was my week?")?;
+    settle();
+    assert!(
+        provider.requests().is_empty(),
+        "nothing is sent before an answer"
+    );
+    // Stop asking for this conversation: this and later messages go without the list.
+    app.on_dialog(|_| DialogAnswer::Press("Send, stop asking here".into()));
+    app.press("label:Send message")?;
+    app.wait_for("First answer.")?;
+    app.wait_for_gone("text:Stop", GONE)?;
+    app.on_dialog(|d| panic!("asked again in the same conversation: {:?}", d.title));
+    send(&mut app, "And this month?")?;
+    app.wait_for("Second answer.")?;
+    assert_eq!(provider.requests().len(), 2);
+    let kept: Value = serde_json::from_str(&storage.entries()["settings.v1"]).unwrap();
+    assert_eq!(kept["send_check_off"].as_array().map(Vec::len), Some(1));
+    Ok(())
+}

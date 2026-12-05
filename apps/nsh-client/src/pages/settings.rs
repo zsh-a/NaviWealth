@@ -306,6 +306,13 @@ fn recognition() -> impl IntoElement {
             color::CAUTION
         }
     };
+    let ask_send = signal(untracked(settings::ask_before_send));
+    effect(move || {
+        let on = ask_send.get();
+        if untracked(settings::ask_before_send) != on {
+            untracked(|| settings::save_ask_before_send(on));
+        }
+    });
     let search_key = signal(untracked(crate::data::assistant::search_key));
     let show_search_key = signal(false);
     let search_error = signal(None::<String>);
@@ -414,7 +421,22 @@ fn recognition() -> impl IntoElement {
                 .border_t(px(HAIRLINE))
                 .border_color(color::LINE)
                 .child(switch_row(ask, || s().ask_each_photo.into()))
-                .child(note(|| Some(s().ask_each_photo_note.into()), || false)),
+                .child(note(|| Some(s().ask_each_photo_note.into()), || false))
+                .child(switch_row(ask_send, || {
+                    crate::i18n::catalog::copy("Ask before sending messages", "发送消息前询问").into()
+                }))
+                .child(note(
+                    || {
+                        Some(
+                            crate::i18n::catalog::copy(
+                                "Before each conversation message, show its text, photos, local context and destination. You can stop asking within a conversation.",
+                                "每条对话消息发送前，列出文字、照片、本地上下文与发送目标。可以在单个对话中停止询问。",
+                            )
+                            .into(),
+                        )
+                    },
+                    || false,
+                )),
         )
 }
 
