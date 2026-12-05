@@ -68,6 +68,7 @@ fn settings_keep_custom_values_and_test_the_selected_responses_endpoint() -> Res
     assert_eq!(request["model"], "custom-image-model");
     assert_eq!(request["store"], false);
     assert!(request.get("messages").is_none());
+    app.press("Save")?;
     app.press("label:Back")?;
     app.wait_for("label:/^Recognition model, OpenAI Responses/")?;
     let entries = storage.entries();
@@ -101,19 +102,23 @@ fn responses_defaults_require_an_explicit_model_and_allow_a_keyless_local_server
     app.press("label:/^Recognition model, /")?;
     app.press("label:API protocol")?;
     app.press("role:option[OpenAI Responses]")?;
-    let kept: Value = serde_json::from_str(&storage.entries()["settings.v1"]).unwrap();
-    assert_eq!(
-        kept["account"]["model"], "",
-        "the inherited Anthropic model is cleared"
+    // Nothing is kept until Save: switching the protocol stays a draft.
+    assert!(
+        !storage.entries().contains_key("settings.v1") || {
+            let kept: Value = serde_json::from_str(&storage.entries()["settings.v1"]).unwrap();
+            kept["account"].is_null()
+        }
     );
     app.clear("text:https://api.openai.com/v1")?;
     app.type_text("text:https://api.openai.com/v1", "http://localhost:8080/v1")?;
     app.type_text("text:A model that accepts images", "local-image-model")?;
+    // Test connection checks the typed draft before it is saved.
+    app.press("Test connection")?;
+    app.wait_for("text:/^Connected/")?;
+    app.press("Save")?;
     let entered: Value = serde_json::from_str(&storage.entries()["settings.v1"]).unwrap();
     assert_eq!(entered["account"]["base_url"], "http://localhost:8080/v1");
     assert_eq!(entered["account"]["model"], "local-image-model");
-    app.press("Test connection")?;
-    app.wait_for("text:/^Connected/")?;
     let request = body(&stub.requests()[0]);
     assert_eq!(request["model"], "local-image-model");
     assert_eq!(request["store"], false);
@@ -256,5 +261,30 @@ fn responses_choice_and_native_reasoning_survive_restart_and_image_followup() ->
         1,
         "both views create one confirmed record atomically"
     );
+    Ok(())
+}
+
+#[test]
+fn a_failed_test_reports_its_code_and_an_unsaved_key_never_becomes_active() -> Result<(), String> {
+    let stub = network(
+        401,
+        json!({"type":"error","error":{"type":"authentication_error","message":"bad key"}}),
+    );
+    let (mut app, storage) = start(Vec::new(), Some(stub));
+    app.press("label:Settings")?;
+    app.press("label:/^Recognition model, /")?;
+    app.type_text("text:Paste your key", "sk-ant-wrong")?;
+    app.press("Test connection")?;
+    app.wait_for("text:/Code HTTP 401$/")?;
+    app.wait_for("text:/^Not saved yet/")?;
+    app.press("label:Back")?;
+    assert!(
+        !storage
+            .entries()
+            .get("secret.model-key.v1")
+            .is_some_and(|k| k.contains("sk-ant-wrong")),
+        "a typed key is not kept without Save"
+    );
+    app.wait_for("label:/^Recognition model, Not set up/")?;
     Ok(())
 }

@@ -224,7 +224,7 @@ fn response_copy(strings: &Strings, detail: ResponseFailure) -> Copy {
     }
 }
 
-fn diagnostic_code(failure: &VisionFailure) -> String {
+pub(crate) fn diagnostic_code(failure: &VisionFailure) -> String {
     match failure {
         VisionFailure::Response(detail) => detail.code().into(),
         VisionFailure::Provider(error) => match error {

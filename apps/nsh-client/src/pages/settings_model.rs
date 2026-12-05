@@ -1,7 +1,7 @@
-//! The owner's own vision model: provider, address, model and key, kept as
-//! they are typed (there is no Save). A field shows its problem once it has
-//! text; Test connection checks the account as it stands. Photos go to a
-//! changed account only after asking again.
+//! The owner's own model account: provider, address, model and key. A credential becomes active
+//! only through an explicit, validated Save (V5), so a partly typed address or key never does.
+//! A field shows its problem once it has text; Test connection checks the typed account and
+//! reports a diagnostic code. Photos go to a changed account only after asking again.
 
 use nsh_base::{SelectEntry, SelectItem, nav_page};
 use nsh_core::{
@@ -54,19 +54,20 @@ pub fn model_page() -> NavPage {
         model: model.get(),
         api_key: api_key.get(),
     };
-    // Kept as typed, normalized, whenever it differs from what is kept.
-    effect(move || {
+    let normalized = move || {
         let typed = draft();
-        let kept = ModelAccount {
+        ModelAccount {
             base_url: typed.normalized_base_url(),
             model: typed.model.trim().to_owned(),
             api_key: typed.api_key.trim().to_owned(),
             ..typed
-        };
-        if untracked(settings::current).account.as_ref() != Some(&kept) {
-            untracked(|| settings::save_account(kept));
-            test.set(Test::Idle);
         }
+    };
+    let changed = move || settings::current().account.as_ref() != Some(&normalized());
+    // A typed change invalidates an earlier test result.
+    effect(move || {
+        draft();
+        untracked(|| test.set(Test::Idle));
     });
     // A problem shows once its field has text (an empty field says nothing
     // until Test connection is pressed).
@@ -111,7 +112,9 @@ pub fn model_page() -> NavPage {
                 Err(failure) => {
                     let (title, body) = review_failure_copy(s(), &failure);
                     let stop = if s().lang == Lang::Zh { "。" } else { ". " };
-                    Test::Failed(format!("{title}{stop}{body}"))
+                    let code = crate::pages::review::failure::diagnostic_code(&failure);
+                    let label = crate::i18n::catalog::copy("Code", "代码");
+                    Test::Failed(format!("{title}{stop}{body} {label} {code}"))
                 }
             });
         })));
@@ -230,6 +233,38 @@ pub fn model_page() -> NavPage {
         .child(model_field)
         .child(key)
         .child(test_row(test, run_test))
+        .child(
+            view()
+                .gap_1()
+                .child(
+                    Btn::primary()
+                        .label(|| crate::i18n::catalog::copy("Save", "保存").into())
+                        .disabled(move || !changed() || !draft().is_ready())
+                        .on_press(move || {
+                            tested.set(true);
+                            let account = untracked(normalized);
+                            if account.is_ready() {
+                                settings::save_account(account);
+                                crate::ui::toast::show_toast(
+                                    crate::i18n::catalog::copy("Model account saved", "模型账户已保存"),
+                                    None,
+                                );
+                            }
+                        }),
+                )
+                .child(note(
+                    move || {
+                        changed().then(|| {
+                            crate::i18n::catalog::copy(
+                                "Not saved yet: the app keeps using the saved account until you press Save.",
+                                "尚未保存：按下保存之前，应用仍使用已保存的账户。",
+                            )
+                            .into()
+                        })
+                    },
+                    || false,
+                )),
+        )
         .child(
             text(|| s().key_note)
                 .typo(Type::Caption)

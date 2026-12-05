@@ -266,7 +266,8 @@ fn the_api_key_is_kept_apart_from_the_settings() -> Result<(), String> {
     app.press("label:Settings")?;
     app.press("label:/^Recognition model, /")?;
     app.type_text("text:Paste your key", "sk-ant-secret")?;
-    // Kept as typed: no Save.
+    // A credential becomes active only through Save.
+    app.press("Save")?;
     app.press("label:Back")?;
     app.wait_for("label:/^Recognition model, Anthropic · /")?;
     app.press("label:Back")?;
