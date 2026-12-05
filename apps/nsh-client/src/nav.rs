@@ -41,6 +41,8 @@ pub enum Route {
     ModelSettings,
     /// Backup and restore, from Settings.
     BackupSettings,
+    /// What each connection sends and receives, from Settings.
+    DataFlow,
     /// An own financial account.
     Account(String),
     AccountCheck(String),

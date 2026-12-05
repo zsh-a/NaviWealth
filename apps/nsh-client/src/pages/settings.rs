@@ -45,7 +45,7 @@ pub fn settings_page() -> NavPage {
                                 .pt_2()
                                 .pb(move || px(safe_area().bottom.0 + 32.0))
                                 .gap_6()
-                                .child(settings_group(|| s().appearance, appearance_group()))
+                                .child(super::settings_status::status_card())
                                 .child(settings_group(
                                     || s().body_and_weight,
                                     card()
@@ -60,22 +60,31 @@ pub fn settings_page() -> NavPage {
                                 ))
                                 .child(settings_group(
                                     || s().settings_connections,
-                                    card()
-                                        .overflow_hidden()
+                                    view()
+                                        .gap_3()
+                                        .child(recognition())
                                         .child(
-                                            super::settings_body::scale_row()
-                                                .map(|row| view().child(row).child(row_divider())),
+                                            card()
+                                                .overflow_hidden()
+                                                .child(super::settings_body::scale_row().map(
+                                                    |row| view().child(row).child(row_divider()),
+                                                ))
+                                                .child(super::settings_garmin::garmin_section()),
                                         )
-                                        .child(super::settings_garmin::garmin_section()),
-                                ))
-                                .child(settings_group(|| s().recognition, recognition()))
-                                .child(settings_group(
-                                    || s().settings_data,
-                                    super::settings_backup::backup_row(),
+                                        .child(super::settings_backup::backup_row())
+                                        .child(super::settings_status::data_flow_row()),
                                 ))
                                 .child(settings_group(
                                     || s().settings_about,
-                                    super::settings_updates::updates_section(),
+                                    view()
+                                        .gap_3()
+                                        .child(
+                                            view()
+                                                .gap_2()
+                                                .child(group_label(|| s().appearance))
+                                                .child(appearance_group()),
+                                        )
+                                        .child(super::settings_updates::updates_section()),
                                 ))
                                 .child(keyboard_diagnostics()),
                         ),

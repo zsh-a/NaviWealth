@@ -315,7 +315,6 @@ pub struct Strings {
     pub bmi: &'static str,
     pub body_and_weight: &'static str,
     pub settings_connections: &'static str,
-    pub settings_data: &'static str,
     pub settings_about: &'static str,
     pub body_profile_complete: &'static str,
     pub body_profile_incomplete: &'static str,
@@ -471,7 +470,6 @@ pub struct Strings {
     pub error_grams: &'static str,
     pub error_nutrients: &'static str,
     // Settings
-    pub recognition: &'static str,
     pub not_set_up: &'static str,
     pub vision_model: &'static str,
     pub provider: &'static str,

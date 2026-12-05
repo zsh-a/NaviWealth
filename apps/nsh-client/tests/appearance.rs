@@ -73,3 +73,24 @@ fn the_app_shows_the_appearance_the_setting_asks_for() -> Result<(), String> {
     );
     Ok(())
 }
+
+#[test]
+fn settings_lead_with_status_and_open_each_fix() -> Result<(), String> {
+    let (mut app, _) = start(Vec::new(), None);
+    app.press("label:Settings")?;
+    app.wait_for("id:settings-status")?;
+    app.wait_for("text:Needs attention")?;
+    app.press("label:/^Connect a model account, /")?;
+    app.wait_for("label:Back")?;
+    app.press("label:Back")?;
+    app.press("label:/^Back up your data, /")?;
+    app.press("label:Back")?;
+    for group in ["text:You", "text:Connections", "text:General"] {
+        app.wait_for(group)?;
+    }
+    app.scroll("text:Connections", nsh_core::geometry::Points(400.0))?;
+    app.press("label:/^Data flow/")?;
+    app.wait_for(r"text:/There is no NaviWealth server\.$/")?;
+    app.wait_for("text:Web search (Brave)")?;
+    Ok(())
+}

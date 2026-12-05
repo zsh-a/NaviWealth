@@ -30,6 +30,7 @@ pub fn shell() -> impl IntoElement {
                     Route::BodyProfile => body_profile_page(),
                     Route::ModelSettings => model_page(),
                     Route::BackupSettings => crate::pages::settings_backup::backup_page(),
+                    Route::DataFlow => crate::pages::settings_status::data_flow_page(),
                     Route::Account(name) => crate::pages::assets::account_page(&name, false),
                     Route::AccountCheck(name) => crate::pages::assets::account_page(&name, true),
                     Route::ArchivedAccounts => crate::pages::assets::archived_accounts_page(),
