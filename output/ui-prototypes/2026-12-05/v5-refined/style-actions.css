@@ -1,0 +1,28 @@
+/* Action hierarchy (loaded last). Prominence comes from fill density in one accent, not from a
+   white/black inversion:
+     primary   .solid-button  — solid iris, white text: the committing action (save, confirm, send)
+     tonal     .tonal-button  — iris tint, iris text: the main action of a list row that is not a commit
+     neutral   .ghost-button  — neutral glass: alternatives (modify, test connection, done)
+     quiet     .ghost-button.quiet — text only: cancel, discard, later
+   Selected chips, switches and toast actions use the same iris tint. */
+.solid-button, .composer-actions .send {
+  background: var(--accent-grad); color: var(--on-accent); box-shadow: var(--accent-glow); font-weight: 560; letter-spacing: .2px;
+}
+.solid-button:active, .composer-actions .send:active { transform: scale(.97); filter: brightness(.94); opacity: 1; }
+.solid-button[aria-disabled="true"] { background: var(--accent-tonal); color: var(--accent-ink); box-shadow: none; opacity: .65; }
+.composer-actions .send:disabled { background: rgb(var(--ink-rgb) / .1); color: var(--muted); box-shadow: none; opacity: 1; }
+.solid-button.done { background: var(--gain); color: var(--on-primary); box-shadow: none; }
+
+.tonal-button { min-height: 44px; padding: 0 18px; border-radius: 22px; font-size: var(--fs-body); font-weight: 560; color: var(--accent-ink);
+  background: var(--accent-tonal); box-shadow: inset 0 0 0 .5px var(--accent-ring); }
+.tonal-button:active { background: var(--accent-tonal-strong); transform: scale(.97); }
+.draft-actions .tonal-button { min-height: 40px; font-size: var(--fs-label); padding: 0 16px; }
+.draft-actions .tonal-button::after { content: ''; position: absolute; inset: -2px 0; }
+
+.ghost-button.quiet, [data-mode="light"] .ghost-button.quiet { background: none; box-shadow: none; backdrop-filter: none; color: var(--secondary); font-weight: 500; }
+.ghost-button.quiet:active { background: rgb(var(--ink-rgb) / .06); transform: none; opacity: 1; }
+.ghost-button.danger, [data-mode="light"] .ghost-button.danger { color: var(--loss); background: color-mix(in srgb, var(--loss) 10%, transparent); box-shadow: none; }
+
+.choice-chips button.selected { background: var(--accent-tonal-strong); color: var(--accent-ink); box-shadow: inset 0 0 0 1px var(--accent-ring); font-weight: 560; }
+.switch[aria-checked="true"] { background: var(--accent); }
+.toast-action { color: var(--accent-ink); background: var(--accent-tonal); box-shadow: none; }

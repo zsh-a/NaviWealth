@@ -1,0 +1,242 @@
+{
+  "kind": "NaviWealth unified layout prototype",
+  "version": 5,
+  "date": "2026-12-05",
+  "authority": "docs/product/product-scope.md",
+  "inherits": "V4 accepted direction: continuous dark field, asymmetric composition, front/back reading planes, Records chronology",
+  "changes_from_v4": {
+    "scope_gaps_closed": [
+      "Today: pending-draft banner under the date; Garmin energy expenditure and Body Battery (身体电量) beside weight and sleep",
+      "Records: drafts pinned on top with Discard / Review and save; continuous multi-day timeline with sticky day headings and per-day totals; Garmin daily summaries as body records",
+      "Assets: ranges 7 days / 30 days / 90 days / 1 year / year to date / All, delta names its actual start date; holdings show quantity, cost, market value and unrealized P&L; liability shown as an account",
+      "Review: spending by category vs previous period with optional budget; net worth change split into holdings and account balances; intake as deviation from goal; macro and Garmin averages; weight sparkline"
+    ],
+    "draft_flow": "Recognition drafts never change totals until Confirm and save. Confirming updates Today and Records totals in every open pane and leaves a receipt toast; Discard removes the draft without writing.",
+    "type_floor": "Supporting text >= 11px, body >= 12px, row titles 14-15px, nav labels 11px (V4 used 9-10px).",
+    "touch_targets": "Every interactive control >= 44x44px effective hit area; small-looking chips extend their hit area with a pseudo-element.",
+    "semantic_color": {
+      "gain": "#97dcbf - income, positive net-worth or holding change, spending lower than previous period",
+      "loss": "#f4b0a6 - negative net-worth or holding change",
+      "warn": "#f0cf95 - pending drafts, above intake goal, category spending above previous period, over budget",
+      "rule": "Ordinary expenses stay neutral text; color only marks direction or deviation."
+    },
+    "status_bar_time": "15:20, consistent with the latest fixture record (V4 showed 9:41 beside 14:20 records).",
+    "material": {
+      "direction": "Immersive dark: near-black ground (#06080d) lit by soft local light fields that drift slowly; each page has its own light hue (Today cool blue, Records indigo, Assets teal, Review violet); fine film grain.",
+      "replaced": "The earlier glossy pass (gradient buttons, blue glows, hairline-bordered chips, amber-bordered draft boxes, blue foreground card) was removed as dated.",
+      "ink": "Text colours normalised from ~45 blue-tinted hex values to three neutral tokens: text, secondary (70%), muted (56%).",
+      "type": "Display numerals in light weight (250-330) at larger sizes; titles 560; decimals and units recede to muted.",
+      "controls": "Flat and monochrome: primary is solid near-white with dark text; secondary and selected states are low-alpha veils without borders; unselected chips are text only.",
+      "surfaces": "Lower reading plane is a darkening veil, not a coloured card; sheets, dock and toast are dark glass (blur + saturate) with a single half-pixel edge; field rows grouped in a veil card.",
+      "accents": "Warm colour appears only as a single glowing dot for pending drafts; charts are drawn in white light with soft glow.",
+      "motion": "Spring sheet entry, 220ms exit, saved state on confirm, card slide-out on dismiss; prefers-reduced-motion disables animation and light drift.",
+      "contrast_check": "See themes.contrast_check.",
+      "no_grey_fills": "Static low-alpha fills removed. Selection (Records filters, ranges, week/month, appearance, dock, presentation pickers) is full ink + weight 600 + a 16px indicator line that grows from the centre; unselected is muted text. Containers (draft banner, pinned drafts, ghost buttons, row glyphs, sheet field groups, composer, user bubble) are a 1px hairline edge with no fill. Press feedback dims content instead of flashing grey. Dock, sheets and toast remain the only glass surfaces."
+    },
+    "themes": {
+      "model": "Both themes share one layered structure resolved through tokens: ground, surface (cards, lower reading plane), surface-2 (fields inside sheets), floating glass (dock, sheets, toast). Theme channels (--ground-rgb, --ink-rgb, --glow-rgb, --shadow-rgb) plus surface tokens (--surface, --surface-2, --lift-1, --plane, --dock-*, --sheet-*, --toast-*) carry all differences.",
+      "dark": "Layered dark: near-black ground #06080d; opaque surfaces one step lighter (#111217, fields #1a1b21) with a specular 1px top highlight instead of drop shadows; one hue family per page in the hero light; dark glass dock and sheet with top highlight; white primary actions; overlay grain; charts in white light with soft glow; gain #9ad8bb / loss #f0ada3 / warn #e9c98f.",
+      "light": "Layered daylight (modern light-UI model): neutral ground #f3f3f0 with white elevated surfaces lifted by soft diffuse shadows instead of hairlines; one clean hue per page confined to the top (no complementary mix); untinted ink #0c0c0e with 70%/62% secondary/muted; display numerals weight 320; floating controls as bright glass with a white specular top edge; sheet fields as white cards on a grey sheet; inverted dark toast as the single dark accent; grain off; charts in solid ink; semantic gain #16694a / loss #ab3f35 / warn #855a0d.",
+      "switching": "system follows prefers-color-scheme live; switching cross-fades colours for 400ms; no flash of the other theme on load.",
+      "contrast_check": "All 146 rendered text runs >= 4.5:1 in both themes (dark minimum after fixes; light needed darker gain and a ground-channel fix for the lower reading plane).",
+      "references": "Approach follows patterns common to current premium light interfaces: Apple grouped backgrounds and Liquid Glass floating controls (iOS 26), Apple Health/Wallet/Weather hero colour, fintech apps such as Revolut and Copilot Money (white cards on grey, black primary actions), Linear/Vercel-style inverted toasts. Patterns only; no assets or branding copied."
+    },
+    "tab_bar": {
+      "references": "Patterns from current floating tab bars: iOS 26 Liquid Glass (glass capsule, sliding selection, separate action disc, minimise on scroll) and Material 3 floating navigation. Patterns only.",
+      "material": "Glass capsule with thickness: specular top rim, refracted bottom rim, diagonal caustic highlight, 36px blur with saturation; opaque enough (dark 78%, light 86-92%) that content behind reads only as soft colour.",
+      "selection": "A lens slides to the active tab on a spring (550ms) and squeezes slightly while a tab is pressed; active glyph fills at 20% with a heavier stroke and lifts 1px; label weight 600.",
+      "action": "Conversation is a separate 58px disc of the same glass beside the capsule.",
+      "compact": "Scrolling down past 80px folds labels away and slims the capsule (targets stay 44px); any upward scroll or returning near the top expands it.",
+      "evidence": "dock-dark.png, dock-light.png, dock-*-sliding.png (mid-transition), records-dock-compact(.png|-light.png); flows verify lens alignment, compact on scroll down and expand on scroll up."
+    },
+    "immersion": {
+      "diagnosis": "Opaque layered surfaces cut the environment off below the hero; nothing responded to scrolling; page hues switched abruptly.",
+      "environment": "Light fields extend the full screen height (two extra low lights in the page hue family) and drift slowly.",
+      "frosted_surfaces": "Lower reading plane and draft cards are frosted (dark 62%, light 64% with 30-44px blur), so the environment glows through while they remain a distinct layer. Sheet fields keep opaque surface-2.",
+      "depth_on_scroll": "Environment parallaxes at 0.22x scroll; the hero (date, drafts, summary, filters, snapshot) recedes 22px, scales 2.5% and fades 60% over the first 260px as content slides over it.",
+      "hue_morph": "Page light colours are registered @property colours and transition over 900ms when switching tabs.",
+      "bottom_edge": "Progressive blur under the tab bar (masked backdrop blur plus fade) so content dissolves into the edge.",
+      "reduced_motion": "Parallax, recede and hue transitions are disabled."
+    },
+    "unified_glass": {
+      "hue": "One iris blue-violet family on all four pages (dark and light); pages differ only in light position and intensity. Light ground cooled to #f2f2f7 and shadows tinted rgb(42 46 96) to belong to the same family.",
+      "recipe": "Shared tint gradient, 1px specular top rim, 0.5px hairline and blur(32px) saturate(1.8).",
+      "level_1": "In-page glass: lower reading plane, draft banner and pinned drafts, sheet field group, row glyph discs, secondary buttons, composer, user bubble, sticky day heading.",
+      "level_2": "Floating glass (denser, deeper shadow): tab bar, conversation disc, sheets, toast (the light theme's inverted dark toast was removed for consistency).",
+      "primary": "Primary actions keep the highest contrast (light gradient on dark, ink gradient on light) but carry the same specular rim.",
+      "nested": "Glass placed on glass gets a 1px rim so nested controls keep a visible edge.",
+      "regression_fixed": "The parallax light layer overhung the phone frame, so focus moving into a sheet scrolled the overflow:hidden frame and shifted the screen ~70px. The frame now uses overflow: clip; a flow asserts every phone frame stays at scroll 0."
+    },
+    "lighter_glass": {
+      "why": "Tab bar and other glass read heavy: 78% tint, 1px rims, deep shadows, 58px disc and an 86% bottom fade.",
+      "recipe": "Lower tint (dark: level 1 30%, level 2 50%; light: level 1 ~40-62%, level 2 ~55-74%), blur(40px) saturate(2), 0.5px specular rims, short soft shadows. Applies to every glass surface, not only the tab bar.",
+      "tab_bar": "Capsule items 48px (compact 44px), conversation disc 52px (compact 48px), lens without drop shadow, softer caustic; bottom edge fade 50% with an 18px progressive blur so content passes under the bar blurred rather than covered.",
+      "legibility": "Inactive tab labels moved to secondary ink after a photo passing under the bar dropped them to 4.29:1; all 16 tab labels and 149 page text runs now measure >= 4.5:1 against rendered pixels in both themes."
+    }
+  },
+  "fixture_consistency": {
+    "assets": "¥646,450.00 positive (accounts ¥160,000.00 + holdings ¥486,450.00) minus ¥18,000.00 credit card = ¥628,450.00; every range series ends at that value",
+    "holdings": "510300: 62,500 x ¥4.5832 = ¥286,450.00, cost ¥4.1760, P&L +¥25,450.00; 513100: 125,000 x ¥1.6000 = ¥200,000.00, cost ¥1.6800, P&L -¥10,000.00",
+    "review_week": "Categories sum to ¥1,286.50 (prev ¥1,462.00, -12.0%); net worth +¥1,833.50 = holdings +¥3,120.00 + accounts -¥1,286.50; intake average 1,860 kcal",
+    "review_month": "Categories sum to ¥5,146.00 (prev ¥5,380.00, -4.3%); net worth +¥10,474.00 = holdings -¥2,380.00 + accounts +¥12,854.00"
+  },
+  "open_decisions": [
+    "Gain/loss colors follow the international green-up convention; mainland-China brokerage apps use red-up. Choose one before native work.",
+    "Settings remains reachable only from the Today corner action.",
+    "Adwaita Sans has no CJK glyphs; Chinese renders in the system CJK fallback and needs physical-device review."
+  ],
+  "limits": "Local browser evidence only; not native Android implementation, device evidence, final visual approval or native-product approval.",
+  "not_canonized": "Exploratory composition and visual values apply only to this prototype; no app-wide design system or production scope change is inferred.",
+  "extension_platform": {
+    "status": "Prototype only. Owner asked on 2026-12-05 to prototype the recommended design; it reverses the removed DomainPack registry and the agent-runtime exclusion of a dynamic extension loader, so product-scope.md, agent-runtime-current.md and personal-local-scope.md must be updated with that authorization before native work.",
+    "boundary": "Extensions mount content into the four tabs only; they never add tabs or replace core screens.",
+    "package": "Manifest (permissions, contributions) + sandboxed JS (prototype: pure functions over host inputs) + declarative views rendered with host components, so extensions inherit glass, both themes, the 11px type floor and 44px targets; each mounted card carries an attribution badge.",
+    "mount_points": [
+      "record kinds (Records timeline + 事件 filter, Today list)",
+      "Today quick log",
+      "Today card",
+      "Review section",
+      "record-detail actions",
+      "AI tools"
+    ],
+    "first_party": "通用事件 (events) as the first official extension: kinds 咖啡 (quantity), 头疼 (1–5 scale), 理发 (occurrence); one-tap logging with undo; Review counts vs previous period and a deterministic co-occurrence observation shown only with >= 2 samples per side and an explicit not-causal note.",
+    "ai_generated": "咖啡因估算 reads only today's 咖啡 events and renders a Today card; versions with rollback.",
+    "ai_authoring": "In conversation the assistant drafts an extension proposal card (mounts, permissions used, data never accessed, preview rendered with sample data, manifest and code). Install requires a separate permission confirmation; installed extensions appear immediately; review sections start honestly empty.",
+    "management": "Settings → 扩展: enable switches (sheet stays open while pages update underneath), detail with mounts, per-permission switches (required ones locked), settings, storage and export, version history with rollback, recent audit log, disable and uninstall keeping or deleting data.",
+    "safety": "Core data is written only through proposals and existing confirmation; AI-drafted and imported extensions are untrusted; revoking a permission removes dependent actions (e.g. revoking 调用模型 hides AI 复盘); dependent extensions hide when their dependency is disabled.",
+    "not_in_prototype": "Real JS sandbox, package import/export files, network capability, extension-contributed assistant tools beyond the scripted AI review."
+  },
+  "settings_and_management": {
+    "status": "Prototype of the reorganized Settings and management (owner direction 2026-12-05). Product scope still describes Assets 'Manage'; it must be updated before native work.",
+    "settings": "A full page (sub-page stack, back returns) instead of a sheet. Status first: summary (all good / N items need attention) with model, Garmin, last backup and running extensions; attention rows deep-link to the fix (demo: expired Garmin key → reconnect → all good). Groups: 你 (profile, goals, budget), 连接 (AI model, web search, Garmin, scale, WebDAV, Data flow), AI 与扩展 (ask before send, saved memories moved here, extensions), 通用 (appearance, updates, about).",
+    "data_flow": "Hub (this phone, local SQLite, no server/account/sync) and one card per connection with direction (send / receive / both / local only), what moves and when, linking to its settings; the extensions card is computed from granted permissions.",
+    "in_context": "Daily kcal goal editable from Today's goal label and monthly budget from Review's budget line, using the same field as Settings. Review's week budget is derived from the monthly budget (× 7 / 30).",
+    "save_rule": "Settings auto-save with inline validation and an 'auto-saved' status; invalid input is never applied. Business data (new account, memories) saves only on an explicit Save with inline errors (name rules, duplicates, exact money with at most two decimals).",
+    "assets": "Manage removed: header '+' (new account, add holding, import statement) and quiet list-foot links (prices & rates, archived accounts, closed holdings). Saving an account updates the list, net worth and today's trend point together.",
+    "components_started": "sub-page header, grouped rows with value and state dot, status card, attention row, flow cards, text/number/money fields with unit, hint, error and auto-save status, textarea, choice chips, inline-edit affordance.",
+    "not_yet": "Date picker, option lists, model-account editor, backup/restore flow, holding and trade editors (next: high-risk pages)."
+  },
+  "object_detail_template": {
+    "anatomy": "identity (glyph, name, type) → primary figure in light display numerals with its basis line (change, as-of date, provenance) → optional sparkline → 2–3 primary actions → key facts (grouped rows, tappable when they lead somewhere) → history → quiet low-frequency/destructive actions at the foot. Editing always opens a separate explicit-save form.",
+    "containers": "Rich objects with history (account, holding) are full pages on the sub-page stack with 编辑 in the header; single records (transaction, meal, body, event) and connection/extension details are sheets with the same anatomy. Sheet titles name the kind (支出/收入/餐食/身体/事件); the object's name appears once, in the identity block.",
+    "account": "Balance (debt for credit), 30-day change, last check, sparkline; actions 核对余额 (actual amount → live difference preview → confirm writes the balance, a history entry and moves net worth) and 记一笔 (opens the conversation prefilled with the account); facts; history merging activity and balance checks; rename with duplicate/colon rules updates record notes; archiving only at zero balance.",
+    "holding": "Market value, unrealized P&L and price provenance, price sparkline; actions 记录交易 (buy/sell/dividend; integer shares, price ≤ 4 decimals, fee ≤ 2 decimals, oversell rejected, settlement account; preview of the cash movement; fee included in unit cost rounded half-up to 4 decimals) and 更新价格 (manual price dated today, provenance shown); facts; trade history.",
+    "records": "Transaction: amount, account (opens the account page), category, type, related records within 15 minutes (a meal and its payment link both ways); edit amount/category/account moves balances and net worth; delete is undoable. Meal: photo, kcal, macro composition bar, related payment; edit validates kcal 0–5000 and integer grams. Body and event records use the same template.",
+    "exactness": "All writes run through one function that applies the net-worth delta to today's trend point; holding values and P&L round half-up to whole fen. Verified: check −¥20.00, edit +¥2.00, delete/undo ¥6.00, buy fee ¥5.00, dividend +¥100.00 and a manual price yield exactly ¥629,574.68.",
+    "bugs_fixed": "A stale form state threw errors when another sheet's input fired; previews now act only while their sheet is open. A hero modifier named 'status' collided with the phone status bar's .status and was renamed."
+  },
+  "component_convergence": {
+    "components": "components.js renders every secondary-surface row, key-value, section title, note, notice, tag and switch; style-components.css points the legacy variants at the same metrics.",
+    "measured": "Rendered metrics collapse to one value each across all row variants (title 15px, subtitle 12px, glyph disc 36px, min height 62px), section titles (13px, weight 560, one color), muted notes (12px, one color) and key-values (14px).",
+    "converted": "Extension management and detail are full pages on the detail template (status in the hero, enable/disable and 'edit with AI' actions, required permissions shown as 'always on', versions and recent calls as shared rows, uninstall in the quiet foot, duplicate source fixed). Draft check is a pending record detail. Asset composition shows a hero, ribbon and legend rows. Attach menu and conversation list use shared rows. Date jump scrolls the timeline. Account and holding histories use Today's compact record row.",
+    "remaining": "Conversation record cards (next), date picker and option list components, model-account editor, backup and restore, add holding, statement import, state catalog and large-font check."
+  },
+  "conversation_record_cards": {
+    "source": "Product Scope interaction model (2026-11-28). Replies are scripted in the prototype; no model call.",
+    "composer": "One composer, text and photos (photo-only allowed), no mode selector; the attach menu offers camera, library and manual entry (manual stays usable without a model). A 'modifying' chip shows when a correction is aimed at a specific card.",
+    "consent": "With 'ask before every send' on, a sheet lists text, photos, local context (account names) and the model destination before anything is sent; 'don't ask again in this conversation' is an explicit switch.",
+    "run": "Typing indicator while organizing; the send button becomes Stop; stopping writes nothing and says so.",
+    "card": "Pending card (warn dot): one section per record with identity and figure, editable fields (tap → draft-only edit sheet with validation), category, funding account as chips. Inferred accounts are marked '推测 · 请确认' with a dashed warn outline and block saving until chosen. 1–3 questions with options plus 'Other…' (free text in the composer). A 'still needed' line names what blocks saving; Confirm and save stays disabled until resolved.",
+    "rules": "A purchase alone asks whether to log a meal instead of creating one; a photo-only meal asks whether money was spent and leaves the amount missing until filled; natural corrections ('改成50') revise the only pending card and show before → after; with several pending cards the assistant asks which; saved receipts are never changed by the model (it offers to open the record).",
+    "save": "Confirm and save writes the whole batch through the shared write path (Today totals, Records, account balance, net worth) and turns the card into a receipt (gain dot, compact rows) with View (opens the record detail) and Undo (removes the batch and restores balances). Discard removes only that draft. Cards and receipts persist across Back and reopen.",
+    "verified": "24 flows per theme including exact totals after save/undo/correction/photo batch; conversation text contrast >= 4.5:1; a missing re-render after corrections and a dark-theme header-note contrast miss were found and fixed."
+  },
+  "action_hierarchy": {
+    "why": "Primary buttons were near-white (dark) / near-black (light) solids next to dark glass secondaries: the largest luminance jump on screen, doubled when two pinned drafts stacked, and selected chips used the same inversion.",
+    "accent": "One iris accent shared with the light fields: dark #545dd8 (gradient #5f68e4→#4a52cc), light #4d56d1; tonal fills at 10–26%; accent ink #c3c9ff (dark) / #3d46b8 (light).",
+    "levels": "primary = solid iris with white text and a soft tinted glow (commits: save, confirm and save, send, install, reconnect); tonal = iris tint with iris text (a row's main non-committing action, e.g. 检查并保存, applying a draft edit); neutral = glass (alternatives, and 完成/知道了 that only close); quiet = text only, no fill or blur (取消, 放弃, 稍后); danger = loss text on a faint loss tint.",
+    "shared": "Selected choice chips use the iris tint with a ring; switches turn iris when on; toast actions use the iris tint.",
+    "fix": "Quiet buttons still showed a frosted pill because the unified glass gave every neutral button a backdrop blur; quiet buttons drop the blur.",
+    "verified": "All flow suites pass in both themes; button text (primary, tonal, neutral, quiet, selected chips, toast action) measures >= 4.5:1 against rendered pixels in both themes."
+  },
+  "forms_and_high_risk": {
+    "date_picker": "Month grid (Monday first), today in accent ink, selected as solid accent, record days dotted, future days disabled (35% ink, exempt from contrast as inactive controls), quick picks today/yesterday, month and optional year navigation, confirm button names the chosen day. Used by Records date jump (a day without records says so) and birth date (auto-saves with age).",
+    "option_list": "Radio rows with descriptions and an accent check; choosing auto-saves and closes. Used by sex, scale algorithm and model protocol.",
+    "secure_field": "Masked input with a 44px reveal toggle; used for API keys, WebDAV password and backup passphrases.",
+    "save_rule_exception": "Connection credentials (model account, WebDAV) save only on an explicit, validated Save; a half-typed URL or key never becomes live. Other settings keep auto-save.",
+    "model_account": "Full page: status hero, protocol (option list swaps default address/model), address (https or local http), model (image input required), key (optional for local), Test connection with distinct failures and diagnostic codes (AUTH-401, NET-UNREACHABLE, MODEL-NO-IMAGE), consent scope, explicit Save (changed address/model resets per-conversation consent), Remove (raises a needs-attention item that deep-links back).",
+    "backup_restore": "Full page: status, Back up now, Export to file (photos option), folder and account (explicit save), auto backup, passphrase change (two entries, warns old backups need the old passphrase), backup list, restore from file. Restore is staged: impact comparison → passphrase → one-by-one checks (decrypt, integrity, compatibility, dry run; no writes) → acknowledgement switch → destructive 'Replace and restore' → done, keeping a safety backup by default. Corrupt backups are rejected without touching data.",
+    "destructive_primary": "A deep red token (dark #c2443a, light #a2382f) used only for irreversible confirmations (restore, remove); white text >= 4.5:1 across its gradient.",
+    "bugs_fixed": "Hero rendered 'undefined' when no figure was given; adjacent groups touched; the contrast script tried to open Settings from Review (it lives only on Today)."
+  },
+  "add_holding": {
+    "status": "Replaced 2026-12-05 by AI trade proposals (buy, sell, dividend) with catalog matching; the search and forms were deleted. catalog.js keeps the securities catalog."
+  },
+  "statement_import": {
+    "entry": "Assets '+' → 导入账单: Alipay CSV, WeChat XLSX or CMB card statement text through the system picker (PDF not decoded); the prototype demonstrates an Alipay statement of 15 rows (12月1日—5日).",
+    "review": "Full page: status hero ('确认前不会写入'), payment methods (remembered mappings shown; unmapped methods prompt for an existing account of the right side or a new liability account, remembered afterwards), filters 全部 / 待处理 / 疑似重复 / 跳过 as text tabs, rows with a 44px checkbox and an edit target, a sticky summary bar with selected count, spend and income, the blocking reason, 放弃 and 导入 N 条.",
+    "row_rules": "New rows start selected; possible duplicates (same own account, same day, same amount) start unselected and selecting one first shows the matching existing record with 仍然导入 / 保持不导入; ambiguous movements must be classified (spending, or an own-account transfer, which is skipped here and recorded from the receiving account); skipped rows state their reason (refunded order, zero amount, unreadable row). Category edits note that the merchant rule is remembered.",
+    "draft": "The draft survives leaving the page and is pinned in Records as 导入草稿; discard deletes the draft but keeps mappings.",
+    "commit": "Confirmation lists spend, income, affected accounts and selections outside the current filter; commit writes all selected rows through the shared write path, creates missing day groups in Records, and offers undo of the whole batch.",
+    "verified": "23 flows per theme with exact results (net worth −¥318.89 to ¥628,131.11; 招商银行 ¥118,163.70; 支付宝 ¥41,571.21; 花呗 −¥53.80; undo restores ¥628,450.00); review screens contrast >= 4.5:1 after raising unselected filter ink and darkening the light-theme warn ink to #7a520b."
+  },
+  "state_catalog": {
+    "first_use": "Each tab replaces content with one glass empty card: icon disc, one-line title, one sentence of why, a primary next step and at most one secondary (Today: 开始记录 / 手动记录 plus Garmin and calorie-goal shortcuts; Records: 开始记录 / 导入账单; Assets: 新建账户 / 导入账单 and that net worth is derived; Review: progress meter 已记录 1 / 7 天, no action).",
+    "offline": "A neutral status banner on every tab; records, reviews and imports keep saving locally; quotes show last prices; a conversation send fails with code NET-OFFLINE, keeps the user's message, writes nothing, and offers 重试 and 手动记录.",
+    "loading": "Only the part waiting on the network changes: Garmin vitals become labelled shimmer skeletons (aria-busy) with 正在同步 Garmin…; Assets shows a thin indeterminate quote bar while values stay readable. Motion stops under reduced motion.",
+    "error": "Failures keep the last good data and say its date, with one fix action: Garmin sync (处理 → reconnect sheet), quote refresh (重试); model errors in the conversation show the diagnostic code (AUTH-401) with 重试 and 打开模型设置. Retry is explicit and repeats the latest turn without a second user message.",
+    "tone": "Warn tone (amber hairline and icon) only for failures needing action; offline is neutral. No red for transient states.",
+    "verified": "20 flows per theme; contrast >= 4.5:1 in first use, offline and error (with a failed conversation turn)."
+  },
+  "font_scale": {
+    "model": "Text scales like Android sp; spacing, icons, radii and touch targets stay in dp. The prototype scales linearly, the conservative case (Android 14+ scales large text non-linearly, so devices show the same or less growth).",
+    "rules": "Tab labels size in em so they never clip; key-value labels stay on one line and values wrap between ' / ' chunks only; pill and sheet action labels never wrap. At 1.3: Today's intake and spending figures stack with a hairline instead of sitting side by side, conversation card actions become 放弃 | 修改这条 above a full-width 确认并保存, and the import summary bar puts its text above its buttons (also at 1.15).",
+    "accepted": "Secondary lines may ellipsize (row subtitles, the pending banner); money values never truncate. Long names may wrap to two lines in rows and sheet titles.",
+    "verified": "15 screens (four tabs, settings, model account, account and holding details, record sheet, add holding form, import review and duplicate sheet, conversation card, first use, error banners) at 1×, 1.15× and 1.3× in both themes: no text past the screen edge, no clipped text, no truncated money, no wrapped pill labels, no overlapping row parts."
+  },
+  "assets_lists": {
+    "groups": "Accounts and Holdings are groups separated by 32px of space, not rules. Each header shows title, a muted count and the group total in CNY on the right; Holdings add total unrealized P&L and percent over priced cost basis.",
+    "rows": "Rows carry no chevrons (the whole row opens its detail); hairlines start at the text, not the icon. Account rows keep institution icons; holding rows use a market badge (沪 / 深 / 港 / 美), manual unpriced entries keep the generic icon.",
+    "quiet_links": "Archives and the valuation source are text lines at support size with a small chevron, aligned with row text, under the list they belong to: 已停用 N 个 under accounts; '12月5日收盘 · 美元 7.1820 · 港元 0.9210' (opens Prices and rates) and 已清仓 N 个 under holdings. Archive links appear only when non-empty. Replaces the three icon rows at the foot of the page.",
+    "verified": "Settings suite checks link placement, header count/total/P&L format, market badges and no row chevrons; starting totals 账户 ¥142,000.00, 持仓 ¥486,450.00 +¥15,450.00 · +3.3%."
+  },
+  "allocation": {
+    "assets_module": "Replaces the two-tone ribbon and the totals pair: title 资产分配 with a text toggle 按类型 / 按币种, a 10px capsule bar with 3px gaps (44px tap area) in one iris tonal ramp (tone-1 = largest), a two-column legend (dot, name, large tabular share, amount; at most four entries, the tail merges into 其他; shares add to exactly 100.0% by largest remainder), and a foot line 总资产 · 负债. One currency shows a single segment with a note. Hidden entirely below two types and two currencies (scope).",
+    "breakdown": "Full page: positive-assets hero, the same toggle, bar and legend, then a Sankey (type or currency → accounts and holdings). Tapping a type highlights its ribbons (others dim), tapping again clears; a member opens its detail page. More than six members collapse each bucket's tail beyond two into '其他 N 项' when at least two are hidden; tapping expands.",
+    "boundaries": "Positive convertible assets only; liabilities stated in words, never drawn. No targets, deviation alerts, rebalancing or look-through exposure (retired).",
+    "verified": "Exact shares and amounts with the demo data (44.3/30.9/24.8%) and with foreign and tail holdings (¥727,919.57; 39.3/27.5/22.0/其他 11.2%; 人民币 89.9 / 美元 5.3 / 港元 4.8%), focus, detail routing, collapse and expand, both themes, contrast and font scales."
+  },
+  "cash_flow": {
+    "placement": "Review month, after spending categories: title 本月资金流向 with a one-line summary below it (收入 · 留存, or a warn-ink line when spending and buys exceed income). The week shows a quiet link to the month.",
+    "sankey": "Three columns: income sources (left labels) → 本月 (unlabelled middle node, caption above) → spending categories, 买入持仓 and 留存 (right labels). Spending in tone-3, buys tone-2, kept tone-1 (most prominent); drawing on savings uses a muted warm tone as a source. Tapping a node highlights its ribbon; a focus that no longer exists is dropped.",
+    "exactness": "Confirmed records only, transfers excluded; income − spending − buys = kept = the month's account change (¥23,000.00 − ¥5,146.00 − ¥5,000.00 = ¥12,854.00); the test sums both sides from the rendered labels.",
+    "sankey_implementation": "Shared renderer: one SVG of fills stretched to the width (pointer-events none) with HTML label buttons above it, positioned with the CSS translate property so the global pressed transform never moves a label out from under the finger; node heights proportional with a 3px floor; label slots keep 44px and grow with the font scale."
+  },
+  "audit_fixes_2026_12_05": {
+    "light_field": "The page light field parallaxes at −0.22px per scrolled px but its travel is capped at 6% of its own height, below the 8% overhang, so long pages (Records scrolls ~1,600px) never pull its rounded edge into view.",
+    "event_grid": "Weekly event grids show a weekday header aligned with the cells; logged days use the iris tonal fill (no solid white blocks); quantity kinds show the count on every logged day including 1, occurrence kinds mark days without numbers; summaries read '9 杯 · 比上周少 3' / '2 天 · 比上周少 1'; each row announces every day to screen readers. The summary column is a fixed 76px so header and rows share one grid.",
+    "sheet_swipe": "Sheets close by swiping down on the handle (4px visual, 20px hit area) or the title bar: the sheet follows the finger, closes past 100px or on a flick (speed over the last 100ms > 0.6px/ms), else springs back; dragging upward rubber-bands at most 12px; content and buttons inside the sheet never start a drag; Esc and the close button still work."
+  },
+  "ai_native": {
+    "review": "Period strip (本周 in progress / 上周 / 11月) → key figures → reading card (invite with 生成解读 and what is sent; running skeleton with 停止; reading whose numbers are fact buttons with a dotted underline that open their calculation; three highlight rows that ask or open) → ask bar with three suggested questions (「记一下：…」 keeps a note) → Finance / Body / Events rows folding the existing charts → the period note when one exists.",
+    "facts": "The model output references fact ids; the app fills every figure from the ledger. Inside another button a fact renders as emphasis, not a nested button.",
+    "no_fallback": "No rule-written reading. MODEL-NONE offers 设置模型账户; NET-OFFLINE offers 重试; errors re-check on every render so a fixed cause clears.",
+    "proposals": "Accounts, trades and budget changes become draft cards in the conversation with spoken corrections (old value struck through), settlement chips filtered by currency, blocking reasons, Confirm and save through the shared write path, and a receipt with 查看 and 撤销.",
+    "fewer_forms": "No manual record form anywhere; Assets + offers 告诉 AI 要添加什么 with example sentences and statement import; empty Assets offers 告诉 AI 添加账户 (opens the conversation with 加一个). The legacy account and holding forms stay in code, unreachable from the UI, as candidate edit views.",
+    "ritual": "Today shows 上周回顾已就绪 until last week's reading exists."
+  },
+  "type_scale": {
+    "tokens": "--fs-caption 11 · --fs-support 12 · --fs-label 13 · --fs-body 14 · --fs-row 15 · --fs-heading 17 · --fs-title 19 (each × --fs-k, the Android font scale). Display figures (22–60px) stay per component.",
+    "migration": "127 literal text sizes now use tokens; 16px mapped to heading (17) and 18px to title (19).",
+    "headings": "Two styles only. Section heading: --fs-heading semibold (list headers, Assets groups, extension cards, Review domain rows). Group label: --fs-label muted (Settings groups, detail sections, sub-sections inside an open Review domain, 资产分配)."
+  },
+  "consistency_2026_12_05": {
+    "ai_entry": "Every 'record' action opens the conversation: account 记一笔 and holding 记录交易 prefill the object (「沪深300 ETF：买了 」); a buy of a held security merges into it at a quantity-weighted cost and Undo restores it exactly.",
+    "composer": "One composer component: glass pill, camera left, one-row text box growing to ~5 lines then scrolling, primary send right; Review's ask bar is the same component without the camera (its button is .rv-send).",
+    "suggestions": "Three suggestions per entry point: Today/Records record (记一顿饭 · 记一笔支出 · 记体重), Assets add (加一个账户 · 记一笔买入 · 改预算), Review ask (three questions). Extensions are created from Settings → 扩展.",
+    "sparkle": "Sparkle marks AI-generated content or AI actions only; other states use their domain icon (sleep for the headache highlight, records for Today's empty state).",
+    "accent": "Iris marks what can be tapped (buttons, chips, 问问为什么, selected states). Ledger facts use the text colour with an iris dotted underline; non-tappable emphasis uses the text colour.",
+    "redundancy": "Settings status card lists only healthy items (problems live once, in the attention rows; the count stays in the title). Review's note section appears only once a note exists. The period strip and key figures stay separate rows (navigation vs data)."
+  },
+  "interaction_spec": {
+    "motion": "Push to a sub-page: slide from the right 320ms ease-out; back reverses. Sheet: rise 320ms, close 220ms, follows the finger when dragged. Tab switch: crossfade 220ms, no slide. Expand/collapse: height spring 320ms. Hue morph between pages 900ms. Reduced motion: all become instant fades or none.",
+    "undo": "One pattern: a toast at the bottom above the tab bar, 5 seconds, with one 撤销 action, for deletes and dismissed drafts. Saved AI cards and import batches carry their own 撤销 on the receipt; their toast only confirms. Undo restores exactly or explains why it cannot (identity changed).",
+    "back": "Android back closes, in order: sheet → sub-page → conversation → Records filter or focus mode → to the Today tab → exit. Restart never replays a model call."
+  },
+  "r0_close": {
+    "imports": "Three sources: Alipay CSV, WeChat XLSX (零钱 maps to a new 微信零钱 wallet; possible duplicate of an existing record; cash-out decided as a self-transfer; refunded row skipped) and CMB credit card text (remembered card mapping; USD row at the statement rate; repayment skipped as a transfer). One import at a time.",
+    "deactivation": "Allowed with a balance: confirmation states the balance stays in net worth, history is kept and remembered statement mappings are released. Deactivated accounts leave the Assets list and every account picker; the accounts line shows 已停用 N 个 · balance; the page lists them with 恢复使用; their detail stays reachable.",
+    "former_placeholders": "Smart-scale measurement (waiting → reading → save weight and composition), Garmin one-year backfill, quote retry (progress, then the banner clears), holding unlink/relink and rename (code stays linked to the catalog), WebDAV clear (confirmation, unset state with 设置 WebDAV and 从文件恢复).",
+    "forms": "No account, holding or trade forms remain. Remaining forms are corrections of one value (balance check, manual price, record fields, names) and secure fields."
+  }
+}

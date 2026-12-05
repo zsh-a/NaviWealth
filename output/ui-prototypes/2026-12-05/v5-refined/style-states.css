@@ -1,0 +1,33 @@
+/* State catalog (prototype): banners, empty states, skeletons, progress and conversation errors,
+   all on the shared glass tokens. */
+.state-banner { display: flex; align-items: center; gap: 12px; margin: 10px 16px 0; padding: 12px 14px; border-radius: 18px;
+  background: var(--glass-1-bg); box-shadow: var(--glass-1-edge); backdrop-filter: var(--glass-blur); }
+.state-banner > svg { width: 20px; height: 20px; flex-shrink: 0; color: var(--secondary); }
+.state-banner.warn { box-shadow: var(--glass-1-edge), inset 0 0 0 1px color-mix(in srgb, var(--warn) 35%, transparent); }
+.state-banner.warn > svg { color: var(--warn); }
+.state-banner > div { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.state-banner b { font-size: var(--fs-body); font-weight: 560; }
+.state-banner span { font-size: var(--fs-support); line-height: 1.5; color: var(--secondary); }
+.state-pad { padding: 8px 16px 140px; }
+.empty-state { display: flex; flex-direction: column; align-items: center; text-align: center; padding: 30px 18px 22px; margin: 14px 0 18px; border-radius: 26px;
+  background: var(--glass-1-bg); box-shadow: var(--glass-1-edge); backdrop-filter: var(--glass-blur); }
+.empty-state .row-icon { width: 56px; height: 56px; border-radius: 18px; }
+.empty-state .row-icon svg { width: 26px; height: 26px; }
+.empty-state h3 { margin: 16px 0 6px; font-size: var(--fs-title); font-weight: 560; }
+.empty-state p { margin: 0; max-width: 280px; font-size: var(--fs-body); line-height: 1.65; color: var(--secondary); }
+.empty-actions { display: flex; flex-direction: column; gap: 10px; width: 100%; margin-top: 20px; }
+.empty-progress { width: 70%; height: 6px; margin-top: 18px; border-radius: 3px; background: rgb(var(--ink-rgb) / .1); overflow: hidden; }
+.empty-progress span { display: block; height: 100%; background: var(--accent-grad); }
+.empty-state .empty-progress-label { margin-top: 8px; font-size: var(--fs-support); color: var(--muted); }
+.skeleton { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; }
+.skeleton i { display: block; height: 18px; border-radius: 6px; background: linear-gradient(90deg, rgb(var(--ink-rgb) / .07), rgb(var(--ink-rgb) / .16), rgb(var(--ink-rgb) / .07)); background-size: 200% 100%; animation: shimmer 1.4s linear infinite; }
+@keyframes shimmer { to { background-position: -200% 0; } }
+.state-progress { display: flex; align-items: center; gap: 10px; margin: 8px 24px 0; font-size: var(--fs-support); color: var(--secondary); }
+.state-progress i { position: relative; flex: 1; height: 3px; border-radius: 2px; background: rgb(var(--ink-rgb) / .1); overflow: hidden; }
+.state-progress i::after { content: ''; position: absolute; inset: 0 60% 0 0; border-radius: 2px; background: var(--accent); animation: indeterminate 1.3s ease-in-out infinite; }
+@keyframes indeterminate { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
+.chat-message.chat-error { padding: 0; background: none; box-shadow: none; }
+.chat-error .sheet-note b { color: var(--text); margin-right: 4px; }
+.chat-error-actions { display: flex; gap: 8px; margin-top: 10px; }
+@media (prefers-reduced-motion: reduce) { .skeleton i, .state-progress i::after { animation: none; } }
+.chat-error .err-code { display: inline-block; white-space: nowrap; margin-left: 4px; font-variant-numeric: tabular-nums; color: var(--secondary); }

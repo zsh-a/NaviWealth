@@ -1,0 +1,65 @@
+/* Form components (prototype): date picker, option list, secure field, page-level actions and the
+   destructive primary used only for irreversible confirmations (restore, remove). */
+
+/* ---------- Date picker ---------- */
+.dp-quick { margin-top: 14px; }
+.dp-head { display: flex; align-items: center; justify-content: center; gap: 2px; margin-top: 14px; }
+.dp-head b { flex: 1; text-align: center; font-size: var(--fs-heading); font-weight: 560; font-variant-numeric: tabular-nums; }
+.dp-head .icon-button { font-size: var(--fs-title); color: var(--secondary); }
+.dp-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; }
+.dp-week { margin: 10px 0 4px; }
+.dp-week span { text-align: center; font-size: var(--fs-caption); color: var(--muted); }
+.dp-day { position: relative; height: 44px; border-radius: 22px; font-size: var(--fs-row); color: var(--text); font-variant-numeric: tabular-nums; }
+.dp-day.today { color: var(--accent-ink); font-weight: 600; }
+.dp-day.marked::before { content: ''; position: absolute; left: 50%; bottom: 6px; width: 4px; height: 4px; margin-left: -2px; border-radius: 50%; background: var(--muted); }
+.dp-day.selected { background: var(--accent-grad); color: var(--on-accent); font-weight: 600; box-shadow: var(--accent-glow); }
+.dp-day.selected::before { background: var(--on-accent); }
+.dp-day[aria-disabled="true"] { color: rgb(var(--ink-rgb) / .35); }  /* inactive controls are exempt from contrast (WCAG 1.4.3) but stay legible */
+.dp-day:not([aria-disabled="true"]):active { background: var(--accent-tonal); }
+
+/* ---------- Option list ---------- */
+.opt-row { width: 100%; text-align: left; }
+.opt-check { width: 22px; display: grid; place-items: center; color: var(--accent-ink); }
+.opt-check svg { width: 18px; height: 18px; stroke-width: 2.2; }
+.opt-row[aria-checked="true"] .row-title { font-weight: 560; }
+
+/* ---------- Secure field ---------- */
+.field-input .reveal { width: 44px; height: 44px; margin-right: -12px; color: var(--muted); }
+.field-input .reveal svg { width: 18px; height: 18px; }
+.field-input input[type="password"] { letter-spacing: 2px; }
+
+/* ---------- Page-level actions and notices ---------- */
+.sheet-actions.page-actions { margin-top: 22px; }
+.sheet-note.ok > svg { color: var(--gain); }
+.sheet-note.ok { color: var(--text) !important; }
+.chk-done .row-icon { color: var(--gain); }
+.solid-button.danger-solid { background: linear-gradient(180deg, color-mix(in srgb, var(--danger-solid) 94%, #fff), var(--danger-solid)); color: #fff; box-shadow: 0 8px 18px -10px color-mix(in srgb, var(--danger-solid) 70%, transparent), inset 0 1px 0 rgb(255 255 255 / .2); }
+.solid-button.danger-solid[aria-disabled="true"] { background: color-mix(in srgb, var(--loss) 14%, transparent); color: var(--loss); box-shadow: none; opacity: .7; }
+
+/* Add holding: search field with a leading glyph, mode chips, inline account creation */
+
+/* Statement import review: selectable rows, mapping prompts, sticky summary bar */
+.imp-list { padding: 0 6px 0 4px; }
+.imp-row { display: flex; align-items: center; gap: 2px; min-height: 64px; }
+.imp-row + .imp-row { border-top: 1px solid var(--line); }
+.imp-check { flex-shrink: 0; width: 44px; height: 44px; display: grid; place-items: center; border-radius: 22px; }
+.imp-check::before { content: ''; position: absolute; width: 22px; height: 22px; border-radius: 11px; box-shadow: inset 0 0 0 1.5px var(--edge-strong); }
+.imp-check[aria-checked="true"]::before { background: var(--accent-grad); box-shadow: none; }
+.imp-check svg { position: relative; width: 14px; height: 14px; color: var(--on-accent); stroke-width: 2.6; }
+.imp-check[aria-disabled="true"]::before { box-shadow: inset 0 0 0 1.5px rgb(var(--ink-rgb) / .12); }
+.imp-main { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; min-height: 60px; padding: 8px 8px 8px 2px; text-align: left; color: var(--text); }
+.imp-main .row-title { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.imp-main .row-sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.imp-row.skipped .row-title, .imp-row.skipped .row-value { color: var(--muted); }
+.imp-filters { margin: 0 0 10px; }
+.imp-map { margin-top: 10px; padding: 0 14px 12px; border-radius: 20px; background: var(--glass-1-bg); box-shadow: var(--glass-1-edge), inset 0 0 0 1px color-mix(in srgb, var(--warn) 30%, transparent); }
+.imp-map .choice-chips svg { display: inline-block; width: 14px; height: 14px; vertical-align: -2px; margin-right: 4px; }
+.imp-bar { position: sticky; bottom: 10px; z-index: 2; display: grid; grid-template-columns: 1fr auto auto; align-items: center; gap: 6px; margin-top: 16px; padding: 10px 10px 10px 16px; border-radius: 22px;
+  background: var(--glass-2-bg); box-shadow: var(--glass-2-edge); backdrop-filter: var(--glass-blur); }
+.imp-bar > div { display: flex; flex-direction: column; gap: 2px; min-width: 0; font-size: var(--fs-support); color: var(--secondary); }
+.imp-bar b { font-size: var(--fs-body); font-weight: 560; color: var(--text); }
+.imp-bar .solid-button { padding: 0 16px; }
+.imp-pinned { margin-top: 0; }
+
+/* Unselected import filters sit high on the page light; keep them at secondary ink. */
+.imp-filters button:not(.selected) { color: var(--secondary); }

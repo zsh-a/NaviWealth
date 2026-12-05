@@ -1,0 +1,96 @@
+/* Settings and management (prototype): sub-page stack, status-first Settings, connections,
+   Data flow, fields with inline validation, choice chips and contextual edit affordances.
+   Everything uses the shared glass tokens so secondary pages match the primary ones. */
+
+/* ---------- Sub-page stack ---------- */
+.sub-page { position: absolute; inset: 44px 0 0; z-index: 10; display: flex; flex-direction: column; color: var(--text);
+  background: radial-gradient(95% 40% at 82% 0%, var(--l1), transparent 70%), radial-gradient(70% 36% at -4% 40%, var(--l2), transparent 72%), var(--ground);
+  animation: page-in .36s var(--ease-out); box-shadow: -18px 0 40px -20px rgb(var(--shadow-rgb) / calc(.6 * var(--shadow-k))); }
+.sub-page.leaving { animation: page-out .26s var(--ease-out) forwards; }
+@keyframes page-in { from { transform: translateX(100%); } }
+@keyframes page-out { to { transform: translateX(100%); } }
+.phone.paged .dock { display: none; }
+.sub-head { display: grid; grid-template-columns: 56px 1fr 56px; align-items: center; height: 54px; padding: 0 10px; flex-shrink: 0; }
+.sub-head h2 { margin: 0; text-align: center; font-size: var(--fs-heading); font-weight: 560; }
+.sub-body { flex: 1; overflow: auto; padding: 6px 20px 40px; scrollbar-width: none; }
+.sub-body::-webkit-scrollbar { display: none; }
+
+/* ---------- Status-first header ---------- */
+.status-card { padding: 16px 18px; border-radius: 22px; background: var(--glass-1-bg); box-shadow: var(--glass-1-edge); backdrop-filter: var(--glass-blur); }
+.status-head { display: flex; align-items: center; gap: 10px; font-size: var(--fs-title); }
+.status-head b { font-weight: 560; }
+.status-card p { margin: 6px 0 0 18px; font-size: var(--fs-label); color: var(--secondary); line-height: 1.5; }
+.state-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--muted); flex-shrink: 0; }
+.state-dot.gain { background: var(--gain); box-shadow: 0 0 10px color-mix(in srgb, var(--gain) 60%, transparent); }
+.state-dot.warn { background: var(--warn); box-shadow: 0 0 10px color-mix(in srgb, var(--warn) 70%, transparent); }
+.attention-row { width: 100%; display: flex; align-items: center; gap: 12px; margin-top: 10px; padding: 12px 14px; min-height: 64px; text-align: left; border-radius: 20px;
+  background: var(--glass-1-bg); box-shadow: var(--glass-1-edge), inset 0 0 0 1px color-mix(in srgb, var(--warn) 35%, transparent); }
+.attention-row > svg:first-child { width: 22px; height: 22px; color: var(--warn); flex-shrink: 0; }
+.attention-row:active { opacity: .6; }
+
+/* ---------- Grouped rows ---------- */
+.set-group-title { margin: 24px 4px 8px; font-size: var(--fs-label); font-weight: 560; color: var(--secondary); }
+.set-group { margin-top: 0; }
+.sub-body > .set-group:first-child { margin-top: 8px; }
+.set-row { width: 100%; display: flex; align-items: center; gap: 12px; min-height: 60px; padding: 10px 0; text-align: left; color: var(--text); }
+.set-row + .set-row { border-top: 1px solid var(--line); }
+.set-row.static { cursor: default; }
+.set-row.stacked { align-items: flex-start; }
+.set-row.stacked .row-main { display: flex; flex-direction: column; gap: 6px; }
+.set-row .row-title { font-size: var(--fs-row); }
+.set-row:not(.static):active { opacity: .55; }
+.set-value { display: flex; align-items: center; gap: 7px; font-size: var(--fs-label); color: var(--secondary); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.set-note { margin: 8px 4px 0; font-size: var(--fs-support); line-height: 1.6; color: var(--muted); }
+.set-note.gain { color: var(--gain); }
+.sheet-note.warn svg { color: var(--warn); }
+.sheet-actions.single { grid-template-columns: 1fr; }
+.sub-body .sheet-actions { margin-top: 16px; }
+.appearance-picker { justify-content: flex-start; }
+
+/* ---------- Data flow ---------- */
+.flow-hub { display: flex; gap: 14px; align-items: flex-start; padding: 16px; border-radius: 22px; background: var(--glass-1-bg); box-shadow: var(--glass-1-edge); }
+.flow-hub > svg { width: 30px; height: 30px; flex-shrink: 0; color: var(--text); }
+.flow-hub p { margin: 4px 0 0; font-size: var(--fs-label); line-height: 1.6; color: var(--secondary); }
+.flow-spine { position: relative; margin: 0 0 0 22px; padding: 14px 0 0 18px; border-left: 1px dashed var(--edge-strong); }
+.flow-card { position: relative; margin-bottom: 12px; padding: 14px; border-radius: 20px; background: var(--glass-1-bg); box-shadow: var(--glass-1-edge); }
+.flow-card::before { content: ''; position: absolute; left: -19px; top: 30px; width: 18px; border-top: 1px dashed var(--edge-strong); }
+.flow-card header { display: flex; align-items: center; gap: 12px; }
+.flow-dir { display: inline-block; margin-top: 4px; font-size: var(--fs-caption); font-weight: 600; padding: 2px 8px; border-radius: 10px; }
+.flow-dir.out { color: var(--warn); background: color-mix(in srgb, var(--warn) 14%, transparent); }
+.flow-dir.in { color: var(--gain); background: color-mix(in srgb, var(--gain) 14%, transparent); }
+.flow-dir.both { color: var(--text); background: rgb(var(--ink-rgb) / .08); }
+.flow-dir.local { color: var(--secondary); background: rgb(var(--ink-rgb) / .06); }
+.flow-card dl { display: grid; grid-template-columns: 34px 1fr; gap: 6px 10px; margin: 12px 0 0; font-size: var(--fs-label); line-height: 1.55; }
+.flow-card dt { color: var(--muted); }
+.flow-card dd { margin: 0; color: var(--secondary); }
+
+/* ---------- Fields ---------- */
+.field { margin-top: 16px; }
+.field label { display: block; margin: 0 4px 8px; font-size: var(--fs-label); color: var(--secondary); }
+.field-input { display: flex; align-items: center; gap: 10px; min-height: 52px; padding: 0 16px; border-radius: 16px; background: var(--glass-1-bg); box-shadow: var(--glass-1-edge); transition: box-shadow .2s; }
+.field-input:focus-within { box-shadow: var(--glass-1-edge), inset 0 0 0 1.5px rgb(var(--ink-rgb) / .45); }
+.field-input input { flex: 1; min-width: 0; border: 0; background: none; color: var(--text); font-size: var(--fs-heading); padding: 0; height: 50px; font-variant-numeric: tabular-nums; }
+.field-input input:focus-visible { outline: none; }
+.field-input input::placeholder { color: var(--muted); }
+.field-unit { font-size: var(--fs-label); color: var(--muted); }
+.field.big .field-input { min-height: 72px; }
+.field.big input { font-size: calc(34px * var(--fs-k, 1)); font-weight: 300; letter-spacing: -1px; height: 70px; }
+.field-hint, .field-error, .field-status { margin: 8px 4px 0; font-size: var(--fs-support); line-height: 1.5; color: var(--muted); }
+.field-error:empty, .field-status:empty { display: none; }
+.field-error, .field-status.warn { color: var(--loss); }
+.field-status.gain { color: var(--gain); display: flex; align-items: center; gap: 6px; }
+.field-status svg { width: 14px; height: 14px; stroke-width: 2.2; }
+.field.invalid .field-input { box-shadow: var(--glass-1-edge), inset 0 0 0 1.5px color-mix(in srgb, var(--loss) 70%, transparent); }
+.field-textarea { width: 100%; min-height: 110px; padding: 14px 16px; border: 0; border-radius: 16px; resize: vertical; color: var(--text); font-size: var(--fs-row); line-height: 1.6;
+  background: var(--glass-1-bg); box-shadow: var(--glass-1-edge); }
+.field-textarea:focus-visible { outline: none; box-shadow: var(--glass-1-edge), inset 0 0 0 1.5px rgb(var(--ink-rgb) / .45); }
+.choice-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.choice-chips button { min-height: 44px; padding: 0 16px; border-radius: 22px; font-size: var(--fs-body); color: var(--secondary); box-shadow: inset 0 0 0 1px var(--edge-strong); }
+.choice-chips button.selected { color: var(--on-primary); background: var(--text); box-shadow: none; font-weight: 560; }
+
+/* ---------- Assets list foot and contextual edits ---------- */
+.inline-edit { display: inline-flex; align-items: center; gap: 5px; padding: 0; min-height: 28px; color: inherit; font: inherit; }
+.inline-edit::after { content: ''; position: absolute; inset: -8px -6px; }
+.inline-edit svg { width: 13px; height: 13px; opacity: .65; }
+.inline-edit:active { opacity: .55; }
+@media (prefers-reduced-motion: reduce) { .sub-page, .sub-page.leaving { animation: none; } }

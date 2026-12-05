@@ -1,0 +1,434 @@
+/* V5 immersive layer. Loaded last; owns ground, light, surfaces and motion.
+   Principles: near-black ground lit by soft local light; content floats on it;
+   controls are flat and monochrome; hierarchy comes from type weight, not borders. */
+:root {
+  --ease-out: cubic-bezier(.22, .8, .24, 1);
+  --spring: cubic-bezier(.3, 1.25, .5, 1);
+  --veil: rgb(var(--ink-rgb) / .055);
+  --veil-strong: rgb(var(--ink-rgb) / .1);
+  --glass-dark: rgb(var(--ground-rgb) / .62);
+  --hair: 0 0 0 .5px rgb(var(--ink-rgb) / .1);
+  --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 .55 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+body { background: var(--page); }
+button { transition: transform .22s var(--spring), background-color .24s var(--ease-out), color .24s, opacity .24s, box-shadow .24s; }
+
+/* ---------- Ground and light ---------- */
+.phone {
+  border-radius: 44px; background: var(--ground);
+  box-shadow: 0 0 0 1px rgb(var(--ink-rgb) / 0.07), 0 50px 90px -40px rgb(var(--shadow-rgb) / calc(1 * var(--shadow-k))), 0 0 0 7px rgb(var(--ground-rgb) / 1), 0 0 0 8px rgb(var(--ink-rgb) / 0.06);
+  --l1: rgba(104, 124, 214, .72); --l2: rgba(56, 86, 160, .4); --l3: rgba(150, 108, 178, .22);
+}
+.phone[data-page="records"] { --l1: rgba(88, 108, 200, .64); --l2: rgba(40, 96, 150, .36); --l3: rgba(70, 126, 160, .2); }
+.phone[data-page="assets"] { --l1: rgba(72, 132, 200, .68); --l2: rgba(40, 116, 140, .34); --l3: rgba(100, 112, 210, .22); }
+.phone[data-page="review"] { --l1: rgba(122, 110, 210, .68); --l2: rgba(72, 82, 170, .36); --l3: rgba(178, 122, 156, .2); }
+/* Daylight light fields: the same hues as pastel auras on paper. */
+/* Daylight: one clean hue per page, confined to the top; no complementary mix (it greys out). */
+[data-mode="light"] .phone { --l1: rgba(112, 146, 255, .5); --l2: rgba(170, 160, 255, .3); --l3: transparent; }
+[data-mode="light"] .phone[data-page="records"] { --l1: rgba(120, 150, 255, .4); --l2: rgba(118, 196, 240, .26); --l3: transparent; }
+[data-mode="light"] .phone[data-page="assets"] { --l1: rgba(80, 176, 246, .46); --l2: rgba(96, 214, 200, .28); --l3: transparent; }
+[data-mode="light"] .phone[data-page="review"] { --l1: rgba(160, 134, 255, .46); --l2: rgba(255, 160, 196, .24); --l3: transparent; }
+.phone::before, .phone::after { content: ''; position: absolute; inset: 0; pointer-events: none; border-radius: inherit; }
+.phone::before {
+  z-index: -1; transition: background .6s var(--ease-out);
+  background:
+    radial-gradient(95% 44% at 82% 0%, var(--l1), transparent 72%),
+    radial-gradient(72% 38% at -4% 32%, var(--l2), transparent 72%),
+    radial-gradient(72% 34% at 78% 68%, var(--l3), transparent 74%),
+    radial-gradient(90% 42% at 18% 96%, color-mix(in srgb, var(--l2) 85%, transparent), transparent 74%),
+    radial-gradient(70% 34% at 104% 82%, color-mix(in srgb, var(--l1) 55%, transparent), transparent 72%);
+  animation: light-drift 22s ease-in-out infinite alternate;
+}
+.phone::after { z-index: 9; background-image: var(--grain); opacity: var(--grain-opacity); mix-blend-mode: var(--grain-blend); }
+@keyframes light-drift { to { transform: translate3d(-3%, 2%, 0) scale(1.06); } }
+
+/* ---------- Typography: light display numerals, quiet labels ---------- */
+.intake-number { font-size: calc(52px * var(--fs-k, 1)); font-weight: 250; letter-spacing: -2.4px; }
+.spend-number { font-size: calc(38px * var(--fs-k, 1)); font-weight: 250; letter-spacing: -1.6px; }
+.net-worth { font-size: calc(46px * var(--fs-k, 1)); font-weight: 250; letter-spacing: -2px; }
+.review-observation { font-size: calc(27px * var(--fs-k, 1)); font-weight: 300; letter-spacing: -.9px; }
+.review-snapshot .number, .body-grid .number, .garmin-grid .number, .asset-totals .number, .meal-calories { font-weight: 330; }
+.detail-amount { font-weight: 250; font-size: calc(44px * var(--fs-k, 1)); letter-spacing: -1.8px; }
+.page-header h2 { font-weight: 560; letter-spacing: -.4px; }
+.foreground-header h3, .pinned-head h3, .records-day { font-weight: 560; }
+.money .decimal { color: var(--muted); }
+.unit, .number small { color: var(--muted); }
+
+/* ---------- Planes and dividers ---------- */
+.foreground {
+  background: linear-gradient(180deg, rgb(var(--ground-rgb) / 0.25), rgb(var(--ground-rgb) / 0.72) 140px, rgb(var(--ground-rgb) / 0.82));
+  box-shadow: inset 0 1px 0 rgb(var(--ink-rgb) / 0.07); border-radius: 34px 34px 0 0;
+}
+.body-grid, .asset-totals, .review-snapshot, .review-section + .review-section, .weight-brief, .review-note { border-color: var(--line) !important; }
+.review-snapshot { border-top: 0; border-bottom: 0; padding-top: 4px; }
+.spend-block { border-left-color: var(--line); }
+.record-row + .record-row, .asset-row + .asset-row, .detail-row, .draft-card + .draft-card, .conversation-history button { border-color: var(--line); }
+.day-heading { background: rgb(var(--ground-rgb) / 0.7); backdrop-filter: blur(24px) saturate(1.4); border-bottom: 0; box-shadow: 0 .5px 0 var(--line); }
+.timeline-body { border-left-color: rgb(var(--ink-rgb) / 0.1); }
+.timeline-body::before { background: var(--text); box-shadow: 0 0 0 4px var(--ground), 0 0 10px rgb(var(--glow-rgb) / 0.35); }
+
+/* ---------- Row glyphs: a quiet tinted disc instead of bare outline icons ---------- */
+.row-icon { width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center; background: var(--veil); color: var(--secondary); }
+.row-icon svg { width: 17px; height: 17px; stroke-width: 1.5; }
+
+/* ---------- Buttons: flat, monochrome ---------- */
+.solid-button, .composer-actions .send { background: var(--text); color: var(--on-primary); box-shadow: none; font-weight: 560; }
+.ghost-button, .chat-suggestions button { background: var(--veil); color: var(--text); box-shadow: none; }
+.solid-button:active, .ghost-button:active, .chat-suggestions button:active, .composer-actions button:active { transform: scale(.96); opacity: .82; }
+.solid-button.done { background: var(--gain); color: rgb(var(--ground-rgb) / 1); }
+.solid-button.done svg { width: 17px; height: 17px; display: inline-block; vertical-align: -3px; margin-right: 6px; stroke-width: 2.2; }
+.icon-button, .text-button, .quiet-button { border-radius: 22px; color: var(--text); }
+.icon-button:active, .text-button:active, .quiet-button:active { background: var(--veil); transform: scale(.94); }
+.quiet-button { color: var(--secondary); }
+.composer-actions button:not(.send) { background: var(--veil); color: var(--text); }
+.tag { background: color-mix(in srgb, var(--gain) 12%, transparent); }
+.tag.warn { background: color-mix(in srgb, var(--warn) 12%, transparent); }
+
+/* ---------- Chips and segmented controls ---------- */
+.filters button { background: transparent; color: var(--muted); box-shadow: none; }
+.filters button.selected { background: var(--veil-strong); color: var(--text); }
+.range-picker { background: none; box-shadow: none; padding: 0; }
+.range-picker button { color: var(--muted); }
+.range-picker button.selected, .page-picker button.selected { background: var(--veil-strong); color: var(--text); box-shadow: none; }
+.period-picker { background: var(--veil); box-shadow: none; }
+.period-picker button { color: var(--secondary); }
+.period-picker button.selected { background: rgb(var(--ink-rgb) / 0.16); color: var(--text); box-shadow: 0 2px 8px -3px rgb(var(--shadow-rgb) / calc(0.6 * var(--shadow-k))); }
+.filters button:active, .range-picker button:active, .period-picker button:active { transform: scale(.94); }
+
+/* ---------- Pressable rows ---------- */
+.record-row, .asset-row, .sheet-draft, .meal-feature, .draft-card-main, .timeline-meal, .composition-button, .conversation-history button { border-radius: 16px; }
+.record-row:active, .asset-row:active, .sheet-draft:active, .meal-feature:active, .draft-card-main:active, .timeline-meal:active, .composition-button:active, .conversation-history button:active {
+  background: var(--veil); box-shadow: 0 0 0 8px var(--veil);
+}
+.food-photo { box-shadow: 0 14px 30px -14px rgb(var(--shadow-rgb) / calc(0.9 * var(--shadow-k))); }
+.meal-feature .food-photo { border-radius: 18px; }
+.timeline-meal .food-photo { border-radius: 18px; }
+
+/* ---------- Drafts: quiet capsule, warmth only in a single dot ---------- */
+.draft-banner { background: var(--veil); box-shadow: none; backdrop-filter: blur(20px); border-radius: 22px; }
+.draft-banner:active { transform: scale(.985); background: var(--veil-strong); }
+.draft-banner-icon { position: relative; background: var(--veil); color: var(--text); box-shadow: none; }
+.draft-banner-icon::after { content: ''; position: absolute; top: 3px; right: 3px; width: 8px; height: 8px; border-radius: 50%; background: var(--warn); box-shadow: 0 0 0 2px var(--ground), 0 0 10px color-mix(in srgb, var(--warn) 70%, transparent); animation: pulse 2.4s ease-in-out infinite; }
+@keyframes pulse { 50% { box-shadow: 0 0 0 2px var(--ground), 0 0 2px color-mix(in srgb, var(--warn) 20%, transparent); } }
+.draft-banner-cta { color: var(--secondary); padding: 6px 2px 6px 12px; }
+.pinned-drafts { background: rgb(var(--ink-rgb) / 0.04); box-shadow: none; border-radius: 24px; backdrop-filter: blur(20px); }
+.pinned-head h3 { color: var(--text); display: flex; align-items: center; gap: 8px; }
+.pinned-head h3::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: var(--warn); box-shadow: 0 0 10px color-mix(in srgb, var(--warn) 70%, transparent); }
+.draft-card { max-height: 140px; }
+.draft-card.leaving { animation: card-leave .28s var(--ease-out) forwards; overflow: hidden; }
+@keyframes card-leave { to { opacity: 0; transform: translateX(24px); max-height: 0; padding: 0; margin: 0; } }
+
+/* ---------- Charts: white light, not blue paint ---------- */
+.goal-track { background: rgb(var(--ink-rgb) / 0.1); }
+.goal-track span { background: var(--text); box-shadow: 0 0 12px rgb(var(--glow-rgb) / 0.5); }
+.goal-track.over span { background: var(--warn); }
+.trend-svg path[stroke] { stroke: rgb(var(--ink-rgb) / 1); filter: drop-shadow(0 0 6px rgb(var(--glow-rgb) / 0.45)); }
+.trend-svg stop { stop-color: rgb(var(--ink-rgb) / 1); }
+.trend-svg .inspection-point { fill: rgb(var(--ink-rgb) / 1); filter: drop-shadow(0 0 6px rgb(var(--glow-rgb) / 1)); }
+.trend-axis { color: var(--muted); }
+.composition-ribbon span:first-child { background: var(--text); }
+.composition-ribbon span:last-child { background: rgb(var(--ink-rgb) / 0.3); }
+.composition-caption i { background: var(--text); }
+.composition-caption i.holdings { background: rgb(var(--ink-rgb) / 0.3); }
+.cat-bar { background: rgb(var(--ink-rgb) / 0.07); }
+.cat-bar span { background: rgb(var(--ink-rgb) / 0.62); }
+.cat-bar i, .chart-legend i.tick { background: var(--text); }
+.chart-legend i.bar { background: rgb(var(--ink-rgb) / 0.62); }
+.dev-col > span.under { background: rgb(var(--ink-rgb) / 0.32); }
+.dev-col.selected > span.under { background: var(--text); box-shadow: 0 0 12px rgb(var(--glow-rgb) / 0.4); }
+.dev-col.selected { background: var(--veil); }
+.goal-rule { border-top-color: rgb(var(--ink-rgb) / 0.22); }
+.month-days span.under { background: rgb(var(--ink-rgb) / calc(var(--heat) * .6)); }
+.month-days span.over { background: color-mix(in srgb, var(--warn) calc(var(--heat) * 100%), transparent); }
+.trend-svg .inspection-guide { stroke: rgb(var(--ink-rgb) / .4); }
+.chart-legend i.dot.under { background: rgb(var(--ink-rgb) / 0.5); }
+.spark polyline { stroke: rgb(var(--ink-rgb) / 1); filter: drop-shadow(0 0 5px rgb(var(--glow-rgb) / 0.4)); }
+.spark circle { fill: rgb(var(--ink-rgb) / 1); }
+
+/* ---------- Dock ---------- */
+.dock::before { background: linear-gradient(0deg, var(--ground) 18%, rgb(var(--ground-rgb) / 0)); }
+.dock-bar { background: var(--glass-dark); backdrop-filter: blur(30px) saturate(1.6); box-shadow: var(--hair), 0 24px 40px -18px rgb(var(--shadow-rgb) / calc(1 * var(--shadow-k))); border-radius: 28px; }
+.nav-item { color: var(--muted); border-radius: 22px; }
+.nav-item.active { background: var(--veil-strong); color: var(--text); box-shadow: none; }
+.nav-item:active { transform: scale(.94); }
+.conversation-button { background: var(--text); color: var(--on-primary); box-shadow: 0 16px 30px -12px rgb(var(--shadow-rgb) / calc(1 * var(--shadow-k))); }
+.conversation-button:active { transform: scale(.92); }
+
+/* ---------- Sheets: dark glass ---------- */
+.sheet-backdrop { background: rgb(var(--shadow-rgb) / calc(0.5 * var(--shadow-k))); backdrop-filter: blur(8px); animation: fade-in .26s var(--ease-out); }
+.detail-sheet {
+  background: rgb(var(--ground-rgb) / 0.8); backdrop-filter: blur(40px) saturate(1.5);
+  box-shadow: inset 0 .5px 0 rgb(var(--ink-rgb) / 0.16), 0 -30px 60px -20px rgb(var(--shadow-rgb) / calc(1 * var(--shadow-k)));
+  border-radius: 34px 34px 0 0; animation: sheet-in .46s var(--spring); padding-bottom: 30px;
+}
+.sheet-backdrop.closing { pointer-events: none; animation: fade-out .22s var(--ease-out) forwards; }
+.sheet-backdrop.closing .detail-sheet { animation: sheet-out .22s var(--ease-out) forwards; }
+@keyframes sheet-in { from { transform: translateY(100%); } }
+@keyframes sheet-out { to { transform: translateY(104%); } }
+@keyframes fade-in { from { opacity: 0; } }
+@keyframes fade-out { to { opacity: 0; } }
+.sheet-handle { width: 36px; height: 5px; background: rgb(var(--ink-rgb) / 0.22); }
+.detail-title .icon-button::before { content: ''; position: absolute; inset: 8px; border-radius: 50%; background: var(--veil-strong); }
+.detail-title .icon-button svg { position: relative; width: 14px; height: 14px; stroke-width: 2.2; }
+.detail-group { margin-top: 14px; padding: 0 16px; border-radius: 20px; background: var(--veil); }
+.detail-group .detail-row:first-child { border-top: 0; }
+.detail-row span:first-child { color: var(--muted); }
+.sheet-note { margin: 4px 0 0; padding: 0; background: none; color: var(--muted) !important; font-size: var(--fs-label) !important; line-height: 1.65 !important; }
+.sheet-note svg { margin-top: 2px; color: var(--muted); }
+.sheet-actions { margin-top: 20px; }
+
+/* ---------- Toast ---------- */
+.toast { background: rgb(var(--ground-rgb) / 0.78); backdrop-filter: blur(30px) saturate(1.5); box-shadow: var(--hair), 0 20px 40px -16px rgb(var(--shadow-rgb) / calc(1 * var(--shadow-k))); border-radius: 22px; padding: 10px 18px 10px 10px; animation: toast-in .44s var(--spring); }
+.toast svg { width: 28px; height: 28px; padding: 6px; border-radius: 50%; background: color-mix(in srgb, var(--gain) 16%, transparent); stroke-width: 2.2; flex-shrink: 0; }
+.toast.leaving { animation: fade-out .24s var(--ease-out) forwards; }
+@keyframes toast-in { from { opacity: 0; transform: translateY(14px) scale(.96); } }
+
+/* ---------- Conversation ---------- */
+.chat-screen { background: radial-gradient(110% 50% at 85% -10%, var(--l1), transparent 62%), radial-gradient(80% 40% at -10% 60%, var(--l2), transparent 66%), var(--ground); animation: chat-in .34s var(--ease-out); }
+@keyframes chat-in { from { opacity: 0; transform: translateY(18px); } }
+.chat-empty h3 { font-weight: 300; font-size: calc(30px * var(--fs-k, 1)); }
+.composer { background: var(--veil); box-shadow: none; transition: box-shadow .24s; }
+.composer:focus-within { box-shadow: 0 0 0 1px rgb(var(--ink-rgb) / 0.2); }
+.composer textarea:focus-visible { outline: none; }
+.chat-message { color: var(--secondary); }
+.chat-message.user { background: var(--veil-strong); box-shadow: none; color: var(--text); }
+
+/* ---------- Presentation shell ---------- */
+.presentation-mode { background: rgb(var(--ink-rgb) / 0.05); }
+.presentation-mode button.selected { background: var(--text); color: var(--on-primary); box-shadow: none; }
+.presentation-header p, .presentation-footer, .phone-caption span:last-child { color: rgb(var(--ink-rgb) / 0.5); }
+
+/* ---------- Focus and hover ---------- */
+button:focus-visible { outline: 2px solid rgb(var(--ink-rgb) / 0.8); outline-offset: 2px; }
+@media (hover: hover) {
+  .ghost-button:hover, .filters button:not(.selected):hover, .range-picker button:not(.selected):hover { background: var(--veil); color: var(--text); }
+  .icon-button:hover, .text-button:hover, .nav-item:not(.active):hover { background: var(--veil); }
+  .record-row:hover, .asset-row:hover, .sheet-draft:hover, .draft-card-main:hover { background: rgb(var(--ink-rgb) / 0.03); box-shadow: 0 0 0 8px rgb(var(--ink-rgb) / 0.03); }
+}
+@container (max-width: 360px) { .intake-number { font-size: calc(46px * var(--fs-k, 1)); } .spend-number { font-size: calc(33px * var(--fs-k, 1)); } .net-worth { font-size: calc(40px * var(--fs-k, 1)); } .review-observation { font-size: calc(25px * var(--fs-k, 1)); } }
+@media (prefers-reduced-motion: reduce) { .phone::before, .draft-banner-icon::after { animation: none !important; } button:active { transform: none !important; } }
+
+/* ---------- Appearance controls and switching ---------- */
+.appearance-row { flex-wrap: wrap; }
+.appearance-picker { display: flex; gap: 2px; padding: 3px; border-radius: 20px; background: var(--veil); }
+.appearance-picker button { min-height: 38px; padding: 0 12px; border-radius: 17px; font-size: var(--fs-label); color: var(--secondary); }
+.appearance-picker button::after { content: ''; position: absolute; inset: -3px 0; }
+.appearance-picker button.selected { background: var(--text); color: var(--on-primary); }
+.presentation-mode button { color: var(--secondary); }
+.theme-switching, .theme-switching * { transition: background-color .4s var(--ease-out), color .4s var(--ease-out), box-shadow .4s var(--ease-out), border-color .4s var(--ease-out) !important; }
+
+/* ---------- No grey fills ----------
+   Static low-alpha fills read as fog (dark) or dirt (light). Selection is typographic
+   (full ink + weight + a short indicator line); containers are a hairline edge on the light field.
+   Floating glass (dock, sheets, toast) stays: it is the only material layer. */
+:root { --edge: rgb(var(--ink-rgb) / .14); --edge-strong: rgb(var(--ink-rgb) / .24); }
+
+/* Text tabs with an indicator that grows from the centre. */
+.filters button, .range-picker button, .period-picker button, .appearance-picker button, .presentation-mode button, .page-picker button {
+  background: none !important; box-shadow: none !important; color: var(--muted); font-weight: 450;
+}
+.filters button.selected, .range-picker button.selected, .period-picker button.selected, .appearance-picker button.selected, .presentation-mode button.selected, .page-picker button.selected {
+  color: var(--text); font-weight: 600;
+}
+.filters button::before, .range-picker button::before, .period-picker button::before, .appearance-picker button::before, .presentation-mode button::before, .page-picker button::before {
+  content: ''; position: absolute; left: 50%; bottom: 3px; width: 16px; height: 2px; border-radius: 2px; background: currentColor;
+  transform: translateX(-50%) scaleX(0); transition: transform .32s var(--spring);
+}
+.filters button.selected::before, .range-picker button.selected::before, .period-picker button.selected::before, .appearance-picker button.selected::before, .presentation-mode button.selected::before, .page-picker button.selected::before { transform: translateX(-50%) scaleX(1); }
+.period-picker, .appearance-picker, .presentation-mode { background: none !important; box-shadow: none !important; padding: 0; gap: 4px; }
+.filters { gap: 2px; margin-left: 12px; }
+.filters button { padding: 0 12px; }
+.period-picker button { min-width: 44px; }
+.filters button:active, .range-picker button:active, .period-picker button:active, .appearance-picker button:active, .presentation-mode button:active, .page-picker button:active { transform: none; opacity: .55; }
+
+/* Dock: active is ink + weight + the same indicator line as the tabs, no pill. */
+.nav-item, .nav-item.active { background: none !important; box-shadow: none !important; }
+.nav-item.active { font-weight: 600; }
+.nav-item::before { content: ''; position: absolute; bottom: 2px; left: 50%; width: 14px; height: 2px; border-radius: 2px; background: currentColor; transform: translateX(-50%) scaleX(0); transition: transform .32s var(--spring); }
+.nav-item.active::before { transform: translateX(-50%) scaleX(1); }
+.nav-item.active svg { filter: none; }
+.nav-item:active { transform: none; opacity: .55; }
+
+/* Containers: hairline edge, no fill. */
+.draft-banner, .pinned-drafts { background: none; backdrop-filter: none; box-shadow: inset 0 0 0 1px var(--edge); }
+.draft-banner:active { background: none; transform: none; box-shadow: inset 0 0 0 1px var(--edge-strong); opacity: .75; }
+.draft-banner-icon, .row-icon { background: none; box-shadow: inset 0 0 0 1px var(--edge); }
+.ghost-button, .chat-suggestions button, .composer-actions button:not(.send) { background: none; box-shadow: inset 0 0 0 1px var(--edge-strong); }
+.ghost-button:active, .chat-suggestions button:active { transform: none; opacity: .55; }
+.detail-group { background: none; box-shadow: inset 0 0 0 1px var(--edge); }
+.detail-title .icon-button::before { background: none; box-shadow: inset 0 0 0 1px var(--edge-strong); }
+.composer { background: none; box-shadow: inset 0 0 0 1px var(--edge); }
+.composer:focus-within { box-shadow: inset 0 0 0 1px var(--edge-strong); }
+.chat-message.user { background: none; box-shadow: inset 0 0 0 1px var(--edge); }
+.dev-col.selected { background: none; }
+
+/* Press feedback without grey flashes: content dims briefly. */
+.icon-button:active, .text-button:active, .quiet-button:active { background: none; transform: none; opacity: .5; }
+.record-row:active, .asset-row:active, .sheet-draft:active, .meal-feature:active, .draft-card-main:active, .timeline-meal:active, .composition-button:active, .conversation-history button:active,
+.record-row:hover, .asset-row:hover, .sheet-draft:hover, .draft-card-main:hover { background: none; box-shadow: none; }
+.record-row:active, .asset-row:active, .sheet-draft:active, .meal-feature:active, .draft-card-main:active, .timeline-meal:active, .composition-button:active, .conversation-history button:active { opacity: .55; transform: none; }
+@media (hover: hover) {
+  .filters button:not(.selected):hover, .range-picker button:not(.selected):hover, .period-picker button:not(.selected):hover, .appearance-picker button:not(.selected):hover, .presentation-mode button:not(.selected):hover { background: none; color: var(--secondary); }
+  .ghost-button:hover, .icon-button:hover, .text-button:hover, .nav-item:not(.active):hover { background: none; color: var(--text); }
+}
+
+/* ---------- Layered surfaces (both themes) ----------
+   Modern layered model. Light: white surfaces lifted by soft shadows on a neutral ground.
+   Dark: opaque surfaces one step lighter than the ground with a specular top edge (shadows vanish
+   on black). Floating controls are glass with a top highlight. Only token values differ by theme. */
+.foreground { background: var(--surface); box-shadow: var(--plane); }
+.draft-banner, .pinned-drafts { background: var(--surface); box-shadow: var(--lift-1); }
+.draft-banner:active { background: var(--surface); box-shadow: var(--lift-1); opacity: .8; }
+.draft-banner-icon { box-shadow: none; background: var(--row-icon-bg); }
+.row-icon { box-shadow: none; background: var(--row-icon-bg); color: var(--text); }
+.ghost-button, .chat-suggestions button, .composer-actions button:not(.send) { background: var(--ghost-bg); box-shadow: var(--ghost-edge); }
+.day-heading { background: var(--sticky-bg); backdrop-filter: blur(24px) saturate(1.6); }
+.food-photo { box-shadow: var(--photo-shadow); }
+.dock::before { background: linear-gradient(0deg, var(--surface) 22%, transparent); }
+.phone[data-page="records"] .dock::before { background: linear-gradient(0deg, var(--ground) 22%, transparent); }
+.dock-bar { background: var(--dock-bg); backdrop-filter: blur(30px) saturate(1.8); box-shadow: var(--dock-edge); }
+.conversation-button { background: var(--text); color: var(--on-primary); box-shadow: var(--cta-shadow); }
+.sheet-backdrop { background: var(--backdrop); backdrop-filter: blur(6px) saturate(1.2); }
+.detail-sheet { background: var(--sheet-bg); backdrop-filter: blur(40px) saturate(1.8); box-shadow: var(--sheet-edge); }
+.detail-group { background: var(--surface-2); box-shadow: var(--lift-1); }
+.detail-title .icon-button::before { background: var(--surface-2); box-shadow: var(--lift-1); }
+.toast { background: var(--toast-bg); color: var(--toast-fg); box-shadow: var(--toast-edge); }
+.toast svg { color: var(--toast-check); background: color-mix(in srgb, var(--toast-check) 16%, transparent); }
+.composer, .chat-message.user { background: var(--surface); box-shadow: var(--lift-1); }
+.composer:focus-within { box-shadow: 0 0 0 1px var(--edge-strong), var(--lift-1); }
+/* Dark aura follows the light rule too: one hue family per page, no complementary third light. */
+.phone, .phone[data-page] { --l3: transparent; }
+
+/* ---------- Daylight-only refinements ---------- */
+[data-mode="light"] .phone { box-shadow: 0 0 0 1px rgb(22 24 36 / .06), 0 40px 70px -36px rgb(22 24 36 / .45), 0 0 0 7px #fbfbf9, 0 0 0 8px rgb(22 24 36 / .07); }
+[data-mode="light"] .intake-number, [data-mode="light"] .spend-number, [data-mode="light"] .net-worth, [data-mode="light"] .detail-amount { font-weight: 320; }
+[data-mode="light"] .review-observation { font-weight: 360; }
+[data-mode="light"] .review-snapshot .number, [data-mode="light"] .body-grid .number, [data-mode="light"] .garmin-grid .number, [data-mode="light"] .asset-totals .number { font-weight: 420; }
+[data-mode="light"] .sheet-handle { background: rgb(12 12 14 / .18); }
+[data-mode="light"] .trend-svg path[stroke], [data-mode="light"] .spark polyline, [data-mode="light"] .trend-svg .inspection-point, [data-mode="light"] .spark circle { filter: none; }
+[data-mode="light"] .goal-track span, [data-mode="light"] .dev-col.selected > span.under { box-shadow: none; }
+[data-mode="light"] .cat-bar span { background: rgb(12 12 14 / .78); }
+[data-mode="light"] .cat-bar { background: rgb(12 12 14 / .06); }
+
+/* ---------- Liquid tab bar ----------
+   Floating glass capsule with thickness (specular top rim, refracted bottom rim, a diagonal caustic),
+   a lens that slides to the active tab with a spring, filled active glyphs, and a compact state
+   while reading downward. The conversation action is a separate disc of the same glass. */
+.dock-bar, .conversation-button { position: relative; background: var(--tab-bg); backdrop-filter: blur(36px) saturate(1.9) brightness(1.05); box-shadow: var(--tab-edge); }
+.dock-bar { border-radius: 30px; padding: 5px; isolation: isolate; }
+.dock-bar::after, .conversation-button::after { content: ''; position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
+  background: radial-gradient(70% 110% at 18% -30%, var(--tab-caustic), transparent 60%), linear-gradient(100deg, transparent 40%, rgb(255 255 255 / .05) 50%, transparent 60%); mix-blend-mode: screen; }
+.nav-lens { position: absolute; z-index: 0; top: 5px; bottom: 5px; left: 5px; width: calc((100% - 10px) / 4); border-radius: 25px;
+  background: var(--lens-bg); box-shadow: var(--lens-edge);
+  transform: translateX(calc(100% * var(--idx, 0))); transition: transform .55s cubic-bezier(.3, 1.35, .45, 1); }
+.nav-item { z-index: 1; min-height: 54px; gap: 3px; transition: min-height .4s var(--spring), gap .4s var(--spring), color .25s; }
+.nav-item::before { display: none !important; }
+.nav-item svg { transition: transform .35s var(--spring); }
+.nav-item.active svg { fill: currentColor; fill-opacity: .2; stroke-width: 1.9; transform: translateY(-1px); }
+.nav-item span { transition: opacity .25s, max-height .35s var(--spring); max-height: 16px; overflow: hidden; }
+.nav-item:active svg { transform: scale(.88); }
+.nav-item:active { opacity: 1; }
+.dock-bar:has(.nav-item:active) .nav-lens { transform: translateX(calc(100% * var(--idx, 0))) scale(.97, .94); }
+.conversation-button { color: var(--text); width: 58px; height: 58px; }
+.conversation-button svg { position: relative; z-index: 1; width: 23px; height: 23px; stroke-width: 1.8; }
+.conversation-button:active { transform: scale(.92); }
+/* Compact while reading: labels fold away, the capsule slims, still >= 44px targets. */
+.phone.dock-compact .nav-item { min-height: 44px; gap: 0; }
+.phone.dock-compact .nav-item span { opacity: 0; max-height: 0; }
+.phone.dock-compact .conversation-button { width: 54px; height: 54px; }
+.dock, .conversation-button { transition: transform .4s var(--spring), width .4s var(--spring), height .4s var(--spring); }
+@media (prefers-reduced-motion: reduce) { .nav-lens, .nav-item, .nav-item span { transition: none !important; } }
+
+/* ---------- Immersion ----------
+   One environment for the whole screen: light reaches the bottom, surfaces are frosted so the
+   light glows through them, the environment parallaxes and the hero recedes as content scrolls
+   over it, and page hues morph instead of cutting. */
+@property --l1 { syntax: '<color>'; inherits: true; initial-value: transparent; }
+@property --l2 { syntax: '<color>'; inherits: true; initial-value: transparent; }
+@property --l3 { syntax: '<color>'; inherits: true; initial-value: transparent; }
+.phone { transition: --l1 .9s var(--ease-out), --l2 .9s var(--ease-out), --l3 .9s var(--ease-out); }
+/* Parallax travel is capped below the 8% overhang (6% of the layer's own height ≈ 59px of 67px),
+   so long pages never pull the light field's edge into view. */
+.phone::before { inset: -8% 0; translate: 0 max(calc(var(--sy, 0) * -0.22px), -6%); }
+
+/* Frosted surfaces: still a distinct layer, but the environment shows through. */
+.foreground { background: var(--surface-glass); backdrop-filter: blur(44px) saturate(1.7); }
+.draft-banner, .pinned-drafts { background: var(--surface-glass); backdrop-filter: blur(30px) saturate(1.7); }
+.draft-banner:active { background: var(--surface-glass); }
+/* Progressive blur edge: content dissolves into the bottom instead of being cut or showing sharp. */
+.dock::before, .phone[data-page="records"] .dock::before {
+  inset: -34px -14px -24px; background: linear-gradient(0deg, var(--dock-fade) 30%, transparent);
+  backdrop-filter: blur(14px) saturate(1.4); -webkit-mask-image: linear-gradient(0deg, #000 52%, transparent); mask-image: linear-gradient(0deg, #000 52%, transparent);
+}
+
+/* Hero recedes beneath the scrolling content. */
+.date-line, .draft-banner, .today-summary, .assets-top, .review-period, .review-observation, .review-context, .review-snapshot, .filters {
+  opacity: calc(1 - var(--p, 0) * .6); transform: translateY(calc(var(--p, 0) * 22px)) scale(calc(1 - var(--p, 0) * .025)); transform-origin: 50% 0;
+}
+.page-header { opacity: calc(1 - var(--p, 0) * .35); }
+@media (prefers-reduced-motion: reduce) {
+  .phone { transition: none; } .phone::before { translate: none; }
+  .date-line, .draft-banner, .today-summary, .assets-top, .review-period, .review-observation, .review-context, .review-snapshot, .filters, .page-header { opacity: 1; transform: none; }
+}
+
+/* ---------- Unified glass ----------
+   One hue family (iris blue to violet) on every page, varying only in position and intensity.
+   One glass recipe in two levels shares tint, specular rim, hairline and blur:
+   level 1 = in-page surfaces, level 2 = floating layers. Primary actions carry the same rim. */
+.phone { --l1: rgba(104, 122, 232, .7); --l2: rgba(140, 116, 226, .38); --l3: transparent; }
+.phone[data-page="records"] { --l1: rgba(96, 116, 224, .62); --l2: rgba(118, 128, 230, .34); }
+.phone[data-page="assets"] { --l1: rgba(92, 128, 236, .66); --l2: rgba(132, 112, 222, .34); }
+.phone[data-page="review"] { --l1: rgba(124, 112, 232, .68); --l2: rgba(100, 124, 230, .36); }
+[data-mode="light"] .phone { --l1: rgba(128, 146, 255, .46); --l2: rgba(176, 152, 255, .3); --l3: transparent; }
+[data-mode="light"] .phone[data-page="records"] { --l1: rgba(124, 142, 250, .4); --l2: rgba(150, 160, 255, .28); }
+[data-mode="light"] .phone[data-page="assets"] { --l1: rgba(118, 150, 255, .44); --l2: rgba(168, 148, 255, .28); }
+[data-mode="light"] .phone[data-page="review"] { --l1: rgba(160, 140, 255, .46); --l2: rgba(126, 150, 255, .3); }
+
+/* Level 1: in-page glass */
+.foreground, .draft-banner, .pinned-drafts, .detail-group, .composer, .chat-message.user,
+.row-icon, .draft-banner-icon, .ghost-button, .chat-suggestions button, .composer-actions button:not(.send), .detail-title .icon-button::before {
+  background: var(--glass-1-bg); box-shadow: var(--glass-1-edge); backdrop-filter: var(--glass-blur);
+}
+.foreground { box-shadow: inset 0 1px 0 rgb(255 255 255 / .16), inset 0 0 0 .5px rgb(255 255 255 / .07); }
+[data-mode="light"] .foreground { box-shadow: inset 0 1px 0 #fff, 0 -16px 36px -24px rgb(42 46 96 / .2); }
+.row-icon, .draft-banner-icon { box-shadow: inset 0 1px 0 rgb(255 255 255 / .12), inset 0 0 0 .5px rgb(255 255 255 / .08); }
+[data-mode="light"] .row-icon, [data-mode="light"] .draft-banner-icon { box-shadow: inset 0 1px 0 #fff, inset 0 0 0 .5px rgb(42 46 96 / .1), 0 2px 6px -2px rgb(42 46 96 / .16); }
+.draft-banner:active { background: var(--glass-1-bg); box-shadow: var(--glass-1-edge); }
+.day-heading { background: var(--glass-1-bg); backdrop-filter: var(--glass-blur); box-shadow: inset 0 -.5px 0 var(--line); }
+
+/* Level 2: floating glass */
+.dock-bar, .conversation-button, .detail-sheet, .toast { background: var(--glass-2-bg); box-shadow: var(--glass-2-edge); backdrop-filter: var(--glass-blur); color: var(--text); }
+.detail-sheet { box-shadow: var(--glass-2-edge); }
+.toast svg { color: var(--gain); background: color-mix(in srgb, var(--gain) 16%, transparent); }
+.nav-lens { background: var(--glass-lens); }
+
+/* Primary actions: same rim, highest contrast */
+.solid-button, .composer-actions .send { background: var(--primary-bg); color: var(--on-primary); box-shadow: var(--primary-edge); }
+.solid-button.done { background: var(--gain); }
+/* Glass on glass needs a clearer rim so nested controls keep their edge. */
+[data-mode="light"] .ghost-button, [data-mode="light"] .chat-suggestions button, [data-mode="light"] .composer-actions button:not(.send) { box-shadow: inset 0 1px 0 #fff, inset 0 0 0 1px rgb(42 46 96 / .13), 0 2px 8px -3px rgb(42 46 96 / .18); }
+.ghost-button, .chat-suggestions button, .composer-actions button:not(.send) { box-shadow: inset 0 1px 0 rgb(255 255 255 / .14), inset 0 0 0 1px rgb(255 255 255 / .12), 0 6px 14px -8px rgb(2 3 12 / .8); }
+/* The phone frame must never scroll: the parallax light layer overhangs it, and focus moves into
+   sheets would otherwise scroll an overflow:hidden box and shift the whole screen. */
+.phone { overflow: clip; }
+
+/* ---------- Lighter glass ----------
+   Thinner, clearer glass everywhere: lower tint, stronger blur and saturation, 0.5px specular rims,
+   short soft shadows. The tab bar and conversation disc slim down one step, the lens loses its drop
+   shadow, and the bottom edge blurs content rather than covering it. */
+.dock { bottom: 20px; left: 16px; right: 16px; gap: 8px; }
+.dock-bar { padding: 4px; border-radius: 28px; }
+.nav-lens { top: 4px; bottom: 4px; left: 4px; width: calc((100% - 8px) / 4); border-radius: 24px; box-shadow: inset 0 .5px 0 rgb(255 255 255 / .28); }
+[data-mode="light"] .nav-lens { box-shadow: inset 0 .5px 0 #fff, 0 1px 4px -1px rgb(42 46 96 / .2); }
+.nav-item { min-height: 48px; gap: 2px; }
+.nav-item svg { width: 19px; height: 19px; }
+.conversation-button { width: 52px; height: 52px; }
+.conversation-button svg { width: 21px; height: 21px; }
+.phone.dock-compact .nav-item { min-height: 44px; }
+.phone.dock-compact .conversation-button { width: 48px; height: 48px; }
+.dock::before, .phone[data-page="records"] .dock::before { backdrop-filter: blur(18px) saturate(1.5); }
+.foreground { box-shadow: inset 0 .5px 0 rgb(255 255 255 / .2), inset 0 0 0 .5px rgb(255 255 255 / .06); }
+[data-mode="light"] .foreground { box-shadow: inset 0 .5px 0 #fff, 0 -12px 30px -24px rgb(42 46 96 / .16); }
+/* Lighter glass lets bright content (photos) pass under the bar; inactive labels use secondary ink. */
+.nav-item { color: var(--secondary); }
+.nav-item.active { color: var(--text); }

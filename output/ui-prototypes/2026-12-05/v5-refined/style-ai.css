@@ -1,0 +1,75 @@
+/* AI-native Review and proposals (prototype). Typographic period strip, a glass reading card whose
+   numbers are ledger-bound fact buttons, highlight rows, an ask bar, and domains folded into rows. */
+.rv-strip { display: flex; gap: 4px; margin: 6px 16px 0; overflow-x: auto; scrollbar-width: none; }
+.rv-strip button { flex: 0 0 auto; display: flex; flex-direction: column; align-items: flex-start; gap: 1px; min-height: 52px; padding: 6px 10px 8px; border-radius: 14px; text-align: left; color: var(--secondary); }
+.rv-strip b { font-size: var(--fs-row); font-weight: 500; }
+.rv-strip span { font-size: var(--fs-caption); }
+.rv-strip button.selected { color: var(--text); background: linear-gradient(currentColor, currentColor) no-repeat 10px calc(100% - 3px) / 16px 2px; }
+.rv-strip button.selected b { font-weight: 600; }
+.rv-top { padding: 4px 16px 18px; }
+.rv-figures { display: grid; grid-template-columns: repeat(4, auto); justify-content: space-between; gap: 6px; margin: 10px 8px 14px; font-size: var(--fs-caption); color: var(--muted); }
+.rv-figures span { display: flex; flex-direction: column; gap: 2px; }
+.rv-figures b { font-size: var(--fs-row); font-weight: 500; color: var(--text); }
+
+.rv-reading { padding: 18px 18px 14px; border-radius: 24px; background: var(--glass-1-bg); box-shadow: var(--glass-1-edge); backdrop-filter: var(--glass-blur); }
+.rv-reading.empty { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; }
+.rv-invite { margin: 0; font-size: var(--fs-heading); line-height: 1.5; color: var(--text); }
+.rv-fine { margin: 0; font-size: var(--fs-caption); line-height: 1.55; color: var(--muted); }
+.rv-reading .tonal-button svg, .rv-ritual > svg:first-child { width: 16px; height: 16px; margin-right: 6px; vertical-align: -3px; }
+.rv-reading.running .skeleton i { height: 16px; }
+.rv-reading.running .ghost-button { margin-top: 10px; }
+.rv-text { margin: 0; font-size: var(--fs-title); line-height: 1.7; letter-spacing: -.1px; }
+/* Ledger-bound number: inline target (WCAG 2.5.8 inline exception), dotted underline says "has a source". */
+.fact { display: inline; padding: 0 1px; font: inherit; font-weight: 560; color: var(--text); text-decoration: underline dotted var(--accent-ring); text-underline-offset: 4px; text-decoration-thickness: 1.5px; }
+.rv-by { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-top: 10px; font-size: var(--fs-caption); color: var(--muted); }
+.rv-by svg { width: 13px; height: 13px; }
+.rv-by .text-button { margin-left: auto; min-height: 44px; font-size: var(--fs-caption); }
+.rv-highlights { display: flex; flex-direction: column; margin-top: 6px; }
+.rv-card { display: flex; align-items: center; gap: 12px; min-height: 64px; padding: 10px 0; text-align: left; color: var(--text); border-top: 1px solid var(--line); }
+.rv-card .row-icon { width: 34px; height: 34px; }
+.rv-card .row-title { font-size: var(--fs-body); }
+.rv-go { flex-shrink: 0; font-size: var(--fs-support); color: var(--accent-ink); }
+
+.rv-questions { margin-top: 10px; }
+
+.rv-domain + .rv-domain { border-top: 1px solid var(--line); }
+.rv-domain-head { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 64px; padding: 10px 0; text-align: left; color: var(--text); }
+.rv-domain-head .row-title { font-size: var(--fs-heading); font-weight: 560; }
+.rv-domain-head .chevron { transition: transform .3s var(--spring, ease); }
+.rv-domain.open .rv-domain-head .chevron { transform: rotate(90deg); }
+.rv-domain-body > .review-section:first-child { padding-top: 4px; border-top: 0; }
+.rv-note { border-top: 1px solid var(--line); margin-top: 6px; }
+.rv-note blockquote { margin: 0; padding: 2px 0 2px 14px; border-left: 2px solid var(--accent-ring); font-size: var(--fs-row); line-height: 1.6; }
+.rv-fact-figure { font-size: calc(34px * var(--fs-k, 1)); font-weight: 400; letter-spacing: -1px; margin: 4px 0 6px; }
+
+.rv-ritual { display: flex; align-items: center; gap: 12px; width: calc(100% - 32px); margin: 10px 16px 0; min-height: 60px; padding: 10px 16px; border-radius: 20px; text-align: left; color: var(--text);
+  background: var(--glass-1-bg); box-shadow: var(--glass-1-edge); backdrop-filter: var(--glass-blur); }
+.rv-ritual > svg:first-child { color: var(--accent-ink); margin: 0; }
+.add-examples { display: flex; flex-direction: column; align-items: flex-start; }
+@media (prefers-reduced-motion: reduce) { .rv-domain-head .chevron { transition: none; } }
+/* Fixes: highlight titles flow as text (the shared row-title is flex); attribution keeps its icon inline. */
+.rv-card .row-main { flex: 1; min-width: 0; }
+.rv-card .row-title { display: block; line-height: 1.5; }
+.rv-by { align-items: flex-start; flex-wrap: nowrap; }
+.rv-by > span { flex: 1; line-height: 1.6; padding-top: 12px; }
+.rv-by > span svg { display: inline-block; vertical-align: -2px; margin-right: 4px; }
+.rv-by .text-button { flex-shrink: 0; }
+.rv-reading .tonal-button { display: inline-flex; flex-direction: row; align-items: center; gap: 6px; }
+.rv-reading .tonal-button svg { margin: 0; }
+.fact-static { font-weight: 560; color: var(--text); }
+
+/* One composer: a glass pill with the camera on the left, a text box that grows to ~5 lines, and send on
+   the right. The conversation and Review's ask bar share it (the ask bar has no camera). */
+.composer { display: grid; grid-template-columns: 44px 1fr 44px; grid-template-areas: "attach attach attach" "revise revise revise" "cam text send"; align-items: end; gap: 0 4px;
+  padding: 4px; border-radius: 26px; background: var(--glass-2-bg); box-shadow: var(--glass-2-edge); backdrop-filter: var(--glass-blur); }
+.composer-attach { grid-area: attach; padding: 6px 6px 4px; }
+.composer-revise { grid-area: revise; padding: 8px 12px 2px; }
+.composer textarea { grid-area: text; height: 44px; min-height: 44px; max-height: 132px; padding: 11px 4px; line-height: 1.5; overflow-y: auto; }
+.composer-actions { display: contents; }
+.composer-actions [data-action="attach"] { grid-area: cam; background: none !important; box-shadow: none !important; }
+.composer-actions .send { grid-area: send; }
+.rv-ask { grid-template-columns: 1fr 44px; grid-template-areas: "text send"; padding-left: 16px; margin-top: 12px; }
+.rv-ask input { grid-area: text; min-width: 0; min-height: 44px; border: 0; background: none; color: var(--text); font: inherit; font-size: var(--fs-row); outline: none; }
+.rv-ask input::placeholder { color: var(--muted); }
+.rv-send { grid-area: send; width: 44px; height: 44px; border-radius: 22px; display: grid; place-items: center; background: var(--primary-bg, var(--accent-grad)); color: var(--on-primary); box-shadow: var(--primary-edge, none); }
+.rv-send svg { width: 18px; height: 18px; }

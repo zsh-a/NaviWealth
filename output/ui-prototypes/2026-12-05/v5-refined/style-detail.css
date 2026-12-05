@@ -1,0 +1,79 @@
+/* Object detail template (prototype): identity, primary figure, sparkline, primary actions, facts,
+   history and quiet foot actions. Shared by account and holding pages, record sheets, event,
+   extension and connection details, all on the unified glass tokens. */
+
+/* ---------- Identity and primary figure ---------- */
+.dt-hero { padding: 6px 2px 4px; }
+.dt-id { display: flex; align-items: center; gap: 12px; }
+.dt-id .row-icon { width: 44px; height: 44px; border-radius: 14px; }
+.dt-id .row-icon svg { width: 21px; height: 21px; }
+.dt-title { font-size: var(--fs-heading); font-weight: 560; line-height: 1.35; }
+.dt-figure { margin-top: 16px; font-size: calc(44px * var(--fs-k, 1)); font-weight: 250; letter-spacing: -1.8px; line-height: 1.1; font-variant-numeric: tabular-nums; display: flex; align-items: baseline; gap: 6px; }
+[data-mode="light"] .dt-figure { font-weight: 320; }
+.dt-figure small { font-size: var(--fs-label); letter-spacing: 0; color: var(--muted); font-weight: 450; }
+.dt-figure .money .decimal { font-size: .62em; }
+.dt-figure.is-status, .detail-sheet .dt-figure.is-status { font-size: var(--fs-heading); letter-spacing: 0; font-weight: 500; align-items: center; gap: 8px; margin-top: 14px; }
+.dt-line { margin-top: 8px; font-size: var(--fs-label); line-height: 1.55; color: var(--secondary); }
+.detail-sheet .dt-hero { margin-top: 4px; }
+.detail-sheet .dt-figure { font-size: calc(38px * var(--fs-k, 1)); }
+
+/* ---------- Sparkline ---------- */
+.dt-spark { height: 64px; margin: 14px 0 4px; }
+.dt-spark svg { width: 100%; height: 100%; overflow: visible; stroke: none; }
+.dt-spark polyline { stroke: var(--text); stroke-width: 1.6; filter: drop-shadow(0 0 5px rgb(var(--glow-rgb) / .35)); }
+.dt-spark circle { fill: var(--text); }
+
+/* ---------- Primary actions ---------- */
+.dt-actions { display: flex; gap: 10px; margin-top: 16px; }
+.dt-action { flex: 1; min-height: 52px; display: flex; align-items: center; justify-content: center; gap: 8px; padding: 0 14px; border-radius: 18px; font-size: var(--fs-body); font-weight: 500; color: var(--text);
+  background: var(--glass-1-bg); box-shadow: var(--glass-1-edge); backdrop-filter: var(--glass-blur); }
+.dt-action svg { width: 18px; height: 18px; }
+.dt-action:active { transform: scale(.97); opacity: .7; }
+
+/* ---------- Sections, facts and history ---------- */
+.dt-section { display: flex; align-items: baseline; justify-content: space-between; }
+.dt-fact { min-height: 52px; }
+.dt-fact span:last-child { gap: 6px; }
+button.dt-fact { width: 100%; text-align: left; color: inherit; }
+button.dt-fact:active { opacity: .55; }
+.dt-hist { border-radius: 20px; padding: 0 16px; background: var(--glass-1-bg); box-shadow: var(--glass-1-edge); }
+.dt-hist-row { width: 100%; display: grid; grid-template-columns: 58px 1fr auto; align-items: center; gap: 12px; min-height: 60px; padding: 10px 0; text-align: left; color: var(--text); }
+.dt-hist-row + .dt-hist-row { border-top: 1px solid var(--line); }
+button.dt-hist-row:active { opacity: .55; }
+.dt-hist-when { display: flex; flex-direction: column; gap: 2px; font-variant-numeric: tabular-nums; }
+.dt-hist-when b { font-size: var(--fs-label); font-weight: 500; }
+.dt-hist-when small { font-size: var(--fs-caption); color: var(--muted); }
+.dt-hist-row .row-title { font-size: var(--fs-body); }
+
+/* ---------- Quiet foot ---------- */
+.dt-quiet { margin-top: 28px; padding-top: 10px; border-top: 1px solid var(--line); text-align: center; }
+.dt-quiet-btn { min-height: 44px; padding: 0 16px; font-size: var(--fs-body); color: var(--secondary); border-radius: 22px; }
+.dt-quiet-btn.danger { color: var(--loss); }
+.dt-quiet-btn[aria-disabled="true"] { color: var(--muted); }
+.dt-quiet-btn:active { opacity: .55; }
+.dt-quiet .set-note { margin-top: 2px; }
+
+/* ---------- Forms in sheets ---------- */
+.dt-preview:not(:empty) { margin-top: 14px; padding: 0 16px; border-radius: 18px; background: var(--glass-1-bg); box-shadow: var(--glass-1-edge); }
+.dt-preview .set-note { margin: 0 0 10px; }
+.dt-field-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.dt-field-row .field-input { padding: 0 12px; }
+.detail-sheet .choice-chips { margin-top: 2px; }
+.detail-sheet > .choice-chips:first-of-type { margin-top: 14px; }
+
+/* ---------- Record specifics ---------- */
+.dt-photo { height: 150px; margin: 6px 0 10px; border-radius: 20px; background-size: 1397px 1005px; background-position: -320px -541px; }
+.dt-macros { padding: 14px 16px; border-radius: 20px; background: var(--glass-1-bg); box-shadow: var(--glass-1-edge); }
+.dt-macro-bar { display: flex; gap: 3px; height: 10px; border-radius: 5px; overflow: hidden; }
+.dt-macro-bar span:nth-child(1) { background: var(--text); }
+.dt-macro-bar span:nth-child(2) { background: rgb(var(--ink-rgb) / .55); }
+.dt-macro-bar span:nth-child(3) { background: rgb(var(--ink-rgb) / .28); }
+.dt-macro-legend { display: grid; gap: 6px; margin-top: 12px; font-size: var(--fs-label); color: var(--secondary); }
+.dt-macro-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 8px; vertical-align: -1px; }
+.dt-macro-legend span:nth-child(1) i { background: var(--text); }
+.dt-macro-legend span:nth-child(2) i { background: rgb(var(--ink-rgb) / .55); }
+.dt-macro-legend span:nth-child(3) i { background: rgb(var(--ink-rgb) / .28); }
+
+/* Extension details share the identity block. */
+.ext-hero .row-icon.large { width: 44px; height: 44px; border-radius: 14px; }
+.ext-hero .row-title { font-size: var(--fs-heading); font-weight: 560; }

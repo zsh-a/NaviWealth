@@ -1,0 +1,66 @@
+/* Asset allocation and Sankey (prototype). One iris tonal ramp: tone-1 is the most prominent (largest
+   share or what was kept), fading toward the ground; no rainbow, no gain/loss colours. */
+:root {
+  --al-1: var(--accent-ink);
+  --al-2: color-mix(in oklab, var(--accent-ink) 70%, rgb(var(--ground-rgb)));
+  --al-3: color-mix(in oklab, var(--accent-ink) 48%, rgb(var(--ground-rgb)));
+  --al-4: color-mix(in oklab, var(--accent-ink) 30%, rgb(var(--ground-rgb)));
+  --al-draw: color-mix(in oklab, var(--warn) 80%, rgb(var(--ground-rgb)));
+  --sk-link: .3; --sk-link-on: .55; --sk-link-dim: .07;
+}
+:root[data-mode="light"] { --sk-link: .24; --sk-link-on: .45; --sk-link-dim: .06; }
+.tone-1 { --tone: var(--al-1); } .tone-2 { --tone: var(--al-2); } .tone-3 { --tone: var(--al-3); } .tone-4 { --tone: var(--al-4); } .tone-draw { --tone: var(--al-draw); }
+
+/* Assets page module */
+.alloc { margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--line); }
+.alloc-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.alloc-head h4 { margin: 0; font-size: var(--fs-body); font-weight: 560; }
+.alloc-axis { display: flex; gap: 2px; }
+.alloc-axis button { min-height: 44px; padding: 0 8px; font-size: var(--fs-support); color: var(--secondary); position: relative; }
+.alloc-axis button.selected { color: var(--text); font-weight: 560; }
+/* Underline as a background (not a pseudo-element) so the 44px hit area stays measurable. */
+.alloc-axis button.selected { background: linear-gradient(currentColor, currentColor) no-repeat center bottom 8px / 14px 2px; }
+.alloc-bar { display: flex; gap: 3px; width: 100%; height: 10px; margin: 4px 0 2px; padding: 0; border-radius: 5px; }
+button.alloc-bar { height: 44px; padding: 17px 0; background: none; }
+.alloc-bar span { min-width: 6px; height: 10px; border-radius: 5px; background: var(--tone); transition: flex-grow .5s var(--spring, ease); }
+.alloc-legend { display: grid; grid-template-columns: 1fr 1fr; column-gap: 14px; }
+.alloc-key { display: grid; grid-template-columns: 10px 1fr auto; grid-template-rows: auto auto; align-items: center; column-gap: 8px; row-gap: 1px; min-height: 48px; padding: 6px 0; text-align: left; color: var(--text); transition: opacity .25s; }
+.alloc-key i { width: 8px; height: 8px; border-radius: 4px; background: var(--tone); }
+.alloc-name { font-size: var(--fs-support); color: var(--secondary); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.alloc-key b { font-size: var(--fs-row); font-weight: 500; justify-self: end; }
+.alloc-amt { grid-column: 2 / -1; font-size: var(--fs-caption); color: var(--muted); }
+.alloc-key.dim { opacity: .45; }
+.alloc-note { margin: 2px 0 0; font-size: var(--fs-support); color: var(--muted); line-height: 1.5; }
+.alloc-foot { display: flex; justify-content: space-between; gap: 12px; margin: 10px 0 0; font-size: var(--fs-support); color: var(--secondary); }
+.alloc-foot b { font-weight: 500; color: var(--text); margin-left: 4px; }
+.alloc-page .alloc-axis { margin: 4px 0 0 -8px; }
+
+/* Sankey */
+.sankey { position: relative; margin: 6px 0 4px; }
+.sankey svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.sankey svg path, .sankey svg rect { stroke: none; }
+.sankey svg { pointer-events: none; z-index: 0; }
+.sankey .sk-label { z-index: 1; }
+.sk-link { fill: var(--tone); opacity: var(--sk-link); transition: opacity .3s; }
+.sk-link.on { opacity: var(--sk-link-on); }
+.sk-link.dim { opacity: var(--sk-link-dim); }
+.sk-node { fill: var(--tone); transition: opacity .3s; }
+.sk-node.dim { opacity: .3; }
+/* Positioned with `translate`, which composes with the global pressed `transform` (button:active),
+   so pressing a label never moves it out from under the finger. */
+.sk-label { position: absolute; translate: 0 -50%; display: flex; flex-direction: column; justify-content: center; min-height: 44px; padding: 2px 0; color: var(--text); transition: opacity .3s; }
+.sk-label.left { align-items: flex-end; text-align: right; }
+.sk-label.right { align-items: flex-start; text-align: left; }
+.sk-label.top { translate: -50% -100%; min-height: 0; min-width: 44px; align-items: center; padding: 0 6px; }
+.sk-label.top .sk-name { font-size: var(--fs-caption); color: var(--muted); }
+.sk-name { font-size: var(--fs-label); line-height: 1.35; max-width: 100%; overflow-wrap: anywhere; }
+.sk-sub { font-size: var(--fs-caption); color: var(--secondary); line-height: 1.4; white-space: nowrap; }
+.sk-label.dim { opacity: .4; }
+.sk-label.on .sk-name { font-weight: 560; }
+.cashflow .sankey { margin-top: 14px; }
+.cashflow-link { padding-top: 0; }
+.quiet-link { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; font-size: var(--fs-support); color: var(--secondary); }
+.quiet-link .chevron { width: 10px; height: 10px; }
+@media (prefers-reduced-motion: reduce) { .alloc-bar span, .sk-link, .sk-node, .sk-label, .alloc-key { transition: none; } }
+.cf-summary { margin: -8px 0 0; font-size: var(--fs-support); color: var(--secondary); }
+.cf-summary.warn { color: var(--warn); }

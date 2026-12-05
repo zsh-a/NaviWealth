@@ -1,0 +1,90 @@
+/* Component convergence layer (loaded last). Legacy variants that grew separately are pointed at
+   three canonical components with identical metrics:
+     list row     — .set-row (and .record-row, .asset-row, .sheet-draft, .ext-row, .draft-card-main)
+     key-value    — .detail-row (.dt-fact)
+     section      — .set-group-title (and .sheet-section)
+   and two text styles: muted note (.set-note and friends) and glyph notice (.sheet-note). */
+
+/* ---------- List row ---------- */
+.set-row, .record-row, .asset-row, .sheet-draft, .ext-row, .draft-card-main {
+  min-height: 62px; gap: 12px; padding-top: 10px; padding-bottom: 10px;
+}
+.set-row + .set-row, .record-row + .record-row, .asset-row + .asset-row, .sheet-draft + .sheet-draft, .ext-row + .ext-row { border-top: 1px solid var(--line); }
+.set-row .row-title, .record-row .row-title, .asset-row .row-title, .sheet-draft .row-title, .ext-row .row-title, .draft-card-main .row-title { font-size: var(--fs-row); font-weight: 450; line-height: 1.4; }
+.set-row .row-sub, .record-row .row-sub, .asset-row .row-sub, .sheet-draft .row-sub, .ext-row .row-sub, .draft-card-main .row-sub { font-size: var(--fs-support); margin-top: 2px; }
+.row-icon { width: 36px; height: 36px; }
+.row-value, .set-value { font-size: var(--fs-row); }
+.set-value { font-size: var(--fs-body); }
+.record-row .row-value, .asset-row .row-value, .sheet-draft .row-value { font-variant-numeric: tabular-nums; }
+.ext-row .set-row { min-height: 0; padding: 0; border: 0; }
+.ext-row-main { min-height: 0; }
+
+/* ---------- Key-value ---------- */
+.detail-row { min-height: 52px; padding: 13px 0; font-size: var(--fs-body); }
+.detail-row span:first-child { color: var(--muted); }
+
+/* ---------- Section titles ---------- */
+.set-group-title, .sheet-section { margin: 24px 4px 8px; font-size: var(--fs-label); font-weight: 560; color: var(--secondary); letter-spacing: 0; }
+.detail-sheet .set-group-title:first-child, .sub-body > .dt-section:first-child .set-group-title { margin-top: 8px; }
+
+/* ---------- Text: muted note and glyph notice ---------- */
+.set-note, .ext-text.muted, .ext-foot, .field-hint, .note-status, .filter-empty, .timeline-end, .garmin-note, .chat-footnote {
+  font-size: var(--fs-support); line-height: 1.6; color: var(--muted);
+}
+.sheet-note { display: flex; gap: 8px; align-items: flex-start; margin: 10px 0 0; font-size: var(--fs-label) !important; line-height: 1.6 !important; color: var(--secondary) !important; }
+.sheet-note > svg { width: 16px; height: 16px; flex-shrink: 0; margin-top: 3px; color: var(--muted); }
+.sheet-note.warn > svg { color: var(--warn); }
+.ext-text:not(.muted) { font-size: var(--fs-body); line-height: 1.65; color: var(--secondary); }
+
+/* ---------- Compact record rows in history lists (same as Today's list) ---------- */
+.c-history { padding: 0 16px; }
+.c-history .set-row .row-value { font-variant-numeric: tabular-nums; }
+.set-row .row-value.gain { color: var(--gain); }
+
+/* ---------- Composition ribbon in its sheet ---------- */
+.c-ribbon { display: flex; gap: 3px; height: 12px; margin-top: 18px; border-radius: 6px; overflow: hidden; }
+.c-ribbon span:nth-child(1) { background: var(--text); }
+.c-ribbon span:nth-child(2) { background: rgb(var(--ink-rgb) / .32); }
+.c-legend-dot { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 8px; vertical-align: -1px; }
+.c-legend-dot.a { background: var(--text); }
+.c-legend-dot.b { background: rgb(var(--ink-rgb) / .32); }
+.c-legend-dot.c { background: none; box-shadow: inset 0 0 0 1.5px var(--loss); }
+
+/* History rows are shared list rows now; drop the old three-column grid of .dt-hist-row. */
+.set-row.dt-hist-row { display: flex; grid-template-columns: none; }
+.c-ribbon + .detail-group { margin-top: 14px; }
+
+/* Adjacent groups (e.g. key-values followed by a switch row) keep a gap. */
+.detail-group + .detail-group { margin-top: 12px; }
+
+/* Android font scale (sp): text tokens resolve per phone so --fs-k scales text only, never layout (dp). */
+.phone { --fs-k: var(--phone-fs-k, 1); --fs-caption: calc(11px * var(--fs-k, 1)); --fs-support: calc(12px * var(--fs-k, 1)); --fs-body: calc(14px * var(--fs-k, 1)); --fs-row: calc(15px * var(--fs-k, 1)); --fs-label: calc(13px * var(--fs-k, 1)); --fs-heading: calc(17px * var(--fs-k, 1)); --fs-title: calc(19px * var(--fs-k, 1)); }
+/* Large text: labels never clip, key-value labels stay whole, and dense rows reflow instead of squeezing. */
+.nav-item span { max-height: 1.6em; }
+.detail-row span:first-child { flex-shrink: 0; white-space: nowrap; }
+.detail-row span:last-child { min-width: 0; text-wrap: balance; }
+.rec-actions button, .sheet-actions button, .imp-bar button { white-space: nowrap; }
+[data-fontscale="1.3"] .primary-pair { grid-template-columns: 1fr; gap: 14px; }
+[data-fontscale="1.3"] .spend-block { padding: 14px 0 0; border-left: 0; border-top: 1px solid var(--line); }
+[data-fontscale="1.3"] .rec-actions { grid-template-columns: 1fr 1fr; }
+[data-fontscale="1.3"] .rec-actions > :last-child:nth-child(3) { grid-column: 1 / -1; }
+[data-fontscale="1.15"] .imp-bar > div, [data-fontscale="1.3"] .imp-bar > div { grid-column: 1 / -1; }
+.nb { font-style: normal; white-space: nowrap; }
+.imp-bar > .ghost-button { grid-column: 2; }
+/* Sheet drag zone: the handle keeps its 4px look inside a 20px hit area; the title bar drags too. */
+.sheet-handle { box-sizing: content-box; padding: 8px 0; margin: -8px auto 6px; background-clip: content-box; cursor: grab; }
+.sheet-handle, .detail-title { touch-action: none; }
+
+/* Two heading styles. Section heading: 17px semibold (lists, Review domains, extension cards).
+   Group label: 13px muted (Settings groups, detail sections, sub-sections inside a Review domain). */
+.foreground-header h3, .asset-group-head h3, .ext-card-head h4, .rv-domain-head .row-title { font-size: var(--fs-heading); font-weight: 560; letter-spacing: -.2px; }
+.rv-domain-body .foreground-header h3, .alloc-head h4 { font-size: var(--fs-label); font-weight: 500; letter-spacing: 0; color: var(--secondary); }
+.rv-domain-body .foreground-header { margin-bottom: 10px; }
+/* Smart-scale measurement: waiting state with a soft pulse. */
+.scale-wait { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 24px 0 18px; text-align: center; }
+.scale-wait > svg { width: 34px; height: 34px; color: var(--accent-ink); }
+.scale-wait b { font-size: var(--fs-heading); font-weight: 560; }
+.scale-wait span { font-size: var(--fs-support); color: var(--secondary); }
+.scale-pulse { width: 64px; height: 4px; margin-top: 12px; border-radius: 2px; background: var(--accent); animation: scale-pulse 1.2s ease-in-out infinite; }
+@keyframes scale-pulse { 50% { opacity: .3; transform: scaleX(.6); } }
+@media (prefers-reduced-motion: reduce) { .scale-pulse { animation: none; } }

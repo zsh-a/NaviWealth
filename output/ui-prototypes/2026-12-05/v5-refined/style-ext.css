@@ -1,0 +1,103 @@
+/* Extension platform (prototype). Extension views are rendered with host components and the shared
+   glass tokens, so mounted content is indistinguishable in material from built-in content; the only
+   difference is the attribution badge naming the extension that provided it. */
+
+/* ---------- Today: quick log ---------- */
+.ext-quick { padding: 0 0 18px; }
+.ext-quick-row { display: flex; gap: 8px; overflow-x: auto; padding: 2px 24px 6px; scrollbar-width: none; }
+.ext-quick-row::-webkit-scrollbar { display: none; }
+.quick-chip { flex-shrink: 0; display: flex; align-items: center; gap: 7px; min-height: 44px; padding: 0 16px 0 12px; border-radius: 22px; font-size: var(--fs-body); color: var(--text);
+  background: var(--glass-1-bg); box-shadow: var(--glass-1-edge); backdrop-filter: var(--glass-blur); }
+.quick-chip svg { width: 18px; height: 18px; }
+.quick-chip em { font-style: normal; font-size: var(--fs-caption); color: var(--muted); font-variant-numeric: tabular-nums; }
+.quick-chip:active { transform: scale(.95); }
+.ext-quick { opacity: calc(1 - var(--p, 0) * .6); transform: translateY(calc(var(--p, 0) * 22px)); }
+
+/* ---------- Extension card (rendered view) ---------- */
+.ext-card { margin-top: 16px; padding: 16px; border-radius: 22px; background: var(--glass-1-bg); box-shadow: var(--glass-1-edge); backdrop-filter: var(--glass-blur); }
+.review-section .ext-card { margin: 0; padding: 0; background: none; box-shadow: none; backdrop-filter: none; border-radius: 0; }
+.ext-card-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 12px; }
+.ext-card-head h4 { margin: 0; font-size: var(--fs-heading); font-weight: 560; }
+.ext-badge { display: inline-flex; align-items: center; gap: 5px; font-size: var(--fs-caption); color: var(--muted); padding: 3px 9px 3px 7px; border-radius: 12px; box-shadow: inset 0 0 0 1px var(--edge); }
+.ext-badge svg { width: 12px; height: 12px; }
+.ext-metric { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin-bottom: 10px; }
+.ext-metric .number { font-size: calc(30px * var(--fs-k, 1)); font-weight: 300; letter-spacing: -1px; }
+.ext-metric-note { font-size: var(--fs-support); color: var(--secondary); }
+.ext-text { font-size: var(--fs-label); line-height: 1.65; color: var(--secondary); margin: 10px 0 0; }
+.ext-text.muted, .ext-foot { color: var(--muted); font-size: var(--fs-support); }
+.ext-foot { margin: 10px 0 0; }
+.ext-delta { margin-left: 8px; font-size: var(--fs-caption); color: var(--muted); }
+.ext-dots { display: grid; grid-template-columns: 64px 1fr 76px; align-items: center; gap: 10px; min-height: 34px; }
+.ext-dots-label { font-size: var(--fs-label); color: var(--text); }
+.ext-dots-row { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; }
+.ext-dots-row i { height: 20px; border-radius: 7px; box-shadow: inset 0 0 0 1px var(--edge); display: grid; place-items: center; font-style: normal; font-size: var(--fs-caption); font-weight: 600; color: var(--on-primary); }
+.ext-dots-row i.on { background: var(--accent-tonal-strong); box-shadow: inset 0 0 0 1px var(--accent-ring); color: var(--accent-ink); }
+.ext-dots-head { min-height: 18px; }
+.ext-dots-head b { font-size: var(--fs-caption); font-weight: 450; color: var(--muted); text-align: center; }
+.ext-dots-sum small { display: block; font-size: var(--fs-caption); color: var(--muted); }
+.ext-dots-sum { font-size: var(--fs-support); color: var(--secondary); text-align: right; }
+
+/* ---------- Sheets: management, detail, permissions ---------- */
+.sheet-section { margin: 22px 0 0; font-size: var(--fs-label); font-weight: 560; color: var(--secondary); }
+.ext-row, .ext-perm { display: flex; align-items: center; gap: 12px; min-height: 64px; }
+.ext-row + .ext-row, .ext-perm + .ext-perm { border-top: 1px solid var(--line); }
+.ext-row-main { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; text-align: left; min-height: 60px; padding: 0; }
+.ext-perm { padding: 10px 0; }
+.ext-perm .row-title, .ext-hero .row-title { font-size: var(--fs-row); }
+.switch { flex-shrink: 0; width: 50px; height: 30px; border-radius: 15px; padding: 0; position: relative; background: rgb(var(--ink-rgb) / .16); box-shadow: inset 0 1px 2px rgb(var(--shadow-rgb) / calc(.3 * var(--shadow-k))); transition: background .25s var(--ease-out); }
+.switch::after { content: ''; position: absolute; inset: -7px -2px; }
+.switch i { position: absolute; top: 3px; left: 3px; width: 24px; height: 24px; border-radius: 50%; background: #fff; box-shadow: 0 2px 6px rgb(0 0 0 / .3); transition: transform .3s var(--spring); }
+.switch[aria-checked="true"] { background: var(--gain); }
+.switch[aria-checked="true"] i { transform: translateX(20px); }
+.switch:disabled { opacity: .55; }
+.ext-hero { display: flex; align-items: center; gap: 14px; margin: 6px 0 4px; }
+.row-icon.large { width: 52px; height: 52px; border-radius: 16px; }
+.row-icon.large svg { width: 24px; height: 24px; }
+.ext-tags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.ext-tag { font-size: var(--fs-support); padding: 5px 10px; border-radius: 12px; color: var(--text); background: var(--glass-1-bg); box-shadow: var(--glass-1-edge); }
+.ext-tag.muted { color: var(--muted); background: none; box-shadow: inset 0 0 0 1px var(--edge); text-decoration: line-through; text-decoration-color: rgb(var(--ink-rgb) / .3); }
+.ext-logs { margin-top: 8px; }
+.ext-log { display: grid; grid-template-columns: 96px 1fr; gap: 10px; padding: 8px 0; font-size: var(--fs-support); color: var(--secondary); border-top: 1px solid var(--line); }
+.ext-log:first-child { border-top: 0; }
+.ext-log .number { color: var(--muted); }
+.ghost-button.compact { min-height: 36px; padding: 0 14px; font-size: var(--fs-label); }
+.ghost-button.compact::after { content: ''; position: absolute; inset: -4px 0; }
+.ghost-button.danger { color: var(--loss); }
+.sheet-actions.stacked { grid-template-columns: 1fr; }
+button.detail-row { width: 100%; text-align: left; color: inherit; }
+.ext-action { width: 100%; display: flex; align-items: center; gap: 12px; margin-top: 14px; padding: 12px 14px; border-radius: 20px; text-align: left; min-height: 64px;
+  background: var(--glass-1-bg); box-shadow: var(--glass-1-edge); }
+.ext-action > svg:first-child { width: 22px; height: 22px; color: var(--text); }
+.ext-scale { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; margin-top: 18px; }
+.ext-scale button { min-height: 56px; border-radius: 18px; font-size: calc(20px * var(--fs-k, 1)); background: var(--glass-1-bg); box-shadow: var(--glass-1-edge); }
+.ext-scale button:active { transform: scale(.94); }
+.ext-scale-legend { display: flex; justify-content: space-between; font-size: var(--fs-support); color: var(--muted); margin: 10px 2px 0; }
+.toast-action { margin-left: auto; min-height: 36px; padding: 0 14px; border-radius: 18px; font-size: var(--fs-label); font-weight: 600; color: var(--text); box-shadow: inset 0 0 0 1px var(--edge-strong); }
+.toast-action::after { content: ''; position: absolute; inset: -4px 0; }
+
+/* ---------- Conversation: AI-drafted extension proposal ---------- */
+.chat-suggestions { flex-wrap: wrap; }
+.chat-suggestions button svg { width: 15px; height: 15px; display: inline-block; vertical-align: -2px; margin-right: 4px; }
+.chat-message.ext-card-message { padding: 0; background: none; box-shadow: none; margin-left: 0; }
+.ext-proposal { padding: 16px; border-radius: 24px; background: var(--glass-1-bg); box-shadow: var(--glass-1-edge); backdrop-filter: var(--glass-blur); color: var(--text); }
+.ext-proposal .ext-hero { margin-top: 0; }
+.ext-proposal .sheet-section { margin-top: 16px; }
+.ext-proposal .ext-card { margin-top: 10px; }
+.ext-list { list-style: none; padding: 0; margin: 8px 0 0; }
+.ext-list li { display: grid; grid-template-columns: 18px 1fr; column-gap: 8px; font-size: var(--fs-label); padding: 4px 0; }
+.ext-list li svg { width: 16px; height: 16px; color: var(--gain); margin-top: 3px; grid-row: span 2; }
+.ext-list small { font-size: var(--fs-caption); color: var(--muted); }
+.ext-code { margin-top: 14px; border-radius: 16px; box-shadow: inset 0 0 0 1px var(--edge); }
+.ext-code summary { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 14px; font-size: var(--fs-label); color: var(--secondary); cursor: pointer; list-style: none; }
+.ext-code summary::-webkit-details-marker { display: none; }
+.ext-code summary svg { width: 16px; height: 16px; }
+.ext-code pre { margin: 0; padding: 12px 14px; border-top: 1px solid var(--line); font: var(--fs-caption)/1.6 ui-monospace, 'SFMono-Regular', Menlo, monospace; color: var(--secondary); white-space: pre-wrap; word-break: break-word; max-height: 220px; overflow: auto; }
+.ext-actions { display: grid; grid-template-columns: 1fr 1fr 1.3fr; gap: 8px; margin-top: 16px; }
+.ext-actions button { padding: 0 10px; }
+.ext-done { display: flex; align-items: center; gap: 8px; margin: 16px 0 0; font-size: var(--fs-label); color: var(--gain); }
+.ext-done svg { width: 16px; height: 16px; }
+
+/* Header action groups lay out inline (missing since the V5 stylesheet split). */
+.header-actions { display: flex; align-items: center; gap: 2px; }
+/* Icons inside text buttons sit inline with the label. */
+.solid-button svg, .ghost-button svg { display: inline-block; width: 16px; height: 16px; vertical-align: -3px; margin-right: 6px; }
