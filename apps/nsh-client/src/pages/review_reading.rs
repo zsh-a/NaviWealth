@@ -21,8 +21,8 @@ use crate::{
     i18n::{catalog::copy, s},
     nav::{self, Route},
     ui::{
-        Btn, Icon, Size, Type, Typo, Variant, chip, color, field::text_input, icon, radius,
-        surface::card, toast::show_toast,
+        Btn, Icon, Size, Type, Typo, Variant, chip, color, field::text_input, icon, surface::card,
+        toast::show_toast,
     },
 };
 
@@ -349,11 +349,6 @@ pub fn ask_bar(days: Memo<Vec<Day>>) -> impl IntoElement {
         .flex_row()
         .items_center()
         .gap_2()
-        .pl_3()
-        .rounded(px(radius::FIELD))
-        .bg(color::SURFACE)
-        .border(px(1.0))
-        .border_color(color::LINE)
         .child(
             text_input(value)
                 .flex_1()
