@@ -62,6 +62,10 @@ fn retains_grant(old: &Manifest, new: &Manifest, permission: Permission) -> bool
             .file_tasks
             .iter()
             .all(|task| old.file_tasks.contains(task)),
+        Permission::SourceTasks => new
+            .source_tasks
+            .iter()
+            .all(|task| old.source_tasks.contains(task)),
         Permission::ModelCalls => old.event_review == new.event_review,
         Permission::PublishServices => new
             .services
@@ -579,6 +583,25 @@ pub async fn commit_with_pairs<T>(
 mod tests {
     use super::*;
     use navi_extensions::DraftKind;
+
+    #[test]
+    fn source_task_changes_require_fresh_authorization() {
+        let original = Manifest::parse(r#"{"id":"source-example","name":"Source example","version":"1","api":"2","slots":["extension-page"],"permissions":["source-tasks"],"source_tasks":[{"id":"search","label":"Find public references","source":"public-search"}]}"#).unwrap();
+        assert!(!super::super::default_install_grant(
+            Permission::SourceTasks
+        ));
+        assert!(retains_grant(&original, &original, Permission::SourceTasks));
+
+        let mut changed = original.clone();
+        changed.source_tasks[0].label = "Changed purpose".into();
+        assert!(!retains_grant(&original, &changed, Permission::SourceTasks));
+        let mut added = original.clone();
+        let mut task = original.source_tasks[0].clone();
+        task.id = "other".into();
+        added.source_tasks.push(task);
+        assert!(!retains_grant(&original, &added, Permission::SourceTasks));
+        assert!(retains_grant(&added, &original, Permission::SourceTasks));
+    }
 
     #[test]
     fn file_task_changes_require_fresh_authorization() {

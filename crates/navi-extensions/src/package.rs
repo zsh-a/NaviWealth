@@ -173,14 +173,12 @@ impl Package {
             service.check_output(&sample.expected)?;
         }
         use crate::effects::OneShotKind;
-        let sample_limit = match (
-            self.manifest.model_tasks.is_empty(),
-            self.manifest.file_tasks.is_empty(),
-        ) {
-            (true, true) => 8,
-            (false, false) => 24,
-            _ => 16,
-        };
+        let families = [
+            !self.manifest.model_tasks.is_empty(),
+            !self.manifest.file_tasks.is_empty(),
+            !self.manifest.source_tasks.is_empty(),
+        ];
+        let sample_limit = 8 + 8 * families.iter().filter(|present| **present).count();
         if self.samples.len() > sample_limit {
             return Err(format!("at most {sample_limit} sample contracts"));
         }
@@ -194,18 +192,22 @@ impl Package {
                     .file_tasks
                     .iter()
                     .map(|task| (OneShotKind::File, task.id.as_str())),
+            )
+            .chain(
+                self.manifest
+                    .source_tasks
+                    .iter()
+                    .map(|task| (OneShotKind::Source, task.id.as_str())),
             );
         for (kind, task) in tasks {
             if !self.samples.iter().any(|sample| {
                 if !matches!(sample.event, Some(crate::Interaction::Action { .. })) {
                     return false;
                 }
-                let Some((family, id, task_id)) = sample
-                    .expected
-                    .effect
-                    .as_ref()
-                    .and_then(crate::Effect::one_shot)
-                else {
+                let Some(effect) = &sample.expected.effect else {
+                    return false;
+                };
+                let Some((family, _, task_id)) = effect.one_shot() else {
                     return false;
                 };
                 family == kind
@@ -214,8 +216,7 @@ impl Package {
                         response
                             .event
                             .as_ref()
-                            .and_then(crate::Interaction::one_shot_result)
-                            == Some((kind, id, task))
+                            .is_some_and(|event| effect.matches_one_shot_result(event))
                     })
             }) {
                 return Err("each one-shot task needs an action request and matching synthetic result sample".into());

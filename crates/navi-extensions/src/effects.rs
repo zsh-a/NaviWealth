@@ -10,7 +10,8 @@ use serde_json::{Map, Value};
 use crate::{
     DraftKind, HealthInput, Inputs, Manifest, PageRequest, Permission, PortfolioHistoryResult,
     PortfolioResult, PrivateOperation, PrivateRowsResult, RecordAction, RecordRef, RecordRow,
-    RecordType, RecordsResult, Scope, ServiceCall, ServiceCallResult, TextFile,
+    RecordType, RecordsResult, Scope, ServiceCall, ServiceCallResult, SourceInput, SourceResult,
+    TextFile,
     io::{civil, recent_range},
     portfolio::valid_portfolio_id,
     record_query::{checked_interval, valid_kinds},
@@ -42,6 +43,11 @@ pub enum Interaction {
         task: String,
         file: TextFile,
     },
+    SourceResult {
+        id: String,
+        task: String,
+        value: SourceResult,
+    },
 }
 
 /// A one-shot host interaction cannot combine outputs or trigger follow-up
@@ -50,6 +56,7 @@ pub enum Interaction {
 pub(crate) enum OneShotKind {
     Model,
     File,
+    Source,
 }
 
 impl Interaction {
@@ -57,6 +64,7 @@ impl Interaction {
         match self {
             Self::ModelResult { id, task, .. } => Some((OneShotKind::Model, id, task)),
             Self::FileResult { id, task, .. } => Some((OneShotKind::File, id, task)),
+            Self::SourceResult { id, task, .. } => Some((OneShotKind::Source, id, task)),
             _ => None,
         }
     }
@@ -86,6 +94,17 @@ impl Interaction {
                     && valid_action_payload(payload.as_ref()) =>
             {
                 Ok(())
+            }
+            Self::SourceResult { id, task, value }
+                if valid_extension_id(id)
+                    && slot.allows_actions()
+                    && general_scope(&inputs.scope)
+                    && has(manifest, granted, Permission::SourceTasks) =>
+            {
+                manifest
+                    .source_task(task)
+                    .ok_or("undeclared source task")?
+                    .check_result(value)
             }
             Self::FileResult { id, task, file }
                 if valid_extension_id(id)
@@ -198,6 +217,11 @@ pub enum Effect {
     File {
         id: String,
         task: String,
+    },
+    Source {
+        id: String,
+        task: String,
+        input: SourceInput,
     },
 }
 
@@ -759,9 +783,25 @@ impl Effect {
         match self {
             Self::Model { id, task, .. } => Some((OneShotKind::Model, id, task)),
             Self::File { id, task } => Some((OneShotKind::File, id, task)),
+            Self::Source { id, task, .. } => Some((OneShotKind::Source, id, task)),
             _ => None,
         }
     }
+    pub(crate) fn matches_one_shot_result(&self, event: &Interaction) -> bool {
+        let Some(identity) = self.one_shot() else {
+            return false;
+        };
+        if event.one_shot_result() != Some(identity) {
+            return false;
+        }
+        match (self, event) {
+            (Self::Source { input, .. }, Interaction::SourceResult { value, .. }) => {
+                input.query == value.query
+            }
+            _ => true,
+        }
+    }
+
     /// Validate declarative output even before applying the invocation context.
     pub(crate) fn check_permission(
         &self,
@@ -777,6 +817,15 @@ impl Effect {
                 query.check_shape(manifest)
             }
             Self::Command { command } => command.check_permission(manifest, granted),
+            Self::Source { id, task, input } => {
+                if !valid_extension_id(id) || !has(manifest, granted, Permission::SourceTasks) {
+                    return Err("source task requires valid identity and source-tasks grant".into());
+                }
+                manifest
+                    .source_task(task)
+                    .ok_or("undeclared source task")?
+                    .check_input(input)
+            }
             Self::File { id, task } => {
                 if !valid_extension_id(id) || !has(manifest, granted, Permission::FileTasks) {
                     return Err("file task requires valid identity and file-tasks grant".into());
@@ -805,7 +854,7 @@ impl Effect {
     ) -> Result<(), String> {
         match self {
             Self::Query { query, .. } => query.check_context(manifest, granted, inputs),
-            Self::Model { .. } | Self::File { .. } => {
+            Self::Model { .. } | Self::File { .. } | Self::Source { .. } => {
                 self.check_permission(manifest, granted)?;
                 if !matches!(event, Some(Interaction::Action { .. }))
                     || !general_scope(&inputs.scope)

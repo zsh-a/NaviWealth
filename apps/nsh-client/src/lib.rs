@@ -49,6 +49,13 @@ pub fn use_host_model_transport() {
     data::vision::use_host_model_transport();
 }
 
+/// Route fixed public-search requests through the supplied NSH test network.
+#[cfg(feature = "extensions")]
+#[doc(hidden)]
+pub fn use_host_public_search_transport() {
+    data::assistant::use_host_public_search_transport();
+}
+
 /// The optional capabilities supplied by the mixed TSX entry.
 #[derive(Clone, PartialEq, Props)]
 pub struct AppProps {
@@ -78,6 +85,8 @@ fn app_content(props: AppProps, cx: Scope<AppEvent>) -> impl IntoElement {
     if cfg!(debug_assertions) && props.test_mode.get() {
         disable_live_market_data();
         use_host_model_transport();
+        #[cfg(feature = "extensions")]
+        use_host_public_search_transport();
     }
     scale::provide_launcher(props.scale_enabled.get(), move || {
         cx.emit(AppEvent::OpenScale)

@@ -30,6 +30,7 @@ mod records;
 #[cfg(feature = "runtime")]
 mod reply;
 mod service;
+mod source_task;
 mod view;
 
 pub use actions::{
@@ -93,6 +94,10 @@ pub use reply::Reply;
 pub use service::{
     MAX_SERVICE_FIELDS, MAX_SERVICE_OBJECT_BYTES, MAX_SERVICE_SAMPLES, MAX_SERVICES, ServiceCall,
     ServiceCallResult, ServiceSample, ServiceSource, ServiceSourceData, ServiceSpec,
+};
+pub use source_task::{
+    MAX_SOURCE_HITS, MAX_SOURCE_RESULT_BYTES, MAX_SOURCE_TASKS, SearchHit, SourceInput, SourceKind,
+    SourceResult, SourceTask,
 };
 pub use view::{
     BarItem, Control, ControlBinding, ControlOption, ControlSpec, ControlValue, FlowLink, FlowNode,

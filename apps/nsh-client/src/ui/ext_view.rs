@@ -211,13 +211,21 @@ fn render_slot(
                         .text_color(color::MUTED)
                         .into_element()
                 }
-                extensions::PageStatus::ActionFailed => text(copy(
-                    "Could not complete the extension action.",
-                    "未能完成扩展操作。",
-                ))
-                .typo(Type::Body)
-                .text_color(color::DANGER)
-                .into_element(),
+                extensions::PageStatus::ActionFailed { reason } => view()
+                    .gap_1()
+                    .child(
+                        text(copy(
+                            "Could not complete the extension action.",
+                            "未能完成扩展操作。",
+                        ))
+                        .typo(Type::Body)
+                        .text_color(color::DANGER),
+                    )
+                    .children(
+                        reason
+                            .map(|reason| text(reason).typo(Type::Subhead).text_color(color::BODY)),
+                    )
+                    .into_element(),
                 extensions::PageStatus::Failed => card()
                     .p(px(space::GUTTER))
                     .gap_2()

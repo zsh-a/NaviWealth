@@ -182,6 +182,8 @@ const MIGRATIONS: &[&str] = &[
     "SELECT 1;",
     // 38: declared owner-picked file tasks and metadata-only audit events.
     "SELECT 1;",
+    // 39: declared read-only source tasks and metadata-only audit events.
+    "SELECT 1;",
 ];
 
 #[derive(Clone, Default)]
@@ -1087,6 +1089,11 @@ fn validate_extensions(connection: &Connection) -> Result<(), String> {
                         | "pair-granted"
                         | "pair-revoked"
                         | "control-changed"
+                        | "source-task-requested"
+                        | "source-task-cancelled"
+                        | "source-task-discarded"
+                        | "source-task-failed"
+                        | "source-task-completed"
                         | "file-task-requested"
                         | "file-task-cancelled"
                         | "file-task-discarded"
@@ -1506,6 +1513,71 @@ mod tests {
             Err(RestoreError::Unreadable)
         );
         assert_eq!(kept(&reloaded), data);
+    }
+
+    #[test]
+    fn source_task_contract_and_metadata_restore_without_runtime() {
+        let source = navi_storage::memory(MIGRATIONS).unwrap();
+        let target = navi_storage::memory(MIGRATIONS).unwrap();
+        let package = navi_extensions::Package::parse(include_bytes!(
+            "../../../../crates/navi-extensions/examples/public-reference-search.nwx"
+        ))
+        .unwrap();
+        let encoded = package.encode().unwrap();
+        source
+            .execute(
+                "INSERT INTO ext_packages VALUES('public-reference-search',?1)",
+                [&encoded],
+            )
+            .unwrap();
+        source
+            .execute_batch(
+                "INSERT INTO ext_state VALUES('public-reference-search',1);
+             INSERT INTO ext_grants VALUES('public-reference-search','source-tasks',1);
+             INSERT INTO ext_audit VALUES('public-reference-search',1,'source-task-requested');
+             INSERT INTO ext_audit VALUES('public-reference-search',2,'source-task-completed');",
+            )
+            .unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("source-task.sqlite");
+        snapshot_file(&source, &path).unwrap();
+        restore_file(&target, &path).unwrap();
+
+        let restored_package = || {
+            target
+                .query_row(
+                    "SELECT body FROM ext_packages WHERE ext='public-reference-search'",
+                    [],
+                    |r| r.get::<_, String>(0),
+                )
+                .unwrap()
+        };
+        assert_eq!(restored_package(), encoded);
+        let granted: bool = target.query_row(
+            "SELECT granted FROM ext_grants WHERE ext='public-reference-search' AND permission='source-tasks'", [], |r|r.get(0)
+        ).unwrap();
+        assert!(granted);
+        let audit: i64 = target
+            .query_row(
+                "SELECT count(*) FROM ext_audit WHERE ext='public-reference-search'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(audit, 2);
+        let storage: i64 = target
+            .query_row(
+                "SELECT count(*) FROM ext_storage WHERE ext='public-reference-search'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(storage, 0);
+
+        let damaged = Connection::open(&path).unwrap();
+        damaged.execute("UPDATE ext_packages SET body=json_set(body,'$.manifest.source_tasks[0].source','custom-url')", []).unwrap();
+        assert_eq!(restore_file(&target, &path), Err(RestoreError::Unreadable));
+        assert_eq!(restored_package(), encoded);
     }
 
     #[test]

@@ -1,0 +1,497 @@
+{
+  "manifest": {
+    "id": "public-reference-search",
+    "name": "公开资料查阅",
+    "version": "1.0.0",
+    "api": "2",
+    "slots": [
+      "extension-page"
+    ],
+    "permissions": [
+      "source-tasks"
+    ],
+    "source_tasks": [
+      {
+        "id": "lookup",
+        "label": "查阅公开资料",
+        "source": "public-search"
+      }
+    ]
+  },
+  "script": "\"use strict\";\nfunction handle(request) {\nvar extensionModule = (() => {\n  var __defProp = Object.defineProperty;\n  var __getOwnPropDesc = Object.getOwnPropertyDescriptor;\n  var __getOwnPropNames = Object.getOwnPropertyNames;\n  var __hasOwnProp = Object.prototype.hasOwnProperty;\n  var __export = (target, all) => {\n    for (var name in all)\n      __defProp(target, name, { get: all[name], enumerable: true });\n  };\n  var __copyProps = (to, from, except, desc) => {\n    if (from && typeof from === \"object\" || typeof from === \"function\") {\n      for (let key of __getOwnPropNames(from))\n        if (!__hasOwnProp.call(to, key) && key !== except)\n          __defProp(to, key, { get: () => from[key], enumerable: !(desc = __getOwnPropDesc(from, key)) || desc.enumerable });\n    }\n    return to;\n  };\n  var __toCommonJS = (mod) => __copyProps(__defProp({}, \"__esModule\", { value: true }), mod);\n\n  // extension-entry.js\n  var extension_entry_exports = {};\n  __export(extension_entry_exports, {\n    handle: () => handle\n  });\n\n  // public-reference-search/results.js\n  var ADDRESS_LIMIT = 140;\n  function display(value) {\n    return {\n      query: value.query,\n      results: value.results.map(({ title, snippet, url }) => {\n        const address = [...url];\n        return {\n          title,\n          snippet,\n          address: address.slice(0, ADDRESS_LIMIT).join(\"\"),\n          addressTruncated: address.length > ADDRESS_LIMIT\n        };\n      }),\n      truncated: value.truncated\n    };\n  }\n  function lead(value) {\n    if (value === null || typeof value !== \"object\" || Array.isArray(value)) {\n      return null;\n    }\n    const { title, snippet, address, addressTruncated } = value;\n    if (typeof title !== \"string\" || typeof snippet !== \"string\" || typeof address !== \"string\" || typeof addressTruncated !== \"boolean\") {\n      return null;\n    }\n    return { title, snippet, address, addressTruncated };\n  }\n  function readDisplay(value) {\n    if (value === null || typeof value !== \"object\" || Array.isArray(value)) {\n      return null;\n    }\n    const { query, results, truncated } = value;\n    if (typeof query !== \"string\" || !Array.isArray(results) || typeof truncated !== \"boolean\") {\n      return null;\n    }\n    const leads = [];\n    for (const item of results) {\n      const parsed = lead(item);\n      if (!parsed) {\n        return null;\n      }\n      leads.push(parsed);\n    }\n    return { query, results: leads, truncated };\n  }\n\n  // sdk/ui.js\n  function append(children, nodes) {\n    for (const child of children) {\n      if (Array.isArray(child)) {\n        append(child, nodes);\n      } else if (child) {\n        nodes.push(child);\n      }\n    }\n  }\n  function h(tag, attributes, ...children) {\n    const { children: supplied, ...props } = attributes ?? {};\n    const nodes = [];\n    append(children.length ? children : [supplied], nodes);\n    if (typeof tag === \"function\") {\n      return tag({\n        ...props,\n        ...children.length || supplied !== void 0 ? { children: nodes } : {}\n      });\n    }\n    if (tag === \"card\" || tag === \"stack\") {\n      return { ...props, type: tag, children: nodes };\n    }\n    if (nodes.length) {\n      throw new Error(\"This view node does not accept children\");\n    }\n    return { ...props, type: tag };\n  }\n\n  // public-reference-search/views.js\n  function SearchPage({ text, allowed, query, result }) {\n    return h(\n      \"stack\",\n      null,\n      h(\n        \"card\",\n        { title: \"\\u516C\\u5F00\\u8D44\\u6599\\u67E5\\u9605\" },\n        h(\"text\", { text: \"\\u8F93\\u5165\\u60F3\\u4E86\\u89E3\\u7684\\u95EE\\u9898\\u6216\\u5173\\u952E\\u8BCD\\uFF0C\\u67E5\\u9605\\u516C\\u5F00\\u7F51\\u9875\\u7EBF\\u7D22\\u3002\\u4EC5\\u53D1\\u9001\\u4F60\\u5728\\u6B64\\u5904\\u8F93\\u5165\\u7684\\u5173\\u952E\\u8BCD\\u3002\" }),\n        h(\"control\", { control: {\n          key: \"search-query\",\n          binding: \"state\",\n          label: \"\\u641C\\u7D22\\u5173\\u952E\\u8BCD\",\n          value: text,\n          spec: { type: \"text\", max_chars: 160, allow_empty: true }\n        } }),\n        !allowed ? h(\"text\", { text: \"\\u8BF7\\u5728\\u6269\\u5C55\\u6743\\u9650\\u4E2D\\u5141\\u8BB8\\u641C\\u7D22\\u516C\\u5F00\\u8D44\\u6599\\uFF0C\\u624D\\u80FD\\u53D1\\u8D77\\u67E5\\u9605\\u3002\" }) : h(\"text\", { text: \"\\u4FDD\\u5B58\\u5173\\u952E\\u8BCD\\u540E\\u53D1\\u8D77\\u67E5\\u9605\\uFF1B\\u6BCF\\u6B21\\u641C\\u7D22\\u524D\\u5747\\u7531\\u4F60\\u5BA1\\u6838\\u53D1\\u9001\\u5185\\u5BB9\\u3002\" }),\n        allowed && query !== null && h(\"button\", { label: \"\\u67E5\\u9605\\u516C\\u5F00\\u8D44\\u6599\", action: \"search\" })\n      ),\n      result && h(\n        \"card\",\n        { title: \"\\u516C\\u5F00\\u8D44\\u6599\\u7EBF\\u7D22 \\xB7 \\u672A\\u6838\\u9A8C\" },\n        h(\"text\", { text: result.query }),\n        h(\"text\", { text: `${result.results.length} \\u6761\\u7ED3\\u679C${result.truncated ? \" \\xB7 \\u90E8\\u5206\\u7EBF\\u7D22\\u6216\\u6587\\u672C\\u5DF2\\u9650\\u91CF\" : \"\"}` }),\n        h(\"text\", { text: \"\\u6458\\u8981\\u6765\\u81EA\\u641C\\u7D22\\u670D\\u52A1\\uFF0C\\u4E0D\\u4EE3\\u8868\\u5DF2\\u6838\\u9A8C\\u7684\\u4E8B\\u5B9E\\uFF1B\\u672A\\u6253\\u5F00\\u8FD9\\u4E9B\\u7F51\\u9875\\u3002\" }),\n        result.results.length === 0 && h(\"text\", { text: \"\\u6CA1\\u6709\\u8FD4\\u56DE\\u516C\\u5F00\\u8D44\\u6599\\u7EBF\\u7D22\\u3002\" })\n      ),\n      result?.results.map((lead2) => h(\n        \"card\",\n        { title: lead2.title.trim() === \"\" ? \"\\u65E0\\u6807\\u9898\" : lead2.title },\n        h(\"text\", { text: lead2.snippet.trim() === \"\" ? \"\\u65E0\\u6458\\u8981\" : lead2.snippet }),\n        h(\"text\", { text: lead2.addressTruncated ? \"\\u6765\\u6E90\\u5730\\u5740\\uFF08\\u524D 140 \\u5B57\\u7B26\\uFF09\" : \"\\u6765\\u6E90\\u5730\\u5740\" }),\n        h(\"text\", { text: lead2.address })\n      ))\n    );\n  }\n\n  // public-reference-search/index.js\n  var TASK = \"lookup\";\n  var REQUEST = \"public-search\";\n  var CONTROL = \"search-query\";\n  var DISPLAY = \"search-result\";\n  function searchQuery(text) {\n    const query = text.trim();\n    if (query === \"\" || [...query].length > 160 || /\\p{Cc}/u.test(query)) {\n      return null;\n    }\n    return query;\n  }\n  function handle(request) {\n    if (request.type !== \"view\" || request.slot !== \"extension-page\") {\n      throw new Error(\"Unsupported invocation\");\n    }\n    const { api, slot } = request;\n    const state = { ...api.state };\n    const input = state[CONTROL];\n    const text = typeof input === \"string\" ? input : \"\";\n    const query = searchQuery(text);\n    const allowed = api.can(\"source-tasks\");\n    const event = api.event;\n    let result = state[\"search-source\"] === text ? readDisplay(state[DISPLAY]) : null;\n    if (event?.type === \"action\" && event.id === \"search\" && allowed && query) {\n      return { effect: { type: \"source\", id: REQUEST, task: TASK, input: { query } } };\n    }\n    if (event?.type === \"source-result\" && event.id === REQUEST && event.task === TASK) {\n      if (event.value.query !== query) {\n        throw new Error(\"Unexpected public search reply\");\n      }\n      result = display(event.value);\n      state[DISPLAY] = result;\n      state[\"search-source\"] = text;\n    }\n    if (!result) {\n      delete state[DISPLAY];\n      delete state[\"search-source\"];\n    }\n    return { views: [{ slot, view: SearchPage({ text, allowed, query, result }) }], state };\n  }\n  return __toCommonJS(extension_entry_exports);\n})();\n\n  return extensionModule.handle(request);\n}\n",
+  "samples": [
+    {
+      "slot": "extension-page",
+      "inputs": {
+        "today": "2026-12-05",
+        "scope": {
+          "type": "page"
+        },
+        "storage": {}
+      },
+      "expected": {
+        "views": [
+          {
+            "slot": "extension-page",
+            "view": {
+              "type": "stack",
+              "children": [
+                {
+                  "type": "card",
+                  "title": "公开资料查阅",
+                  "children": [
+                    {
+                      "type": "text",
+                      "text": "输入想了解的问题或关键词，查阅公开网页线索。仅发送你在此处输入的关键词。"
+                    },
+                    {
+                      "type": "control",
+                      "control": {
+                        "key": "search-query",
+                        "binding": "state",
+                        "label": "搜索关键词",
+                        "value": "",
+                        "spec": {
+                          "type": "text",
+                          "max_chars": 160,
+                          "allow_empty": true
+                        }
+                      }
+                    },
+                    {
+                      "type": "text",
+                      "text": "保存关键词后发起查阅；每次搜索前均由你审核发送内容。"
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        ],
+        "state": {}
+      }
+    },
+    {
+      "slot": "extension-page",
+      "inputs": {
+        "today": "2026-12-05",
+        "scope": {
+          "type": "page"
+        },
+        "storage": {},
+        "state": {
+          "search-query": "  daily review & reflection  "
+        }
+      },
+      "expected": {
+        "views": [
+          {
+            "slot": "extension-page",
+            "view": {
+              "type": "stack",
+              "children": [
+                {
+                  "type": "card",
+                  "title": "公开资料查阅",
+                  "children": [
+                    {
+                      "type": "text",
+                      "text": "输入想了解的问题或关键词，查阅公开网页线索。仅发送你在此处输入的关键词。"
+                    },
+                    {
+                      "type": "control",
+                      "control": {
+                        "key": "search-query",
+                        "binding": "state",
+                        "label": "搜索关键词",
+                        "value": "  daily review & reflection  ",
+                        "spec": {
+                          "type": "text",
+                          "max_chars": 160,
+                          "allow_empty": true
+                        }
+                      }
+                    },
+                    {
+                      "type": "text",
+                      "text": "保存关键词后发起查阅；每次搜索前均由你审核发送内容。"
+                    },
+                    {
+                      "type": "button",
+                      "label": "查阅公开资料",
+                      "action": "search"
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        ],
+        "state": {
+          "search-query": "  daily review & reflection  "
+        }
+      }
+    },
+    {
+      "slot": "extension-page",
+      "inputs": {
+        "today": "2026-12-05",
+        "scope": {
+          "type": "page"
+        },
+        "storage": {},
+        "state": {
+          "search-query": "  daily review & reflection  "
+        }
+      },
+      "event": {
+        "type": "action",
+        "id": "search"
+      },
+      "expected": {
+        "effect": {
+          "type": "source",
+          "id": "public-search",
+          "task": "lookup",
+          "input": {
+            "query": "daily review & reflection"
+          }
+        }
+      }
+    },
+    {
+      "slot": "extension-page",
+      "inputs": {
+        "today": "2026-12-05",
+        "scope": {
+          "type": "page"
+        },
+        "storage": {},
+        "state": {
+          "search-query": "  daily review & reflection  "
+        }
+      },
+      "event": {
+        "type": "source-result",
+        "id": "public-search",
+        "task": "lookup",
+        "value": {
+          "query": "daily review & reflection",
+          "results": [
+            {
+              "title": "Reflection guide",
+              "url": "https://example.org/guide",
+              "snippet": "A short public reference for reflective writing."
+            },
+            {
+              "title": "",
+              "url": "https://example.org/path/path/path/path/path/path/path/path/path/path/path/path/path/path/path/path/path/path/path/path/path/path/path/path/path/path/path/path/path/path/path/path/path/path/path/path/path/path/path/path/",
+              "snippet": ""
+            }
+          ],
+          "truncated": true
+        }
+      },
+      "expected": {
+        "views": [
+          {
+            "slot": "extension-page",
+            "view": {
+              "type": "stack",
+              "children": [
+                {
+                  "type": "card",
+                  "title": "公开资料查阅",
+                  "children": [
+                    {
+                      "type": "text",
+                      "text": "输入想了解的问题或关键词，查阅公开网页线索。仅发送你在此处输入的关键词。"
+                    },
+                    {
+                      "type": "control",
+                      "control": {
+                        "key": "search-query",
+                        "binding": "state",
+                        "label": "搜索关键词",
+                        "value": "  daily review & reflection  ",
+                        "spec": {
+                          "type": "text",
+                          "max_chars": 160,
+                          "allow_empty": true
+                        }
+                      }
+                    },
+                    {
+                      "type": "text",
+                      "text": "保存关键词后发起查阅；每次搜索前均由你审核发送内容。"
+                    },
+                    {
+                      "type": "button",
+                      "label": "查阅公开资料",
+                      "action": "search"
+                    }
+                  ]
+                },
+                {
+                  "type": "card",
+                  "title": "公开资料线索 · 未核验",
+                  "children": [
+                    {
+                      "type": "text",
+                      "text": "daily review & reflection"
+                    },
+                    {
+                      "type": "text",
+                      "text": "2 条结果 · 部分线索或文本已限量"
+                    },
+                    {
+                      "type": "text",
+                      "text": "摘要来自搜索服务，不代表已核验的事实；未打开这些网页。"
+                    }
+                  ]
+                },
+                {
+                  "type": "card",
+                  "title": "Reflection guide",
+                  "children": [
+                    {
+                      "type": "text",
+                      "text": "A short public reference for reflective writing."
+                    },
+                    {
+                      "type": "text",
+                      "text": "来源地址"
+                    },
+                    {
+                      "type": "text",
+                      "text": "https://example.org/guide"
+                    }
+                  ]
+                },
+                {
+                  "type": "card",
+                  "title": "无标题",
+                  "children": [
+                    {
+                      "type": "text",
+                      "text": "无摘要"
+                    },
+                    {
+                      "type": "text",
+                      "text": "来源地址（前 140 字符）"
+                    },
+                    {
+                      "type": "text",
+                      "text": "https://example.org/path/path/path/path/path/path/path/path/path/path/path/path/path/path/path/path/path/path/path/path/path/path/path/path/"
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        ],
+        "state": {
+          "search-query": "  daily review & reflection  ",
+          "search-result": {
+            "query": "daily review & reflection",
+            "results": [
+              {
+                "title": "Reflection guide",
+                "snippet": "A short public reference for reflective writing.",
+                "address": "https://example.org/guide",
+                "addressTruncated": false
+              },
+              {
+                "title": "",
+                "snippet": "",
+                "address": "https://example.org/path/path/path/path/path/path/path/path/path/path/path/path/path/path/path/path/path/path/path/path/path/path/path/path/",
+                "addressTruncated": true
+              }
+            ],
+            "truncated": true
+          },
+          "search-source": "  daily review & reflection  "
+        }
+      }
+    },
+    {
+      "slot": "extension-page",
+      "inputs": {
+        "today": "2026-12-05",
+        "scope": {
+          "type": "page"
+        },
+        "storage": {},
+        "state": {
+          "search-query": "new topic",
+          "search-result": {
+            "query": "daily review & reflection",
+            "results": [
+              {
+                "title": "Reflection guide",
+                "snippet": "A short public reference for reflective writing.",
+                "address": "https://example.org/guide",
+                "addressTruncated": false
+              },
+              {
+                "title": "",
+                "snippet": "",
+                "address": "https://example.org/path/path/path/path/path/path/path/path/path/path/path/path/path/path/path/path/path/path/path/path/path/path/path/path/",
+                "addressTruncated": true
+              }
+            ],
+            "truncated": true
+          },
+          "search-source": "  daily review & reflection  "
+        }
+      },
+      "expected": {
+        "views": [
+          {
+            "slot": "extension-page",
+            "view": {
+              "type": "stack",
+              "children": [
+                {
+                  "type": "card",
+                  "title": "公开资料查阅",
+                  "children": [
+                    {
+                      "type": "text",
+                      "text": "输入想了解的问题或关键词，查阅公开网页线索。仅发送你在此处输入的关键词。"
+                    },
+                    {
+                      "type": "control",
+                      "control": {
+                        "key": "search-query",
+                        "binding": "state",
+                        "label": "搜索关键词",
+                        "value": "new topic",
+                        "spec": {
+                          "type": "text",
+                          "max_chars": 160,
+                          "allow_empty": true
+                        }
+                      }
+                    },
+                    {
+                      "type": "text",
+                      "text": "保存关键词后发起查阅；每次搜索前均由你审核发送内容。"
+                    },
+                    {
+                      "type": "button",
+                      "label": "查阅公开资料",
+                      "action": "search"
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        ],
+        "state": {
+          "search-query": "new topic"
+        }
+      }
+    },
+    {
+      "slot": "extension-page",
+      "inputs": {
+        "today": "2026-12-05",
+        "scope": {
+          "type": "page"
+        },
+        "storage": {},
+        "state": {
+          "search-query": "  daily review & reflection  "
+        }
+      },
+      "event": {
+        "type": "source-result",
+        "id": "public-search",
+        "task": "lookup",
+        "value": {
+          "query": "daily review & reflection",
+          "results": [],
+          "truncated": false
+        }
+      },
+      "expected": {
+        "views": [
+          {
+            "slot": "extension-page",
+            "view": {
+              "type": "stack",
+              "children": [
+                {
+                  "type": "card",
+                  "title": "公开资料查阅",
+                  "children": [
+                    {
+                      "type": "text",
+                      "text": "输入想了解的问题或关键词，查阅公开网页线索。仅发送你在此处输入的关键词。"
+                    },
+                    {
+                      "type": "control",
+                      "control": {
+                        "key": "search-query",
+                        "binding": "state",
+                        "label": "搜索关键词",
+                        "value": "  daily review & reflection  ",
+                        "spec": {
+                          "type": "text",
+                          "max_chars": 160,
+                          "allow_empty": true
+                        }
+                      }
+                    },
+                    {
+                      "type": "text",
+                      "text": "保存关键词后发起查阅；每次搜索前均由你审核发送内容。"
+                    },
+                    {
+                      "type": "button",
+                      "label": "查阅公开资料",
+                      "action": "search"
+                    }
+                  ]
+                },
+                {
+                  "type": "card",
+                  "title": "公开资料线索 · 未核验",
+                  "children": [
+                    {
+                      "type": "text",
+                      "text": "daily review & reflection"
+                    },
+                    {
+                      "type": "text",
+                      "text": "0 条结果"
+                    },
+                    {
+                      "type": "text",
+                      "text": "摘要来自搜索服务，不代表已核验的事实；未打开这些网页。"
+                    },
+                    {
+                      "type": "text",
+                      "text": "没有返回公开资料线索。"
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        ],
+        "state": {
+          "search-query": "  daily review & reflection  ",
+          "search-result": {
+            "query": "daily review & reflection",
+            "results": [],
+            "truncated": false
+          },
+          "search-source": "  daily review & reflection  "
+        }
+      }
+    }
+  ]
+}

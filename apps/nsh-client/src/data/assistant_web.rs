@@ -12,19 +12,27 @@ const MAX_BYTES: usize = 1024 * 1024;
 const MAX_TEXT: usize = 16_000;
 const DEADLINE: Duration = Duration::from_secs(25);
 
-pub async fn search(query: &str, key: &str) -> Result<Value, String> {
+pub(crate) const BRAVE_SEARCH_URL: &str = "https://api.search.brave.com/res/v1/web/search";
+
+fn search_url(query: &str, key: &str) -> Result<Url, String> {
     if key.trim().is_empty() {
         return Err("search_not_configured".into());
     }
     if query.trim().is_empty() || query.chars().count() > 500 {
         return Err("invalid_search_query".into());
     }
+    let mut url = Url::parse(BRAVE_SEARCH_URL).map_err(|_| "web_unavailable")?;
+    url.query_pairs_mut()
+        .append_pair("q", query)
+        .append_pair("count", "5");
+    Ok(url)
+}
+
+/// The single fixed, read-only provider transport shared by ordinary assistant
+/// search and owner-reviewed extension source tasks.
+async fn search_body(query: &str, key: &str) -> Result<Vec<u8>, String> {
+    let url = search_url(query, key)?;
     tokio::time::timeout(DEADLINE, async {
-        let mut url = Url::parse("https://api.search.brave.com/res/v1/web/search")
-            .map_err(|_| "web_unavailable")?;
-        url.query_pairs_mut()
-            .append_pair("q", query)
-            .append_pair("count", "5");
         let response = client()?
             .get(url)
             .header("Accept", "application/json")
@@ -32,39 +40,204 @@ pub async fn search(query: &str, key: &str) -> Result<Value, String> {
             .send()
             .await
             .map_err(|_| "web_unavailable")?;
-        let body = read(response, false).await?.1;
-        let data: Value = serde_json::from_slice(&body).map_err(|_| "invalid_search_response")?;
-        let mut results: Vec<Value> = data
-            .pointer("/web/results")
-            .and_then(Value::as_array)
-            .into_iter()
-            .flatten()
-            .take(5)
-            .filter_map(|entry| {
-                let url = entry.get("url")?.as_str()?;
-                checked_url(url).ok()?;
-                Some(
-                    json!({"url":url,"title":short(entry["title"].as_str().unwrap_or(""),300),
-                    "snippet":short(entry["description"].as_str().unwrap_or(""),1800)}),
-                )
-            })
-            .collect();
-        let before = results.len();
-        while serde_json::to_vec(&results)
-            .map_err(|_| "invalid_search_response")?
-            .len()
-            > 56_000
-        {
-            results.pop();
-        }
-        let truncated = results.len() < before;
-        Ok(json!({"query":query,"results":results,"untrusted":true,
-            "truncated":truncated,
-            "note":"Search snippets are leads. Fetch the source before citing factual claims."}))
+        read(response, false).await.map(|(_, body)| body)
     })
     .await
     .map_err(|_| "web_timeout".to_owned())?
 }
+
+fn search_entries(data: &Value) -> Result<&[Value], String> {
+    // Brave omits the web result group when no web results are available.
+    match data.get("web") {
+        None => Ok(&[]),
+        Some(web) => web
+            .get("results")
+            .and_then(Value::as_array)
+            .map(Vec::as_slice)
+            .ok_or_else(|| "invalid_search_response".into()),
+    }
+}
+
+fn search_data(body: &[u8]) -> Result<Value, String> {
+    if body.len() > MAX_BYTES {
+        return Err("web_page_too_large".into());
+    }
+    let data: Value = serde_json::from_slice(body).map_err(|_| "invalid_search_response")?;
+    if !data.is_object() {
+        return Err("invalid_search_response".into());
+    }
+    Ok(data)
+}
+
+pub async fn search(query: &str, key: &str) -> Result<Value, String> {
+    let body = search_body(query, key).await?;
+    let data = search_data(&body)?;
+    let mut results: Vec<Value> = search_entries(&data)?
+        .iter()
+        .take(5)
+        .filter_map(|entry| {
+            let url = entry.get("url")?.as_str()?;
+            checked_url(url).ok()?;
+            Some(
+                json!({"url":url,"title":short(entry["title"].as_str().unwrap_or(""),300),
+                "snippet":short(entry["description"].as_str().unwrap_or(""),1800)}),
+            )
+        })
+        .collect();
+    let before = results.len();
+    while serde_json::to_vec(&results)
+        .map_err(|_| "invalid_search_response")?
+        .len()
+        > 56_000
+    {
+        results.pop();
+    }
+    let truncated = results.len() < before;
+    Ok(json!({"query":query,"results":results,"untrusted":true,
+        "truncated":truncated,
+        "note":"Search snippets are leads. Fetch the source before citing factual claims."}))
+}
+
+#[cfg(feature = "extensions")]
+mod source {
+    use super::*;
+    use navi_extensions::{
+        MAX_SOURCE_HITS, MAX_SOURCE_RESULT_BYTES, SearchHit, SourceInput, SourceResult,
+    };
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    // Only the existing headless test entry enables this seam. Production
+    // uses search_body, which bounds the response as it is read.
+    static HOST_TRANSPORT: AtomicBool = AtomicBool::new(false);
+    pub(in crate::data) fn use_host_transport() {
+        HOST_TRANSPORT.store(true, Ordering::Relaxed);
+    }
+    pub(in crate::data) fn host_transport() -> bool {
+        HOST_TRANSPORT.load(Ordering::Relaxed)
+    }
+
+    pub(in crate::data) async fn search(
+        input: SourceInput,
+        key: String,
+    ) -> Result<SourceResult, String> {
+        let body = search_body(&input.query, &key).await?;
+        result(input, &body)
+    }
+
+    pub(in crate::data) async fn search_host(
+        input: SourceInput,
+        key: String,
+    ) -> Result<SourceResult, String> {
+        use futures::future::{Either, select};
+        use nsh_core::{
+            platform::{HttpCache, HttpRequest},
+            prelude::{fetch, timer},
+        };
+        let url = search_url(&input.query, &key)?;
+        let mut request = HttpRequest::get(url.as_str())
+            .header("Accept", "application/json")
+            .header("X-Subscription-Token", key.trim());
+        request.follow_redirects = false;
+        request.cache = HttpCache::NoStore;
+        let response = match select(Box::pin(fetch(request)), Box::pin(timer(DEADLINE))).await {
+            Either::Left((response, _)) => response.map_err(|_| "web_unavailable")?,
+            Either::Right(_) => return Err("web_timeout".into()),
+        };
+        if !response.ok() {
+            return Err(format!("web_http_{}", response.status()));
+        }
+        result(input, &response.body)
+    }
+
+    fn bounded_text(value: Option<&str>, truncated: &mut bool) -> String {
+        let value = value.unwrap_or("");
+        // Native cards accept text only. Keep the public snippet as inert
+        // text and flatten provider control characters, never markup.
+        let normalized: String = value
+            .chars()
+            .map(|c| if c.is_control() { ' ' } else { c })
+            .collect();
+        let short = super::short(&normalized, 160);
+        *truncated |= short.len() < normalized.len();
+        short
+    }
+
+    fn result(input: SourceInput, body: &[u8]) -> Result<SourceResult, String> {
+        let data = search_data(body)?;
+        let entries = search_entries(&data)?;
+        let mut truncated = entries.len() > MAX_SOURCE_HITS;
+        let mut results = Vec::new();
+        for entry in entries.iter().take(MAX_SOURCE_HITS) {
+            let url = entry.get("url").and_then(Value::as_str);
+            let Some(url) =
+                url.filter(|url| url.len() <= 2048 && !url.chars().any(char::is_control))
+            else {
+                truncated = true;
+                continue;
+            };
+            if !(url.starts_with("https://") || url.starts_with("http://"))
+                || checked_url(url).is_err()
+            {
+                truncated = true;
+                continue;
+            }
+            results.push(SearchHit {
+                title: bounded_text(entry["title"].as_str(), &mut truncated),
+                snippet: bounded_text(entry["description"].as_str(), &mut truncated),
+                url: url.to_owned(),
+            });
+        }
+        let mut value = SourceResult {
+            query: input.query,
+            results,
+            truncated,
+        };
+        while serde_json::to_vec(&value)
+            .map_err(|_| "invalid_search_response")?
+            .len()
+            > MAX_SOURCE_RESULT_BYTES
+        {
+            value.results.pop().ok_or("invalid_search_response")?;
+            value.truncated = true;
+        }
+        Ok(value)
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+        #[test]
+        fn public_search_source_is_fixed_and_returns_bounded_inert_leads() {
+            let query = "public index funds";
+            let url = search_url(query, "fixture-key").unwrap();
+            assert_eq!(
+                url.as_str(),
+                "https://api.search.brave.com/res/v1/web/search?q=public+index+funds&count=5"
+            );
+            let input = SourceInput {
+                query: query.into(),
+            };
+            let body = json!({"web":{"results":[
+                {"url":"https://example.org/reference","title":"Reference","description":"中".repeat(161)},
+                {"url":"file:///private.txt","title":"Not a public source","description":"invalid"}
+            ]}});
+            let value = result(input.clone(), body.to_string().as_bytes()).unwrap();
+            assert_eq!(value.query, query);
+            assert_eq!(value.results.len(), 1);
+            assert_eq!(value.results[0].snippet.chars().count(), 160);
+            assert!(value.truncated);
+            assert!(result(input.clone(), b"not JSON").is_err());
+            assert!(result(input.clone(), b"{\"web\":{\"results\":false}}").is_err());
+            assert!(result(input, &vec![b' '; MAX_BYTES + 1]).is_err());
+        }
+    }
+}
+
+#[cfg(feature = "extensions")]
+pub(super) use source::{
+    host_transport as source_host_transport, search as search_source,
+    search_host as search_source_host, use_host_transport as use_host_source_transport,
+};
 
 pub async fn fetch(raw: &str) -> Result<Value, String> {
     tokio::time::timeout(DEADLINE, fetch_inner(raw))

@@ -4,7 +4,7 @@
 //! result before it becomes visible.
 use super::{
     activity_changed, audit, clock, disable, effects, file_tasks, get, host, installed,
-    model_tasks, pairs, revision, save_storage, services, storage, tasks, with_db,
+    model_tasks, pairs, revision, save_storage, services, source_tasks, storage, tasks, with_db,
 };
 use crate::{data::ext_inputs, domain::meal::Day};
 use navi_extensions::{
@@ -79,6 +79,7 @@ struct Accepted {
     outputs: Outputs,
     storage: Map<String, Value>,
     action_failed: bool,
+    action_error: Option<String>,
 }
 fn results() -> Signal<Results> {
     global::<Results>()
@@ -587,6 +588,7 @@ pub fn run_action(target: &ActionTarget) -> Result<(), String> {
                     })
                 {
                     accepted.action_failed = false;
+                    accepted.action_error = None;
                 }
             });
         }
@@ -730,6 +732,7 @@ fn dispatch(id: &str) {
         let mut reads = 0;
         let mut external_used = false;
         let mut failure = None;
+        let mut failure_reason = None;
         let mut applied = false;
         let mut audited = false;
         // Every step is freshly sandboxed. Query storage and mount state are
@@ -892,7 +895,7 @@ fn dispatch(id: &str) {
                                 }
                                 Err(model_tasks::Failure::Failed(message)) => {
                                     if valid(&work) {
-                                        crate::ui::toast::show_toast(message, None);
+                                        failure_reason = Some(message);
                                         failure = Some("model-task-failed");
                                     } else {
                                         audit_external(&work, "model-task-discarded");
@@ -950,10 +953,69 @@ fn dispatch(id: &str) {
                                 }
                                 Err(file_tasks::Failure::Failed(message)) => {
                                     if valid(&work) {
-                                        crate::ui::toast::show_toast(message, None);
+                                        failure_reason = Some(message);
                                         failure = Some("file-task-failed");
                                     } else {
                                         audit_external(&work, "file-task-discarded");
+                                    }
+                                    break;
+                                }
+                            }
+                        }
+                        Some(Effect::Source { id, task, input }) => {
+                            if work.action.is_none()
+                                || reads != 0
+                                || external_used
+                                || inputs.storage != private
+                                || !work.key.grants.contains(&Permission::SourceTasks)
+                            {
+                                failure = Some("source-task-failed");
+                                break;
+                            }
+                            let Some(declared) = manifest.source_task(&task).cloned() else {
+                                failure = Some("source-task-failed");
+                                break;
+                            };
+                            external_used = true;
+                            let source = crate::domain::extension_proposal::ExtensionReceipt {
+                                id: manifest.id.clone(),
+                                name: manifest.name.clone(),
+                                version: manifest.version.clone(),
+                            };
+                            let guard_work = work.clone();
+                            let guard_storage = private.clone();
+                            let result =
+                                source_tasks::request(source, &declared, input, move || {
+                                    external_work_current(&guard_work, &guard_storage)
+                                })
+                                .await;
+                            match result {
+                                Ok(value) => {
+                                    if lifecycle() != nsh_core::platform::Lifecycle::Active
+                                        || !valid(&work)
+                                        || !storage(&work.id)
+                                            .is_ok_and(|current| current == private)
+                                    {
+                                        audit_external(&work, "source-task-discarded");
+                                        break;
+                                    }
+                                    audit_external(&work, "source-task-completed");
+                                    event = Some(Interaction::SourceResult { id, task, value });
+                                }
+                                Err(source_tasks::Failure::Cancelled) => {
+                                    audit_external(&work, "source-task-cancelled");
+                                    break;
+                                }
+                                Err(source_tasks::Failure::Discarded) => {
+                                    audit_external(&work, "source-task-discarded");
+                                    break;
+                                }
+                                Err(source_tasks::Failure::Failed(message)) => {
+                                    if valid(&work) {
+                                        failure_reason = Some(message);
+                                        failure = Some("source-task-failed");
+                                    } else {
+                                        audit_external(&work, "source-task-discarded");
                                     }
                                     break;
                                 }
@@ -1083,15 +1145,19 @@ fn dispatch(id: &str) {
                                 })
                             {
                                 accepted.action_failed = true;
+                                accepted.action_error = failure_reason;
                             }
                         });
                     }
                 } else {
                     crate::ui::toast::show_toast(
-                        crate::i18n::catalog::copy(
-                            "Could not complete the extension action.",
-                            "未能完成扩展操作。",
-                        ),
+                        failure_reason.unwrap_or_else(|| {
+                            crate::i18n::catalog::copy(
+                                "Could not complete the extension action.",
+                                "未能完成扩展操作。",
+                            )
+                            .to_owned()
+                        }),
                         None,
                     );
                 }
@@ -1143,6 +1209,7 @@ fn accept(work: &Work, outputs: Outputs, storage: Map<String, Value>) {
                 outputs,
                 storage,
                 action_failed: false,
+                action_error: None,
             },
         ));
     });
@@ -1177,11 +1244,11 @@ pub fn accepted_ticket(id: &str, slot: Slot, scope: &Scope) -> Option<u64> {
 }
 /// Full pages and settings disclose their own request state. Failed owner
 /// actions retain the last accepted view and show a local error.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub enum PageStatus {
     Loading,
     Failed,
-    ActionFailed,
+    ActionFailed { reason: Option<String> },
 }
 pub fn page_status(id: &str, slot: Slot, scope: &Scope) -> Option<PageStatus> {
     global::<QueueState>().with(|_| ());
@@ -1197,9 +1264,13 @@ pub fn page_status(id: &str, slot: Slot, scope: &Scope) -> Option<PageStatus> {
     if let Some(failed) = results().with(|r| {
         r.0.iter()
             .find(|(owner, s, context, _)| owner == id && *s == slot && context == scope)
-            .map(|(_, _, _, accepted)| accepted.action_failed)
+            .map(|(_, _, _, accepted)| {
+                accepted.action_failed.then(|| PageStatus::ActionFailed {
+                    reason: accepted.action_error.clone(),
+                })
+            })
     }) {
-        return failed.then_some(PageStatus::ActionFailed);
+        return failed;
     }
     let work = QUEUE.with(|q| q.borrow().latest.get(&(id.to_owned(), slot)).cloned());
     let Some(work) = work.filter(|work| &work.key.inputs.scope == scope && valid(work)) else {

@@ -35,7 +35,8 @@ declare namespace NaviExtension {
     | "observe-events"
     | "publish-services"
     | "model-tasks"
-    | "file-tasks";
+    | "file-tasks"
+    | "source-tasks";
   type Slot =
     | "today-cards"
     | "today-suggestions"
@@ -226,11 +227,18 @@ declare namespace NaviExtension {
     task: string;
     file: PickedTextFile;
   };
+  type SourceResult = {
+    type: "source-result";
+    id: string;
+    task: string;
+    value: PublicSearchResult;
+  };
   type Interaction =
     | { type: "action"; id: string; payload?: Json }
     | QueryResult
     | ModelResult
-    | FileResult;
+    | FileResult
+    | SourceResult;
   type PageRequest = { offset: number; limit: number };
   type Page<T> = PageRequest & { total: number; items: T[] };
   type Query =
@@ -349,7 +357,8 @@ declare namespace NaviExtension {
     | { type: "query"; id: string; query: Query }
     | { type: "command"; command: Command }
     | { type: "model"; id: string; task: string; input: ModelValues }
-    | { type: "file"; id: string; task: string };
+    | { type: "file"; id: string; task: string }
+    | { type: "source"; id: string; task: string; input: PublicSearchInput };
   // Read-only query results, produced by the owning native domain.
   /** Exact ledger-derived CNY net expense totals, including signed refunds.
    * from/to are inclusive civil dates. The total and category_count include all
@@ -532,6 +541,15 @@ declare namespace NaviExtension {
     label: string;
     extensions: ("txt" | "md" | "csv" | "tsv" | "json")[];
     max_bytes: number;
+  };
+  /** Public source lookup; the provider, endpoint and credentials stay in the host. */
+  type SourceTask = { id: string; label: string; source: "public-search" };
+  type PublicSearchInput = { query: string };
+  type PublicSearchHit = { title: string; url: string; snippet: string };
+  type PublicSearchResult = {
+    query: string;
+    results: PublicSearchHit[];
+    truncated: boolean;
   };
   type ServiceCallResult = {
     provider: string;
@@ -824,6 +842,8 @@ declare namespace NaviExtension {
     model_tasks?: ModelTask[];
     /** Native confirmation and system picker are required for every file task. */
     file_tasks?: FileTask[];
+    /** Disclosed public-source lookup tasks; each requires a current owner confirmation. */
+    source_tasks?: SourceTask[];
     inputs?: {
       transactions_days?: number;
       /** Inclusive authorized history window, at most 366 days. Each query is <=90. */

@@ -30,6 +30,8 @@ use serde_json::{Value, json};
 use super::{assistant_store as store, assistant_tools, assistant_web, clock, db, settings, tasks};
 use crate::domain::account::Provider;
 pub use assistant_tools::label as tool_label;
+#[cfg(feature = "extensions")]
+pub(crate) use assistant_web::BRAVE_SEARCH_URL as PUBLIC_SEARCH_DESTINATION;
 use store::{ActionOutcome, ActionStatus, Memory, Message, Role, Session, Status};
 pub use store::{PendingAction, PendingKind};
 
@@ -372,6 +374,31 @@ pub fn set_search_key(value: &str) -> Result<(), String> {
     Storage::set_item(SEARCH_KEY, value).map_err(|_| "search_key_storage")?;
     state().update(|s| s.search_key = value.into());
     Ok(())
+}
+#[cfg(feature = "extensions")]
+pub(crate) fn use_host_public_search_transport() {
+    assistant_web::use_host_source_transport();
+}
+
+/// The extension source task sends one explicitly approved query to the
+/// configured native search provider. Dropping the future aborts the worker.
+#[cfg(feature = "extensions")]
+pub(super) async fn run_public_search(
+    input: navi_extensions::SourceInput,
+    key: String,
+) -> Result<navi_extensions::SourceResult, String> {
+    if assistant_web::source_host_transport() {
+        return assistant_web::search_source_host(input, key).await;
+    }
+    let worker = runtime()?.spawn(assistant_web::search_source(input, key));
+    struct AbortWorker(tokio::task::AbortHandle);
+    impl Drop for AbortWorker {
+        fn drop(&mut self) {
+            self.0.abort();
+        }
+    }
+    let _abort = AbortWorker(worker.abort_handle());
+    worker.await.map_err(|_| "web_unavailable".to_owned())?
 }
 pub fn dismiss_pending(expected: &str) -> Result<(), String> {
     if busy() {

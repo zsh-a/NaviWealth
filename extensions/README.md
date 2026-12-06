@@ -511,6 +511,50 @@ the ordinary native editor and explicitly confirm the draft. A later file
 selection replaces the preview; no file content is stored persistently by
 the extension.
 
+### Search a public source with owner consent
+
+For a feature that benefits from public references, declare up to four
+`source_tasks` and the separate, default-off `source-tasks` permission.
+The supported source is `public-search`. For example:
+
+```json
+"source_tasks": [{
+  "id": "lookup", "label": "Look up public references",
+  "source": "public-search"
+}]
+```
+
+Only a direct owner action may request a declared task. Return the source
+effect alone, with a nonempty trimmed query of at most 160 characters and
+no control characters:
+
+```ts
+return { effect: { type: "source", id: "public-search", task: "lookup",
+  input: { query: ownerInput.trim() } } };
+```
+
+The native request sheet discloses the exact query and fixed provider
+before sending. The owner must have configured the app's public search
+key and approve each request. Extensions cannot read the key, choose
+an endpoint, provide headers or fetch an arbitrary URL. Cancellation
+before approval sends nothing; a running lookup may be stopped.
+
+A checked `source-result` interaction carries the exact query, a bounded
+list of up to five `{title,url,snippet}` results and a `truncated` flag.
+Titles and snippets are at most 160 characters, URLs at most 2,048 bytes.
+These are untrusted public leads, not verified facts or downloaded pages.
+The callback may return only views and transient state; it cannot chain
+another effect, publication or write. Include an owner-action sample and
+a synthetic result with the same ID, task and query for each declaration.
+Sample checking makes no real network request.
+
+`public-reference-search` is an installable example. Enter and save a
+keyword phrase, tap **查阅公开资料** and approve the native request. The page
+shows the returned lead titles, snippets and source addresses without
+making them clickable. Long addresses are explicitly identified as a
+140-character preview. Editing the keyword clears the previous result;
+there is no persistent extension cache or automatic requery.
+
 ### Host query and command examples
 
 `asset-overview` requests the current `portfolio` under the `read-portfolio`
@@ -611,6 +655,7 @@ use the ordinary capture editor and never commit without confirmation.
 | `file-note-import` | Installable owner-picked text-file preview and unchanged, independently confirmed note draft |
 | `health-overview` | Installable health observation and owner-confirmed weight draft |
 | `merchant-rules` | Selected statement-row enrichment with an explicit merchant rule |
+| `public-reference-search` | Installable owner-consented public search and bounded inert reference leads |
 | `records-overview` | Installable Records tab provider with date/kind/search filters, exact detail and native actions |
 | `review-note-ai` | Installable consented model task and optional owner-confirmed review note draft |
 | `scoped-analysis` | Scoped Review, holding and saved-record snapshot views |

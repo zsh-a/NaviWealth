@@ -77,6 +77,8 @@ fn start_root(
     // Tests never depend on reaching the public quote and FX providers.
     naviwealth_app::disable_live_market_data();
     naviwealth_app::use_host_model_transport();
+    #[cfg(feature = "extensions")]
+    naviwealth_app::use_host_public_search_transport();
     let storage = MemoryStorage::new(entries);
     let mut config = EngineConfig::new(Root::of::<App>());
     config.clock = clock;

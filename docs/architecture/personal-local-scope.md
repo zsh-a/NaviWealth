@@ -95,8 +95,10 @@ features. The migration became a reduced rewrite, not a port.
    - **No native extension code or shell.** Packages cannot contain native
      executable plugins or access a device shell. Interpreting scripts avoids
      Android's restrictions on executing code from app-writable storage.
-   - **Network by consent.** Any future general network effect must be an
-     explicit, allowlisted and foreground-only grant.
+   - **Network by consent.** Declared source tasks use fixed allowlisted
+     host adapters, a separate grant and explicit per-call foreground
+     consent. The current public search source reuses the existing Brave
+     connection; arbitrary network access and script-visible keys are excluded.
    - **Backups.** Packages, grants and extension data enter encrypted backups;
      extension credentials stay in app-private storage outside backups.
 

@@ -108,6 +108,10 @@ mod enabled {
                 "Allow assistant to call read-only tools",
                 "允许对话调用只读工具",
             ),
+            Permission::SourceTasks => copy(
+                "Search public sources (confirmation required)",
+                "搜索公开资料（须逐次确认）",
+            ),
             Permission::FileTasks => copy(
                 "Read text files you pick (confirmation required)",
                 "读取你选择的文本文件（须逐次确认）",
@@ -305,6 +309,22 @@ mod enabled {
 
     /// Disclose the actual requested window and categories, not just the grant name.
     pub(crate) fn permission_description(manifest: &Manifest, p: Permission) -> String {
+        if p == Permission::SourceTasks {
+            return format!(
+                "{}\n{}\n{}",
+                permission_label(p),
+                copy(
+                    "Every query is reviewed before sending to your configured Brave Search connection.",
+                    "每次向已配置的 Brave Search 连接发送查询前均须审核。"
+                ),
+                manifest
+                    .source_tasks
+                    .iter()
+                    .map(|task| format!("{} · {}", task.label, task.id))
+                    .collect::<Vec<_>>()
+                    .join(" · ")
+            );
+        }
         if p == Permission::FileTasks {
             return format!(
                 "{}\n{}",
@@ -523,6 +543,12 @@ mod enabled {
             rows.push((
                 copy("Statement importer", "账单导入器").into(),
                 importer.extensions.join(", "),
+            ));
+        }
+        for task in &manifest.source_tasks {
+            rows.push((
+                copy("Public search task", "公开搜索任务").into(),
+                task.label.clone(),
             ));
         }
         for task in &manifest.file_tasks {
@@ -1572,6 +1598,11 @@ mod enabled {
             "model-review-discarded" => copy("Event review discarded", "丢弃事件解读"),
             "model-review-failed" => copy("Event review failed", "事件解读失败"),
             "model-review-completed" => copy("Event review completed", "事件解读完成"),
+            "source-task-requested" => copy("Public search sent", "已发送公开搜索"),
+            "source-task-cancelled" => copy("Public search cancelled", "已取消公开搜索"),
+            "source-task-discarded" => copy("Public search discarded", "已丢弃公开搜索结果"),
+            "source-task-failed" => copy("Public search failed", "公开搜索失败"),
+            "source-task-completed" => copy("Public search completed", "公开搜索完成"),
             "file-task-requested" => copy("File selection opened", "已打开文件选择"),
             "file-task-cancelled" => copy("File selection cancelled", "已取消文件选择"),
             "file-task-discarded" => copy("File selection discarded", "已丢弃文件选择"),

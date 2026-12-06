@@ -836,6 +836,27 @@ native authoring flow from the remaining planned runtime contributions.
   historical input/result as data, never the original prompt as instructions.
   Widening or changing a task requires a fresh grant. A separate owner tap
   may prepare a normal record draft.
+- **Read-only public source tasks.** Declare up to four `source_tasks`
+  with the default-off `source-tasks` permission. The current source
+  `public-search` uses the already configured owner-owned Brave Search key
+  and the fixed native HTTPS search endpoint. A direct owner action emits
+  `effect:{type:"source",id,task,input:{query}}` (nonempty trimmed query,
+  at most 160 characters, no controls). Native review shows the exact
+  query and provider/destination; Search sends one bounded GET, with a
+  25-second deadline, at most 1 MiB transport response, no redirect or
+  retry, and without exposing credentials to scripts. Stop, backgrounding,
+  a changed key/grant/snapshot or stale mount discards late results. Model
+  and source tasks use the same native consent/cancellation controller;
+  all external tasks share the exclusive invocation gate.
+  `source-result` carries the same query, up to five untrusted public leads
+  (title/snippet <=160 characters, inert URL <=2048 bytes), and a truncation
+  flag; the entire typed result is <=16 KiB. The continuation can render
+  views or transient state only. No automatic external chaining, data
+  writes or fact publication. Task checks use synthetic matching id/task
+  and query pairs; installation never contacts the provider. Audit is
+  metadata-only (schema 39); grants and package contracts enter backups,
+  but live queries/results are not retained by execution, and the search
+  key is outside backups.
 - **Generic file tasks.** Declare up to four `file_tasks` with the
   separate default-off `file-tasks` permission. Each has an id, label,
   declared suffixes from txt/md/csv/tsv/json and a 1–65536 byte limit.

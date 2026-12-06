@@ -402,11 +402,12 @@ fn extension_flow() -> Option<AnyElement> {
     Some(
         dynamic(|| {
             let installed = crate::data::extensions::installed();
-            let model_review = installed.iter().any(|e| {
+            let external_actions = installed.iter().any(|e| {
                 e.enabled
                     && e.ready
                     && (e.granted.contains(&Permission::ModelCalls)
                         || e.granted.contains(&Permission::ModelTasks)
+                        || e.granted.contains(&Permission::SourceTasks)
                         || e.granted.contains(&Permission::AssistantTools))
             });
             let rows = installed
@@ -432,6 +433,7 @@ fn extension_flow() -> Option<AnyElement> {
                                 | Permission::PublishServices
                                 | Permission::ModelTasks
                                 | Permission::FileTasks
+                                | Permission::SourceTasks
                                 | Permission::ProposeRecords => {
                                     return crate::pages::extensions_page::permission_description(
                                         e.manifest(),
@@ -523,10 +525,10 @@ fn extension_flow() -> Option<AnyElement> {
                         .min_h(px(44.0))
                         .child(icon(Icon::Bolt, 18.0, color::MUTED))
                         .child(
-                            text(if model_review {
+                            text(if external_actions {
                                 copy(
-                                    "Extensions · local and approved model actions",
-                                    "扩展 · 本机与已授权模型操作",
+                                    "Extensions · local and approved external actions",
+                                    "扩展 · 本机与已授权外部操作",
                                 )
                             } else {
                                 copy("Extensions · local only", "扩展 · 仅本机")

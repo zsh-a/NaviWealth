@@ -140,6 +140,18 @@ and Undo works through the normal record path. The extension retains the
 selection temporarily; preview samples contain synthetic text, and no
 arbitrary filesystem access is granted.
 
+## Public reference search example
+
+`public-reference-search.nwx` is an installable **公开资料查阅**
+extension. Configure the existing Brave Search connection, grant
+`source-tasks`, enter a public query and tap the search action. The native
+review displays the actual query and fixed provider destination; cancel
+sends nothing. The extension displays up to five bounded, unverified
+public-source leads with inert source URLs. Editing the query invalidates
+the earlier result. Selection, results and query are transient, not saved
+as records or facts. No provider key or general network primitive is
+available to the script; package samples never contact the provider.
+
 ## Native controls and state
 
 A package declares a control in a `settings` or `extension-page` view, for example:

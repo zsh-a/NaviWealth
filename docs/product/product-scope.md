@@ -291,8 +291,11 @@ connectivity, credentials, storage, model transport and backup.
   review; they do not commit on execution. A `read-records` event-kind grant
   explicitly includes visible native timeline events; pair-granted publication
   and direct shared-kind APIs remain separately authorized. The target platform
-  also permits broader domain queries and draft commands and allowlisted
-  network effects. These are capability goals. Declared typed model tasks
+  also permits broader domain queries and draft commands and additional
+  allowlisted data sources. The first read-only source task is public
+  search through the existing configured Brave connection: separate
+  default-off grant, per-call query/destination review, bounded unverified
+  leads and no raw network or credentials. Declared typed model tasks
   require a separate default-off grant and native per-call review of the
   exact data, prompt and destination. Checked results return only to views
   and transient state and are saved as local conversation receipts; any
@@ -340,8 +343,9 @@ connectivity, credentials, storage, model transport and backup.
   namespaced storage; scoped, date-bounded local reads; drafts that pass
   existing domain validation and the ordinary Confirm and save; and files
   only when the owner picks them. Model tasks require the configured profile
-  and explicit per-call consent. Future network effects must use a declared
-  allowlisted destination, explicit consent and bounded foreground execution.
+  and explicit per-call consent. Source tasks use declared allowlisted native
+  adapters (currently public search), explicit consent and bounded foreground
+  execution; extensions cannot choose arbitrary network destinations.
   Extensions cannot run in the background or on a
   schedule, read another extension's private data or ungranted facts, or write
   core business data directly. The platform requires time, memory and step

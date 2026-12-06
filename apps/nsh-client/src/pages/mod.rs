@@ -46,6 +46,8 @@ mod settings_model;
 mod settings_restore;
 pub(crate) mod settings_status;
 mod settings_updates;
+#[cfg(feature = "extensions")]
+pub(crate) mod source_task_review;
 pub(crate) mod today;
 mod week_review;
 

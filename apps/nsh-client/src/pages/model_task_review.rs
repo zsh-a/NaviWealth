@@ -34,6 +34,7 @@ fn field(label: &'static str, value: String) -> impl IntoElement {
 
 fn sheet(review: Review) -> AnyElement {
     let ticket = review.ticket;
+    let review = review.details;
     let phase = move || {
         model_tasks::review()
             .filter(|data| data.ticket == ticket)

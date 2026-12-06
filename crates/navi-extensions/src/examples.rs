@@ -33,6 +33,10 @@ pub const REVIEW_NOTE_AI: &[u8] = include_bytes!("../examples/review-note-ai.nwx
 /// 文件笔记导入: installable owner-picked text file and exact note proposal.
 pub const FILE_NOTE_IMPORT: &[u8] = include_bytes!("../examples/file-note-import.nwx");
 
+/// 公开资料查阅: owner-consented public-source search with inert reference leads.
+pub const PUBLIC_REFERENCE_SEARCH: &[u8] =
+    include_bytes!("../examples/public-reference-search.nwx");
+
 pub const BUILT_INS: [&[u8]; 4] = [
     SUBSCRIPTIONS,
     GENERAL_EVENTS,
@@ -42,7 +46,7 @@ pub const BUILT_INS: [&[u8]; 4] = [
 
 #[cfg(test)]
 mod tests {
-    const GENERATED: [&[u8]; 17] = [
+    const GENERATED: [&[u8]; 18] = [
         super::SUBSCRIPTIONS,
         super::GENERAL_EVENTS,
         super::BUDGET_SPENDING,
@@ -54,6 +58,7 @@ mod tests {
         super::CHECKLIST_REVIEW,
         super::REVIEW_NOTE_AI,
         super::FILE_NOTE_IMPORT,
+        super::PUBLIC_REFERENCE_SEARCH,
         include_bytes!("../examples/caffeine.nwx"),
         include_bytes!("../examples/ccb-import.nwx"),
         include_bytes!("../examples/typed-charts.nwx"),

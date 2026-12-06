@@ -53,6 +53,9 @@ fn mount_labels(manifest: &navi_extensions::Manifest) -> Vec<&'static str> {
     {
         labels.push(copy("Shared services", "共享服务"));
     }
+    if !manifest.source_tasks.is_empty() {
+        labels.push(copy("Public source search", "公开资料搜索"));
+    }
     if !manifest.file_tasks.is_empty() {
         labels.push(copy("Picked text files", "所选文本文件"));
     }
@@ -92,8 +95,8 @@ fn proposal_details(draft: &ExtensionDraft) -> impl IntoElement {
         .collect::<Vec<_>>();
     let matches = |key: &str| manifest.permissions.iter().any(|p| p.key() == key);
     let mut excludes = vec![copy(
-        "Other extensions’ private data · model credentials · direct internet access",
-        "其他扩展私有数据 · 模型凭据 · 直接联网",
+        "Other extensions’ private data · model and search credentials · direct internet access",
+        "其他扩展私有数据 · 模型与搜索凭据 · 直接联网",
     )];
     if !matches("read-finance") {
         excludes.push(copy("Finance transactions", "财务交易"));
@@ -132,6 +135,9 @@ fn proposal_details(draft: &ExtensionDraft) -> impl IntoElement {
     }
     if !matches("import-file") {
         excludes.push(copy("Picked statement files", "所选账单文件"));
+    }
+    if !matches("source-tasks") {
+        excludes.push(copy("Public search requests", "公开搜索请求"));
     }
     if !matches("file-tasks") {
         excludes.push(copy("Generic picked text files", "通用所选文本文件"));

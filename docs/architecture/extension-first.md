@@ -333,10 +333,22 @@ assistant subject to the same capabilities and request scope. Read-only tools
 return named facts/results; any future proposal capability must reuse the
 trusted draft and confirmation path.
 
-External network effects, where authorized by Product Scope, are explicit,
-allowlisted, consent-bound and foreground-only. They use native transport with
-bounded destinations, duration, response size and request counts. Scripts have
-no ambient `fetch`, sockets, credential access, filesystem or device shell.
+External source tasks implement the allowlisted network boundary through
+declared host adapters, not arbitrary destinations. Up to four
+`source_tasks` require the default-off `source-tasks` permission.
+The first source is `public-search`, reusing the owner's configured Brave
+Search connection and existing fixed native HTTPS endpoint. A current owner
+button supplies one bounded query; the native review identifies the exact
+query and destination before explicit Send. The host makes one read-only
+request, bounded in duration, transport bytes and typed result size, without
+redirects, retries or script-controlled credentials. A checked result carries
+up to five public search leads, with inert source URLs and explicit
+truncation. They are unverified evidence, not facts. The continuation can
+only update views and transient state. Cancelling, revoking, changing the
+connection or losing the foreground lease drops late results. The script
+has no ambient `fetch`, sockets, arbitrary URLs, credential access,
+filesystem or device shell. Further source adapters need their own concrete
+product permission and bounded typed contracts.
 Generic file tasks implement the owner-picked boundary. An extension declares
 up to four `file_tasks` and needs the separate default-off `file-tasks`
 grant. A direct current button may request one task; native review names
@@ -351,7 +363,8 @@ malformed results are discarded. No live file content enters package
 samples, audit or backup simply because it was read. Installation checks
 synthetic request/result pairs without opening a picker. Device connections
 stay native. Host-mediated event AI reviews, assistant tools and statement
-importers remain useful; allowlisted network effects are still pending.
+importers remain useful. Additional external sources beyond public search
+remain capability-specific work.
 
 ### Services And Composition
 

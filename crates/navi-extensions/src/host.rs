@@ -1284,6 +1284,87 @@ mod tests {
     };
 
     #[test]
+    fn source_task_requests_and_synthetic_results_use_the_checked_view_runtime() {
+        use serde_json::json;
+
+        let host = Host::start(Limits::default());
+        let package = crate::source_task::tests::package();
+        let grants = [Permission::SourceTasks];
+        let request = &package.samples[0];
+        let result = &package.samples[1];
+
+        assert!(
+            host.check(package.clone())
+                .wait()
+                .unwrap()
+                .unwrap()
+                .previews()
+                .contains(&result.expected)
+        );
+        host.activate(package.clone()).wait().unwrap().unwrap();
+        for sample in &package.samples {
+            let output = host
+                .run_interaction(
+                    "source-test",
+                    Slot::ExtensionPage,
+                    sample.inputs.clone(),
+                    &grants,
+                    &[],
+                    sample.event.clone().unwrap(),
+                )
+                .wait()
+                .unwrap()
+                .unwrap();
+            assert_eq!(output, sample.expected);
+        }
+        let run_direct = |event: Option<&Interaction>, inputs: Inputs, grants: &[Permission]| {
+            run(
+                &package.manifest,
+                &package.script,
+                Invocation {
+                    slot: Slot::ExtensionPage,
+                    event,
+                },
+                inputs,
+                grants,
+                None,
+                Limits::default(),
+            )
+        };
+        let mut automatic = request.inputs.clone();
+        automatic.state.insert("automatic".into(), json!(true));
+        assert!(matches!(
+            run_direct(None, automatic, &grants),
+            Err(ExtError::InvalidOutput(_))
+        ));
+        assert!(matches!(
+            run_direct(request.event.as_ref(), request.inputs.clone(), &[]),
+            Err(ExtError::InvalidOutput(_))
+        ));
+        assert!(matches!(
+            run_direct(result.event.as_ref(), result.inputs.clone(), &[]),
+            Err(ExtError::InvalidInput(_))
+        ));
+        for (query, invalid_input) in [("again", false), ("write", false), ("", true)] {
+            let event = Interaction::SourceResult {
+                id: "lookup".into(),
+                task: "search".into(),
+                value: crate::SourceResult {
+                    query: query.into(),
+                    results: vec![],
+                    truncated: false,
+                },
+            };
+            let err = run_direct(Some(&event), result.inputs.clone(), &grants).unwrap_err();
+            if invalid_input {
+                assert!(matches!(err, ExtError::InvalidInput(_)));
+            } else {
+                assert!(matches!(err, ExtError::InvalidOutput(_)));
+            }
+        }
+    }
+
+    #[test]
     fn file_task_requests_and_synthetic_results_use_the_checked_view_runtime() {
         use serde_json::json;
 

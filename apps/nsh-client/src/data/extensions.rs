@@ -18,6 +18,7 @@ use super::{clock, db, tasks};
 
 mod assistant_tool;
 pub use assistant_tool::RegisteredTools;
+mod consent;
 mod controls;
 mod effects;
 pub(crate) mod emissions;
@@ -29,6 +30,7 @@ mod events;
 pub(crate) mod file_tasks;
 mod hooks;
 pub(crate) mod model_tasks;
+pub(crate) mod source_tasks;
 pub(crate) use hooks::{after_commit, cancel_undo};
 pub use hooks::{hook_suggestions, resolve_hook};
 mod export;
@@ -128,7 +130,7 @@ fn with_db<T>(f: impl FnOnce(&rusqlite::Connection) -> rusqlite::Result<T>) -> R
 
 /// Native external tasks share the same exclusive owner-interaction gate.
 pub(crate) fn external_busy() -> bool {
-    model_tasks::busy() || file_tasks::busy()
+    model_tasks::busy() || file_tasks::busy() || source_tasks::busy()
 }
 
 /// These capabilities reach a new owner-selected boundary, so even a fresh
@@ -149,6 +151,7 @@ pub fn default_install_grant(permission: Permission) -> bool {
             | Permission::PublishServices
             | Permission::ModelTasks
             | Permission::FileTasks
+            | Permission::SourceTasks
             | Permission::ModelCalls
     )
 }
@@ -249,6 +252,7 @@ async fn activate(package: Package) -> Result<(), String> {
 pub fn suspend_for_restore() {
     model_tasks::discard();
     file_tasks::discard();
+    source_tasks::discard();
     EPOCH.with(|epoch| epoch.set(epoch.get() + 1));
     runtime::reset();
     foreground::reset();
