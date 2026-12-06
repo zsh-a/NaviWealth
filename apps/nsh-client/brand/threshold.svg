@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256"
+     role="img" aria-labelledby="threshold-title threshold-description">
+  <title id="threshold-title">NaviWealth — Threshold</title>
+  <desc id="threshold-description">Two mirrored upright forms frame an open passage.</desc>
+  <g id="mark" fill="#11131F">
+    <path d="M 52 78 Q 52 72 58 69 L 107 45 Q 113 42 113 49
+        V 174 Q 113 180 107 183 L 58 207 Q 52 210 52 203 Z"/>
+    <path d="M 52 78 Q 52 72 58 69 L 107 45 Q 113 42 113 49
+        V 174 Q 113 180 107 183 L 58 207 Q 52 210 52 203 Z"
+          transform="translate(256 0) scale(-1 1)"/>
+  </g>
+</svg>

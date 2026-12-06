@@ -510,19 +510,23 @@ never marks a gain.
   Dark uses tone and edges without shadows.
 - **Spacing:** the 4 pt scale; page gutter 20, card inset 18, hairlines 0.5 pt.
 
-## App mark: Folio · 页间
+## App mark: Threshold · 门径
 
-The app mark is two turning pages with a parallel diagonal channel,
-drawn as two filled paths in [`brand/folio.svg`](brand/folio.svg). It keeps
-the Ink & Daylight ink `#1C1D1A` and warm canvas `#F4F3EF`; recoloring the
-mark for Instrument is a separate change that regenerates the icon. The open space
-between the pages is part of the mark; preserve it at small sizes. Inverse
-and launcher versions reuse the same paths, without gradients or textures.
+Two mirrored upright forms frame an open passage. The architectural silhouette
+expresses a stable personal space and an entrance to the owner's evolving
+capabilities. The central channel is part of the silhouette; keep it open at
+small sizes. The mark is independent of a letter, domain or technology.
+
+[`brand/threshold.svg`](brand/threshold.svg) is the monochrome vector master.
+Use deep ink `#11131F` on light surfaces and moon white `#F3F5F9` on dark
+surfaces. The launcher uses moon white on the opaque ink field `#161722`.
+All versions share the same mirrored geometry, without gradients, textures
+or shadows.
 
 Run `rtk proxy python3 tool/render-nsh-brand.py` from the repository to
-export the full-square [`brand/icon-folio.svg`](brand/icon-folio.svg) and
+export the full-square [`brand/icon-threshold.svg`](brand/icon-threshold.svg) and
 1024 px [`icon.png`](icon.png) used by the Android release workflow, plus
-mask and 16–64 px review renders in `.impeccable/review/folio-refined/`.
+mask and 16–64 px review renders in `.impeccable/review/threshold/`.
 Presentation corners are previews; the exported icon has a complete opaque
 background. Edit the master and regenerate rather than editing the PNG.
 Desktop raster previews do not establish Android launcher or adaptive-icon
