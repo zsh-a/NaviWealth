@@ -75,10 +75,12 @@ pub enum Route {
         selection: navi_extensions::ReviewSelection,
         area: navi_extensions::ReviewArea,
     },
-    /// Calendar navigation from a scoped Review extension. A pushed native
-    /// day view does not replace the owner's selected Records provider.
+    /// Native recovery for a semantic Records day entry.
     #[cfg(feature = "extensions")]
-    ReviewRecordsDay(Day),
+    RecordsDay {
+        day: Day,
+        filter: RecordsFocus,
+    },
     /// Exact-day native note editor opened by a Review extension.
     #[cfg(feature = "extensions")]
     ReviewNoteDay(Day),
@@ -117,6 +119,13 @@ pub enum Tab {
     Records,
     Assets,
     Review,
+}
+
+/// The semantic day entry used by Today spending and Review calendars.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RecordsFocus {
+    All,
+    Transactions,
 }
 
 impl Tab {
@@ -284,6 +293,51 @@ pub fn open_extension_page(
         route: route.into(),
         params: params.clone(),
     })
+}
+
+/// Open the selected Records provider's declared day entry, with native
+/// recovery when it lacks the capability, grant or exact date window.
+/// This pushes over the invoking page; callers choose whether to switch tabs.
+#[cfg(feature = "extensions")]
+pub fn open_records_day(day: Day, filter: RecordsFocus) {
+    use crate::data::{clock, extensions};
+    use navi_extensions::{EntryPointKind, PageTab, Permission, RouteParam};
+    use std::collections::BTreeMap;
+
+    let provider = extensions::tab_provider::available(PageTab::Records)
+        .and_then(|id| extensions::get(&id))
+        .filter(|ext| ext.granted.contains(&Permission::ReadRecords))
+        .and_then(|ext| {
+            let manifest = ext.manifest();
+            let spec = manifest.inputs.records.as_ref()?;
+            let today = clock::today();
+            if !spec.day_index
+                || !(today.plus_days(1 - i32::from(spec.days))..=today).contains(&day)
+            {
+                return None;
+            }
+            let route = manifest.entry_point(EntryPointKind::RecordsDay)?;
+            Some((manifest.id.clone(), route.to_owned()))
+        });
+    if let Some((id, route)) = provider {
+        let params = BTreeMap::from([
+            ("day".into(), RouteParam::Text(day.to_string())),
+            (
+                "filter".into(),
+                RouteParam::Text(
+                    match filter {
+                        RecordsFocus::All => "all",
+                        RecordsFocus::Transactions => "transaction",
+                    }
+                    .into(),
+                ),
+            ),
+        ]);
+        if open_extension_page(&id, &route, &params).is_ok() {
+            return;
+        }
+    }
+    push(Route::RecordsDay { day, filter });
 }
 
 /// Closes the top page.

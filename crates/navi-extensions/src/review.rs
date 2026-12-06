@@ -1438,15 +1438,22 @@ impl ReviewRecoveryCounts {
     }
 }
 
-impl ReviewGarminDetail {
-    fn check(&self, health: &ReviewHealth) -> Result<(), String> {
-        if let ReviewGarminSync::Syncing {
+impl ReviewGarminSync {
+    pub(crate) fn check(&self) -> Result<(), String> {
+        if let Self::Syncing {
             progress: Some(progress),
-        } = &self.state
+        } = self
             && (progress.total == 0 || progress.completed > progress.total)
         {
             return Err("invalid Garmin sync progress".into());
         }
+        Ok(())
+    }
+}
+
+impl ReviewGarminDetail {
+    fn check(&self, health: &ReviewHealth) -> Result<(), String> {
+        self.state.check()?;
         self.current_counts.check(&health.current.recovery)?;
         self.previous_counts.check(&health.previous.recovery)
     }

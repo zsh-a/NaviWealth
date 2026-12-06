@@ -8,8 +8,8 @@ use crate::{
 };
 use navi_extensions::{
     Manifest, ReviewBodyDetail, ReviewBodyTarget, ReviewFatReading, ReviewGarminDetail,
-    ReviewGarminFailure, ReviewGarminSync, ReviewRecoveryCounts, ReviewSelection,
-    ReviewSyncProgress, ReviewWeightPoint, ReviewWeightReading, ReviewWeightTrend,
+    ReviewGarminSync, ReviewRecoveryCounts, ReviewSelection, ReviewWeightPoint,
+    ReviewWeightReading, ReviewWeightTrend,
 };
 use navi_health::{
     bodycomp::Algorithm,
@@ -131,24 +131,7 @@ impl BodySnapshot {
     }
 
     fn garmin_state(&self) -> ReviewGarminSync {
-        use garmin::{Failure, SyncState};
-        match self.sync {
-            SyncState::Idle => ReviewGarminSync::Idle,
-            SyncState::Syncing => ReviewGarminSync::Syncing {
-                progress: self.progress.map(|progress| ReviewSyncProgress {
-                    completed: count(progress.completed),
-                    total: count(progress.total),
-                }),
-            },
-            SyncState::Failed(failure) => ReviewGarminSync::Failed {
-                reason: match failure {
-                    Failure::KeyRejected => ReviewGarminFailure::KeyRejected,
-                    Failure::RateLimited => ReviewGarminFailure::RateLimited,
-                    Failure::Network => ReviewGarminFailure::Network,
-                    Failure::Unreadable => ReviewGarminFailure::Unreadable,
-                },
-            },
-        }
+        garmin::projected_sync_state(self.sync, self.progress)
     }
 }
 
@@ -325,7 +308,7 @@ pub(in crate::data::extensions::effects) fn body_target(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use navi_extensions::{ReviewCurrency, ReviewPeriod};
+    use navi_extensions::{ReviewCurrency, ReviewGarminFailure, ReviewPeriod, ReviewSyncProgress};
     use navi_health::{garmin::DateSpan, review::WeekStart};
 
     fn day(text: &str) -> Day {

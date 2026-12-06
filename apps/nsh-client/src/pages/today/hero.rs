@@ -9,7 +9,7 @@ use crate::{
     data::{finance, garmin, meals, settings},
     domain::{format, meal::Day, nutrition::Nutrients},
     i18n::s,
-    nav::{self, Tab},
+    nav,
     pages::{home::Sheets, rows::PRESS_BLEED},
     ui::{
         Icon, Type, Typo, color,
@@ -300,8 +300,11 @@ fn spending(day: impl Fn() -> Day + Copy + 'static) -> impl IntoElement {
         move || {
             nsh_base::button()
                 .on_press(move || {
-                    nav::select(Tab::Records);
-                    sheets.jump_transactions.set(Some(day()));
+                    crate::pages::records::jump_to_day(
+                        sheets,
+                        day(),
+                        nav::RecordsFocus::Transactions,
+                    );
                 })
                 .flex_1()
                 .min_w(px(0.0))

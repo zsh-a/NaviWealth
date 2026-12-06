@@ -1,105 +1,40 @@
-import { shiftDay } from "../sdk/dates";
+import { CalendarPage } from "./calendar";
 import { RecordDetail } from "./detail";
-import { RecordsDenied, TimelineView } from "./list";
 import {
-  type Filters,
-  PAGE_SIZE,
-  type Period,
-  RECORD_KINDS,
-  RECORD_WINDOW_DAYS,
-  recordKind,
-  recordRef,
-} from "./records";
+  DRAFT_PAGE_SIZE,
+  draftOffset,
+  requestDrafts,
+  stageDrafts,
+  stagedDrafts,
+  withoutDrafts,
+} from "./drafts";
+import {
+  calendarRange,
+  earliestDay,
+  filterState,
+  kindFilter,
+  kinds,
+  offset,
+  periodAction,
+  readFilters,
+  type State,
+  validDay,
+} from "./filters";
+import { RecordsDenied, TimelineView } from "./list";
+import { CONFIRMED_KINDS, type Filters, type KindFilter, PAGE_SIZE, recordRef } from "./records";
 
 type FeatureScope = Extract<NaviExtension.Scope, { type: "feature" }>;
+type Mode =
+  | { type: "timeline" }
+  | { type: "focus"; day: string; filter: KindFilter }
+  | { type: "calendar"; day: string };
 
-function period(value: unknown): Period {
-  return value === 7 || value === 90 || value === 365 ? value : 30;
+function command(command: NaviExtension.Command): NaviExtension.Output {
+  return { effect: { type: "command", command } };
 }
-
-function offset(value: unknown): number {
-  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : 0;
+function utility(target: NaviExtension.RecordUtilityTarget): NaviExtension.Output {
+  return command({ type: "record-utility", target });
 }
-
-function endDay(value: unknown, earliest: string, today: string): string {
-  if (
-    typeof value !== "string" ||
-    value < earliest ||
-    value > today ||
-    !/^\d{4}-\d{2}-\d{2}$/.test(value)
-  ) {
-    return today;
-  }
-  if (!Number.isFinite(Date.parse(`${value}T00:00:00Z`)) || shiftDay(value, 0) !== value) {
-    return today;
-  }
-  return value;
-}
-
-function filterSearch(value: unknown): string {
-  return typeof value === "string" && Array.from(value).length <= 120 ? value : "";
-}
-
-function filterKey(filters: Filters): string {
-  return JSON.stringify([filters.from, filters.to, filters.kind, filters.search.trim()]);
-}
-
-function readFilters(today: string, state: Readonly<NaviExtension.State>): Filters {
-  const earliest = shiftDay(today, 1 - RECORD_WINDOW_DAYS);
-  const days = period(state.period);
-  const to = endDay(state["range-end"], earliest, today);
-  let from = shiftDay(to, 1 - days);
-  if (from < earliest) {
-    from = earliest;
-  }
-  const filters: Filters = {
-    period: days,
-    earliest,
-    today,
-    from,
-    to,
-    kind: recordKind(state.kind) ?? "all",
-    search: filterSearch(state.search),
-    offset: 0,
-  };
-  if (state["query-key"] === filterKey(filters)) {
-    filters.offset = offset(state.offset);
-  }
-  return filters;
-}
-
-function requestRecords(
-  filters: Filters,
-  state: Readonly<NaviExtension.State>,
-  requestedOffset = filters.offset,
-): NaviExtension.Output {
-  const kinds = filters.kind === "all" ? [...RECORD_KINDS] : [filters.kind];
-  return {
-    effect: {
-      type: "query",
-      id: "records",
-      query: {
-        type: "records",
-        from: filters.from,
-        to: filters.to,
-        kinds,
-        search: filters.search.trim() || null,
-        page: { offset: requestedOffset, limit: PAGE_SIZE },
-      },
-    },
-    // Only filter controls and pagination are state; results stay in this invocation.
-    state: {
-      ...state,
-      period: filters.period,
-      "range-end": filters.to,
-      kind: filters.kind,
-      search: filters.search,
-      "query-key": filterKey(filters),
-      offset: requestedOffset,
-    },
-  };
-}
-
 function payload(
   event: NaviExtension.Interaction | null,
 ): Record<string, NaviExtension.Json> | null {
@@ -113,7 +48,6 @@ function payload(
   }
   return event.payload;
 }
-
 function recordCommand(event: NaviExtension.Interaction | null): NaviExtension.Command | null {
   if (event?.type !== "action") {
     return null;
@@ -135,20 +69,102 @@ function recordCommand(event: NaviExtension.Interaction | null): NaviExtension.C
   }
   return { type: "record-action", record, action };
 }
-
-function periodAction(id: string): Period | null {
+function pageEnd(total: number, size: number): number {
+  return Math.max(0, Math.floor((total - 1) / size) * size);
+}
+function requestTimeline(
+  filters: Filters,
+  state: State,
+  at = filters.offset,
+): NaviExtension.Output {
+  return {
+    effect: {
+      type: "query",
+      id: "records",
+      query: {
+        type: "records",
+        from: filters.from,
+        to: filters.to,
+        kinds: kinds(filters.kind),
+        search: filters.search.trim() || null,
+        weights_only: filters.weightsOnly,
+        page: { offset: at, limit: PAGE_SIZE },
+      },
+    },
+    state: filterState(filters, state, at),
+  };
+}
+function requestCalendar(
+  today: string,
+  state: State,
+  mode: Extract<Mode, { type: "calendar" }>,
+): NaviExtension.Output {
+  const range = calendarRange(today, state, mode.day);
+  return {
+    effect: {
+      type: "query",
+      id: "calendar",
+      query: {
+        type: "record-days",
+        from: range.from,
+        to: range.to,
+        kinds: [...CONFIRMED_KINDS],
+        search: null,
+        weights_only: false,
+      },
+    },
+    state: { ...state, "calendar-day": range.day },
+  };
+}
+function utilityAction(
+  id: string,
+  fields: Record<string, NaviExtension.Json> | null,
+): NaviExtension.Output | null {
   switch (id) {
-    case "period-7":
-      return 7;
-    case "period-30":
-      return 30;
-    case "period-90":
-      return 90;
-    case "period-365":
-      return 365;
+    case "new-entry":
+    case "statement-import":
+    case "all-days":
+    case "garmin-settings":
+      return utility({ type: id });
+    case "sync-garmin":
+    case "sync-garmin-earlier":
+      if (typeof fields?.from === "string" && typeof fields.to === "string") {
+        return utility({ type: "sync-garmin", from: fields.from, to: fields.to });
+      }
+      return null;
     default:
       return null;
   }
+}
+function validMode(api: NaviExtension.API, scope: FeatureScope): Mode {
+  const day = validDay(scope.params.day, earliestDay(api.today), api.today);
+  if (day === null) {
+    throw new Error("Invalid Records date");
+  }
+  if (scope.route === "record-calendar") {
+    return { type: "calendar", day };
+  }
+  const filter = kindFilter(scope.params.filter);
+  if (scope.route === "record-day" && filter !== null) {
+    return { type: "focus", day, filter };
+  }
+  throw new Error("Unsupported Records feature route");
+}
+function getMode(api: NaviExtension.API): Mode {
+  return api.scope.type === "feature" ? validMode(api, api.scope) : { type: "timeline" };
+}
+function resultMatches(
+  data: { from: string; to: string; kinds: NaviExtension.RecordType[] },
+  from: string,
+  to: string,
+  expected: NaviExtension.RecordType[],
+): boolean {
+  return (
+    data.from === from &&
+    data.to === to &&
+    data.kinds.length === expected.length &&
+    expected.every((kind) => data.kinds.includes(kind))
+  );
 }
 
 export function timelineOutput(
@@ -158,50 +174,148 @@ export function timelineOutput(
   if (!api.can("read-records")) {
     return { views: [{ slot, view: RecordsDenied() }] };
   }
-  const filters = readFilters(api.today, api.state);
+  const mode = getMode(api);
   const event = api.event;
-  const command = recordCommand(event);
-  if (command) {
-    return { effect: { type: "command", command } };
+  const filters = readFilters(api.today, api.state, mode.type === "focus" ? mode : undefined);
+  const currentState = () =>
+    mode.type === "calendar"
+      ? { ...api.state, "calendar-day": calendarRange(api.today, api.state, mode.day).day }
+      : filterState(filters, api.state);
+  const record = recordCommand(event);
+  if (record) {
+    return command(record);
   }
   if (event?.type === "action") {
     const fields = payload(event);
-    if (/^record-\d+$/.test(event.id)) {
+    const id = event.id;
+    const util = utilityAction(id, fields);
+    if (util) {
+      return util;
+    }
+    if (/^record-\d+$/.test(id)) {
       const record = recordRef(fields?.record);
       if (record) {
-        return {
-          effect: {
-            type: "command",
-            command: { type: "open-page", route: "record-detail", params: record },
-          },
-        };
+        return command({ type: "open-page", route: "record-detail", params: record });
       }
     }
-    const days = periodAction(event.id);
-    if (days !== null) {
-      const state = { ...api.state, period: days, "range-end": api.today, offset: 0 };
-      return requestRecords(readFilters(api.today, state), state, 0);
+    if (id === "open-calendar" && typeof fields?.day === "string") {
+      return command({ type: "open-page", route: "record-calendar", params: { day: fields.day } });
     }
-    if (event.id === "range-older" || event.id === "range-newer" || event.id === "range-today") {
-      const end =
-        event.id === "range-today" ? api.today : endDay(fields?.end, filters.earliest, api.today);
-      const state = { ...api.state, "range-end": end, offset: 0 };
-      return requestRecords(readFilters(api.today, state), state, 0);
+    if (id === "drafts-next" || id === "drafts-prev") {
+      return requestDrafts(currentState(), offset(fields?.offset));
     }
-    if (event.id === "records-prev" || event.id === "records-next") {
-      return requestRecords(filters, api.state, offset(fields?.offset));
+    if (mode.type === "calendar") {
+      const day =
+        id === "calendar-today" ? api.today : validDay(fields?.day, filters.earliest, api.today);
+      if (day !== null) {
+        if (id === "calendar-prev" || id === "calendar-next" || id === "calendar-today") {
+          return requestDrafts({ ...api.state, "calendar-day": day });
+        }
+        if (id === "calendar-focus" || id.startsWith("day-")) {
+          return command({
+            type: "open-page",
+            route: "record-day",
+            params: { day, filter: "all" },
+          });
+        }
+      }
+    } else {
+      if (mode.type === "focus" && (id === "focus-prev" || id === "focus-next")) {
+        const day = validDay(fields?.day, filters.earliest, api.today);
+        if (day !== null) {
+          const state = { ...api.state, "focus-day": day, offset: 0 };
+          return requestDrafts(filterState(readFilters(api.today, state, mode), state, 0));
+        }
+      }
+      const days = periodAction(id);
+      if (mode.type === "timeline" && days !== null) {
+        const state = { ...api.state, period: days, "range-end": api.today, offset: 0 };
+        return requestDrafts(filterState(readFilters(api.today, state), state, 0));
+      }
+      if (
+        mode.type === "timeline" &&
+        (id === "range-older" || id === "range-newer" || id === "range-today")
+      ) {
+        const end =
+          id === "range-today" ? api.today : validDay(fields?.end, filters.earliest, api.today);
+        if (end !== null) {
+          const state = { ...api.state, "range-end": end, offset: 0 };
+          return requestDrafts(filterState(readFilters(api.today, state), state, 0));
+        }
+      }
+      if (id === "records-prev" || id === "records-next") {
+        return requestDrafts(filterState(filters, api.state, offset(fields?.offset)));
+      }
     }
   }
-  if (event?.type === "query-result" && event.query === "records" && event.id === "records") {
+
+  if (
+    event?.type === "query-result" &&
+    event.id === "pending" &&
+    event.query === "pending-drafts"
+  ) {
+    const page = event.value.page;
+    if (page.offset !== draftOffset(api.state) || page.limit !== DRAFT_PAGE_SIZE) {
+      throw new Error("Unexpected pending draft page");
+    }
+    const validOffset = pageEnd(page.total, page.limit);
+    if (page.offset > validOffset) {
+      return requestDrafts(currentState(), validOffset);
+    }
+    const state = stageDrafts(currentState(), page);
+    return mode.type === "calendar"
+      ? requestCalendar(api.today, state, mode)
+      : requestTimeline(filters, state);
+  }
+  if (
+    event?.type === "query-result" &&
+    event.id === "calendar" &&
+    event.query === "record-days" &&
+    mode.type === "calendar"
+  ) {
+    const data = event.value;
+    const range = calendarRange(api.today, api.state, mode.day);
+    if (!resultMatches(data, range.from, range.to, [...CONFIRMED_KINDS])) {
+      throw new Error("Unexpected calendar range");
+    }
+    return {
+      views: [
+        { slot, view: CalendarPage({ range, index: data.index, drafts: stagedDrafts(api.state) }) },
+      ],
+      state: withoutDrafts(api.state),
+    };
+  }
+  if (
+    event?.type === "query-result" &&
+    event.id === "records" &&
+    event.query === "records" &&
+    mode.type !== "calendar"
+  ) {
     const data = event.value;
     const page = data.page;
-    const validOffset = Math.max(0, Math.floor((page.total - 1) / page.limit) * page.limit);
-    if (page.offset > validOffset) {
-      return requestRecords(filters, api.state, validOffset);
+    if (
+      !data.index ||
+      !resultMatches(data, filters.from, filters.to, kinds(filters.kind)) ||
+      page.offset !== filters.offset ||
+      page.limit !== PAGE_SIZE
+    ) {
+      throw new Error("Unexpected records page");
     }
-    return { views: [{ slot, view: TimelineView({ data, filters }) }] };
+    const validOffset = pageEnd(page.total, page.limit);
+    if (page.offset > validOffset) {
+      return requestTimeline(filters, api.state, validOffset);
+    }
+    return {
+      views: [
+        {
+          slot,
+          view: TimelineView({ data, index: data.index, filters, drafts: stagedDrafts(api.state) }),
+        },
+      ],
+      state: withoutDrafts(api.state),
+    };
   }
-  return requestRecords(filters, api.state);
+  return requestDrafts(currentState());
 }
 
 export function detailOutput(
@@ -210,7 +324,7 @@ export function detailOutput(
   slot: NaviExtension.Slot,
 ): NaviExtension.Output {
   if (scope.route !== "record-detail") {
-    throw new Error("Unsupported feature route");
+    return timelineOutput(api, slot);
   }
   const record = recordRef(scope.params);
   if (!record) {
@@ -220,9 +334,9 @@ export function detailOutput(
     return { views: [{ slot, view: RecordsDenied() }] };
   }
   const event = api.event;
-  const command = recordCommand(event);
-  if (command) {
-    return { effect: { type: "command", command } };
+  const action = recordCommand(event);
+  if (action) {
+    return command(action);
   }
   if (event?.type === "query-result" && event.query === "record" && event.id === "record") {
     return { views: [{ slot, view: RecordDetail({ row: event.value }) }] };

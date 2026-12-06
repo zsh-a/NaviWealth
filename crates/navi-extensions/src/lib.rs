@@ -65,8 +65,9 @@ pub use io::{
     SharedInput, SharedKind, SlotView, Suggestion, Txn,
 };
 pub use manifest::{
-    API_VERSION, Dependency, DraftKind, InputSpec, Manifest, ManifestError, PageTab, Permission,
-    RouteParam, RouteParamKind, RouteSpec, check_dependency_graph, valid_extension_id,
+    API_VERSION, Dependency, DraftKind, EntryPointKind, InputSpec, Manifest, ManifestError,
+    PageEntry, PageTab, Permission, RouteParam, RouteParamKind, RouteSpec, check_dependency_graph,
+    valid_extension_id,
 };
 pub use model_task::{
     MAX_MODEL_FIELDS, MAX_MODEL_OBJECT_BYTES, MAX_MODEL_SAMPLES, MAX_MODEL_TASKS, ModelField,
@@ -84,8 +85,10 @@ pub use private_data::{
     PrivateTable,
 };
 pub use record_query::{
-    RecordAction, RecordOrigin, RecordPosting, RecordReadSpec, RecordRef, RecordRow, RecordSummary,
-    RecordType, RecordsResult,
+    CONFIRMED_RECORD_KINDS, MAX_RECORDS_RESULT_BYTES, PendingDraftsResult, RecordAction,
+    RecordDateSpan, RecordDay, RecordDaySpending, RecordDaysResult, RecordGarminStatus,
+    RecordIndex, RecordOrigin, RecordPosting, RecordReadSpec, RecordRef, RecordRow, RecordSummary,
+    RecordType, RecordUtility, RecordsResult,
 };
 pub use records::{
     EventReviewSpec, EventValue, OwnerKind, RecordKind, StoredEvent, ValueSpec, is_owner_kind_id,

@@ -36,11 +36,6 @@ const FIRST_DAYS: i32 = 30;
 const AUTO_GAP_MAX_DAYS: i32 = 365;
 /// Maximum historical lookback horizon (10 years).
 const MAX_LOOKBACK_DAYS: i32 = 3650;
-/// Whether a requested Review span fits the native pull without clamping.
-#[cfg(feature = "extensions")]
-pub(super) fn review_sync_supported(from: Day, to: Day, today: Day) -> bool {
-    from <= to && from >= today.plus_days(1 - MAX_LOOKBACK_DAYS) && to <= today
-}
 
 /// Recent days that remain mutable while the watch finishes syncing.
 const HOT_WINDOW_DAYS: i32 = 3;
@@ -78,6 +73,48 @@ pub enum SyncState {
 pub struct Progress {
     pub completed: usize,
     pub total: usize,
+}
+
+fn history_floor(today: Day) -> Day {
+    today.plus_days(1 - MAX_LOOKBACK_DAYS)
+}
+
+/// Exact native history horizon; projections must not silently clamp a
+/// requested sync the way the legacy convenience request does.
+#[cfg(feature = "extensions")]
+pub(super) fn review_sync_supported(from: Day, to: Day, today: Day) -> bool {
+    from <= to && from >= history_floor(today) && to <= today
+}
+
+#[cfg(feature = "extensions")]
+pub(super) fn sync_floor(today: Day) -> Day {
+    history_floor(today)
+}
+
+/// One typed wire projection for both Review and Records.
+#[cfg(feature = "extensions")]
+pub(super) fn projected_sync_state(
+    sync: SyncState,
+    progress: Option<Progress>,
+) -> navi_extensions::ReviewGarminSync {
+    use navi_extensions::{ReviewGarminFailure, ReviewGarminSync, ReviewSyncProgress};
+    match sync {
+        SyncState::Idle => ReviewGarminSync::Idle,
+        SyncState::Syncing => ReviewGarminSync::Syncing {
+            progress: progress.map(|progress| ReviewSyncProgress {
+                completed: u32::try_from(progress.completed).unwrap_or(u32::MAX),
+                total: u32::try_from(progress.total).unwrap_or(u32::MAX),
+            }),
+        },
+        SyncState::Failed(failure) => ReviewGarminSync::Failed {
+            reason: match failure {
+                Failure::KeyRejected => ReviewGarminFailure::KeyRejected,
+                Failure::RateLimited => ReviewGarminFailure::RateLimited,
+                Failure::Network => ReviewGarminFailure::Network,
+                Failure::Unreadable => ReviewGarminFailure::Unreadable,
+            },
+        },
+    }
 }
 
 /// What is kept about the connection (not the key).
@@ -500,7 +537,7 @@ pub fn request_range(from: Day, to: Day, force: bool) {
     untracked(|| {
         let today = clock::today();
         let now = clock::now_ms();
-        let floor = today.plus_days(1 - MAX_LOOKBACK_DAYS);
+        let floor = history_floor(today);
         let from = from.max(floor);
         let to = to.min(today);
         let Some(span) = DateSpan::new(from, to) else {

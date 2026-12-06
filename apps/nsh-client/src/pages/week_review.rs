@@ -338,9 +338,11 @@ pub(super) fn intake_section(
                                     let sheets = Sheets::get();
                                     let pick: Pick = Rc::new(move |day| {
                                         // From Review's Body page: back to the tabs, on Records.
-                                        nav::truncate(0);
-                                        nav::select(Tab::Records);
-                                        sheets.jump_to.set(Some(day));
+                                        super::records::jump_to_day(
+                                            sheets,
+                                            day,
+                                            nav::RecordsFocus::All,
+                                        );
                                     });
                                     appear(
                                         0,

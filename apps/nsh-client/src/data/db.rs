@@ -196,6 +196,8 @@ const MIGRATIONS: &[&str] = &[
     "SELECT 1;",
     // 45: explicitly authorized fact-filled Review reading and dated note actions.
     "SELECT 1;",
+    // 46: explicitly authorized Records day index, pending drafts, utilities and semantic entry.
+    "SELECT 1;",
 ];
 
 #[derive(Clone, Default)]
@@ -1620,6 +1622,63 @@ mod tests {
         assert!(target.query_row(
             "SELECT granted FROM ext_grants WHERE ext='review-overview' AND permission='read-review'", [], |r|r.get::<_, bool>(0)
         ).unwrap());
+    }
+
+    #[test]
+    fn records_index_and_semantic_entry_restore_without_runtime() {
+        let source = navi_storage::memory(MIGRATIONS).unwrap();
+        let target = navi_storage::memory(MIGRATIONS).unwrap();
+        let package =
+            navi_extensions::Package::parse(navi_extensions::examples::RECORDS_OVERVIEW).unwrap();
+        assert!(package.manifest.inputs.records.as_ref().unwrap().day_index);
+        assert_eq!(
+            package
+                .manifest
+                .entry_point(navi_extensions::EntryPointKind::RecordsDay),
+            Some("record-day")
+        );
+        let encoded = package.encode().unwrap();
+        source
+            .execute(
+                "INSERT INTO ext_packages VALUES('records-overview',?1)",
+                [&encoded],
+            )
+            .unwrap();
+        source.execute_batch("INSERT INTO ext_state VALUES('records-overview',1); INSERT INTO ext_grants VALUES('records-overview','read-records',1);").unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("records-provider.sqlite");
+        snapshot_file(&source, &path).unwrap();
+        restore_file(&target, &path).unwrap();
+        let restored = || {
+            target
+                .query_row(
+                    "SELECT body FROM ext_packages WHERE ext='records-overview'",
+                    [],
+                    |row| row.get::<_, String>(0),
+                )
+                .unwrap()
+        };
+        assert_eq!(restored(), encoded);
+        let damaged = Connection::open(&path).unwrap();
+        for invalid in [
+            "$.manifest.inputs.records.day_index",
+            "$.manifest.entry_points[0].route",
+        ] {
+            let value = if invalid.ends_with("day_index") {
+                serde_json::json!(false)
+            } else {
+                serde_json::json!("undeclared-route")
+            };
+            damaged
+                .execute(
+                    "UPDATE ext_packages SET body=json_set(?1,?2,json(?3))",
+                    rusqlite::params![encoded, invalid, value.to_string()],
+                )
+                .unwrap();
+            assert_eq!(restore_file(&target, &path), Err(RestoreError::Unreadable));
+            assert_eq!(restored(), encoded);
+        }
+        assert!(target.query_row("SELECT granted FROM ext_grants WHERE ext='records-overview' AND permission='read-records'",[],|row|row.get::<_,bool>(0)).unwrap());
     }
 
     #[test]

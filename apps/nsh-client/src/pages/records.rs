@@ -166,19 +166,23 @@ fn day_index() -> Vec<DayRecords> {
     grouped
 }
 
-/// The same native timeline, explicitly focused on a Review calendar day.
+/// The same native timeline, explicitly focused on a semantic Records day.
 /// Keep the selected Records extension intact; Back returns to the invoking
 /// detail page, and All days returns to the user's chosen Records tab.
 #[cfg(feature = "extensions")]
-pub fn review_records_day_page(day: Day) -> nsh_core::element::NavPage {
+pub fn records_day_page(day: Day, kind: crate::nav::RecordsFocus) -> nsh_core::element::NavPage {
     use super::parts::{status_bar, top_bar};
     let focus = signal(Some(day));
-    let filter = signal(Filter::All);
+    let selected = match kind {
+        crate::nav::RecordsFocus::All => Filter::All,
+        crate::nav::RecordsFocus::Transactions => Filter::Transactions,
+    };
+    let filter = signal(selected);
     let days = computed(day_index);
     let expanded = signal(BTreeSet::new());
     let timeline = computed(move || {
         days.with(|days| {
-            expanded.with(|open| timeline::project(days, Filter::All, false, focus.get(), 1, open))
+            expanded.with(|open| timeline::project(days, selected, false, focus.get(), 1, open))
         })
     });
     nsh_base::nav_page()
@@ -201,7 +205,7 @@ pub fn review_records_day_page(day: Day) -> nsh_core::element::NavPage {
                     },
                 )))
                 .child(
-                    scroll().flex_1().test_id("review-records-day").child(
+                    scroll().flex_1().test_id("native-records-day").child(
                         view()
                             .gap_4()
                             .pb(move || px(safe_area().bottom.0 + 24.0))
@@ -219,6 +223,33 @@ pub fn review_records_day_page(day: Day) -> nsh_core::element::NavPage {
                     ),
                 ),
         )
+}
+
+/// Native Today/Review/calendar interactions select the Records tab and
+/// enter its current provider's exact-day workflow. Only the native tab
+/// consumes the legacy focus signals.
+pub(super) fn jump_to_day(sheets: Sheets, day: Day, filter: crate::nav::RecordsFocus) {
+    use crate::nav::{self, RecordsFocus, Tab};
+    nav::truncate(0);
+    nav::select(Tab::Records);
+    #[cfg(feature = "extensions")]
+    if crate::data::extensions::tab_provider::selected(navi_extensions::PageTab::Records).is_some()
+    {
+        sheets.jump_to.set(None);
+        sheets.jump_transactions.set(None);
+        nav::open_records_day(day, filter);
+        return;
+    }
+    match filter {
+        RecordsFocus::All => {
+            sheets.jump_transactions.set(None);
+            sheets.jump_to.set(Some(day));
+        }
+        RecordsFocus::Transactions => {
+            sheets.jump_to.set(None);
+            sheets.jump_transactions.set(Some(day));
+        }
+    }
 }
 
 pub fn records_tab() -> impl IntoElement {

@@ -807,7 +807,10 @@ fn dispatch(id: &str) {
                                 database.as_deref(),
                                 &providers,
                                 &shared_grants,
-                                work.key.native.review.as_deref(),
+                                effects::QuerySnapshots {
+                                    review: work.key.native.review.as_deref(),
+                                    records: work.key.native.records.as_deref(),
+                                },
                             )
                             .await;
                             // A service query crosses a worker await. The
@@ -1056,8 +1059,13 @@ fn dispatch(id: &str) {
                                     && revision(&owner_id) == owner_revision
                                     && get(&owner_id).is_some_and(|ext| ext.enabled && ext.ready)
                             };
-                            match effects::command(&work.id, &command, database.as_deref(), active)
-                            {
+                            match effects::command(
+                                &work.id,
+                                &command,
+                                database.as_deref(),
+                                &inputs.scope,
+                                active,
+                            ) {
                                 Ok(effects::CommandOutcome::PrivateChanged) => {
                                     // A committed private transaction invalidates every view of
                                     // the old database, including the action's own view. Keep

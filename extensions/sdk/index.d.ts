@@ -203,6 +203,8 @@ declare namespace NaviExtension {
     "portfolio-history": PortfolioHistory;
     health: HealthSummary;
     records: RecordsResult;
+    "record-days": RecordDaysResult;
+    "pending-drafts": PendingDraftsResult;
     record: RecordRow;
     "private-rows": PrivateRowsResult;
     "service-call": ServiceCallResult;
@@ -268,8 +270,18 @@ declare namespace NaviExtension {
         to: string;
         kinds: RecordType[];
         search?: string | null;
+        weights_only?: boolean;
         page: PageRequest;
       }
+    | {
+        type: "record-days";
+        from: string;
+        to: string;
+        kinds: RecordType[];
+        search: string | null;
+        weights_only: boolean;
+      }
+    | { type: "pending-drafts"; page: PageRequest }
     | { type: "record"; record: RecordRef }
     | {
         type: "private-rows";
@@ -372,6 +384,7 @@ declare namespace NaviExtension {
       }
     | { type: "open-review-finance"; selection: ReviewSelection; target: ReviewFinanceTarget }
     | { type: "record-action"; record: RecordRef; action: RecordAction }
+    | { type: "record-utility"; target: RecordUtilityTarget }
     | { type: "private-transaction"; operations: PrivateOperation[] };
   type AssetTool =
     | "statement-import"
@@ -778,9 +791,41 @@ declare namespace NaviExtension {
     summary: RecordSummary;
     actions: RecordAction[];
   };
-  type RecordsResult = { from: string; to: string; kinds: RecordType[]; page: Page<RecordRow> };
+  type RecordDay = {
+    day: string;
+    records: number;
+    spending: { currency: CurrencyCode; minor: string }[];
+    kcal: number | null;
+    weight_kg: number | null;
+    garmin: boolean;
+  };
+  type RecordGarminStatus = {
+    connected: boolean;
+    covered: boolean;
+    sync_supported: boolean;
+    state: ReviewGarminState;
+    earlier: { from: string; to: string } | null;
+  };
+  type RecordIndex = {
+    days: RecordDay[];
+    previous: string | null;
+    next: string | null;
+    garmin: RecordGarminStatus | null;
+  };
+  type RecordsResult = {
+    from: string;
+    to: string;
+    kinds: RecordType[];
+    page: Page<RecordRow>;
+    index?: RecordIndex;
+  };
+  type RecordDaysResult = { from: string; to: string; kinds: RecordType[]; index: RecordIndex };
+  type PendingDraftsResult = { page: Page<RecordRow> };
+  type RecordUtilityTarget =
+    | { type: "new-entry" | "statement-import" | "all-days" | "garmin-settings" }
+    | { type: "sync-garmin"; from: string; to: string };
   /** Inclusive manifest window ending today, kinds explicitly granted to the package. */
-  type RecordReadSpec = { days: number; kinds: RecordType[] };
+  type RecordReadSpec = { days: number; kinds: RecordType[]; day_index?: boolean };
   // Versioned, extension-owned local tables. No extra user-data grant is needed.
   type PrivateFieldType = "text" | "integer" | "boolean" | "day" | "decimal";
   type PrivateField = { name: string; type: PrivateFieldType; optional?: boolean };
@@ -1161,6 +1206,8 @@ declare namespace NaviExtension {
     page_tab?: PageTab;
     /** Feature pages use extension-page views and typed route parameters. */
     routes?: FeatureRoute[];
+    /** Native semantic records-day navigation resolves to this declared route. */
+    entry_points?: { kind: "records-day"; route: string }[];
     private_data?: PrivateSchema;
     /** Exact event kinds tied to the separate observe-events grant. */
     subscriptions?: ForegroundEventKind[];

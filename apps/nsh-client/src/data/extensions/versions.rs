@@ -103,7 +103,9 @@ fn retains_grant(old: &Manifest, new: &Manifest, permission: Permission) -> bool
         },
         Permission::ReadRecords => match (&old.inputs.records, &new.inputs.records) {
             (Some(old), Some(new)) => {
-                new.days <= old.days && new.kinds.iter().all(|kind| old.kinds.contains(kind))
+                new.days <= old.days
+                    && (!new.day_index || old.day_index)
+                    && new.kinds.iter().all(|kind| old.kinds.contains(kind))
             }
             _ => false,
         },
@@ -788,6 +790,10 @@ mod tests {
             .push(navi_extensions::RecordType::Event);
         assert!(!retains_grant(&narrow, &wide, Permission::ReadRecords));
         assert!(retains_grant(&wide, &narrow, Permission::ReadRecords));
+        let mut indexed = narrow.clone();
+        indexed.inputs.records.as_mut().unwrap().day_index = true;
+        assert!(!retains_grant(&narrow, &indexed, Permission::ReadRecords));
+        assert!(retains_grant(&indexed, &narrow, Permission::ReadRecords));
     }
 
     #[test]

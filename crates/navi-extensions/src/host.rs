@@ -1331,6 +1331,30 @@ mod tests {
     }
 
     #[test]
+    fn large_native_record_page_runs_under_existing_sandbox_limits() {
+        let manifest = crate::record_query::tests::maximal_records_manifest();
+        let result = crate::record_query::tests::large_indexed_records();
+        let event = Interaction::QueryResult {
+            id: "records".into(),
+            query: crate::QueryKind::Records,
+            value: serde_json::to_value(result).unwrap(),
+        };
+        let output=run(
+            &manifest,
+            "function handle({api,slot}) { const value=api.event.value; return {views:[{slot,view:{type:'text',text:[value.page.items.length,value.index.days.length,Object.isFrozen(value.page.items[0])].join(':')}}]};}",
+            Invocation{slot:Slot::ExtensionPage,event:Some(&event)},
+            Inputs{today:"2026-12-06".into(),scope:Scope::Page,..Default::default()},
+            &[Permission::ReadRecords],None,Limits::default()
+        ).unwrap();
+        assert_eq!(
+            output.views[0].view,
+            View::Text {
+                text: "16:16:true".into()
+            }
+        );
+    }
+
+    #[test]
     fn full_review_projection_runs_under_existing_sandbox_limits() {
         use serde_json::json;
         let manifest = crate::review::tests::manifest();

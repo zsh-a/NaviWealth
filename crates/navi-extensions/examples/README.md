@@ -68,14 +68,20 @@ The period and unsaved weight input are transient state, not private storage.
 
 `records-overview.nwx` is an installable **记录总览** extension and selectable
 Records tab provider. The owner grants `read-records` for the declared six
-record kinds and a rolling 3660-day window. The timeline queries at most 366
-calendar days at a time, with kind and text filters, complete counts and paged
-results. A selected row requests its exact identity through `record` on the
+record kinds and a rolling 3660-day window, with explicit `day_index` access.
+The confirmed timeline queries at most 366 calendar days at a time, with
+kind and text filters, complete daily summaries and paged results. A monthly
+calendar includes empty days; the same-package focused day steps to adjacent
+matching records. Pending draft metadata remains separately pinned across
+dates and filters. The semantic Records day entry allows native Today and
+Review to open this provider at the exact date. A selected row requests its
+exact identity through `record` on the
 package's detail route. Amounts retain native currencies and exact minor
 units, missing Garmin observations remain absent, and draft rows expose only
 status and count, never unsent input. Actions open the existing native review,
 detail, editor or deletion confirmation according to the host's supported
-actions; the package does not write business data. Native Records remains
+actions; new entry, import and supported Garmin range sync are native owner
+actions. The package does not write business data. Native Records remains
 available without this package.
 
 ## Daily checklist example

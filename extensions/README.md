@@ -823,11 +823,48 @@ return { effect: { type: "query", id: "records", query: {
 
 Rows carry a stable `RecordRef` (`kind`, `id`, `day`), dated summaries and the
 native actions currently available. A separate `record` query reads that
-exact row on the feature detail page. Bank and wallet postings preserve their
-signed native minor-unit strings; no cross-currency sum is inferred. Event
-summaries are limited to user-visible timeline kinds in the grant, not other
-extensions' private storage or facts. Pending drafts expose only status and
-record count, never their conversation transcript.
+exact row on the feature detail page. Bank and wallet postings preserve
+their signed native minor-unit strings; no cross-currency sum is inferred.
+Event summaries are limited to user-visible timeline kinds in the grant,
+not other extensions' private storage or facts. The Records result alone
+allows up to 224 KiB to accommodate the maximum legal row projections.
+
+For a full Records provider, declare `day_index: true` in `inputs.records`.
+This expands the read scope and requires renewed approval on update.
+Queries of confirmed kinds (excluding `draft`) then return the complete
+matching-day counts and exact native-currency spending totals for each date
+on a result page, alongside measured nutrition, weight and Garmin presence.
+The day totals are independent of page size. Querying both `weight` and
+`garmin` with `weights_only: true` keeps days with recorded weight and those
+days' Garmin rows. A `record-days` query returns each date in a range of at
+most 42 days, including dates with no records, for a calendar.
+
+The same index exposes the nearest matching saved day before and after the
+range within the approved window. A selectable Records provider can
+declare the native semantic entry point:
+
+```json
+"entry_points": [{ "kind": "records-day", "route": "record-day" }],
+"routes": [{ "id": "record-day", "title": "Day records",
+             "params": { "day": "day", "filter": "text" } }]
+```
+
+The provider must declare all confirmed kinds. The host resolves native
+day navigation to the selected authorized provider (otherwise the native
+page). Focused routes keep the date in transient state for adjacent-day
+navigation; `record-utility` target `all-days` returns to the selected
+Records tab. Additional utility targets open native assistant entry,
+statement import, and Garmin settings. The host supplies exact Garmin
+coverage/progress/failure and optional earlier ranges in the day index;
+`sync-garmin` requires a current owner action with a supported range of
+at most 90 days. Browsing the timeline or calendar does not initiate sync.
+
+Use a separate `pending-drafts` query to show pending drafts independently
+of timeline dates, filters and pagination. It exposes only metadata such
+as status and record count, never raw input or a conversation transcript.
+Keep the pending projection only in staged query state for the combined
+render, then remove it before accepting the terminal view. This avoids
+duplicating pending drafts in saved-record totals.
 
 To open, edit, delete or review a record, an accepted owner tap returns a
 `record-action` command with the same `RecordRef` and an allowed action:
@@ -839,8 +876,8 @@ return { effect: { type: "command", command: {
 ```
 
 The host revalidates the exact current record and its actions and opens the
-ordinary native confirmation/review flow. The example uses transient state
-for dates, kind filter, search and pagination: it never stores timeline data.
+ordinary native confirmation/review flow. Date selection, kind filter, search
+and pagination use transient view state; no timeline data is persisted.
 
 `health-overview` is an installable full-page extension. It declares the
 31-day `read-health-series` scope (nutrition and weight) and requests an

@@ -482,6 +482,10 @@ mod enabled {
                                 copy("Draft status and counts only", "草稿状态与数量")
                             }
                         })
+                        .chain(spec.day_index.then_some(copy(
+                            "Complete daily counts and totals, adjacent recorded dates and declared Garmin sync actions",
+                            "完整每日计数和汇总、相邻有记录日期及声明的 Garmin 同步操作",
+                        )))
                         .collect::<Vec<_>>(),
                 )
             }),

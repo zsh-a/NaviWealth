@@ -113,6 +113,16 @@ Updated 2026-11-28.
   device (the default) keeps following it. The change applies as it is made.
 - Today shows today. Past days are reached in Records; logging for another
   day changes the date on the review page.
+  The selectable Records provider displays the confirmed date-ordered
+  timeline, native complete daily spending per currency, intake and
+  measured body records, and independently pinned draft summaries.
+  Calendar selection includes empty days; a focused day steps to adjacent
+  recorded dates, with All days returning to the selected main page.
+  Body can filter to weight-measured days while retaining their Garmin
+  summaries. The native Today spending and Review calendar entries target
+  the selected Records provider's exact-day workflow when available.
+  New entry, statement import, native saved-record actions and explicitly
+  requested Garmin synchronization use their existing host workflows.
 - Today keeps one layout from health-only to finance: the summary card shows
   intake now and spending beside it once the ledger exists.
 - No hidden gestures: every action is a visible control, nothing depends on

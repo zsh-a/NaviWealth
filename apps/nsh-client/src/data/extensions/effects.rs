@@ -8,7 +8,8 @@ use crate::{
 use jiff::civil::Date;
 use navi_extensions::{
     AssetTool, Command, Inputs, Manifest, PrivateDatabase, Query, RecordAction, RecordRef,
-    RecordType, ReviewBodyTarget, ReviewFinanceTarget, ReviewSelection, Scope, ServiceCall,
+    RecordType, RecordUtility, ReviewBodyTarget, ReviewFinanceTarget, ReviewSelection, Scope,
+    ServiceCall,
 };
 use navi_finance::{account::Account, review};
 use serde_json::{Value, json};
@@ -87,6 +88,11 @@ fn propose_records(extension: &str, records: &[Value]) -> Result<(), String> {
 
 /// Domain-neutral dispatch boundary for the interaction loop. Adding a
 /// capability does not add a new scheduling, lifetime or UI action path.
+pub(super) struct QuerySnapshots<'a> {
+    pub review: Option<&'a ReviewSnapshot>,
+    pub records: Option<&'a RecordSnapshot>,
+}
+
 pub(super) async fn query(
     query: &Query,
     manifest: &Manifest,
@@ -94,8 +100,9 @@ pub(super) async fn query(
     private: Option<&PrivateDatabase>,
     providers: &[super::services::ProviderSnapshot],
     shared_grants: &[String],
-    review_data: Option<&ReviewSnapshot>,
+    snapshots: QuerySnapshots<'_>,
 ) -> Result<Value, String> {
+    let review_data = snapshots.review;
     match query {
         Query::ServiceCall {
             provider,
@@ -182,21 +189,42 @@ pub(super) async fn query(
             to,
             kinds,
             search,
+            weights_only,
             page,
-        } => serde_json::to_value(records::query(
-            manifest,
-            &inputs.scope,
+        } => serde_json::to_value(
+            snapshots
+                .records
+                .ok_or("record snapshot not available")?
+                .query(from, to, kinds, search.as_deref(), *weights_only, page)?,
+        )
+        .map_err(|error| error.to_string()),
+        Query::Record { record } => serde_json::to_value(
+            snapshots
+                .records
+                .ok_or("record snapshot not available")?
+                .detail(record)?,
+        )
+        .map_err(|error| error.to_string()),
+        Query::RecordDays {
             from,
             to,
             kinds,
-            search.as_deref(),
-            page,
-        )?)
+            search,
+            weights_only,
+        } => serde_json::to_value(
+            snapshots
+                .records
+                .ok_or("record snapshot not available")?
+                .days(from, to, kinds, search.as_deref(), *weights_only)?,
+        )
         .map_err(|error| error.to_string()),
-        Query::Record { record } => {
-            serde_json::to_value(records::detail(manifest, &inputs.scope, record)?)
-                .map_err(|error| error.to_string())
-        }
+        Query::PendingDrafts { page } => serde_json::to_value(
+            snapshots
+                .records
+                .ok_or("record snapshot not available")?
+                .pending_drafts(page)?,
+        )
+        .map_err(|error| error.to_string()),
     }
 }
 
@@ -209,6 +237,7 @@ pub(super) fn command(
     extension: &str,
     command: &Command,
     private: Option<&PrivateDatabase>,
+    scope: &Scope,
     active: impl Fn() -> bool + 'static,
 ) -> Result<CommandOutcome, String> {
     let result = match command {
@@ -221,6 +250,23 @@ pub(super) fn command(
         Command::ProposeRecords { records } => propose_records(extension, records),
         Command::RecordAction { record, action } => {
             crate::pages::record_actions::perform(record, *action)
+        }
+        Command::RecordUtility { target } => {
+            match target {
+                RecordUtility::NewEntry => nav::push(Route::Assistant),
+                RecordUtility::StatementImport => nav::push(Route::StatementImport),
+                RecordUtility::AllDays => {
+                    nav::truncate(0);
+                    nav::select(nav::Tab::Records);
+                }
+                RecordUtility::GarminSettings => nav::push(Route::GarminSettings),
+                RecordUtility::SyncGarmin { from, to } => {
+                    let owner =
+                        super::get(extension).ok_or("Records extension no longer available")?;
+                    records::sync_garmin(owner.manifest(), scope, from, to)?;
+                }
+            }
+            Ok(())
         }
         Command::OpenReview { selection, area } => {
             nav::push(Route::ExtensionReview {
@@ -276,7 +322,7 @@ pub(super) fn command(
             {
                 return Err("no measured records on that day in the selected period".into());
             }
-            nav::push(Route::ReviewRecordsDay(parsed));
+            nav::open_records_day(parsed, nav::RecordsFocus::All);
             Ok(())
         }
         Command::OpenReviewFinance { selection, target } => {

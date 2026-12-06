@@ -397,19 +397,37 @@ fn records_provider_pages_all_native_kinds_and_opens_confirmed_workflows() -> Re
     }
     app.press("label:Records")?;
     app.wait_for("Ledger item 09")?;
-    app.wait_for("text:/.*共 14.*/")?;
-    assert!(!app.shows("SECRET_UNSENT_DRAFT"));
+    app.wait_for("text:共 13 条记录")?;
+    app.wait_for("text:共 1 条待审核草稿")?;
+    app.wait_for("text:当日符合筛选 13 条 · 全日汇总")?;
+    app.wait_for("text:净支出 CNY 98.72")?;
+    app.wait_for("text:净支出 HKD 12.34")?;
+    app.wait_for("text:饮食 130.0 kcal · 体重 70.5 kg · 有 Garmin 记录")?;
+    assert!(
+        !app.screen()
+            .texts()
+            .iter()
+            .any(|text| text.contains("SECRET_UNSENT_DRAFT"))
+    );
     app.press("下一页记录")?;
+    app.wait_for("text:第 9–13 / 共 13 条记录")?;
+    app.wait_for("text:当日符合筛选 13 条 · 全日汇总")?;
+    app.wait_for("text:净支出 CNY 98.72")?;
+    app.wait_for("text:净支出 HKD 12.34")?;
     app.wait_for("Record lunch")?;
     app.wait_for("text:/.*(4,321|4321).*/")?;
     app.wait_for("咖啡")?;
+    app.scroll("text:记录筛选", nsh_core::geometry::Points(350.0))?;
     app.press("label:记录类型: 交易")?;
     app.wait_for("Ledger item 09")?;
-    app.wait_for("text:/.*共 9.*/")?;
+    app.wait_for("text:共 9 条记录")?;
+    app.wait_for("text:共 1 条待审核草稿")?;
     app.scroll("text:记录筛选", nsh_core::geometry::Points(350.0))?;
     app.type_text("label:搜索记录", "Search note 09")?;
     app.press("Save 搜索记录")?;
-    app.wait_for("text:/.*共 1.*/")?;
+    app.wait_for("text:共 1 条记录")?;
+    app.wait_for("text:当日符合筛选 1 条 · 全日汇总")?;
+    app.wait_for("text:共 1 条待审核草稿")?;
     app.press("Ledger item 09")?;
     app.wait_for("text:记录详情")?;
     app.wait_for("打开原生记录")?;
@@ -467,17 +485,10 @@ fn records_provider_pages_all_native_kinds_and_opens_confirmed_workflows() -> Re
     app.scroll("text:记录筛选", nsh_core::geometry::Points(350.0))?;
     app.clear("label:搜索记录")?;
     app.press("Save 搜索记录")?;
-    app.wait_until(
-        "record type selector restored after clearing search",
-        GONE,
-        |screen| {
-            screen
-                .enabled("label:记录类型: 待审核草稿")
-                .unwrap_or(false)
-        },
-    )?;
-    app.press("label:记录类型: 待审核草稿")?;
-    app.wait_for("text:/.*共 1.*/")?;
+    app.wait_for("text:共 9 条记录")?;
+    app.wait_for("text:共 1 条待审核草稿")?;
+    // Pending drafts are pinned regardless of the active transaction filter.
+    assert!(!app.screen().matches("label:记录类型: 待审核草稿")?);
     app.wait_until("draft review available", GONE, |screen| {
         screen
             .enabled("id:extension-action-record-review-0")
@@ -502,5 +513,257 @@ fn records_provider_pages_all_native_kinds_and_opens_confirmed_workflows() -> Re
     );
     app.press("Undo")?;
     app.wait_for("Save undone")?;
+    Ok(())
+}
+
+#[test]
+fn records_provider_calendar_focus_body_and_pinned_drafts_use_native_utilities()
+-> Result<(), String> {
+    use jiff::{civil::date, tz::TimeZone};
+    use navi_finance::{
+        account::{Account, defaults},
+        currency::Currency,
+        journal,
+    };
+    use naviwealth_app::domain::capture::{Draft, Record, Status};
+    use nsh_core::geometry::{Points, Size};
+    use nsh_core::platform::{Locale, LocaleSettings};
+    use nsh_testing::StubRoute;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let dir = tempfile::tempdir().unwrap();
+    let db = prepared_db(dir.path());
+    let date = |d| Day(date(2026, 12, d));
+    let fixed = TimeZone::UTC
+        .to_timestamp(date(5).0.at(12, 0, 0, 0))
+        .unwrap();
+    let now = std::time::SystemTime::UNIX_EPOCH + Duration::from_secs(fixed.as_second() as u64);
+    let ms = fixed.as_millisecond();
+    db.execute(
+        "INSERT INTO weights(day,kg,logged_at_ms) VALUES('2026-12-01',70.5,?1)",
+        [ms],
+    )
+    .unwrap();
+    for (d, steps) in [(1, 4321), (3, 6789)] {
+        let value = navi_health::garmin::GarminDay {
+            day: date(d).to_string(),
+            steps: Some(steps),
+            ..Default::default()
+        };
+        db.execute(
+            "INSERT INTO garmin_days(day,body,fetched_at_ms) VALUES(?1,?2,?3)",
+            rusqlite::params![value.day, serde_json::to_string(&value).unwrap(), ms],
+        )
+        .unwrap();
+    }
+    let own = Account::parse("资产:Calendar cash")
+        .unwrap()
+        .in_currency(Currency::CNY);
+    repository::save(
+        &db,
+        &journal::spend(
+            journal::Entry {
+                id: "calendar-txn".into(),
+                at: date(5).0.at(10, 0, 0, 0),
+                payee: "Calendar expense".into(),
+                note: String::new(),
+                source: Source::Manual,
+            },
+            &own,
+            &defaults::other_expense(),
+            450,
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    for index in 0..5 {
+        let draft = Draft {
+            id: format!("calendar-draft-{index}"),
+            created_at_ms: ms - index,
+            input: format!("PRIVATE_CALENDAR_DRAFT_{index}"),
+            correction: String::new(),
+            photo: None,
+            attachments: vec![],
+            answers: vec![],
+            records: vec![Record::Weight {
+                day: date(4),
+                kg: 69.0,
+            }],
+            evidence: vec![],
+            question: String::new(),
+            transcript: vec![],
+            status: Status::Ready,
+            model: String::new(),
+            extension_origin: None,
+            legacy_meal: None,
+        };
+        db.execute(
+            "INSERT INTO capture_drafts(id,created_at_ms,body) VALUES(?1,?2,?3)",
+            rusqlite::params![
+                draft.id,
+                draft.created_at_ms,
+                serde_json::to_string(&draft).unwrap()
+            ],
+        )
+        .unwrap();
+    }
+    let entries = vec![
+        ("secret.garmin-key.v1".into(), "GCDC-fixture-key".into()),
+        (
+            "garmin.v1".into(),
+            json!({"region":"china","last_sync_ms":ms,"energy_history_synced":true}).to_string(),
+        ),
+    ];
+    let daily = json!({"data":[{"calendarDate":"2026-12-03","movement":{"steps":{"value":8888}}}]});
+    let (send_held, held) = std::sync::mpsc::channel();
+    let calls = AtomicUsize::new(0);
+    let network = Arc::new(StubNetwork::new([
+        (
+            format!("POST {GARMIN_CN}/personalapitoken-service/*"),
+            StubRoute::Response(raw(200, "aaa.bbb.ccc")),
+        ),
+        (
+            format!("GET {GARMIN_CN}/usersummary-service/v2/dailysummaries*"),
+            StubRoute::Handler(Arc::new(move |_, reply| {
+                if calls.fetch_add(1, Ordering::Relaxed) == 0 {
+                    send_held.send(reply).unwrap();
+                } else {
+                    reply.send(raw(200, &daily.to_string()));
+                }
+            })),
+        ),
+        (
+            format!("GET {GARMIN_CN}/sleep-service/*"),
+            StubRoute::Response(raw(200, "[]")),
+        ),
+        (
+            format!("GET {GARMIN_CN}/hrv-service/*"),
+            StubRoute::Response(raw(200, r#"{"hrvSummaries":[]}"#)),
+        ),
+    ]));
+    let (mut app, _) = start_in_with_clock(
+        Some(dir.path()),
+        entries,
+        Some(network.clone()),
+        nsh_core::time::Clock::manual(now),
+    );
+    let locale = Locale::parse("en-GB").unwrap();
+    app.set_environment("Monday-first timezone", |e| {
+        e.locale = locale;
+        e.locale_settings = LocaleSettings::of(locale);
+        e.locale_settings.time_zone = nsh_core::platform::TimeZone::parse("UTC").unwrap();
+    })?;
+    install(
+        &mut app,
+        "records-overview",
+        "记录总览",
+        navi_extensions::examples::RECORDS_OVERVIEW,
+    )?;
+    app.press("text:/^Read saved records and draft summaries/")?;
+    app.press("Use as main page · Records")?;
+    for _ in 0..3 {
+        app.press("label:Back")?;
+    }
+    app.press("label:Records")?;
+    app.wait_for("text:共 4 条记录")?;
+    app.wait_for("text:共 5 条待审核草稿")?;
+    assert_eq!(
+        app.screen().count("id:extension-action-record-review-0")?,
+        1
+    );
+    app.press("id:extension-action-drafts-next")?;
+    app.wait_for_gone("id:extension-action-record-review-1", GONE)?;
+    app.wait_for("id:extension-action-drafts-prev")?;
+    app.press("id:extension-action-drafts-prev")?;
+    app.wait_for("id:extension-action-record-review-3")?;
+    app.scroll("text:记录筛选", Points(350.0))?;
+    app.press("label:记录类型: 身体")?;
+    app.wait_for("text:共 3 条记录")?;
+    app.wait_for("text:6789 步")?;
+    app.press("text:仅有体重的日期")?;
+    app.wait_for("text:共 2 条记录")?;
+    app.wait_for("text:体重 70.5 kg · 有 Garmin 记录")?;
+    assert!(!app.screen().matches("text:6789 步")?);
+    app.wait_for("text:共 5 条待审核草稿")?;
+
+    app.press("id:extension-action-open-calendar")?;
+    app.wait_for("id:extension-heatmap")?;
+    app.wait_for("text:2026-12-01 — 2026-12-05")?;
+    app.wait_for("text:所选日期尚未完整同步 Garmin 数据。")?;
+    assert!(network.requests().is_empty(), "{:?}", network.requests());
+    assert!(!app.screen().matches("id:extension-action-day-2026-12-06")?);
+    app.set_viewport(Size::new(Points(360.0), Points(640.0)))?;
+    app.set_environment("large calendar text", |e| e.font_scale = 1.3)?;
+    let layout = app.screen().layout("id:extension-heatmap")?.unwrap();
+    assert!(
+        !layout.hidden
+            && layout.bounds.origin.x.0 >= 0.0
+            && layout.bounds.origin.x.0 + layout.bounds.size.width.0 <= 360.1,
+        "{layout:?}"
+    );
+    app.set_environment("normal calendar text", |e| e.font_scale = 1.0)?;
+    app.set_viewport(Size::new(Points(390.0), Points(844.0)))?;
+    app.press("id:extension-action-calendar-prev")?;
+    app.wait_for("text:2026-11-01 — 2026-11-30")?;
+    app.press("id:extension-action-calendar-next")?;
+    app.wait_for("text:2026-12-01 — 2026-12-05")?;
+    app.press("id:extension-action-day-2026-12-02")?;
+    app.wait_for("text:记录日期")?;
+    app.wait_for("text:此日期没有符合筛选的记录。")?;
+    app.wait_for("text:共 5 条待审核草稿")?;
+    app.press("id:extension-action-focus-prev")?;
+    app.wait_for("text:当日符合筛选 2 条 · 全日汇总")?;
+    app.wait_for("text:体重 70.5 kg · 有 Garmin 记录")?;
+    app.press("id:extension-action-focus-next")?;
+    app.wait_for("text:共 1 条记录")?;
+    app.wait_for("text:6789 步")?;
+    app.wait_for("text:所选日期的 Garmin 数据已覆盖。")?;
+    assert!(network.requests().is_empty(), "{:?}", network.requests());
+    app.press("id:extension-action-sync-garmin")?;
+    app.wait_for("text:/^正在同步 Garmin/")?;
+    let reply = held
+        .recv_timeout(GONE)
+        .map_err(|_| "Garmin request not observed")?;
+    assert!(!app.screen().matches("id:extension-action-sync-garmin")?);
+    reply.send(raw(429, "Too Many Requests"));
+    app.wait_for("text:Garmin 请求过于频繁，请稍后重试。")?;
+    app.wait_for("重试同步 Garmin")?;
+    app.press("id:extension-action-sync-garmin")?;
+    app.wait_for("text:所选日期的 Garmin 数据已覆盖。")?;
+    app.wait_for("text:8888 步")?;
+    let daily_requests: Vec<_> = network
+        .requests()
+        .into_iter()
+        .filter(|r| r.url.contains("/v2/dailysummaries?"))
+        .collect();
+    assert_eq!(daily_requests.len(), 2);
+    for request in daily_requests {
+        assert!(
+            request.url.contains("startDate=2026-12-03")
+                && request.url.contains("endDate=2026-12-03"),
+            "{request:?}"
+        );
+    }
+    app.press("label:Back")?;
+    app.wait_for("id:extension-heatmap")?;
+    app.press("id:extension-action-day-2026-12-05")?;
+    app.wait_for("Calendar expense")?;
+    app.wait_for("text:净支出 CNY 4.50")?;
+    app.press("id:extension-action-all-days")?;
+    app.wait_for("text:记录筛选")?;
+    app.wait_for("id:extension-action-period-30")?;
+
+    app.press("id:extension-action-statement-import")?;
+    app.wait_for("text:Import statement")?;
+    app.wait_for("Choose statement file")?;
+    app.press("label:Back")?;
+    app.wait_for("id:extension-action-new-entry")?;
+    app.press("id:extension-action-new-entry")?;
+    app.wait_for("label:Message")?;
+    assert_eq!(
+        db.query_row("SELECT count(*) FROM capture_drafts", [], |r| r
+            .get::<_, i64>(0))
+            .unwrap(),
+        5
+    );
     Ok(())
 }

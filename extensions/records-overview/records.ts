@@ -1,6 +1,7 @@
 import { formatNativeAmount } from "../sdk/format";
 
-export type KindFilter = "all" | NaviExtension.RecordType;
+export type ConfirmedKind = Exclude<NaviExtension.RecordType, "draft">;
+export type KindFilter = "all" | "body" | ConfirmedKind;
 export type Period = 7 | 30 | 90 | 365;
 export type Filters = {
   period: Period;
@@ -11,6 +12,8 @@ export type Filters = {
   kind: KindFilter;
   search: string;
   offset: number;
+  weightsOnly: boolean;
+  focus: boolean;
 };
 
 /** Mirrors the package declaration; the host gates every query independently. */
@@ -21,6 +24,13 @@ export const RECORD_KINDS: readonly NaviExtension.RecordType[] = [
   "garmin",
   "event",
   "draft",
+];
+export const CONFIRMED_KINDS: readonly ConfirmedKind[] = [
+  "transaction",
+  "meal",
+  "weight",
+  "garmin",
+  "event",
 ];
 export const RECORD_WINDOW_DAYS = 3660;
 export const PAGE_SIZE = 8;

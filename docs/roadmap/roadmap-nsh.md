@@ -921,7 +921,7 @@ contract previews and encrypted backup/restore remain part of the baseline.
 | AI and external effects | AI package proposals, read-only extension assistant tools, event reviews, typed model tasks with native consent and local receipts, owner-picked text-file effects, consented public-source search, statement readers | Additional bounded source adapters as concrete feature consumers need them |
 | Services | Pair-granted published facts and selected record kinds; exact versioned service contracts, typed callers, read-only pure/private-table projections and freshness checks | Broader scoped service sources and deeper composition when justified by feature consumers |
 | Package management | Manifest/sample checks, modular TypeScript authoring with locked formatter/linter/compiler/linker checks, install, grants, update, rollback, disable, uninstall, audit and encrypted backup | Integrated visual preview/reload diagnostics and service contracts |
-| Feature migration | Selectable Assets, Records and Review providers (including all Review presentation chapters), independently mounted Review contributions | Default provider acceptance; complete first-party implementations for Assets, Today, Records and remaining in-scope workflows |
+| Feature migration | Selectable Assets, Records and Review providers (including all Review chapters and Records calendar/timeline/day entry), independently mounted Review contributions | Default provider acceptance; complete first-party implementations for Assets, Today and remaining in-scope workflows |
 
 API 2 development evidence: extension contracts passed 44 tests with runtime
 and 23 without it; the client library passed 215 tests with extensions and
@@ -1240,6 +1240,47 @@ ignored). The encrypted restore flow verifies the actual current schema
 instead of a stale hard-coded schema number. Strict Clippy, TypeScript
 quality, installer freshness and documentation checks passed.
 
+Records Overview 1.1.0 (schema 46) completes the confirmed timeline,
+calendar, focused-day and shared entry workflows. Expanded
+`day_index` access returns native full daily counts and exact currency,
+intake and measured body summaries independently of row pages. The month
+calendar includes empty selectable dates, and a focused day steps to
+adjacent actual matching dates across the authorized window. Body's
+weights-only filter retains that day's Garmin row. Pending drafts use
+their own independent bounded page and never enter confirmed totals.
+The provider presents native new-entry, import, record edit/delete/review
+and Garmin settings/sync utilities. Reading a day or calendar never starts
+Garmin transport.
+
+The semantic `records-day` entry is declared against a typed extension
+route, not a package ID. Native Today spending, native Review calendar and
+extension Review measured-day navigation resolve the selected authorized
+Records provider and pass the exact date/filter; missing grants or unavailable
+entry points open the native focused day. Native tab links enter Records,
+while extension Review's day command preserves the invoking feature's Back
+path; All days returns to the chosen Records tab. Records' result-specific
+224 KiB cap covers maximal legal
+16-row records, provenance and day summaries under the existing bounded
+sandbox; other query result bounds are unchanged.
+
+Five domain-effect flows and five generated Review/Records navigation
+flows passed. The Records fixtures verified complete day totals across
+pages, transaction edit/delete/cancel/Undo, five independent pinned drafts,
+weight-day Garmin filtering, recorded and empty calendar dates, exact
+adjacent navigation and native new-entry/import. At 360 × 640 and 1.3
+font scale the calendar remained within the viewport. The configured Garmin
+stub observed no browsing requests, one held exact single-day sync and
+429 failure, an explicit retry for the same dates and updated measurement;
+the native earlier-range projection also passed its targeted fixture.
+Native Today and both Review entry paths used the selected Records
+provider, while revoked access recovered the correct filtered native day.
+Kernel passed 136 runtime and 99 no-runtime tests; all nineteen final
+installers passed contract validation. Client feature library and six
+regression suites passed 308 (three ignored); default library and native
+Records suite passed 234 (three ignored). Strict Clippy, TypeScript quality,
+generated freshness and documentation checks passed. Records and Review
+remain selectable pending physical-device acceptance.
+
 The first native R4 slice (2026-12-05) ran on the QuickJS already embedded in
 NSH's hosts (`quickjs-jit` 0.14.2), so the app links one engine. Emulator
 (Android 16, x86_64) evidence for that slice: crate tests on device, sandbox
@@ -1287,9 +1328,11 @@ AI authoring description, permissions and integration tests.
 4. **Migrate the everyday record and health features.** Move Today and Records
    composition, calendar/filter/timeline presentation, health analysis and
    permitted finance/health workflows to first-party packages on the same SDK.
-   The selectable Records provider now covers the six native timeline kinds,
-   scoped search and paging, detail routes and native record actions. Extend
-   it to parity with the native calendar and remaining feature entry points.
+   The selectable Records provider covers the confirmed timeline, independent
+   paged drafts, complete day summaries, scoped search and body filters,
+   month/empty-day calendar, adjacent matching dates, detail/native actions,
+   statement import, new-entry and supported Garmin sync. Its semantic
+   day-entry contract links Today/Review to the chosen Records provider.
    Move existing statement readers (including WeChat and CMB) toward checked
    first-party importers, retaining native file/confirmation and recovery
    paths. Preserve the current product's capture, original record evidence,

@@ -1,7 +1,10 @@
 //! Bounded projections of the owner's native records. The query reads
 //! confirmed rows (and explicitly declared drafts), not private app tables.
 
-use std::{cmp::Ordering, collections::BTreeSet};
+use std::{
+    cmp::Ordering,
+    collections::{BTreeMap, BTreeSet},
+};
 
 use jiff::{
     Span,
@@ -10,10 +13,18 @@ use jiff::{
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    EventValue, GarminDayInput, Page, RecordKind,
+    EventValue, GarminDayInput, Page, RecordKind, ReviewGarminSync,
     io::{civil, exact_integer, required_nullable},
     valid_extension_id,
 };
+
+/// Compact JSON upper bound for a complete native record page with its
+/// optional day index. Conservative schema maximum: 211,444 bytes (16
+/// maximal 12,831-byte rows, 5,956-byte index and header). This includes
+/// escaped 2 KiB source detail/version strings, maximal posting/record
+/// identities, Unicode titles and wide day amounts. Other query families
+/// remain on their own limits.
+pub const MAX_RECORDS_RESULT_BYTES: usize = 224 * 1024;
 
 /// Exact native record categories that a package asks permission to read.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -33,12 +44,29 @@ pub struct RecordReadSpec {
     /// Inclusive civil-day window ending today.
     pub days: u16,
     pub kinds: Vec<RecordType>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub day_index: bool,
 }
+
+pub const CONFIRMED_RECORD_KINDS: [RecordType; 5] = [
+    RecordType::Transaction,
+    RecordType::Meal,
+    RecordType::Weight,
+    RecordType::Garmin,
+    RecordType::Event,
+];
 
 impl RecordReadSpec {
     pub fn check(&self) -> Result<(), String> {
         if !(1..=3660).contains(&self.days) || !valid_kinds(&self.kinds) {
             return Err("records require 1–3660 inclusive days and unique kinds".into());
+        }
+        Ok(())
+    }
+
+    pub fn check_day_index(&self) -> Result<(), String> {
+        if !self.day_index {
+            return Err("record day index needs explicit declaration".into());
         }
         Ok(())
     }
@@ -164,6 +192,83 @@ pub struct RecordsResult {
     pub to: String,
     pub kinds: Vec<RecordType>,
     pub page: Page<RecordRow>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub index: Option<RecordIndex>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RecordDaysResult {
+    pub from: String,
+    pub to: String,
+    pub kinds: Vec<RecordType>,
+    pub index: RecordIndex,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RecordIndex {
+    pub days: Vec<RecordDay>,
+    #[serde(deserialize_with = "required_nullable")]
+    pub previous: Option<String>,
+    #[serde(deserialize_with = "required_nullable")]
+    pub next: Option<String>,
+    #[serde(deserialize_with = "required_nullable")]
+    pub garmin: Option<RecordGarminStatus>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RecordDay {
+    pub day: String,
+    pub records: u32,
+    pub spending: Vec<RecordDaySpending>,
+    #[serde(deserialize_with = "required_nullable")]
+    pub kcal: Option<f64>,
+    #[serde(deserialize_with = "required_nullable")]
+    pub weight_kg: Option<f64>,
+    pub garmin: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RecordDaySpending {
+    pub currency: String,
+    pub minor: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RecordDateSpan {
+    pub from: String,
+    pub to: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RecordGarminStatus {
+    pub connected: bool,
+    pub covered: bool,
+    pub sync_supported: bool,
+    pub state: ReviewGarminSync,
+    #[serde(deserialize_with = "required_nullable")]
+    pub earlier: Option<RecordDateSpan>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PendingDraftsResult {
+    pub page: Page<RecordRow>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "kebab-case", deny_unknown_fields)]
+pub enum RecordUtility {
+    NewEntry,
+    StatementImport,
+    AllDays,
+    GarminSettings,
+    SyncGarmin { from: String, to: String },
 }
 
 pub(crate) fn valid_kinds(kinds: &[RecordType]) -> bool {
@@ -322,13 +427,17 @@ impl RecordRow {
     }
 }
 
-pub(crate) fn checked_interval(from: &str, to: &str) -> Option<(Date, Date)> {
+pub(crate) fn checked_day_interval(from: &str, to: &str, max_days: u16) -> Option<(Date, Date)> {
     let (from, to) = civil(from).zip(civil(to))?;
     (from <= to
         && !from
-            .checked_add(Span::new().days(365))
+            .checked_add(Span::new().days(i64::from(max_days.checked_sub(1)?)))
             .is_ok_and(|cap| to > cap))
     .then_some((from, to))
+}
+
+pub(crate) fn checked_interval(from: &str, to: &str) -> Option<(Date, Date)> {
+    checked_day_interval(from, to, 366)
 }
 
 fn compare_rows(left: &RecordRow, left_day: Date, right: &RecordRow, right_day: Date) -> Ordering {
@@ -339,6 +448,174 @@ fn compare_rows(left: &RecordRow, left_day: Date, right: &RecordRow, right_day: 
         .then_with(|| left.record.id.cmp(&right.record.id))
 }
 
+fn check_page_rows(
+    page: &Page<RecordRow>,
+    kinds: &[RecordType],
+    range: Option<(Date, Date)>,
+) -> Result<(), String> {
+    page.check()?;
+    let mut identities = BTreeSet::new();
+    let mut prior = None;
+    for row in &page.items {
+        row.check()?;
+        let day = civil(&row.record.day).ok_or("invalid record day")?;
+        if range.is_some_and(|(from, to)| !(from..=to).contains(&day))
+            || !kinds.contains(&row.record.kind)
+            || !identities.insert((row.record.kind, &row.record.id))
+            || prior.is_some_and(|(previous, previous_day)| {
+                compare_rows(previous, previous_day, row, day) == Ordering::Greater
+            })
+        {
+            return Err("record response violates its date, kind, identity or order".into());
+        }
+        prior = Some((row, day));
+    }
+    Ok(())
+}
+
+impl RecordUtility {
+    pub(crate) fn check(&self, spec: &RecordReadSpec) -> Result<(), String> {
+        spec.check_day_index()?;
+        match self {
+            Self::StatementImport if !spec.kinds.contains(&RecordType::Transaction) => {
+                Err("statement import requires transaction records".into())
+            }
+            Self::GarminSettings | Self::SyncGarmin { .. }
+                if !spec.kinds.contains(&RecordType::Garmin) =>
+            {
+                Err("Garmin utility requires Garmin records".into())
+            }
+            Self::SyncGarmin { from, to } if checked_day_interval(from, to, 90).is_none() => {
+                Err("Garmin sync requires at most 90 inclusive days".into())
+            }
+            _ => Ok(()),
+        }
+    }
+}
+
+impl RecordDay {
+    fn check(&self, kinds: &[RecordType]) -> Result<Date, String> {
+        let date = civil(&self.day).ok_or("invalid record index day")?;
+        let mut currencies = BTreeSet::new();
+        let metrics = u32::from(!self.spending.is_empty())
+            + u32::from(self.kcal.is_some())
+            + u32::from(self.weight_kg.is_some())
+            + u32::from(self.garmin);
+        if metrics > self.records
+            || (!self.spending.is_empty() && !kinds.contains(&RecordType::Transaction))
+            || self.spending.iter().any(|item| {
+                !matches!(item.currency.as_str(), "CNY" | "HKD" | "USD")
+                    || !currencies.insert(&item.currency)
+                    || !item
+                        .minor
+                        .parse::<i128>()
+                        .is_ok_and(|value| value.to_string() == item.minor)
+            })
+            || self.kcal.is_some_and(|kcal| {
+                !kinds.contains(&RecordType::Meal) || !kcal.is_finite() || kcal < 0.0
+            })
+            || self.weight_kg.is_some_and(|kg| {
+                !kinds.contains(&RecordType::Weight) || !crate::health::weight(kg)
+            })
+            || (self.garmin && !kinds.contains(&RecordType::Garmin))
+        {
+            return Err("record index metrics disagree with selected kinds or day count".into());
+        }
+        Ok(date)
+    }
+}
+
+impl RecordIndex {
+    fn check(&self, kinds: &[RecordType], from: Date, to: Date) -> Result<(), String> {
+        if kinds.contains(&RecordType::Draft)
+            || self.garmin.is_some() != kinds.contains(&RecordType::Garmin)
+            || self
+                .previous
+                .as_ref()
+                .is_some_and(|day| !civil(day).is_some_and(|date| date < from))
+            || self
+                .next
+                .as_ref()
+                .is_some_and(|day| !civil(day).is_some_and(|date| date > to))
+        {
+            return Err(
+                "record index scope, neighbours or Garmin status disagree with query".into(),
+            );
+        }
+        if let Some(status) = &self.garmin {
+            status.state.check()?;
+            if status
+                .earlier
+                .as_ref()
+                .is_some_and(|span| checked_day_interval(&span.from, &span.to, 90).is_none())
+            {
+                return Err("invalid earlier Garmin coverage span".into());
+            }
+        }
+        Ok(())
+    }
+
+    pub(crate) fn check_range(&self, first: Date, last: Date) -> Result<(), String> {
+        if [&self.previous, &self.next]
+            .into_iter()
+            .flatten()
+            .any(|day| !civil(day).is_some_and(|date| (first..=last).contains(&date)))
+            || self
+                .garmin
+                .as_ref()
+                .and_then(|status| status.earlier.as_ref())
+                .is_some_and(|span| {
+                    !checked_day_interval(&span.from, &span.to, 90)
+                        .is_some_and(|(from, to)| from >= first && to <= last)
+                })
+        {
+            return Err("record index neighbours or coverage exceed authorized dates".into());
+        }
+        Ok(())
+    }
+
+    fn check_page(
+        &self,
+        kinds: &[RecordType],
+        from: Date,
+        to: Date,
+        page: &Page<RecordRow>,
+    ) -> Result<(), String> {
+        self.check(kinds, from, to)?;
+        let mut day_rows: BTreeMap<Date, Vec<&RecordRow>> = BTreeMap::new();
+        for row in &page.items {
+            let date = civil(&row.record.day).ok_or("invalid record day")?;
+            day_rows.entry(date).or_default().push(row);
+        }
+        if self
+            .days
+            .iter()
+            .map(|day| u64::from(day.records))
+            .sum::<u64>()
+            > u64::from(page.total)
+        {
+            return Err("record index day counts exceed complete query count".into());
+        }
+        if self.days.len() != day_rows.len() {
+            return Err("record index must contain exactly the page's recorded dates".into());
+        }
+        for (indexed, (date, rows)) in self.days.iter().zip(day_rows.iter().rev()) {
+            if indexed.check(kinds)? != *date
+                || indexed.records < rows.len() as u32
+                || rows.iter().any(|row| match row.summary {
+                    RecordSummary::Meal { .. } => indexed.kcal.is_none(),
+                    RecordSummary::Weight { kg } => indexed.weight_kg != Some(kg),
+                    RecordSummary::Garmin { .. } => !indexed.garmin,
+                    _ => false,
+                })
+            {
+                return Err("record index days or metrics disagree with page records".into());
+            }
+        }
+        Ok(())
+    }
+}
+
 impl RecordsResult {
     pub fn check(&self) -> Result<(), String> {
         let (from, to) = checked_interval(&self.from, &self.to)
@@ -346,29 +623,43 @@ impl RecordsResult {
         if !valid_kinds(&self.kinds) {
             return Err("invalid record query response kinds".into());
         }
-        self.page.check()?;
-        let mut identities = BTreeSet::new();
-        let mut prior = None;
-        for row in &self.page.items {
-            row.check()?;
-            let day = civil(&row.record.day).ok_or("invalid record day")?;
-            if !(from..=to).contains(&day)
-                || !self.kinds.contains(&row.record.kind)
-                || !identities.insert((row.record.kind, &row.record.id))
-                || prior.is_some_and(|(previous, previous_day)| {
-                    compare_rows(previous, previous_day, row, day) == Ordering::Greater
-                })
-            {
-                return Err("record response violates its date, kind, identity or order".into());
-            }
-            prior = Some((row, day));
+        check_page_rows(&self.page, &self.kinds, Some((from, to)))?;
+        if let Some(index) = &self.index {
+            index.check_page(&self.kinds, from, to, &self.page)?;
         }
         Ok(())
     }
 }
 
+impl RecordDaysResult {
+    pub fn check(&self) -> Result<(), String> {
+        let (from, to) = checked_day_interval(&self.from, &self.to, 42)
+            .ok_or("record calendar requires at most 42 inclusive days")?;
+        if !valid_kinds(&self.kinds) {
+            return Err("invalid record calendar kinds".into());
+        }
+        self.index.check(&self.kinds, from, to)?;
+        if self.index.days.len() != ((to - from).get_days() + 1) as usize {
+            return Err("record calendar needs every selected civil day".into());
+        }
+        for (offset, indexed) in self.index.days.iter().enumerate() {
+            let date = indexed.check(&self.kinds)?;
+            if from.checked_add(Span::new().days(offset as i64)).ok() != Some(date) {
+                return Err("record calendar dates must be consecutive ascending".into());
+            }
+        }
+        Ok(())
+    }
+}
+
+impl PendingDraftsResult {
+    pub fn check(&self) -> Result<(), String> {
+        check_page_rows(&self.page, &[RecordType::Draft], None)
+    }
+}
+
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use serde_json::{Value, json};
 
@@ -470,6 +761,450 @@ mod tests {
 
     fn valid(value: Value) -> bool {
         serde_json::from_value::<RecordRow>(value).is_ok_and(|row| row.check().is_ok())
+    }
+
+    fn index_day(day: &str, records: u32) -> Value {
+        json!({"day":day,"records":records,"spending":[],"kcal":null,"weight_kg":null,"garmin":false})
+    }
+
+    fn indexed_records() -> RecordsResult {
+        let mut first = index_day("2026-12-06", 2);
+        first["kcal"] = json!(321.5);
+        first["spending"] =
+            json!([{"currency":"CNY","minor":"170141183460469231731687303715884105727"}]);
+        let mut second = index_day("2026-12-05", 2);
+        second["weight_kg"] = json!(71.2);
+        second["garmin"] = json!(true);
+        serde_json::from_value(json!({
+            "from":"2026-12-05","to":"2026-12-06","kinds":["transaction","meal","weight","garmin"],
+            "page":{"offset":0,"limit":16,"total":4,"items":[transaction(),meal(),weight(),garmin()]},
+            "index":{"days":[first,second],"previous":"2026-12-04","next":null,"garmin":{"connected":true,"covered":false,"sync_supported":true,"state":{"status":"idle"},"earlier":{"from":"2026-10-01","to":"2026-12-05"}}}
+        })).unwrap()
+    }
+
+    pub(crate) fn maximal_records_manifest() -> crate::Manifest {
+        crate::Manifest::parse(r#"{"id":"record-index","name":"Records","version":"1","api":"2","slots":["extension-page"],"permissions":["read-records"],"inputs":{"records":{"days":3660,"kinds":["transaction","meal","weight","garmin","event"],"day_index":true}}}"#).unwrap()
+    }
+
+    pub(crate) fn large_indexed_records() -> RecordsResult {
+        let end = civil("2026-12-06").unwrap();
+        let mut page = Vec::new();
+        let mut days = Vec::new();
+        for offset in 0..16 {
+            let day = end
+                .checked_sub(Span::new().days(offset))
+                .unwrap()
+                .to_string();
+            let mut row = transaction();
+            row["record"]["day"] = json!(day);
+            row["record"]["id"] = json!(format!("{}{:02}", "\"".repeat(178), offset));
+            row["title"] = json!("🌿".repeat(160));
+            row["summary"]["source"] = json!({"kind":"recognition","detail":"\"".repeat(2048),"version":"\\".repeat(2048)});
+            row["summary"]["posting_count"] = json!(8);
+            row["summary"]["postings"] = json!(vec![
+                json!({"account":format!("资产/USD:{}","🌿".repeat(40)),"currency":"USD","minor":i64::MIN.to_string()});
+                8
+            ]);
+            page.push(row);
+            let mut index = index_day(&day, 1);
+            index["spending"] = json!(
+                ["CNY", "HKD", "USD"]
+                    .into_iter()
+                    .map(|currency| json!({"currency":currency,"minor":i128::MIN.to_string()}))
+                    .collect::<Vec<_>>()
+            );
+            days.push(index);
+        }
+        serde_json::from_value(json!({
+            "from":end.checked_sub(Span::new().days(15)).unwrap().to_string(),"to":end.to_string(),
+            "kinds":["transaction","meal","weight","garmin","event"],
+            "page":{"offset":0,"limit":16,"total":16,"items":page},
+            "index":{"days":days,"previous":null,"next":null,"garmin":{"connected":true,"covered":false,"sync_supported":true,"state":{"status":"idle"},"earlier":null}}
+        })).unwrap()
+    }
+
+    #[test]
+    fn complete_legal_record_page_uses_dedicated_bound_not_general_query_bound() {
+        use crate::{Inputs, Interaction, Permission, QueryKind, Scope, Slot};
+        let manifest = maximal_records_manifest();
+        let result = large_indexed_records();
+        result.check().unwrap();
+        let value = serde_json::to_value(&result).unwrap();
+        let bytes = serde_json::to_vec(&value).unwrap().len();
+        assert!(
+            bytes > 160 * 1024 && bytes < MAX_RECORDS_RESULT_BYTES,
+            "{bytes}"
+        );
+        let inputs = Inputs {
+            today: "2026-12-06".into(),
+            scope: Scope::Page,
+            ..Default::default()
+        };
+        let event = Interaction::QueryResult {
+            id: "records".into(),
+            query: QueryKind::Records,
+            value: value.clone(),
+        };
+        event
+            .check(
+                &manifest,
+                &[Permission::ReadRecords],
+                &inputs,
+                Slot::ExtensionPage,
+            )
+            .unwrap();
+        let mut finance = manifest;
+        finance.permissions.push(Permission::ReadFinance);
+        finance.inputs.transactions_days = Some(10);
+        let event = Interaction::QueryResult {
+            id: "spend".into(),
+            query: QueryKind::Spending,
+            value,
+        };
+        assert!(
+            event
+                .check(
+                    &finance,
+                    &[Permission::ReadFinance],
+                    &inputs,
+                    Slot::ExtensionPage
+                )
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn page_day_index_is_complete_descending_filtered_and_exact() {
+        let good = indexed_records();
+        assert!(good.check().is_ok());
+        let wire = serde_json::to_value(&good).unwrap();
+        for (pointer, bad) in [
+            ("/index/days/0/day", json!("2026-12-05")),
+            ("/index/days/0/records", json!(1)),
+            ("/index/days/0/records", json!(3)),
+            ("/index/days/0/kcal", Value::Null),
+            ("/index/days/0/kcal", json!(-1)),
+            (
+                "/index/days/0/spending/0/minor",
+                json!("170141183460469231731687303715884105728"),
+            ),
+            ("/index/days/0/spending/0/minor", json!("01")),
+            ("/index/days/0/spending/0/currency", json!("EUR")),
+            ("/index/days/1/weight_kg", json!(71.1)),
+            ("/index/days/1/garmin", json!(false)),
+            ("/index/previous", json!("2026-12-05")),
+            ("/index/next", json!("2026-12-06")),
+            ("/index/garmin", Value::Null),
+            ("/index/garmin/earlier/from", json!("2026-08-01")),
+        ] {
+            let mut changed = wire.clone();
+            *changed.pointer_mut(pointer).unwrap() = bad;
+            assert!(
+                serde_json::from_value::<RecordsResult>(changed)
+                    .unwrap()
+                    .check()
+                    .is_err(),
+                "{pointer}"
+            );
+        }
+        let mut duplicate = wire.clone();
+        duplicate["index"]["days"][0]["spending"] =
+            json!([{"currency":"CNY","minor":"1"},{"currency":"CNY","minor":"2"}]);
+        assert!(
+            serde_json::from_value::<RecordsResult>(duplicate)
+                .unwrap()
+                .check()
+                .is_err()
+        );
+        let mut missing = wire;
+        missing["index"].as_object_mut().unwrap().remove("previous");
+        assert!(serde_json::from_value::<RecordsResult>(missing).is_err());
+    }
+
+    #[test]
+    fn calendar_has_ascending_complete_days_even_without_records() {
+        let mut last = index_day("2026-12-06", 1);
+        last["kcal"] = json!(0);
+        let result:RecordDaysResult=serde_json::from_value(json!({
+            "from":"2026-12-04","to":"2026-12-06","kinds":["meal"],
+            "index":{"days":[index_day("2026-12-04",0),index_day("2026-12-05",0),last],"previous":null,"next":null,"garmin":null}
+        })).unwrap();
+        assert!(result.check().is_ok());
+        let mut invalid = result.clone();
+        invalid.index.days.swap(0, 1);
+        assert!(invalid.check().is_err());
+        let mut invalid = result.clone();
+        invalid.index.days[0].kcal = Some(0.0);
+        assert!(invalid.check().is_err());
+        let mut invalid = result.clone();
+        invalid.index.days[2].weight_kg = Some(71.2);
+        assert!(invalid.check().is_err());
+        let mut invalid = result.clone();
+        invalid.kinds.push(RecordType::Draft);
+        assert!(invalid.check().is_err());
+        let mut invalid = result;
+        invalid.from = "2026-10-25".into();
+        assert!(invalid.check().is_err());
+    }
+
+    #[test]
+    fn pending_drafts_page_only_accepts_metadata_and_stable_native_order() {
+        let mut result: PendingDraftsResult = serde_json::from_value(
+            json!({"page":{"offset":0,"limit":16,"total":1,"items":[draft()]}}),
+        )
+        .unwrap();
+        assert!(result.check().is_ok());
+        result.page.items.push(result.page.items[0].clone());
+        result.page.total = 2;
+        assert!(result.check().is_err());
+        result.page.items[1] = serde_json::from_value(meal()).unwrap();
+        assert!(result.check().is_err());
+    }
+
+    #[test]
+    fn record_index_queries_require_consent_and_scope_even_for_embedded_metadata() {
+        use crate::{
+            Command, Effect, Inputs, Interaction, Manifest, PageRequest, Permission, Query,
+            QueryKind, Scope, Slot,
+        };
+        let manifest=Manifest::parse(r#"{"id":"record-index","name":"Records","version":"1","api":"2","slots":["extension-page"],"permissions":["read-records"],"inputs":{"records":{"days":3660,"kinds":["transaction","meal","weight","garmin","event","draft"],"day_index":true}}}"#).unwrap();
+        let mut ordinary = manifest.clone();
+        ordinary.inputs.records.as_mut().unwrap().day_index = false;
+        let grants = [Permission::ReadRecords];
+        let inputs = Inputs {
+            today: "2026-12-06".into(),
+            scope: Scope::Page,
+            ..Default::default()
+        };
+        let page = PageRequest {
+            offset: 0,
+            limit: 16,
+        };
+        let records = |kinds, weights_only| Effect::Query {
+            id: "records".into(),
+            query: Query::Records {
+                from: "2026-12-05".into(),
+                to: "2026-12-06".into(),
+                kinds,
+                search: None,
+                weights_only,
+                page,
+            },
+        };
+        let weight_kinds = vec![RecordType::Weight, RecordType::Garmin];
+        assert!(
+            records(weight_kinds.clone(), true)
+                .check_context(&manifest, &grants, &inputs, None)
+                .is_ok()
+        );
+        assert!(
+            records(weight_kinds.clone(), true)
+                .check_context(&ordinary, &grants, &inputs, None)
+                .is_err()
+        );
+        assert!(
+            records(weight_kinds.clone(), false)
+                .check_context(&ordinary, &grants, &inputs, None)
+                .is_ok()
+        );
+        assert!(
+            records(vec![RecordType::Weight], true)
+                .check_context(&manifest, &grants, &inputs, None)
+                .is_err()
+        );
+        let days = |from: &str, kinds| Effect::Query {
+            id: "days".into(),
+            query: Query::RecordDays {
+                from: from.into(),
+                to: "2026-12-06".into(),
+                kinds,
+                search: None,
+                weights_only: false,
+            },
+        };
+        assert!(
+            days("2026-10-26", weight_kinds.clone())
+                .check_context(&manifest, &grants, &inputs, None)
+                .is_ok()
+        );
+        assert!(
+            days("2026-10-25", weight_kinds.clone())
+                .check_context(&manifest, &grants, &inputs, None)
+                .is_err()
+        );
+        assert!(
+            days("2026-12-05", vec![RecordType::Draft])
+                .check_context(&manifest, &grants, &inputs, None)
+                .is_err()
+        );
+        assert!(
+            days("2026-12-05", weight_kinds)
+                .check_context(&ordinary, &grants, &inputs, None)
+                .is_err()
+        );
+        let pending = Effect::Query {
+            id: "drafts".into(),
+            query: Query::PendingDrafts { page },
+        };
+        assert!(
+            pending
+                .check_context(&manifest, &grants, &inputs, None)
+                .is_ok()
+        );
+        assert!(
+            pending
+                .check_context(&ordinary, &grants, &inputs, None)
+                .is_err()
+        );
+        let mut no_drafts = manifest.clone();
+        no_drafts
+            .inputs
+            .records
+            .as_mut()
+            .unwrap()
+            .kinds
+            .retain(|kind| *kind != RecordType::Draft);
+        assert!(
+            pending
+                .check_context(&no_drafts, &grants, &inputs, None)
+                .is_err()
+        );
+        let event = |result: &RecordsResult| Interaction::QueryResult {
+            id: "records".into(),
+            query: QueryKind::Records,
+            value: serde_json::to_value(result).unwrap(),
+        };
+        let mut result = indexed_records();
+        assert!(
+            event(&result)
+                .check(&manifest, &grants, &inputs, Slot::ExtensionPage)
+                .is_ok()
+        );
+        assert!(
+            event(&result)
+                .check(&ordinary, &grants, &inputs, Slot::ExtensionPage)
+                .is_err()
+        );
+        let scoped = Inputs {
+            scope: Scope::Review {
+                from: "2026-12-04".into(),
+                to: "2026-12-06".into(),
+            },
+            ..inputs.clone()
+        };
+        assert!(
+            event(&result)
+                .check(&manifest, &grants, &scoped, Slot::ReviewSections)
+                .is_err(),
+            "earlier Garmin span exceeds scope"
+        );
+        result
+            .index
+            .as_mut()
+            .unwrap()
+            .garmin
+            .as_mut()
+            .unwrap()
+            .earlier = None;
+        assert!(
+            event(&result)
+                .check(&manifest, &grants, &scoped, Slot::ReviewSections)
+                .is_ok()
+        );
+        result.index = None;
+        assert!(
+            event(&result)
+                .check(&manifest, &grants, &inputs, Slot::ExtensionPage)
+                .is_err()
+        );
+        assert!(
+            event(&result)
+                .check(&ordinary, &grants, &inputs, Slot::ExtensionPage)
+                .is_ok()
+        );
+        let pending_event = Interaction::QueryResult {
+            id: "drafts".into(),
+            query: QueryKind::PendingDrafts,
+            value: json!({"page":{"offset":0,"limit":16,"total":1,"items":[draft()]}}),
+        };
+        assert!(
+            pending_event
+                .check(&manifest, &grants, &inputs, Slot::ExtensionPage)
+                .is_ok()
+        );
+        let selected = Inputs {
+            scope: Scope::Review {
+                from: "2026-12-05".into(),
+                to: "2026-12-06".into(),
+            },
+            ..inputs.clone()
+        };
+        assert!(
+            pending_event
+                .check(&manifest, &grants, &selected, Slot::ReviewSections)
+                .is_err()
+        );
+        let action = Interaction::Action {
+            id: "open".into(),
+            payload: None,
+        };
+        let utility = |target| Effect::Command {
+            command: Command::RecordUtility { target },
+        };
+        for target in [
+            RecordUtility::NewEntry,
+            RecordUtility::StatementImport,
+            RecordUtility::AllDays,
+            RecordUtility::GarminSettings,
+            RecordUtility::SyncGarmin {
+                from: "2026-12-05".into(),
+                to: "2026-12-06".into(),
+            },
+        ] {
+            let effect = utility(target);
+            assert!(
+                effect
+                    .check_context(&manifest, &grants, &inputs, Some(&action))
+                    .is_ok()
+            );
+            assert!(
+                effect
+                    .check_context(&ordinary, &grants, &inputs, Some(&action))
+                    .is_err()
+            );
+            assert!(
+                effect
+                    .check_context(&manifest, &grants, &inputs, None)
+                    .is_err()
+            );
+            assert!(
+                effect
+                    .check_context(&manifest, &[], &inputs, Some(&action))
+                    .is_err()
+            );
+        }
+        let outside = utility(RecordUtility::SyncGarmin {
+            from: "2026-12-01".into(),
+            to: "2026-12-06".into(),
+        });
+        assert!(
+            outside
+                .check_context(&manifest, &grants, &selected, Some(&action))
+                .is_err()
+        );
+        let mut no_garmin = manifest;
+        no_garmin
+            .inputs
+            .records
+            .as_mut()
+            .unwrap()
+            .kinds
+            .retain(|kind| *kind != RecordType::Garmin);
+        assert!(
+            outside
+                .check_context(&no_garmin, &grants, &inputs, Some(&action))
+                .is_err()
+        );
     }
 
     #[test]
@@ -624,6 +1359,7 @@ mod tests {
         for days in [1, 3660] {
             assert!(
                 RecordReadSpec {
+                    day_index: false,
                     days,
                     kinds: vec![RecordType::Transaction, RecordType::Event]
                 }
@@ -634,6 +1370,7 @@ mod tests {
         for days in [0, 3661] {
             assert!(
                 RecordReadSpec {
+                    day_index: false,
                     days,
                     kinds: vec![RecordType::Draft]
                 }
@@ -643,6 +1380,7 @@ mod tests {
         }
         assert!(
             RecordReadSpec {
+                day_index: false,
                 days: 1,
                 kinds: vec![]
             }
@@ -651,6 +1389,7 @@ mod tests {
         );
         assert!(
             RecordReadSpec {
+                day_index: false,
                 days: 1,
                 kinds: vec![RecordType::Meal, RecordType::Meal]
             }

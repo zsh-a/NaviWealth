@@ -8,7 +8,7 @@ use crate::{
     data::clock,
     domain::{format, meal::Day},
     i18n::{catalog::copy, s},
-    nav::{self, Tab},
+    nav::RecordsFocus,
     pages::home::Sheets,
     ui::{
         Btn, Icon, Size, Type, Typo, color,
@@ -229,8 +229,7 @@ pub fn chart(
                             .py(px(2.0))
                             .rounded_full()
                             .on_press(move || {
-                                sheets.jump_to.set(Some(day));
-                                nav::select(Tab::Records);
+                                super::records::jump_to_day(sheets, day, RecordsFocus::All);
                             })
                             .child(
                                 text(|| copy("Records", "查看记录"))

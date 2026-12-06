@@ -193,8 +193,9 @@ silently substitute cost, zero or a historical observation for missing data.
 Scripts may compute feature-specific deterministic analyses over granted
 inputs, but must not invent a competing definition of domain truth.
 
-Current API 2 on-demand queries are `spending`, paginated `portfolio`,
-`portfolio-history`, date-bounded `health`, and cross-domain `records`/`record`.
+Current API 2 on-demand queries include `spending`, paginated `portfolio`,
+`portfolio-history`, date-bounded `health`, and cross-domain `records`/`record`,
+`record-days` and `pending-drafts`.
 Portfolio and timeline pages share a typed page contract with complete counts.
 Portfolio totals retain dated quote/FX provenance; timeline rows retain native
 record identity and source. Historical estimates
@@ -228,7 +229,29 @@ these boundaries. The generic proposal command shares the assistant record
 parser, limits the permission to manifest-declared record kinds and records
 package provenance. Record operations open the native detail, editor, guarded
 delete confirmation or draft-review workflow for supported saved timeline kinds. Further migration
-of the native detail presentations and other domain navigation remains work.
+of other domain detail presentations and navigation remains work.
+
+The Records day-index grant extends the existing record contract, not a
+second timeline database. Confirmed timeline pages carry complete native
+daily summaries and nearest matching dates; the same index powers a
+bounded monthly calendar including empty days. Body can retain both Garmin
+and weight rows on measured weight days. Draft metadata is independently
+paged and pinned, regardless of the selected date and kind filters. The
+extension controls layout, calendar, date/range navigation, grouping and
+filters; native record edit/delete/review and statement import remain
+ordinary confirmation workflows. `record-utility` opens the shared native
+entry points and exact supported Garmin sync without automatic network
+requests from calendar queries.
+
+Semantic entry points are separate from arbitrary page routes:
+`entry_points:[{kind:"records-day",route}]` allows the shell to target the
+owner-selected provider's exact-day page with the required typed arguments.
+The host validates the full confirmed-record declaration, current grant
+and authorized date before using it; missing capability or unavailable
+provider falls back to the native focused Records page. Native Today and
+Review calendar actions and the Review provider's scoped day commands use
+the same entry logic rather than hard-coding a package ID or changing
+the Records provider preference.
 
 ### State And Storage
 
@@ -604,9 +627,10 @@ not delivery order and does not authorize additional product features.
 
 The initial API 2 proofs, `budget-spending` and `asset-overview`, validate
 full-tab ownership and the native effect boundary. The dedicated
-`review-overview` now owns the Finance, Body and Events chapters, while
-`records-overview` demonstrates the independent Records provider. These
-remain selectable until their full feature and device gates pass. The
+`review-overview` owns the Review presentation chapters, while
+`records-overview` owns the timeline, calendar, focused day, filters,
+complete daily totals, pinned drafts and shared native record actions.
+These remain selectable until their feature/device acceptance gates pass. The
 installable health overview exercises date-scoped health queries and weight
 proposals. All nineteen package installers use the same SDK and validation.
 Further migrations must close actual capability gaps through the shared

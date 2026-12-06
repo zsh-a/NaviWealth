@@ -170,6 +170,122 @@ fn manager(app: &mut Headless) -> Result<(), String> {
 }
 
 #[test]
+fn native_today_and_review_calendar_use_the_selected_records_day_entry_and_recover()
+-> Result<(), String> {
+    let dir = tempfile::tempdir().unwrap();
+    let db = prepared_db(dir.path());
+    let selected_day = day(2026, 12, 5);
+    let cash = Account::new(AccountKind::Assets, "Semantic cash").unwrap();
+    for (id, payee, when) in [
+        ("semantic-today", "Today coffee", selected_day),
+        (
+            "semantic-earlier",
+            "Earlier coffee",
+            selected_day.plus_days(-2),
+        ),
+    ] {
+        repository::save(
+            &db,
+            &journal::spend(
+                Entry {
+                    id: id.into(),
+                    at: when.0.at(9, 0, 0, 0),
+                    payee: payee.into(),
+                    note: String::new(),
+                    source: Source::Manual,
+                },
+                &cash,
+                &defaults::expense("餐饮"),
+                3500,
+            )
+            .unwrap(),
+        )
+        .unwrap();
+    }
+    let mut meal = food_meal(
+        "Semantic lunch",
+        100.0,
+        Nutrients::new(400.0, 20.0, 30.0, 10.0),
+    );
+    meal.day = selected_day;
+    navi_health::store::save_meal(&db, &meal).unwrap();
+    let package =
+        navi_extensions::Package::parse(navi_extensions::examples::RECORDS_OVERVIEW).unwrap();
+    db.execute(
+        "INSERT INTO ext_packages(ext,body) VALUES(?1,?2)",
+        rusqlite::params![package.manifest.id, package.encode().unwrap()],
+    )
+    .unwrap();
+    db.execute_batch("INSERT INTO ext_state VALUES('records-overview',1); INSERT INTO ext_grants VALUES('records-overview','read-records',1);").unwrap();
+    let fixed = TimeZone::UTC
+        .to_timestamp(selected_day.0.at(12, 0, 0, 0))
+        .unwrap();
+    let clock = nsh_core::time::Clock::manual(
+        std::time::SystemTime::UNIX_EPOCH + Duration::from_secs(fixed.as_second() as u64),
+    );
+    let (mut app, storage) = start_in_with_clock(
+        Some(dir.path()),
+        vec![(
+            "extension.tab-providers.v2".into(),
+            json!([null, "records-overview", null, null]).to_string(),
+        )],
+        None,
+        clock,
+    );
+    app.wait_until("selected Records package ready", GONE, |_| db.query_row(
+        "SELECT count(*) FROM ext_audit WHERE ext='records-overview' AND event='contract-passed'", [], |row|row.get::<_,i64>(0),
+    ).is_ok_and(|count|count>0))?;
+    app.wait_for("label:Spent today, ¥35.00")?;
+    app.press("label:Spent today, ¥35.00")?;
+    app.wait_for("text:记录日期")?;
+    app.wait_for("text:Today coffee")?;
+    assert!(!app.screen().matches("text:Semantic lunch")?);
+    assert!(!app.screen().matches("text:Earlier coffee")?);
+    assert!(!app.screen().matches("id:native-records-day")?);
+    ready(&mut app, "id:extension-action-focus-prev")?;
+    app.wait_for("text:Earlier coffee")?;
+    assert!(!app.screen().matches("text:Today coffee")?);
+    ready(&mut app, "id:extension-action-all-days")?;
+    app.wait_for_gone("text:记录日期", GONE)?;
+    app.wait_for("text:记录总览")?;
+    app.wait_for("text:记录筛选")?;
+
+    // Native Review's own calendar goes to the same selected provider,
+    // but with the unfiltered exact day rather than the spending view.
+    review_body(&mut app)?;
+    app.press("Month")?;
+    app.press(&format!("label:{selected_day}"))?;
+    app.wait_for("text:记录日期")?;
+    app.wait_for("text:Semantic lunch")?;
+    app.wait_for("text:Today coffee")?;
+    assert!(!app.screen().matches("text:Earlier coffee")?);
+    ready(&mut app, "id:extension-action-all-days")?;
+    app.wait_for_gone("text:记录日期", GONE)?;
+    app.wait_for("text:记录总览")?;
+    app.wait_for("text:记录筛选")?;
+
+    // Revoking the new capability must not trap the native spending link
+    // or silently replace the explicitly selected main page.
+    manager(&mut app)?;
+    app.press("text:记录总览")?;
+    app.press("text:/^Read saved records and draft summaries/")?;
+    for _ in 0..3 {
+        app.press("label:Back")?;
+    }
+    app.press("label:Today")?;
+    app.press("label:Spent today, ¥35.00")?;
+    app.wait_for("id:native-records-day")?;
+    app.wait_for("text:Today coffee")?;
+    assert!(!app.screen().matches("text:Semantic lunch")?);
+    app.press("All days")?;
+    app.wait_for("text:/^允许读取记录后/")?;
+    let choice: Value =
+        serde_json::from_str(&storage.entries()["extension.tab-providers.v2"]).unwrap();
+    assert_eq!(choice[1], "records-overview");
+    Ok(())
+}
+
+#[test]
 fn generated_review_provider_keeps_periods_currency_and_native_workflows() -> Result<(), String> {
     let dir = tempfile::tempdir().unwrap();
     let db = seed(dir.path());
@@ -349,9 +465,10 @@ fn generated_review_provider_keeps_periods_currency_and_native_workflows() -> Re
     app.wait_for("id:extension-heatmap")?;
     assert!(!app.shows("id:extension-action-day-2026-11-18"));
     ready(&mut app, "id:extension-action-day-2026-11-24")?;
-    app.wait_for("id:review-records-day")?;
+    app.wait_for("text:记录日期")?;
     app.wait_for("Current lunch")?;
-    assert!(!app.shows("Prior lunch"));
+    assert!(!app.screen().matches("text:Prior lunch")?);
+    assert!(!app.screen().matches("id:native-records-day")?);
     app.press("label:Back")?;
     app.wait_for("text:身体详情")?;
     app.wait_for(MONTH)?;
@@ -523,7 +640,7 @@ fn generated_review_provider_keeps_periods_currency_and_native_workflows() -> Re
     app.wait_for(DEFAULT_WEEK)?;
     app.wait_for("id:extension-action-open-notes")?;
 
-    // The focused native day did not replace the selected Records provider.
+    // The focused semantic day did not change the selected Records provider.
     app.press("label:Records")?;
     app.wait_for("text:记录总览")?;
     manager(&mut app)?;

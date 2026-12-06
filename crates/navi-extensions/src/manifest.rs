@@ -302,6 +302,19 @@ impl RouteSpec {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum EntryPointKind {
+    RecordsDay,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PageEntry {
+    pub kind: EntryPointKind,
+    pub route: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Manifest {
@@ -316,6 +329,8 @@ pub struct Manifest {
     /// Additional full pages that owner actions in this extension can open.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub routes: Vec<RouteSpec>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub entry_points: Vec<PageEntry>,
     /// Versioned, isolated structured private tables owned by this extension.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub private_data: Option<crate::PrivateSchema>,
@@ -366,6 +381,13 @@ pub enum ManifestError {
 }
 
 impl Manifest {
+    pub fn entry_point(&self, kind: EntryPointKind) -> Option<&str> {
+        self.entry_points
+            .iter()
+            .find(|entry| entry.kind == kind)
+            .map(|entry| entry.route.as_str())
+    }
+
     pub fn source_task(&self, id: &str) -> Option<&crate::SourceTask> {
         self.source_tasks.iter().find(|task| task.id == id)
     }
@@ -714,6 +736,38 @@ impl Manifest {
         for route in &m.routes {
             route.check().map_err(ManifestError::Invalid)?;
         }
+        for (index, entry) in m.entry_points.iter().enumerate() {
+            if m.entry_points[..index]
+                .iter()
+                .any(|previous| previous.kind == entry.kind)
+            {
+                return Err(ManifestError::Invalid(
+                    "duplicate semantic entry point".into(),
+                ));
+            }
+            match entry.kind {
+                EntryPointKind::RecordsDay => {
+                    let route = m.routes.iter().find(|route| route.id == entry.route);
+                    let valid = m.page_tab == Some(PageTab::Records)
+                        && m.slots.contains(&Slot::ExtensionPage)
+                        && m.permissions.contains(&Permission::ReadRecords)
+                        && m.inputs.records.as_ref().is_some_and(|spec| {
+                            spec.day_index
+                                && crate::CONFIRMED_RECORD_KINDS
+                                    .iter()
+                                    .all(|kind| spec.kinds.contains(kind))
+                        })
+                        && route.is_some_and(|route| {
+                            route.params.len() == 2
+                                && route.params.get("day") == Some(&RouteParamKind::Day)
+                                && route.params.get("filter") == Some(&RouteParamKind::Text)
+                        });
+                    if !valid {
+                        return Err(ManifestError::Invalid("records-day entry requires Records tab, confirmed day index and exact day/filter route".into()));
+                    }
+                }
+            }
+        }
         if m.permissions.contains(&Permission::ProposeRecords) == m.draft_kinds.is_empty()
             || m.draft_kinds
                 .iter()
@@ -748,6 +802,57 @@ mod tests {
 
     const OK: &str = r#"{"id":"subs","name":"订阅追踪","version":"1.0.0","api":"2","slots":["today-cards"],
         "inputs":{"transactions_days":90},"permissions":["read-finance","publish-facts"]}"#;
+
+    #[test]
+    fn semantic_records_day_entry_requires_exact_tab_route_and_confirmed_grant() {
+        use serde_json::{Value, json};
+        let wire = json!({"api":"2","id":"records","name":"Records","version":"1","slots":["extension-page"],"page_tab":"records","permissions":["read-records"],
+            "inputs":{"records":{"days":3660,"day_index":true,"kinds":["transaction","meal","weight","garmin","event"]}},
+            "routes":[{"id":"day","title":"Day","params":{"day":"day","filter":"text"}}],
+            "entry_points":[{"kind":"records-day","route":"day"}]});
+        let manifest = Manifest::parse(&wire.to_string()).unwrap();
+        assert_eq!(
+            manifest.entry_point(EntryPointKind::RecordsDay),
+            Some("day")
+        );
+        let params = BTreeMap::from([
+            ("day".into(), RouteParam::Text("2026-12-06".into())),
+            ("filter".into(), RouteParam::Text("all".into())),
+        ]);
+        assert!(
+            manifest
+                .route(
+                    manifest.entry_point(EntryPointKind::RecordsDay).unwrap(),
+                    &params
+                )
+                .is_ok()
+        );
+        for (pointer, bad) in [
+            ("/page_tab", json!("assets")),
+            ("/page_tab", Value::Null),
+            ("/inputs/records/day_index", json!(false)),
+            (
+                "/inputs/records/kinds",
+                json!(["transaction", "meal", "weight", "garmin"]),
+            ),
+            ("/routes/0/params", json!({"day":"day","filter":"boolean"})),
+            (
+                "/routes/0/params",
+                json!({"day":"day","filter":"text","extra":"text"}),
+            ),
+            ("/entry_points/0/route", json!("unknown")),
+        ] {
+            let mut changed = wire.clone();
+            *changed.pointer_mut(pointer).unwrap() = bad;
+            assert!(Manifest::parse(&changed.to_string()).is_err(), "{pointer}");
+        }
+        let mut duplicate = wire;
+        duplicate["entry_points"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({"kind":"records-day","route":"day"}));
+        assert!(Manifest::parse(&duplicate.to_string()).is_err());
+    }
 
     #[test]
     fn route_declarations_and_values_are_bounded_and_exact() {

@@ -75,8 +75,8 @@ pub fn shell() -> impl IntoElement {
                                 crate::pages::review_v5::extension_review_page(selection, area)
                             }
                             #[cfg(feature = "extensions")]
-                            Route::ReviewRecordsDay(day) => {
-                                crate::pages::records::review_records_day_page(day)
+                            Route::RecordsDay { day, filter } => {
+                                crate::pages::records::records_day_page(day, filter)
                             }
                             #[cfg(feature = "extensions")]
                             Route::ReviewNoteDay(day) => {

@@ -8,15 +8,16 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 use crate::{
-    DraftKind, HealthInput, Inputs, Manifest, PageRequest, Permission, PortfolioHistoryResult,
-    PortfolioResult, PrivateOperation, PrivateRowsResult, RecordAction, RecordRef, RecordRow,
-    RecordType, RecordsResult, ReviewArea, ReviewBodyDetail, ReviewBodyTarget, ReviewEventDetail,
-    ReviewEventQuery, ReviewEventRef, ReviewFinanceDetail, ReviewFinanceDetailKind,
-    ReviewFinanceTarget, ReviewReadingDetail, ReviewReadingTarget, ReviewSelection, ReviewSummary,
-    Scope, ServiceCall, ServiceCallResult, SourceInput, SourceResult, TextFile,
+    DraftKind, HealthInput, Inputs, Manifest, PageRequest, PendingDraftsResult, Permission,
+    PortfolioHistoryResult, PortfolioResult, PrivateOperation, PrivateRowsResult, RecordAction,
+    RecordDaysResult, RecordRef, RecordRow, RecordType, RecordUtility, RecordsResult, ReviewArea,
+    ReviewBodyDetail, ReviewBodyTarget, ReviewEventDetail, ReviewEventQuery, ReviewEventRef,
+    ReviewFinanceDetail, ReviewFinanceDetailKind, ReviewFinanceTarget, ReviewReadingDetail,
+    ReviewReadingTarget, ReviewSelection, ReviewSummary, Scope, ServiceCall, ServiceCallResult,
+    SourceInput, SourceResult, TextFile,
     io::{civil, recent_range},
     portfolio::valid_portfolio_id,
-    record_query::{checked_interval, valid_kinds},
+    record_query::{checked_day_interval, checked_interval, valid_kinds},
     review::review_scope,
     valid_extension_id,
 };
@@ -134,10 +135,10 @@ impl Interaction {
             Self::QueryResult { id, query, value }
                 if valid_extension_id(id)
                     && serde_json::to_vec(value).is_ok_and(|json| {
-                        let limit = if *query == QueryKind::ReviewSummary {
-                            crate::MAX_REVIEW_RESULT_BYTES
-                        } else {
-                            64 * 1024
+                        let limit = match query {
+                            QueryKind::ReviewSummary => crate::MAX_REVIEW_RESULT_BYTES,
+                            QueryKind::Records => crate::MAX_RECORDS_RESULT_BYTES,
+                            _ => 64 * 1024,
                         };
                         json.len() <= limit
                     }) =>
@@ -193,14 +194,49 @@ impl Interaction {
                         let result: RecordsResult = serde_json::from_value(value.clone())
                             .map_err(|error| error.to_string())?;
                         result.check()?;
+                        let expected = manifest.inputs.records.as_ref().is_some_and(|spec| {
+                            spec.day_index && !result.kinds.contains(&RecordType::Draft)
+                        });
+                        if result.index.is_some() != expected {
+                            return Err("record response index must match declared day-index grant and confirmed kinds".into());
+                        }
+                        if let Some(index) = &result.index {
+                            let (first, last) = record_range(manifest, inputs)?;
+                            index.check_range(first, last)?;
+                        }
                         Query::Records {
                             from: result.from,
                             to: result.to,
                             kinds: result.kinds,
                             search: None,
+                            weights_only: false,
                             page: result.page.request(),
                         }
                         .check_context(manifest, granted, inputs)
+                    }
+                    QueryKind::RecordDays => {
+                        let result: RecordDaysResult = serde_json::from_value(value.clone())
+                            .map_err(|error| error.to_string())?;
+                        result.check()?;
+                        let (first, last) = record_range(manifest, inputs)?;
+                        result.index.check_range(first, last)?;
+                        Query::RecordDays {
+                            from: result.from,
+                            to: result.to,
+                            kinds: result.kinds,
+                            search: None,
+                            weights_only: false,
+                        }
+                        .check_context(manifest, granted, inputs)
+                    }
+                    QueryKind::PendingDrafts => {
+                        let result: PendingDraftsResult = serde_json::from_value(value.clone())
+                            .map_err(|error| error.to_string())?;
+                        result.check()?;
+                        for row in &result.page.items {
+                            check_record_ref(manifest, inputs, &row.record)?;
+                        }
+                        Ok(())
                     }
                     QueryKind::Record => {
                         let row: RecordRow = serde_json::from_value(value.clone())
@@ -307,6 +343,18 @@ pub enum Query {
         to: String,
         kinds: Vec<RecordType>,
         search: Option<String>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        weights_only: bool,
+        page: PageRequest,
+    },
+    RecordDays {
+        from: String,
+        to: String,
+        kinds: Vec<RecordType>,
+        search: Option<String>,
+        weights_only: bool,
+    },
+    PendingDrafts {
         page: PageRequest,
     },
     Record {
@@ -340,6 +388,8 @@ pub enum QueryKind {
     PortfolioHistory,
     Health,
     Records,
+    RecordDays,
+    PendingDrafts,
     Record,
     PrivateRows,
     ServiceCall,
@@ -365,6 +415,9 @@ pub enum Command {
     OpenPage {
         route: String,
         params: BTreeMap<String, crate::RouteParam>,
+    },
+    RecordUtility {
+        target: RecordUtility,
     },
     RecordAction {
         record: RecordRef,
@@ -518,6 +571,36 @@ fn declared_record_kinds(manifest: &Manifest, kinds: &[RecordType]) -> bool {
             .is_some_and(|spec| kinds.iter().all(|kind| spec.kinds.contains(kind)))
 }
 
+fn check_record_filter(
+    manifest: &Manifest,
+    kinds: &[RecordType],
+    search: Option<&str>,
+    weights_only: bool,
+) -> Result<(), String> {
+    if !declared_record_kinds(manifest, kinds)
+        || search.is_some_and(|search| {
+            search.chars().count() > 120 || search.chars().any(char::is_control)
+        })
+    {
+        return Err("invalid record query kinds or search".into());
+    }
+    if weights_only {
+        let spec = manifest
+            .inputs
+            .records
+            .as_ref()
+            .ok_or("missing record read spec")?;
+        spec.check_day_index()?;
+        if kinds.len() != 2
+            || !kinds.contains(&RecordType::Weight)
+            || !kinds.contains(&RecordType::Garmin)
+        {
+            return Err("weights-only filter requires Weight and Garmin kinds exactly".into());
+        }
+    }
+    Ok(())
+}
+
 fn check_record_ref(
     manifest: &Manifest,
     inputs: &Inputs,
@@ -593,6 +676,8 @@ impl Query {
             Self::PortfolioHistory { .. } => QueryKind::PortfolioHistory,
             Self::Health { .. } => QueryKind::Health,
             Self::Records { .. } => QueryKind::Records,
+            Self::RecordDays { .. } => QueryKind::RecordDays,
+            Self::PendingDrafts { .. } => QueryKind::PendingDrafts,
             Self::Record { .. } => QueryKind::Record,
             Self::PrivateRows { .. } => QueryKind::PrivateRows,
             Self::ServiceCall { .. } => QueryKind::ServiceCall,
@@ -676,18 +761,34 @@ impl Query {
                 to,
                 kinds,
                 search,
+                weights_only,
                 page,
             } => {
                 page.check()?;
-                if !declared_record_kinds(manifest, kinds)
-                    || checked_interval(from, to).is_none()
-                    || search.as_ref().is_some_and(|search| {
-                        search.chars().count() > 120 || search.chars().any(char::is_control)
-                    })
-                {
-                    return Err("invalid record query kinds, dates or search".into());
-                }
+                check_record_filter(manifest, kinds, search.as_deref(), *weights_only)?;
+                checked_interval(from, to).ok_or("invalid record query interval")?;
             }
+            Self::RecordDays {
+                from,
+                to,
+                kinds,
+                search,
+                weights_only,
+            } => {
+                manifest
+                    .inputs
+                    .records
+                    .as_ref()
+                    .ok_or("missing record read spec")?
+                    .check_day_index()?;
+                check_record_filter(manifest, kinds, search.as_deref(), *weights_only)?;
+                if kinds.contains(&RecordType::Draft) {
+                    return Err("record calendar only exposes confirmed kinds".into());
+                }
+                checked_day_interval(from, to, 42)
+                    .ok_or("record calendar requires at most 42 inclusive days")?;
+            }
+            Self::PendingDrafts { page } => page.check()?,
             Self::Record { record } => {
                 record.check()?;
                 if !declared_record_kinds(manifest, &[record.kind]) {
@@ -770,7 +871,7 @@ impl Query {
                 );
             }
         }
-        if let Self::Records { from, to, .. } = self {
+        if let Self::Records { from, to, .. } | Self::RecordDays { from, to, .. } = self {
             let (first, last) = record_range(manifest, inputs)?;
             let (from, to) = checked_interval(from, to).ok_or("invalid record query interval")?;
             if from < first || to > last {
@@ -857,6 +958,19 @@ impl QueryKind {
             {
                 Ok(())
             }
+            Self::RecordDays | Self::PendingDrafts => {
+                Self::Records.check_permission(manifest, granted)?;
+                let spec = manifest
+                    .inputs
+                    .records
+                    .as_ref()
+                    .ok_or("missing record read spec")?;
+                spec.check_day_index()?;
+                if self == Self::PendingDrafts && !spec.kinds.contains(&RecordType::Draft) {
+                    return Err("pending drafts require declared Draft records".into());
+                }
+                Ok(())
+            }
             Self::Records | Self::Record
                 if has(manifest, granted, Permission::ReadRecords)
                     && manifest.inputs.records.is_some() =>
@@ -913,7 +1027,9 @@ impl QueryKind {
             }
             Self::Spending => spending_range(manifest, inputs).map(|_| ()),
             Self::Health => health_range(manifest, inputs).map(|_| ()),
-            Self::Records | Self::Record => record_range(manifest, inputs).map(|_| ()),
+            Self::Records | Self::Record | Self::RecordDays | Self::PendingDrafts => {
+                record_range(manifest, inputs).map(|_| ())
+            }
             // Own private data is safe to read from every matching view
             // mount; the host already validated Slot and Scope together.
             Self::PrivateRows | Self::ServiceCall => Ok(()),
@@ -1075,6 +1191,16 @@ impl Command {
                     return Err("opening an asset utility needs the read-portfolio grant".into());
                 }
             }
+            Self::RecordUtility { target } => {
+                QueryKind::Records.check_permission(manifest, granted)?;
+                target.check(
+                    manifest
+                        .inputs
+                        .records
+                        .as_ref()
+                        .ok_or("missing record read spec")?,
+                )?;
+            }
             Self::RecordAction { record, action } => {
                 QueryKind::Record.check_permission(manifest, granted)?;
                 record.check()?;
@@ -1225,6 +1351,17 @@ impl Effect {
                         QueryKind::ReviewSummary.check_scope(manifest, granted, inputs)?;
                         if let Command::OpenReviewDay { selection, day } = command {
                             crate::review::check_review_day(*selection, day, &inputs.today)?;
+                        }
+                    }
+                    Command::RecordUtility { target } => {
+                        command.check_permission(manifest, granted)?;
+                        let (first, last) = record_range(manifest, inputs)?;
+                        if let RecordUtility::SyncGarmin { from, to } = target {
+                            let (from, to) = checked_day_interval(from, to, 90)
+                                .ok_or("invalid Garmin sync interval")?;
+                            if from < first || to > last {
+                                return Err("Garmin sync exceeds granted records dates".into());
+                            }
                         }
                     }
                     Command::RecordAction { record, .. } => {
@@ -2110,6 +2247,7 @@ mod tests {
         manifest.permissions.push(Permission::ReadRecords);
         assert!(manifest.check().is_err());
         manifest.inputs.records = Some(crate::RecordReadSpec {
+            day_index: false,
             days: 3660,
             kinds: vec![RecordType::Weight, RecordType::Garmin],
         });
@@ -2127,6 +2265,7 @@ mod tests {
                     to: to.into(),
                     kinds,
                     search,
+                    weights_only: false,
                     page: PageRequest {
                         offset: 0,
                         limit: 16,
@@ -2275,6 +2414,7 @@ mod tests {
         let mut manifest = manifest();
         manifest.permissions.push(Permission::ReadRecords);
         manifest.inputs.records = Some(crate::RecordReadSpec {
+            day_index: false,
             days: 7,
             kinds: vec![
                 RecordType::Weight,

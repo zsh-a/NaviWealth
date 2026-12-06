@@ -275,9 +275,9 @@ health series as native snapshots, and distinguishes missing observations from
 zero. Both the query and typed result are checked against the authorized scope.
 
 The generic `records` and `record` queries use `read-records` (default-off)
-and `inputs.records: {days,kinds}` (1–3660 inclusive days and an explicit
+and `inputs.records: {days,kinds,day_index?}` (1–3660 inclusive days and an explicit
 subset of `transaction`, `meal`, `weight`, `garmin`, `event`, `draft`). Wider
-windows or added kinds require fresh approval. A list request specifies an
+windows, added kinds or expanded day-index access require fresh approval. A list request specifies an
 inclusive interval of at most 366 days, requested kinds, optional bounded
 case-insensitive search and `{offset,limit}`; the same typed page contract
 returns complete counts in descending day/time order, then stable kind/id.
@@ -307,6 +307,38 @@ confirmation and guarded Undo remain authoritative. Garmin is read-only,
 events support open/delete, drafts review, and investment entries open their
 native trade workflow. Native record overlays revoke the covered extension's
 interaction lease without discarding its mount state.
+
+The explicit `day_index:true` declaration extends this same Records
+capability. The scheduler supplies one immutable native record snapshot
+across query rounds. An indexed `records` response for confirmed kinds
+adds complete daily summaries for its page dates (record count, native
+per-currency spending strings, measured intake/weight and Garmin presence),
+plus nearest matching dates before and after the interval inside the
+authorized window. Totals come from all matching day rows, not partial
+pages. The optional weights-only filter requires exactly Weight + Garmin
+and retains both kinds on days with a weight. Search filters rows and
+daily aggregates. `record-days` returns the same index for 1–42 consecutive
+civil days, including empty days for calendar selection. The separate
+`pending-drafts` query pages all granted draft metadata within the scope
+independently of timeline filters; the confirmed timeline excludes drafts.
+The `records` result alone has a 224 KiB bound covering maximal legal
+16-row provenance, postings and daily index (conservative bound 211,444
+bytes); other result sizes are unchanged.
+Garmin's typed native state, coverage and supported current/earlier date
+spans appear only for the Garmin category. No query starts a network pull.
+
+`record-utility` opens the native unsent conversation, statement import,
+selected Records tab or Garmin setup/sync (category grants required).
+An explicit sync owner action validates the live connection, not-syncing
+state and exact authorized supported range of up to 90 days. Semantic
+`entry_points:[{kind:"records-day",route}]` declares the selected Records
+provider's exact day entry with `day:day, filter:text` parameters and all
+five confirmed kinds. The shell sends `all` or `transaction` from native
+Today/Review navigation after rechecking availability, grants and date
+window. Otherwise the native focused day is the recovery path. Native tab
+links enter Records; an extension Review day command pushes over its
+invoking feature so Back returns to that feature. The selected provider
+preference is unchanged.
 
 The `private_data` manifest declares a positive schema version, up to 16
 named tables, 32 typed fields per table and up to eight composite logical

@@ -2,7 +2,7 @@
   "manifest": {
     "id": "records-overview",
     "name": "记录总览",
-    "version": "1.0.0",
+    "version": "1.1.0",
     "api": "2",
     "slots": [
       "extension-page"
@@ -21,7 +21,8 @@
           "garmin",
           "event",
           "draft"
-        ]
+        ],
+        "day_index": true
       }
     },
     "routes": [
@@ -33,6 +34,27 @@
           "id": "text",
           "day": "day"
         }
+      },
+      {
+        "id": "record-day",
+        "title": "记录日期",
+        "params": {
+          "day": "day",
+          "filter": "text"
+        }
+      },
+      {
+        "id": "record-calendar",
+        "title": "记录日历",
+        "params": {
+          "day": "day"
+        }
+      }
+    ],
+    "entry_points": [
+      {
+        "kind": "records-day",
+        "route": "record-day"
       }
     ]
   },
@@ -50,23 +72,12 @@
       "expected": {
         "effect": {
           "type": "query",
-          "id": "records",
+          "id": "pending",
           "query": {
-            "type": "records",
-            "from": "2026-11-06",
-            "to": "2026-12-05",
-            "kinds": [
-              "transaction",
-              "meal",
-              "weight",
-              "garmin",
-              "event",
-              "draft"
-            ],
-            "search": null,
+            "type": "pending-drafts",
             "page": {
               "offset": 0,
-              "limit": 8
+              "limit": 4
             }
           }
         },
@@ -75,54 +86,10 @@
           "range-end": "2026-12-05",
           "kind": "all",
           "search": "",
-          "query-key": "[\"2026-11-06\",\"2026-12-05\",\"all\",\"\"]",
-          "offset": 0
-        }
-      }
-    },
-    {
-      "slot": "extension-page",
-      "inputs": {
-        "today": "2026-12-05",
-        "scope": {
-          "type": "tab",
-          "tab": "records"
-        },
-        "storage": {},
-        "state": {
-          "period": 30,
-          "range-end": "2026-12-05",
-          "kind": "transaction",
-          "search": " Coffee ",
-          "query-key": "[\"2026-11-06\",\"2026-12-05\",\"all\",\"\"]",
-          "offset": 8
-        }
-      },
-      "expected": {
-        "effect": {
-          "type": "query",
-          "id": "records",
-          "query": {
-            "type": "records",
-            "from": "2026-11-06",
-            "to": "2026-12-05",
-            "kinds": [
-              "transaction"
-            ],
-            "search": "Coffee",
-            "page": {
-              "offset": 0,
-              "limit": 8
-            }
-          }
-        },
-        "state": {
-          "period": 30,
-          "range-end": "2026-12-05",
-          "kind": "transaction",
-          "search": " Coffee ",
-          "query-key": "[\"2026-11-06\",\"2026-12-05\",\"transaction\",\"Coffee\"]",
-          "offset": 0
+          "weights-only": false,
+          "query-key": "[\"2026-11-06\",\"2026-12-05\",\"all\",\"\",false]",
+          "offset": 0,
+          "draft-offset": 0
         }
       }
     },
@@ -140,15 +107,41 @@
           "range-end": "2026-12-05",
           "kind": "all",
           "search": "",
-          "query-key": "[\"2026-11-06\",\"2026-12-05\",\"all\",\"\"]",
-          "offset": 0
+          "weights-only": false,
+          "query-key": "[\"2026-11-06\",\"2026-12-05\",\"all\",\"\",false]",
+          "offset": 0,
+          "draft-offset": 0
         }
       },
       "event": {
-        "type": "action",
-        "id": "range-older",
-        "payload": {
-          "end": "2026-11-05"
+        "type": "query-result",
+        "id": "pending",
+        "query": "pending-drafts",
+        "value": {
+          "page": {
+            "offset": 0,
+            "limit": 4,
+            "total": 1,
+            "items": [
+              {
+                "record": {
+                  "kind": "draft",
+                  "id": "draft-1",
+                  "day": "2026-12-05"
+                },
+                "time": "10:00:00",
+                "title": "待审核草稿",
+                "summary": {
+                  "type": "draft",
+                  "status": "ready",
+                  "record_count": 2
+                },
+                "actions": [
+                  "review"
+                ]
+              }
+            ]
+          }
         }
       },
       "expected": {
@@ -157,17 +150,17 @@
           "id": "records",
           "query": {
             "type": "records",
-            "from": "2026-10-07",
-            "to": "2026-11-05",
+            "from": "2026-11-06",
+            "to": "2026-12-05",
             "kinds": [
               "transaction",
               "meal",
               "weight",
               "garmin",
-              "event",
-              "draft"
+              "event"
             ],
             "search": null,
+            "weights_only": false,
             "page": {
               "offset": 0,
               "limit": 8
@@ -176,11 +169,31 @@
         },
         "state": {
           "period": 30,
-          "range-end": "2026-11-05",
+          "range-end": "2026-12-05",
           "kind": "all",
           "search": "",
-          "query-key": "[\"2026-10-07\",\"2026-11-05\",\"all\",\"\"]",
-          "offset": 0
+          "weights-only": false,
+          "query-key": "[\"2026-11-06\",\"2026-12-05\",\"all\",\"\",false]",
+          "offset": 0,
+          "draft-offset": 0,
+          "draft-stage": {
+            "offset": 0,
+            "limit": 4,
+            "total": 1,
+            "items": [
+              {
+                "record": {
+                  "kind": "draft",
+                  "id": "draft-1",
+                  "day": "2026-12-05"
+                },
+                "title": "待审核草稿",
+                "status": "ready",
+                "count": 2,
+                "review": true
+              }
+            ]
+          }
         }
       }
     },
@@ -198,8 +211,28 @@
           "range-end": "2026-12-05",
           "kind": "all",
           "search": "",
-          "query-key": "[\"2026-11-06\",\"2026-12-05\",\"all\",\"\"]",
-          "offset": 0
+          "weights-only": false,
+          "query-key": "[\"2026-11-06\",\"2026-12-05\",\"all\",\"\",false]",
+          "offset": 0,
+          "draft-offset": 0,
+          "draft-stage": {
+            "offset": 0,
+            "limit": 4,
+            "total": 1,
+            "items": [
+              {
+                "record": {
+                  "kind": "draft",
+                  "id": "draft-1",
+                  "day": "2026-12-05"
+                },
+                "title": "待审核草稿",
+                "status": "ready",
+                "count": 2,
+                "review": true
+              }
+            ]
+          }
         }
       },
       "event": {
@@ -214,13 +247,12 @@
             "meal",
             "weight",
             "garmin",
-            "event",
-            "draft"
+            "event"
           ],
           "page": {
             "offset": 0,
             "limit": 8,
-            "total": 10,
+            "total": 7,
             "items": [
               {
                 "record": {
@@ -250,23 +282,6 @@
                   "open",
                   "edit",
                   "delete"
-                ]
-              },
-              {
-                "record": {
-                  "kind": "draft",
-                  "id": "draft-1",
-                  "day": "2026-12-05"
-                },
-                "time": "10:00:00",
-                "title": "待审核草稿",
-                "summary": {
-                  "type": "draft",
-                  "status": "ready",
-                  "record_count": 2
-                },
-                "actions": [
-                  "review"
                 ]
               },
               {
@@ -408,7 +423,7 @@
                 "summary": {
                   "type": "meal",
                   "slot": "lunch",
-                  "kcal": 450.0,
+                  "kcal": 450,
                   "food_count": 3,
                   "source": {
                     "kind": "recognition",
@@ -423,6 +438,69 @@
                 ]
               }
             ]
+          },
+          "index": {
+            "days": [
+              {
+                "day": "2026-12-05",
+                "records": 2,
+                "spending": [
+                  {
+                    "currency": "CNY",
+                    "minor": "1234"
+                  }
+                ],
+                "kcal": 320.5,
+                "weight_kg": null,
+                "garmin": false
+              },
+              {
+                "day": "2026-12-04",
+                "records": 2,
+                "spending": [],
+                "kcal": null,
+                "weight_kg": 71.6,
+                "garmin": true
+              },
+              {
+                "day": "2026-12-03",
+                "records": 1,
+                "spending": [],
+                "kcal": null,
+                "weight_kg": null,
+                "garmin": false
+              },
+              {
+                "day": "2026-12-02",
+                "records": 1,
+                "spending": [],
+                "kcal": null,
+                "weight_kg": null,
+                "garmin": false
+              },
+              {
+                "day": "2026-12-01",
+                "records": 1,
+                "spending": [],
+                "kcal": 450,
+                "weight_kg": null,
+                "garmin": false
+              }
+            ],
+            "previous": null,
+            "next": null,
+            "garmin": {
+              "connected": true,
+              "covered": false,
+              "sync_supported": true,
+              "state": {
+                "status": "idle"
+              },
+              "earlier": {
+                "from": "2026-08-08",
+                "to": "2026-11-05"
+              }
+            }
           }
         }
       },
@@ -434,35 +512,57 @@
               "type": "stack",
               "children": [
                 {
-                  "type": "card",
-                  "title": "记录筛选",
+                  "type": "stack",
                   "children": [
                     {
-                      "type": "text",
-                      "text": "2026-11-06 — 2026-12-05"
+                      "label": "新增记录",
+                      "action": "new-entry",
+                      "type": "button"
                     },
                     {
-                      "type": "button",
+                      "label": "导入账单",
+                      "action": "statement-import",
+                      "type": "button"
+                    },
+                    {
+                      "label": "记录日历",
+                      "action": "open-calendar",
+                      "payload": {
+                        "day": "2026-12-05"
+                      },
+                      "type": "button"
+                    }
+                  ]
+                },
+                {
+                  "title": "记录筛选",
+                  "type": "card",
+                  "children": [
+                    {
+                      "text": "2026-11-06 — 2026-12-05",
+                      "type": "text"
+                    },
+                    {
                       "label": "近 7 天",
-                      "action": "period-7"
+                      "action": "period-7",
+                      "type": "button"
                     },
                     {
-                      "type": "button",
                       "label": "近 30 天",
-                      "action": "period-30"
+                      "action": "period-30",
+                      "type": "button"
                     },
                     {
-                      "type": "button",
                       "label": "近 90 天",
-                      "action": "period-90"
+                      "action": "period-90",
+                      "type": "button"
                     },
                     {
-                      "type": "button",
                       "label": "近 365 天",
-                      "action": "period-365"
+                      "action": "period-365",
+                      "type": "button"
                     },
                     {
-                      "type": "control",
                       "control": {
                         "key": "range-end",
                         "binding": "state",
@@ -473,18 +573,18 @@
                           "min": "2016-11-28",
                           "max": "2026-12-05"
                         }
-                      }
+                      },
+                      "type": "control"
                     },
                     {
-                      "type": "button",
                       "label": "上一时段",
                       "action": "range-older",
                       "payload": {
                         "end": "2026-11-05"
-                      }
+                      },
+                      "type": "button"
                     },
                     {
-                      "type": "control",
                       "control": {
                         "key": "kind",
                         "binding": "state",
@@ -496,6 +596,10 @@
                             {
                               "value": "all",
                               "label": "全部"
+                            },
+                            {
+                              "value": "body",
+                              "label": "身体"
                             },
                             {
                               "value": "transaction",
@@ -516,17 +620,13 @@
                             {
                               "value": "event",
                               "label": "事件"
-                            },
-                            {
-                              "value": "draft",
-                              "label": "待审核草稿"
                             }
                           ]
                         }
-                      }
+                      },
+                      "type": "control"
                     },
                     {
-                      "type": "control",
                       "control": {
                         "key": "search",
                         "binding": "state",
@@ -537,23 +637,79 @@
                           "max_chars": 120,
                           "allow_empty": true
                         }
-                      }
+                      },
+                      "type": "control"
                     }
                   ]
                 },
                 {
+                  "title": "待审核草稿",
                   "type": "card",
-                  "title": "记录时间线",
                   "children": [
                     {
-                      "type": "text",
-                      "text": "共 10 条记录"
+                      "text": "共 1 条待审核草稿",
+                      "type": "text"
+                    },
+                    {
+                      "text": "草稿尚未写入正式记录，独立于日期与筛选条件。",
+                      "type": "text"
                     },
                     {
                       "type": "stack",
                       "children": [
                         {
-                          "type": "button",
+                          "text": "待审核草稿",
+                          "type": "text"
+                        },
+                        {
+                          "text": "2026-12-05 · 待确认 · 2 条拟议记录",
+                          "type": "text"
+                        },
+                        {
+                          "label": "继续审核草稿",
+                          "action": "record-review-0",
+                          "payload": {
+                            "record": {
+                              "kind": "draft",
+                              "id": "draft-1",
+                              "day": "2026-12-05"
+                            },
+                            "action": "review"
+                          },
+                          "type": "button"
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "text": "记录时间线",
+                  "type": "text"
+                },
+                {
+                  "text": "共 7 条记录",
+                  "type": "text"
+                },
+                {
+                  "title": "2026-12-05",
+                  "type": "card",
+                  "children": [
+                    {
+                      "text": "当日符合筛选 2 条 · 全日汇总",
+                      "type": "text"
+                    },
+                    {
+                      "text": "净支出 CNY 12.34",
+                      "type": "text"
+                    },
+                    {
+                      "text": "饮食 320.5 kcal",
+                      "type": "text"
+                    },
+                    {
+                      "type": "stack",
+                      "children": [
+                        {
                           "label": "Coffee",
                           "action": "record-0",
                           "payload": {
@@ -562,24 +718,25 @@
                               "id": "t-coffee",
                               "day": "2026-12-05"
                             }
-                          }
+                          },
+                          "type": "button"
                         },
                         {
-                          "type": "text",
-                          "text": "交易 · 2026-12-05 · 12:34:56"
+                          "text": "交易 · 12:34:56",
+                          "type": "text"
                         },
                         {
-                          "type": "text",
-                          "text": "1 条账户分录 · 账单导入"
+                          "text": "1 条账户分录 · 账单导入",
+                          "type": "text"
                         },
                         {
-                          "type": "list",
                           "items": [
                             {
                               "title": "资产:银行",
                               "value": "CNY −12.34"
                             }
-                          ]
+                          ],
+                          "type": "list"
                         }
                       ]
                     },
@@ -587,87 +744,63 @@
                       "type": "stack",
                       "children": [
                         {
-                          "type": "button",
-                          "label": "待审核草稿",
-                          "action": "record-1",
-                          "payload": {
-                            "record": {
-                              "kind": "draft",
-                              "id": "draft-1",
-                              "day": "2026-12-05"
-                            }
-                          }
-                        },
-                        {
-                          "type": "text",
-                          "text": "待审核草稿 · 2026-12-05 · 10:00:00"
-                        },
-                        {
-                          "type": "text",
-                          "text": "待确认 · 2 条拟议记录"
-                        },
-                        {
-                          "type": "button",
-                          "label": "继续审核草稿",
-                          "action": "record-review-1",
-                          "payload": {
-                            "record": {
-                              "kind": "draft",
-                              "id": "draft-1",
-                              "day": "2026-12-05"
-                            },
-                            "action": "review"
-                          }
-                        }
-                      ]
-                    },
-                    {
-                      "type": "stack",
-                      "children": [
-                        {
-                          "type": "button",
                           "label": "早餐",
-                          "action": "record-2",
+                          "action": "record-1",
                           "payload": {
                             "record": {
                               "kind": "meal",
                               "id": "meal-1",
                               "day": "2026-12-05"
                             }
-                          }
+                          },
+                          "type": "button"
                         },
                         {
-                          "type": "text",
-                          "text": "饮食 · 2026-12-05 · 09:00:00"
+                          "text": "饮食 · 09:00:00",
+                          "type": "text"
                         },
                         {
-                          "type": "text",
-                          "text": "早餐 · 320.5 kcal · 2 项食物"
+                          "text": "早餐 · 320.5 kcal · 2 项食物",
+                          "type": "text"
                         }
                       ]
+                    }
+                  ]
+                },
+                {
+                  "title": "2026-12-04",
+                  "type": "card",
+                  "children": [
+                    {
+                      "text": "当日符合筛选 2 条 · 全日汇总",
+                      "type": "text"
+                    },
+                    {
+                      "text": "体重 71.6 kg · 有 Garmin 记录",
+                      "type": "text"
                     },
                     {
                       "type": "stack",
                       "children": [
                         {
-                          "type": "button",
                           "label": "体重",
-                          "action": "record-3",
+                          "action": "record-2",
                           "payload": {
                             "record": {
                               "kind": "weight",
                               "id": "2026-12-04",
                               "day": "2026-12-04"
                             }
-                          }
+                          },
+                          "type": "button"
                         },
                         {
-                          "type": "text",
-                          "text": "体重 · 2026-12-04 · 08:10:00"
+                          "text": "体重 · 08:10:00",
+                          "type": "text"
                         },
                         {
-                          "type": "text",
-                          "text": "71.6 kg"
+                          "text": "71.6 kg",
+                          "type": "text"
                         }
                       ]
                     },
@@ -675,77 +808,96 @@
                       "type": "stack",
                       "children": [
                         {
-                          "type": "button",
                           "label": "Garmin",
-                          "action": "record-4",
+                          "action": "record-3",
                           "payload": {
                             "record": {
                               "kind": "garmin",
                               "id": "2026-12-04",
                               "day": "2026-12-04"
                             }
-                          }
+                          },
+                          "type": "button"
                         },
                         {
-                          "type": "text",
-                          "text": "Garmin · 2026-12-04 · 时间未记录"
+                          "text": "Garmin · 时间未记录",
+                          "type": "text"
                         },
                         {
-                          "type": "text",
-                          "text": "6250 步"
+                          "text": "6250 步",
+                          "type": "text"
                         }
                       ]
+                    }
+                  ]
+                },
+                {
+                  "title": "2026-12-03",
+                  "type": "card",
+                  "children": [
+                    {
+                      "text": "当日符合筛选 1 条 · 全日汇总",
+                      "type": "text"
                     },
                     {
                       "type": "stack",
                       "children": [
                         {
-                          "type": "button",
                           "label": "咖啡",
-                          "action": "record-5",
+                          "action": "record-4",
                           "payload": {
                             "record": {
                               "kind": "event",
                               "id": "00000000000000000000000000000001",
                               "day": "2026-12-03"
                             }
-                          }
+                          },
+                          "type": "button"
                         },
                         {
-                          "type": "text",
-                          "text": "事件 · 2026-12-03 · 17:20:00"
+                          "text": "事件 · 17:20:00",
+                          "type": "text"
                         },
                         {
-                          "type": "text",
-                          "text": "1 杯"
+                          "text": "1 杯",
+                          "type": "text"
                         }
                       ]
+                    }
+                  ]
+                },
+                {
+                  "title": "2026-12-02",
+                  "type": "card",
+                  "children": [
+                    {
+                      "text": "当日符合筛选 1 条 · 全日汇总",
+                      "type": "text"
                     },
                     {
                       "type": "stack",
                       "children": [
                         {
-                          "type": "button",
                           "label": "外币转账",
-                          "action": "record-6",
+                          "action": "record-5",
                           "payload": {
                             "record": {
                               "kind": "transaction",
                               "id": "t-fx",
                               "day": "2026-12-02"
                             }
-                          }
+                          },
+                          "type": "button"
                         },
                         {
-                          "type": "text",
-                          "text": "交易 · 2026-12-02 · 10:00:00"
+                          "text": "交易 · 10:00:00",
+                          "type": "text"
                         },
                         {
-                          "type": "text",
-                          "text": "2 条账户分录 · 手动"
+                          "text": "2 条账户分录 · 手动",
+                          "type": "text"
                         },
                         {
-                          "type": "list",
                           "items": [
                             {
                               "title": "资产/USD:银行",
@@ -755,114 +907,107 @@
                               "title": "资产:银行",
                               "value": "CNY −100.00"
                             }
-                          ]
+                          ],
+                          "type": "list"
                         }
                       ]
+                    }
+                  ]
+                },
+                {
+                  "title": "2026-12-01",
+                  "type": "card",
+                  "children": [
+                    {
+                      "text": "当日符合筛选 1 条 · 全日汇总",
+                      "type": "text"
+                    },
+                    {
+                      "text": "饮食 450.0 kcal",
+                      "type": "text"
                     },
                     {
                       "type": "stack",
                       "children": [
                         {
-                          "type": "button",
                           "label": "午餐",
-                          "action": "record-7",
+                          "action": "record-6",
                           "payload": {
                             "record": {
                               "kind": "meal",
                               "id": "meal-2",
                               "day": "2026-12-01"
                             }
-                          }
+                          },
+                          "type": "button"
                         },
                         {
-                          "type": "text",
-                          "text": "饮食 · 2026-12-01 · 12:00:00"
+                          "text": "饮食 · 12:00:00",
+                          "type": "text"
                         },
                         {
-                          "type": "text",
-                          "text": "午餐 · 450.0 kcal · 3 项食物"
+                          "text": "午餐 · 450.0 kcal · 3 项食物",
+                          "type": "text"
                         }
                       ]
+                    }
+                  ]
+                },
+                {
+                  "type": "stack",
+                  "children": [
+                    {
+                      "text": "第 1–7 / 共 7 条记录",
+                      "type": "text"
+                    }
+                  ]
+                },
+                {
+                  "title": "Garmin",
+                  "type": "card",
+                  "children": [
+                    {
+                      "text": "所选日期尚未完整同步 Garmin 数据。",
+                      "type": "text"
                     },
                     {
-                      "type": "text",
-                      "text": "第 1–8 条 / 共 10 条"
-                    },
-                    {
-                      "type": "button",
-                      "label": "下一页记录",
-                      "action": "records-next",
+                      "label": "同步所选日期",
+                      "action": "sync-garmin",
                       "payload": {
-                        "offset": 8
-                      }
+                        "from": "2026-11-06",
+                        "to": "2026-12-05"
+                      },
+                      "type": "button"
                     },
                     {
-                      "type": "text",
-                      "text": "待审核草稿单独标记，不代表已经保存。"
+                      "label": "加载更早 Garmin 数据 · 2026-08-08 — 2026-11-05",
+                      "action": "sync-garmin-earlier",
+                      "payload": {
+                        "from": "2026-08-08",
+                        "to": "2026-11-05"
+                      },
+                      "type": "button"
+                    },
+                    {
+                      "label": "Garmin 设置",
+                      "action": "garmin-settings",
+                      "type": "button"
                     }
                   ]
                 }
               ]
             }
           }
-        ]
-      }
-    },
-    {
-      "slot": "extension-page",
-      "inputs": {
-        "today": "2026-12-05",
-        "scope": {
-          "type": "tab",
-          "tab": "records"
-        },
-        "storage": {},
+        ],
         "state": {
           "period": 30,
           "range-end": "2026-12-05",
           "kind": "all",
           "search": "",
-          "query-key": "[\"2026-11-06\",\"2026-12-05\",\"all\",\"\"]",
-          "offset": 0
-        }
-      },
-      "event": {
-        "type": "action",
-        "id": "records-next",
-        "payload": {
-          "offset": 8
-        }
-      },
-      "expected": {
-        "effect": {
-          "type": "query",
-          "id": "records",
-          "query": {
-            "type": "records",
-            "from": "2026-11-06",
-            "to": "2026-12-05",
-            "kinds": [
-              "transaction",
-              "meal",
-              "weight",
-              "garmin",
-              "event",
-              "draft"
-            ],
-            "search": null,
-            "page": {
-              "offset": 8,
-              "limit": 8
-            }
-          }
-        },
-        "state": {
-          "period": 30,
-          "range-end": "2026-12-05",
-          "kind": "all",
-          "search": "",
-          "query-key": "[\"2026-11-06\",\"2026-12-05\",\"all\",\"\"]",
-          "offset": 8
+          "weights-only": false,
+          "query-key": "[\"2026-11-06\",\"2026-12-05\",\"all\",\"\",false]",
+          "offset": 0,
+          "draft-offset": 0
         }
       }
     },
@@ -872,26 +1017,386 @@
         "today": "2026-12-05",
         "scope": {
           "type": "feature",
-          "route": "record-detail",
+          "route": "record-calendar",
           "params": {
-            "kind": "transaction",
-            "id": "t-coffee",
             "day": "2026-12-05"
           }
         },
-        "storage": {}
+        "storage": {},
+        "state": {
+          "calendar-day": "2026-12-05",
+          "draft-offset": 0,
+          "draft-stage": {
+            "offset": 0,
+            "limit": 4,
+            "total": 1,
+            "items": [
+              {
+                "record": {
+                  "kind": "draft",
+                  "id": "draft-1",
+                  "day": "2026-12-05"
+                },
+                "title": "待审核草稿",
+                "status": "ready",
+                "count": 2,
+                "review": true
+              }
+            ]
+          }
+        }
+      },
+      "event": {
+        "type": "query-result",
+        "id": "calendar",
+        "query": "record-days",
+        "value": {
+          "from": "2026-12-01",
+          "to": "2026-12-05",
+          "kinds": [
+            "transaction",
+            "meal",
+            "weight",
+            "garmin",
+            "event"
+          ],
+          "index": {
+            "days": [
+              {
+                "day": "2026-12-01",
+                "records": 1,
+                "spending": [],
+                "kcal": 450,
+                "weight_kg": null,
+                "garmin": false
+              },
+              {
+                "day": "2026-12-02",
+                "records": 1,
+                "spending": [],
+                "kcal": null,
+                "weight_kg": null,
+                "garmin": false
+              },
+              {
+                "day": "2026-12-03",
+                "records": 0,
+                "spending": [],
+                "kcal": null,
+                "weight_kg": null,
+                "garmin": false
+              },
+              {
+                "day": "2026-12-04",
+                "records": 2,
+                "spending": [],
+                "kcal": null,
+                "weight_kg": 71.6,
+                "garmin": true
+              },
+              {
+                "day": "2026-12-05",
+                "records": 2,
+                "spending": [
+                  {
+                    "currency": "CNY",
+                    "minor": "1234"
+                  }
+                ],
+                "kcal": 320.5,
+                "weight_kg": null,
+                "garmin": false
+              }
+            ],
+            "previous": null,
+            "next": null,
+            "garmin": {
+              "connected": true,
+              "covered": false,
+              "sync_supported": true,
+              "state": {
+                "status": "idle"
+              },
+              "earlier": {
+                "from": "2026-08-08",
+                "to": "2026-11-05"
+              }
+            }
+          }
+        }
+      },
+      "expected": {
+        "views": [
+          {
+            "slot": "extension-page",
+            "view": {
+              "type": "stack",
+              "children": [
+                {
+                  "title": "日期记录数",
+                  "type": "card",
+                  "children": [
+                    {
+                      "text": "2026-12-01 — 2026-12-05",
+                      "type": "text"
+                    },
+                    {
+                      "label": "记录日历",
+                      "unit": "条记录",
+                      "start": "2026-12-01",
+                      "values": [
+                        1,
+                        1,
+                        0,
+                        2,
+                        2
+                      ],
+                      "max": 2,
+                      "day_actions": [
+                        {
+                          "day": "2026-12-01",
+                          "action": "day-2026-12-01",
+                          "payload": {
+                            "day": "2026-12-01"
+                          }
+                        },
+                        {
+                          "day": "2026-12-02",
+                          "action": "day-2026-12-02",
+                          "payload": {
+                            "day": "2026-12-02"
+                          }
+                        },
+                        {
+                          "day": "2026-12-03",
+                          "action": "day-2026-12-03",
+                          "payload": {
+                            "day": "2026-12-03"
+                          }
+                        },
+                        {
+                          "day": "2026-12-04",
+                          "action": "day-2026-12-04",
+                          "payload": {
+                            "day": "2026-12-04"
+                          }
+                        },
+                        {
+                          "day": "2026-12-05",
+                          "action": "day-2026-12-05",
+                          "payload": {
+                            "day": "2026-12-05"
+                          }
+                        }
+                      ],
+                      "type": "calendar-heatmap"
+                    },
+                    {
+                      "text": "显示所有正式记录；也可以查看没有记录的日期。",
+                      "type": "text"
+                    },
+                    {
+                      "label": "上个月",
+                      "action": "calendar-prev",
+                      "payload": {
+                        "day": "2026-11-30"
+                      },
+                      "type": "button"
+                    },
+                    {
+                      "control": {
+                        "key": "calendar-day",
+                        "binding": "state",
+                        "label": "跳转日期",
+                        "value": "2026-12-05",
+                        "spec": {
+                          "type": "date",
+                          "min": "2016-11-28",
+                          "max": "2026-12-05"
+                        }
+                      },
+                      "type": "control"
+                    },
+                    {
+                      "label": "查看所选日期",
+                      "action": "calendar-focus",
+                      "payload": {
+                        "day": "2026-12-05"
+                      },
+                      "type": "button"
+                    }
+                  ]
+                },
+                {
+                  "title": "待审核草稿",
+                  "type": "card",
+                  "children": [
+                    {
+                      "text": "共 1 条待审核草稿",
+                      "type": "text"
+                    },
+                    {
+                      "text": "草稿尚未写入正式记录，独立于日期与筛选条件。",
+                      "type": "text"
+                    },
+                    {
+                      "type": "stack",
+                      "children": [
+                        {
+                          "text": "待审核草稿",
+                          "type": "text"
+                        },
+                        {
+                          "text": "2026-12-05 · 待确认 · 2 条拟议记录",
+                          "type": "text"
+                        },
+                        {
+                          "label": "继续审核草稿",
+                          "action": "record-review-0",
+                          "payload": {
+                            "record": {
+                              "kind": "draft",
+                              "id": "draft-1",
+                              "day": "2026-12-05"
+                            },
+                            "action": "review"
+                          },
+                          "type": "button"
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "title": "Garmin",
+                  "type": "card",
+                  "children": [
+                    {
+                      "text": "所选日期尚未完整同步 Garmin 数据。",
+                      "type": "text"
+                    },
+                    {
+                      "label": "同步所选日期",
+                      "action": "sync-garmin",
+                      "payload": {
+                        "from": "2026-12-01",
+                        "to": "2026-12-05"
+                      },
+                      "type": "button"
+                    },
+                    {
+                      "label": "加载更早 Garmin 数据 · 2026-08-08 — 2026-11-05",
+                      "action": "sync-garmin-earlier",
+                      "payload": {
+                        "from": "2026-08-08",
+                        "to": "2026-11-05"
+                      },
+                      "type": "button"
+                    },
+                    {
+                      "label": "Garmin 设置",
+                      "action": "garmin-settings",
+                      "type": "button"
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        ],
+        "state": {
+          "calendar-day": "2026-12-05",
+          "draft-offset": 0
+        }
+      }
+    },
+    {
+      "slot": "extension-page",
+      "inputs": {
+        "today": "2026-12-05",
+        "scope": {
+          "type": "feature",
+          "route": "record-calendar",
+          "params": {
+            "day": "2026-12-05"
+          }
+        },
+        "storage": {},
+        "state": {
+          "calendar-day": "2026-12-05",
+          "draft-offset": 0
+        }
+      },
+      "event": {
+        "type": "query-result",
+        "id": "pending",
+        "query": "pending-drafts",
+        "value": {
+          "page": {
+            "offset": 0,
+            "limit": 4,
+            "total": 1,
+            "items": [
+              {
+                "record": {
+                  "kind": "draft",
+                  "id": "draft-1",
+                  "day": "2026-12-05"
+                },
+                "time": "10:00:00",
+                "title": "待审核草稿",
+                "summary": {
+                  "type": "draft",
+                  "status": "ready",
+                  "record_count": 2
+                },
+                "actions": [
+                  "review"
+                ]
+              }
+            ]
+          }
+        }
       },
       "expected": {
         "effect": {
           "type": "query",
-          "id": "record",
+          "id": "calendar",
           "query": {
-            "type": "record",
-            "record": {
-              "kind": "transaction",
-              "id": "t-coffee",
-              "day": "2026-12-05"
-            }
+            "type": "record-days",
+            "from": "2026-12-01",
+            "to": "2026-12-05",
+            "kinds": [
+              "transaction",
+              "meal",
+              "weight",
+              "garmin",
+              "event"
+            ],
+            "search": null,
+            "weights_only": false
+          }
+        },
+        "state": {
+          "calendar-day": "2026-12-05",
+          "draft-offset": 0,
+          "draft-stage": {
+            "offset": 0,
+            "limit": 4,
+            "total": 1,
+            "items": [
+              {
+                "record": {
+                  "kind": "draft",
+                  "id": "draft-1",
+                  "day": "2026-12-05"
+                },
+                "title": "待审核草稿",
+                "status": "ready",
+                "count": 2,
+                "review": true
+              }
+            ]
           }
         }
       }
@@ -1063,6 +1568,53 @@
             }
           }
         ]
+      }
+    },
+    {
+      "slot": "extension-page",
+      "inputs": {
+        "today": "2026-12-05",
+        "scope": {
+          "type": "tab",
+          "tab": "records"
+        },
+        "storage": {},
+        "state": {
+          "period": 30,
+          "range-end": "2026-12-05",
+          "kind": "all",
+          "search": "",
+          "weights-only": false,
+          "query-key": "[\"2026-11-06\",\"2026-12-05\",\"all\",\"\",false]",
+          "offset": 0,
+          "draft-offset": 0
+        }
+      },
+      "event": {
+        "type": "action",
+        "id": "record-review-0",
+        "payload": {
+          "record": {
+            "kind": "draft",
+            "id": "draft-1",
+            "day": "2026-12-05"
+          },
+          "action": "review"
+        }
+      },
+      "expected": {
+        "effect": {
+          "type": "command",
+          "command": {
+            "type": "record-action",
+            "record": {
+              "kind": "draft",
+              "id": "draft-1",
+              "day": "2026-12-05"
+            },
+            "action": "review"
+          }
+        }
       }
     },
     {
