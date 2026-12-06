@@ -1,0 +1,9 @@
+{
+  "name": "@naviwealth/extension-caffeine",
+  "version": "1.3.0",
+  "private": true,
+  "scripts": {
+    "check": "nsh check",
+    "build": "node ../../tool/build-extensions.mjs caffeine"
+  }
+}

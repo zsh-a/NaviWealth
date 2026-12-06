@@ -1,0 +1,41 @@
+# Statement importer example
+
+`ccb-import.nwx` is an installable **建设银行导入** example for the extension-enabled client. Import the package from Settings → AI & extensions → Extensions, review its packaged sample checks, and explicitly grant the file-import permission before enabling it. Then open Import statement, choose 建设银行导入, and select a matching UTF-8 CSV. No extension reads a file merely because it is installed or because a file is shared to the app.
+
+`ccb-statement.csv` is a synthetic representative input using the six prototype rows. The reader accepts this documented header, not arbitrary CCB export variants. It parses the picked CSV (including quoted fields), calculates exact signed minor units, and reports rejected lines. The package's independent install sample is intentionally different from this input. The ordinary review owns payment mapping, ambiguous transfers and refunds, duplicates, and the final write; confirmation is still required. A canceled reversal is skipped in this sample; an unresolved nonzero reversal needs review.
+
+The five valid rows total CNY 806.40 spending and CNY 12,003.12 income. With a new checking account mapped to the card, importing them increases its balance by CNY 11,196.72. Undo removes only the unchanged imported rows, not the mapping or account.
+
+# Caffeine estimate example
+
+`caffeine.nwx` is an installable sample, not a default enabled extension. It asks for the exact `events` → `coffee` kind, limited to today. The owner must grant this dependency pair after installing it. The Today card uses recorded coffee cups multiplied by the editable estimate (default 95 mg per cup), compared with the owner's personal limit (default 250 mg). This is an estimate, not a medical recommendation. The Settings and extension page use bounded native steppers to change those two private settings.
+
+The package's contract samples use two synthetic cups, giving 190 mg; no install preview reads the phone's events or writes its settings. The declared shared-kind unit is `杯` with step 1. Incompatible kinds and counts outside the estimate range are reported instead of inventing a total.
+
+## Native private settings
+
+A package declares a control in a `settings` or `extension-page` view, for example:
+
+```json
+{
+  "type": "control",
+  "control": {
+    "key": "limitMg",
+    "label": "每日个人上限",
+    "value": 250,
+    "spec": { "type": "stepper", "min": 50, "max": 1000, "step": 25, "unit": "mg" }
+  }
+}
+```
+
+The native host owns the interaction. A control edits one unique, safe private storage key; its displayed primitive value must match that storage key if already present. An absent key can offer its declared initial value. The script reads the result on the next run through `api.storage.get(key)` and need not return any storage write. Install and update previews show values without active controls.
+
+| `spec.type` | `value` | Additional fields |
+|---|---|---|
+| `stepper` | Integer | `min`, `max`, `step` (aligned bounded integers), optional `unit` |
+| `chips` | Choice key string | `options` (1–8 distinct `{value,label}` entries) |
+| `toggle` | Boolean | None |
+| `date` | Civil date string | `min`, `max` (`YYYY-MM-DD`, between 1900 and 2100) |
+| `text` | Single-line string | `max_chars` (1–160), optional `allow_empty` |
+
+Settings and dedicated extension pages accept only the currently mounted descriptor. Changing (or revoking) the package or its input grant, navigating away, or a newer storage value makes an old action invalid. There are no script callbacks, arbitrary buttons, cross-namespace writes or business record writes in these controls.

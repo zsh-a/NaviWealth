@@ -1,0 +1,12 @@
+{
+  "compilerOptions": {
+    "target": "ES2023",
+    "lib": ["ES2023"],
+    "types": [],
+    "paths": {},
+    "strict": true,
+    "isolatedModules": false,
+    "moduleDetection": "legacy",
+    "noEmitOnError": true
+  }
+}

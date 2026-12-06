@@ -7,6 +7,8 @@ on:
       - 'apps/nsh-client/**'
       - '!apps/nsh-client/android/**'
       - 'crates/**'
+      - 'extensions/**'
+      - 'tool/build-extensions.mjs'
       - 'third_party/market-data-rs/**'
       - 'rust-toolchain.toml'
       - '.cargo/config.toml'
@@ -17,6 +19,8 @@ on:
       - 'apps/nsh-client/**'
       - '!apps/nsh-client/android/**'
       - 'crates/**'
+      - 'extensions/**'
+      - 'tool/build-extensions.mjs'
       - 'third_party/market-data-rs/**'
       - 'rust-toolchain.toml'
       - '.cargo/config.toml'
@@ -57,6 +61,9 @@ jobs:
       - uses: ./.github/actions/nsh-build-setup
         with:
           cache-key: checks-client
+      - name: Check TypeScript extension packages
+        run: node tool/build-extensions.mjs --check
+        working-directory: .
       - name: Check Rust
         run: |
           cargo fmt --all -- --check
