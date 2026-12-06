@@ -51,6 +51,8 @@ pub enum Permission {
     ReadHoldings,
     /// Owner-tapped event-detail model review through host consent.
     ModelCalls,
+    /// Run a declared structured model task after direct owner consent.
+    ModelTasks,
     /// Observe just-confirmed statement rows within the granted finance window.
     ImportHook,
     /// Observe declared foreground occurrence metadata and offer inert suggestions.
@@ -78,6 +80,7 @@ impl Permission {
             Self::ImportFile => "import-file",
             Self::ReadHoldings => "read-holdings",
             Self::ModelCalls => "model-calls",
+            Self::ModelTasks => "model-tasks",
             Self::ImportHook => "import-hook",
             Self::ObserveEvents => "observe-events",
             Self::EnrichStatement => "enrich-statement",
@@ -311,6 +314,8 @@ pub struct Manifest {
     /// Versioned, strictly read-only capability contracts this package publishes.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub services: Vec<crate::ServiceSpec>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub model_tasks: Vec<crate::ModelTask>,
     #[serde(default)]
     pub inputs: InputSpec,
     #[serde(default)]
@@ -346,6 +351,10 @@ pub enum ManifestError {
 }
 
 impl Manifest {
+    pub fn model_task(&self, id: &str) -> Option<&crate::ModelTask> {
+        self.model_tasks.iter().find(|task| task.id == id)
+    }
+
     /// Resolves an extension-owned page only when its complete parameter
     /// map exactly satisfies the declared contract.
     pub fn route(
@@ -587,6 +596,21 @@ impl Manifest {
             return Err(ManifestError::Invalid(
                 "events_days requires own record kinds and 1–366 days".into(),
             ));
+        }
+        if m.model_tasks.is_empty() == m.permissions.contains(&Permission::ModelTasks)
+            || m.model_tasks.len() > crate::MAX_MODEL_TASKS
+            || (!m.model_tasks.is_empty() && !m.slots.iter().any(|slot| slot.allows_actions()))
+            || m.model_tasks
+                .iter()
+                .enumerate()
+                .any(|(i, task)| m.model_tasks[..i].iter().any(|old| old.id == task.id))
+        {
+            return Err(ManifestError::Invalid(
+                "model-tasks requires up to four unique tasks and an interactive slot".into(),
+            ));
+        }
+        for task in &m.model_tasks {
+            task.check().map_err(ManifestError::Invalid)?;
         }
         if m.services.is_empty() == m.permissions.contains(&Permission::PublishServices) {
             return Err(ManifestError::Invalid(

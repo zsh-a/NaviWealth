@@ -172,8 +172,23 @@ impl Package {
             )?;
             service.check_output(&sample.expected)?;
         }
-        if self.samples.len() > 8 {
-            return Err("at most eight sample contracts".into());
+        let sample_limit = if self.manifest.model_tasks.is_empty() {
+            8
+        } else {
+            crate::MAX_MODEL_SAMPLES
+        };
+        if self.samples.len() > sample_limit {
+            return Err(format!("at most {sample_limit} sample contracts"));
+        }
+        for task in &self.manifest.model_tasks {
+            if !self.samples.iter().any(|sample| matches!(
+                (&sample.event, &sample.expected.effect),
+                (Some(crate::Interaction::Action { .. }), Some(crate::Effect::Model { task: id, .. })) if id == &task.id
+            )) || !self.samples.iter().any(|sample| matches!(
+                &sample.event, Some(crate::Interaction::ModelResult { task: id, .. }) if id == &task.id
+            )) {
+                return Err("each model task needs an action request and synthetic result sample".into());
+            }
         }
         for sample in &self.samples {
             if !self.manifest.slots.contains(&sample.slot) {
@@ -190,6 +205,7 @@ impl Package {
                 &self.manifest.permissions,
                 sample.slot,
             )?;
+            sample.expected.check_interaction(sample.event.as_ref())?;
             sample.expected.check_control_bindings(&sample.inputs)?;
             if let Some(event) = &sample.event {
                 event.check(

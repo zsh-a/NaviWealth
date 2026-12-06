@@ -53,6 +53,9 @@ fn mount_labels(manifest: &navi_extensions::Manifest) -> Vec<&'static str> {
     {
         labels.push(copy("Shared services", "共享服务"));
     }
+    if !manifest.model_tasks.is_empty() {
+        labels.push(copy("AI tasks", "AI 任务"));
+    }
     if !manifest.services.is_empty() {
         labels.push(copy("Read-only services", "只读服务"));
     }
@@ -86,8 +89,8 @@ fn proposal_details(draft: &ExtensionDraft) -> impl IntoElement {
         .collect::<Vec<_>>();
     let matches = |key: &str| manifest.permissions.iter().any(|p| p.key() == key);
     let mut excludes = vec![copy(
-        "Other extensions’ private data · model credentials · internet",
-        "其他扩展私有数据 · 模型凭据 · 网络",
+        "Other extensions’ private data · model credentials · direct internet access",
+        "其他扩展私有数据 · 模型凭据 · 直接联网",
     )];
     if !matches("read-finance") {
         excludes.push(copy("Finance transactions", "财务交易"));
@@ -127,7 +130,7 @@ fn proposal_details(draft: &ExtensionDraft) -> impl IntoElement {
     if !matches("import-file") {
         excludes.push(copy("Picked statement files", "所选账单文件"));
     }
-    if !matches("model-calls") {
+    if !matches("model-calls") && !matches("model-tasks") {
         excludes.push(copy("Model requests", "模型请求"));
     }
     let reveal_code = signal(false);

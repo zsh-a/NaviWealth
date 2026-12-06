@@ -33,7 +33,8 @@ declare namespace NaviExtension {
     | "read-portfolio-history"
     | "read-records"
     | "observe-events"
-    | "publish-services";
+    | "publish-services"
+    | "model-tasks";
   type Slot =
     | "today-cards"
     | "today-suggestions"
@@ -212,7 +213,13 @@ declare namespace NaviExtension {
       value: QueryResults[Kind];
     };
   }[QueryKind];
-  type Interaction = { type: "action"; id: string; payload?: Json } | QueryResult;
+  type ModelResult = {
+    type: "model-result";
+    id: string;
+    task: string;
+    value: ModelValues;
+  };
+  type Interaction = { type: "action"; id: string; payload?: Json } | QueryResult | ModelResult;
   type PageRequest = { offset: number; limit: number };
   type Page<T> = PageRequest & { total: number; items: T[] };
   type Query =
@@ -327,7 +334,10 @@ declare namespace NaviExtension {
   /** Requests executed by the host after permission and scope validation.
    * A record draft requires a declared kind, a direct owner action and ordinary confirmation.
    */
-  type Effect = { type: "query"; id: string; query: Query } | { type: "command"; command: Command };
+  type Effect =
+    | { type: "query"; id: string; query: Query }
+    | { type: "command"; command: Command }
+    | { type: "model"; id: string; task: string; input: ModelValues };
   // Read-only query results, produced by the owning native domain.
   /** Exact ledger-derived CNY net expense totals, including signed refunds.
    * from/to are inclusive civil dates. The total and category_count include all
@@ -489,6 +499,20 @@ declare namespace NaviExtension {
     source?: ServiceSourceSpec;
   };
   type ServiceSourceData = { total: number; items: ServiceValues[] };
+  /** Typed owner-consented model tasks; only scalar fields cross the boundary. */
+  type ModelValues = Record<string, Scalar | null>;
+  type ModelField = { name: string; optional?: boolean } & (
+    | { type: "text"; max_chars?: number }
+    | { type: Exclude<PrivateFieldType, "text">; max_chars?: never }
+  );
+  type ModelTask = {
+    id: string;
+    label: string;
+    instructions: string;
+    input: ModelField[];
+    output: ModelField[];
+    max_output_tokens: number;
+  };
   type ServiceCallResult = {
     provider: string;
     service: string;
@@ -776,6 +800,8 @@ declare namespace NaviExtension {
     subscriptions?: ForegroundEventKind[];
     /** Exact public contracts. The separate publish-services grant controls use. */
     services?: ServiceSpec[];
+    /** Native consent is required for each owner-triggered task. */
+    model_tasks?: ModelTask[];
     inputs?: {
       transactions_days?: number;
       /** Inclusive authorized history window, at most 366 days. Each query is <=90. */

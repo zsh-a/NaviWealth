@@ -406,6 +406,7 @@ fn extension_flow() -> Option<AnyElement> {
                 e.enabled
                     && e.ready
                     && (e.granted.contains(&Permission::ModelCalls)
+                        || e.granted.contains(&Permission::ModelTasks)
                         || e.granted.contains(&Permission::AssistantTools))
             });
             let rows = installed
@@ -429,6 +430,7 @@ fn extension_flow() -> Option<AnyElement> {
                                 | Permission::ReadRecords
                                 | Permission::ObserveEvents
                                 | Permission::PublishServices
+                                | Permission::ModelTasks
                                 | Permission::ProposeRecords => {
                                     return crate::pages::extensions_page::permission_description(
                                         e.manifest(),

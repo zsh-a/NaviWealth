@@ -52,6 +52,16 @@ pub async fn read_review(
     Ok((response.content, response.model.chars().take(200).collect()))
 }
 
+/// A separately owner-reviewed extension task. Uses the same bounded,
+/// cancellable text completion and provider schema validation as Review.
+#[cfg(feature = "extensions")]
+pub(super) async fn run_model_task(
+    account: ModelAccount,
+    request: LlmRequest,
+) -> Result<runtime::LlmResponse, VisionFailure> {
+    streaming::complete(account, request, RECOGNIZE_TIMEOUT).await
+}
+
 pub async fn ping(account: ModelAccount) -> Result<(String, f64), VisionFailure> {
     let started = nsh_core::time::now();
     let request = LlmRequest {

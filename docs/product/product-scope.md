@@ -291,9 +291,12 @@ connectivity, credentials, storage, model transport and backup.
   review; they do not commit on execution. A `read-records` event-kind grant
   explicitly includes visible native timeline events; pair-granted publication
   and direct shared-kind APIs remain separately authorized. The target platform
-  also permits broader domain queries and draft commands,
-  model effects and allowlisted network effects. These are capability goals,
-  not claims of current runtime support. Private table changes are
+  also permits broader domain queries and draft commands and allowlisted
+  network effects. These are capability goals. Declared typed model tasks
+  require a separate default-off grant and native per-call review of the
+  exact data, prompt and destination. Checked results return only to views
+  and transient state and are saved as local conversation receipts; any
+  later record proposal follows ordinary review. Private table changes are
   owner-initiated atomic batches; schema upgrades preserve retained data and
   are committed with reviewed package updates. Incompatible downgrades fail.
   Explicitly granted foreground event subscriptions receive activity metadata

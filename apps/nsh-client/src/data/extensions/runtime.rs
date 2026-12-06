@@ -3,8 +3,8 @@
 //! replace private storage. A later snapshot or lifecycle invalidates the old
 //! result before it becomes visible.
 use super::{
-    activity_changed, audit, clock, disable, effects, get, host, installed, pairs, revision,
-    save_storage, services, storage, tasks, with_db,
+    activity_changed, audit, clock, disable, effects, get, host, installed, model_tasks, pairs,
+    revision, save_storage, services, storage, tasks, with_db,
 };
 use crate::{data::ext_inputs, domain::meal::Day};
 use navi_extensions::{
@@ -491,10 +491,36 @@ fn matches_current(ext: &super::Extension, work: &Work) -> bool {
     inputs.shared = shared;
     inputs == work.key.inputs
 }
+/// The native model review keeps the original action lease. Its watcher
+/// subscribes to these dependencies, while ordinary valid() remains a
+/// synchronous immediate check before crossing a sandbox or durable write.
+fn model_work_current(work: &Work, expected_storage: &Map<String, Value>) -> bool {
+    global::<QueueState>().with(|_| ());
+    global::<super::Activity>().with(|_| ());
+    valid(work)
+        && get(&work.id).is_some_and(|ext| matches_current(&ext, work))
+        && storage(&work.id).is_ok_and(|current| &current == expected_storage)
+}
+
+fn audit_model(work: &Work, event: &'static str) {
+    // Never re-create audit data from an invocation predating restore or
+    // uninstall. A still-installed package may retain its discarded receipt.
+    if work.lifecycle.0 == revision(&work.id).0 && get(&work.id).is_some() {
+        audit(&work.id, event);
+    }
+}
+
 /// Buttons are bound to the accepted result and the exact currently visible
 /// owner, not a caller-supplied script/entry. A second tap cannot replay it.
 pub fn run_action(target: &ActionTarget) -> Result<(), String> {
     untracked(|| {
+        if model_tasks::busy() {
+            return Err(crate::i18n::catalog::copy(
+                "A model task is already running.",
+                "已有模型任务正在运行。",
+            )
+            .into());
+        }
         let stale = || {
             crate::i18n::catalog::copy(
                 "This extension view has changed. Open its current view and try again.",
@@ -702,6 +728,7 @@ fn dispatch(id: &str) {
             payload: action.payload.clone(),
         });
         let mut reads = 0;
+        let mut model_used = false;
         let mut failure = None;
         let mut applied = false;
         let mut audited = false;
@@ -747,7 +774,7 @@ fn dispatch(id: &str) {
                     }
                     match outputs.effect.take() {
                         Some(Effect::Query { id, query }) => {
-                            if reads >= MAX_QUERY_ROUNDS {
+                            if model_used || reads >= MAX_QUERY_ROUNDS {
                                 failure = Some("effect-limit");
                                 break;
                             }
@@ -782,8 +809,100 @@ fn dispatch(id: &str) {
                                 }
                             }
                         }
+                        Some(Effect::Model { id, task, input }) => {
+                            // A model task can only start from the original
+                            // owner button, never a query continuation.
+                            if work.action.is_none()
+                                || reads != 0
+                                || model_used
+                                || inputs.storage != private
+                                || !work.key.grants.contains(&Permission::ModelTasks)
+                            {
+                                failure = Some("model-task-failed");
+                                break;
+                            }
+                            let Some(declared) = manifest.model_task(&task).cloned() else {
+                                failure = Some("model-task-failed");
+                                break;
+                            };
+                            model_used = true;
+                            let source = crate::domain::extension_proposal::ExtensionReceipt {
+                                id: manifest.id.clone(),
+                                name: manifest.name.clone(),
+                                version: manifest.version.clone(),
+                            };
+                            let guard_work = work.clone();
+                            let guard_storage = private.clone();
+                            let reply = model_tasks::request(
+                                source.clone(),
+                                &declared,
+                                &input,
+                                move || model_work_current(&guard_work, &guard_storage),
+                            )
+                            .await;
+                            match reply {
+                                Ok(reply) => {
+                                    if !valid(&work)
+                                        || !storage(&work.id)
+                                            .is_ok_and(|current| current == private)
+                                        || crate::data::settings::ready_account().is_none_or(
+                                            |account| account.fingerprint() != reply.target,
+                                        )
+                                    {
+                                        audit_model(&work, "model-task-discarded");
+                                        break;
+                                    }
+                                    let receipt =
+                                        crate::domain::extension_model::ModelTaskReceipt {
+                                            source,
+                                            task: declared,
+                                            input,
+                                            value: reply.value.clone(),
+                                            model: reply.model,
+                                        };
+                                    if crate::data::assistant::save_model_task(
+                                        receipt,
+                                        reply.target,
+                                    )
+                                    .is_err()
+                                    {
+                                        failure = Some("model-task-failed");
+                                        break;
+                                    }
+                                    audit_model(&work, "model-task-completed");
+                                    // The checked local receipt is durable
+                                    // before the extension sees the value.
+                                    event = Some(Interaction::ModelResult {
+                                        id,
+                                        task,
+                                        value: reply.value,
+                                    });
+                                }
+                                Err(model_tasks::Failure::Cancelled) => {
+                                    audit_model(&work, "model-task-cancelled");
+                                    break;
+                                }
+                                Err(model_tasks::Failure::Discarded) => {
+                                    audit_model(&work, "model-task-discarded");
+                                    break;
+                                }
+                                Err(model_tasks::Failure::Failed(message)) => {
+                                    if valid(&work) {
+                                        crate::ui::toast::show_toast(message, None);
+                                        failure = Some("model-task-failed");
+                                    } else {
+                                        audit_model(&work, "model-task-discarded");
+                                    }
+                                    break;
+                                }
+                            }
+                        }
                         Some(Effect::Command { command }) => {
-                            if work.action.is_none() || reads != 0 || inputs.storage != private {
+                            if model_used
+                                || work.action.is_none()
+                                || reads != 0
+                                || inputs.storage != private
+                            {
                                 failure = Some("effect-failed");
                                 break;
                             }

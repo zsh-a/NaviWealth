@@ -403,6 +403,8 @@ pub struct Message {
     pub extension_receipt: Option<crate::domain::extension_proposal::ExtensionReceipt>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub event_review_receipt: Option<crate::domain::event_review::EventReviewReceipt>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model_task_receipt: Option<crate::domain::extension_model::ModelTaskReceipt>,
     #[serde(default)]
     pub created_at_ms: i64,
 }
@@ -775,6 +777,21 @@ fn validate_session(session: &Session) -> Result<(), String> {
                             || !message.text.is_empty()
                             || !message.images.is_empty()
                     })
+                || message.model_task_receipt.as_ref().is_some_and(|receipt| {
+                    message.role != Role::Tool
+                        || !receipt.check()
+                        || message.capture_id.is_some()
+                        || message.extension_receipt.is_some()
+                        || message.event_review_receipt.is_some()
+                        || !message.text.is_empty()
+                        || !message.images.is_empty()
+                        || !message.request_images.is_empty()
+                        || message.history_start.is_some()
+                        || !message.record_targets.is_empty()
+                        || message.editing_capture.is_some()
+                        || message.editing_extension.is_some()
+                        || !message.archived_steps.is_empty()
+                })
                 || message
                     .editing_capture
                     .as_ref()

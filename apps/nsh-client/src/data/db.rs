@@ -178,6 +178,8 @@ const MIGRATIONS: &[&str] = &[
     // 36: service declarations, exact contract pair grants and sample-checked
     // provider packages are new persisted wire contracts (no new tables).
     "SELECT 1;",
+    // 37: declared AI tasks and typed model receipts in conversations.
+    "SELECT 1;",
 ];
 
 #[derive(Clone, Default)]
@@ -1083,6 +1085,11 @@ fn validate_extensions(connection: &Connection) -> Result<(), String> {
                         | "pair-granted"
                         | "pair-revoked"
                         | "control-changed"
+                        | "model-task-requested"
+                        | "model-task-cancelled"
+                        | "model-task-discarded"
+                        | "model-task-failed"
+                        | "model-task-completed"
                         | "model-review-requested"
                         | "model-review-discarded"
                         | "model-review-failed"
@@ -2235,6 +2242,66 @@ mod tests {
             action_outcomes: Vec::new(),
             ..Session::default()
         }
+    }
+
+    #[test]
+    fn model_task_receipt_restore_is_typed_and_atomic_without_runtime() {
+        use super::super::assistant_store::{self as store, Message, Role, Status};
+        use crate::domain::{
+            extension_model::ModelTaskReceipt, extension_proposal::ExtensionReceipt,
+        };
+        let source = navi_storage::memory(MIGRATIONS).unwrap();
+        let target = navi_storage::memory(MIGRATIONS).unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("receipt.sqlite");
+        let task = serde_json::from_value(serde_json::json!({
+            "id":"reflect","label":"Reflect","instructions":"Summarize.",
+            "input":[{"name":"note","type":"text"}],
+            "output":[{"name":"summary","type":"text"}],
+            "max_output_tokens":128
+        }))
+        .unwrap();
+        let mut chat = assistant_session("receipt-chat");
+        chat.status = Status::Idle;
+        chat.pending.clear();
+        chat.messages.push(Message {
+            id: "receipt".into(),
+            role: Role::Tool,
+            created_at_ms: 2,
+            model_task_receipt: Some(ModelTaskReceipt {
+                source: ExtensionReceipt {
+                    id: "review-note-ai".into(),
+                    name: "Review note".into(),
+                    version: "1.0.0".into(),
+                },
+                task,
+                input: serde_json::from_value(serde_json::json!({"note":"A day"})).unwrap(),
+                value: serde_json::from_value(serde_json::json!({"summary":"A good day"})).unwrap(),
+                model: "fixture".into(),
+            }),
+            ..Message::default()
+        });
+        store::create_session(&source, &chat).unwrap();
+        snapshot_file(&source, &path).unwrap();
+        restore_file(&target, &path).unwrap();
+        let restored = store::session(&target, &chat.id).unwrap().unwrap();
+        assert_eq!(
+            restored.messages.last().unwrap().model_task_receipt,
+            chat.messages.last().unwrap().model_task_receipt
+        );
+        let mut corrupt = serde_json::to_value(&restored).unwrap();
+        corrupt["messages"][1]["model_task_receipt"]["value"]["summary"] = serde_json::json!(42);
+        source
+            .execute(
+                "UPDATE assistant_sessions SET body=?1",
+                [corrupt.to_string()],
+            )
+            .unwrap();
+        let broken = dir.path().join("corrupt.sqlite");
+        assert!(snapshot_file(&source, &dir.path().join("rejected.sqlite")).is_err());
+        navi_storage::snapshot(&source, &broken).unwrap();
+        assert!(restore_file(&target, &broken).is_err());
+        assert_eq!(store::session(&target, &chat.id).unwrap(), Some(restored));
     }
 
     fn summarize_chat(chat: &mut super::super::assistant_store::Session) {

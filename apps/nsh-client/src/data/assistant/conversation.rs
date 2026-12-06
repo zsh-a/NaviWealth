@@ -428,6 +428,7 @@ pub(super) fn run_context(session: &Session, images: &[String]) -> Value {
             let reading=receipt.reading()?;
             Some(json!({"source":receipt.snapshot.source,"event_name":receipt.snapshot.event_name,"day":receipt.snapshot.day,"time":receipt.snapshot.time,"facts":receipt.snapshot.facts,"reading":receipt.render(&reading.text),"model":receipt.model}))
         }),
+        "model_task_context":session.messages.iter().rev().find_map(|m|m.model_task_receipt.as_ref()).map(|receipt|json!({"source":receipt.source,"task":receipt.task.id,"label":receipt.task.label,"input":receipt.input,"result":receipt.value,"model":receipt.model})),
         "local_context":settings::ready_account().map(|account|super::super::capture_context::for_request(&account))})
 }
 

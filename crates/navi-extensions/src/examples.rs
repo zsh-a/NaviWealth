@@ -27,6 +27,9 @@ pub const ACTIVITY_JOURNAL: &[u8] = include_bytes!("../examples/activity-journal
 /// 清单进度: installable reader of the daily-checklist exact count service.
 pub const CHECKLIST_REVIEW: &[u8] = include_bytes!("../examples/checklist-review.nwx");
 
+/// AI 复盘笔记: installable owner-consented typed model task and note proposal.
+pub const REVIEW_NOTE_AI: &[u8] = include_bytes!("../examples/review-note-ai.nwx");
+
 pub const BUILT_INS: [&[u8]; 4] = [
     SUBSCRIPTIONS,
     GENERAL_EVENTS,
@@ -36,7 +39,7 @@ pub const BUILT_INS: [&[u8]; 4] = [
 
 #[cfg(test)]
 mod tests {
-    const GENERATED: [&[u8]; 15] = [
+    const GENERATED: [&[u8]; 16] = [
         super::SUBSCRIPTIONS,
         super::GENERAL_EVENTS,
         super::BUDGET_SPENDING,
@@ -46,6 +49,7 @@ mod tests {
         super::DAILY_CHECKLIST,
         super::ACTIVITY_JOURNAL,
         super::CHECKLIST_REVIEW,
+        super::REVIEW_NOTE_AI,
         include_bytes!("../examples/caffeine.nwx"),
         include_bytes!("../examples/ccb-import.nwx"),
         include_bytes!("../examples/typed-charts.nwx"),

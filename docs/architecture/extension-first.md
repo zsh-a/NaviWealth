@@ -309,16 +309,22 @@ broader approved service calls remain future capabilities.
 
 ### AI And External Effects
 
-The target general AI effect lets an extension prepare a bounded task,
-structured input and output schema using the owner's configured model profile.
-The extension declares requested access, the host discloses the exact data and
-destination under the normal consent policy, and the owner explicitly starts
-the operation. `navi-assistant` owns provider protocols, cancellation, timeout,
-request budgets, credentials and checked results. Extensions receive only the
-permitted typed result, not the key, raw provider handle or a bypass of the
-shared conversation. Deterministic values remain host/script-calculated facts;
-AI explains or proposes, with normal review before any business action. A
-cancelled, revoked, superseded or interrupted call produces no late write.
+Generic model tasks are implemented through the default-off `model-tasks`
+grant and `manifest.model_tasks`. Each task declares its instructions,
+bounded scalar input and output schema, and output token limit. A direct
+owner button action may return a single model effect, without preceding
+queries or writes. Before any request, the native review shows the exact
+instructions, input, response schema and configured destination. Send starts
+one bounded, cancellable text-only `navi-assistant` call. The host checks the
+result against the declared schema and current invocation lease. Revocation,
+navigation, backgrounding, changed inputs or model settings discard late
+results. The extension receives a typed `model-result` for terminal views
+and transient state only, never credentials, raw provider responses or a
+follow-on effect. Each checked call becomes a durable local conversation
+receipt before the extension resumes. A separate later owner action may
+prepare an ordinary record draft; business writes still require native
+confirmation. Synthetic request and result samples are checked without
+contacting a model.
 
 AI authors extensions through inert, sample-checked package/revision proposals;
 it never installs, enables, grants, selects a provider or changes live data by
@@ -334,7 +340,7 @@ no ambient `fetch`, sockets, credential access, filesystem or device shell.
 File reads use the owner-picked file boundary; no package may inspect arbitrary
 user files. Device connections stay native and are exposed only as scoped
 capabilities. Current host-mediated event AI reviews, assistant tools and file
-importers remain useful; general scripted model/network effects are pending.
+importers remain useful; general scripted network/file effects are pending.
 
 ### Services And Composition
 

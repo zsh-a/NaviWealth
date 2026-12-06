@@ -143,6 +143,8 @@ pub fn shell() -> impl IntoElement {
         || crate::ui::toast::toast_view(|| safe_area().bottom.0 + 12.0),
     ));
     #[cfg(feature = "extensions")]
-    let root = root.child(crate::ui::ext_view::event_host());
+    let root = root
+        .child(crate::ui::ext_view::event_host())
+        .child(crate::pages::model_task_review::host());
     root
 }

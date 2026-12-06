@@ -41,7 +41,7 @@ fn stale() -> String {
 }
 
 fn mounted(target: &ControlTarget) -> bool {
-    if crate::pages::record_actions::overlay_open() {
+    if super::model_tasks::busy() || crate::pages::record_actions::overlay_open() {
         return false;
     }
     match (&target.slot, &target.scope, nav::open().last()) {

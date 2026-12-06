@@ -703,6 +703,9 @@ fn run(
     let outputs =
         Outputs::parse(&out, manifest, &granted, slot).map_err(ExtError::InvalidOutput)?;
     outputs
+        .check_interaction(event)
+        .map_err(ExtError::InvalidOutput)?;
+    outputs
         .check_control_bindings(&inputs)
         .map_err(ExtError::InvalidOutput)?;
     if let Some(effect) = &outputs.effect {
@@ -1279,6 +1282,84 @@ mod tests {
         io::Txn,
         view::{Slot, View},
     };
+
+    #[test]
+    fn model_task_requests_and_synthetic_results_use_the_checked_view_runtime() {
+        use serde_json::json;
+
+        let host = Host::start(Limits::default());
+        let package = crate::model_task::tests::package();
+        let grants = [Permission::ModelTasks];
+        let request = &package.samples[0];
+        let result = &package.samples[1];
+
+        let checked = host.check(package.clone()).wait().unwrap().unwrap();
+        assert!(checked.previews().contains(&request.expected));
+        assert!(checked.previews().contains(&result.expected));
+        host.activate(package.clone()).wait().unwrap().unwrap();
+
+        let run_sample = |sample: &crate::Sample| {
+            host.run_interaction(
+                "model-test",
+                Slot::ExtensionPage,
+                sample.inputs.clone(),
+                &grants,
+                &[],
+                sample.event.clone().unwrap(),
+            )
+            .wait()
+            .unwrap()
+            .unwrap()
+        };
+        assert_eq!(run_sample(request), request.expected);
+        assert_eq!(run_sample(result), result.expected);
+
+        let run_direct = |event: Option<&Interaction>, inputs: Inputs, grants: &[Permission]| {
+            run(
+                &package.manifest,
+                &package.script,
+                Invocation {
+                    slot: Slot::ExtensionPage,
+                    event,
+                },
+                inputs,
+                grants,
+                None,
+                Limits::default(),
+            )
+        };
+        let mut automatic = request.inputs.clone();
+        automatic.state.insert("automatic".into(), json!(true));
+        assert!(matches!(
+            run_direct(None, automatic, &grants),
+            Err(ExtError::InvalidOutput(_))
+        ));
+        assert!(matches!(
+            run_direct(request.event.as_ref(), request.inputs.clone(), &[]),
+            Err(ExtError::InvalidOutput(_))
+        ));
+        assert!(matches!(
+            run_direct(result.event.as_ref(), result.inputs.clone(), &[]),
+            Err(ExtError::InvalidInput(_))
+        ));
+        for (summary, error_input) in [
+            (json!("again"), false),
+            (json!("write"), false),
+            (json!(42), true),
+        ] {
+            let event = Interaction::ModelResult {
+                id: "review".into(),
+                task: "summarize".into(),
+                value: json!({"summary":summary}).as_object().unwrap().clone(),
+            };
+            let err = run_direct(Some(&event), result.inputs.clone(), &grants).unwrap_err();
+            if error_input {
+                assert!(matches!(err, ExtError::InvalidInput(_)));
+            } else {
+                assert!(matches!(err, ExtError::InvalidOutput(_)));
+            }
+        }
+    }
 
     #[test]
     fn feature_routes_and_transient_state_are_checked_on_each_invocation() {

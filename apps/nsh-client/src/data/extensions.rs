@@ -27,6 +27,7 @@ pub(crate) mod foreground;
 pub use enrich::{EnrichmentCard, apply_enrichment, enrich_available, enrich_row};
 mod events;
 mod hooks;
+pub(crate) mod model_tasks;
 pub(crate) use hooks::{after_commit, cancel_undo};
 pub use hooks::{hook_suggestions, resolve_hook};
 mod export;
@@ -140,6 +141,8 @@ pub fn default_install_grant(permission: Permission) -> bool {
             | Permission::ReadRecords
             | Permission::ObserveEvents
             | Permission::PublishServices
+            | Permission::ModelTasks
+            | Permission::ModelCalls
     )
 }
 
@@ -237,6 +240,7 @@ async fn activate(package: Package) -> Result<(), String> {
 /// Once a restore commits, old packages must stop before the new ledger is
 /// published to its tracked views. A failed post-restore UI load leaves them off.
 pub fn suspend_for_restore() {
+    model_tasks::discard();
     EPOCH.with(|epoch| epoch.set(epoch.get() + 1));
     runtime::reset();
     foreground::reset();

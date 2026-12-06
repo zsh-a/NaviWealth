@@ -394,6 +394,70 @@ The progress page stages the first count for its second query, retains only
 the selected date after rendering, and requests current counts each time it
 opens. Private checklist rows stay available to their owner even if service publication is revoked.
 
+### Request a model result with owner consent
+
+For a feature that needs AI processing, declare a bounded `model_tasks`
+entry and request the separate, default-off `model-tasks` grant. A task has
+an ID and label, its instructions, exact scalar input and output fields and
+an output token budget (64–2,000). Text fields may declare `max_chars`
+(1–2,000, default 256); day, boolean, integer and exact decimal fields use
+their ordinary scalar types. For example:
+
+```json
+"model_tasks": [{
+  "id": "reflect", "label": "Review note suggestion",
+  "instructions": "Summarize the supplied reflection and suggest one action.",
+  "input": [{ "name": "text", "type": "text", "max_chars": 160 }],
+  "output": [
+    { "name": "summary", "type": "text", "max_chars": 90 },
+    { "name": "next-action", "type": "text", "max_chars": 60 }
+  ],
+  "max_output_tokens": 320
+}]
+```
+
+Only a direct owner button action may request a declared task. Return the
+model effect alone, supplying exactly the intended input fields:
+
+```ts
+return { effect: { type: "model", id: "reflection", task: "reflect", input: {
+  text: ownerText,
+} } };
+```
+
+The native consent sheet discloses the actual input, task and configured
+model. The call uses the owner's selected model configuration; extensions
+cannot read credentials or set an endpoint. Cancelling the consent sheet
+sends nothing; a running request may be stopped. The extension receives
+only the validated structured output in an interaction:
+
+```ts
+if (api.event?.type === "model-result" &&
+    api.event.id === "reflection" && api.event.task === "reflect") {
+  const summary = api.event.value.summary;
+  if (typeof summary === "string") {
+    return { views: [{ slot, view: { type: "text", text: summary } }] };
+  }
+}
+```
+
+A model-result interaction may return only views and transient state. It
+cannot propose a record, issue another effect, publish a fact or write
+storage automatically. Include both an owner-action sample returning the
+model effect and a synthetic model-result sample for every declared task.
+Installation checks these contracts without calling a model.
+
+`review-note-ai` is an installable example. Enter a short reflection, save
+that local form input and tap **生成复盘建议**. Review the model request before
+sending. The result is a title, summary and next action displayed as an AI
+suggestion; changing the original text clears the associated suggestion.
+A separate `propose-records` grant for `note` enables **预览复盘笔记草稿**.
+Only an explicit second owner action opens the ordinary review editor, where
+you can edit, confirm or discard the suggested note. The extension does not
+store the original reflection or AI output in persistent extension data. The
+native assistant history retains the checked result and exact sent fields as
+a readable receipt, without replaying the task.
+
 ### Host query and command examples
 
 `asset-overview` requests the current `portfolio` under the `read-portfolio`
@@ -494,6 +558,7 @@ use the ordinary capture editor and never commit without confirmation.
 | `health-overview` | Installable health observation and owner-confirmed weight draft |
 | `merchant-rules` | Selected statement-row enrichment with an explicit merchant rule |
 | `records-overview` | Installable Records tab provider with date/kind/search filters, exact detail and native actions |
+| `review-note-ai` | Installable consented model task and optional owner-confirmed review note draft |
 | `scoped-analysis` | Scoped Review, holding and saved-record snapshot views |
 | `supplement-tracker` | Event kinds and daily progress, also used by the assistant proposal preview |
 | `typed-charts` | Synthetic views demonstrating the native chart vocabulary |

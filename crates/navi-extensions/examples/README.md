@@ -116,6 +116,17 @@ its own typed table, date index, category filter and paging; it remains
 readable when the observer grant is revoked. Pending suggestions expire on
 Undo, revocation, backgrounding or restore and are never replayed.
 
+## AI review note example
+
+`review-note-ai.nwx` is an installable **AI 复盘笔记** extension. Grant
+`model-tasks`, enter a short personal reflection and tap the generation
+action. Native review displays the exact prompt, input and configured model
+destination; cancel sends nothing. A checked title, summary and next action
+appear on the extension page and in saved conversation history. Grant
+`propose-records` separately to prepare an ordinary note draft on a later
+tap. The draft still needs explicit save, and Undo uses the normal record
+path. Install previews use synthetic data and never contact the model.
+
 ## Native controls and state
 
 A package declares a control in a `settings` or `extension-page` view, for example:

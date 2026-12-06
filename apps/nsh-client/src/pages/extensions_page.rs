@@ -108,6 +108,10 @@ mod enabled {
                 "Allow assistant to call read-only tools",
                 "允许对话调用只读工具",
             ),
+            Permission::ModelTasks => copy(
+                "Run declared AI tasks (confirmation required)",
+                "运行已声明的 AI 任务（须逐次确认）",
+            ),
             Permission::ModelCalls => copy(
                 "Review an event with your model (only when tapped)",
                 "使用你的模型解读事件（仅在你点击时）",
@@ -283,6 +287,22 @@ mod enabled {
     }
     /// Disclose the actual requested window and categories, not just the grant name.
     pub(crate) fn permission_description(manifest: &Manifest, p: Permission) -> String {
+        if p == Permission::ModelTasks {
+            return format!(
+                "{}\n{}\n{}",
+                permission_label(p),
+                copy(
+                    "Every request shows its exact input and configured model before sending.",
+                    "每次发送前均审核实际输入与已配置模型。"
+                ),
+                manifest
+                    .model_tasks
+                    .iter()
+                    .map(|task| format!("{} · {}", task.label, task.id))
+                    .collect::<Vec<_>>()
+                    .join(" · ")
+            );
+        }
         if p == Permission::PublishServices {
             return format!(
                 "{}\n{}\n{}",
@@ -474,6 +494,9 @@ mod enabled {
                 copy("Statement importer", "账单导入器").into(),
                 importer.extensions.join(", "),
             ));
+        }
+        for task in &manifest.model_tasks {
+            rows.push((copy("AI task", "AI 任务").into(), task.label.clone()));
         }
         for service in &manifest.services {
             rows.push((
@@ -1502,6 +1525,11 @@ mod enabled {
             "model-review-discarded" => copy("Event review discarded", "丢弃事件解读"),
             "model-review-failed" => copy("Event review failed", "事件解读失败"),
             "model-review-completed" => copy("Event review completed", "事件解读完成"),
+            "model-task-requested" => copy("AI task sent", "已发送 AI 任务"),
+            "model-task-cancelled" => copy("AI task cancelled", "已取消 AI 任务"),
+            "model-task-discarded" => copy("AI task result discarded", "已丢弃 AI 任务结果"),
+            "model-task-failed" => copy("AI task failed", "AI 任务失败"),
+            "model-task-completed" => copy("AI task completed", "AI 任务已完成"),
             "service-ran" => copy("Read-only service evaluated", "已执行只读服务"),
             "service-failed" => copy("Read-only service failed", "只读服务执行失败"),
             "foreground-ran" => copy("Foreground event checked", "已检查前台事件"),

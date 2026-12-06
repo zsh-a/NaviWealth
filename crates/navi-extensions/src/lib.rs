@@ -20,6 +20,7 @@ mod host;
 pub mod importer;
 mod io;
 mod manifest;
+mod model_task;
 mod package;
 mod portfolio;
 mod private_data;
@@ -62,6 +63,10 @@ pub use io::{
 pub use manifest::{
     API_VERSION, Dependency, DraftKind, InputSpec, Manifest, ManifestError, PageTab, Permission,
     RouteParam, RouteParamKind, RouteSpec, check_dependency_graph, valid_extension_id,
+};
+pub use model_task::{
+    MAX_MODEL_FIELDS, MAX_MODEL_OBJECT_BYTES, MAX_MODEL_SAMPLES, MAX_MODEL_TASKS, ModelField,
+    ModelTask,
 };
 pub use package::{MAX_PACKAGE_BYTES, Package, Sample};
 pub use portfolio::{

@@ -10,6 +10,8 @@ use thread_scroll::ThreadScroll;
 mod event_review_cards;
 #[path = "assistant_extension.rs"]
 mod extension_cards;
+#[path = "assistant_model_task.rs"]
+mod model_task_cards;
 #[path = "assistant_trace.rs"]
 mod trace;
 
@@ -960,6 +962,12 @@ fn message_row(message: ReadSignal<Message>) -> impl IntoElement {
             message
                 .with(|m| m.event_review_receipt.clone())
                 .map(event_review_cards::receipt)
+                .unwrap_or_else(|| view().into_element())
+        }))
+        .child(dynamic(move || {
+            message
+                .with(|m| m.model_task_receipt.clone())
+                .map(model_task_cards::receipt)
                 .unwrap_or_else(|| view().into_element())
         }))
         .child(when(

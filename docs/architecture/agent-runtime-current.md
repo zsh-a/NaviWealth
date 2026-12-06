@@ -817,7 +817,25 @@ native authoring flow from the remaining planned runtime contributions.
   local conversation receipt, including in encrypted backups; restart never
   replays it. A follow-up sent by the owner uses that historical receipt as
   context. Extensions never receive provider credentials or raw provider
-  responses. General script-initiated model calls remain later work.
+  responses.
+- **Generic model tasks.** A package may declare up to four tasks in
+  `model_tasks` with the separate default-off `model-tasks` permission. Each
+  task has instructions, up to 16 typed scalar input/output fields per object
+  (16 KiB each), and 64–2000 output tokens. Install checks require synthetic
+  action and result samples for each task. Only a direct current owner tap
+  can return `effect:{type:"model",id,task,input}`; it cannot follow a query
+  or include other results or writes. Native review discloses prompt, input,
+  schema and configured endpoint/model before Send, then runs one stoppable
+  text request through the existing provider protocol. The host checks the
+  schema, package, grants, dependencies, private state, scope and model
+  target before accepting a result. Cancellation or stale work is discarded.
+  The typed response `model-result` can return only terminal views and state.
+  The local assistant stores a checked receipt (schema 37) with source, task,
+  input, result and model before continuation; it survives backup/restore
+  and uninstall, with no automatic replay. A voluntary follow-up includes
+  historical input/result as data, never the original prompt as instructions.
+  Widening or changing a task requires a fresh grant. A separate owner tap
+  may prepare a normal record draft.
 - **Extension facts.** Facts published by an enabled fact provider join the
   ledger facts the Review reading may cite. The model references fact ids;
   the host fills every figure. The assistant's read-only

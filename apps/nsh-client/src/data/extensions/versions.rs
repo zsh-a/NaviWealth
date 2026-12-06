@@ -54,6 +54,11 @@ fn retains_grant(old: &Manifest, new: &Manifest, permission: Permission) -> bool
         return false;
     }
     match permission {
+        Permission::ModelTasks => new
+            .model_tasks
+            .iter()
+            .all(|task| old.model_tasks.contains(task)),
+        Permission::ModelCalls => old.event_review == new.event_review,
         Permission::PublishServices => new
             .services
             .iter()
@@ -570,6 +575,23 @@ pub async fn commit_with_pairs<T>(
 mod tests {
     use super::*;
     use navi_extensions::DraftKind;
+
+    #[test]
+    fn model_task_changes_require_fresh_authorization() {
+        let original = Manifest::parse(r#"{"id":"model-test","name":"Model","version":"1","api":"2","slots":["extension-page"],"permissions":["model-tasks"],"model_tasks":[{"id":"reflect","label":"Reflect","instructions":"Summarize.","input":[{"name":"note","type":"text"}],"output":[{"name":"summary","type":"text"}],"max_output_tokens":128}]}"#).unwrap();
+        assert!(!super::super::default_install_grant(Permission::ModelTasks));
+        assert!(!super::super::default_install_grant(Permission::ModelCalls));
+        assert!(retains_grant(&original, &original, Permission::ModelTasks));
+        let mut changed = original.clone();
+        changed.model_tasks[0].instructions = "New purpose".into();
+        assert!(!retains_grant(&original, &changed, Permission::ModelTasks));
+        let mut added = original.clone();
+        let mut task = original.model_tasks[0].clone();
+        task.id = "other".into();
+        added.model_tasks.push(task);
+        assert!(!retains_grant(&original, &added, Permission::ModelTasks));
+        assert!(retains_grant(&added, &original, Permission::ModelTasks));
+    }
 
     #[test]
     fn service_contract_changes_require_fresh_publishing_authorization() {

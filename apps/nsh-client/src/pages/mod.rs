@@ -17,6 +17,8 @@ pub(crate) mod finance_review;
 pub(crate) mod holdings;
 pub(crate) mod home;
 pub(crate) mod meal_detail;
+#[cfg(feature = "extensions")]
+pub(crate) mod model_task_review;
 mod net_worth_review;
 mod parts;
 pub(crate) mod quick_edit;

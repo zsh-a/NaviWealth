@@ -32,6 +32,11 @@ pub enum Interaction {
         query: QueryKind,
         value: Value,
     },
+    ModelResult {
+        id: String,
+        task: String,
+        value: Map<String, Value>,
+    },
 }
 
 impl Interaction {
@@ -61,6 +66,17 @@ impl Interaction {
                     && valid_action_payload(payload.as_ref()) =>
             {
                 Ok(())
+            }
+            Self::ModelResult { id, task, value }
+                if valid_extension_id(id)
+                    && slot.allows_actions()
+                    && general_scope(&inputs.scope)
+                    && has(manifest, granted, Permission::ModelTasks) =>
+            {
+                manifest
+                    .model_task(task)
+                    .ok_or("undeclared model task")?
+                    .check_output(value)
             }
             Self::QueryResult { id, query, value }
                 if valid_extension_id(id)
@@ -136,8 +152,18 @@ impl Interaction {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "kebab-case", deny_unknown_fields)]
 pub enum Effect {
-    Query { id: String, query: Query },
-    Command { command: Command },
+    Query {
+        id: String,
+        query: Query,
+    },
+    Command {
+        command: Command,
+    },
+    Model {
+        id: String,
+        task: String,
+        input: Map<String, Value>,
+    },
 }
 
 /// Read-only host computations. The data returned is typed by query kind,
@@ -709,6 +735,15 @@ impl Effect {
                 query.check_shape(manifest)
             }
             Self::Command { command } => command.check_permission(manifest, granted),
+            Self::Model { id, task, input } => {
+                if !valid_extension_id(id) || !has(manifest, granted, Permission::ModelTasks) {
+                    return Err("model task requires valid identity and model-tasks grant".into());
+                }
+                manifest
+                    .model_task(task)
+                    .ok_or("undeclared model task")?
+                    .check_input(input)
+            }
         }
     }
 
@@ -721,6 +756,15 @@ impl Effect {
     ) -> Result<(), String> {
         match self {
             Self::Query { query, .. } => query.check_context(manifest, granted, inputs),
+            Self::Model { .. } => {
+                self.check_permission(manifest, granted)?;
+                if !matches!(event, Some(Interaction::Action { .. }))
+                    || !general_scope(&inputs.scope)
+                {
+                    return Err("model task requires a current owner button action".into());
+                }
+                Ok(())
+            }
             Self::Command { command } => {
                 if !matches!(event, Some(Interaction::Action { .. }))
                     || !general_scope(&inputs.scope)

@@ -55,4 +55,5 @@ pub enum VisionFailure {
 pub mod capture;
 pub mod capture_evidence;
 pub mod event_review;
+pub mod extension_model;
 pub mod extension_proposal;

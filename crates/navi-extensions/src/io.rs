@@ -470,6 +470,19 @@ impl Outputs {
         }
         if let Some(effect) = &out.effect {
             effect.check_permission(manifest, granted)?;
+            if matches!(effect, crate::Effect::Model { .. })
+                && (!slot.allows_actions()
+                    || !out.views.is_empty()
+                    || !out.facts.is_empty()
+                    || !out.suggestions.is_empty()
+                    || out.storage.is_some()
+                    || out.state.is_some())
+            {
+                return Err(
+                    "a model request needs an interactive slot and cannot return other outputs"
+                        .into(),
+                );
+            }
             if matches!(effect, crate::Effect::Command { .. })
                 && (out.storage.is_some() || out.state.is_some())
             {
@@ -478,6 +491,21 @@ impl Outputs {
         }
         Ok(out)
     }
+    pub(crate) fn check_interaction(
+        &self,
+        event: Option<&crate::Interaction>,
+    ) -> Result<(), String> {
+        if matches!(event, Some(crate::Interaction::ModelResult { .. }))
+            && (!self.facts.is_empty()
+                || !self.suggestions.is_empty()
+                || self.storage.is_some()
+                || self.effect.is_some())
+        {
+            return Err("a model result may only return views and transient state".into());
+        }
+        Ok(())
+    }
+
     pub(crate) fn check_control_bindings(&self, prior: &Inputs) -> Result<(), String> {
         let storage = self.storage.as_ref().unwrap_or(&prior.storage);
         let state = self.state.as_ref().unwrap_or(&prior.state);
