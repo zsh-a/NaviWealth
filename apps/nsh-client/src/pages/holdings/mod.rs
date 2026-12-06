@@ -1,4 +1,5 @@
 //! A compact portfolio inside Assets: one list, one detail, short editors.
+pub(crate) mod detail_data;
 mod editor;
 mod list;
 mod lookup;
@@ -108,7 +109,6 @@ fn watch_price_window(id: Stored<String>, window: Signal<Window>) {
     let request = computed(move || {
         let day = clock::today().0;
         let period = window.get();
-        let mut from = period.backfill_start(day, day)?;
         let id = id.get();
         if lifecycle() != nsh_core::platform::Lifecycle::Active
             || !matches!(nav::open().last(), Some(Route::Holding(security) | Route::SavedTrade {security, ..}) if security == &id)
@@ -116,21 +116,7 @@ fn watch_price_window(id: Stored<String>, window: Signal<Window>) {
             return None;
         }
         let binding = catalog::bindings().into_iter().find(|b| b.security == id)?;
-        if period == Window::All {
-            let book = finance::holdings_snapshot();
-            from = book
-                .trades
-                .iter()
-                .filter(|t| t.security == id)
-                .map(|t| t.at.date())
-                .chain(
-                    book.quotes
-                        .iter()
-                        .filter(|q| q.security == id)
-                        .map(|q| q.day),
-                )
-                .fold(from, std::cmp::min);
-        }
+        let from = detail_data::backfill_start(&finance::holdings_snapshot(), &id, period, day)?;
         Some((binding, from, day))
     });
     effect(move || {
@@ -365,13 +351,7 @@ pub(crate) fn holding_page_with_receipt(id: &str, initial_trade: Option<String>)
                                             .find(|s| id.with(|id| *id == s.id))
                                             .map(Security::currency)
                                             .unwrap_or(Currency::CNY);
-                                        let mut history: Vec<_> = book
-                                            .trades
-                                            .iter()
-                                            .filter(|t| id.with(|id| *id == t.security))
-                                            .cloned()
-                                            .collect();
-                                        history.reverse();
+                                        let history = id.with(|id| detail_data::trades(&book, id, clock::today().0).into_iter().cloned().collect::<Vec<_>>());
                                         let last_index = history.len().saturating_sub(1);
                                         untracked(move || {
                                             view().children(history.into_iter().enumerate().map(
@@ -472,38 +452,19 @@ pub(crate) fn holding_page_with_receipt(id: &str, initial_trade: Option<String>)
                 .child(crate::pages::security_picker::selector(
                     picker,
                     move |entry| {
-                        let Some(sec) = security() else {
-                            return;
-                        };
-                        let binding = entry.binding(&sec.id);
-                        let answer = alert_dialog()
-                            .title(crate::i18n::catalog::confirm())
-                            .description(format!(
-                                "{} · {} · {} · {}\n{}",
-                                entry.name(),
-                                crate::i18n::catalog::market(&entry.market),
-                                entry.symbol,
-                                entry.currency,
-                                crate::i18n::catalog::body()
-                            ))
-                            .cancel("cancel", s().cancel)
-                            .action("bind", crate::i18n::catalog::confirm())
-                            .show();
-                        crate::data::tasks::spawn_app(async move {
-                            if answer
-                                .await
-                                .is_ok_and(|r| r.action.as_deref() == Some("bind"))
-                            {
-                                match crate::data::catalog::bind(&binding) {
-                                    Ok(()) => binding_error.set(None),
-                                    Err(e) => {
-                                        log::warn!("holding binding failed: {e}");
-                                        binding_error
-                                            .set(Some(crate::i18n::catalog::bind_failed().into()));
+                        let Some(sec) = security() else { return; };
+                        confirm_listing(sec, entry,
+                            move || matches!(nav::open().last(), Some(Route::Holding(security) | Route::SavedTrade {security,..}) if id.with(|id|id==security)),
+                            move |result| {
+                                match result {
+                                    Some(Ok(())) => binding_error.set(None),
+                                    Some(Err(error)) => {
+                                        log::warn!("holding binding failed: {error}");
+                                        binding_error.set(Some(crate::i18n::catalog::bind_failed().into()));
                                     }
+                                    None => {}
                                 }
-                            }
-                        });
+                            });
                     },
                 ))
                 .child(editor::trade_edit_editor(edit_trade))
@@ -530,6 +491,226 @@ pub(crate) fn holding_page_with_receipt(id: &str, initial_trade: Option<String>)
         )
 }
 
+/// One owner-confirmed catalog link path for both native detail and the
+/// stand-alone native chooser. The selected listing is not written on tap.
+fn confirm_listing(
+    security: Security,
+    entry: navi_finance::catalog::Entry,
+    valid: impl Fn() -> bool + 'static,
+    completed: impl FnOnce(Option<Result<(), String>>) + 'static,
+) {
+    let binding = entry.binding(&security.id);
+    let answer = alert_dialog()
+        .title(crate::i18n::catalog::confirm())
+        .description(format!(
+            "{} · {} · {} · {}\n{}",
+            entry.name(),
+            crate::i18n::catalog::market(&entry.market),
+            entry.symbol,
+            entry.currency,
+            crate::i18n::catalog::body()
+        ))
+        .cancel("cancel", s().cancel)
+        .action("bind", crate::i18n::catalog::confirm())
+        .show();
+    spawn(async move {
+        let accepted = answer
+            .await
+            .is_ok_and(|r| r.action.as_deref() == Some("bind"));
+        if !valid() {
+            return;
+        }
+        completed(accepted.then(|| catalog::bind(&binding)));
+    });
+}
+
+/// Standalone native tasks preserve the invoking feature page. No duplicate
+/// holding page or chart/network watcher is mounted behind the editor.
+#[cfg(feature = "extensions")]
+pub(crate) fn holding_task_page(id: &str, task: &crate::nav::HoldingTask) -> NavPage {
+    use crate::nav::HoldingTask;
+    let available = {
+        let book = finance::holdings_snapshot();
+        book.securities.iter().any(|security| security.id == id)
+            && match task {
+                HoldingTask::OpenTrade { trade } => book
+                    .trades
+                    .iter()
+                    .any(|entry| entry.id == *trade && entry.security == id),
+                _ => true,
+            }
+    };
+    if !available {
+        return nav_page()
+            .title(|| s().holdings)
+            .header_visible(false)
+            .status_bar(super::parts::status_bar)
+            .child(
+                view()
+                    .flex_1()
+                    .bg(color::CANVAS)
+                    .child(super::parts::top_bar(
+                        || s().holdings.into(),
+                        nav::pop,
+                        None,
+                    ))
+                    .child(
+                        text(crate::i18n::catalog::copy(
+                            "This holding or trade is unavailable.",
+                            "该持仓或交易已不可用。",
+                        ))
+                        .typo(Type::Body)
+                        .text_color(color::MUTED)
+                        .px_5()
+                        .pt_4(),
+                    ),
+            );
+    }
+    let id = stored(id.to_owned());
+    let security = move || {
+        id.with(|id| {
+            finance::holdings_snapshot()
+                .securities
+                .iter()
+                .find(|security| &security.id == id)
+                .cloned()
+        })
+    };
+    let title = move || {
+        security()
+            .map(|security| security.name)
+            .unwrap_or_else(|| s().holdings.into())
+    };
+    let finish = move || {
+        let id = id.get();
+        nav::finish_holding_task(&id);
+    };
+    let content = match task {
+        HoldingTask::EditHolding => {
+            editor::holding_editor_after_close(signal(true), security, finish).into_element()
+        }
+        HoldingTask::UpdatePrice => {
+            editor::price_editor_after_close(signal(true), security, finish).into_element()
+        }
+        HoldingTask::BindListing => binding_task(id, security, finish),
+        HoldingTask::OpenTrade { trade } => {
+            let receipt = signal(Some(trade.clone()));
+            let pending_edit = signal(None::<holdings::Trade>);
+            let edit_trade = signal(None::<holdings::Trade>);
+            view()
+                .child(crate::ui::sheet::retained_after_close(
+                    move || receipt.get(),
+                    move |chosen| {
+                        trade_receipt(
+                            &chosen,
+                            move || receipt.set(None),
+                            move |trade| {
+                                pending_edit.set(Some(trade));
+                                receipt.set(None);
+                            },
+                        )
+                    },
+                    move || {
+                        if let Some(trade) = pending_edit.get_untracked() {
+                            pending_edit.set(None);
+                            edit_trade.set(Some(trade));
+                        } else {
+                            finish();
+                        }
+                    },
+                ))
+                .child(editor::trade_edit_editor_after_close(edit_trade, finish))
+                .into_element()
+        }
+    };
+    nav_page()
+        .title(title)
+        .header_visible(false)
+        .status_bar(super::parts::status_bar)
+        .child(
+            view()
+                .flex_1()
+                .bg(color::CANVAS)
+                .child(crate::ui::surface::light_field())
+                .child(content),
+        )
+}
+
+#[cfg(feature = "extensions")]
+fn binding_task(
+    id: Stored<String>,
+    security: impl Fn() -> Option<Security> + Copy + 'static,
+    finish: impl Fn() + Copy + 'static,
+) -> AnyElement {
+    let picker = signal(true);
+    let closed = signal(false);
+    let awaiting = signal(false);
+    let error = signal(false);
+    let retry = move || {
+        error.set(false);
+        closed.set(false);
+        picker.set(true);
+    };
+    let selected = move |entry| {
+        let Some(sec) = security() else {
+            return;
+        };
+        awaiting.set(true);
+        confirm_listing(
+            sec,
+            entry,
+            move || {
+                matches!(nav::open().last(),
+                Some(Route::HoldingTask{id:current,task:crate::nav::HoldingTask::BindListing})
+                if id.with(|id|id==current))
+            },
+            move |result| {
+                awaiting.set(false);
+                if let Some(Err(cause)) = result {
+                    log::warn!("holding binding failed: {cause}");
+                    error.set(true);
+                } else if closed.get_untracked() {
+                    finish();
+                }
+            },
+        );
+    };
+    let picker_closed = move || {
+        closed.set(true);
+        if !awaiting.get_untracked() && !error.get_untracked() {
+            finish();
+        }
+    };
+    view()
+        .flex_1()
+        .child(when(
+            move || error.get(),
+            move || {
+                view()
+                    .px_5()
+                    .pt_6()
+                    .gap_3()
+                    .child(
+                        text(crate::i18n::catalog::bind_failed())
+                            .typo(Type::Body)
+                            .text_color(color::CAUTION),
+                    )
+                    .child(
+                        Btn::primary()
+                            .label(|| s().holding_link_action.into())
+                            .on_press(retry),
+                    )
+                    .child(Btn::ghost().label(|| s().cancel.into()).on_press(finish))
+            },
+        ))
+        .child(crate::pages::security_picker::selector_after_close(
+            picker,
+            selected,
+            picker_closed,
+        ))
+        .into_element()
+}
+
 fn unrealized_display(position: &holdings::Position, currency: Currency) -> String {
     let Some(gain) = position.unrealized() else {
         return "—".into();
@@ -538,15 +719,17 @@ fn unrealized_display(position: &holdings::Position, currency: Currency) -> Stri
     if position.cost <= 0 {
         return amount;
     }
-    let cost = i128::from(position.cost);
-    let tenths = (i128::from(gain).abs() * 1000 + cost / 2) / cost;
-    let sign = if gain < 0 {
+    let Some(tenths) = detail_data::unrealized_tenths(position) else {
+        return amount;
+    };
+    let sign = if tenths < 0 {
         "−"
-    } else if gain > 0 {
+    } else if tenths > 0 {
         "+"
     } else {
         ""
     };
+    let tenths = tenths.abs();
     format!("{amount} · {sign}{}.{:01}%", tenths / 10, tenths % 10)
 }
 
@@ -560,7 +743,7 @@ fn valuation_header(
     record_trade: impl Fn() + 'static,
 ) -> impl IntoElement {
     let closed = position.quantity == 0;
-    let total_realized = position.realized.saturating_add(position.dividends);
+    let total_realized = detail_data::realized_total(position);
     let has_unrealized = position.unrealized().is_some();
     let at_cost = position.value.is_none() && position.quantity > 0;
     let closed_detail = closed.then(|| {
@@ -604,8 +787,12 @@ fn valuation_header(
             .text_color(color::MUTED)
             .pt_2(),
         )
-        .child(crate::pages::assets::money_hero(
-            if closed { total_realized } else { value_minor },
+        .child(crate::pages::assets::money_hero_wide(
+            if closed {
+                total_realized
+            } else {
+                i128::from(value_minor)
+            },
             currency,
         ))
         .child(if closed {

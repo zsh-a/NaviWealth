@@ -41,6 +41,8 @@ struct NativeInputs {
 #[derive(Clone, PartialEq)]
 struct PortfolioInputs {
     price_provenance_revision: u64,
+    market_days: crate::data::clock::MarketDays,
+    bindings: Vec<navi_finance::catalog::SecurityBinding>,
     accounts: Rc<Vec<navi_finance::account::Account>>,
     archived: Rc<Vec<navi_finance::account::Account>>,
     purposes: Rc<
@@ -321,9 +323,12 @@ fn native_inputs(ext: &super::Extension, scope: &Scope) -> NativeInputs {
     let portfolio = (general
         && (ext.granted.contains(&Permission::ReadPortfolio)
             || ext.granted.contains(&Permission::ReadPortfolioHistory)))
-        || (matches!(scope, Scope::Account { .. })
-            && ext.granted.contains(&Permission::ReadPortfolio)
-            && ext.granted.contains(&Permission::ReadAccountDetails));
+        || (ext.granted.contains(&Permission::ReadPortfolio)
+            && match scope {
+                Scope::Account { .. } => ext.granted.contains(&Permission::ReadAccountDetails),
+                Scope::Holding { .. } => ext.granted.contains(&Permission::ReadHoldingDetails),
+                _ => false,
+            });
     let spending = general
         && ext.granted.contains(&Permission::ReadFinance)
         && ext.manifest().inputs.transactions_days.is_some();
@@ -362,6 +367,8 @@ fn native_inputs(ext: &super::Extension, scope: &Scope) -> NativeInputs {
         ledger: (portfolio || spending).then(finance::transactions_snapshot),
         portfolio: portfolio.then(|| PortfolioInputs {
             price_provenance_revision: crate::data::market::price_provenance_revision(),
+            market_days: crate::data::clock::market_days(),
+            bindings: crate::data::catalog::bindings(),
             accounts: finance::accounts_snapshot(),
             archived: finance::archived_accounts(),
             purposes: finance::purposes_snapshot(),

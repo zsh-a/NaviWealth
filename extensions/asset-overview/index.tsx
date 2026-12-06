@@ -1,4 +1,5 @@
 import { accountOutput } from "./account-workflow";
+import { holdingOutput } from "./holding-workflow";
 import { allocationOutput, historyOutput, nativeCommand, portfolioOutput } from "./workflow";
 
 export function handle(request: NaviExtension.Invocation): NaviExtension.InvocationResult {
@@ -13,6 +14,9 @@ export function handle(request: NaviExtension.Invocation): NaviExtension.Invocat
   if (api.scope.type === "feature") {
     if (api.scope.route === "account") {
       return accountOutput(api, slot, api.scope);
+    }
+    if (api.scope.route === "holding") {
+      return holdingOutput(api, slot, api.scope);
     }
     if (api.scope.route === "history") {
       return historyOutput(api, slot);

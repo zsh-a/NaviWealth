@@ -31,6 +31,8 @@ pub enum Permission {
     ReadPortfolio,
     /// Read the exact selected account, including native transaction/check history.
     ReadAccountDetails,
+    /// Read the exact selected holding and its local price/trade history.
+    ReadHoldingDetails,
     /// Read bounded estimated portfolio history on civil dates.
     ReadPortfolioHistory,
     /// Read explicitly declared native record kinds within the granted dates.
@@ -80,6 +82,7 @@ impl Permission {
             Self::ProposeRecords => "propose-records",
             Self::ReadPortfolio => "read-portfolio",
             Self::ReadAccountDetails => "read-account-details",
+            Self::ReadHoldingDetails => "read-holding-details",
             Self::ReadPortfolioHistory => "read-portfolio-history",
             Self::ReadRecords => "read-records",
             Self::ReadReview => "read-review",
@@ -313,6 +316,7 @@ impl RouteSpec {
 pub enum EntryPointKind {
     RecordsDay,
     AccountDetail,
+    HoldingDetail,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -753,6 +757,20 @@ impl Manifest {
                 ));
             }
             match entry.kind {
+                EntryPointKind::HoldingDetail => {
+                    let route = m.routes.iter().find(|route| route.id == entry.route);
+                    let valid = m.page_tab == Some(PageTab::Assets)
+                        && m.slots.contains(&Slot::ExtensionPage)
+                        && m.permissions.contains(&Permission::ReadPortfolio)
+                        && m.permissions.contains(&Permission::ReadHoldingDetails)
+                        && route.is_some_and(|route| {
+                            route.params.len() == 1
+                                && route.params.get("id") == Some(&RouteParamKind::Text)
+                        });
+                    if !valid {
+                        return Err(ManifestError::Invalid("holding-detail entry requires Assets tab, both holding read grants and exact id route".into()));
+                    }
+                }
                 EntryPointKind::AccountDetail => {
                     let route = m.routes.iter().find(|route| route.id == entry.route);
                     let valid = m.page_tab == Some(PageTab::Assets)
@@ -788,6 +806,13 @@ impl Manifest {
                     }
                 }
             }
+        }
+        if m.permissions.contains(&Permission::ReadHoldingDetails)
+            && (!m.permissions.contains(&Permission::ReadPortfolio)
+                || (!m.slots.contains(&Slot::HoldingDetails)
+                    && m.entry_point(EntryPointKind::HoldingDetail).is_none()))
+        {
+            return Err(ManifestError::Invalid("read-holding-details requires read-portfolio and exact holding detail contribution or semantic entry".into()));
         }
         if m.permissions.contains(&Permission::ReadAccountDetails)
             && (!m.permissions.contains(&Permission::ReadPortfolio)
@@ -830,6 +855,36 @@ mod tests {
 
     const OK: &str = r#"{"id":"subs","name":"订阅追踪","version":"1.0.0","api":"2","slots":["today-cards"],
         "inputs":{"transactions_days":90},"permissions":["read-finance","publish-facts"]}"#;
+
+    #[test]
+    fn semantic_holding_entry_requires_assets_route_and_both_permissions() {
+        use serde_json::json;
+        let wire = json!({"api":"2","id":"holdings","name":"Holdings","version":"1","slots":["extension-page"],"page_tab":"assets","permissions":["read-portfolio","read-holding-details"],
+          "routes":[{"id":"holding","title":"Holding","params":{"id":"text"}}],"entry_points":[{"kind":"holding-detail","route":"holding"}]});
+        let manifest = Manifest::parse(&wire.to_string()).unwrap();
+        assert_eq!(
+            manifest.entry_point(EntryPointKind::HoldingDetail),
+            Some("holding")
+        );
+        for (pointer, bad) in [
+            ("/page_tab", json!("records")),
+            ("/permissions", json!(["read-portfolio"])),
+            ("/permissions", json!(["read-holding-details"])),
+            ("/routes/0/params", json!({"id":"day"})),
+            ("/entry_points/0/route", json!("unknown")),
+        ] {
+            let mut changed = wire.clone();
+            *changed.pointer_mut(pointer).unwrap() = bad;
+            assert!(Manifest::parse(&changed.to_string()).is_err(), "{pointer}");
+        }
+        let mut independent = wire;
+        independent["entry_points"] = json!([]);
+        assert!(Manifest::parse(&independent.to_string()).is_err());
+        independent["slots"] = json!(["holding-details"]);
+        independent["page_tab"] = json!(null);
+        independent["routes"] = json!([]);
+        assert!(Manifest::parse(&independent.to_string()).is_ok());
+    }
 
     #[test]
     fn semantic_account_entry_requires_assets_route_and_both_permissions() {

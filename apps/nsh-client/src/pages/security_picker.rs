@@ -7,7 +7,7 @@ use crate::{
         Btn, Icon, Type, Typo, color,
         field::text_input,
         icon, radius,
-        sheet::{initial_focus, retained, task_sheet},
+        sheet::{initial_focus, retained_after_close, task_sheet},
         surface::{HAIRLINE, hairline, row_button},
     },
 };
@@ -217,7 +217,15 @@ impl Search {
     }
 }
 pub fn selector(open: Signal<bool>, choose: impl Fn(Entry) + Copy + 'static) -> impl IntoElement {
-    retained(
+    selector_after_close(open, choose, || {})
+}
+
+pub(crate) fn selector_after_close(
+    open: Signal<bool>,
+    choose: impl Fn(Entry) + Copy + 'static,
+    after_close: impl Fn() + 'static,
+) -> impl IntoElement {
+    retained_after_close(
         move || open.get().then_some(()),
         move |_| {
             let search = Search::new();
@@ -251,5 +259,6 @@ pub fn selector(open: Signal<bool>, choose: impl Fn(Entry) + Copy + 'static) -> 
             )
             .into_element()
         },
+        after_close,
     )
 }

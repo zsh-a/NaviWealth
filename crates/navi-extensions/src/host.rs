@@ -886,7 +886,11 @@ fn filtered_inputs(
     let mut json =
         serde_json::to_value(&*inputs).map_err(|e| ExtError::InvalidOutput(e.to_string()))?;
     let reveal_id = match &inputs.scope {
-        Scope::Holding { .. } => holding,
+        Scope::Holding { .. } => {
+            holding
+                || (granted.contains(&Permission::ReadPortfolio)
+                    && granted.contains(&Permission::ReadHoldingDetails))
+        }
         Scope::Account { .. } => {
             (granted.contains(&Permission::ReadPortfolio)
                 && granted.contains(&Permission::ReadAccountDetails))
@@ -1290,6 +1294,154 @@ mod tests {
         io::Txn,
         view::{Slot, View},
     };
+
+    #[test]
+    fn complete_holding_detail_runs_under_existing_sandbox_limits() {
+        let manifest = crate::holding_detail::tests::manifest();
+        let event = Interaction::QueryResult {
+            id: "holding".into(),
+            query: crate::QueryKind::HoldingDetail,
+            value: serde_json::to_value(crate::holding_detail::tests::large_result()).unwrap(),
+        };
+        let output=run(
+            &manifest,
+            "function handle({api,slot}) {const v=api.event.value;return {views:[{slot,view:{type:'text',text:[v.trend.length,v.prices.items.length,v.trades.items.length,Object.isFrozen(v.trend[0])].join(':')}}]};}",
+            Invocation{slot:Slot::ExtensionPage,event:Some(&event)},
+            Inputs{today:"2026-12-06".into(),scope:crate::holding_detail::tests::feature("stock-1"),..Default::default()},
+            &[Permission::ReadPortfolio,Permission::ReadHoldingDetails],None,Limits::default()
+        ).unwrap();
+        assert_eq!(
+            output.views[0].view,
+            View::Text {
+                text: "90:16:16:true".into()
+            }
+        );
+    }
+
+    #[test]
+    fn holding_detail_reader_reveals_only_granted_identity_and_no_legacy_snapshot() {
+        let wire = serde_json::json!({
+            "manifest":{"id":"holding-reader","name":"Holding","version":"1","api":"2","slots":["holding-details"],"permissions":["read-portfolio","read-holding-details"]},
+            "script":r#"function handle({slot,api}) {
+                let raw=false; try { api.query.holding(); raw=true; } catch {}
+                if(raw) throw new Error("legacy holding snapshot leaked");
+                if(api.can('read-portfolio')&&api.can('read-holding-details')) return {effect:{type:'query',id:'holding',query:{type:'holding-detail',id:api.scope.id,period:'month',trades:{offset:0,limit:1},prices:{offset:0,limit:1}}}};
+                return {views:[{slot,view:{type:'text',text:api.scope.id||'hidden'}}]};
+            }"#,
+            "samples":[{"slot":"holding-details","inputs":{"today":"2026-12-06","scope":{"type":"holding","id":"stock-1"},"storage":{}},"expected":{"effect":{"type":"query","id":"holding","query":{"type":"holding-detail","id":"stock-1","period":"month","trades":{"offset":0,"limit":1},"prices":{"offset":0,"limit":1}}}}}]
+        });
+        let package = Package::parse(wire.to_string().as_bytes()).unwrap();
+        let manifest = package.manifest.clone();
+        let host = Host::start(Limits::default());
+        host.activate(package).wait().unwrap().unwrap();
+        let grants = [Permission::ReadPortfolio, Permission::ReadHoldingDetails];
+        let inputs = Inputs {
+            today: "2026-12-06".into(),
+            scope: Scope::Holding {
+                id: "stock-1".into(),
+            },
+            holding: Some(crate::HoldingInput {
+                id: "stock-1".into(),
+                name: "Stock".into(),
+                currency: "USD".into(),
+                quantity_scaled: "1000000".into(),
+                cost_minor: "100".into(),
+                value_minor: None,
+                quote_day: None,
+                price_scaled: None,
+            }),
+            ..Default::default()
+        };
+        let output = host
+            .run(
+                "holding-reader",
+                Slot::HoldingDetails,
+                inputs.clone(),
+                &grants,
+            )
+            .wait()
+            .unwrap()
+            .unwrap();
+        assert!(
+            matches!(output.effect,Some(crate::Effect::Query{query:crate::Query::HoldingDetail{id,..},..}) if id=="stock-1")
+        );
+        for denied in [&[][..], &grants[..1], &grants[1..]] {
+            let output = host
+                .run(
+                    "holding-reader",
+                    Slot::HoldingDetails,
+                    inputs.clone(),
+                    denied,
+                )
+                .wait()
+                .unwrap()
+                .unwrap();
+            assert!(output.effect.is_none());
+            assert_eq!(
+                output.views[0].view,
+                View::Text {
+                    text: "hidden".into()
+                }
+            );
+        }
+        let invalid = run(
+            &manifest,
+            "function handle() {return {effect:{type:'query',id:'holding',query:{type:'holding-detail',id:'stock-2',period:'month',trades:{offset:0,limit:1},prices:{offset:0,limit:1}}}};}",
+            Invocation {
+                slot: Slot::HoldingDetails,
+                event: None,
+            },
+            inputs,
+            &grants,
+            None,
+            Limits::default(),
+        );
+        assert!(matches!(invalid, Err(ExtError::InvalidOutput(_))));
+    }
+
+    #[test]
+    fn holding_contribution_mount_previews_inert_and_rejects_wrong_feature() {
+        let wire = serde_json::json!({
+            "manifest":crate::holding_detail::tests::manifest(),
+            "script":"function handle({slot,api}) { if(api.scope.type==='feature'||api.state.force)return {views:[{slot,view:{type:'holding-contributions'}}]};return {};}",
+            "samples":[{"slot":"extension-page","inputs":{"today":"2026-12-06","scope":{"type":"feature","route":"holding","params":{"id":"stock-1"}},"storage":{}},"expected":{"views":[{"slot":"extension-page","view":{"type":"holding-contributions"}}]}}]
+        });
+        let pkg = Package::parse(wire.to_string().as_bytes()).unwrap();
+        let mut invalid = wire.clone();
+        invalid["samples"][0]["inputs"]["scope"] =
+            serde_json::json!({"type":"feature","route":"other","params":{"id":"stock-1"}});
+        assert!(Package::parse(invalid.to_string().as_bytes()).is_err());
+        let host = Host::start(Limits::default());
+        let preview = host.check(pkg.clone()).wait().unwrap().unwrap();
+        assert!(preview.previews().contains(&pkg.samples[0].expected));
+        let input = pkg.samples[0].inputs.clone();
+        host.activate(pkg).wait().unwrap().unwrap();
+        let grants = [Permission::ReadPortfolio, Permission::ReadHoldingDetails];
+        let output = host
+            .run_scoped("holding-reader", Slot::ExtensionPage, input, &grants, &[])
+            .wait()
+            .unwrap()
+            .unwrap();
+        assert!(matches!(
+            output.views[0].view,
+            View::HoldingContributions {}
+        ));
+        let invalid = Inputs {
+            today: "2026-12-06".into(),
+            scope: Scope::Page,
+            state: serde_json::json!({"force":true})
+                .as_object()
+                .unwrap()
+                .clone(),
+            ..Default::default()
+        };
+        assert!(matches!(
+            host.run_scoped("holding-reader", Slot::ExtensionPage, invalid, &grants, &[])
+                .wait()
+                .unwrap(),
+            Err(ExtError::InvalidOutput(_))
+        ));
+    }
 
     #[test]
     fn account_detail_reader_gets_only_granted_scope_identity_and_exact_query() {

@@ -392,12 +392,32 @@ impl Outputs {
         let mut has_review_contributions = false;
         let mut today_contributions = 0usize;
         let mut account_contributions = 0usize;
+        let mut holding_contributions = 0usize;
         for v in &out.views {
             if v.slot != slot || !manifest.slots.contains(&v.slot) {
                 return Err(format!("view outside current slot {:?}", v.slot));
             }
             v.view.check_with_budget(&mut budget)?;
             v.view.check_controls(slot, &mut control_keys)?;
+            holding_contributions += v.view.holding_contributions();
+            if holding_contributions > 0
+                && (holding_contributions > 1
+                    || slot != Slot::ExtensionPage
+                    || !granted.contains(&Permission::ReadPortfolio)
+                    || !manifest.permissions.contains(&Permission::ReadPortfolio)
+                    || !granted.contains(&Permission::ReadHoldingDetails)
+                    || !manifest
+                        .permissions
+                        .contains(&Permission::ReadHoldingDetails)
+                    || manifest
+                        .entry_point(crate::EntryPointKind::HoldingDetail)
+                        .is_none())
+            {
+                return Err(
+                    "holding contributions require one authorized semantic holding page mount"
+                        .into(),
+                );
+            }
             account_contributions += v.view.account_contributions();
             if account_contributions > 0
                 && (account_contributions > 1
@@ -548,6 +568,18 @@ impl Outputs {
         manifest: &Manifest,
         inputs: &Inputs,
     ) -> Result<(), String> {
+        if (crate::holding_detail::holding_feature_id(manifest, &inputs.scope).is_none()
+            || civil(&inputs.today).is_none())
+            && self
+                .views
+                .iter()
+                .any(|view| view.view.holding_contributions() > 0)
+        {
+            return Err(
+                "holding contributions require exact current semantic holding feature scope".into(),
+            );
+        }
+
         if (crate::account_detail::account_feature_id(manifest, &inputs.scope).is_none()
             || civil(&inputs.today).is_none())
             && self
@@ -631,6 +663,73 @@ mod tests {
         Manifest::parse(
             r#"{"id":"state-test","name":"State","version":"1","api":"2","slots":["today-cards","review-sections","settings","extension-page"],"permissions":["read-finance"],"inputs":{"transactions_days":7},"routes":[{"id":"detail","title":"Detail","params":{}}]}"#,
         ).unwrap()
+    }
+
+    #[test]
+    fn holding_contributions_mount_is_single_exact_semantic_feature() {
+        let manifest = crate::holding_detail::tests::manifest();
+        let grants = [Permission::ReadPortfolio, Permission::ReadHoldingDetails];
+        let node = json!({"type":"holding-contributions"});
+        let parse = |manifest: &Manifest, granted: &[Permission], slot: Slot, view: Value| {
+            Outputs::parse(
+                &json!({"views":[{"slot":slot,"view":view}]}).to_string(),
+                manifest,
+                granted,
+                slot,
+            )
+        };
+        let output = parse(&manifest, &grants, Slot::ExtensionPage, node.clone()).unwrap();
+        assert!(parse(&manifest, &grants[..1], Slot::ExtensionPage, node.clone()).is_err());
+        assert!(parse(&manifest, &grants[1..], Slot::ExtensionPage, node.clone()).is_err());
+        assert!(parse(&manifest, &grants, Slot::HoldingDetails, node.clone()).is_err());
+        assert!(
+            parse(
+                &manifest,
+                &grants,
+                Slot::ExtensionPage,
+                json!({"type":"holding-contributions","id":"stock"})
+            )
+            .is_err()
+        );
+        assert!(
+            parse(
+                &manifest,
+                &grants,
+                Slot::ExtensionPage,
+                json!({"type":"stack","children":[node.clone(),node.clone()]})
+            )
+            .is_err()
+        );
+        for (scope, allowed) in [
+            (crate::holding_detail::tests::feature("stock-1"), true),
+            (crate::holding_detail::tests::feature("bad/id"), false),
+            (
+                Scope::Feature {
+                    route: "other".into(),
+                    params: [("id".into(), crate::RouteParam::Text("stock-1".into()))]
+                        .into_iter()
+                        .collect(),
+                },
+                false,
+            ),
+            (
+                Scope::Holding {
+                    id: "stock-1".into(),
+                },
+                false,
+            ),
+            (Scope::Page, false),
+        ] {
+            let inputs = Inputs {
+                today: "2026-12-06".into(),
+                scope,
+                ..Default::default()
+            };
+            assert_eq!(
+                output.check_view_context(&manifest, &inputs).is_ok(),
+                allowed
+            );
+        }
     }
 
     #[test]

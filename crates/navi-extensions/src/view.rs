@@ -58,6 +58,9 @@ pub enum View {
     /// Independent native contributions for the exact selected account.
     #[serde(rename = "account-contributions")]
     AccountContributions {},
+    /// Independent native contributions for the selected holding.
+    #[serde(rename = "holding-contributions")]
+    HoldingContributions {},
     Metric {
         value: String,
         #[serde(default)]
@@ -128,6 +131,8 @@ pub enum View {
         /// Native local selection and expanded chart, not a script callback.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         inspect: bool,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        sparse: bool,
     },
     /// A calendar interval with an explicit intensity scale. `null` means
     /// no observation; a measured zero remains a separate value.
@@ -492,22 +497,26 @@ fn chart_day(start: jiff::civil::Date, offset: usize) -> Option<jiff::civil::Dat
     (1900..=2100).contains(&day.year()).then_some(day)
 }
 
-fn sparkline(points: &[SparkPoint], budget: &mut usize) -> Result<(), String> {
+fn sparkline(points: &[SparkPoint], sparse: bool, budget: &mut usize) -> Result<(), String> {
     if !(2..=90).contains(&points.len()) || !points.iter().any(|p| p.value.is_some()) {
         return Err("sparkline needs 2 to 90 days and at least one observation".into());
     }
     count(budget, points.len())?;
     let start = civil(&points[0].day).ok_or("invalid sparkline day")?;
+    let mut previous = None;
     for (index, point) in points.iter().enumerate() {
-        if chart_day(start, index).map(|d| d.to_string()).as_deref() != Some(&point.day)
+        let date = civil(&point.day).ok_or("invalid sparkline day")?;
+        if (sparse && (point.value.is_none() || previous.is_some_and(|old| date <= old)))
+            || (!sparse && chart_day(start, index) != Some(date))
             || point.value.as_ref().is_some_and(|value| {
                 value
                     .as_f64()
                     .is_none_or(|n| !n.is_finite() || n.abs() > MAX_NUMBER)
             })
         {
-            return Err("sparkline days must be consecutive and values finite".into());
+            return Err("sparkline dates or values disagree with its observation mode".into());
         }
+        previous = Some(date);
     }
     Ok(())
 }
@@ -638,6 +647,16 @@ fn sankey(columns: &[Vec<FlowNode>], links: &[FlowLink], budget: &mut usize) -> 
 }
 
 impl View {
+    pub(crate) fn holding_contributions(&self) -> usize {
+        match self {
+            Self::HoldingContributions {} => 1,
+            Self::Card { children, .. } | Self::Stack { children } => {
+                children.iter().map(Self::holding_contributions).sum()
+            }
+            _ => 0,
+        }
+    }
+
     pub(crate) fn account_contributions(&self) -> usize {
         match self {
             Self::AccountContributions {} => 1,
@@ -772,7 +791,9 @@ impl View {
                     children_check(children, depth, budget)
                 }
                 View::Stack { children } => children_check(children, depth, budget),
-                View::TodayContributions {} | View::AccountContributions {} => Ok(()),
+                View::TodayContributions {}
+                | View::AccountContributions {}
+                | View::HoldingContributions {} => Ok(()),
                 View::ReviewContributions { selection } => {
                     if selection.back > 120 {
                         return Err("invalid Review contribution selection".into());
@@ -892,9 +913,14 @@ impl View {
                     unit,
                     points,
                     reference,
-                    ..
+                    connect_observed,
+                    inspect,
+                    sparse,
                 } => {
                     label(name)?;
+                    if *sparse && !(*inspect && *connect_observed) {
+                        return Err("sparse sparklines require native inspection and connected observations".into());
+                    }
                     chart_unit(unit.as_deref())?;
                     if let Some(reference) = reference {
                         label(&reference.label)?;
@@ -907,7 +933,7 @@ impl View {
                         }
                         count(budget, 1)?;
                     }
-                    sparkline(points, budget)
+                    sparkline(points, *sparse, budget)
                 }
                 View::CalendarHeatmap {
                     label: name,
@@ -1255,6 +1281,25 @@ mod tests {
             panic!("card")
         };
         assert!(matches!(&children[0],View::Text{text} if text.contains("超出估算范围")));
+    }
+
+    #[test]
+    fn sparse_sparkline_requires_observed_values_and_native_inspection() {
+        let wire = json!({"type":"sparkline","label":"Price","points":[{"day":"2026-01-02","value":10},{"day":"2026-03-06","value":12},{"day":"2026-12-05","value":15}],"inspect":true,"connect_observed":true,"sparse":true});
+        let parse = |wire: serde_json::Value| serde_json::from_value::<View>(wire).unwrap().check();
+        assert!(parse(wire.clone()).is_ok());
+        for (pointer, bad) in [
+            ("/sparse", json!(false)),
+            ("/inspect", json!(false)),
+            ("/connect_observed", json!(false)),
+            ("/points/1/day", json!("2026-01-02")),
+            ("/points/1/day", json!("2026-01-01")),
+            ("/points/1/value", json!(null)),
+        ] {
+            let mut changed = wire.clone();
+            *changed.pointer_mut(pointer).unwrap() = bad;
+            assert!(parse(changed).is_err(), "{pointer}");
+        }
     }
 
     #[test]

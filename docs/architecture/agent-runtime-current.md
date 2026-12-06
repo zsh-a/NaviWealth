@@ -275,6 +275,21 @@ unsent recording to conversation, and exact-account receipt opening to
 the native record owner. Confirmed rename retargets the semantic account
 route; cancellation returns without changing the account.
 
+The independently approved `read-holding-details` grant uses the same
+semantic asset entry resolver and native contribution leases as account
+detail, but is restricted to the exact holding scope. `holding-detail`
+provides native quantity, unit cost, quoted or cost valuation, realized
+gain/dividends and closed-position facts, listing and quote provenance,
+period-bounded complete independent price/trade pages and at most 90
+actual dated chart observations (96 KiB holding-detail result bound). The inspected sparse sparkline preserves
+nonconsecutive date geometry; larger histories remain fully paged.
+`holding-action` delegates manual-price, holding edit, listing picker,
+existing trade receipt/edit/delete/Undo and unsent trade recording to
+native workflows. Explicit owner refresh calls the native history queue
+for the selected supported period and security; reading never fetches.
+A `holding-contributions` node composes independently granted exact-scope
+providers without exposing their data to the parent.
+
 `portfolio-history` requires the independent default-off
 `read-portfolio-history` grant and `inputs.portfolio_history_days` (1–366
 inclusive calendar days); widening the declaration requires fresh approval.
@@ -431,9 +446,9 @@ The bundled `budget-spending` TypeScript package demonstrates query results,
 period changes and budget proposals on an extension page or selected Review tab;
 `asset-overview` composes independent cash, open-position and debt pages,
 allocation by type/currency with paged member detail, a declared history
-feature page, native holding detail and maintenance navigation on the selected Assets
-tab. Account detail has its own scoped semantic route, timeline/check pages
-and native editor tasks. Page offsets, dimension and history period use transient state. Both
+feature page and native maintenance navigation on the selected Assets
+tab. Account and holding details have scoped semantic routes, complete
+paged histories and native editor tasks. Page offsets, dimension and history period use transient state. Both
 native tabs remain available; the portfolio maintenance/detail UI remains native.
 The installable `health-overview` package exercises date-scoped health queries
 a user-entered weight proposal, and a declared day detail page using a fresh
@@ -699,7 +714,7 @@ caption), `text`, `list`, and the following visual summaries.
 | `progress` | `label`, numeric `value` and `max`; optional `over` must agree with `value > max`; optional `display` replaces the numeric caption; `marker:{value,label}` marks a named reference within 0–max |
 | `dots-head` | `days`: one to seven column labels |
 | `dots` | `label`, one to seven integral `values` (0–99), `summary`; optional matching `days`, `unit`, `showCount` and comparison `vs` |
-| `sparkline` | `label`, optional `unit`, 2–90 consecutive `{day,value}` points; `null` is missing; optional `reference:{value,label}`, `connect_observed` and `inspect` |
+| `sparkline` | `label`, optional `unit`, 2–90 consecutive `{day,value}` points (or strictly ascending observed dates with `sparse:true`, `inspect:true`, `connect_observed:true`); `null` is missing; optional `reference:{value,label}`, `connect_observed` and `inspect` |
 | `calendar-heatmap` | `label`, optional `unit`, civil `start`, 1–42 daily numeric or null `values`, `max` |
 | `sankey` | `label`, `unit`, 2 or 3 conserved integer `columns` of `{key,label,value}` and adjacent `links` of `{from,to,value}` |
 | `review-contributions` | `selection`: one authorized native mount of independent Review providers per ExtensionPage output |

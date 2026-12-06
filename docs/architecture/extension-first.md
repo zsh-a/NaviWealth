@@ -630,7 +630,9 @@ full-tab ownership and the native effect boundary. Assets now owns the
 grouped cash/holding/debt overview, full subtotals and allocation dimension
 and paged member presentation. Native valuation, asset entry confirmation and maintenance remain shared
 workflows. Account detail uses the exact semantic account entry, independently
-approved history and native editor actions. Holding detail remains native.
+approved history and native editor actions. Holding detail follows the same
+semantic resolver with independently approved price/trade history, sparse
+actual-date charts, native owner tasks and contribution composition.
 The dedicated
 `review-overview` owns the Review presentation chapters, while
 `records-overview` owns the timeline, calendar, focused day, filters,

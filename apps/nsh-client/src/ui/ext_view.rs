@@ -516,14 +516,28 @@ fn today_contributions(mount: Option<&controls::Mount>) -> AnyElement {
     .into_element()
 }
 
-/// Preserve native account contributions at the exact semantic object.
-fn account_contributions(mount: Option<&controls::Mount>) -> AnyElement {
-    use navi_extensions::{EntryPointKind, RouteParam};
+/// Preserve independent native contributions at the exact selected object.
+fn asset_contributions(
+    kind: crate::nav::AssetDetail,
+    mount: Option<&controls::Mount>,
+) -> AnyElement {
+    use crate::nav::AssetDetail;
+    use navi_extensions::RouteParam;
+    let child_slot = match kind {
+        AssetDetail::Account => Slot::AccountDetails,
+        AssetDetail::Holding => Slot::HoldingDetails,
+    };
     let Some(parent) = mount else {
-        return text(crate::i18n::catalog::copy(
-            "Enabled account contributions appear here for the selected account.",
-            "已启用的账户贡献将在此显示所选账户的内容。",
-        ))
+        return text(match kind {
+            AssetDetail::Account => crate::i18n::catalog::copy(
+                "Enabled account contributions appear here for the selected account.",
+                "已启用的账户贡献将在此显示所选账户的内容。",
+            ),
+            AssetDetail::Holding => crate::i18n::catalog::copy(
+                "Enabled holding contributions appear here for the selected holding.",
+                "已启用的持仓贡献将在此显示所选持仓的内容。",
+            ),
+        })
         .typo(Type::Body)
         .text_color(color::BODY)
         .into_element();
@@ -533,10 +547,10 @@ fn account_contributions(mount: Option<&controls::Mount>) -> AnyElement {
     else {
         return view().into_element();
     };
-    let Some(RouteParam::Text(account)) = params.get("id") else {
+    let Some(RouteParam::Text(object_id)) = params.get("id") else {
         return view().into_element();
     };
-    let account = account.clone();
+    let object_id = object_id.clone();
     let route = route.clone();
     let id = parent.id.clone();
     let ticket = parent.ticket;
@@ -550,16 +564,13 @@ fn account_contributions(mount: Option<&controls::Mount>) -> AnyElement {
                 ext.enabled
                     && ext.ready
                     && ext.granted.contains(&Permission::ReadPortfolio)
-                    && ext.granted.contains(&Permission::ReadAccountDetails)
-                    && ext.manifest().entry_point(EntryPointKind::AccountDetail)
-                        == Some(route.as_str())
+                    && ext.granted.contains(&kind.grant())
+                    && ext.manifest().entry_point(kind.entry()) == Some(route.as_str())
             })
     };
     tracked_slot(
-        Slot::AccountDetails,
-        move || Scope::Account {
-            id: account.clone(),
-        },
+        child_slot,
+        move || kind.scope(object_id.clone()),
         None,
         active,
     )
@@ -750,6 +761,7 @@ fn render_inner(node: &Node, mount: Option<&controls::Mount>) -> AnyElement {
             reference,
             connect_observed,
             inspect,
+            ..
         } => charts::sparkline(charts::Sparkline {
             label,
             unit: unit.as_deref(),
@@ -789,7 +801,12 @@ fn render_inner(node: &Node, mount: Option<&controls::Mount>) -> AnyElement {
         } => charts::flow(label, unit, columns, links, *currency),
         Node::ReviewContributions { selection } => review_contributions(*selection, mount),
         Node::TodayContributions {} => today_contributions(mount),
-        Node::AccountContributions {} => account_contributions(mount),
+        Node::AccountContributions {} => {
+            asset_contributions(crate::nav::AssetDetail::Account, mount)
+        }
+        Node::HoldingContributions {} => {
+            asset_contributions(crate::nav::AssetDetail::Holding, mount)
+        }
         Node::Text { text: t } => text(t.clone())
             .typo(Type::Body)
             .text_color(color::BODY)

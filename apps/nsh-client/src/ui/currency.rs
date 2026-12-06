@@ -44,12 +44,13 @@ pub fn difference_magnitude(current: i64, previous: i64, currency: Currency) -> 
 
 /// Totals can span many i64 postings; retain their exact minor units.
 pub(crate) fn format_wide(amount: i128, currency: Currency) -> String {
+    decorate(&grouped_wide(amount), currency)
+}
+
+pub(crate) fn grouped_wide(amount: i128) -> String {
     let sign = if amount < 0 { "-" } else { "" };
     let minor = amount.unsigned_abs();
-    decorate(
-        &group_decimal(&format!("{sign}{}.{:02}", minor / 100, minor % 100)),
-        currency,
-    )
+    group_decimal(&format!("{sign}{}.{:02}", minor / 100, minor % 100))
 }
 
 pub(crate) fn decorate(value: &str, currency: Currency) -> String {

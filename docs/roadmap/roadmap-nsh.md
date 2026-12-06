@@ -1360,6 +1360,34 @@ and 273 extension-enabled client cases pass (three ignored). The twenty
 installers, TypeScript quality and strict Clippy pass. Holding detail and
 physical-device acceptance remain open.
 
+Asset Overview 2.2.0 (schema 50) extends the semantic Assets object
+resolver to holdings, including closed positions, under the separate
+`read-holding-details` grant. The exact current security query returns
+quantity, cost, unit cost, quote-backed or cost valuation, realized gain
+and dividends, listing and latest quote provenance, complete independent
+price and trade pages, and at most 90 actual observed prices across the
+chosen period. Longer series use deterministic sampling with first and last
+observations retained; sparse inspectable sparklines preserve actual date
+geometry and the full amounts remain available through pagination. Reading
+does not fetch quotes; an explicit supported-period owner action delegates
+to the native history queue. The existing native trade receipt, edit and
+Undo, manual quote, listing selector and holding editor are mounted as
+native tasks and return to the invoking extension page. Existing account
+and holding routes and contribution mounts share one resolver and one
+scoped host composition mechanism.
+
+The generated holding detail flow validates independent grant recovery,
+exact holding contribution queries, 100 sparse saved prices sampled to 90
+with complete paging, trade edit/delete/Undo, binding-picker cancellation,
+manual price cancellation/save, holding rename, unsent recording and the
+closed-position view. A native reentrant borrow during rename was corrected
+at its source. Kernel passes 162 runtime and 117 no-runtime cases,
+including the legal 96 KiB holding-detail response and sparse chart
+contracts; the client passes 276 extension-enabled and 236 default-build
+regression cases (three ignored in each configuration). All twenty
+installers, TypeScript quality and strict Clippy pass. Physical
+device acceptance and extension-owned valuation maintenance remain open.
+
 The first native R4 slice (2026-12-05) ran on the QuickJS already embedded in
 NSH's hosts (`quickjs-jit` 0.14.2), so the app links one engine. Emulator
 (Android 16, x86_64) evidence for that slice: crate tests on device, sandbox
@@ -1395,7 +1423,9 @@ AI authoring description, permissions and integration tests.
    holdings and debt pages and complete group subtotals, gain and allocation
    by type/currency with paged members. Account detail has a semantic
    exact-account route with separately granted history and native editor
-   tasks. Holding detail and valuation-maintenance navigation remain native. Exit: a complete Assets feature can
+   tasks. Holding detail uses the same resolver with independently approved
+   price/trade history and native editing/refresh tasks. Valuation maintenance
+   remains native. Exit: a complete Assets feature can
    be authored on the SDK and used as the normal tab provider without losing
    in-scope behavior; permission, stale-result, missing-data and cancellation
    contracts pass. Native recovery remains available.

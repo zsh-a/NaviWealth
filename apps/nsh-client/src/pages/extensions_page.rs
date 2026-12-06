@@ -67,6 +67,9 @@ mod enabled {
             Permission::ReadAccountDetails => {
                 copy("Read selected account details", "读取所选账户详情")
             }
+            Permission::ReadHoldingDetails => {
+                copy("Read selected holding details", "读取所选持仓详情")
+            }
             Permission::ReadPortfolioHistory => {
                 copy("Read estimated portfolio history", "读取历史资产估值")
             }
@@ -316,6 +319,16 @@ mod enabled {
 
     /// Disclose the actual requested window and categories, not just the grant name.
     pub(crate) fn permission_description(manifest: &Manifest, p: Permission) -> String {
+        if p == Permission::ReadHoldingDetails {
+            return format!(
+                "{}\n{}",
+                permission_label(p),
+                copy(
+                    "Selected holding only: cost, quantity, gain, dividends, listing and quote provenance, complete paged trade and price observations. Opens native edit, receipt and explicit price-refresh workflows on your tap.",
+                    "仅所选持仓：成本、数量、盈亏、股息、证券绑定及报价来源、完整分页交易与价格观测。点击时才打开原生编辑、凭证或价格刷新流程。",
+                )
+            );
+        }
         if p == Permission::ReadAccountDetails {
             return format!(
                 "{}\n{}",

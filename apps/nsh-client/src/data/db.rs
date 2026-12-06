@@ -204,6 +204,8 @@ const MIGRATIONS: &[&str] = &[
     "SELECT 1;",
     // 49: exact account detail entry, record/check history and native editor tasks.
     "SELECT 1;",
+    // 50: exact holding detail entry, price/trade history and native holding tasks.
+    "SELECT 1;",
 ];
 
 #[derive(Clone, Default)]
@@ -1719,6 +1721,16 @@ mod tests {
                 .permissions
                 .contains(&Permission::ReadAccountDetails)
         );
+        assert_eq!(
+            package.manifest.entry_point(EntryPointKind::HoldingDetail),
+            Some("holding")
+        );
+        assert!(
+            package
+                .manifest
+                .permissions
+                .contains(&Permission::ReadHoldingDetails)
+        );
         let encoded = package.encode().unwrap();
         source
             .execute(
@@ -1726,7 +1738,7 @@ mod tests {
                 [&encoded],
             )
             .unwrap();
-        source.execute_batch("INSERT INTO ext_state VALUES('asset-overview',1); INSERT INTO ext_grants VALUES('asset-overview','read-portfolio',1),('asset-overview','read-portfolio-history',0),('asset-overview','read-account-details',0);").unwrap();
+        source.execute_batch("INSERT INTO ext_state VALUES('asset-overview',1); INSERT INTO ext_grants VALUES('asset-overview','read-portfolio',1),('asset-overview','read-portfolio-history',0),('asset-overview','read-account-details',0),('asset-overview','read-holding-details',1);").unwrap();
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("assets-provider.sqlite");
         snapshot_file(&source, &path).unwrap();
@@ -1743,6 +1755,7 @@ mod tests {
             ("read-portfolio", true),
             ("read-portfolio-history", false),
             ("read-account-details", false),
+            ("read-holding-details", true),
         ] {
             assert_eq!(target.query_row("SELECT granted FROM ext_grants WHERE ext='asset-overview' AND permission=?1", [permission], |row| row.get::<_, bool>(0)).unwrap(), granted);
         }

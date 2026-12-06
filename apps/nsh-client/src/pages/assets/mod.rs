@@ -38,18 +38,20 @@ use navi_finance::{
 use nsh_base::nav_page;
 use nsh_core::{element::NavPage, prelude::*};
 
-/// Group display digits without changing exact minor units or editable input.
-fn display_money(value: i64) -> String {
-    crate::ui::currency::grouped(value)
-}
-
 /// Shared Instrument headline money figure: quiet currency & decimals on one
 /// baseline with a light Display integer, exposed as one accessible value.
 pub(crate) fn money_hero(
     value: i64,
     currency: navi_finance::currency::Currency,
 ) -> impl IntoElement {
-    let written = display_money(value);
+    money_hero_wide(i128::from(value), currency)
+}
+
+pub(crate) fn money_hero_wide(
+    value: i128,
+    currency: navi_finance::currency::Currency,
+) -> impl IntoElement {
+    let written = crate::ui::currency::grouped_wide(value);
     let (whole, fraction) = written.split_once('.').expect("money decimals");
     let prefix = if currency == navi_finance::currency::Currency::CNY {
         "¥".to_owned()
@@ -63,7 +65,7 @@ pub(crate) fn money_hero(
         .items_baseline()
         .min_w(px(0.0))
         .accessible(true)
-        .label(move || crate::ui::currency::format(value, currency))
+        .label(move || crate::ui::currency::format_wide(value, currency))
         .child((value < 0).then(|| {
             text("−")
                 .typo(Type::Figure)

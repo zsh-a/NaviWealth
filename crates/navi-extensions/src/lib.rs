@@ -17,6 +17,7 @@ pub mod examples;
 mod file_task;
 mod foreground;
 mod health;
+mod holding_detail;
 #[cfg(feature = "runtime")]
 mod host;
 pub mod importer;
@@ -59,6 +60,10 @@ pub use foreground::{
 pub use health::{
     BodyDay, GarminDayInput, HealthInput, HealthRecordKind, HealthRecordSpec, HealthSeriesKind,
     HealthSpec, MealFoodInput, NutritionDay, RecordInput, WeightDay,
+};
+pub use holding_detail::{
+    HoldingAction, HoldingBinding, HoldingDetailResult, HoldingPeriod, HoldingPricePoint,
+    HoldingQuoteObservation, HoldingTrade, MAX_HOLDING_DETAIL_RESULT_BYTES,
 };
 #[cfg(feature = "runtime")]
 pub use host::{Activation, CheckedPackage, Host};

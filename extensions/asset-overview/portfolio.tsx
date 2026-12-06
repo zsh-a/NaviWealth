@@ -2,18 +2,11 @@ import { formatNativeAmount } from "../sdk/format";
 // biome-ignore lint/correctness/noUnusedImports: NSH transforms native JSX into NaviUI.h calls.
 import * as NaviUI from "../sdk/ui";
 import { AllocationOverview } from "./allocation";
-import { signedNativeAmount } from "./format";
+import { scaledUnits, signedNativeAmount } from "./format";
 
 type Account = NaviExtension.PortfolioAccount;
 type Holding = NaviExtension.PortfolioHolding;
 type Portfolio = NaviExtension.PortfolioSummary;
-
-function units(scaled: string): string {
-  const negative = scaled.startsWith("-");
-  const digits = (negative ? scaled.slice(1) : scaled).padStart(7, "0");
-  const fraction = digits.slice(-6).replace(/0+$/, "");
-  return `${negative ? "−" : ""}${digits.slice(0, -6)}${fraction ? `.${fraction}` : ""}`;
-}
 
 function source(value: string | null): string {
   if (!value) {
@@ -201,7 +194,7 @@ function HoldingRow({ row, index }: { row: Holding; index: number }): JSX.Elemen
           {
             title: row.basis === "quote" ? "市值" : "成本估值",
             value: formatNativeAmount(row.value_minor, row.currency),
-            sub: `数量 ${units(row.quantity_scaled)} · ${basis}${fxLine(row)}`,
+            sub: `数量 ${scaledUnits(row.quantity_scaled)} · ${basis}${fxLine(row)}`,
           },
           { title: "持仓成本", value: formatNativeAmount(row.cost_minor, row.currency) },
           {

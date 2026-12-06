@@ -427,7 +427,8 @@ fn extension_flow() -> Option<AnyElement> {
                                     "Current portfolio and account balances",
                                     "当前资产与账户余额",
                                 ),
-                                Permission::ReadAccountDetails
+                                Permission::ReadHoldingDetails
+                                | Permission::ReadAccountDetails
                                 | Permission::ReadPortfolioHistory
                                 | Permission::ReadRecords
                                 | Permission::ReadReview

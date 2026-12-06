@@ -5,7 +5,7 @@ use crate::ui::{
     account_purpose::{label as purpose_label, settlement_accounts},
     field::{field, text_input},
     radius,
-    sheet::{initial_focus, retained},
+    sheet::{initial_focus, retained_after_close},
 };
 use navi_finance::{
     account::Account,
@@ -198,7 +198,15 @@ pub fn price_editor(
     open: Signal<bool>,
     security: impl Fn() -> Option<Security> + Copy + 'static,
 ) -> impl IntoElement {
-    retained(
+    price_editor_after_close(open, security, || {})
+}
+
+pub(super) fn price_editor_after_close(
+    open: Signal<bool>,
+    security: impl Fn() -> Option<Security> + Copy + 'static,
+    after_close: impl Fn() + 'static,
+) -> impl IntoElement {
+    retained_after_close(
         move || open.get().then_some(()),
         move |_| {
             untracked(move || {
@@ -456,6 +464,7 @@ pub fn price_editor(
                 .into_element()
             })
         },
+        after_close,
     )
 }
 
@@ -465,7 +474,15 @@ pub fn holding_editor(
     open: Signal<bool>,
     security: impl Fn() -> Option<Security> + Copy + 'static,
 ) -> impl IntoElement {
-    retained(
+    holding_editor_after_close(open, security, || {})
+}
+
+pub(super) fn holding_editor_after_close(
+    open: Signal<bool>,
+    security: impl Fn() -> Option<Security> + Copy + 'static,
+    after_close: impl Fn() + 'static,
+) -> impl IntoElement {
+    retained_after_close(
         move || open.get().then_some(()),
         move |_| {
             untracked(move || {
@@ -605,7 +622,9 @@ pub fn holding_editor(
                                             if !confirmed {
                                                 return;
                                             }
-                                            match sec_id.with(|id| catalog::unbind(id)) {
+                                            // Publish can synchronously recompute binding and conflict signals.
+                                            let id = sec_id.get();
+                                            match catalog::unbind(&id) {
                                                 Ok(_) => {
                                                     open.set(false);
                                                     show_toast(
@@ -640,7 +659,9 @@ pub fn holding_editor(
                             })
                             .on_press(move || {
                                 let trimmed = name.get_untracked();
-                                match sec_id.with(|id| finance::rename_security(id, &trimmed)) {
+                                // Release the Stored borrow before the ledger publishes its new snapshot.
+                                let id = sec_id.get();
+                                match finance::rename_security(&id, &trimmed) {
                                     Ok(()) => {
                                         dismiss_keyboard();
                                         open.set(false);
@@ -657,6 +678,7 @@ pub fn holding_editor(
                     .into_element()
             })
         },
+        after_close,
     )
 }
 
@@ -670,7 +692,14 @@ enum EditPanel {
 /// Edits an existing saved trade (quantity, price/dividend, fee, date, and
 /// settlement cash account) atomically while preserving its id and security.
 pub fn trade_edit_editor(open: Signal<Option<Trade>>) -> impl IntoElement {
-    retained(
+    trade_edit_editor_after_close(open, || {})
+}
+
+pub(super) fn trade_edit_editor_after_close(
+    open: Signal<Option<Trade>>,
+    after_close: impl Fn() + 'static,
+) -> impl IntoElement {
+    retained_after_close(
         move || open.get(),
         move |initial| {
             untracked(move || {
@@ -1032,5 +1061,6 @@ pub fn trade_edit_editor(open: Signal<Option<Trade>>) -> impl IntoElement {
                 .into_element()
             })
         },
+        after_close,
     )
 }

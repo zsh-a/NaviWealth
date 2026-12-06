@@ -96,6 +96,10 @@ pub fn shell() -> impl IntoElement {
                                 crate::pages::assets::archived_accounts_page()
                             }
                             Route::Holding(id) => crate::pages::holdings::holding_page(&id),
+                            #[cfg(feature = "extensions")]
+                            Route::HoldingTask { id, task } => {
+                                crate::pages::holdings::holding_task_page(&id, &task)
+                            }
                             Route::SavedBatch { id, records } => {
                                 crate::pages::receipt::batch_page(id, records)
                             }

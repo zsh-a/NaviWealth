@@ -31,6 +31,7 @@ declare namespace NaviExtension {
     | "propose-records"
     | "read-portfolio"
     | "read-account-details"
+    | "read-holding-details"
     | "read-portfolio-history"
     | "read-records"
     | "observe-events"
@@ -205,6 +206,7 @@ declare namespace NaviExtension {
     portfolio: PortfolioSummary;
     "portfolio-allocation": PortfolioAllocationResult;
     "account-detail": AccountDetailResult;
+    "holding-detail": HoldingDetailResult;
     "portfolio-history": PortfolioHistory;
     health: HealthSummary;
     records: RecordsResult;
@@ -266,6 +268,13 @@ declare namespace NaviExtension {
       }
     | { type: "portfolio-history"; from: string; to: string }
     | { type: "account-detail"; id: string; transactions: PageRequest; checks: PageRequest }
+    | {
+        type: "holding-detail";
+        id: string;
+        period: HoldingPeriod;
+        trades: PageRequest;
+        prices: PageRequest;
+      }
     | { type: "health"; from: string; to: string }
     | { type: "review-summary"; selection: ReviewSelection }
     | { type: "review-body-detail"; selection: ReviewSelection; days: 30 | 90 }
@@ -382,6 +391,7 @@ declare namespace NaviExtension {
     | { type: "open-account"; id: string }
     | { type: "account-action"; id: string; target: AccountActionTarget }
     | { type: "open-holding"; id: string }
+    | { type: "holding-action"; id: string; target: HoldingActionTarget }
     | { type: "open-page"; route: string; params: RouteParams }
     | { type: "open-asset-tool"; tool: AssetTool }
     | { type: "open-review"; selection: ReviewSelection; area: ReviewArea }
@@ -821,6 +831,56 @@ declare namespace NaviExtension {
     fx_day: string | null;
     fx_source: string | null;
   };
+  type HoldingPeriod = "week" | "month" | "quarter" | "year-to-date" | "year" | "all";
+  type HoldingPrice = { day: string; price_scaled: string; source: string | null };
+  type HoldingTradeKind = "opening" | "buy" | "sell" | "dividend";
+  type HoldingTrade = {
+    id: string;
+    day: string;
+    time: string;
+    kind: HoldingTradeKind;
+    quantity_scaled: string;
+    price_scaled: string;
+    amount_minor: string;
+    fee_minor: string;
+    cash_account: string | null;
+  };
+  /** Scoped native position, trade receipts and actual dated price observations. */
+  type HoldingDetailResult = {
+    day: string;
+    holding: PortfolioHolding;
+    average_price_scaled: string | null;
+    realized_minor: string;
+    dividends_minor: string;
+    closed_at: string | null;
+    realized_total_minor: string;
+    /** Exact signed tenths of a percentage point; null without positive cost/useful quote. */
+    unrealized_tenths: string | null;
+    binding: { market: string; symbol: string; currency: CurrencyCode } | null;
+    quote_observation: {
+      observed_at: string | null;
+      previous_close: boolean;
+      earlier: boolean;
+    } | null;
+    period: HoldingPeriod;
+    from: string;
+    to: string;
+    prices: Page<HoldingPrice>;
+    trend: HoldingPrice[];
+    trades: Page<HoldingTrade>;
+  };
+  type HoldingActionTarget =
+    | {
+        type:
+          | "record"
+          | "edit-holding"
+          | "update-price"
+          | "bind-listing"
+          | "price-history"
+          | "native-detail";
+      }
+    | { type: "open-trade"; id: string; day: string }
+    | { type: "refresh-prices"; period: HoldingPeriod };
   /** Complete CNY totals, independent of the paginated native-currency lists.
    * Missing currencies are excluded from aggregates and explicitly reported. */
   type PortfolioSummary = {
@@ -1136,6 +1196,8 @@ declare namespace NaviExtension {
     | { type: "today-contributions" }
     /** Native account-detail contribution mount bound to this route identity. */
     | { type: "account-contributions" }
+    /** Native holding-detail contribution mount bound to this route identity. */
+    | { type: "holding-contributions" }
     | { type: "button"; label: string; action: string; payload?: Json }
     | {
         type: "bars";
@@ -1170,6 +1232,8 @@ declare namespace NaviExtension {
         reference?: { value: number; label: string };
         /** Connect actual observed points without filling gaps. */
         connect_observed?: boolean;
+        /** Use actual nonconsecutive civil dates (requires inspect and connect_observed). */
+        sparse?: boolean;
         /** Native expandable/scrubbable inspection plot. */
         inspect?: boolean;
       }
@@ -1357,7 +1421,7 @@ declare namespace NaviExtension {
     /** Feature pages use extension-page views and typed route parameters. */
     routes?: FeatureRoute[];
     /** Native semantic navigation resolves to these declared typed routes. */
-    entry_points?: { kind: "records-day" | "account-detail"; route: string }[];
+    entry_points?: { kind: "records-day" | "account-detail" | "holding-detail"; route: string }[];
     private_data?: PrivateSchema;
     /** Exact event kinds tied to the separate observe-events grant. */
     subscriptions?: ForegroundEventKind[];

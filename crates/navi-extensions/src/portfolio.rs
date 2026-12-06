@@ -269,7 +269,7 @@ impl PortfolioAccount {
 }
 
 impl PortfolioHolding {
-    fn check(&self, day: Date) -> Result<(), String> {
+    pub(crate) fn check(&self, day: Date) -> Result<(), String> {
         if !identity(&self.id, &self.name, &self.currency)
             || !exact_integer(&self.quantity_scaled)
             || !exact_integer(&self.cost_minor)

@@ -100,6 +100,45 @@ pub(super) fn account_row(
     }
 }
 
+pub(super) fn quote_source(source: &PriceSource) -> String {
+    match source {
+        PriceSource::Manual => "manual".into(),
+        PriceSource::Close(provider) => provider.clone(),
+        PriceSource::Sampled { .. } => "tencent".into(),
+    }
+}
+
+pub(super) fn holding_row(
+    security: &Security,
+    position: &Position,
+    source: Option<&PriceSource>,
+    rates: &[FxRate],
+    day: Date,
+) -> PortfolioHolding {
+    let quote = position.quote.as_ref();
+    let quoted = position.quantity > 0 && position.value.is_some() && quote.is_some();
+    let (fx_day, fx_source) = fx(rates, security.currency(), day);
+    PortfolioHolding {
+        id: security.id.clone(),
+        name: security.name.clone(),
+        currency: security.currency().to_string(),
+        quantity_scaled: position.quantity.to_string(),
+        cost_minor: position.cost.to_string(),
+        value_minor: position.value.unwrap_or(position.cost).to_string(),
+        unrealized_minor: if quoted {
+            position.unrealized().map(|value| value.to_string())
+        } else {
+            None
+        },
+        quote_day: quote.map(|q| q.day.to_string()),
+        price_scaled: quote.map(|q| q.price.to_string()),
+        quote_source: source.map(quote_source),
+        basis: if quoted { "quote" } else { "cost" }.into(),
+        fx_day,
+        fx_source,
+    }
+}
+
 fn subtotal(group: &current::GroupSubtotal) -> PortfolioSubtotal {
     PortfolioSubtotal {
         minor: group.has_included.then(|| group.cny_total.to_string()),
@@ -197,35 +236,11 @@ pub(super) fn current(
         holdings_request,
         overview.positions.open.iter().collect(),
         |(security, position)| {
-            let quote = position.quote.as_ref();
-            let quote_source = quote
-                .and_then(|q| sources.source(q))
-                .map(|source| match source {
-                    PriceSource::Manual => "manual".into(),
-                    PriceSource::Close(provider) => provider,
-                    PriceSource::Sampled { .. } => "tencent".into(),
-                });
-            let (fx_day, fx_source) = fx(&rates, security.currency(), day);
-            PortfolioHolding {
-                id: security.id.clone(),
-                name: security.name.clone(),
-                currency: security.currency().to_string(),
-                quantity_scaled: position.quantity.to_string(),
-                cost_minor: position.cost.to_string(),
-                value_minor: position.value.unwrap_or(position.cost).to_string(),
-                unrealized_minor: position.unrealized().map(|value| value.to_string()),
-                quote_day: quote.map(|q| q.day.to_string()),
-                price_scaled: quote.map(|q| q.price.to_string()),
-                quote_source,
-                basis: if position.value.is_some() {
-                    "quote"
-                } else {
-                    "cost"
-                }
-                .into(),
-                fx_day,
-                fx_source,
-            }
+            let source = position
+                .quote
+                .as_ref()
+                .and_then(|quote| sources.source(quote));
+            holding_row(security, position, source.as_ref(), &rates, day)
         },
     )?;
     Ok(PortfolioResult {

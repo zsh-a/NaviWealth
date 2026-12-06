@@ -94,6 +94,11 @@ pub enum Route {
     },
     ArchivedAccounts,
     Holding(String),
+    #[cfg(feature = "extensions")]
+    HoldingTask {
+        id: String,
+        task: HoldingTask,
+    },
     AssetHistory {
         comparison: Option<(Day, Day)>,
     },
@@ -123,6 +128,54 @@ pub enum AccountTask {
     CheckBalance,
     BackfillOpening,
     EditAccount,
+}
+
+/// Native holding task; the security identity belongs to the outer route.
+#[cfg(feature = "extensions")]
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum HoldingTask {
+    EditHolding,
+    UpdatePrice,
+    BindListing,
+    OpenTrade { trade: String },
+}
+
+#[cfg(feature = "extensions")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum AssetDetail {
+    Account,
+    Holding,
+}
+
+#[cfg(feature = "extensions")]
+impl AssetDetail {
+    pub(crate) fn entry(self) -> navi_extensions::EntryPointKind {
+        match self {
+            Self::Account => navi_extensions::EntryPointKind::AccountDetail,
+            Self::Holding => navi_extensions::EntryPointKind::HoldingDetail,
+        }
+    }
+
+    pub(crate) fn grant(self) -> navi_extensions::Permission {
+        match self {
+            Self::Account => navi_extensions::Permission::ReadAccountDetails,
+            Self::Holding => navi_extensions::Permission::ReadHoldingDetails,
+        }
+    }
+
+    pub(crate) fn scope(self, id: String) -> navi_extensions::Scope {
+        match self {
+            Self::Account => navi_extensions::Scope::Account { id },
+            Self::Holding => navi_extensions::Scope::Holding { id },
+        }
+    }
+
+    fn native(self, id: String) -> Route {
+        match self {
+            Self::Account => Route::Account(id),
+            Self::Holding => Route::Holding(id),
+        }
+    }
 }
 
 /// The home's tabs.
@@ -214,10 +267,17 @@ pub fn open() -> Vec<Route> {
 /// Opens `route`; a second press while it is open opens nothing more.
 pub fn push(route: Route) {
     #[cfg(feature = "extensions")]
-    if let Route::Account(id) = route {
-        open_account(id);
-        return;
-    }
+    let route = match route {
+        Route::Account(id) => {
+            open_asset_detail(AssetDetail::Account, id);
+            return;
+        }
+        Route::Holding(id) => {
+            open_asset_detail(AssetDetail::Holding, id);
+            return;
+        }
+        other => other,
+    };
     push_native(route);
 }
 
@@ -363,25 +423,22 @@ pub fn open_records_day(day: Day, filter: RecordsFocus) {
     push(Route::RecordsDay { day, filter });
 }
 
-/// Resolve the selected Assets provider's exact account entry. System
+/// Resolve the selected Assets provider's exact object entry. System
 /// editors and explicit native recovery bypass this semantic dispatch.
 #[cfg(feature = "extensions")]
-fn open_account(id: String) {
+fn open_asset_detail(kind: AssetDetail, id: String) {
     use crate::data::extensions;
-    use navi_extensions::{EntryPointKind, PageTab, Permission, RouteParam};
+    use navi_extensions::{PageTab, Permission, RouteParam};
     let provider = extensions::tab_provider::available(PageTab::Assets)
         .and_then(|provider| extensions::get(&provider))
         .filter(|ext| {
-            ext.granted.contains(&Permission::ReadPortfolio)
-                && ext.granted.contains(&Permission::ReadAccountDetails)
+            ext.granted.contains(&Permission::ReadPortfolio) && ext.granted.contains(&kind.grant())
         })
         .and_then(|ext| {
             let manifest = ext.manifest();
             Some((
                 manifest.id.clone(),
-                manifest
-                    .entry_point(EntryPointKind::AccountDetail)?
-                    .to_owned(),
+                manifest.entry_point(kind.entry())?.to_owned(),
             ))
         });
     if let Some((extension, route)) = provider {
@@ -396,12 +453,24 @@ fn open_account(id: String) {
             return;
         }
     }
-    open_native_account(id);
+    push_native(kind.native(id));
 }
 
 #[cfg(feature = "extensions")]
 pub fn open_native_account(id: String) {
     push_native(Route::Account(id));
+}
+
+#[cfg(feature = "extensions")]
+pub fn open_native_holding(id: String) {
+    push_native(Route::Holding(id));
+}
+
+#[cfg(feature = "extensions")]
+pub(crate) fn finish_holding_task(id: &str) {
+    if matches!(open().last(), Some(Route::HoldingTask { id: current, .. }) if current == id) {
+        pop();
+    }
 }
 
 /// The existing native editor can rename the account. Retarget the exact

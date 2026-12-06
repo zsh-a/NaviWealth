@@ -865,6 +865,44 @@ AccountDetails providers against the exact account; their contents never
 return to the parent script. A read-only account contribution can use
 `account-detail` with its own approved grants in its exact account scope.
 
+### Holding detail and sparse price observations
+
+The same Assets provider can declare `read-holding-details` (independent
+approval alongside `read-portfolio`) and the semantic
+`{ "kind": "holding-detail", "route": "holding" }` entry with a single
+text `id` parameter. Native holding links, including the closed-position
+list, resolve the selected authorized provider or the native recovery page.
+
+```ts
+return { effect: { type: "query", id: "holding", query: {
+  type: "holding-detail", id: securityId, period: "year",
+  trades: { offset: tradeOffset, limit: 5 },
+  prices: { offset: priceOffset, limit: 8 },
+} } };
+```
+
+The fixed period is `week`, `month`, `quarter`, `year-to-date`, `year` or
+`all`. The native response preserves exact quantity and scaled unit price,
+cost, value, gain/return, realized proceeds and dividends, closed date,
+listing identity, latest quote source and observation time, and the
+selected period bounds. Trade history and price observations are independent
+complete pages. The trend is at most 90 actual observations, in date order;
+for a longer series it is a deterministic sample of the selected range.
+Use `sparse:true` with `inspect:true` and `connect_observed:true` on a
+sparkline for strictly increasing observed dates; it uses the native date
+axis, not equal spacing or filled gaps. Show the sample status and full
+paged amounts.
+
+`holding-action` with the selected security ID supports native
+`record`, `edit-holding`, `update-price`, `bind-listing`, `price-history`,
+`native-detail`, exact `open-trade` (trade ID and date), and
+`refresh-prices` for a selected supported period. The owner tap is
+required to initiate the native price refresh; a query never fetches.
+Trade edit, deletion, Undo, manual quote and binding confirmation stay
+native. The `holding-contributions` node mounts independently authorized
+HoldingDetails providers for the exact security, without sharing their
+data with the parent script.
+
 The `history` feature route independently requests `portfolio-history` with
 the separate default-off `read-portfolio-history` grant and an inclusive
 `inputs.portfolio_history_days` bound. Each request covers at most 90 days,
