@@ -186,10 +186,12 @@ Updated 2026-11-28.
   as a source instead. It uses confirmed records only, excludes transfers,
   and both sides equal the same exact total; the week links to it.
   The selectable Review Overview extension owns period/currency navigation
-  and the summary presentation (finance, body trends, events, notes).
+  and the summary and detail presentation (finance category comparisons,
+  monthly cash flow, body trends and marked day calendar, event trends, notes).
   Its explicitly granted native summary query preserves the domain calculations.
-  Detailed native Finance, Body, Events, notes and AI reading workflows
-  remain available at the exact selected period; the native Review tab
+  Category and measured day actions open real native record details. Advanced
+  finance/body/event workflows, notes and AI reading remain available at the
+  exact selected period; the native Review tab
   is still the default/recovery provider until complete migration and
   physical-device acceptance.
 

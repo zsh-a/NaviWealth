@@ -1,5 +1,5 @@
 //! Typed charts use native plot/layout components; null observations remain distinct from zero.
-use navi_extensions::{FlowLink, FlowNode, SparkPoint};
+use navi_extensions::{CalendarDayAction, FlowLink, FlowNode, ReviewCurrency, SparkPoint};
 use nsh_base::plot::{Curve, Scale, dot, line, plot};
 use nsh_core::{
     element::{RowAccessor, Rows},
@@ -168,18 +168,36 @@ pub(super) fn sparkline(label: &str, unit: Option<&str>, points: &[SparkPoint]) 
         .into_element()
 }
 
-pub(super) fn heatmap(
-    label: &str,
-    unit: Option<&str>,
-    start: &str,
-    values: &[Option<Number>],
-    max: &Number,
-) -> AnyElement {
+/// Generic calendar chart with optional marker and explicitly declared
+/// per-day actions. A marked missing value still has no numeric observation.
+pub(super) struct Heatmap<'a> {
+    pub label: &'a str,
+    pub unit: Option<&'a str>,
+    pub start: &'a str,
+    pub values: &'a [Option<Number>],
+    pub max: &'a Number,
+    pub day_actions: &'a [CalendarDayAction],
+    pub marks: &'a [String],
+    pub mark_label: Option<&'a str>,
+}
+
+pub(super) fn heatmap(spec: Heatmap<'_>, mount: Option<&super::controls::Mount>) -> AnyElement {
+    let Heatmap {
+        label,
+        unit,
+        start,
+        values,
+        max,
+        day_actions,
+        marks,
+        mark_label,
+    } = spec;
     let first: Day = start.parse().expect("validated date");
     let monday = s().week_start() == crate::domain::review::WeekStart::Monday;
     let offset = first.0.weekday().to_monday_zero_offset() as usize;
     let offset = if monday { offset } else { (offset + 1) % 7 };
     let week = first.plus_days(-(offset as i32));
+    let height = if day_actions.is_empty() { 34.0 } else { 44.0 };
     let headers = view().flex_row().gap_1().children((0..7).map(|i| {
         view().flex_1().items_center().child(
             text(s().weekday_short(week.plus_days(i)))
@@ -195,7 +213,7 @@ pub(super) fn heatmap(
             let cell = view()
                 .flex_1()
                 .min_w(px(0.0))
-                .min_h(px(34.0))
+                .min_h(px(height))
                 .items_center()
                 .justify_center()
                 .rounded(px(6.0));
@@ -203,8 +221,19 @@ pub(super) fn heatmap(
                 return cell.into_element();
             };
             let day = first.plus_days(index as i32);
+            let date = day.to_string();
             let val = values[index].as_ref();
-            let spoken = format!("{day}: {}", measurement(val, unit));
+            let marked = marks.contains(&date);
+            let amount = if val.is_none() && marked {
+                copy("No value", "无此数值").into()
+            } else {
+                measurement(val, unit)
+            };
+            let mut spoken = format!("{day}: {amount}");
+            if marked && let Some(marker) = mark_label {
+                spoken.push_str(" · ");
+                spoken.push_str(marker);
+            }
             let cell = match val {
                 None => cell.border(px(1.0)).border_color(color::LINE_STRONG),
                 Some(v) if number(v) == 0.0 => cell.bg(color::TRACK),
@@ -212,15 +241,42 @@ pub(super) fn heatmap(
                     cell.bg(color::HEAT.opacity((0.3 + 0.7 * number(v) / number(max)) as f32))
                 }
             };
-            cell.accessible(true)
-                .role(AccessibilityRole::Image)
-                .label(SharedString::from(spoken))
+            let cell = cell
                 .child(
                     text(day.0.day().to_string())
                         .typo(Type::Caption)
                         .text_color(color::INK),
                 )
-                .into_element()
+                .children((!marks.is_empty()).then(|| {
+                    view().size(px(5.0)).rounded_full().bg(if marked {
+                        color::ACCENT_INK
+                    } else {
+                        color::ACCENT_INK.opacity(0.0)
+                    })
+                }));
+            if let Some(action) = day_actions.iter().find(|action| action.day == date) {
+                let target = super::action_target(mount, &action.action);
+                let enabled = target.is_some();
+                nsh_base::button()
+                    .flex_1()
+                    .min_w(px(0.0))
+                    .min_h(px(height))
+                    .disabled(move || !enabled)
+                    .accessibility_label(move || Some(spoken.clone().into()))
+                    .on_press(move || {
+                        if let Some(target) = &target {
+                            super::invoke_action(target);
+                        }
+                    })
+                    .test_id(&format!("extension-action-{}", action.action))
+                    .child(cell.w_full().accessibility_elements_hidden(true))
+                    .into_element()
+            } else {
+                cell.accessible(true)
+                    .role(AccessibilityRole::Image)
+                    .label(SharedString::from(spoken))
+                    .into_element()
+            }
         }))
     });
     view()
@@ -236,22 +292,47 @@ pub(super) fn heatmap(
         .child(
             text(format!(
                 "{} · 0 · {} {}",
-                copy("No record (outline)", "无记录（描边）"),
+                if marks.is_empty() {
+                    copy("No record (outline)", "无记录（描边）")
+                } else {
+                    copy("No value (outline)", "无此数值（描边）")
+                },
                 copy("Max", "上限"),
                 measurement(Some(max), unit)
             ))
             .typo(Type::Caption)
             .text_color(color::MUTED),
         )
+        .children(mark_label.filter(|_| !marks.is_empty()).map(|label| {
+            view()
+                .flex_row()
+                .items_center()
+                .gap_2()
+                .child(view().size(px(5.0)).rounded_full().bg(color::ACCENT_INK))
+                .child(
+                    text(label.to_owned())
+                        .typo(Type::Caption)
+                        .text_color(color::MUTED),
+                )
+        }))
         .child(disclosure(
             values
                 .iter()
                 .enumerate()
                 .map(|(i, v)| {
-                    (
-                        first.plus_days(i as i32).to_string(),
-                        measurement(v.as_ref(), unit),
-                    )
+                    let date = first.plus_days(i as i32).to_string();
+                    let mut value = if v.is_none() && marks.contains(&date) {
+                        copy("No value", "无此数值").into()
+                    } else {
+                        measurement(v.as_ref(), unit)
+                    };
+                    if marks.contains(&date)
+                        && let Some(marker) = mark_label
+                    {
+                        value.push_str(" · ");
+                        value.push_str(marker);
+                    }
+                    (date, value)
                 })
                 .collect(),
         ))
@@ -263,7 +344,21 @@ pub(super) fn flow(
     unit: &str,
     columns: &[Vec<FlowNode>],
     links: &[FlowLink],
+    currency: Option<ReviewCurrency>,
 ) -> AnyElement {
+    let amount = |minor: i64| {
+        if let Some(currency) = currency {
+            use navi_finance::currency::Currency;
+            let currency = match currency {
+                ReviewCurrency::Cny => Currency::CNY,
+                ReviewCurrency::Hkd => Currency::HKD,
+                ReviewCurrency::Usd => Currency::USD,
+            };
+            crate::ui::currency::format(minor, currency)
+        } else {
+            format!("{minor} {unit}")
+        }
+    };
     let count = columns.len();
     let mut indices = std::collections::HashMap::new();
     let cols: Vec<_> = columns
@@ -292,7 +387,7 @@ pub(super) fn flow(
                     Node {
                         key: n.key.clone(),
                         label: n.label.clone(),
-                        sub: Some(format!("{} {unit}", n.value)),
+                        sub: Some(amount(n.value)),
                         value: n.value,
                         tint: color::ALLOCATION[j % color::ALLOCATION.len()],
                         pressable: true,
@@ -328,7 +423,7 @@ pub(super) fn flow(
                     "{} → {}",
                     columns[from.0][from.1].label, columns[to.0][to.1].label
                 ),
-                format!("{} {unit}", l.value),
+                amount(l.value),
             )
         })
         .collect();
@@ -336,11 +431,7 @@ pub(super) fn flow(
     view()
         .test_id("extension-sankey")
         .gap_2()
-        .child(data_heading(
-            label.into(),
-            format!("{total} {unit}"),
-            color::INK,
-        ))
+        .child(data_heading(label.into(), amount(total), color::INK))
         .child(sankey::sankey(
             cols,
             edges,

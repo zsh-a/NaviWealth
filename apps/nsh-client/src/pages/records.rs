@@ -153,25 +153,81 @@ pub(super) fn has_records() -> bool {
         || has_events
 }
 
+fn day_index() -> Vec<DayRecords> {
+    let grouped = group(
+        meals::all(),
+        weights::all(),
+        garmin::all(),
+        finance::transactions(),
+        &clock::zone(),
+    );
+    #[cfg(feature = "extensions")]
+    let grouped = data::merge_events(grouped, crate::data::extensions::events(), &clock::zone());
+    grouped
+}
+
+/// The same native timeline, explicitly focused on a Review calendar day.
+/// Keep the selected Records extension intact; Back returns to the invoking
+/// detail page, and All days returns to the user's chosen Records tab.
+#[cfg(feature = "extensions")]
+pub fn review_records_day_page(day: Day) -> nsh_core::element::NavPage {
+    use super::parts::{status_bar, top_bar};
+    let focus = signal(Some(day));
+    let filter = signal(Filter::All);
+    let days = computed(day_index);
+    let expanded = signal(BTreeSet::new());
+    let timeline = computed(move || {
+        days.with(|days| {
+            expanded.with(|open| timeline::project(days, Filter::All, false, focus.get(), 1, open))
+        })
+    });
+    nsh_base::nav_page()
+        .title(|| s().records)
+        .header_visible(false)
+        .status_bar(status_bar)
+        .child(
+            view()
+                .flex_1()
+                .bg(color::CANVAS)
+                .child(crate::ui::surface::light_field())
+                .child(top_bar(|| s().records.into(), crate::nav::pop, None))
+                .child(view().px(px(space::GUTTER)).py_2().child(focus_bar(
+                    focus,
+                    filter,
+                    days,
+                    || {
+                        crate::nav::truncate(0);
+                        crate::nav::select(crate::nav::Tab::Records);
+                    },
+                )))
+                .child(
+                    scroll().flex_1().test_id("review-records-day").child(
+                        view()
+                            .gap_4()
+                            .pb(move || px(safe_area().bottom.0 + 24.0))
+                            .child(
+                                when(
+                                    move || timeline.with(|t| t.rows.is_empty()),
+                                    || {
+                                        view()
+                                            .px(px(space::GUTTER))
+                                            .child(empty_state(Icon::List, || s().empty_day.into()))
+                                    },
+                                )
+                                .otherwise(move || timeline::list(timeline, expanded)),
+                            ),
+                    ),
+                ),
+        )
+}
+
 pub fn records_tab() -> impl IntoElement {
     let filter = signal(Filter::All);
     let weights_only = signal(false);
     let shown = signal(PAGE);
     let search_open = signal(false);
     let query = signal(String::new());
-    let days = computed(move || {
-        let grouped = group(
-            meals::all(),
-            weights::all(),
-            garmin::all(),
-            finance::transactions(),
-            &clock::zone(),
-        );
-        #[cfg(feature = "extensions")]
-        let grouped =
-            data::merge_events(grouped, crate::data::extensions::events(), &clock::zone());
-        grouped
-    });
+    let days = computed(day_index);
     #[cfg(feature = "extensions")]
     effect(move || {
         if !crate::data::extensions::has_event_kinds() && filter.get() == Filter::Events {
@@ -412,7 +468,7 @@ pub fn records_tab() -> impl IntoElement {
                     crate::nav::Tab::Records,
                     gutter(when(
                         move || focus.get().is_some(),
-                        move || focus_bar(focus, filter, days),
+                        move || focus_bar(focus, filter, days, move || focus.set(None)),
                     )
                     .otherwise(move || {
                         view()
@@ -565,6 +621,7 @@ fn focus_bar(
     focus: Signal<Option<Day>>,
     filter: Signal<Filter>,
     days: Memo<Vec<DayRecords>>,
+    all_days: impl Fn() + 'static,
 ) -> impl IntoElement {
     // A calendar selection need not have records. Step to the adjacent
     // recorded day in the chosen filter relative to that date, not an
@@ -618,7 +675,7 @@ fn focus_bar(
             Btn::tonal()
                 .size(Size::Small)
                 .label(|| s().all_days.into())
-                .on_press(move || focus.set(None)),
+                .on_press(all_days),
         )
 }
 

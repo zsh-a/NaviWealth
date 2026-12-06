@@ -60,6 +60,17 @@ fn seed(dir: &Path) -> rusqlite::Connection {
         )
         .unwrap();
     }
+    repository::save(
+        &db,
+        &journal::receive(
+            entry("usd-pay", day(2026, 11, 24)),
+            &usd,
+            &defaults::income("工资").in_currency(Currency::USD),
+            10_000,
+        )
+        .unwrap(),
+    )
+    .unwrap();
     for (name, when, kcal) in [
         ("Current lunch", day(2026, 11, 24), 400.0),
         ("Current dinner", day(2026, 11, 27), 600.0),
@@ -170,6 +181,21 @@ fn generated_review_provider_keeps_periods_currency_and_native_workflows() -> Re
     app.press("label:Back")?;
     app.press(GRANT)?;
     app.press("Use as main page · Review")?;
+    app.press("label:Back")?;
+    app.on_pick(move |_| {
+        vec![PickedFile::new(
+            "records-overview.nwx",
+            "application/json",
+            ImageData::new(navi_extensions::examples::RECORDS_OVERVIEW.to_vec()),
+        )]
+    });
+    app.press("Import from file")?;
+    app.wait_for("text:Review extension")?;
+    app.press("Install and enable")?;
+    app.wait_for("id:extension-records-overview")?;
+    app.press("text:记录总览")?;
+    app.press("text:/^Read saved records and draft summaries/")?;
+    app.press("Use as main page · Records")?;
     for _ in 0..3 {
         app.press("label:Back")?;
     }
@@ -206,6 +232,24 @@ fn generated_review_provider_keeps_periods_currency_and_native_workflows() -> Re
     assert!(!app.shows(&format!("text:{NOTE}")));
     app.set_environment("normal text", |environment| environment.font_scale = 1.0)?;
     app.set_viewport(Size::new(Points(390.0), Points(844.0)))?;
+    // A week several weeks back belongs to November, not the month at the
+    // same numerical offset. The detail route starts from that exact week.
+    ready(&mut app, "label:期间: 上周")?;
+    app.wait_for(DEFAULT_WEEK)?;
+    for _ in 0..3 {
+        ready(&mut app, "id:extension-action-older")?;
+    }
+    app.wait_for("text:前 4 周 · 2026-11-02 — 2026-11-08")?;
+    ready(&mut app, "id:extension-action-open-finance")?;
+    app.wait_for("text:财务详情")?;
+    app.wait_for("text:前 4 周 · 2026-11-02 — 2026-11-08")?;
+    ready(&mut app, "id:extension-action-show-month-flow")?;
+    app.wait_for(MONTH)?;
+    app.wait_for("id:extension-sankey")?;
+    app.wait_for("text:收入 CNY 0.00 · 动用结余 CNY 200.55")?;
+    app.press("label:Back")?;
+    app.wait_for("text:前 4 周 · 2026-11-02 — 2026-11-08")?;
+
     ready(&mut app, "label:期间: 上月")?;
     app.wait_for(MONTH)?;
     app.wait_for("text:CNY 200.55")?;
@@ -216,26 +260,77 @@ fn generated_review_provider_keeps_periods_currency_and_native_workflows() -> Re
     ready(&mut app, "label:金额币种: USD")?;
     app.wait_for("text:USD 43.21")?;
     ready(&mut app, "id:extension-action-open-finance")?;
+    app.wait_for("text:财务详情")?;
+    app.wait_for(MONTH)?;
+    app.wait_for("id:extension-sankey")?;
+    app.wait_for("label:留存, USD 56.79")?;
+    ready(&mut app, "id:extension-action-category-spend-0")?;
+    app.wait_for("text:Dining")?;
+    app.wait_for("label:/^Fixture dining, −USD 43.21/")?;
+    app.press("label:/^Fixture dining, −USD 43.21/")?;
+    app.press("text:Edit")?;
+    app.clear("label:Amount")?;
+    app.type_text("label:Amount", "44.21")?;
+    app.press("Save transaction")?;
+    app.wait_for_gone("Save transaction", GONE)?;
+    app.wait_for("label:/^Fixture dining, −USD 44.21/")?;
+    app.press("label:Back")?;
+    app.wait_for("text:财务详情")?;
+    app.wait_for(MONTH)?;
+    app.wait_for("text:USD 44.21")?;
+    app.wait_for("label:留存, USD 55.79")?;
+    ready(&mut app, "id:extension-action-open-native")?;
     app.wait_for("text:Finance")?;
     app.wait_for("text:Nov 1 – 30")?;
-    app.wait_for("text:USD 43.21")?;
+    app.wait_for("text:USD 44.21")?;
+    app.press("label:Back")?;
+    app.wait_for("text:财务详情")?;
     app.press("label:Back")?;
     app.wait_for(MONTH)?;
-    app.wait_for("text:USD 43.21")?;
+    app.wait_for("text:USD 44.21")?;
 
+    ready(&mut app, "id:extension-action-open-body")?;
+    app.wait_for("text:身体详情")?;
+    app.wait_for(MONTH)?;
+    app.wait_for("text:400 kcal/日")?;
+    app.wait_for("id:extension-heatmap")?;
+    assert!(!app.shows("id:extension-action-day-2026-11-02"));
+    ready(&mut app, "id:extension-action-day-2026-11-24")?;
+    app.wait_for("id:review-records-day")?;
+    app.wait_for("Current lunch")?;
+    assert!(!app.shows("Prior lunch"));
+    app.press("label:Back")?;
+    app.wait_for("text:身体详情")?;
+    app.wait_for(MONTH)?;
+    app.wait_for("id:extension-heatmap")?;
     ready(&mut app, "label:期间: 上周")?;
     app.wait_for(DEFAULT_WEEK)?;
-    ready(&mut app, "id:extension-action-open-body")?;
+    ready(&mut app, "id:extension-action-open-native")?;
     app.wait_for("text:Body")?;
     app.wait_for("text:Nov 23 – 29")?;
     app.wait_for("text:500")?;
     app.wait_for("text:2 of 7 days logged")?;
     app.press("label:Back")?;
+    app.wait_for("text:身体详情")?;
+    app.wait_for(DEFAULT_WEEK)?;
+    app.press("label:Back")?;
+    app.wait_for(MONTH)?;
+
+    ready(&mut app, "label:期间: 上周")?;
     app.wait_for(DEFAULT_WEEK)?;
     ready(&mut app, "id:extension-action-open-events")?;
+    app.wait_for("text:事件详情")?;
+    app.wait_for(DEFAULT_WEEK)?;
+    ready(&mut app, "text:/^(已选|查看) · 咖啡$/")?;
+    app.wait_for("text:通用事件")?;
+    app.wait_for("text:2026-11-24")?;
+    app.wait_for("id:extension-sparkline")?;
+    ready(&mut app, "id:extension-action-open-native")?;
     app.wait_for("text:Events and extensions")?;
     app.wait_for("text:Nov 23 – 29")?;
     app.wait_for("text:咖啡")?;
+    app.press("label:Back")?;
+    app.wait_for("text:事件详情")?;
     app.press("label:Back")?;
     app.wait_for(DEFAULT_WEEK)?;
     ready(&mut app, "id:extension-action-open-notes")?;
@@ -257,6 +352,9 @@ fn generated_review_provider_keeps_periods_currency_and_native_workflows() -> Re
         "Walked and slept well."
     );
 
+    // The focused native day did not replace the selected Records provider.
+    app.press("label:Records")?;
+    app.wait_for("text:记录总览")?;
     manager(&mut app)?;
     app.press("text:回顾总览")?;
     app.press("Restore default page")?;

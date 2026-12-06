@@ -9,6 +9,13 @@ use crate::{
     io::{civil, exact_integer, required_nullable},
 };
 
+/// Maximum compact JSON for a complete native Review. The conservative
+/// schema-wide bound is 155,869 bytes: finance 49,862, health 4,439,
+/// events 48,222, notes 53,083, plus header and delimiters. This includes
+/// four-byte Unicode labels, six-byte escaped note controls, maximal exact
+/// amounts/counts and an overestimate for floats and invalid combinations.
+pub const MAX_REVIEW_RESULT_BYTES: usize = 160 * 1024;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum ReviewPeriod {
@@ -90,6 +97,8 @@ pub struct ReviewFinance {
     #[serde(deserialize_with = "required_nullable")]
     pub budget_minor: Option<String>,
     pub net_worth: ReviewNetWorth,
+    #[serde(deserialize_with = "required_nullable")]
+    pub cash_flow: Option<ReviewCashFlow>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -107,8 +116,35 @@ pub struct ReviewFlow {
 #[serde(deny_unknown_fields)]
 pub struct ReviewCategory {
     pub name: String,
+    pub account: String,
     pub current_minor: String,
     pub previous_minor: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "status", rename_all = "kebab-case", deny_unknown_fields)]
+pub enum ReviewCashFlow {
+    Empty,
+    Unavailable,
+    Complete {
+        total_minor: String,
+        source_minor: String,
+        buys_minor: String,
+        kept_minor: String,
+        drawn_minor: String,
+        source_count: u32,
+        use_count: u32,
+        sources: Vec<ReviewCashBucket>,
+        uses: Vec<ReviewCashBucket>,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReviewCashBucket {
+    pub label: String,
+    pub minor: String,
+    pub count: u32,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -146,6 +182,8 @@ pub struct ReviewHealth {
     pub daily: Vec<ReviewDay>,
     pub garmin_connected: bool,
     pub garmin_covered: bool,
+    #[serde(deserialize_with = "required_nullable")]
+    pub goal_kcal: Option<f64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -213,11 +251,13 @@ pub struct ReviewEvents {
 #[serde(deny_unknown_fields)]
 pub struct ReviewEvent {
     pub owner: String,
+    pub owner_name: String,
     pub name: String,
     pub kind: String,
     pub unit: String,
     pub current: String,
     pub previous: String,
+    pub daily: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -300,23 +340,22 @@ fn span_days(from: Date, to: Date) -> u32 {
     (to - from).get_days() as u32 + 1
 }
 
-/// Check calendar windows without knowing the owner's week-start preference.
-/// Either locale convention is accepted, but all three spans must agree.
-fn check_spans(summary: &ReviewSummary, today: Date) -> Result<(Date, Date, u32), String> {
-    let current = summary.current.dates()?;
-    let previous = summary.previous.dates()?;
-    let previous_full = summary.previous_full.dates()?;
-    let back = i64::from(summary.selection.back);
-    let (first, last, previous_first) = match summary.selection.period {
+fn period_bounds(
+    selection: ReviewSelection,
+    today: Date,
+    week_start: i8,
+) -> Result<(Date, Date, Date), String> {
+    let back = i64::from(selection.back);
+    match selection.period {
         ReviewPeriod::Week => {
-            let start = current.0.weekday().to_monday_zero_offset();
-            if !matches!(start, 0 | 6) {
+            if !matches!(week_start, 0 | 6) {
                 return Err("Review week must start Monday or Sunday".into());
             }
-            let offset =
-                (i64::from(today.weekday().to_monday_zero_offset()) + 7 - i64::from(start)) % 7;
+            let offset = (i64::from(today.weekday().to_monday_zero_offset()) + 7
+                - i64::from(week_start))
+                % 7;
             let first = day_shift(today, -offset - back * 7)?;
-            (first, day_shift(first, 6)?, day_shift(first, -7)?)
+            Ok((first, day_shift(first, 6)?, day_shift(first, -7)?))
         }
         ReviewPeriod::Month => {
             let first = today
@@ -326,9 +365,44 @@ fn check_spans(summary: &ReviewSummary, today: Date) -> Result<(Date, Date, u32)
             let previous = first
                 .checked_sub(Span::new().months(1))
                 .map_err(|e| e.to_string())?;
-            (first, first.last_of_month(), previous)
+            Ok((first, first.last_of_month(), previous))
         }
-    };
+    }
+}
+
+pub(crate) fn check_review_day(
+    selection: ReviewSelection,
+    day: &str,
+    today: &str,
+) -> Result<(), String> {
+    let day = civil(day).ok_or("invalid Review day")?;
+    let today = civil(today).ok_or("invalid Review origin day")?;
+    // The app owns the exact locale. The kernel accepts either supported
+    // calendar convention, and never dates after today.
+    for week_start in [0, 6] {
+        let (first, last, _) = period_bounds(selection, today, week_start)?;
+        if (first..=last.min(today)).contains(&day) {
+            return Ok(());
+        }
+    }
+    Err("Review day outside selected period".into())
+}
+
+pub(crate) fn valid_review_category(account: &str) -> bool {
+    bounded_text(account, 256, false)
+}
+
+/// Check calendar windows without knowing the owner's week-start preference.
+/// Either locale convention is accepted, but all three spans must agree.
+fn check_spans(summary: &ReviewSummary, today: Date) -> Result<(Date, Date, u32), String> {
+    let current = summary.current.dates()?;
+    let previous = summary.previous.dates()?;
+    let previous_full = summary.previous_full.dates()?;
+    let (first, last, previous_first) = period_bounds(
+        summary.selection,
+        today,
+        current.0.weekday().to_monday_zero_offset(),
+    )?;
     let previous_last = day_shift(first, -1)?;
     let end = last.min(today);
     let comparable_end = if end == last {
@@ -369,8 +443,13 @@ impl ReviewFlow {
                 "Review categories must contain the bounded projection of their count".into(),
             );
         }
-        for category in &self.categories {
-            if !bounded_text(&category.name, 160, false) {
+        for (index, category) in self.categories.iter().enumerate() {
+            if !bounded_text(&category.name, 160, false)
+                || !valid_review_category(&category.account)
+                || self.categories[..index]
+                    .iter()
+                    .any(|old| old.account == category.account)
+            {
                 return Err("invalid Review category label".into());
             }
             amount(&category.current_minor)?;
@@ -428,6 +507,63 @@ impl ReviewNetWorth {
     }
 }
 
+impl ReviewCashFlow {
+    fn check(&self) -> Result<(), String> {
+        let Self::Complete {
+            total_minor,
+            source_minor,
+            buys_minor,
+            kept_minor,
+            drawn_minor,
+            source_count,
+            use_count,
+            sources,
+            uses,
+        } = self
+        else {
+            return Ok(());
+        };
+        let [total, source, buys, kept, drawn] = [
+            amount(total_minor)?,
+            amount(source_minor)?,
+            amount(buys_minor)?,
+            amount(kept_minor)?,
+            amount(drawn_minor)?,
+        ];
+        fn buckets(items: &[ReviewCashBucket], max: usize, count: u32) -> Result<i128, String> {
+            if items.len() > max {
+                return Err("too many Review cash flow buckets".into());
+            }
+            let mut subtotal = 0i128;
+            let mut counted = 0u64;
+            for item in items {
+                let minor = amount(&item.minor)?;
+                if !bounded_text(&item.label, 160, false) || item.count == 0 || minor <= 0 {
+                    return Err("invalid Review cash flow bucket".into());
+                }
+                subtotal += minor;
+                counted += u64::from(item.count);
+            }
+            if counted != u64::from(count) {
+                return Err("Review cash flow category counts disagree".into());
+            }
+            Ok(subtotal)
+        }
+        let sources_sum = buckets(sources, 5, *source_count)?;
+        let uses_sum = buckets(uses, 4, *use_count)?;
+        if total <= 0
+            || [source, buys, kept, drawn].into_iter().any(|v| v < 0)
+            || (kept > 0 && drawn > 0)
+            || sources_sum != source
+            || source + drawn != total
+            || uses_sum + buys + kept != total
+        {
+            return Err("Review cash flow must conserve positive exact totals".into());
+        }
+        Ok(())
+    }
+}
+
 impl ReviewFinance {
     fn check(&self, selection: ReviewSelection) -> Result<(), String> {
         self.spending.check()?;
@@ -438,6 +574,12 @@ impl ReviewFinance {
                 || selection.currency != ReviewCurrency::Cny)
         {
             return Err("Review budget requires positive monthly CNY amount".into());
+        }
+        if self.cash_flow.is_some() != (selection.period == ReviewPeriod::Month) {
+            return Err("Review cash flow is present only for monthly selections".into());
+        }
+        if let Some(cash_flow) = &self.cash_flow {
+            cash_flow.check()?;
         }
         self.net_worth.check()
     }
@@ -490,6 +632,12 @@ impl ReviewHealthStats {
 
 impl ReviewHealth {
     fn check(&self, from: Date, to: Date, previous_days: u32) -> Result<(), String> {
+        if self
+            .goal_kcal
+            .is_some_and(|goal| !goal.is_finite() || goal <= 0.0)
+        {
+            return Err("invalid Review daily energy goal".into());
+        }
         let current_days = span_days(from, to);
         self.current.check(current_days)?;
         self.previous.check(previous_days)?;
@@ -521,7 +669,7 @@ impl ReviewHealth {
 }
 
 impl ReviewEvents {
-    fn check(&self) -> Result<(), String> {
+    fn check(&self, days: u32) -> Result<(), String> {
         if self.items.len() != self.total.min(24) as usize {
             return Err("Review event count and bounded projection disagree".into());
         }
@@ -533,11 +681,24 @@ impl ReviewEvents {
                     .iter()
                     .any(|old| old.owner == item.owner && old.kind == item.kind)
                 || !bounded_text(&item.name, 40, false)
+                || !bounded_text(&item.owner_name, 80, false)
+                || item.daily.len() != days as usize
                 || !bounded_text(&item.unit, 160, true)
                 || amount(&item.current)? < 0
                 || amount(&item.previous)? < 0
             {
                 return Err("invalid Review event summary".into());
+            }
+            let mut sum = 0i128;
+            for day in &item.daily {
+                let value = amount(day)?;
+                if value < 0 {
+                    return Err("negative Review event day value".into());
+                }
+                sum += value;
+            }
+            if sum != amount(&item.current)? {
+                return Err("Review event daily values disagree with current total".into());
             }
         }
         Ok(())
@@ -566,8 +727,8 @@ impl ReviewNotes {
 
 impl ReviewSummary {
     pub fn check(&self, manifest: &Manifest, today: &str) -> Result<(), String> {
-        if !serde_json::to_vec(self).is_ok_and(|bytes| bytes.len() <= 64 * 1024) {
-            return Err("Review summary exceeds 64 KiB".into());
+        if !serde_json::to_vec(self).is_ok_and(|bytes| bytes.len() <= MAX_REVIEW_RESULT_BYTES) {
+            return Err("Review summary exceeds 160 KiB".into());
         }
         let spec = manifest
             .inputs
@@ -596,7 +757,7 @@ impl ReviewSummary {
             health.check(from, to, previous_days)?;
         }
         if let Some(events) = &self.events {
-            events.check()?;
+            events.check(span_days(from, to))?;
         }
         if let Some(notes) = &self.notes {
             notes.check(from, to)?;
@@ -606,12 +767,12 @@ impl ReviewSummary {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::{Command, Effect, Inputs, Interaction, Permission, Query, QueryKind, Slot};
     use serde_json::{Value, json};
 
-    fn manifest() -> Manifest {
+    pub(crate) fn manifest() -> Manifest {
         Manifest::parse(r#"{"id":"review-test","name":"Review","version":"1","api":"2","slots":["extension-page"],"page_tab":"review","permissions":["read-review"],"inputs":{"review":{"max_back":120,"sections":["finance","health","events","notes"]}}}"#).unwrap()
     }
 
@@ -620,18 +781,321 @@ mod tests {
         let previous = json!({"logged_days":0,"average":null,"weight_days":0,"weight_change_kg":null,"recovery":recovery});
         let current = json!({"logged_days":1,"average":{"kcal":340.0,"protein_g":15.0,"carbs_g":30.0,"fat_g":17.0},"weight_days":1,"weight_change_kg":-0.2,"recovery":recovery});
         let daily: Vec<_> = (1..=5).map(|day| json!({"day":format!("2026-12-{day:02}"),"kcal":if day==5 {json!(340)} else {Value::Null},"weight_kg": if day==5 {json!(65.0)} else {Value::Null}})).collect();
-        let spending = json!({"current_minor":"100","current_records":1,"previous_minor":"0","previous_records":0,"category_count":1,"categories":[{"name":"Meals","current_minor":"100","previous_minor":"0"}]});
+        let spending = json!({"current_minor":"100","current_records":1,"previous_minor":"0","previous_records":0,"category_count":1,"categories":[{"name":"Meals","account":"支出:餐饮","current_minor":"100","previous_minor":"0"}]});
         let income = json!({"current_minor":"1000","current_records":1,"previous_minor":"0","previous_records":0,"category_count":0,"categories":[]});
         serde_json::from_value(json!({
             "selection":{"period":"month","back":0,"currency":"CNY"},
             "current":{"from":"2026-12-01","to":"2026-12-05"},
             "previous":{"from":"2026-11-01","to":"2026-11-05"},
             "previous_full":{"from":"2026-11-01","to":"2026-11-30"},
-            "finance":{"spending":spending,"income":income,"budget_minor":"300000","net_worth":{"status":"complete","start_minor":"9007199254740993","end_minor":"9007199254741893","change_minor":"900","contributions":{"income_minor":"1000","spending_minor":"-100","investment_minor":"0","openings_minor":"0","adjustments_minor":"0","exchange_minor":"0"}}},
-            "health":{"current":current,"previous":previous,"daily":daily,"garmin_connected":false,"garmin_covered":false},
-            "events":{"total":1,"items":[{"owner":"tracker","name":"Walk","kind":"walk","unit":"times","current":"1","previous":"0"}]},
+            "finance":{"spending":spending,"income":income,"budget_minor":"300000","cash_flow":{"status":"empty"},"net_worth":{"status":"complete","start_minor":"9007199254740993","end_minor":"9007199254741893","change_minor":"900","contributions":{"income_minor":"1000","spending_minor":"-100","investment_minor":"0","openings_minor":"0","adjustments_minor":"0","exchange_minor":"0"}}},
+            "health":{"current":current,"previous":previous,"daily":daily,"garmin_connected":false,"garmin_covered":false,"goal_kcal":null},
+            "events":{"total":1,"items":[{"owner":"tracker","owner_name":"Tracker","name":"Walk","kind":"walk","unit":"times","current":"1","previous":"0","daily":["0","0","0","0","1"]}]},
             "notes":{"items":[{"day":"2026-12-05","text":"Good day"}]}
         })).unwrap()
+    }
+
+    /// Maximal cardinalities and text sizes, including notes whose permitted
+    /// native controls expand to six bytes in JSON. Large event values remain
+    /// individually and collectively representable.
+    pub(crate) fn large_summary() -> ReviewSummary {
+        let mut summary = summary();
+        summary.current.to = "2026-12-31".into();
+        summary.previous.to = "2026-11-30".into();
+        let finance = summary.finance.as_mut().unwrap();
+        for flow in [&mut finance.spending, &mut finance.income] {
+            flow.category_count = 12;
+            flow.categories = (0..12)
+                .map(|index| ReviewCategory {
+                    name: "🌿".repeat(160),
+                    account: format!("{}{:02}", "🌿".repeat(254), index),
+                    current_minor: i64::MIN.to_string(),
+                    previous_minor: i64::MIN.to_string(),
+                })
+                .collect();
+        }
+        let bucket = ReviewCashBucket {
+            label: "🌿".repeat(160),
+            minor: "1".into(),
+            count: 1,
+        };
+        finance.cash_flow = Some(ReviewCashFlow::Complete {
+            total_minor: "5".into(),
+            source_minor: "5".into(),
+            buys_minor: "1".into(),
+            kept_minor: "0".into(),
+            drawn_minor: "0".into(),
+            source_count: 5,
+            use_count: 4,
+            sources: vec![bucket.clone(); 5],
+            uses: vec![bucket; 4],
+        });
+        let health = summary.health.as_mut().unwrap();
+        health.daily.extend((6..=31).map(|day| ReviewDay {
+            day: format!("2026-12-{day:02}"),
+            kcal: None,
+            weight_kg: None,
+        }));
+        summary.events = Some(ReviewEvents {
+            total: 24,
+            items: (0..24)
+                .map(|index| ReviewEvent {
+                    owner: "a".repeat(40),
+                    owner_name: "🌿".repeat(80),
+                    name: "🌿".repeat(40),
+                    kind: format!("{}{:02}", "a".repeat(30), index),
+                    unit: "🌿".repeat(160),
+                    current: "3100000000000000000".into(),
+                    previous: i64::MAX.to_string(),
+                    daily: vec!["100000000000000000".into(); 31],
+                })
+                .collect(),
+        });
+        // The final visible character ensures trim() does not erase the note.
+        // The control itself is permitted by the existing native note contract.
+        summary.notes = Some(ReviewNotes {
+            items: (1..=31)
+                .map(|day| ReviewNote {
+                    day: format!("2026-12-{day:02}"),
+                    text: format!("{}a", "\u{1}".repeat(279)),
+                })
+                .collect(),
+        });
+        summary
+    }
+
+    #[test]
+    fn full_review_projection_fits_only_its_dedicated_result_bound() {
+        let manifest = manifest();
+        let summary = large_summary();
+        let value = serde_json::to_value(&summary).unwrap();
+        let bytes = serde_json::to_vec(&value).unwrap().len();
+        assert!(
+            bytes > 128 * 1024 && bytes <= MAX_REVIEW_RESULT_BYTES,
+            "{bytes}"
+        );
+        summary.check(&manifest, "2026-12-31").unwrap();
+        let event = Interaction::QueryResult {
+            id: "review".into(),
+            query: QueryKind::ReviewSummary,
+            value: value.clone(),
+        };
+        let inputs = Inputs {
+            today: "2026-12-31".into(),
+            scope: Scope::Page,
+            ..Default::default()
+        };
+        event
+            .check(
+                &manifest,
+                &[Permission::ReadReview],
+                &inputs,
+                Slot::ExtensionPage,
+            )
+            .unwrap();
+        let mut finance_manifest = manifest;
+        finance_manifest.permissions.push(Permission::ReadFinance);
+        finance_manifest.inputs.transactions_days = Some(10);
+        let other = Interaction::QueryResult {
+            id: "spend".into(),
+            query: QueryKind::Spending,
+            value,
+        };
+        assert!(
+            other
+                .check(
+                    &finance_manifest,
+                    &[Permission::ReadFinance],
+                    &inputs,
+                    Slot::ExtensionPage
+                )
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn monthly_cash_flow_is_exact_and_representable_only_in_month_review() {
+        let mut value = summary();
+        let cash:ReviewCashFlow=serde_json::from_value(json!({
+            "status":"complete","total_minor":"1200","source_minor":"1000","buys_minor":"150",
+            "kept_minor":"0","drawn_minor":"200","source_count":3,"use_count":1,
+            "sources":[{"label":"Salary","minor":"800","count":1},{"label":"Other","minor":"200","count":2}],
+            "uses":[{"label":"Food","minor":"1050","count":1}]
+        })).unwrap();
+        let finance = value.finance.as_mut().unwrap();
+        finance.cash_flow = Some(cash.clone());
+        assert!(finance.check(value.selection).is_ok());
+        for (field, invalid) in [
+            ("total_minor", json!("1201")),
+            ("source_minor", json!("999")),
+            ("kept_minor", json!("1")),
+            ("buys_minor", json!("-1")),
+            ("source_count", json!(2)),
+            ("use_count", json!(0)),
+            (
+                "sources",
+                json!([{"label":"Salary","minor":"1000","count":0}]),
+            ),
+            ("uses", json!([{"label":"Food","minor":"1051","count":1}])),
+        ] {
+            let mut wire = serde_json::to_value(&cash).unwrap();
+            wire[field] = invalid;
+            let invalid: ReviewCashFlow = serde_json::from_value(wire).unwrap();
+            assert!(invalid.check().is_err(), "{field}");
+        }
+        let manifest = manifest();
+        assert!(value.check(&manifest, "2026-12-05").is_ok());
+        let finance = value.finance.as_mut().unwrap();
+        finance.budget_minor = None;
+        let week = ReviewSelection {
+            period: ReviewPeriod::Week,
+            ..value.selection
+        };
+        assert!(finance.check(week).is_err());
+        finance.cash_flow = None;
+        assert!(finance.check(week).is_ok());
+        assert!(finance.check(value.selection).is_err());
+        finance.cash_flow = Some(ReviewCashFlow::Unavailable);
+        assert!(finance.check(value.selection).is_ok());
+    }
+
+    #[test]
+    fn review_detail_identity_and_daily_event_counts_are_checked() {
+        let manifest = manifest();
+        let wire = serde_json::to_value(summary()).unwrap();
+        for (pointer, invalid) in [
+            ("/finance/spending/categories/0/account", json!("")),
+            (
+                "/finance/spending/categories/0/account",
+                json!("x".repeat(257)),
+            ),
+            (
+                "/finance/spending/categories/0/account",
+                json!("Food\nOther"),
+            ),
+            ("/finance/cash_flow", Value::Null),
+            ("/health/goal_kcal", json!(0)),
+            ("/health/goal_kcal", json!(-200)),
+            ("/events/items/0/owner_name", json!("")),
+            ("/events/items/0/daily", json!(["1", "0", "0", "0"])),
+            ("/events/items/0/daily", json!(["1", "0", "0", "0", "1"])),
+            ("/events/items/0/daily", json!(["2", "-1", "0", "0", "0"])),
+            ("/events/items/0/daily", json!(["01", "0", "0", "0", "0"])),
+        ] {
+            let mut value = wire.clone();
+            *value.pointer_mut(pointer).unwrap() = invalid;
+            assert!(
+                serde_json::from_value::<ReviewSummary>(value)
+                    .unwrap()
+                    .check(&manifest, "2026-12-05")
+                    .is_err(),
+                "{pointer}"
+            );
+        }
+        let mut value = wire;
+        value["events"]["items"][0]["current"] = json!("9223372036854775807");
+        value["events"]["items"][0]["daily"] = json!(["9223372036854775807", "1", "0", "0", "0"]);
+        assert!(
+            serde_json::from_value::<ReviewSummary>(value)
+                .unwrap()
+                .check(&manifest, "2026-12-05")
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn category_and_day_commands_use_declared_sections_and_exact_period() {
+        let manifest = manifest();
+        let grants = [Permission::ReadReview];
+        let inputs = Inputs {
+            today: "2026-12-06".into(),
+            scope: Scope::Tab {
+                tab: PageTab::Review,
+            },
+            ..Default::default()
+        };
+        let action = Interaction::Action {
+            id: "open".into(),
+            payload: None,
+        };
+        let selection = ReviewSelection {
+            period: ReviewPeriod::Week,
+            back: 0,
+            currency: ReviewCurrency::Cny,
+        };
+        let category = Effect::Command {
+            command: Command::OpenReviewCategory {
+                selection,
+                category: "支出:餐饮".into(),
+            },
+        };
+        assert!(
+            category
+                .check_context(&manifest, &grants, &inputs, Some(&action))
+                .is_ok()
+        );
+        for day in ["2026-11-30", "2026-12-06"] {
+            // Either Monday- or Sunday-start convention.
+            let effect = Effect::Command {
+                command: Command::OpenReviewDay {
+                    selection,
+                    day: day.into(),
+                },
+            };
+            assert!(
+                effect
+                    .check_context(&manifest, &grants, &inputs, Some(&action))
+                    .is_ok()
+            );
+            assert!(
+                effect
+                    .check_context(&manifest, &[], &inputs, Some(&action))
+                    .is_err()
+            );
+            assert!(
+                effect
+                    .check_context(&manifest, &grants, &inputs, None)
+                    .is_err()
+            );
+        }
+        for day in ["2026-11-29", "2026-12-07", "2026-12-6", "2026-12-32"] {
+            let effect = Effect::Command {
+                command: Command::OpenReviewDay {
+                    selection,
+                    day: day.into(),
+                },
+            };
+            assert!(
+                effect
+                    .check_context(&manifest, &grants, &inputs, Some(&action))
+                    .is_err()
+            );
+        }
+        let previous = ReviewSelection {
+            period: ReviewPeriod::Month,
+            back: 1,
+            ..selection
+        };
+        assert!(check_review_day(previous, "2026-11-30", "2026-12-06").is_ok());
+        assert!(check_review_day(previous, "2026-12-01", "2026-12-06").is_err());
+        let mut notes = manifest.clone();
+        notes.inputs.review.as_mut().unwrap().sections = vec![ReviewSection::Notes];
+        assert!(
+            category
+                .check_context(&notes, &grants, &inputs, Some(&action))
+                .is_err()
+        );
+        let badscope = Inputs {
+            scope: Scope::Tab {
+                tab: PageTab::Assets,
+            },
+            ..inputs
+        };
+        assert!(
+            category
+                .check_context(&manifest, &grants, &badscope, Some(&action))
+                .is_err()
+        );
     }
 
     #[test]

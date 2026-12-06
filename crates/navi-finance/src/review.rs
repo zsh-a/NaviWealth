@@ -171,7 +171,18 @@ impl CashFlow {
     }
 }
 
-pub fn cash_flow(entries: &[Transaction], from: Date, to: Date, currency: Currency) -> CashFlow {
+/// Cash-flow amounts and both full sides must fit in native minor units.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[error("cash flow exceeds native money range")]
+pub struct CashFlowOverflow;
+
+pub fn cash_flow(
+    entries: &[Transaction],
+    from: Date,
+    to: Date,
+    currency: Currency,
+) -> Result<CashFlow, CashFlowOverflow> {
+    let project = |value| i64::try_from(value).map_err(|_| CashFlowOverflow);
     let mut categories = BTreeMap::<String, i128>::new();
     let mut buys: i128 = 0;
     for entry in entries
@@ -204,8 +215,8 @@ pub fn cash_flow(entries: &[Transaction], from: Date, to: Date, currency: Curren
     let mut uses = Vec::new();
     for (name, value) in categories {
         match value.cmp(&0) {
-            std::cmp::Ordering::Greater => sources.push((name, money::saturate(value))),
-            std::cmp::Ordering::Less => uses.push((name, money::saturate(-value))),
+            std::cmp::Ordering::Greater => sources.push((name, project(value)?)),
+            std::cmp::Ordering::Less => uses.push((name, project(-value)?)),
             std::cmp::Ordering::Equal => {}
         }
     }
@@ -215,13 +226,16 @@ pub fn cash_flow(entries: &[Transaction], from: Date, to: Date, currency: Curren
     let income: i128 = sources.iter().map(|(_, v)| i128::from(*v)).sum();
     let spent: i128 = uses.iter().map(|(_, v)| i128::from(*v)).sum::<i128>() + buys;
     let left = income - spent;
-    CashFlow {
+    // A representable category may still contribute to an unrepresentable
+    // full side, even when all individual buckets fit.
+    project(income.max(spent))?;
+    Ok(CashFlow {
         sources,
         uses,
-        buys: money::saturate(buys),
-        kept: money::saturate(left.max(0)),
-        drawn: money::saturate((-left).max(0)),
-    }
+        buys: project(buys)?,
+        kept: project(left.max(0))?,
+        drawn: project((-left).max(0))?,
+    })
 }
 
 #[cfg(test)]
@@ -332,7 +346,7 @@ mod tests {
             vec![(fund.clone(), 4_000), (bank.clone(), -4_000)],
         ));
         let (from, to) = ("2026-11-01".parse().unwrap(), "2026-11-30".parse().unwrap());
-        let flow = cash_flow(&rows, from, to, Currency::CNY);
+        let flow = cash_flow(&rows, from, to, Currency::CNY).unwrap();
         let uses: Minor = flow.uses.iter().map(|(_, v)| v).sum();
         assert_eq!(
             flow.total(),
@@ -355,11 +369,48 @@ mod tests {
             Source::Manual,
             vec![(food.clone(), 20_000), (bank.clone(), -20_000)],
         ));
-        let flow = cash_flow(&rows, from, to, Currency::CNY);
+        let flow = cash_flow(&rows, from, to, Currency::CNY).unwrap();
         assert_eq!(flow.kept, 0);
         assert_eq!(flow.drawn, 23_000 + buys - 10_500);
         let uses: Minor = flow.uses.iter().map(|(_, v)| v).sum();
         assert_eq!(flow.total(), uses + flow.buys);
-        assert!(cash_flow(&rows, to, to, Currency::CNY).is_empty());
+        assert!(cash_flow(&rows, to, to, Currency::CNY).unwrap().is_empty());
+    }
+
+    #[test]
+    fn cash_flow_rejects_overflow_in_one_category_or_full_side() {
+        let day: Date = "2026-11-01".parse().unwrap();
+        let cash = Account::parse("资产:Cash").unwrap();
+        let received = |id: &str, name: &str, amount| Transaction {
+            id: id.into(),
+            at: day.at(12, 0, 0, 0),
+            payee: String::new(),
+            note: String::new(),
+            source: Source::Manual,
+            postings: vec![
+                Posting {
+                    account: cash.clone(),
+                    amount,
+                },
+                Posting {
+                    account: Account::parse(name).unwrap(),
+                    amount: -amount,
+                },
+            ],
+        };
+        let huge = received("huge", "收入:Salary", i64::MAX);
+        assert_eq!(
+            cash_flow(std::slice::from_ref(&huge), day, day, Currency::CNY)
+                .unwrap()
+                .total(),
+            i64::MAX
+        );
+        for name in ["收入:Salary", "收入:Bonus"] {
+            let rows = [huge.clone(), received("extra", name, 1)];
+            assert_eq!(
+                cash_flow(&rows, day, day, Currency::CNY),
+                Err(CashFlowOverflow)
+            );
+        }
     }
 }

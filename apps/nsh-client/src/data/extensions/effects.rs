@@ -189,6 +189,56 @@ pub(super) fn command(
             });
             Ok(())
         }
+        Command::OpenReviewCategory {
+            selection,
+            category,
+        } => {
+            use navi_finance::account::AccountKind;
+            let account = Account::parse(category).map_err(|_| "invalid spending category")?;
+            let currency = review_summary::currency(selection.currency);
+            if account.kind() != AccountKind::Expenses
+                || account.currency() != currency
+                || account.as_str() != category
+            {
+                return Err("invalid spending category".into());
+            }
+            let days = review_summary::selected_days(*selection);
+            let (from, to) = (days[0], days[days.len() - 1]);
+            if review::transactions_in(
+                &finance::transactions_snapshot(),
+                from.0,
+                to.0,
+                Some(category),
+                currency,
+            )
+            .is_empty()
+            {
+                return Err(
+                    "spending category has no confirmed records in the selected period".into(),
+                );
+            }
+            nav::push(Route::Spending {
+                from,
+                to,
+                category: Some(category.clone()),
+                currency,
+            });
+            Ok(())
+        }
+        Command::OpenReviewDay { selection, day } => {
+            let parsed = day
+                .parse::<crate::domain::meal::Day>()
+                .map_err(|_| "invalid review day")?;
+            if parsed.to_string() != *day
+                || !review_summary::selected_days(*selection).contains(&parsed)
+                || (crate::data::meals::summary(parsed).meals == 0
+                    && crate::data::weights::on(parsed).is_none())
+            {
+                return Err("no measured records on that day in the selected period".into());
+            }
+            nav::push(Route::ReviewRecordsDay(parsed));
+            Ok(())
+        }
         Command::OpenPage { route, params } => nav::open_extension_page(extension, route, params),
         Command::OpenAccount { id } => {
             let account = Account::parse(id).map_err(|_| "invalid account identity")?;

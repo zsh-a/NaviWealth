@@ -320,16 +320,17 @@ mod enabled {
                 .iter()
                 .map(|section| match section {
                     navi_extensions::ReviewSection::Finance => copy(
-                        "Finance summaries and net-worth attribution",
-                        "财务汇总与净资产归因",
+                        "Finance summaries, cash flow and net-worth attribution",
+                        "财务汇总、现金流与净资产归因",
                     ),
                     navi_extensions::ReviewSection::Health => copy(
-                        "Health summaries and daily measurements",
-                        "健康汇总与每日测量",
+                        "Health summaries, calorie goal and daily measurements",
+                        "健康汇总、热量目标与每日测量",
                     ),
-                    navi_extensions::ReviewSection::Events => {
-                        copy("Visible event-kind aggregates", "可见事件类型汇总")
-                    }
+                    navi_extensions::ReviewSection::Events => copy(
+                        "Visible event-kind aggregates and daily trends",
+                        "可见事件类型汇总及每日趋势",
+                    ),
                     navi_extensions::ReviewSection::Notes => {
                         copy("Notes in the selected period", "所选期间的笔记")
                     }

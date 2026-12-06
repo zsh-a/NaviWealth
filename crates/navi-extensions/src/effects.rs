@@ -131,7 +131,14 @@ impl Interaction {
             }
             Self::QueryResult { id, query, value }
                 if valid_extension_id(id)
-                    && serde_json::to_vec(value).is_ok_and(|json| json.len() <= 64 * 1024) =>
+                    && serde_json::to_vec(value).is_ok_and(|json| {
+                        let limit = if *query == QueryKind::ReviewSummary {
+                            crate::MAX_REVIEW_RESULT_BYTES
+                        } else {
+                            64 * 1024
+                        };
+                        json.len() <= limit
+                    }) =>
             {
                 // Never feed query data back into JS after either its grant
                 // or its invocation scope has ceased to authorize that kind.
@@ -326,6 +333,14 @@ pub enum Command {
     OpenReview {
         selection: ReviewSelection,
         area: ReviewArea,
+    },
+    OpenReviewCategory {
+        selection: ReviewSelection,
+        category: String,
+    },
+    OpenReviewDay {
+        selection: ReviewSelection,
+        day: String,
     },
 }
 
@@ -783,6 +798,35 @@ impl Command {
                 spec.check_selection(selection)?;
                 spec.check_area(*area)?;
             }
+            Self::OpenReviewCategory {
+                selection,
+                category,
+            } => {
+                QueryKind::ReviewSummary.check_permission(manifest, granted)?;
+                let spec = manifest
+                    .inputs
+                    .review
+                    .as_ref()
+                    .ok_or("review categories need declared sections")?;
+                spec.check_selection(selection)?;
+                spec.check_area(ReviewArea::Finance)?;
+                if !crate::review::valid_review_category(category) {
+                    return Err("invalid Review category identity".into());
+                }
+            }
+            Self::OpenReviewDay { selection, day } => {
+                QueryKind::ReviewSummary.check_permission(manifest, granted)?;
+                let spec = manifest
+                    .inputs
+                    .review
+                    .as_ref()
+                    .ok_or("review days need declared sections")?;
+                spec.check_selection(selection)?;
+                spec.check_area(ReviewArea::Body)?;
+                if civil(day).is_none() {
+                    return Err("invalid Review day".into());
+                }
+            }
             Self::OpenPage { route, params } => {
                 manifest.route(route, params)?;
             }
@@ -916,9 +960,14 @@ impl Effect {
                     return Err("host command needs a current owner button action".into());
                 }
                 match command {
-                    Command::OpenReview { .. } => {
+                    Command::OpenReview { .. }
+                    | Command::OpenReviewCategory { .. }
+                    | Command::OpenReviewDay { .. } => {
                         command.check_permission(manifest, granted)?;
                         QueryKind::ReviewSummary.check_scope(manifest, granted, inputs)?;
+                        if let Command::OpenReviewDay { selection, day } = command {
+                            crate::review::check_review_day(*selection, day, &inputs.today)?;
+                        }
                     }
                     Command::RecordAction { record, .. } => {
                         command.check_permission(manifest, granted)?;

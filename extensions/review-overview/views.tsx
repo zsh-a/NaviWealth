@@ -1,11 +1,12 @@
 // biome-ignore lint/correctness/noUnusedImports: NSH transforms native JSX into NaviUI.h calls.
 import * as NaviUI from "../sdk/ui";
-import { Events, Notes } from "./activity";
-import { Finance } from "./finance";
+import { Events, EventsDetail, Notes } from "./activity";
+import { Finance, FinanceDetail } from "./finance";
 import { flowAmount, measured, signedMoney, span, weight } from "./format";
-import { Health } from "./health";
+import { BodyDetail, Health } from "./health";
 import {
   CURRENCY_KEY,
+  type DetailRoute,
   MAX_BACK,
   PERIOD_KEY,
   periodKey,
@@ -91,7 +92,31 @@ function Figures({ summary }: { summary: NaviExtension.ReviewSummary }): JSX.Ele
   );
 }
 
-export function ReviewPage({ summary }: { summary: NaviExtension.ReviewSummary }): JSX.Element {
+export function ReviewPage({
+  summary,
+  today,
+  route,
+  state,
+}: {
+  summary: NaviExtension.ReviewSummary;
+  today: string;
+  route: DetailRoute | null;
+  state: Readonly<NaviExtension.State>;
+}): JSX.Element {
+  if (route !== null) {
+    const content =
+      route === "finance"
+        ? FinanceDetail({ summary, today })
+        : route === "body"
+          ? BodyDetail({ summary })
+          : EventsDetail({ summary, state });
+    return (
+      <stack>
+        <Period summary={summary} />
+        {content.type === "stack" ? content.children : content}
+      </stack>
+    );
+  }
   return (
     <stack>
       <Period summary={summary} />

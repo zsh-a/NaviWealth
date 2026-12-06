@@ -921,7 +921,7 @@ contract previews and encrypted backup/restore remain part of the baseline.
 | AI and external effects | AI package proposals, read-only extension assistant tools, event reviews, typed model tasks with native consent and local receipts, owner-picked text-file effects, consented public-source search, statement readers | Additional bounded source adapters as concrete feature consumers need them |
 | Services | Pair-granted published facts and selected record kinds; exact versioned service contracts, typed callers, read-only pure/private-table projections and freshness checks | Broader scoped service sources and deeper composition when justified by feature consumers |
 | Package management | Manifest/sample checks, modular TypeScript authoring with locked formatter/linter/compiler/linker checks, install, grants, update, rollback, disable, uninstall, audit and encrypted backup | Integrated visual preview/reload diagnostics and service contracts |
-| Feature migration | Selectable Assets, Records and Review providers (including dedicated Review period/finance/body/event/note overview), existing contribution packages | Native Review detail presentation migration; complete default first-party implementations for Assets, Today, Records and remaining in-scope workflows |
+| Feature migration | Selectable Assets, Records and Review providers (including dedicated Review overview and finance/body/event detail routes), existing contribution packages | Remaining advanced Review presentation and default provider acceptance; complete first-party implementations for Assets, Today, Records and remaining in-scope workflows |
 
 API 2 development evidence: extension contracts passed 44 tests with runtime
 and 23 without it; the client library passed 215 tests with extensions and
@@ -1105,6 +1105,28 @@ validation. Strict Clippy passed in both app and kernel configurations.
 Physical-device layout/resource acceptance and migrating the
 remaining native detail presentation are separate gates.
 
+Review Overview 1.1.0 (schema 41) adds same-package Finance, Body and Events
+feature routes. Monthly cash flow and category comparisons use checked native
+minor-unit amounts; Sankey currency formatting, marked calendar days and
+accepted calendar action payloads are reusable host view contracts. Daily event
+series preserve the native weekly/monthly counting rule and owner provenance.
+Scoped category and measured-day commands open existing native records,
+including edits, without replacing the chosen Records provider. Advanced
+native details, note editing and consented AI reading remain available at the
+same period. The generated provider flow tested actual CNY and USD cash flow,
+category edits and refreshed retained selection, week-to-month navigation,
+measured-day calendar actions, event series, notes and native recovery.
+The 360×640 large-text headless layout passed. Kernel tests passed 111 runtime
+and 76 no-runtime cases, including all nineteen installers and a worst-case
+bounded Review result in QuickJS; finance passed 103 tests. The feature client
+library and eight affected regression suites passed 301 (three ignored), with
+one additional generated-provider end-to-end flow; default library passed 215
+(three ignored). Both app/kernel configurations and finance passed strict
+Clippy; TypeScript quality, generated artifact freshness and docs checks passed.
+GTK capture in this environment did not produce a realized app window, so
+rendered-device layout and resource acceptance remain open. Native Review
+remains the default and recovery provider.
+
 The first native R4 slice (2026-12-05) ran on the QuickJS already embedded in
 NSH's hosts (`quickjs-jit` 0.14.2), so the app links one engine. Emulator
 (Android 16, x86_64) evidence for that slice: crate tests on device, sandbox
@@ -1168,9 +1190,11 @@ AI authoring description, permissions and integration tests.
    fixed native public-search source adapter is implemented; add further
    adapters only for concrete in-scope features. The dedicated selectable
    Review provider owns calendar period and currency navigation, finance,
-   health, events, note summaries and health trend charts, with exact-period
-   native detail workflows and fact-filled AI reading. Move the remaining
-   detail presentation to TS while preserving its in-scope behavior. Exit: composed figures match complete domain periods, missing
+   health, events and note summaries plus finance, body and event detail
+   routes, cash-flow/category charts and interactive marked health calendar.
+   Native record drill-down, advanced workflows and fact-filled AI reading
+   use the exact same period. Complete remaining advanced presentation and
+   default-provider acceptance while preserving in-scope behavior. Exit: composed figures match complete domain periods, missing
    dependencies suspend only dependents, and AI/network consent, exact facts,
    cancellation and data-access limits hold throughout the chain.
 6. **Developer experience and default provider adoption.** Complete extension

@@ -345,6 +345,8 @@ declare namespace NaviExtension {
     | { type: "open-page"; route: string; params: RouteParams }
     | { type: "open-asset-tool"; tool: AssetTool }
     | { type: "open-review"; selection: ReviewSelection; area: ReviewArea }
+    | { type: "open-review-category"; selection: ReviewSelection; category: string }
+    | { type: "open-review-day"; selection: ReviewSelection; day: string }
     | { type: "record-action"; record: RecordRef; action: RecordAction }
     | { type: "private-transaction"; operations: PrivateOperation[] };
   type AssetTool =
@@ -368,7 +370,12 @@ declare namespace NaviExtension {
   type ReviewSection = "finance" | "health" | "events" | "notes";
   type ReviewReadSpec = { max_back: number; sections: ReviewSection[] };
   type ReviewSpan = { from: string; to: string };
-  type ReviewCategory = { name: string; current_minor: string; previous_minor: string };
+  type ReviewCategory = {
+    account: string;
+    name: string;
+    current_minor: string;
+    previous_minor: string;
+  };
   type ReviewFlow = {
     current_minor: string;
     current_records: number;
@@ -394,11 +401,27 @@ declare namespace NaviExtension {
           exchange_minor: string;
         };
       };
+  type ReviewCashFlowBucket = { label: string; minor: string; count: number };
+  type ReviewCashFlow =
+    | { status: "empty" | "unavailable" }
+    | {
+        status: "complete";
+        total_minor: string;
+        source_minor: string;
+        buys_minor: string;
+        kept_minor: string;
+        drawn_minor: string;
+        source_count: number;
+        use_count: number;
+        sources: ReviewCashFlowBucket[];
+        uses: ReviewCashFlowBucket[];
+      };
   type ReviewFinance = {
     spending: ReviewFlow;
     income: ReviewFlow;
     budget_minor: string | null;
     net_worth: ReviewNetWorth;
+    cash_flow: ReviewCashFlow | null;
   };
   type ReviewRecovery = {
     measured_days: number;
@@ -426,14 +449,17 @@ declare namespace NaviExtension {
     daily: ReviewDay[];
     garmin_connected: boolean;
     garmin_covered: boolean;
+    goal_kcal: number | null;
   };
   type ReviewEvent = {
     owner: string;
+    owner_name: string;
     name: string;
     kind: string;
     unit: string;
     current: string;
     previous: string;
+    daily: string[];
   };
   type ReviewEvents = { total: number; items: ReviewEvent[] };
   type ReviewNotes = { items: { day: string; text: string }[] };
@@ -754,11 +780,17 @@ declare namespace NaviExtension {
         start: string;
         values: (number | null)[];
         max: number;
+        /** Owner tap on a specifically declared civil day. */
+        day_actions?: { day: string; action: string; payload?: Json }[];
+        marks?: string[];
+        mark_label?: string;
       }
     | {
         type: "sankey";
         label: string;
         unit: string;
+        /** Exact native minor-unit labels when set to the declared unit. */
+        currency?: CurrencyCode;
         columns: FlowNode[][];
         links: FlowLink[];
       };

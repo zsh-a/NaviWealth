@@ -589,12 +589,26 @@ section is present, undeclared sections are null. The host owns the exact
 spending/income totals, category counts, CNY net-worth attribution,
 logged-day nutrition averages, weight trends, observed days, Garmin
 coverage, visible event aggregates and dated notes. Money remains an exact
-minor-unit string; missing observations remain null. Bounded category and
-event projections contain complete counts, so a shorter rendered list
-does not imply a subtotal.
+minor-unit string; missing observations remain null. The bounded Review
+response is at most 160 KiB. Category and event projections contain complete
+counts, so a shorter rendered list does not imply a subtotal. Monthly
+finance includes the native exact cash-flow summary with grouped buckets;
+health includes the current nutrition goal and contiguous daily observations;
+each visible event includes owner provenance and exact daily counts.
+
+The overview opens its own declared `finance`, `body` and `events` feature
+pages using the same typed selection. Their independently mounted state
+retains period and currency. Finance renders comparison bars and a monthly
+Sankey from exact native minor units only within the supported chart range;
+large amounts remain exact in tables. A week can open the month containing
+its end date. Body renders a month calendar with null observation gaps and
+weight marks. Calendar `day_actions` bind an owner tap on an exact day;
+`marks` and `mark_label` describe a second observation type. Events display
+one selected event's daily chart at a time.
 
 A direct owner button may request `open-review` with the same `selection`
-and a native area (`finance`, `body`, `events`, `notes`, `reading`):
+and a native area (`finance`, `body`, `events`, `notes`, `reading`) for the
+remaining advanced workflows:
 
 ```ts
 return { effect: { type: "command", command: {
@@ -603,11 +617,16 @@ return { effect: { type: "command", command: {
 ```
 
 This opens the existing native workflow for that exact period and currency,
-including detailed charts and categories, editable notes, or the native
-consented fact-filled reading and contextual assistant. It does not write
-business records or run a model itself. The same extension view remains
-selected on Back. Install and explicitly select the optional Review provider;
-use Restore default page to return to the existing native Review tab.
+including advanced charts and categories, editable notes, or the native
+consented fact-filled reading and contextual assistant. Dedicated
+`open-review-category` and `open-review-day` commands take the selection
+and the canonical category account or measured civil day from the accepted
+view, respectively. They open native record detail/editing without changing
+the selected tab providers. The extension does not write business records
+or run a model itself. Back returns to the same mounted detail selection;
+Back again returns to the original overview. Install and explicitly select
+the optional Review provider; use Restore default page to return to the
+existing native Review tab.
 
 ### Host query and command examples
 

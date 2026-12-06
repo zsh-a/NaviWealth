@@ -1692,7 +1692,10 @@ mod tests {
         let weight = native_inputs(&extension, &scope);
         assert!(weight != budget);
         assert!(notes::set(clock::today(), "Review source changed"));
-        assert!(native_inputs(&extension, &scope) != weight);
+        let note = native_inputs(&extension, &scope);
+        assert!(note != weight);
+        settings::save_goal(Some(2000.0));
+        assert!(native_inputs(&extension, &scope) != note);
         text("Review permission and native freshness checked")
     }
 

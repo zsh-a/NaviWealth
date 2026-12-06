@@ -394,6 +394,27 @@ pub(crate) fn render(node: &Node) -> AnyElement {
     render_inner(node, None)
 }
 
+fn action_target(
+    mount: Option<&controls::Mount>,
+    action: &str,
+) -> Option<extensions::ActionTarget> {
+    let mount = mount?;
+    Some(extensions::ActionTarget {
+        owner: mount.action_owner.clone()?,
+        id: mount.id.clone(),
+        slot: mount.slot,
+        scope: mount.scope.clone(),
+        ticket: mount.ticket,
+        action: action.to_owned(),
+    })
+}
+
+fn invoke_action(target: &extensions::ActionTarget) {
+    if let Err(problem) = extensions::run_action(target) {
+        crate::ui::toast::show_toast(problem, None);
+    }
+}
+
 fn render_inner(node: &Node, mount: Option<&controls::Mount>) -> AnyElement {
     match node {
         Node::Card { title, children } => view()
@@ -533,26 +554,15 @@ fn render_inner(node: &Node, mount: Option<&controls::Mount>) -> AnyElement {
             mount.filter(|mount| matches!(mount.slot, Slot::Settings | Slot::ExtensionPage)),
         ),
         Node::Button { label, action, .. } => {
-            let target = mount.and_then(|mount| {
-                Some(extensions::ActionTarget {
-                    owner: mount.action_owner.clone()?,
-                    id: mount.id.clone(),
-                    slot: mount.slot,
-                    scope: mount.scope.clone(),
-                    ticket: mount.ticket,
-                    action: action.clone(),
-                })
-            });
+            let target = action_target(mount, action);
             let active = target.is_some();
             let label = label.clone();
             crate::ui::Btn::tonal()
                 .label(move || label.clone().into())
                 .disabled(move || !active)
                 .on_press(move || {
-                    if let Some(target) = &target
-                        && let Err(problem) = extensions::run_action(target)
-                    {
-                        crate::ui::toast::show_toast(problem, None);
+                    if let Some(target) = &target {
+                        invoke_action(target);
                     }
                 })
                 .test_id(&format!("extension-action-{action}"))
@@ -569,13 +579,29 @@ fn render_inner(node: &Node, mount: Option<&controls::Mount>) -> AnyElement {
             start,
             values,
             max,
-        } => charts::heatmap(label, unit.as_deref(), start, values, max),
+            day_actions,
+            marks,
+            mark_label,
+        } => charts::heatmap(
+            charts::Heatmap {
+                label,
+                unit: unit.as_deref(),
+                start,
+                values,
+                max,
+                day_actions,
+                marks,
+                mark_label: mark_label.as_deref(),
+            },
+            mount,
+        ),
         Node::Sankey {
             label,
             unit,
             columns,
             links,
-        } => charts::flow(label, unit, columns, links),
+            currency,
+        } => charts::flow(label, unit, columns, links, *currency),
         Node::Text { text: t } => text(t.clone())
             .typo(Type::Body)
             .text_color(color::BODY)

@@ -523,7 +523,7 @@ pub fn spending_page(from: Day, to: Day, category: Option<String>, currency: Cur
                                     category.as_deref(),
                                     currency,
                                 );
-                                let total_minor: i64 = entries
+                                let total_minor: i128 = entries
                                     .iter()
                                     .flat_map(|t| t.postings.iter())
                                     .filter(|p| {
@@ -534,7 +534,7 @@ pub fn spending_page(from: Day, to: Day, category: Option<String>, currency: Cur
                                                 .as_deref()
                                                 .is_none_or(|c| p.account.to_string() == c)
                                     })
-                                    .map(|p| p.amount)
+                                    .map(|p| i128::from(p.amount))
                                     .sum();
                                 let count = entries.len();
                                 let more = count > shown.get();
@@ -570,7 +570,7 @@ pub fn spending_page(from: Day, to: Day, category: Option<String>, currency: Cur
                                                 .border_b(px(crate::ui::surface::HAIRLINE))
                                                 .border_color(color::LINE)
                                                 .child(
-                                                    text(crate::ui::currency::format(
+                                                    text(crate::ui::currency::format_wide(
                                                         total_minor,
                                                         currency,
                                                     ))

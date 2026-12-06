@@ -7,14 +7,42 @@ export function periodKey(selection: Selection): string {
   return `${selection.period}-${selection.back}`;
 }
 
-export function selected(state: Readonly<NaviExtension.State>): Selection {
+export const DEFAULT_SELECTION: Selection = { period: "week", back: 1, currency: "CNY" };
+export type DetailRoute = "finance" | "body" | "events";
+
+export function detail(
+  scope: NaviExtension.Scope,
+): { route: DetailRoute; selection: Selection } | null {
+  if (scope.type !== "feature") {
+    return null;
+  }
+  const { route, params } = scope;
+  const { period, back, currency } = params;
+  if (
+    (route !== "finance" && route !== "body" && route !== "events") ||
+    (period !== "week" && period !== "month") ||
+    typeof back !== "number" ||
+    !Number.isInteger(back) ||
+    back < 0 ||
+    back > MAX_BACK ||
+    (currency !== "CNY" && currency !== "USD" && currency !== "HKD")
+  ) {
+    throw new Error("Invalid Review feature selection");
+  }
+  return { route, selection: { period, back, currency } };
+}
+
+export function selected(
+  state: Readonly<NaviExtension.State>,
+  fallback: Selection = DEFAULT_SELECTION,
+): Selection {
   const stored = state[PERIOD_KEY];
   const match = typeof stored === "string" ? /^(week|month)-(0|[1-9]\d{0,2})$/.exec(stored) : null;
-  const back = match ? Number(match[2]) : 1;
-  const period = match?.[1] === "month" ? "month" : "week";
+  const back = match ? Number(match[2]) : fallback.back;
+  const period = !match ? fallback.period : match[1] === "month" ? "month" : "week";
   const c = state[CURRENCY_KEY];
-  const currency = c === "HKD" || c === "USD" ? c : "CNY";
-  return back <= MAX_BACK ? { period, back, currency } : { period: "week", back: 1, currency };
+  const currency = c === "CNY" || c === "HKD" || c === "USD" ? c : fallback.currency;
+  return back <= MAX_BACK ? { period, back, currency } : { ...fallback, currency };
 }
 
 export function changed(
@@ -49,4 +77,13 @@ export function periodOptions(selection: Selection): { value: string; label: str
     options.push({ value: periodKey(selection), label: periodLabel(selection) });
   }
   return options;
+}
+
+/** Month containing the actual ending day of the selected week. */
+export function monthBack(today: string, end: string): number {
+  return (
+    (Number(today.slice(0, 4)) - Number(end.slice(0, 4))) * 12 +
+    Number(today.slice(5, 7)) -
+    Number(end.slice(5, 7))
+  );
 }

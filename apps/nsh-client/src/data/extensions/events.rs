@@ -618,14 +618,24 @@ pub struct EventStat {
     pub current: i64,
     pub previous: i64,
     pub weekly: bool,
-    /// One count per week date, oldest first. Future dates in the current
+    /// One count per selected date, oldest first. Future dates in the current
     /// incomplete week are absent rather than fictitious zero observations.
     pub daily: Vec<Option<i64>>,
 }
 
 impl EventStat {
     pub fn unit_label(&self) -> String {
-        use crate::i18n::catalog::copy;
+        self.unit_label_for(crate::i18n::s().lang)
+    }
+
+    pub(super) fn unit_label_for(&self, lang: crate::domain::recognition::Lang) -> String {
+        let copy = |en, zh| {
+            if lang == crate::domain::recognition::Lang::Zh {
+                zh
+            } else {
+                en
+            }
+        };
         match &self.mounted.kind.value {
             ValueSpec::Quantity { unit, .. } => unit.clone(),
             ValueSpec::Duration { .. } => copy("min", "分").into(),
@@ -703,16 +713,13 @@ impl ReviewSnapshot {
                 // Weekly occurrence/scale review reports days with an
                 // event; monthly review reports individual occurrences.
                 let count = |start, end| count_records(&relevant, &kind.value, start, end, weekly);
-                let daily = if weekly {
-                    (0..7)
-                        .map(|offset| {
-                            let day = from.plus_days(offset);
-                            (day <= to).then(|| count(day, day))
-                        })
-                        .collect()
-                } else {
-                    Vec::new()
-                };
+                let day_count = if weekly { 7 } else { to.days_since(from) + 1 };
+                let daily = (0..day_count)
+                    .map(|offset| {
+                        let day = from.plus_days(offset);
+                        (day <= to).then(|| count(day, day))
+                    })
+                    .collect();
                 let (current, previous) = (count(from, to), count(previous_from, previous_to));
                 EventStat {
                     mounted,
@@ -862,6 +869,24 @@ mod tests {
         let to = c.day;
         assert_eq!(count_records(&rows, &ValueSpec::Scale, from, to, true), 2);
         assert_eq!(count_records(&rows, &ValueSpec::Scale, from, to, false), 3);
+        let snapshot = ReviewSnapshot {
+            kinds: vec![MountedKind {
+                extension_id: "events".into(),
+                extension_name: "Events".into(),
+                kind: a.kind.clone(),
+                archived: false,
+                custom: false,
+            }],
+            rows: vec![a, b, c],
+        };
+        let week = snapshot.stats(from, to, from, to, true);
+        assert_eq!(
+            week[0].daily,
+            vec![Some(1), Some(1), None, None, None, None, None]
+        );
+        let month = snapshot.stats(from, to, from, to, false);
+        assert_eq!(month[0].daily, vec![Some(2), Some(1)]);
+        assert_eq!(month[0].mounted.extension_name, "Events");
     }
 
     #[test]

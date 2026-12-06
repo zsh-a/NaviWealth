@@ -114,12 +114,20 @@ pub enum View {
         start: String,
         values: Vec<Option<Number>>,
         max: Number,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        day_actions: Vec<CalendarDayAction>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        marks: Vec<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        mark_label: Option<String>,
     },
     /// Integer flows in one declared unit. The host verifies conservation
     /// before using the shared native Sankey component.
     Sankey {
         label: String,
         unit: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        currency: Option<crate::ReviewCurrency>,
         columns: Vec<Vec<FlowNode>>,
         links: Vec<FlowLink>,
     },
@@ -150,6 +158,15 @@ pub struct BarItem {
 pub struct SparkPoint {
     pub day: String,
     pub value: Option<Number>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CalendarDayAction {
+    pub day: String,
+    pub action: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub payload: Option<serde_json::Value>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -479,6 +496,41 @@ fn heatmap(
     Ok(())
 }
 
+fn heatmap_interactions(
+    start: &str,
+    days: usize,
+    day_actions: &[CalendarDayAction],
+    marks: &[String],
+    mark_label: Option<&str>,
+    budget: &mut usize,
+) -> Result<(), String> {
+    let first = civil(start).ok_or("invalid heatmap start")?;
+    let last = chart_day(first, days - 1).ok_or("invalid heatmap end")?;
+    let in_range = |value: &str| civil(value).is_some_and(|day| (first..=last).contains(&day));
+    let mut marked = BTreeSet::new();
+    if (!marks.is_empty() && mark_label.is_none())
+        || mark_label.is_some_and(|label| !control_label(label) || label.chars().count() > 40)
+        || marks
+            .iter()
+            .any(|day| !in_range(day) || !marked.insert(day))
+    {
+        return Err("invalid calendar marks or mark label".into());
+    }
+    let mut dates = BTreeSet::new();
+    let mut actions = BTreeSet::new();
+    for action in day_actions {
+        if !in_range(&action.day)
+            || !dates.insert(&action.day)
+            || !crate::valid_extension_id(&action.action)
+            || !actions.insert(&action.action)
+            || !crate::effects::valid_action_payload(action.payload.as_ref())
+        {
+            return Err("invalid calendar day action".into());
+        }
+    }
+    count(budget, marks.len() + day_actions.len())
+}
+
 fn sankey(columns: &[Vec<FlowNode>], links: &[FlowLink], budget: &mut usize) -> Result<(), String> {
     use std::collections::BTreeMap;
     const MAX_FLOW: i64 = 1_000_000_000_000;
@@ -564,12 +616,15 @@ impl View {
         result
     }
 
-    /// Recursively lists stable button identities in the accepted view.
-    /// The app authenticates a press against the current result before dispatch.
+    /// Recursively lists stable owner-action identities (buttons and calendar
+    /// days). The app authenticates each press against the current result.
     pub fn button_actions(&self) -> Vec<&str> {
         fn visit<'a>(node: &'a View, result: &mut Vec<&'a str>) {
             match node {
                 View::Button { action, .. } => result.push(action),
+                View::CalendarHeatmap { day_actions, .. } => {
+                    result.extend(day_actions.iter().map(|action| action.action.as_str()))
+                }
                 View::Card { children, .. } | View::Stack { children } => {
                     for child in children {
                         visit(child, result);
@@ -583,8 +638,8 @@ impl View {
         result
     }
 
-    /// Returns the exact accepted payload for a button identity. The outer
-    /// Option distinguishes an absent action from a button with no payload.
+    /// Returns the exact accepted payload for an action identity. The outer
+    /// Option distinguishes an absent action from one with no payload.
     pub fn button_payload(&self, action: &str) -> Option<Option<&serde_json::Value>> {
         match self {
             Self::Button {
@@ -592,6 +647,10 @@ impl View {
                 payload,
                 ..
             } if id == action => Some(payload.as_ref()),
+            Self::CalendarHeatmap { day_actions, .. } => day_actions
+                .iter()
+                .find(|day| day.action == action)
+                .map(|day| day.payload.as_ref()),
             Self::Card { children, .. } | Self::Stack { children } => children
                 .iter()
                 .find_map(|child| child.button_payload(action)),
@@ -745,19 +804,38 @@ impl View {
                     start,
                     values,
                     max,
+                    day_actions,
+                    marks,
+                    mark_label,
                 } => {
                     label(name)?;
                     chart_unit(unit.as_deref())?;
-                    heatmap(start, values, max, budget)
+                    heatmap(start, values, max, budget)?;
+                    heatmap_interactions(
+                        start,
+                        values.len(),
+                        day_actions,
+                        marks,
+                        mark_label.as_deref(),
+                        budget,
+                    )
                 }
                 View::Sankey {
                     label: name,
                     unit,
+                    currency,
                     columns,
                     links,
                 } => {
                     label(name)?;
                     chart_unit(Some(unit))?;
+                    if currency.is_some_and(|currency| match currency {
+                        crate::ReviewCurrency::Cny => unit != "CNY",
+                        crate::ReviewCurrency::Hkd => unit != "HKD",
+                        crate::ReviewCurrency::Usd => unit != "USD",
+                    }) {
+                        return Err("Sankey currency and unit disagree".into());
+                    }
                     sankey(columns, links, budget)
                 }
             }
@@ -780,6 +858,79 @@ impl View {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn marked_calendar_actions_are_exact_accepted_button_payloads() {
+        let valid = json!({"type":"calendar-heatmap","label":"Health","start":"2026-12-01","values":[null,0,4],"max":4,
+            "marks":["2026-12-02"],"mark_label":"Weight recorded",
+            "day_actions":[{"day":"2026-12-01","action":"open-one","payload":{"day":"2026-12-01"}},{"day":"2026-12-03","action":"open-three"}]});
+        let view: View = serde_json::from_value(valid.clone()).unwrap();
+        view.check().unwrap();
+        assert_eq!(view.button_actions(), vec!["open-one", "open-three"]);
+        assert_eq!(
+            view.button_payload("open-one"),
+            Some(Some(&json!({"day":"2026-12-01"})))
+        );
+        assert_eq!(view.button_payload("open-three"), Some(None));
+        assert_eq!(view.button_payload("unknown"), None);
+        for (pointer, bad) in [
+            ("/marks", json!(["2026-12-02", "2026-12-02"])),
+            ("/marks", json!(["2026-12-04"])),
+            ("/mark_label", json!(null)),
+            ("/mark_label", json!("x".repeat(41))),
+            ("/day_actions/0/day", json!("2026-12-04")),
+            ("/day_actions/0/day", json!("2026-12-03")),
+            ("/day_actions/0/action", json!("open-three")),
+            ("/day_actions/0/action", json!("../open")),
+            ("/day_actions/0/payload", json!("x".repeat(1024))),
+        ] {
+            let mut value = valid.clone();
+            *value.pointer_mut(pointer).unwrap() = bad;
+            assert!(
+                serde_json::from_value::<View>(value)
+                    .unwrap()
+                    .check()
+                    .is_err(),
+                "{pointer}"
+            );
+        }
+        let manifest=crate::Manifest::parse(r#"{"id":"calendar","name":"Calendar","version":"1","api":"2","slots":["extension-page","record-details"],"permissions":[]}"#).unwrap();
+        let parse = |slot: Slot, view: serde_json::Value| {
+            crate::Outputs::parse(
+                &json!({"views":[{"slot":slot,"view":view}]}).to_string(),
+                &manifest,
+                &[],
+                slot,
+            )
+        };
+        assert!(parse(Slot::ExtensionPage, valid.clone()).is_ok());
+        assert!(parse(Slot::RecordDetails, valid.clone()).is_err());
+        assert!(parse(Slot::ExtensionPage,json!({"type":"stack","children":[valid,{"type":"button","label":"Duplicate","action":"open-one"}]})).is_err());
+    }
+
+    #[test]
+    fn sankey_currency_unit_must_be_exact_without_changing_flow_geometry() {
+        let wire = json!({"type":"sankey","label":"Cash","unit":"CNY","currency":"CNY",
+            "columns":[[{"key":"income","label":"Income","value":100}],[{"key":"spent","label":"Spent","value":100}]],
+            "links":[{"from":"income","to":"spent","value":100}]});
+        let view: View = serde_json::from_value(wire.clone()).unwrap();
+        view.check().unwrap();
+        let mut wrong = wire;
+        wrong["currency"] = json!("USD");
+        assert!(
+            serde_json::from_value::<View>(wrong.clone())
+                .unwrap()
+                .check()
+                .is_err()
+        );
+        wrong.as_object_mut().unwrap().remove("currency");
+        assert!(
+            serde_json::from_value::<View>(wrong)
+                .unwrap()
+                .check()
+                .is_ok()
+        );
+    }
 
     #[test]
     fn rejects_unknown_types_fields_and_deep_or_long_views() {

@@ -2,7 +2,7 @@
   "manifest": {
     "id": "review-overview",
     "name": "回顾总览",
-    "version": "1.0.0",
+    "version": "1.1.0",
     "api": "2",
     "slots": [
       "extension-page"
@@ -21,9 +21,38 @@
           "notes"
         ]
       }
-    }
+    },
+    "routes": [
+      {
+        "id": "finance",
+        "title": "财务详情",
+        "params": {
+          "period": "text",
+          "back": "integer",
+          "currency": "text"
+        }
+      },
+      {
+        "id": "body",
+        "title": "身体详情",
+        "params": {
+          "period": "text",
+          "back": "integer",
+          "currency": "text"
+        }
+      },
+      {
+        "id": "events",
+        "title": "事件详情",
+        "params": {
+          "period": "text",
+          "back": "integer",
+          "currency": "text"
+        }
+      }
+    ]
   },
-  "script": "\"use strict\";\nfunction handle(request) {\nvar extensionModule = (() => {\n  var __defProp = Object.defineProperty;\n  var __getOwnPropDesc = Object.getOwnPropertyDescriptor;\n  var __getOwnPropNames = Object.getOwnPropertyNames;\n  var __hasOwnProp = Object.prototype.hasOwnProperty;\n  var __export = (target, all) => {\n    for (var name in all)\n      __defProp(target, name, { get: all[name], enumerable: true });\n  };\n  var __copyProps = (to, from, except, desc) => {\n    if (from && typeof from === \"object\" || typeof from === \"function\") {\n      for (let key of __getOwnPropNames(from))\n        if (!__hasOwnProp.call(to, key) && key !== except)\n          __defProp(to, key, { get: () => from[key], enumerable: !(desc = __getOwnPropDesc(from, key)) || desc.enumerable });\n    }\n    return to;\n  };\n  var __toCommonJS = (mod) => __copyProps(__defProp({}, \"__esModule\", { value: true }), mod);\n\n  // extension-entry.js\n  var extension_entry_exports = {};\n  __export(extension_entry_exports, {\n    handle: () => handle\n  });\n\n  // review-overview/selection.js\n  var MAX_BACK = 120;\n  var PERIOD_KEY = \"period-selection\";\n  var CURRENCY_KEY = \"currency\";\n  function periodKey(selection) {\n    return `${selection.period}-${selection.back}`;\n  }\n  function selected(state) {\n    const stored = state[PERIOD_KEY];\n    const match = typeof stored === \"string\" ? /^(week|month)-(0|[1-9]\\d{0,2})$/.exec(stored) : null;\n    const back = match ? Number(match[2]) : 1;\n    const period = match?.[1] === \"month\" ? \"month\" : \"week\";\n    const c = state[CURRENCY_KEY];\n    const currency = c === \"HKD\" || c === \"USD\" ? c : \"CNY\";\n    return back <= MAX_BACK ? { period, back, currency } : { period: \"week\", back: 1, currency };\n  }\n  function changed(selection, state) {\n    return { ...state, [PERIOD_KEY]: periodKey(selection), [CURRENCY_KEY]: selection.currency };\n  }\n  function matches(a, b) {\n    return a.period === b.period && a.back === b.back && a.currency === b.currency;\n  }\n  function periodLabel(selection) {\n    if (selection.period === \"week\") {\n      return selection.back === 0 ? \"\\u672C\\u5468\" : selection.back === 1 ? \"\\u4E0A\\u5468\" : `\\u524D ${selection.back} \\u5468`;\n    }\n    return selection.back === 0 ? \"\\u672C\\u6708\" : selection.back === 1 ? \"\\u4E0A\\u6708\" : `\\u524D ${selection.back} \\u6708`;\n  }\n  function periodOptions(selection) {\n    const options = [\n      { value: \"week-0\", label: \"\\u672C\\u5468\" },\n      { value: \"week-1\", label: \"\\u4E0A\\u5468\" },\n      { value: \"month-1\", label: \"\\u4E0A\\u6708\" }\n    ];\n    if (!options.some((option) => option.value === periodKey(selection))) {\n      options.push({ value: periodKey(selection), label: periodLabel(selection) });\n    }\n    return options;\n  }\n\n  // sdk/ui.js\n  function append(children, nodes) {\n    for (const child of children) {\n      if (Array.isArray(child)) {\n        append(child, nodes);\n      } else if (child) {\n        nodes.push(child);\n      }\n    }\n  }\n  function h(tag, attributes, ...children) {\n    const { children: supplied, ...props } = attributes ?? {};\n    const nodes = [];\n    append(children.length ? children : [supplied], nodes);\n    if (typeof tag === \"function\") {\n      return tag({\n        ...props,\n        ...children.length || supplied !== void 0 ? { children: nodes } : {}\n      });\n    }\n    if (tag === \"card\" || tag === \"stack\") {\n      return { ...props, type: tag, children: nodes };\n    }\n    if (nodes.length) {\n      throw new Error(\"This view node does not accept children\");\n    }\n    return { ...props, type: tag };\n  }\n\n  // sdk/format.js\n  function minorParts(minor) {\n    const negative = minor.startsWith(\"-\");\n    const digits = (negative ? minor.slice(1) : minor).padStart(3, \"0\");\n    const major = digits.slice(0, -2).replace(/\\B(?=(\\d{3})+(?!\\d))/g, \",\");\n    return {\n      sign: negative ? \"\\u2212\" : \"\",\n      decimal: `${major}.${digits.slice(-2)}`\n    };\n  }\n  function formatNativeAmount(minor, currency) {\n    const { sign, decimal } = minorParts(minor);\n    return `${currency} ${sign}${decimal}`;\n  }\n\n  // review-overview/format.js\n  function money(minor, currency) {\n    return formatNativeAmount(minor, currency);\n  }\n  function signedMoney(minor, currency) {\n    const formatted = money(minor, currency);\n    return minor !== \"0\" && !minor.startsWith(\"-\") ? formatted.replace(`${currency} `, `${currency} +`) : formatted;\n  }\n  function flowAmount(minor, records, currency) {\n    return records > 0 ? money(minor, currency) : \"\\u2014\";\n  }\n  function span(value) {\n    return `${value.from} \\u2014 ${value.to}`;\n  }\n  function weight(value) {\n    return value === null ? \"\\u2014\" : `${value < 0 ? \"\\u2212\" : \"+\"}${Math.abs(value).toFixed(1)} kg`;\n  }\n  function measured(value, unit, decimals = 0) {\n    return value === null ? \"\\u2014\" : `${value.toFixed(decimals)} ${unit}`;\n  }\n\n  // review-overview/activity.js\n  function eventAmount(value, unit) {\n    return unit === \"\" ? value : `${value} ${unit}`;\n  }\n  function Events({ events, previous }) {\n    const rows = events.items.slice(0, 8).map((item) => ({\n      title: item.name,\n      value: eventAmount(item.current, item.unit),\n      sub: `\\u524D\\u671F ${eventAmount(item.previous, item.unit)}`\n    }));\n    return h(\n      \"card\",\n      { title: \"\\u4E8B\\u4EF6\" },\n      rows.length > 0 ? h(\n        \"stack\",\n        null,\n        h(\"text\", { text: `\\u524D\\u671F\\u5B8C\\u6574\\u533A\\u95F4\\uFF1A${span(previous)}` }),\n        h(\"list\", { items: rows }),\n        events.total > rows.length && h(\"text\", { text: `\\u5DF2\\u5217 ${rows.length} / ${events.total} \\u4E2A\\u4E8B\\u4EF6\\u7C7B\\u578B\\uFF0C\\u5B8C\\u6574\\u8BB0\\u5F55\\u89C1\\u4E8B\\u4EF6\\u8BE6\\u60C5\\u3002` })\n      ) : h(\"text\", { text: \"\\u6240\\u9009\\u671F\\u95F4\\u6CA1\\u6709\\u53EF\\u663E\\u793A\\u7684\\u4E8B\\u4EF6\\u7C7B\\u578B\\u3002\" }),\n      h(\"button\", { label: \"\\u67E5\\u770B\\u4E8B\\u4EF6\\u8BE6\\u60C5\", action: \"open-events\" })\n    );\n  }\n  function Notes({ notes }) {\n    const recent = [...notes.items].reverse().slice(0, 3);\n    return h(\n      \"card\",\n      { title: \"\\u590D\\u76D8\\u7B14\\u8BB0\" },\n      recent.length > 0 ? h(\"text\", { text: `\\u672C\\u671F ${notes.items.length} \\u6761${notes.items.length > 3 ? \" \\xB7 \\u6700\\u8FD1 3 \\u6761\" : \"\"}` }) : h(\"text\", { text: \"\\u672C\\u671F\\u8FD8\\u6CA1\\u6709\\u590D\\u76D8\\u7B14\\u8BB0\\u3002\" }),\n      recent.map((item) => {\n        const chars = [...item.text];\n        return h(\n          \"stack\",\n          null,\n          h(\"text\", { text: item.day }),\n          h(\"text\", { text: chars.slice(0, 140).join(\"\") }),\n          chars.length > 140 && h(\"text\", { text: \"\\u663E\\u793A\\u524D 140 \\u5B57\\u7B26\\uFF0C\\u5B8C\\u6574\\u539F\\u6587\\u89C1\\u7B14\\u8BB0\\u3002\" })\n        );\n      }),\n      h(\"button\", { label: \"\\u67E5\\u770B\\u4E0E\\u7F16\\u8F91\\u7B14\\u8BB0\", action: \"open-notes\" })\n    );\n  }\n\n  // review-overview/finance.js\n  function Flow({ title, flow, currency }) {\n    const current = flowAmount(flow.current_minor, flow.current_records, currency);\n    const previous = flowAmount(flow.previous_minor, flow.previous_records, currency);\n    const rows = flow.categories.slice(0, 6).map((category) => ({\n      title: category.name,\n      value: money(category.current_minor, currency),\n      sub: `\\u524D\\u671F ${money(category.previous_minor, currency)}`\n    }));\n    return h(\n      \"stack\",\n      null,\n      h(\"metric\", { value: current, caption: title }),\n      h(\"text\", { text: `\\u524D\\u671F ${previous} \\xB7 \\u672C\\u671F ${flow.current_records} \\u7B14 / \\u524D\\u671F ${flow.previous_records} \\u7B14` }),\n      rows.length > 0 && h(\"list\", { items: rows }),\n      flow.category_count > rows.length && h(\"text\", { text: `\\u5DF2\\u5217 ${rows.length} / ${flow.category_count} \\u7C7B\\uFF0C\\u5B8C\\u6574\\u5206\\u7C7B\\u89C1\\u8D22\\u52A1\\u8BE6\\u60C5\\u3002` })\n    );\n  }\n  function NetWorth({ net }) {\n    if (net.status !== \"complete\") {\n      const reason = net.status === \"missing-rates\" ? `\\u7F3A\\u5C11\\u6C47\\u7387\\uFF1A${net.currencies.join(\"\\u3001\")}` : net.status === \"no-records\" ? \"\\u6CA1\\u6709\\u8DB3\\u591F\\u7684\\u8D44\\u4EA7\\u8BB0\\u5F55\\u3002\" : \"\\u5F53\\u524D\\u533A\\u95F4\\u65E0\\u6CD5\\u4F30\\u503C\\u3002\";\n      return h(\"text\", { text: `\\u51C0\\u8D44\\u4EA7\\u53D8\\u5316\\uFF1A${reason}` });\n    }\n    const c = net.contributions;\n    const components = [\n      [\"\\u6536\\u5165\", c.income_minor],\n      [\"\\u652F\\u51FA\", c.spending_minor],\n      [\"\\u6295\\u8D44\\u6536\\u76CA\", c.investment_minor],\n      [\"\\u671F\\u521D\\u5F55\\u5165\", c.openings_minor],\n      [\"\\u4F59\\u989D\\u8C03\\u6574\", c.adjustments_minor],\n      [\"\\u6C47\\u7387\", c.exchange_minor]\n    ].filter(([, minor]) => minor !== \"0\");\n    return h(\n      \"stack\",\n      null,\n      h(\"metric\", { value: signedMoney(net.change_minor, \"CNY\"), caption: \"\\u51C0\\u8D44\\u4EA7\\u53D8\\u5316\\uFF08CNY\\uFF09\" }),\n      h(\"text\", { text: `${money(net.start_minor, \"CNY\")} \\u2192 ${money(net.end_minor, \"CNY\")}` }),\n      components.length > 0 && h(\"list\", { items: components.map(([title, minor]) => ({ title, value: signedMoney(minor, \"CNY\") })) })\n    );\n  }\n  function Finance({ finance, currency, previous }) {\n    return h(\n      \"card\",\n      { title: \"\\u8D22\\u52A1\" },\n      h(\"text\", { text: `\\u5BF9\\u6BD4\\u671F\\u95F4\\uFF1A${span(previous)}` }),\n      h(Flow, { title: \"\\u5DF2\\u8BB0\\u5F55\\u652F\\u51FA\", flow: finance.spending, currency }),\n      finance.budget_minor !== null && h(\"text\", { text: `\\u6708\\u9884\\u7B97 ${money(finance.budget_minor, \"CNY\")}` }),\n      h(Flow, { title: \"\\u5DF2\\u8BB0\\u5F55\\u6536\\u5165\", flow: finance.income, currency }),\n      h(NetWorth, { net: finance.net_worth }),\n      h(\"button\", { label: \"\\u67E5\\u770B\\u8D22\\u52A1\\u8BE6\\u60C5\", action: \"open-finance\" })\n    );\n  }\n\n  // review-overview/health.js\n  function intake(stats) {\n    return measured(stats.average?.kcal ?? null, \"kcal/\\u65E5\");\n  }\n  function sleep(seconds) {\n    if (seconds === null) {\n      return \"\\u2014\";\n    }\n    const minutes = Math.round(seconds / 60);\n    return `${Math.floor(minutes / 60)} \\u5C0F\\u65F6 ${minutes % 60} \\u5206`;\n  }\n  function Recovery({ health }) {\n    const { current, previous } = health;\n    const now = current.recovery;\n    const prior = previous.recovery;\n    const rows = [\n      [\"\\u5E73\\u5747\\u7761\\u7720\", sleep(now.sleep_seconds), sleep(prior.sleep_seconds)],\n      [\"\\u7761\\u7720\\u8BC4\\u5206\", measured(now.sleep_score, \"\\u5206\"), measured(prior.sleep_score, \"\\u5206\")],\n      [\"\\u9759\\u606F\\u5FC3\\u7387\", measured(now.resting_hr, \"bpm\"), measured(prior.resting_hr, \"bpm\")],\n      [\"HRV\", measured(now.hrv_ms, \"ms\", 1), measured(prior.hrv_ms, \"ms\", 1)],\n      [\n        \"\\u8EAB\\u4F53\\u7535\\u91CF\\u5CF0\\u503C\",\n        measured(now.body_battery_high, \"\\u5206\"),\n        measured(prior.body_battery_high, \"\\u5206\")\n      ],\n      [\"\\u6B65\\u6570\", measured(now.steps, \"\\u6B65/\\u65E5\"), measured(prior.steps, \"\\u6B65/\\u65E5\")],\n      [\"\\u538B\\u529B\", measured(now.stress_avg, \"\\u5206\"), measured(prior.stress_avg, \"\\u5206\")],\n      [\"\\u65E5\\u5747\\u6D88\\u8017\", measured(now.burned_kcal, \"kcal\"), measured(prior.burned_kcal, \"kcal\")]\n    ].filter(([, value, before]) => value !== \"\\u2014\" || before !== \"\\u2014\");\n    return h(\n      \"stack\",\n      null,\n      h(\"text\", { text: `Garmin\\uFF1A\\u672C\\u671F ${now.measured_days} \\u5929 / \\u524D\\u671F ${prior.measured_days} \\u5929\\u6709\\u6062\\u590D\\u6570\\u636E\\uFF1B${health.garmin_covered ? \"\\u672C\\u671F\\u5DF2\\u8986\\u76D6\" : \"\\u672C\\u671F\\u540C\\u6B65\\u8986\\u76D6\\u4E0D\\u8DB3\"}${health.garmin_connected ? \"\" : \" \\xB7 \\u672A\\u8FDE\\u63A5\"}\\u3002` }),\n      rows.length > 0 && h(\"list\", { items: rows.map(([title, value, before]) => ({ title, value, sub: `\\u524D\\u671F ${before}` })) }),\n      (now.burned_days > 0 || prior.burned_days > 0) && h(\"text\", { text: `\\u6D88\\u8017\\u7EDF\\u8BA1\\uFF1A\\u672C\\u671F ${now.burned_days} \\u5929 / \\u524D\\u671F ${prior.burned_days} \\u5929\\u6709\\u5B8C\\u6574\\u6D88\\u8017\\u6570\\u636E\\u3002` })\n    );\n  }\n  function Health({ health, previous }) {\n    const { current, daily } = health;\n    const prior = health.previous;\n    const intakePoints = daily.map((row) => ({ day: row.day, value: row.kcal }));\n    const weightPoints = daily.map((row) => ({ day: row.day, value: row.weight_kg }));\n    return h(\n      \"card\",\n      { title: \"\\u8EAB\\u4F53\" },\n      h(\"text\", { text: `\\u524D\\u671F\\u5B8C\\u6574\\u533A\\u95F4\\uFF1A${span(previous)}` }),\n      h(\"metric\", { value: intake(current), caption: \"\\u5DF2\\u8BB0\\u5F55\\u65E5\\u65E5\\u5747\\u6444\\u5165\" }),\n      h(\"text\", { text: `\\u524D\\u671F ${intake(prior)} \\xB7 \\u672C\\u671F ${current.logged_days} \\u5929 / \\u524D\\u671F ${prior.logged_days} \\u5929\\u6709\\u996E\\u98DF\\u8BB0\\u5F55` }),\n      intakePoints.length >= 2 && intakePoints.some((point) => point.value !== null) && h(\"sparkline\", { label: \"\\u6BCF\\u65E5\\u6444\\u5165\", unit: \"kcal\", points: intakePoints }),\n      current.average !== null && h(\"list\", { items: [\n        { title: \"\\u86CB\\u767D\\u8D28\", value: measured(current.average.protein_g, \"g/\\u65E5\", 1) },\n        { title: \"\\u78B3\\u6C34\\u5316\\u5408\\u7269\", value: measured(current.average.carbs_g, \"g/\\u65E5\", 1) },\n        { title: \"\\u8102\\u80AA\", value: measured(current.average.fat_g, \"g/\\u65E5\", 1) }\n      ] }),\n      h(\"metric\", { value: weight(current.weight_change_kg), caption: \"\\u4F53\\u91CD\\u53D8\\u5316\" }),\n      h(\"text\", { text: `\\u524D\\u671F ${weight(prior.weight_change_kg)} \\xB7 \\u672C\\u671F ${current.weight_days} \\u5929 / \\u524D\\u671F ${prior.weight_days} \\u5929\\u6709\\u4F53\\u91CD\\u89C2\\u6D4B` }),\n      weightPoints.length >= 2 && weightPoints.some((point) => point.value !== null) && h(\"sparkline\", { label: \"\\u5B9E\\u6D4B\\u4F53\\u91CD\", unit: \"kg\", points: weightPoints }),\n      h(Recovery, { health }),\n      h(\"button\", { label: \"\\u67E5\\u770B\\u8EAB\\u4F53\\u8BE6\\u60C5\", action: \"open-body\" })\n    );\n  }\n\n  // review-overview/views.js\n  function ReviewDenied() {\n    return h(\"text\", { text: \"\\u8BF7\\u5728\\u6269\\u5C55\\u6743\\u9650\\u4E2D\\u5141\\u8BB8\\u8BFB\\u53D6\\u56DE\\u987E\\u6C47\\u603B\\uFF0C\\u624D\\u80FD\\u67E5\\u770B\\u6240\\u9009\\u671F\\u95F4\\u7684\\u8BB0\\u5F55\\u3002\" });\n  }\n  function Period({ summary }) {\n    const selection = summary.selection;\n    return h(\n      \"card\",\n      { title: \"\\u56DE\\u987E\\u671F\\u95F4\" },\n      h(\"control\", { control: {\n        key: PERIOD_KEY,\n        binding: \"state\",\n        label: \"\\u671F\\u95F4\",\n        value: periodKey(selection),\n        spec: { type: \"chips\", options: periodOptions(selection) }\n      } }),\n      h(\"text\", { text: `${periodLabel(selection)} \\xB7 ${span(summary.current)}${selection.back === 0 ? \" \\xB7 \\u8FDB\\u884C\\u4E2D\" : \"\"}` }),\n      selection.back < MAX_BACK && h(\"button\", { label: \"\\u8F83\\u65E9\\u4E00\\u671F\", action: \"older\" }),\n      selection.back > 0 && h(\"button\", { label: \"\\u8F83\\u8FD1\\u4E00\\u671F\", action: \"newer\" }),\n      h(\"control\", { control: {\n        key: CURRENCY_KEY,\n        binding: \"state\",\n        label: \"\\u91D1\\u989D\\u5E01\\u79CD\",\n        value: selection.currency,\n        spec: {\n          type: \"chips\",\n          options: [\n            { value: \"CNY\", label: \"CNY\" },\n            { value: \"HKD\", label: \"HKD\" },\n            { value: \"USD\", label: \"USD\" }\n          ]\n        }\n      } })\n    );\n  }\n  function Figures({ summary }) {\n    const { finance, health, selection } = summary;\n    return h(\n      \"stack\",\n      null,\n      h(\"list\", { items: [\n        {\n          title: \"\\u652F\\u51FA\",\n          value: finance ? flowAmount(finance.spending.current_minor, finance.spending.current_records, selection.currency) : \"\\u2014\"\n        },\n        {\n          title: \"\\u51C0\\u8D44\\u4EA7\\u53D8\\u5316\",\n          value: finance?.net_worth.status === \"complete\" ? signedMoney(finance.net_worth.change_minor, \"CNY\") : \"\\u2014\"\n        },\n        { title: \"\\u4F53\\u91CD\\u53D8\\u5316\", value: weight(health?.current.weight_change_kg ?? null) },\n        {\n          title: \"\\u65E5\\u5747\\u6444\\u5165\",\n          sub: \"\\u4EC5\\u8BB0\\u5F55\\u65E5\",\n          value: measured(health?.current.average?.kcal ?? null, \"kcal\")\n        }\n      ] }),\n      h(\"button\", { label: \"\\u6253\\u5F00 AI \\u56DE\\u987E\\u4E0E\\u8FFD\\u95EE\", action: \"open-reading\" })\n    );\n  }\n  function ReviewPage({ summary }) {\n    return h(\n      \"stack\",\n      null,\n      h(Period, { summary }),\n      h(Figures, { summary }),\n      summary.finance && h(Finance, { finance: summary.finance, currency: summary.selection.currency, previous: summary.previous }),\n      summary.health && h(Health, { health: summary.health, previous: summary.previous_full }),\n      summary.events && h(Events, { events: summary.events, previous: summary.previous_full }),\n      summary.notes && h(Notes, { notes: summary.notes })\n    );\n  }\n\n  // review-overview/index.js\n  var AREAS = {\n    \"open-finance\": \"finance\",\n    \"open-body\": \"body\",\n    \"open-events\": \"events\",\n    \"open-notes\": \"notes\",\n    \"open-reading\": \"reading\"\n  };\n  function query(selection, state) {\n    return {\n      effect: { type: \"query\", id: \"review\", query: { type: \"review-summary\", selection } },\n      state: changed(selection, state)\n    };\n  }\n  function handle(request) {\n    if (request.type !== \"view\" || request.slot !== \"extension-page\") {\n      throw new Error(\"Unsupported invocation\");\n    }\n    const { api, slot } = request;\n    if (!api.can(\"read-review\")) {\n      return { views: [{ slot, view: ReviewDenied() }] };\n    }\n    const selection = selected(api.state);\n    const event = api.event;\n    if (event?.type === \"action\") {\n      if (event.id === \"older\" && selection.back < MAX_BACK) {\n        return query({ ...selection, back: selection.back + 1 }, api.state);\n      }\n      if (event.id === \"newer\" && selection.back > 0) {\n        return query({ ...selection, back: selection.back - 1 }, api.state);\n      }\n      const area = AREAS[event.id];\n      if (area) {\n        return { effect: { type: \"command\", command: { type: \"open-review\", area, selection } } };\n      }\n    }\n    if (event?.type === \"query-result\" && event.id === \"review\" && event.query === \"review-summary\") {\n      if (!matches(selection, event.value.selection)) {\n        throw new Error(\"Unexpected review selection\");\n      }\n      return { views: [{ slot, view: ReviewPage({ summary: event.value }) }] };\n    }\n    return query(selection, api.state);\n  }\n  return __toCommonJS(extension_entry_exports);\n})();\n\n  return extensionModule.handle(request);\n}\n",
+  "script": "\"use strict\";\nfunction handle(request) {\nvar extensionModule = (() => {\n  var __defProp = Object.defineProperty;\n  var __getOwnPropDesc = Object.getOwnPropertyDescriptor;\n  var __getOwnPropNames = Object.getOwnPropertyNames;\n  var __hasOwnProp = Object.prototype.hasOwnProperty;\n  var __export = (target, all) => {\n    for (var name in all)\n      __defProp(target, name, { get: all[name], enumerable: true });\n  };\n  var __copyProps = (to, from, except, desc) => {\n    if (from && typeof from === \"object\" || typeof from === \"function\") {\n      for (let key of __getOwnPropNames(from))\n        if (!__hasOwnProp.call(to, key) && key !== except)\n          __defProp(to, key, { get: () => from[key], enumerable: !(desc = __getOwnPropDesc(from, key)) || desc.enumerable });\n    }\n    return to;\n  };\n  var __toCommonJS = (mod) => __copyProps(__defProp({}, \"__esModule\", { value: true }), mod);\n\n  // extension-entry.js\n  var extension_entry_exports = {};\n  __export(extension_entry_exports, {\n    handle: () => handle\n  });\n\n  // review-overview/selection.js\n  var MAX_BACK = 120;\n  var PERIOD_KEY = \"period-selection\";\n  var CURRENCY_KEY = \"currency\";\n  function periodKey(selection) {\n    return `${selection.period}-${selection.back}`;\n  }\n  var DEFAULT_SELECTION = { period: \"week\", back: 1, currency: \"CNY\" };\n  function detail(scope) {\n    if (scope.type !== \"feature\") {\n      return null;\n    }\n    const { route, params } = scope;\n    const { period, back, currency } = params;\n    if (route !== \"finance\" && route !== \"body\" && route !== \"events\" || period !== \"week\" && period !== \"month\" || typeof back !== \"number\" || !Number.isInteger(back) || back < 0 || back > MAX_BACK || currency !== \"CNY\" && currency !== \"USD\" && currency !== \"HKD\") {\n      throw new Error(\"Invalid Review feature selection\");\n    }\n    return { route, selection: { period, back, currency } };\n  }\n  function selected(state, fallback = DEFAULT_SELECTION) {\n    const stored = state[PERIOD_KEY];\n    const match = typeof stored === \"string\" ? /^(week|month)-(0|[1-9]\\d{0,2})$/.exec(stored) : null;\n    const back = match ? Number(match[2]) : fallback.back;\n    const period = !match ? fallback.period : match[1] === \"month\" ? \"month\" : \"week\";\n    const c = state[CURRENCY_KEY];\n    const currency = c === \"CNY\" || c === \"HKD\" || c === \"USD\" ? c : fallback.currency;\n    return back <= MAX_BACK ? { period, back, currency } : { ...fallback, currency };\n  }\n  function changed(selection, state) {\n    return { ...state, [PERIOD_KEY]: periodKey(selection), [CURRENCY_KEY]: selection.currency };\n  }\n  function matches(a, b) {\n    return a.period === b.period && a.back === b.back && a.currency === b.currency;\n  }\n  function periodLabel(selection) {\n    if (selection.period === \"week\") {\n      return selection.back === 0 ? \"\\u672C\\u5468\" : selection.back === 1 ? \"\\u4E0A\\u5468\" : `\\u524D ${selection.back} \\u5468`;\n    }\n    return selection.back === 0 ? \"\\u672C\\u6708\" : selection.back === 1 ? \"\\u4E0A\\u6708\" : `\\u524D ${selection.back} \\u6708`;\n  }\n  function periodOptions(selection) {\n    const options = [\n      { value: \"week-0\", label: \"\\u672C\\u5468\" },\n      { value: \"week-1\", label: \"\\u4E0A\\u5468\" },\n      { value: \"month-1\", label: \"\\u4E0A\\u6708\" }\n    ];\n    if (!options.some((option) => option.value === periodKey(selection))) {\n      options.push({ value: periodKey(selection), label: periodLabel(selection) });\n    }\n    return options;\n  }\n  function monthBack(today, end) {\n    return (Number(today.slice(0, 4)) - Number(end.slice(0, 4))) * 12 + Number(today.slice(5, 7)) - Number(end.slice(5, 7));\n  }\n\n  // sdk/ui.js\n  function append(children, nodes) {\n    for (const child of children) {\n      if (Array.isArray(child)) {\n        append(child, nodes);\n      } else if (child) {\n        nodes.push(child);\n      }\n    }\n  }\n  function h(tag, attributes, ...children) {\n    const { children: supplied, ...props } = attributes ?? {};\n    const nodes = [];\n    append(children.length ? children : [supplied], nodes);\n    if (typeof tag === \"function\") {\n      return tag({\n        ...props,\n        ...children.length || supplied !== void 0 ? { children: nodes } : {}\n      });\n    }\n    if (tag === \"card\" || tag === \"stack\") {\n      return { ...props, type: tag, children: nodes };\n    }\n    if (nodes.length) {\n      throw new Error(\"This view node does not accept children\");\n    }\n    return { ...props, type: tag };\n  }\n\n  // sdk/dates.js\n  function shiftDay(day, offset) {\n    const date = /* @__PURE__ */ new Date(`${day}T00:00:00Z`);\n    date.setUTCDate(date.getUTCDate() + offset);\n    return date.toISOString().slice(0, 10);\n  }\n\n  // sdk/format.js\n  function minorParts(minor) {\n    const negative = minor.startsWith(\"-\");\n    const digits = (negative ? minor.slice(1) : minor).padStart(3, \"0\");\n    const major = digits.slice(0, -2).replace(/\\B(?=(\\d{3})+(?!\\d))/g, \",\");\n    return {\n      sign: negative ? \"\\u2212\" : \"\",\n      decimal: `${major}.${digits.slice(-2)}`\n    };\n  }\n  function formatNativeAmount(minor, currency) {\n    const { sign, decimal } = minorParts(minor);\n    return `${currency} ${sign}${decimal}`;\n  }\n\n  // review-overview/format.js\n  function money(minor, currency) {\n    return formatNativeAmount(minor, currency);\n  }\n  function signedMoney(minor, currency) {\n    const formatted = money(minor, currency);\n    return minor !== \"0\" && !minor.startsWith(\"-\") ? formatted.replace(`${currency} `, `${currency} +`) : formatted;\n  }\n  function flowAmount(minor, records, currency) {\n    return records > 0 ? money(minor, currency) : \"\\u2014\";\n  }\n  function span(value) {\n    return `${value.from} \\u2014 ${value.to}`;\n  }\n  function weight(value) {\n    return value === null ? \"\\u2014\" : `${value < 0 ? \"\\u2212\" : \"+\"}${Math.abs(value).toFixed(1)} kg`;\n  }\n  function measured(value, unit, decimals = 0) {\n    return value === null ? \"\\u2014\" : `${value.toFixed(decimals)} ${unit}`;\n  }\n  function chartMinor(minor) {\n    const value = BigInt(minor);\n    const magnitude = value < 0n ? -value : value;\n    return magnitude <= 1000000000000n ? Number(magnitude) : null;\n  }\n  function short(text, limit) {\n    const chars = [...text];\n    return chars.length <= limit ? text : `${chars.slice(0, limit - 1).join(\"\")}\\u2026`;\n  }\n\n  // review-overview/activity.js\n  function eventAmount(value, unit) {\n    return unit === \"\" ? value : `${value} ${short(unit, Math.max(1, 150 - [...value].length))}`;\n  }\n  function Events({ events, previous }) {\n    const rows = events.items.slice(0, 3).map((item) => ({\n      title: item.name,\n      value: eventAmount(item.current, item.unit),\n      sub: `\\u524D\\u671F ${eventAmount(item.previous, item.unit)}`\n    }));\n    return h(\n      \"card\",\n      { title: \"\\u4E8B\\u4EF6\" },\n      rows.length > 0 ? h(\n        \"stack\",\n        null,\n        h(\"text\", { text: `\\u524D\\u671F\\u5B8C\\u6574\\u533A\\u95F4\\uFF1A${span(previous)}` }),\n        h(\"list\", { items: rows }),\n        events.total > rows.length && h(\"text\", { text: `\\u5DF2\\u5217 ${rows.length} / ${events.total} \\u4E2A\\u4E8B\\u4EF6\\u7C7B\\u578B\\uFF0C\\u5B8C\\u6574\\u8BB0\\u5F55\\u89C1\\u4E8B\\u4EF6\\u8BE6\\u60C5\\u3002` })\n      ) : h(\"text\", { text: \"\\u6240\\u9009\\u671F\\u95F4\\u6CA1\\u6709\\u53EF\\u663E\\u793A\\u7684\\u4E8B\\u4EF6\\u7C7B\\u578B\\u3002\" }),\n      h(\"button\", { label: \"\\u67E5\\u770B\\u4E8B\\u4EF6\\u8BE6\\u60C5\", action: \"open-events\" })\n    );\n  }\n  var EVENT_PAGE_SIZE = 8;\n  function EventSeries({ item, summary }) {\n    const days = item.daily.map((value, index) => ({\n      day: shiftDay(summary.current.from, index),\n      value\n    }));\n    const chartValues = days.map((day) => chartMinor(day.value));\n    const safe = chartValues.every((value) => value !== null);\n    const rows = days.filter((day) => day.value !== \"0\").map((day) => ({ title: day.day, value: eventAmount(day.value, item.unit) }));\n    return h(\n      \"card\",\n      { title: item.name },\n      h(\"text\", { text: item.owner_name }),\n      item.unit !== \"\" && h(\"text\", { text: item.unit }),\n      h(\"metric\", { value: eventAmount(item.current, item.unit), caption: \"\\u672C\\u671F\" }),\n      h(\"text\", { text: `\\u524D\\u671F ${eventAmount(item.previous, item.unit)}` }),\n      safe && days.length >= 2 && summary.selection.period === \"week\" && h(\"sparkline\", { label: \"\\u6BCF\\u65E5\\u4E8B\\u4EF6\\u8BA1\\u6570\", unit: short(item.unit.trim(), 12) || \"\\u6B21\\u6570\", points: days.map((day, index) => ({ day: day.day, value: chartValues[index] })) }),\n      safe && summary.selection.period === \"month\" && h(\"calendar-heatmap\", { label: \"\\u6708\\u5EA6\\u4E8B\\u4EF6\\u5206\\u5E03\", unit: short(item.unit.trim(), 12) || \"\\u6B21\\u6570\", start: summary.current.from, values: chartValues, max: Math.max(1, ...chartValues.map((v) => v ?? 0)) }),\n      !safe && h(\"text\", { text: \"\\u8BA1\\u6570\\u8D85\\u51FA\\u56FE\\u5F62\\u7CBE\\u786E\\u8303\\u56F4\\uFF0C\\u4EE5\\u4E0B\\u4FDD\\u7559\\u5B9E\\u9645\\u8BA1\\u6570\\u3002\" }),\n      rows.length > 0 ? h(\n        \"stack\",\n        null,\n        h(\"list\", { items: rows.slice(0, 16) }),\n        rows.length > 16 && h(\"list\", { items: rows.slice(16) }),\n        rows.length < days.length && h(\"text\", { text: \"\\u5176\\u4F59\\u65E5\\u671F\\u8BA1\\u6570\\u4E3A 0\\u3002\" })\n      ) : h(\"text\", { text: \"\\u672C\\u671F\\u5404\\u65E5\\u8BA1\\u6570\\u5747\\u4E3A 0\\u3002\" })\n    );\n  }\n  function EventsDetail({ summary, state }) {\n    const events = summary.events;\n    if (!events) {\n      return h(\"text\", { text: \"\\u5F53\\u524D\\u6CA1\\u6709\\u83B7\\u5F97\\u4E8B\\u4EF6\\u6C47\\u603B\\u3002\" });\n    }\n    const pages = Math.max(1, Math.ceil(events.items.length / EVENT_PAGE_SIZE));\n    const stored = state[\"event-page\"];\n    const page = typeof stored === \"number\" && Number.isInteger(stored) && stored >= 0 ? Math.min(stored, pages - 1) : 0;\n    const items = events.items.slice(page * EVENT_PAGE_SIZE, (page + 1) * EVENT_PAGE_SIZE);\n    const selected2 = items.find((item) => item.owner === state[\"event-owner\"] && item.kind === state[\"event-kind\"]) ?? items[0];\n    return h(\n      \"stack\",\n      null,\n      h(\"text\", { text: `\\u524D\\u671F\\u5B8C\\u6574\\u533A\\u95F4\\uFF1A${span(summary.previous_full)}` }),\n      h(\n        \"card\",\n        { title: \"\\u4E8B\\u4EF6\\u7C7B\\u578B\" },\n        h(\"text\", { text: `${events.total} \\u4E2A\\u7C7B\\u578B${events.total > events.items.length ? ` \\xB7 \\u5F53\\u524D\\u6C47\\u603B\\u63D0\\u4F9B ${events.items.length} \\u4E2A` : \"\"}` }),\n        items.length > 0 ? h(\"list\", { items: items.map((item) => ({\n          title: item.name,\n          value: eventAmount(item.current, item.unit),\n          sub: short(item.owner_name, 140)\n        })) }) : h(\"text\", { text: \"\\u6240\\u9009\\u671F\\u95F4\\u6CA1\\u6709\\u53EF\\u663E\\u793A\\u7684\\u4E8B\\u4EF6\\u7C7B\\u578B\\u3002\" }),\n        items.map((item, i) => h(\"button\", { label: `${item === selected2 ? \"\\u5DF2\\u9009 \\xB7 \" : \"\\u67E5\\u770B \\xB7 \"}${short(item.name, 52)}`, action: `event-select-${i}`, payload: { owner: item.owner, kind: item.kind } })),\n        page > 0 && h(\"button\", { label: \"\\u4E0A\\u4E00\\u9875\\u4E8B\\u4EF6\", action: \"event-page-prev\", payload: { page: page - 1 } }),\n        page + 1 < pages && h(\"button\", { label: \"\\u4E0B\\u4E00\\u9875\\u4E8B\\u4EF6\", action: \"event-page-next\", payload: { page: page + 1 } }),\n        pages > 1 && h(\"text\", { text: `\\u7B2C ${page + 1} / ${pages} \\u9875` })\n      ),\n      selected2 && h(EventSeries, { item: selected2, summary }),\n      h(\"button\", { label: \"\\u6253\\u5F00\\u539F\\u751F\\u4E8B\\u4EF6\\u4E0E\\u6269\\u5C55 \\xB7 \\u8BE6\\u7EC6\\u8BB0\\u5F55\\u53CA\\u5173\\u8054\", action: \"open-native\" })\n    );\n  }\n  function Notes({ notes }) {\n    const recent = [...notes.items].reverse().slice(0, 3);\n    return h(\n      \"card\",\n      { title: \"\\u590D\\u76D8\\u7B14\\u8BB0\" },\n      recent.length > 0 ? h(\"text\", { text: `\\u672C\\u671F ${notes.items.length} \\u6761${notes.items.length > 3 ? \" \\xB7 \\u6700\\u8FD1 3 \\u6761\" : \"\"}` }) : h(\"text\", { text: \"\\u672C\\u671F\\u8FD8\\u6CA1\\u6709\\u590D\\u76D8\\u7B14\\u8BB0\\u3002\" }),\n      recent.map((item) => {\n        const chars = [...item.text];\n        return h(\n          \"stack\",\n          null,\n          h(\"text\", { text: item.day }),\n          h(\"text\", { text: chars.slice(0, 140).join(\"\") }),\n          chars.length > 140 && h(\"text\", { text: \"\\u663E\\u793A\\u524D 140 \\u5B57\\u7B26\\uFF0C\\u5B8C\\u6574\\u539F\\u6587\\u89C1\\u7B14\\u8BB0\\u3002\" })\n        );\n      }),\n      h(\"button\", { label: \"\\u67E5\\u770B\\u4E0E\\u7F16\\u8F91\\u7B14\\u8BB0\", action: \"open-notes\" })\n    );\n  }\n\n  // review-overview/cashflow.js\n  function chart(flow) {\n    const total = chartMinor(flow.total_minor);\n    if (total === null || total === 0) {\n      return null;\n    }\n    const sources = [...flow.sources];\n    if (flow.drawn_minor !== \"0\") {\n      sources.push({ label: \"\\u52A8\\u7528\\u7ED3\\u4F59\", minor: flow.drawn_minor, count: 1 });\n    }\n    const uses = [...flow.uses];\n    if (flow.buys_minor !== \"0\") {\n      uses.push({ label: \"\\u4E70\\u5165\\u6301\\u4ED3\", minor: flow.buys_minor, count: 1 });\n    }\n    if (flow.kept_minor !== \"0\") {\n      uses.push({ label: \"\\u7559\\u5B58\", minor: flow.kept_minor, count: 1 });\n    }\n    const nodes = (buckets, prefix) => buckets.map((item, i) => ({\n      key: `${prefix}-${i}`,\n      label: short(item.label, 40),\n      value: Number(item.minor)\n    }));\n    const left = nodes(sources, \"source\");\n    const right = nodes(uses, \"use\");\n    const middle = [{ key: \"month\", label: \"\\u672C\\u6708\", value: total }];\n    const links = [\n      ...left.map((node) => ({ from: node.key, to: \"month\", value: node.value })),\n      ...right.map((node) => ({ from: \"month\", to: node.key, value: node.value }))\n    ];\n    return { columns: [left, middle, right], links };\n  }\n  function bucketRows(buckets, currency) {\n    return buckets.map((item) => ({\n      title: item.label,\n      ...item.count > 1 ? { sub: `${item.count} \\u7C7B\\u5F52\\u5E76` } : {},\n      value: money(item.minor, currency)\n    }));\n  }\n  function CashFlow({ summary, today }) {\n    const flow = summary.finance?.cash_flow ?? null;\n    const currency = summary.selection.currency;\n    if (summary.selection.period !== \"month\") {\n      return h(\n        \"card\",\n        { title: \"\\u8D44\\u91D1\\u6D41\\u5411\" },\n        h(\"text\", { text: \"\\u6309\\u6240\\u9009\\u5468\\u7ED3\\u675F\\u65E5\\u671F\\u6240\\u5728\\u7684\\u6708\\u4EFD\\u67E5\\u770B\\u8D44\\u91D1\\u6D41\\u3002\" }),\n        h(\"button\", { label: \"\\u67E5\\u770B\\u672C\\u5468\\u6240\\u5C5E\\u6708\\u4EFD\\u8D44\\u91D1\\u6D41\", action: \"show-month-flow\", payload: { back: monthBack(today, summary.current.to) } })\n      );\n    }\n    if (flow?.status !== \"complete\") {\n      return h(\n        \"card\",\n        { title: \"\\u8D44\\u91D1\\u6D41\\u5411\" },\n        h(\"text\", { text: flow?.status === \"empty\" ? \"\\u672C\\u6708\\u6CA1\\u6709\\u53EF\\u5F52\\u5165\\u8D44\\u91D1\\u6D41\\u5411\\u7684\\u6536\\u652F\\u6216\\u4E70\\u5165\\u3002\" : \"\\u672C\\u6708\\u8D44\\u91D1\\u6D41\\u5411\\u6682\\u4E0D\\u53EF\\u7528\\u3002\" })\n      );\n    }\n    const geometry = chart(flow);\n    const sourceRows = bucketRows(flow.sources, currency);\n    if (flow.drawn_minor !== \"0\") {\n      sourceRows.push({ title: \"\\u52A8\\u7528\\u7ED3\\u4F59\", value: money(flow.drawn_minor, currency) });\n    }\n    const useRows = bucketRows(flow.uses, currency);\n    if (flow.buys_minor !== \"0\") {\n      useRows.push({ title: \"\\u4E70\\u5165\\u6301\\u4ED3\", value: money(flow.buys_minor, currency) });\n    }\n    if (flow.kept_minor !== \"0\") {\n      useRows.push({ title: \"\\u7559\\u5B58\", value: money(flow.kept_minor, currency) });\n    }\n    return h(\n      \"card\",\n      { title: \"\\u8D44\\u91D1\\u6D41\\u5411\" },\n      h(\"metric\", { value: money(flow.total_minor, currency), caption: \"\\u8D44\\u91D1\\u6D41\\u5411\\u603B\\u989D\" }),\n      h(\"text\", { text: `\\u6536\\u5165 ${money(flow.source_minor, currency)} \\xB7 \\u52A8\\u7528\\u7ED3\\u4F59 ${money(flow.drawn_minor, currency)}` }),\n      geometry ? h(\"sankey\", { label: \"\\u672C\\u6708\\u8D44\\u91D1\\u6D41\\u5411\", unit: currency, currency, columns: geometry.columns, links: geometry.links }) : h(\"text\", { text: \"\\u91D1\\u989D\\u8D85\\u51FA\\u56FE\\u5F62\\u7CBE\\u786E\\u8303\\u56F4\\uFF0C\\u4EE5\\u4E0B\\u4FDD\\u7559\\u5B8C\\u6574\\u91D1\\u989D\\u3002\" }),\n      h(\"text\", { text: `\\u6765\\u6E90\\uFF08${flow.source_count} \\u4E2A\\u5206\\u7C7B\\uFF09` }),\n      h(\"list\", { items: sourceRows }),\n      h(\"text\", { text: `\\u7528\\u9014\\uFF08${flow.use_count} \\u4E2A\\u5206\\u7C7B\\uFF09` }),\n      h(\"list\", { items: useRows }),\n      h(\"text\", { text: \"\\u6765\\u81EA\\u5DF2\\u786E\\u8BA4\\u7684\\u6536\\u652F\\u53CA\\u6301\\u4ED3\\u4E70\\u5165\\uFF0C\\u8F6C\\u8D26\\u4E0D\\u8BA1\\u5165\\u3002\\u5F52\\u5E76\\u9879\\u5305\\u542B\\u5176\\u5168\\u90E8\\u91D1\\u989D\\u3002\" })\n    );\n  }\n\n  // review-overview/finance.js\n  function compare(flow, currency) {\n    const previous = flowAmount(flow.previous_minor, flow.previous_records, currency);\n    return `\\u524D\\u671F ${previous} \\xB7 \\u672C\\u671F ${flow.current_records} \\u7B14 / \\u524D\\u671F ${flow.previous_records} \\u7B14`;\n  }\n  function netReason(net) {\n    return net.status === \"missing-rates\" ? `\\u7F3A\\u5C11\\u6C47\\u7387\\uFF1A${net.currencies.join(\"\\u3001\")}` : net.status === \"no-records\" ? \"\\u6CA1\\u6709\\u8DB3\\u591F\\u7684\\u8D44\\u4EA7\\u8BB0\\u5F55\\u3002\" : \"\\u5F53\\u524D\\u533A\\u95F4\\u65E0\\u6CD5\\u4F30\\u503C\\u3002\";\n  }\n  function NetWorth({ net }) {\n    if (net.status !== \"complete\") {\n      return h(\n        \"card\",\n        { title: \"\\u51C0\\u8D44\\u4EA7\\u53D8\\u5316\\uFF08CNY\\uFF09\" },\n        h(\"text\", { text: netReason(net) })\n      );\n    }\n    const c = net.contributions;\n    const components = [\n      [\"\\u6536\\u5165\", c.income_minor],\n      [\"\\u652F\\u51FA\", c.spending_minor],\n      [\"\\u6295\\u8D44\\u6536\\u76CA\", c.investment_minor],\n      [\"\\u671F\\u521D\\u5F55\\u5165\", c.openings_minor],\n      [\"\\u4F59\\u989D\\u8C03\\u6574\", c.adjustments_minor],\n      [\"\\u6C47\\u7387\", c.exchange_minor]\n    ].filter(([, minor]) => minor !== \"0\");\n    return h(\n      \"card\",\n      { title: \"\\u51C0\\u8D44\\u4EA7\\u53D8\\u5316\\uFF08CNY\\uFF09\" },\n      h(\"metric\", { value: signedMoney(net.change_minor, \"CNY\") }),\n      h(\"text\", { text: `${money(net.start_minor, \"CNY\")} \\u2192 ${money(net.end_minor, \"CNY\")}` }),\n      components.length > 0 && h(\"list\", { items: components.map(([title, minor]) => ({ title, value: signedMoney(minor, \"CNY\") })) })\n    );\n  }\n  function CategoryFlow({ title, actionPrefix, flow, currency }) {\n    const rows = flow.categories.slice(0, 6);\n    const pairs = rows.flatMap((row) => [\n      { label: `${short(row.name, 100)} \\xB7 \\u672C\\u671F`, minor: row.current_minor },\n      { label: `${short(row.name, 100)} \\xB7 \\u524D\\u671F`, minor: row.previous_minor }\n    ]);\n    const values = pairs.map((p) => chartMinor(p.minor));\n    const safe = values.every((v) => v !== null);\n    const max = Math.max(0, ...values.map((v) => v ?? 0));\n    const bars = safe && max > 0 ? pairs.map((p, i) => ({\n      label: p.label,\n      value: values[i],\n      max,\n      display: money(p.minor, currency)\n    })) : null;\n    return h(\n      \"card\",\n      { title },\n      h(\"metric\", { value: flowAmount(flow.current_minor, flow.current_records, currency) }),\n      h(\"text\", { text: compare(flow, currency) }),\n      bars && h(\"bars\", { items: bars }),\n      bars && pairs.some((pair) => pair.minor.startsWith(\"-\")) && h(\"text\", { text: \"\\u6761\\u5F62\\u957F\\u5EA6\\u8868\\u793A\\u7EDD\\u5BF9\\u503C\\uFF1B\\u8D1F\\u53F7\\u4FDD\\u7559\\u9000\\u6B3E\\u6216\\u51B2\\u56DE\\u51C0\\u989D\\u3002\" }),\n      !safe && h(\"text\", { text: \"\\u91D1\\u989D\\u8D85\\u51FA\\u56FE\\u5F62\\u7CBE\\u786E\\u8303\\u56F4\\uFF0C\\u4EE5\\u4E0B\\u4FDD\\u7559\\u5B8C\\u6574\\u91D1\\u989D\\u3002\" }),\n      rows.length > 0 && h(\"list\", { items: rows.map((row) => ({\n        title: row.name,\n        value: money(row.current_minor, currency),\n        sub: `\\u524D\\u671F ${money(row.previous_minor, currency)}`\n      })) }),\n      rows.map((row, index) => actionPrefix === \"spend\" && row.current_minor !== \"0\" && h(\"button\", { label: `\\u67E5\\u770B\\u5206\\u7C7B \\xB7 ${short(row.name, 52)}`, action: `category-${actionPrefix}-${index}`, payload: { account: row.account } })),\n      flow.category_count > rows.length && h(\"text\", { text: `\\u5DF2\\u5217 ${rows.length} / ${flow.category_count} \\u7C7B\\uFF0C\\u5B8C\\u6574\\u5206\\u7C7B\\u89C1\\u539F\\u751F\\u8D22\\u52A1\\u3002` })\n    );\n  }\n  function Finance({ finance, currency, previous }) {\n    return h(\n      \"card\",\n      { title: \"\\u8D22\\u52A1\" },\n      h(\"text\", { text: `\\u5BF9\\u6BD4\\u671F\\u95F4\\uFF1A${span(previous)}` }),\n      h(\"list\", { items: [\n        {\n          title: \"\\u5DF2\\u8BB0\\u5F55\\u652F\\u51FA\",\n          value: flowAmount(finance.spending.current_minor, finance.spending.current_records, currency),\n          sub: compare(finance.spending, currency)\n        },\n        {\n          title: \"\\u5DF2\\u8BB0\\u5F55\\u6536\\u5165\",\n          value: flowAmount(finance.income.current_minor, finance.income.current_records, currency),\n          sub: compare(finance.income, currency)\n        }\n      ] }),\n      finance.budget_minor !== null && h(\"text\", { text: `\\u6708\\u9884\\u7B97 ${money(finance.budget_minor, \"CNY\")}` }),\n      finance.net_worth.status !== \"complete\" && h(\"text\", { text: `\\u51C0\\u8D44\\u4EA7\\u53D8\\u5316\\uFF1A${netReason(finance.net_worth)}` }),\n      h(\"button\", { label: \"\\u67E5\\u770B\\u8D22\\u52A1\\u8BE6\\u60C5\", action: \"open-finance\" })\n    );\n  }\n  function FinanceDetail({ summary, today }) {\n    const finance = summary.finance;\n    const currency = summary.selection.currency;\n    if (!finance) {\n      return h(\"text\", { text: \"\\u5F53\\u524D\\u6CA1\\u6709\\u83B7\\u5F97\\u8D22\\u52A1\\u6C47\\u603B\\u3002\" });\n    }\n    return h(\n      \"stack\",\n      null,\n      h(\"text\", { text: `\\u5BF9\\u6BD4\\u671F\\u95F4\\uFF1A${span(summary.previous)}` }),\n      h(CategoryFlow, { title: \"\\u5DF2\\u8BB0\\u5F55\\u652F\\u51FA\", actionPrefix: \"spend\", flow: finance.spending, currency }),\n      finance.budget_minor !== null && h(\"text\", { text: `\\u6708\\u9884\\u7B97 ${money(finance.budget_minor, \"CNY\")}` }),\n      h(CategoryFlow, { title: \"\\u5DF2\\u8BB0\\u5F55\\u6536\\u5165\", actionPrefix: \"income\", flow: finance.income, currency }),\n      h(CashFlow, { summary, today }),\n      h(NetWorth, { net: finance.net_worth }),\n      h(\"button\", { label: \"\\u6253\\u5F00\\u539F\\u751F\\u8D22\\u52A1 \\xB7 \\u5B8C\\u6574\\u5206\\u7C7B\\u4E0E\\u9884\\u7B97\", action: \"open-native\" })\n    );\n  }\n\n  // review-overview/health.js\n  function intake(stats) {\n    return measured(stats.average?.kcal ?? null, \"kcal/\\u65E5\");\n  }\n  function sleep(seconds) {\n    if (seconds === null) {\n      return \"\\u2014\";\n    }\n    const minutes = Math.round(seconds / 60);\n    return `${Math.floor(minutes / 60)} \\u5C0F\\u65F6 ${minutes % 60} \\u5206`;\n  }\n  function Recovery({ health }) {\n    const { current, previous } = health;\n    const now = current.recovery;\n    const prior = previous.recovery;\n    const rows = [\n      [\"\\u5E73\\u5747\\u7761\\u7720\", sleep(now.sleep_seconds), sleep(prior.sleep_seconds)],\n      [\"\\u7761\\u7720\\u8BC4\\u5206\", measured(now.sleep_score, \"\\u5206\"), measured(prior.sleep_score, \"\\u5206\")],\n      [\"\\u9759\\u606F\\u5FC3\\u7387\", measured(now.resting_hr, \"bpm\"), measured(prior.resting_hr, \"bpm\")],\n      [\"HRV\", measured(now.hrv_ms, \"ms\", 1), measured(prior.hrv_ms, \"ms\", 1)],\n      [\n        \"\\u8EAB\\u4F53\\u7535\\u91CF\\u5CF0\\u503C\",\n        measured(now.body_battery_high, \"\\u5206\"),\n        measured(prior.body_battery_high, \"\\u5206\")\n      ],\n      [\"\\u6B65\\u6570\", measured(now.steps, \"\\u6B65/\\u65E5\"), measured(prior.steps, \"\\u6B65/\\u65E5\")],\n      [\"\\u538B\\u529B\", measured(now.stress_avg, \"\\u5206\"), measured(prior.stress_avg, \"\\u5206\")],\n      [\"\\u65E5\\u5747\\u6D88\\u8017\", measured(now.burned_kcal, \"kcal\"), measured(prior.burned_kcal, \"kcal\")]\n    ].filter(([, value, before]) => value !== \"\\u2014\" || before !== \"\\u2014\");\n    return h(\n      \"stack\",\n      null,\n      h(\"text\", { text: `Garmin\\uFF1A\\u672C\\u671F ${now.measured_days} \\u5929 / \\u524D\\u671F ${prior.measured_days} \\u5929\\u6709\\u6062\\u590D\\u6570\\u636E\\uFF1B${health.garmin_covered ? \"\\u672C\\u671F\\u5DF2\\u8986\\u76D6\" : \"\\u672C\\u671F\\u540C\\u6B65\\u8986\\u76D6\\u4E0D\\u8DB3\"}${health.garmin_connected ? \"\" : \" \\xB7 \\u672A\\u8FDE\\u63A5\"}\\u3002` }),\n      rows.length > 0 && h(\"list\", { items: rows.map(([title, value, before]) => ({ title, value, sub: `\\u524D\\u671F ${before}` })) }),\n      (now.burned_days > 0 || prior.burned_days > 0) && h(\"text\", { text: `\\u6D88\\u8017\\u7EDF\\u8BA1\\uFF1A\\u672C\\u671F ${now.burned_days} \\u5929 / \\u524D\\u671F ${prior.burned_days} \\u5929\\u6709\\u5B8C\\u6574\\u6D88\\u8017\\u6570\\u636E\\u3002` })\n    );\n  }\n  function chartable(points) {\n    return points.length >= 2 && points.some((p) => p.value !== null) && points.every((p) => p.value === null || Number.isFinite(p.value) && Math.abs(p.value) <= 1e12);\n  }\n  function dayAction(day) {\n    return { day, action: `day-${day}`, payload: { day } };\n  }\n  function IntakeChart({ health, month }) {\n    const { daily } = health;\n    const observed = daily.filter((row) => row.kcal !== null || row.weight_kg !== null);\n    const points = daily.map((row) => ({ day: row.day, value: row.kcal }));\n    const marks = daily.filter((row) => row.weight_kg !== null).map((row) => row.day);\n    const maximum = Math.max(1, health.goal_kcal ?? 0, ...points.map((p) => p.value ?? 0));\n    if (month && observed.length > 0 && maximum <= 1e12) {\n      return h(\n        \"stack\",\n        null,\n        h(\"calendar-heatmap\", { label: \"\\u6708\\u5EA6\\u6444\\u5165\\u65E5\\u5386\", unit: \"kcal\", start: daily[0].day, values: points.map((p) => p.value), max: maximum, day_actions: observed.map((row) => dayAction(row.day)), ...marks.length > 0 ? { marks, mark_label: \"\\u6709\\u4F53\\u91CD\\u8BB0\\u5F55\" } : {} }),\n        h(\"text\", { text: \"\\u7A7A\\u767D\\u4E3A\\u672A\\u8BB0\\u5F55\\uFF1B\\u4F53\\u91CD\\u6807\\u8BB0\\u8868\\u793A\\u6709\\u5B9E\\u6D4B\\u3002\\u70B9\\u6709\\u8BB0\\u5F55\\u7684\\u65E5\\u671F\\u6253\\u5F00\\u5F53\\u5929\\u8BB0\\u5F55\\u3002\" })\n      );\n    }\n    return h(\n      \"stack\",\n      null,\n      chartable(points) ? h(\"sparkline\", { label: \"\\u6BCF\\u65E5\\u6444\\u5165\", unit: \"kcal\", points }) : observed.length > 0 && h(\"text\", { text: \"\\u4EE5\\u4E0B\\u4FDD\\u7559\\u5404\\u65E5\\u5B9E\\u6D4B\\u8BB0\\u5F55\\uFF1B\\u672A\\u6D4B\\u65E5\\u671F\\u4E0D\\u586B\\u96F6\\u3002\" }),\n      observed.length === 0 && h(\"text\", { text: \"\\u672C\\u671F\\u6CA1\\u6709\\u996E\\u98DF\\u6216\\u4F53\\u91CD\\u8BB0\\u5F55\\u3002\" }),\n      observed.slice(0, 7).map((row) => h(\"button\", { label: `${row.day} \\xB7 ${measured(row.kcal, \"kcal\")} / ${measured(row.weight_kg, \"kg\", 1)}`, action: dayAction(row.day).action, payload: { day: row.day } })),\n      observed.length > 7 && h(\"text\", { text: \"\\u66F4\\u591A\\u8BB0\\u5F55\\u89C1\\u539F\\u751F\\u8EAB\\u4F53\\u8BE6\\u60C5\\u3002\" })\n    );\n  }\n  function Health({ health, previous }) {\n    const { current } = health;\n    const prior = health.previous;\n    return h(\n      \"card\",\n      { title: \"\\u8EAB\\u4F53\" },\n      h(\"text\", { text: `\\u524D\\u671F\\u5B8C\\u6574\\u533A\\u95F4\\uFF1A${span(previous)}` }),\n      h(\"list\", { items: [\n        {\n          title: \"\\u5DF2\\u8BB0\\u5F55\\u65E5\\u7684\\u5E73\\u5747\\u6444\\u5165\",\n          value: intake(current),\n          sub: `\\u672C\\u671F ${current.logged_days} \\u5929 / \\u524D\\u671F ${prior.logged_days} \\u5929`\n        },\n        {\n          title: \"\\u4F53\\u91CD\\u53D8\\u5316\",\n          value: weight(current.weight_change_kg),\n          sub: `\\u672C\\u671F ${current.weight_days} \\u5929\\u6709\\u5B9E\\u6D4B`\n        },\n        ...current.recovery.sleep_seconds === null ? [] : [{ title: \"\\u5E73\\u5747\\u7761\\u7720\", value: sleep(current.recovery.sleep_seconds) }]\n      ] }),\n      h(\"button\", { label: \"\\u67E5\\u770B\\u8EAB\\u4F53\\u8BE6\\u60C5\", action: \"open-body\" })\n    );\n  }\n  function BodyDetail({ summary }) {\n    const health = summary.health;\n    if (!health) {\n      return h(\"text\", { text: \"\\u5F53\\u524D\\u6CA1\\u6709\\u83B7\\u5F97\\u8EAB\\u4F53\\u6C47\\u603B\\u3002\" });\n    }\n    const { current, daily } = health;\n    const prior = health.previous;\n    const weightPoints = daily.map((row) => ({ day: row.day, value: row.weight_kg }));\n    return h(\n      \"stack\",\n      null,\n      h(\"text\", { text: `\\u524D\\u671F\\u5B8C\\u6574\\u533A\\u95F4\\uFF1A${span(summary.previous_full)}` }),\n      h(\n        \"card\",\n        { title: \"\\u996E\\u98DF\\u4E0E\\u6444\\u5165\" },\n        h(\"metric\", { value: intake(current), caption: \"\\u5DF2\\u8BB0\\u5F55\\u65E5\\u65E5\\u5747\\u6444\\u5165\" }),\n        h(\"text\", { text: `\\u524D\\u671F ${intake(prior)} \\xB7 \\u672C\\u671F ${current.logged_days} \\u5929 / \\u524D\\u671F ${prior.logged_days} \\u5929\\u6709\\u996E\\u98DF\\u8BB0\\u5F55` }),\n        health.goal_kcal !== null && h(\"text\", { text: `\\u5F53\\u524D\\u6BCF\\u65E5\\u76EE\\u6807 ${measured(health.goal_kcal, \"kcal\")}` }),\n        h(IntakeChart, { health, month: summary.selection.period === \"month\" }),\n        current.average !== null && h(\"list\", { items: [\n          { title: \"\\u86CB\\u767D\\u8D28\", value: measured(current.average.protein_g, \"g/\\u65E5\", 1) },\n          { title: \"\\u78B3\\u6C34\\u5316\\u5408\\u7269\", value: measured(current.average.carbs_g, \"g/\\u65E5\", 1) },\n          { title: \"\\u8102\\u80AA\", value: measured(current.average.fat_g, \"g/\\u65E5\", 1) }\n        ] })\n      ),\n      h(\n        \"card\",\n        { title: \"\\u4F53\\u91CD\" },\n        h(\"metric\", { value: weight(current.weight_change_kg), caption: \"\\u4F53\\u91CD\\u8D8B\\u52BF\\u53D8\\u5316\" }),\n        h(\"text\", { text: `\\u524D\\u671F ${weight(prior.weight_change_kg)} \\xB7 \\u672C\\u671F ${current.weight_days} \\u5929 / \\u524D\\u671F ${prior.weight_days} \\u5929\\u6709\\u4F53\\u91CD\\u89C2\\u6D4B` }),\n        chartable(weightPoints) && h(\"sparkline\", { label: \"\\u5B9E\\u6D4B\\u4F53\\u91CD\", unit: \"kg\", points: weightPoints })\n      ),\n      h(\n        \"card\",\n        { title: \"\\u6062\\u590D\\u4E0E\\u6D88\\u8017\" },\n        h(Recovery, { health })\n      ),\n      h(\"button\", { label: \"\\u6253\\u5F00\\u539F\\u751F\\u8EAB\\u4F53 \\xB7 \\u5B8C\\u6574\\u66F2\\u7EBF\\u4E0E\\u8EAB\\u4F53\\u6210\\u5206\", action: \"open-native\" })\n    );\n  }\n\n  // review-overview/views.js\n  function ReviewDenied() {\n    return h(\"text\", { text: \"\\u8BF7\\u5728\\u6269\\u5C55\\u6743\\u9650\\u4E2D\\u5141\\u8BB8\\u8BFB\\u53D6\\u56DE\\u987E\\u6C47\\u603B\\uFF0C\\u624D\\u80FD\\u67E5\\u770B\\u6240\\u9009\\u671F\\u95F4\\u7684\\u8BB0\\u5F55\\u3002\" });\n  }\n  function Period({ summary }) {\n    const selection = summary.selection;\n    return h(\n      \"card\",\n      { title: \"\\u56DE\\u987E\\u671F\\u95F4\" },\n      h(\"control\", { control: {\n        key: PERIOD_KEY,\n        binding: \"state\",\n        label: \"\\u671F\\u95F4\",\n        value: periodKey(selection),\n        spec: { type: \"chips\", options: periodOptions(selection) }\n      } }),\n      h(\"text\", { text: `${periodLabel(selection)} \\xB7 ${span(summary.current)}${selection.back === 0 ? \" \\xB7 \\u8FDB\\u884C\\u4E2D\" : \"\"}` }),\n      selection.back < MAX_BACK && h(\"button\", { label: \"\\u8F83\\u65E9\\u4E00\\u671F\", action: \"older\" }),\n      selection.back > 0 && h(\"button\", { label: \"\\u8F83\\u8FD1\\u4E00\\u671F\", action: \"newer\" }),\n      h(\"control\", { control: {\n        key: CURRENCY_KEY,\n        binding: \"state\",\n        label: \"\\u91D1\\u989D\\u5E01\\u79CD\",\n        value: selection.currency,\n        spec: {\n          type: \"chips\",\n          options: [\n            { value: \"CNY\", label: \"CNY\" },\n            { value: \"HKD\", label: \"HKD\" },\n            { value: \"USD\", label: \"USD\" }\n          ]\n        }\n      } })\n    );\n  }\n  function Figures({ summary }) {\n    const { finance, health, selection } = summary;\n    return h(\n      \"stack\",\n      null,\n      h(\"list\", { items: [\n        {\n          title: \"\\u652F\\u51FA\",\n          value: finance ? flowAmount(finance.spending.current_minor, finance.spending.current_records, selection.currency) : \"\\u2014\"\n        },\n        {\n          title: \"\\u51C0\\u8D44\\u4EA7\\u53D8\\u5316\",\n          value: finance?.net_worth.status === \"complete\" ? signedMoney(finance.net_worth.change_minor, \"CNY\") : \"\\u2014\"\n        },\n        { title: \"\\u4F53\\u91CD\\u53D8\\u5316\", value: weight(health?.current.weight_change_kg ?? null) },\n        {\n          title: \"\\u65E5\\u5747\\u6444\\u5165\",\n          sub: \"\\u4EC5\\u8BB0\\u5F55\\u65E5\",\n          value: measured(health?.current.average?.kcal ?? null, \"kcal\")\n        }\n      ] }),\n      h(\"button\", { label: \"\\u6253\\u5F00 AI \\u56DE\\u987E\\u4E0E\\u8FFD\\u95EE\", action: \"open-reading\" })\n    );\n  }\n  function ReviewPage({ summary, today, route, state }) {\n    if (route !== null) {\n      const content = route === \"finance\" ? FinanceDetail({ summary, today }) : route === \"body\" ? BodyDetail({ summary }) : EventsDetail({ summary, state });\n      return h(\n        \"stack\",\n        null,\n        h(Period, { summary }),\n        content.type === \"stack\" ? content.children : content\n      );\n    }\n    return h(\n      \"stack\",\n      null,\n      h(Period, { summary }),\n      h(Figures, { summary }),\n      summary.finance && h(Finance, { finance: summary.finance, currency: summary.selection.currency, previous: summary.previous }),\n      summary.health && h(Health, { health: summary.health, previous: summary.previous_full }),\n      summary.events && h(Events, { events: summary.events, previous: summary.previous_full }),\n      summary.notes && h(Notes, { notes: summary.notes })\n    );\n  }\n\n  // review-overview/index.js\n  function query(selection, state) {\n    return {\n      effect: { type: \"query\", id: \"review\", query: { type: \"review-summary\", selection } },\n      state: changed(selection, state)\n    };\n  }\n  function command(command2) {\n    return { effect: { type: \"command\", command: command2 } };\n  }\n  function payload(event) {\n    const value = event.payload;\n    return typeof value === \"object\" && value !== null && !Array.isArray(value) ? value : {};\n  }\n  function handle(request) {\n    if (request.type !== \"view\" || request.slot !== \"extension-page\") {\n      throw new Error(\"Unsupported invocation\");\n    }\n    const { api, slot } = request;\n    if (!api.can(\"read-review\")) {\n      return { views: [{ slot, view: ReviewDenied() }] };\n    }\n    const feature = detail(api.scope);\n    const selection = selected(api.state, feature?.selection);\n    const event = api.event;\n    if (event?.type === \"action\") {\n      if (event.id === \"older\" && selection.back < MAX_BACK) {\n        return query({ ...selection, back: selection.back + 1 }, api.state);\n      }\n      if (event.id === \"newer\" && selection.back > 0) {\n        return query({ ...selection, back: selection.back - 1 }, api.state);\n      }\n      if (event.id === \"open-finance\" || event.id === \"open-body\" || event.id === \"open-events\") {\n        return command({ type: \"open-page\", route: event.id.slice(5), params: selection });\n      }\n      if (event.id === \"open-notes\" || event.id === \"open-reading\") {\n        return command({\n          type: \"open-review\",\n          area: event.id === \"open-notes\" ? \"notes\" : \"reading\",\n          selection\n        });\n      }\n      if (event.id === \"open-native\" && feature) {\n        return command({ type: \"open-review\", area: feature.route, selection });\n      }\n      const data = payload(event);\n      if (event.id === \"show-month-flow\" && feature?.route === \"finance\" && typeof data.back === \"number\") {\n        return query({ ...selection, period: \"month\", back: data.back }, api.state);\n      }\n      if (event.id.startsWith(\"category-\") && feature?.route === \"finance\" && typeof data.account === \"string\") {\n        return command({ type: \"open-review-category\", selection, category: data.account });\n      }\n      if (event.id.startsWith(\"day-\") && feature?.route === \"body\" && typeof data.day === \"string\") {\n        return command({ type: \"open-review-day\", selection, day: data.day });\n      }\n      if (event.id.startsWith(\"event-page-\") && feature?.route === \"events\" && typeof data.page === \"number\") {\n        const state = { ...api.state, \"event-page\": data.page };\n        delete state[\"event-owner\"];\n        delete state[\"event-kind\"];\n        return query(selection, state);\n      }\n      if (event.id.startsWith(\"event-select-\") && feature?.route === \"events\" && typeof data.owner === \"string\" && typeof data.kind === \"string\") {\n        return query(selection, { ...api.state, \"event-owner\": data.owner, \"event-kind\": data.kind });\n      }\n    }\n    if (event?.type === \"query-result\" && event.id === \"review\" && event.query === \"review-summary\") {\n      if (!matches(selection, event.value.selection)) {\n        throw new Error(\"Unexpected review selection\");\n      }\n      return {\n        views: [\n          {\n            slot,\n            view: ReviewPage({\n              summary: event.value,\n              today: api.today,\n              route: feature?.route ?? null,\n              state: api.state\n            })\n          }\n        ]\n      };\n    }\n    return query(selection, api.state);\n  }\n  return __toCommonJS(extension_entry_exports);\n})();\n\n  return extensionModule.handle(request);\n}\n",
   "samples": [
     {
       "slot": "extension-page",
@@ -101,12 +130,14 @@
                 {
                   "name": "餐饮",
                   "current_minor": "100000",
-                  "previous_minor": "100000"
+                  "previous_minor": "100000",
+                  "account": "支出:餐饮"
                 },
                 {
                   "name": "交通",
                   "current_minor": "23456",
-                  "previous_minor": "0"
+                  "previous_minor": "0",
+                  "account": "支出:交通"
                 }
               ]
             },
@@ -120,7 +151,8 @@
                 {
                   "name": "工资",
                   "current_minor": "500000",
-                  "previous_minor": "440000"
+                  "previous_minor": "440000",
+                  "account": "收入:工资"
                 }
               ]
             },
@@ -138,7 +170,8 @@
                 "adjustments_minor": "-277544",
                 "exchange_minor": "0"
               }
-            }
+            },
+            "cash_flow": null
           },
           "health": {
             "current": {
@@ -225,7 +258,8 @@
               }
             ],
             "garmin_connected": true,
-            "garmin_covered": true
+            "garmin_covered": true,
+            "goal_kcal": 1800
           },
           "events": {
             "total": 1,
@@ -236,7 +270,17 @@
                 "name": "散步",
                 "unit": "天",
                 "current": "2",
-                "previous": "1"
+                "previous": "1",
+                "owner_name": "通用事件",
+                "daily": [
+                  "1",
+                  "0",
+                  "0",
+                  "1",
+                  "0",
+                  "0",
+                  "0"
+                ]
               }
             ]
           },
@@ -370,92 +414,19 @@
                       "type": "text"
                     },
                     {
-                      "type": "stack",
-                      "children": [
+                      "items": [
                         {
+                          "title": "已记录支出",
                           "value": "CNY 1,234.56",
-                          "caption": "已记录支出",
-                          "type": "metric"
+                          "sub": "前期 CNY 1,000.00 · 本期 2 笔 / 前期 1 笔"
                         },
                         {
-                          "text": "前期 CNY 1,000.00 · 本期 2 笔 / 前期 1 笔",
-                          "type": "text"
-                        },
-                        {
-                          "items": [
-                            {
-                              "title": "餐饮",
-                              "value": "CNY 1,000.00",
-                              "sub": "前期 CNY 1,000.00"
-                            },
-                            {
-                              "title": "交通",
-                              "value": "CNY 234.56",
-                              "sub": "前期 CNY 0.00"
-                            }
-                          ],
-                          "type": "list"
-                        }
-                      ]
-                    },
-                    {
-                      "type": "stack",
-                      "children": [
-                        {
+                          "title": "已记录收入",
                           "value": "CNY 5,000.00",
-                          "caption": "已记录收入",
-                          "type": "metric"
-                        },
-                        {
-                          "text": "前期 CNY 4,400.00 · 本期 1 笔 / 前期 1 笔",
-                          "type": "text"
-                        },
-                        {
-                          "items": [
-                            {
-                              "title": "工资",
-                              "value": "CNY 5,000.00",
-                              "sub": "前期 CNY 4,400.00"
-                            }
-                          ],
-                          "type": "list"
+                          "sub": "前期 CNY 4,400.00 · 本期 1 笔 / 前期 1 笔"
                         }
-                      ]
-                    },
-                    {
-                      "type": "stack",
-                      "children": [
-                        {
-                          "value": "CNY +1,000.00",
-                          "caption": "净资产变化（CNY）",
-                          "type": "metric"
-                        },
-                        {
-                          "text": "CNY 100,000.00 → CNY 101,000.00",
-                          "type": "text"
-                        },
-                        {
-                          "items": [
-                            {
-                              "title": "收入",
-                              "value": "CNY +5,000.00"
-                            },
-                            {
-                              "title": "支出",
-                              "value": "CNY −1,234.56"
-                            },
-                            {
-                              "title": "投资收益",
-                              "value": "CNY +10.00"
-                            },
-                            {
-                              "title": "余额调整",
-                              "value": "CNY −2,775.44"
-                            }
-                          ],
-                          "type": "list"
-                        }
-                      ]
+                      ],
+                      "type": "list"
                     },
                     {
                       "label": "查看财务详情",
@@ -473,167 +444,23 @@
                       "type": "text"
                     },
                     {
-                      "value": "1500 kcal/日",
-                      "caption": "已记录日日均摄入",
-                      "type": "metric"
-                    },
-                    {
-                      "text": "前期 1000 kcal/日 · 本期 2 天 / 前期 1 天有饮食记录",
-                      "type": "text"
-                    },
-                    {
-                      "label": "每日摄入",
-                      "unit": "kcal",
-                      "points": [
-                        {
-                          "day": "2026-11-23",
-                          "value": 1400
-                        },
-                        {
-                          "day": "2026-11-24",
-                          "value": null
-                        },
-                        {
-                          "day": "2026-11-25",
-                          "value": null
-                        },
-                        {
-                          "day": "2026-11-26",
-                          "value": 1600
-                        },
-                        {
-                          "day": "2026-11-27",
-                          "value": null
-                        },
-                        {
-                          "day": "2026-11-28",
-                          "value": null
-                        },
-                        {
-                          "day": "2026-11-29",
-                          "value": null
-                        }
-                      ],
-                      "type": "sparkline"
-                    },
-                    {
                       "items": [
                         {
-                          "title": "蛋白质",
-                          "value": "90.0 g/日"
+                          "title": "已记录日的平均摄入",
+                          "value": "1500 kcal/日",
+                          "sub": "本期 2 天 / 前期 1 天"
                         },
                         {
-                          "title": "碳水化合物",
-                          "value": "180.0 g/日"
+                          "title": "体重变化",
+                          "value": "−0.5 kg",
+                          "sub": "本期 2 天有实测"
                         },
                         {
-                          "title": "脂肪",
-                          "value": "50.0 g/日"
+                          "title": "平均睡眠",
+                          "value": "7 小时 0 分"
                         }
                       ],
                       "type": "list"
-                    },
-                    {
-                      "value": "−0.5 kg",
-                      "caption": "体重变化",
-                      "type": "metric"
-                    },
-                    {
-                      "text": "前期 — · 本期 2 天 / 前期 1 天有体重观测",
-                      "type": "text"
-                    },
-                    {
-                      "label": "实测体重",
-                      "unit": "kg",
-                      "points": [
-                        {
-                          "day": "2026-11-23",
-                          "value": 70.5
-                        },
-                        {
-                          "day": "2026-11-24",
-                          "value": null
-                        },
-                        {
-                          "day": "2026-11-25",
-                          "value": null
-                        },
-                        {
-                          "day": "2026-11-26",
-                          "value": 70
-                        },
-                        {
-                          "day": "2026-11-27",
-                          "value": null
-                        },
-                        {
-                          "day": "2026-11-28",
-                          "value": null
-                        },
-                        {
-                          "day": "2026-11-29",
-                          "value": null
-                        }
-                      ],
-                      "type": "sparkline"
-                    },
-                    {
-                      "type": "stack",
-                      "children": [
-                        {
-                          "text": "Garmin：本期 2 天 / 前期 1 天有恢复数据；本期已覆盖。",
-                          "type": "text"
-                        },
-                        {
-                          "items": [
-                            {
-                              "title": "平均睡眠",
-                              "value": "7 小时 0 分",
-                              "sub": "前期 6 小时 0 分"
-                            },
-                            {
-                              "title": "睡眠评分",
-                              "value": "80 分",
-                              "sub": "前期 72 分"
-                            },
-                            {
-                              "title": "静息心率",
-                              "value": "60 bpm",
-                              "sub": "前期 63 bpm"
-                            },
-                            {
-                              "title": "HRV",
-                              "value": "42.0 ms",
-                              "sub": "前期 37.0 ms"
-                            },
-                            {
-                              "title": "身体电量峰值",
-                              "value": "75 分",
-                              "sub": "前期 62 分"
-                            },
-                            {
-                              "title": "步数",
-                              "value": "8000 步/日",
-                              "sub": "前期 6500 步/日"
-                            },
-                            {
-                              "title": "压力",
-                              "value": "20 分",
-                              "sub": "前期 24 分"
-                            },
-                            {
-                              "title": "日均消耗",
-                              "value": "2200 kcal",
-                              "sub": "前期 2050 kcal"
-                            }
-                          ],
-                          "type": "list"
-                        },
-                        {
-                          "text": "消耗统计：本期 2 天 / 前期 1 天有完整消耗数据。",
-                          "type": "text"
-                        }
-                      ]
                     },
                     {
                       "label": "查看身体详情",
@@ -722,155 +549,19 @@
       },
       "event": {
         "type": "action",
-        "id": "older"
-      },
-      "expected": {
-        "effect": {
-          "type": "query",
-          "id": "review",
-          "query": {
-            "type": "review-summary",
-            "selection": {
-              "period": "week",
-              "back": 2,
-              "currency": "CNY"
-            }
-          }
-        },
-        "state": {
-          "period-selection": "week-2",
-          "currency": "CNY"
-        }
-      }
-    },
-    {
-      "slot": "extension-page",
-      "inputs": {
-        "today": "2026-12-05",
-        "scope": {
-          "type": "tab",
-          "tab": "review"
-        },
-        "storage": {},
-        "state": {
-          "period-selection": "week-1",
-          "currency": "USD"
-        }
-      },
-      "expected": {
-        "effect": {
-          "type": "query",
-          "id": "review",
-          "query": {
-            "type": "review-summary",
-            "selection": {
-              "period": "week",
-              "back": 1,
-              "currency": "USD"
-            }
-          }
-        },
-        "state": {
-          "period-selection": "week-1",
-          "currency": "USD"
-        }
-      }
-    },
-    {
-      "slot": "extension-page",
-      "inputs": {
-        "today": "2026-12-05",
-        "scope": {
-          "type": "tab",
-          "tab": "review"
-        },
-        "storage": {},
-        "state": {
-          "period-selection": "month-1",
-          "currency": "USD"
-        }
-      },
-      "expected": {
-        "effect": {
-          "type": "query",
-          "id": "review",
-          "query": {
-            "type": "review-summary",
-            "selection": {
-              "period": "month",
-              "back": 1,
-              "currency": "USD"
-            }
-          }
-        },
-        "state": {
-          "period-selection": "month-1",
-          "currency": "USD"
-        }
-      }
-    },
-    {
-      "slot": "extension-page",
-      "inputs": {
-        "today": "2026-12-05",
-        "scope": {
-          "type": "tab",
-          "tab": "review"
-        },
-        "storage": {},
-        "state": {
-          "period-selection": "month-1",
-          "currency": "USD"
-        }
-      },
-      "event": {
-        "type": "action",
         "id": "open-finance"
       },
       "expected": {
         "effect": {
           "type": "command",
           "command": {
-            "type": "open-review",
-            "selection": {
-              "period": "month",
-              "back": 1,
-              "currency": "USD"
-            },
-            "area": "finance"
-          }
-        }
-      }
-    },
-    {
-      "slot": "extension-page",
-      "inputs": {
-        "today": "2026-12-05",
-        "scope": {
-          "type": "tab",
-          "tab": "review"
-        },
-        "storage": {},
-        "state": {
-          "period-selection": "week-1",
-          "currency": "CNY"
-        }
-      },
-      "event": {
-        "type": "action",
-        "id": "open-reading"
-      },
-      "expected": {
-        "effect": {
-          "type": "command",
-          "command": {
-            "type": "open-review",
-            "selection": {
+            "type": "open-page",
+            "route": "finance",
+            "params": {
               "period": "week",
               "back": 1,
               "currency": "CNY"
-            },
-            "area": "reading"
+            }
           }
         }
       }
@@ -880,13 +571,52 @@
       "inputs": {
         "today": "2026-12-05",
         "scope": {
-          "type": "tab",
-          "tab": "review"
+          "type": "feature",
+          "route": "finance",
+          "params": {
+            "period": "month",
+            "back": 1,
+            "currency": "CNY"
+          }
+        },
+        "storage": {}
+      },
+      "expected": {
+        "effect": {
+          "type": "query",
+          "id": "review",
+          "query": {
+            "type": "review-summary",
+            "selection": {
+              "period": "month",
+              "back": 1,
+              "currency": "CNY"
+            }
+          }
+        },
+        "state": {
+          "period-selection": "month-1",
+          "currency": "CNY"
+        }
+      }
+    },
+    {
+      "slot": "extension-page",
+      "inputs": {
+        "today": "2026-12-05",
+        "scope": {
+          "type": "feature",
+          "route": "finance",
+          "params": {
+            "period": "month",
+            "back": 1,
+            "currency": "CNY"
+          }
         },
         "storage": {},
         "state": {
           "period-selection": "month-1",
-          "currency": "USD"
+          "currency": "CNY"
         }
       },
       "event": {
@@ -897,7 +627,7 @@
           "selection": {
             "period": "month",
             "back": 1,
-            "currency": "USD"
+            "currency": "CNY"
           },
           "current": {
             "from": "2026-11-01",
@@ -913,64 +643,136 @@
           },
           "finance": {
             "spending": {
-              "current_minor": "0",
-              "current_records": 0,
-              "previous_minor": "0",
-              "previous_records": 0,
-              "category_count": 0,
-              "categories": []
+              "current_minor": "123456",
+              "current_records": 2,
+              "previous_minor": "100000",
+              "previous_records": 1,
+              "category_count": 2,
+              "categories": [
+                {
+                  "name": "餐饮",
+                  "current_minor": "100000",
+                  "previous_minor": "100000",
+                  "account": "支出:餐饮"
+                },
+                {
+                  "name": "交通",
+                  "current_minor": "23456",
+                  "previous_minor": "0",
+                  "account": "支出:交通"
+                }
+              ]
             },
             "income": {
-              "current_minor": "0",
-              "current_records": 0,
-              "previous_minor": "0",
-              "previous_records": 0,
-              "category_count": 0,
-              "categories": []
+              "current_minor": "500000",
+              "current_records": 1,
+              "previous_minor": "440000",
+              "previous_records": 1,
+              "category_count": 1,
+              "categories": [
+                {
+                  "name": "工资",
+                  "current_minor": "500000",
+                  "previous_minor": "440000",
+                  "account": "收入:工资"
+                }
+              ]
             },
-            "budget_minor": null,
+            "budget_minor": "300000",
             "net_worth": {
-              "status": "missing-rates",
-              "currencies": [
-                "USD"
+              "status": "complete",
+              "start_minor": "10000000",
+              "end_minor": "10100000",
+              "change_minor": "100000",
+              "contributions": {
+                "income_minor": "500000",
+                "spending_minor": "-123456",
+                "investment_minor": "1000",
+                "openings_minor": "0",
+                "adjustments_minor": "-277544",
+                "exchange_minor": "0"
+              }
+            },
+            "cash_flow": {
+              "status": "complete",
+              "total_minor": "500000",
+              "source_minor": "500000",
+              "buys_minor": "30000",
+              "kept_minor": "346544",
+              "drawn_minor": "0",
+              "source_count": 3,
+              "use_count": 2,
+              "sources": [
+                {
+                  "label": "工资",
+                  "minor": "400000",
+                  "count": 1
+                },
+                {
+                  "label": "其他",
+                  "minor": "100000",
+                  "count": 2
+                }
+              ],
+              "uses": [
+                {
+                  "label": "餐饮",
+                  "minor": "100000",
+                  "count": 1
+                },
+                {
+                  "label": "交通",
+                  "minor": "23456",
+                  "count": 1
+                }
               ]
             }
           },
           "health": {
             "current": {
-              "logged_days": 0,
-              "average": null,
-              "weight_days": 0,
-              "weight_change_kg": null,
+              "logged_days": 2,
+              "average": {
+                "kcal": 1500,
+                "protein_g": 90,
+                "carbs_g": 180,
+                "fat_g": 50
+              },
+              "weight_days": 3,
+              "weight_change_kg": -0.5,
               "recovery": {
-                "measured_days": 0,
-                "sleep_seconds": null,
-                "sleep_score": null,
-                "resting_hr": null,
-                "hrv_ms": null,
-                "body_battery_high": null,
-                "steps": null,
-                "stress_avg": null,
-                "burned_kcal": null,
-                "burned_days": 0
+                "measured_days": 2,
+                "sleep_seconds": 25200,
+                "sleep_score": 80,
+                "resting_hr": 60,
+                "hrv_ms": 42,
+                "body_battery_high": 75,
+                "steps": 8000,
+                "stress_avg": 20,
+                "burned_kcal": 2200,
+                "burned_days": 2
               }
             },
             "previous": {
-              "logged_days": 0,
-              "average": null,
-              "weight_days": 0,
+              "logged_days": 1,
+              "average": {
+                "kcal": 1000,
+                "protein_g": 60,
+                "carbs_g": 120,
+                "fat_g": 40
+              },
+              "weight_days": 1,
               "weight_change_kg": null,
               "recovery": {
-                "measured_days": 0,
-                "sleep_seconds": null,
-                "sleep_score": null,
-                "resting_hr": null,
-                "hrv_ms": null,
-                "body_battery_high": null,
-                "steps": null,
-                "stress_avg": null,
-                "burned_kcal": null,
-                "burned_days": 0
+                "measured_days": 1,
+                "sleep_seconds": 21600,
+                "sleep_score": 72,
+                "resting_hr": 63,
+                "hrv_ms": 37,
+                "body_battery_high": 62,
+                "steps": 6500,
+                "stress_avg": 24,
+                "burned_kcal": 2050,
+                "burned_days": 1
               }
             },
             "daily": [
@@ -1091,8 +893,8 @@
               },
               {
                 "day": "2026-11-24",
-                "kcal": null,
-                "weight_kg": null
+                "kcal": 1400,
+                "weight_kg": 70.5
               },
               {
                 "day": "2026-11-25",
@@ -1106,8 +908,8 @@
               },
               {
                 "day": "2026-11-27",
-                "kcal": null,
-                "weight_kg": null
+                "kcal": 1600,
+                "weight_kg": 70
               },
               {
                 "day": "2026-11-28",
@@ -1117,7 +919,7 @@
               {
                 "day": "2026-11-29",
                 "kcal": null,
-                "weight_kg": null
+                "weight_kg": 69.9
               },
               {
                 "day": "2026-11-30",
@@ -1125,15 +927,63 @@
                 "weight_kg": null
               }
             ],
-            "garmin_connected": false,
-            "garmin_covered": false
+            "garmin_connected": true,
+            "garmin_covered": true,
+            "goal_kcal": 1800
           },
           "events": {
-            "total": 0,
-            "items": []
+            "total": 1,
+            "items": [
+              {
+                "owner": "events",
+                "kind": "walk",
+                "name": "散步",
+                "unit": "次",
+                "current": "2",
+                "previous": "1",
+                "owner_name": "通用事件",
+                "daily": [
+                  "0",
+                  "0",
+                  "0",
+                  "0",
+                  "0",
+                  "0",
+                  "0",
+                  "0",
+                  "0",
+                  "0",
+                  "0",
+                  "0",
+                  "0",
+                  "0",
+                  "0",
+                  "0",
+                  "0",
+                  "0",
+                  "0",
+                  "0",
+                  "0",
+                  "0",
+                  "0",
+                  "1",
+                  "0",
+                  "0",
+                  "1",
+                  "0",
+                  "0",
+                  "0"
+                ]
+              }
+            ]
           },
           "notes": {
-            "items": []
+            "items": [
+              {
+                "day": "2026-11-24",
+                "text": "晚饭后散步十分钟。"
+              }
+            ]
           }
         }
       },
@@ -1193,7 +1043,7 @@
                         "key": "currency",
                         "binding": "state",
                         "label": "金额币种",
-                        "value": "USD",
+                        "value": "CNY",
                         "spec": {
                           "type": "chips",
                           "options": [
@@ -1217,160 +1067,1579 @@
                   ]
                 },
                 {
-                  "type": "stack",
+                  "text": "对比期间：2026-10-01 — 2026-10-31",
+                  "type": "text"
+                },
+                {
+                  "title": "已记录支出",
+                  "type": "card",
                   "children": [
+                    {
+                      "value": "CNY 1,234.56",
+                      "type": "metric"
+                    },
+                    {
+                      "text": "前期 CNY 1,000.00 · 本期 2 笔 / 前期 1 笔",
+                      "type": "text"
+                    },
                     {
                       "items": [
                         {
-                          "title": "支出",
-                          "value": "—"
+                          "label": "餐饮 · 本期",
+                          "value": 100000,
+                          "max": 100000,
+                          "display": "CNY 1,000.00"
                         },
                         {
-                          "title": "净资产变化",
-                          "value": "—"
+                          "label": "餐饮 · 前期",
+                          "value": 100000,
+                          "max": 100000,
+                          "display": "CNY 1,000.00"
                         },
                         {
-                          "title": "体重变化",
-                          "value": "—"
+                          "label": "交通 · 本期",
+                          "value": 23456,
+                          "max": 100000,
+                          "display": "CNY 234.56"
                         },
                         {
-                          "title": "日均摄入",
-                          "sub": "仅记录日",
-                          "value": "—"
+                          "label": "交通 · 前期",
+                          "value": 0,
+                          "max": 100000,
+                          "display": "CNY 0.00"
+                        }
+                      ],
+                      "type": "bars"
+                    },
+                    {
+                      "items": [
+                        {
+                          "title": "餐饮",
+                          "value": "CNY 1,000.00",
+                          "sub": "前期 CNY 1,000.00"
+                        },
+                        {
+                          "title": "交通",
+                          "value": "CNY 234.56",
+                          "sub": "前期 CNY 0.00"
                         }
                       ],
                       "type": "list"
                     },
                     {
-                      "label": "打开 AI 回顾与追问",
-                      "action": "open-reading",
+                      "label": "查看分类 · 餐饮",
+                      "action": "category-spend-0",
+                      "payload": {
+                        "account": "支出:餐饮"
+                      },
+                      "type": "button"
+                    },
+                    {
+                      "label": "查看分类 · 交通",
+                      "action": "category-spend-1",
+                      "payload": {
+                        "account": "支出:交通"
+                      },
                       "type": "button"
                     }
                   ]
                 },
                 {
-                  "title": "财务",
-                  "type": "card",
-                  "children": [
-                    {
-                      "text": "对比期间：2026-10-01 — 2026-10-31",
-                      "type": "text"
-                    },
-                    {
-                      "type": "stack",
-                      "children": [
-                        {
-                          "value": "—",
-                          "caption": "已记录支出",
-                          "type": "metric"
-                        },
-                        {
-                          "text": "前期 — · 本期 0 笔 / 前期 0 笔",
-                          "type": "text"
-                        }
-                      ]
-                    },
-                    {
-                      "type": "stack",
-                      "children": [
-                        {
-                          "value": "—",
-                          "caption": "已记录收入",
-                          "type": "metric"
-                        },
-                        {
-                          "text": "前期 — · 本期 0 笔 / 前期 0 笔",
-                          "type": "text"
-                        }
-                      ]
-                    },
-                    {
-                      "text": "净资产变化：缺少汇率：USD",
-                      "type": "text"
-                    },
-                    {
-                      "label": "查看财务详情",
-                      "action": "open-finance",
-                      "type": "button"
-                    }
-                  ]
+                  "text": "月预算 CNY 3,000.00",
+                  "type": "text"
                 },
                 {
-                  "title": "身体",
+                  "title": "已记录收入",
                   "type": "card",
                   "children": [
                     {
-                      "text": "前期完整区间：2026-10-01 — 2026-10-31",
-                      "type": "text"
-                    },
-                    {
-                      "value": "—",
-                      "caption": "已记录日日均摄入",
+                      "value": "CNY 5,000.00",
                       "type": "metric"
                     },
                     {
-                      "text": "前期 — · 本期 0 天 / 前期 0 天有饮食记录",
+                      "text": "前期 CNY 4,400.00 · 本期 1 笔 / 前期 1 笔",
                       "type": "text"
                     },
                     {
-                      "value": "—",
-                      "caption": "体重变化",
+                      "items": [
+                        {
+                          "label": "工资 · 本期",
+                          "value": 500000,
+                          "max": 500000,
+                          "display": "CNY 5,000.00"
+                        },
+                        {
+                          "label": "工资 · 前期",
+                          "value": 440000,
+                          "max": 500000,
+                          "display": "CNY 4,400.00"
+                        }
+                      ],
+                      "type": "bars"
+                    },
+                    {
+                      "items": [
+                        {
+                          "title": "工资",
+                          "value": "CNY 5,000.00",
+                          "sub": "前期 CNY 4,400.00"
+                        }
+                      ],
+                      "type": "list"
+                    }
+                  ]
+                },
+                {
+                  "title": "资金流向",
+                  "type": "card",
+                  "children": [
+                    {
+                      "value": "CNY 5,000.00",
+                      "caption": "资金流向总额",
                       "type": "metric"
                     },
                     {
-                      "text": "前期 — · 本期 0 天 / 前期 0 天有体重观测",
+                      "text": "收入 CNY 5,000.00 · 动用结余 CNY 0.00",
                       "type": "text"
                     },
                     {
-                      "type": "stack",
-                      "children": [
+                      "label": "本月资金流向",
+                      "unit": "CNY",
+                      "currency": "CNY",
+                      "columns": [
+                        [
+                          {
+                            "key": "source-0",
+                            "label": "工资",
+                            "value": 400000
+                          },
+                          {
+                            "key": "source-1",
+                            "label": "其他",
+                            "value": 100000
+                          }
+                        ],
+                        [
+                          {
+                            "key": "month",
+                            "label": "本月",
+                            "value": 500000
+                          }
+                        ],
+                        [
+                          {
+                            "key": "use-0",
+                            "label": "餐饮",
+                            "value": 100000
+                          },
+                          {
+                            "key": "use-1",
+                            "label": "交通",
+                            "value": 23456
+                          },
+                          {
+                            "key": "use-2",
+                            "label": "买入持仓",
+                            "value": 30000
+                          },
+                          {
+                            "key": "use-3",
+                            "label": "留存",
+                            "value": 346544
+                          }
+                        ]
+                      ],
+                      "links": [
                         {
-                          "text": "Garmin：本期 0 天 / 前期 0 天有恢复数据；本期同步覆盖不足 · 未连接。",
-                          "type": "text"
+                          "from": "source-0",
+                          "to": "month",
+                          "value": 400000
+                        },
+                        {
+                          "from": "source-1",
+                          "to": "month",
+                          "value": 100000
+                        },
+                        {
+                          "from": "month",
+                          "to": "use-0",
+                          "value": 100000
+                        },
+                        {
+                          "from": "month",
+                          "to": "use-1",
+                          "value": 23456
+                        },
+                        {
+                          "from": "month",
+                          "to": "use-2",
+                          "value": 30000
+                        },
+                        {
+                          "from": "month",
+                          "to": "use-3",
+                          "value": 346544
                         }
-                      ]
+                      ],
+                      "type": "sankey"
                     },
                     {
-                      "label": "查看身体详情",
-                      "action": "open-body",
-                      "type": "button"
+                      "text": "来源（3 个分类）",
+                      "type": "text"
+                    },
+                    {
+                      "items": [
+                        {
+                          "title": "工资",
+                          "value": "CNY 4,000.00"
+                        },
+                        {
+                          "title": "其他",
+                          "sub": "2 类归并",
+                          "value": "CNY 1,000.00"
+                        }
+                      ],
+                      "type": "list"
+                    },
+                    {
+                      "text": "用途（2 个分类）",
+                      "type": "text"
+                    },
+                    {
+                      "items": [
+                        {
+                          "title": "餐饮",
+                          "value": "CNY 1,000.00"
+                        },
+                        {
+                          "title": "交通",
+                          "value": "CNY 234.56"
+                        },
+                        {
+                          "title": "买入持仓",
+                          "value": "CNY 300.00"
+                        },
+                        {
+                          "title": "留存",
+                          "value": "CNY 3,465.44"
+                        }
+                      ],
+                      "type": "list"
+                    },
+                    {
+                      "text": "来自已确认的收支及持仓买入，转账不计入。归并项包含其全部金额。",
+                      "type": "text"
                     }
                   ]
                 },
                 {
-                  "title": "事件",
+                  "title": "净资产变化（CNY）",
                   "type": "card",
                   "children": [
                     {
-                      "text": "所选期间没有可显示的事件类型。",
+                      "value": "CNY +1,000.00",
+                      "type": "metric"
+                    },
+                    {
+                      "text": "CNY 100,000.00 → CNY 101,000.00",
                       "type": "text"
                     },
                     {
-                      "label": "查看事件详情",
-                      "action": "open-events",
-                      "type": "button"
+                      "items": [
+                        {
+                          "title": "收入",
+                          "value": "CNY +5,000.00"
+                        },
+                        {
+                          "title": "支出",
+                          "value": "CNY −1,234.56"
+                        },
+                        {
+                          "title": "投资收益",
+                          "value": "CNY +10.00"
+                        },
+                        {
+                          "title": "余额调整",
+                          "value": "CNY −2,775.44"
+                        }
+                      ],
+                      "type": "list"
                     }
                   ]
                 },
                 {
-                  "title": "复盘笔记",
-                  "type": "card",
-                  "children": [
-                    {
-                      "text": "本期还没有复盘笔记。",
-                      "type": "text"
-                    },
-                    {
-                      "label": "查看与编辑笔记",
-                      "action": "open-notes",
-                      "type": "button"
-                    }
-                  ]
+                  "label": "打开原生财务 · 完整分类与预算",
+                  "action": "open-native",
+                  "type": "button"
                 }
               ]
             }
           }
         ]
+      }
+    },
+    {
+      "slot": "extension-page",
+      "inputs": {
+        "today": "2026-12-05",
+        "scope": {
+          "type": "feature",
+          "route": "body",
+          "params": {
+            "period": "month",
+            "back": 1,
+            "currency": "CNY"
+          }
+        },
+        "storage": {},
+        "state": {
+          "period-selection": "month-1",
+          "currency": "CNY"
+        }
+      },
+      "event": {
+        "type": "query-result",
+        "id": "review",
+        "query": "review-summary",
+        "value": {
+          "selection": {
+            "period": "month",
+            "back": 1,
+            "currency": "CNY"
+          },
+          "current": {
+            "from": "2026-11-01",
+            "to": "2026-11-30"
+          },
+          "previous": {
+            "from": "2026-10-01",
+            "to": "2026-10-31"
+          },
+          "previous_full": {
+            "from": "2026-10-01",
+            "to": "2026-10-31"
+          },
+          "finance": {
+            "spending": {
+              "current_minor": "123456",
+              "current_records": 2,
+              "previous_minor": "100000",
+              "previous_records": 1,
+              "category_count": 2,
+              "categories": [
+                {
+                  "name": "餐饮",
+                  "current_minor": "100000",
+                  "previous_minor": "100000",
+                  "account": "支出:餐饮"
+                },
+                {
+                  "name": "交通",
+                  "current_minor": "23456",
+                  "previous_minor": "0",
+                  "account": "支出:交通"
+                }
+              ]
+            },
+            "income": {
+              "current_minor": "500000",
+              "current_records": 1,
+              "previous_minor": "440000",
+              "previous_records": 1,
+              "category_count": 1,
+              "categories": [
+                {
+                  "name": "工资",
+                  "current_minor": "500000",
+                  "previous_minor": "440000",
+                  "account": "收入:工资"
+                }
+              ]
+            },
+            "budget_minor": "300000",
+            "net_worth": {
+              "status": "complete",
+              "start_minor": "10000000",
+              "end_minor": "10100000",
+              "change_minor": "100000",
+              "contributions": {
+                "income_minor": "500000",
+                "spending_minor": "-123456",
+                "investment_minor": "1000",
+                "openings_minor": "0",
+                "adjustments_minor": "-277544",
+                "exchange_minor": "0"
+              }
+            },
+            "cash_flow": {
+              "status": "complete",
+              "total_minor": "500000",
+              "source_minor": "500000",
+              "buys_minor": "30000",
+              "kept_minor": "346544",
+              "drawn_minor": "0",
+              "source_count": 3,
+              "use_count": 2,
+              "sources": [
+                {
+                  "label": "工资",
+                  "minor": "400000",
+                  "count": 1
+                },
+                {
+                  "label": "其他",
+                  "minor": "100000",
+                  "count": 2
+                }
+              ],
+              "uses": [
+                {
+                  "label": "餐饮",
+                  "minor": "100000",
+                  "count": 1
+                },
+                {
+                  "label": "交通",
+                  "minor": "23456",
+                  "count": 1
+                }
+              ]
+            }
+          },
+          "health": {
+            "current": {
+              "logged_days": 2,
+              "average": {
+                "kcal": 1500,
+                "protein_g": 90,
+                "carbs_g": 180,
+                "fat_g": 50
+              },
+              "weight_days": 3,
+              "weight_change_kg": -0.5,
+              "recovery": {
+                "measured_days": 2,
+                "sleep_seconds": 25200,
+                "sleep_score": 80,
+                "resting_hr": 60,
+                "hrv_ms": 42,
+                "body_battery_high": 75,
+                "steps": 8000,
+                "stress_avg": 20,
+                "burned_kcal": 2200,
+                "burned_days": 2
+              }
+            },
+            "previous": {
+              "logged_days": 1,
+              "average": {
+                "kcal": 1000,
+                "protein_g": 60,
+                "carbs_g": 120,
+                "fat_g": 40
+              },
+              "weight_days": 1,
+              "weight_change_kg": null,
+              "recovery": {
+                "measured_days": 1,
+                "sleep_seconds": 21600,
+                "sleep_score": 72,
+                "resting_hr": 63,
+                "hrv_ms": 37,
+                "body_battery_high": 62,
+                "steps": 6500,
+                "stress_avg": 24,
+                "burned_kcal": 2050,
+                "burned_days": 1
+              }
+            },
+            "daily": [
+              {
+                "day": "2026-11-01",
+                "kcal": null,
+                "weight_kg": null
+              },
+              {
+                "day": "2026-11-02",
+                "kcal": null,
+                "weight_kg": null
+              },
+              {
+                "day": "2026-11-03",
+                "kcal": null,
+                "weight_kg": null
+              },
+              {
+                "day": "2026-11-04",
+                "kcal": null,
+                "weight_kg": null
+              },
+              {
+                "day": "2026-11-05",
+                "kcal": null,
+                "weight_kg": null
+              },
+              {
+                "day": "2026-11-06",
+                "kcal": null,
+                "weight_kg": null
+              },
+              {
+                "day": "2026-11-07",
+                "kcal": null,
+                "weight_kg": null
+              },
+              {
+                "day": "2026-11-08",
+                "kcal": null,
+                "weight_kg": null
+              },
+              {
+                "day": "2026-11-09",
+                "kcal": null,
+                "weight_kg": null
+              },
+              {
+                "day": "2026-11-10",
+                "kcal": null,
+                "weight_kg": null
+              },
+              {
+                "day": "2026-11-11",
+                "kcal": null,
+                "weight_kg": null
+              },
+              {
+                "day": "2026-11-12",
+                "kcal": null,
+                "weight_kg": null
+              },
+              {
+                "day": "2026-11-13",
+                "kcal": null,
+                "weight_kg": null
+              },
+              {
+                "day": "2026-11-14",
+                "kcal": null,
+                "weight_kg": null
+              },
+              {
+                "day": "2026-11-15",
+                "kcal": null,
+                "weight_kg": null
+              },
+              {
+                "day": "2026-11-16",
+                "kcal": null,
+                "weight_kg": null
+              },
+              {
+                "day": "2026-11-17",
+                "kcal": null,
+                "weight_kg": null
+              },
+              {
+                "day": "2026-11-18",
+                "kcal": null,
+                "weight_kg": null
+              },
+              {
+                "day": "2026-11-19",
+                "kcal": null,
+                "weight_kg": null
+              },
+              {
+                "day": "2026-11-20",
+                "kcal": null,
+                "weight_kg": null
+              },
+              {
+                "day": "2026-11-21",
+                "kcal": null,
+                "weight_kg": null
+              },
+              {
+                "day": "2026-11-22",
+                "kcal": null,
+                "weight_kg": null
+              },
+              {
+                "day": "2026-11-23",
+                "kcal": null,
+                "weight_kg": null
+              },
+              {
+                "day": "2026-11-24",
+                "kcal": 1400,
+                "weight_kg": 70.5
+              },
+              {
+                "day": "2026-11-25",
+                "kcal": null,
+                "weight_kg": null
+              },
+              {
+                "day": "2026-11-26",
+                "kcal": null,
+                "weight_kg": null
+              },
+              {
+                "day": "2026-11-27",
+                "kcal": 1600,
+                "weight_kg": 70
+              },
+              {
+                "day": "2026-11-28",
+                "kcal": null,
+                "weight_kg": null
+              },
+              {
+                "day": "2026-11-29",
+                "kcal": null,
+                "weight_kg": 69.9
+              },
+              {
+                "day": "2026-11-30",
+                "kcal": null,
+                "weight_kg": null
+              }
+            ],
+            "garmin_connected": true,
+            "garmin_covered": true,
+            "goal_kcal": 1800
+          },
+          "events": {
+            "total": 1,
+            "items": [
+              {
+                "owner": "events",
+                "kind": "walk",
+                "name": "散步",
+                "unit": "次",
+                "current": "2",
+                "previous": "1",
+                "owner_name": "通用事件",
+                "daily": [
+                  "0",
+                  "0",
+                  "0",
+                  "0",
+                  "0",
+                  "0",
+                  "0",
+                  "0",
+                  "0",
+                  "0",
+                  "0",
+                  "0",
+                  "0",
+                  "0",
+                  "0",
+                  "0",
+                  "0",
+                  "0",
+                  "0",
+                  "0",
+                  "0",
+                  "0",
+                  "0",
+                  "1",
+                  "0",
+                  "0",
+                  "1",
+                  "0",
+                  "0",
+                  "0"
+                ]
+              }
+            ]
+          },
+          "notes": {
+            "items": [
+              {
+                "day": "2026-11-24",
+                "text": "晚饭后散步十分钟。"
+              }
+            ]
+          }
+        }
+      },
+      "expected": {
+        "views": [
+          {
+            "slot": "extension-page",
+            "view": {
+              "type": "stack",
+              "children": [
+                {
+                  "title": "回顾期间",
+                  "type": "card",
+                  "children": [
+                    {
+                      "control": {
+                        "key": "period-selection",
+                        "binding": "state",
+                        "label": "期间",
+                        "value": "month-1",
+                        "spec": {
+                          "type": "chips",
+                          "options": [
+                            {
+                              "value": "week-0",
+                              "label": "本周"
+                            },
+                            {
+                              "value": "week-1",
+                              "label": "上周"
+                            },
+                            {
+                              "value": "month-1",
+                              "label": "上月"
+                            }
+                          ]
+                        }
+                      },
+                      "type": "control"
+                    },
+                    {
+                      "text": "上月 · 2026-11-01 — 2026-11-30",
+                      "type": "text"
+                    },
+                    {
+                      "label": "较早一期",
+                      "action": "older",
+                      "type": "button"
+                    },
+                    {
+                      "label": "较近一期",
+                      "action": "newer",
+                      "type": "button"
+                    },
+                    {
+                      "control": {
+                        "key": "currency",
+                        "binding": "state",
+                        "label": "金额币种",
+                        "value": "CNY",
+                        "spec": {
+                          "type": "chips",
+                          "options": [
+                            {
+                              "value": "CNY",
+                              "label": "CNY"
+                            },
+                            {
+                              "value": "HKD",
+                              "label": "HKD"
+                            },
+                            {
+                              "value": "USD",
+                              "label": "USD"
+                            }
+                          ]
+                        }
+                      },
+                      "type": "control"
+                    }
+                  ]
+                },
+                {
+                  "text": "前期完整区间：2026-10-01 — 2026-10-31",
+                  "type": "text"
+                },
+                {
+                  "title": "饮食与摄入",
+                  "type": "card",
+                  "children": [
+                    {
+                      "value": "1500 kcal/日",
+                      "caption": "已记录日日均摄入",
+                      "type": "metric"
+                    },
+                    {
+                      "text": "前期 1000 kcal/日 · 本期 2 天 / 前期 1 天有饮食记录",
+                      "type": "text"
+                    },
+                    {
+                      "text": "当前每日目标 1800 kcal",
+                      "type": "text"
+                    },
+                    {
+                      "type": "stack",
+                      "children": [
+                        {
+                          "label": "月度摄入日历",
+                          "unit": "kcal",
+                          "start": "2026-11-01",
+                          "values": [
+                            null,
+                            null,
+                            null,
+                            null,
+                            null,
+                            null,
+                            null,
+                            null,
+                            null,
+                            null,
+                            null,
+                            null,
+                            null,
+                            null,
+                            null,
+                            null,
+                            null,
+                            null,
+                            null,
+                            null,
+                            null,
+                            null,
+                            null,
+                            1400,
+                            null,
+                            null,
+                            1600,
+                            null,
+                            null,
+                            null
+                          ],
+                          "max": 1800,
+                          "day_actions": [
+                            {
+                              "day": "2026-11-24",
+                              "action": "day-2026-11-24",
+                              "payload": {
+                                "day": "2026-11-24"
+                              }
+                            },
+                            {
+                              "day": "2026-11-27",
+                              "action": "day-2026-11-27",
+                              "payload": {
+                                "day": "2026-11-27"
+                              }
+                            },
+                            {
+                              "day": "2026-11-29",
+                              "action": "day-2026-11-29",
+                              "payload": {
+                                "day": "2026-11-29"
+                              }
+                            }
+                          ],
+                          "marks": [
+                            "2026-11-24",
+                            "2026-11-27",
+                            "2026-11-29"
+                          ],
+                          "mark_label": "有体重记录",
+                          "type": "calendar-heatmap"
+                        },
+                        {
+                          "text": "空白为未记录；体重标记表示有实测。点有记录的日期打开当天记录。",
+                          "type": "text"
+                        }
+                      ]
+                    },
+                    {
+                      "items": [
+                        {
+                          "title": "蛋白质",
+                          "value": "90.0 g/日"
+                        },
+                        {
+                          "title": "碳水化合物",
+                          "value": "180.0 g/日"
+                        },
+                        {
+                          "title": "脂肪",
+                          "value": "50.0 g/日"
+                        }
+                      ],
+                      "type": "list"
+                    }
+                  ]
+                },
+                {
+                  "title": "体重",
+                  "type": "card",
+                  "children": [
+                    {
+                      "value": "−0.5 kg",
+                      "caption": "体重趋势变化",
+                      "type": "metric"
+                    },
+                    {
+                      "text": "前期 — · 本期 3 天 / 前期 1 天有体重观测",
+                      "type": "text"
+                    },
+                    {
+                      "label": "实测体重",
+                      "unit": "kg",
+                      "points": [
+                        {
+                          "day": "2026-11-01",
+                          "value": null
+                        },
+                        {
+                          "day": "2026-11-02",
+                          "value": null
+                        },
+                        {
+                          "day": "2026-11-03",
+                          "value": null
+                        },
+                        {
+                          "day": "2026-11-04",
+                          "value": null
+                        },
+                        {
+                          "day": "2026-11-05",
+                          "value": null
+                        },
+                        {
+                          "day": "2026-11-06",
+                          "value": null
+                        },
+                        {
+                          "day": "2026-11-07",
+                          "value": null
+                        },
+                        {
+                          "day": "2026-11-08",
+                          "value": null
+                        },
+                        {
+                          "day": "2026-11-09",
+                          "value": null
+                        },
+                        {
+                          "day": "2026-11-10",
+                          "value": null
+                        },
+                        {
+                          "day": "2026-11-11",
+                          "value": null
+                        },
+                        {
+                          "day": "2026-11-12",
+                          "value": null
+                        },
+                        {
+                          "day": "2026-11-13",
+                          "value": null
+                        },
+                        {
+                          "day": "2026-11-14",
+                          "value": null
+                        },
+                        {
+                          "day": "2026-11-15",
+                          "value": null
+                        },
+                        {
+                          "day": "2026-11-16",
+                          "value": null
+                        },
+                        {
+                          "day": "2026-11-17",
+                          "value": null
+                        },
+                        {
+                          "day": "2026-11-18",
+                          "value": null
+                        },
+                        {
+                          "day": "2026-11-19",
+                          "value": null
+                        },
+                        {
+                          "day": "2026-11-20",
+                          "value": null
+                        },
+                        {
+                          "day": "2026-11-21",
+                          "value": null
+                        },
+                        {
+                          "day": "2026-11-22",
+                          "value": null
+                        },
+                        {
+                          "day": "2026-11-23",
+                          "value": null
+                        },
+                        {
+                          "day": "2026-11-24",
+                          "value": 70.5
+                        },
+                        {
+                          "day": "2026-11-25",
+                          "value": null
+                        },
+                        {
+                          "day": "2026-11-26",
+                          "value": null
+                        },
+                        {
+                          "day": "2026-11-27",
+                          "value": 70
+                        },
+                        {
+                          "day": "2026-11-28",
+                          "value": null
+                        },
+                        {
+                          "day": "2026-11-29",
+                          "value": 69.9
+                        },
+                        {
+                          "day": "2026-11-30",
+                          "value": null
+                        }
+                      ],
+                      "type": "sparkline"
+                    }
+                  ]
+                },
+                {
+                  "title": "恢复与消耗",
+                  "type": "card",
+                  "children": [
+                    {
+                      "type": "stack",
+                      "children": [
+                        {
+                          "text": "Garmin：本期 2 天 / 前期 1 天有恢复数据；本期已覆盖。",
+                          "type": "text"
+                        },
+                        {
+                          "items": [
+                            {
+                              "title": "平均睡眠",
+                              "value": "7 小时 0 分",
+                              "sub": "前期 6 小时 0 分"
+                            },
+                            {
+                              "title": "睡眠评分",
+                              "value": "80 分",
+                              "sub": "前期 72 分"
+                            },
+                            {
+                              "title": "静息心率",
+                              "value": "60 bpm",
+                              "sub": "前期 63 bpm"
+                            },
+                            {
+                              "title": "HRV",
+                              "value": "42.0 ms",
+                              "sub": "前期 37.0 ms"
+                            },
+                            {
+                              "title": "身体电量峰值",
+                              "value": "75 分",
+                              "sub": "前期 62 分"
+                            },
+                            {
+                              "title": "步数",
+                              "value": "8000 步/日",
+                              "sub": "前期 6500 步/日"
+                            },
+                            {
+                              "title": "压力",
+                              "value": "20 分",
+                              "sub": "前期 24 分"
+                            },
+                            {
+                              "title": "日均消耗",
+                              "value": "2200 kcal",
+                              "sub": "前期 2050 kcal"
+                            }
+                          ],
+                          "type": "list"
+                        },
+                        {
+                          "text": "消耗统计：本期 2 天 / 前期 1 天有完整消耗数据。",
+                          "type": "text"
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "label": "打开原生身体 · 完整曲线与身体成分",
+                  "action": "open-native",
+                  "type": "button"
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "slot": "extension-page",
+      "inputs": {
+        "today": "2026-12-05",
+        "scope": {
+          "type": "feature",
+          "route": "events",
+          "params": {
+            "period": "week",
+            "back": 1,
+            "currency": "CNY"
+          }
+        },
+        "storage": {},
+        "state": {
+          "period-selection": "week-1",
+          "currency": "CNY"
+        }
+      },
+      "event": {
+        "type": "query-result",
+        "id": "review",
+        "query": "review-summary",
+        "value": {
+          "selection": {
+            "period": "week",
+            "back": 1,
+            "currency": "CNY"
+          },
+          "current": {
+            "from": "2026-11-23",
+            "to": "2026-11-29"
+          },
+          "previous": {
+            "from": "2026-11-16",
+            "to": "2026-11-22"
+          },
+          "previous_full": {
+            "from": "2026-11-16",
+            "to": "2026-11-22"
+          },
+          "finance": {
+            "spending": {
+              "current_minor": "123456",
+              "current_records": 2,
+              "previous_minor": "100000",
+              "previous_records": 1,
+              "category_count": 2,
+              "categories": [
+                {
+                  "name": "餐饮",
+                  "current_minor": "100000",
+                  "previous_minor": "100000",
+                  "account": "支出:餐饮"
+                },
+                {
+                  "name": "交通",
+                  "current_minor": "23456",
+                  "previous_minor": "0",
+                  "account": "支出:交通"
+                }
+              ]
+            },
+            "income": {
+              "current_minor": "500000",
+              "current_records": 1,
+              "previous_minor": "440000",
+              "previous_records": 1,
+              "category_count": 1,
+              "categories": [
+                {
+                  "name": "工资",
+                  "current_minor": "500000",
+                  "previous_minor": "440000",
+                  "account": "收入:工资"
+                }
+              ]
+            },
+            "budget_minor": null,
+            "net_worth": {
+              "status": "complete",
+              "start_minor": "10000000",
+              "end_minor": "10100000",
+              "change_minor": "100000",
+              "contributions": {
+                "income_minor": "500000",
+                "spending_minor": "-123456",
+                "investment_minor": "1000",
+                "openings_minor": "0",
+                "adjustments_minor": "-277544",
+                "exchange_minor": "0"
+              }
+            },
+            "cash_flow": null
+          },
+          "health": {
+            "current": {
+              "logged_days": 2,
+              "average": {
+                "kcal": 1500,
+                "protein_g": 90,
+                "carbs_g": 180,
+                "fat_g": 50
+              },
+              "weight_days": 2,
+              "weight_change_kg": -0.5,
+              "recovery": {
+                "measured_days": 2,
+                "sleep_seconds": 25200,
+                "sleep_score": 80,
+                "resting_hr": 60,
+                "hrv_ms": 42,
+                "body_battery_high": 75,
+                "steps": 8000,
+                "stress_avg": 20,
+                "burned_kcal": 2200,
+                "burned_days": 2
+              }
+            },
+            "previous": {
+              "logged_days": 1,
+              "average": {
+                "kcal": 1000,
+                "protein_g": 60,
+                "carbs_g": 120,
+                "fat_g": 40
+              },
+              "weight_days": 1,
+              "weight_change_kg": null,
+              "recovery": {
+                "measured_days": 1,
+                "sleep_seconds": 21600,
+                "sleep_score": 72,
+                "resting_hr": 63,
+                "hrv_ms": 37,
+                "body_battery_high": 62,
+                "steps": 6500,
+                "stress_avg": 24,
+                "burned_kcal": 2050,
+                "burned_days": 1
+              }
+            },
+            "daily": [
+              {
+                "day": "2026-11-23",
+                "kcal": 1400,
+                "weight_kg": 70.5
+              },
+              {
+                "day": "2026-11-24",
+                "kcal": null,
+                "weight_kg": null
+              },
+              {
+                "day": "2026-11-25",
+                "kcal": null,
+                "weight_kg": null
+              },
+              {
+                "day": "2026-11-26",
+                "kcal": 1600,
+                "weight_kg": 70
+              },
+              {
+                "day": "2026-11-27",
+                "kcal": null,
+                "weight_kg": null
+              },
+              {
+                "day": "2026-11-28",
+                "kcal": null,
+                "weight_kg": null
+              },
+              {
+                "day": "2026-11-29",
+                "kcal": null,
+                "weight_kg": null
+              }
+            ],
+            "garmin_connected": true,
+            "garmin_covered": true,
+            "goal_kcal": 1800
+          },
+          "events": {
+            "total": 1,
+            "items": [
+              {
+                "owner": "events",
+                "kind": "walk",
+                "name": "散步",
+                "unit": "天",
+                "current": "2",
+                "previous": "1",
+                "owner_name": "通用事件",
+                "daily": [
+                  "1",
+                  "0",
+                  "0",
+                  "1",
+                  "0",
+                  "0",
+                  "0"
+                ]
+              }
+            ]
+          },
+          "notes": {
+            "items": [
+              {
+                "day": "2026-11-24",
+                "text": "晚饭后散步十分钟。"
+              }
+            ]
+          }
+        }
+      },
+      "expected": {
+        "views": [
+          {
+            "slot": "extension-page",
+            "view": {
+              "type": "stack",
+              "children": [
+                {
+                  "title": "回顾期间",
+                  "type": "card",
+                  "children": [
+                    {
+                      "control": {
+                        "key": "period-selection",
+                        "binding": "state",
+                        "label": "期间",
+                        "value": "week-1",
+                        "spec": {
+                          "type": "chips",
+                          "options": [
+                            {
+                              "value": "week-0",
+                              "label": "本周"
+                            },
+                            {
+                              "value": "week-1",
+                              "label": "上周"
+                            },
+                            {
+                              "value": "month-1",
+                              "label": "上月"
+                            }
+                          ]
+                        }
+                      },
+                      "type": "control"
+                    },
+                    {
+                      "text": "上周 · 2026-11-23 — 2026-11-29",
+                      "type": "text"
+                    },
+                    {
+                      "label": "较早一期",
+                      "action": "older",
+                      "type": "button"
+                    },
+                    {
+                      "label": "较近一期",
+                      "action": "newer",
+                      "type": "button"
+                    },
+                    {
+                      "control": {
+                        "key": "currency",
+                        "binding": "state",
+                        "label": "金额币种",
+                        "value": "CNY",
+                        "spec": {
+                          "type": "chips",
+                          "options": [
+                            {
+                              "value": "CNY",
+                              "label": "CNY"
+                            },
+                            {
+                              "value": "HKD",
+                              "label": "HKD"
+                            },
+                            {
+                              "value": "USD",
+                              "label": "USD"
+                            }
+                          ]
+                        }
+                      },
+                      "type": "control"
+                    }
+                  ]
+                },
+                {
+                  "text": "前期完整区间：2026-11-16 — 2026-11-22",
+                  "type": "text"
+                },
+                {
+                  "title": "事件类型",
+                  "type": "card",
+                  "children": [
+                    {
+                      "text": "1 个类型",
+                      "type": "text"
+                    },
+                    {
+                      "items": [
+                        {
+                          "title": "散步",
+                          "value": "2 天",
+                          "sub": "通用事件"
+                        }
+                      ],
+                      "type": "list"
+                    },
+                    {
+                      "label": "已选 · 散步",
+                      "action": "event-select-0",
+                      "payload": {
+                        "owner": "events",
+                        "kind": "walk"
+                      },
+                      "type": "button"
+                    }
+                  ]
+                },
+                {
+                  "title": "散步",
+                  "type": "card",
+                  "children": [
+                    {
+                      "text": "通用事件",
+                      "type": "text"
+                    },
+                    {
+                      "text": "天",
+                      "type": "text"
+                    },
+                    {
+                      "value": "2 天",
+                      "caption": "本期",
+                      "type": "metric"
+                    },
+                    {
+                      "text": "前期 1 天",
+                      "type": "text"
+                    },
+                    {
+                      "label": "每日事件计数",
+                      "unit": "天",
+                      "points": [
+                        {
+                          "day": "2026-11-23",
+                          "value": 1
+                        },
+                        {
+                          "day": "2026-11-24",
+                          "value": 0
+                        },
+                        {
+                          "day": "2026-11-25",
+                          "value": 0
+                        },
+                        {
+                          "day": "2026-11-26",
+                          "value": 1
+                        },
+                        {
+                          "day": "2026-11-27",
+                          "value": 0
+                        },
+                        {
+                          "day": "2026-11-28",
+                          "value": 0
+                        },
+                        {
+                          "day": "2026-11-29",
+                          "value": 0
+                        }
+                      ],
+                      "type": "sparkline"
+                    },
+                    {
+                      "type": "stack",
+                      "children": [
+                        {
+                          "items": [
+                            {
+                              "title": "2026-11-23",
+                              "value": "1 天"
+                            },
+                            {
+                              "title": "2026-11-26",
+                              "value": "1 天"
+                            }
+                          ],
+                          "type": "list"
+                        },
+                        {
+                          "text": "其余日期计数为 0。",
+                          "type": "text"
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "label": "打开原生事件与扩展 · 详细记录及关联",
+                  "action": "open-native",
+                  "type": "button"
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "slot": "extension-page",
+      "inputs": {
+        "today": "2026-12-05",
+        "scope": {
+          "type": "feature",
+          "route": "finance",
+          "params": {
+            "period": "week",
+            "back": 4,
+            "currency": "CNY"
+          }
+        },
+        "storage": {},
+        "state": {
+          "period-selection": "week-4",
+          "currency": "CNY"
+        }
+      },
+      "event": {
+        "type": "action",
+        "id": "show-month-flow",
+        "payload": {
+          "back": 1
+        }
+      },
+      "expected": {
+        "effect": {
+          "type": "query",
+          "id": "review",
+          "query": {
+            "type": "review-summary",
+            "selection": {
+              "period": "month",
+              "back": 1,
+              "currency": "CNY"
+            }
+          }
+        },
+        "state": {
+          "period-selection": "month-1",
+          "currency": "CNY"
+        }
       }
     }
   ]

@@ -1284,6 +1284,29 @@ mod tests {
     };
 
     #[test]
+    fn full_review_projection_runs_under_existing_sandbox_limits() {
+        use serde_json::json;
+        let manifest = crate::review::tests::manifest();
+        let summary = crate::review::tests::large_summary();
+        let event = Interaction::QueryResult {
+            id: "review".into(),
+            query: crate::QueryKind::ReviewSummary,
+            value: serde_json::to_value(summary).unwrap(),
+        };
+        let output=run(
+            &manifest,
+            "function handle({api,slot}) {const value=api.event.value;return {views:[{slot,view:{type:'text',text:[value.notes.items.length,value.events.items.length,Object.isFrozen(value.notes.items[0])].join(':')}}]};}",
+            Invocation{slot:Slot::ExtensionPage,event:Some(&event)},
+            Inputs{today:"2026-12-31".into(),scope:Scope::Page,..Default::default()},
+            &[Permission::ReadReview],None,Limits::default(),
+        ).unwrap();
+        assert_eq!(
+            output.views[0].view,
+            serde_json::from_value(json!({"type":"text","text":"31:24:true"})).unwrap()
+        );
+    }
+
+    #[test]
     fn source_task_requests_and_synthetic_results_use_the_checked_view_runtime() {
         use serde_json::json;
 

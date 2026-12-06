@@ -186,6 +186,8 @@ const MIGRATIONS: &[&str] = &[
     "SELECT 1;",
     // 40: selected-period Review capability and declared sections.
     "SELECT 1;",
+    // 41: Review detail projections and owner-action chart/record commands.
+    "SELECT 1;",
 ];
 
 #[derive(Clone, Default)]

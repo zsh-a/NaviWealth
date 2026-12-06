@@ -1,19 +1,20 @@
-import { changed, MAX_BACK, matches, type Selection, selected } from "./selection";
+import { changed, detail, MAX_BACK, matches, type Selection, selected } from "./selection";
 import { ReviewDenied, ReviewPage } from "./views";
-
-const AREAS: Record<string, NaviExtension.ReviewArea> = {
-  "open-finance": "finance",
-  "open-body": "body",
-  "open-events": "events",
-  "open-notes": "notes",
-  "open-reading": "reading",
-};
 
 function query(selection: Selection, state: Readonly<NaviExtension.State>): NaviExtension.Output {
   return {
     effect: { type: "query", id: "review", query: { type: "review-summary", selection } },
     state: changed(selection, state),
   };
+}
+
+function command(command: NaviExtension.Command): NaviExtension.Output {
+  return { effect: { type: "command", command } };
+}
+
+function payload(event: { payload?: NaviExtension.Json }): Record<string, NaviExtension.Json> {
+  const value = event.payload;
+  return typeof value === "object" && value !== null && !Array.isArray(value) ? value : {};
 }
 
 export function handle(request: NaviExtension.Invocation): NaviExtension.InvocationResult {
@@ -24,7 +25,8 @@ export function handle(request: NaviExtension.Invocation): NaviExtension.Invocat
   if (!api.can("read-review")) {
     return { views: [{ slot, view: ReviewDenied() }] };
   }
-  const selection = selected(api.state);
+  const feature = detail(api.scope);
+  const selection = selected(api.state, feature?.selection);
   const event = api.event;
   if (event?.type === "action") {
     if (event.id === "older" && selection.back < MAX_BACK) {
@@ -33,16 +35,73 @@ export function handle(request: NaviExtension.Invocation): NaviExtension.Invocat
     if (event.id === "newer" && selection.back > 0) {
       return query({ ...selection, back: selection.back - 1 }, api.state);
     }
-    const area = AREAS[event.id];
-    if (area) {
-      return { effect: { type: "command", command: { type: "open-review", area, selection } } };
+    if (event.id === "open-finance" || event.id === "open-body" || event.id === "open-events") {
+      return command({ type: "open-page", route: event.id.slice(5), params: selection });
+    }
+    if (event.id === "open-notes" || event.id === "open-reading") {
+      return command({
+        type: "open-review",
+        area: event.id === "open-notes" ? "notes" : "reading",
+        selection,
+      });
+    }
+    if (event.id === "open-native" && feature) {
+      return command({ type: "open-review", area: feature.route, selection });
+    }
+    const data = payload(event);
+    if (
+      event.id === "show-month-flow" &&
+      feature?.route === "finance" &&
+      typeof data.back === "number"
+    ) {
+      return query({ ...selection, period: "month", back: data.back }, api.state);
+    }
+    if (
+      event.id.startsWith("category-") &&
+      feature?.route === "finance" &&
+      typeof data.account === "string"
+    ) {
+      return command({ type: "open-review-category", selection, category: data.account });
+    }
+    if (event.id.startsWith("day-") && feature?.route === "body" && typeof data.day === "string") {
+      return command({ type: "open-review-day", selection, day: data.day });
+    }
+    if (
+      event.id.startsWith("event-page-") &&
+      feature?.route === "events" &&
+      typeof data.page === "number"
+    ) {
+      const state: NaviExtension.State = { ...api.state, "event-page": data.page };
+      delete state["event-owner"];
+      delete state["event-kind"];
+      return query(selection, state);
+    }
+    if (
+      event.id.startsWith("event-select-") &&
+      feature?.route === "events" &&
+      typeof data.owner === "string" &&
+      typeof data.kind === "string"
+    ) {
+      return query(selection, { ...api.state, "event-owner": data.owner, "event-kind": data.kind });
     }
   }
   if (event?.type === "query-result" && event.id === "review" && event.query === "review-summary") {
     if (!matches(selection, event.value.selection)) {
       throw new Error("Unexpected review selection");
     }
-    return { views: [{ slot, view: ReviewPage({ summary: event.value }) }] };
+    return {
+      views: [
+        {
+          slot,
+          view: ReviewPage({
+            summary: event.value,
+            today: api.today,
+            route: feature?.route ?? null,
+            state: api.state,
+          }),
+        },
+      ],
+    };
   }
   return query(selection, api.state);
 }

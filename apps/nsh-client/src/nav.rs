@@ -75,6 +75,10 @@ pub enum Route {
         selection: navi_extensions::ReviewSelection,
         area: navi_extensions::ReviewArea,
     },
+    /// Calendar navigation from a scoped Review extension. A pushed native
+    /// day view does not replace the owner's selected Records provider.
+    #[cfg(feature = "extensions")]
+    ReviewRecordsDay(Day),
     /// An own financial account.
     Account(String),
     AccountCheck(String),

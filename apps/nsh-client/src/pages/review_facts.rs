@@ -133,8 +133,9 @@ pub fn facts(period: Period, days: &[Day], before: &[Day], currency: Currency) -
                 money(income.total)
             )],
         ));
-        let flow = review::cash_flow(&entries, from.0, to.0, currency);
-        if flow.kept > 0 {
+        if let Ok(flow) = review::cash_flow(&entries, from.0, to.0, currency)
+            && flow.kept > 0
+        {
             out.push(fact(
                 "kept",
                 copy("Kept", "留存"),

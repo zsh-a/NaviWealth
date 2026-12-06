@@ -9,10 +9,10 @@ use crate::{
     i18n::s,
 };
 use navi_extensions::{
-    Manifest, ReviewCategory, ReviewContributions, ReviewCurrency, ReviewDay, ReviewEvent,
-    ReviewEvents, ReviewFinance, ReviewFlow, ReviewHealth, ReviewHealthStats, ReviewNetWorth,
-    ReviewNote, ReviewNotes, ReviewNutrition, ReviewPeriod, ReviewRecovery, ReviewSection,
-    ReviewSelection, ReviewSpan, ReviewSummary,
+    Manifest, ReviewCashBucket, ReviewCashFlow, ReviewCategory, ReviewContributions,
+    ReviewCurrency, ReviewDay, ReviewEvent, ReviewEvents, ReviewFinance, ReviewFlow, ReviewHealth,
+    ReviewHealthStats, ReviewNetWorth, ReviewNote, ReviewNotes, ReviewNutrition, ReviewPeriod,
+    ReviewRecovery, ReviewSection, ReviewSelection, ReviewSpan, ReviewSummary,
 };
 use navi_finance::{
     account::Account,
@@ -55,6 +55,7 @@ struct HealthSnapshot {
     garmin: Vec<(Day, GarminDay)>,
     connected: bool,
     coverage: garmin::ReviewCoverage,
+    goal: Option<f64>,
 }
 
 pub(in crate::data::extensions) fn snapshot(manifest: &Manifest) -> Option<ReviewSnapshot> {
@@ -87,6 +88,7 @@ pub(in crate::data::extensions) fn snapshot(manifest: &Manifest) -> Option<Revie
             garmin: garmin::between(earliest, today),
             connected: garmin::connected(),
             coverage: garmin::review_coverage(),
+            goal: settings::goal(),
         }),
         events: includes(ReviewSection::Events).then(events::review_snapshot),
         notes: includes(ReviewSection::Notes).then(|| notes::between(earliest, today)),
@@ -100,14 +102,31 @@ fn span(from: Day, to: Day) -> ReviewSpan {
     }
 }
 
+fn selection_period(selection: ReviewSelection) -> Period {
+    match selection.period {
+        ReviewPeriod::Week => Period::Week,
+        ReviewPeriod::Month => Period::Month,
+    }
+}
+
+fn selection_days(selection: ReviewSelection, today: Day, week_start: WeekStart) -> Vec<Day> {
+    health_review::period_days_starting(
+        selection_period(selection),
+        today,
+        i32::from(selection.back),
+        week_start,
+    )
+}
+
+pub(super) fn selected_days(selection: ReviewSelection) -> Vec<Day> {
+    selection_days(selection, clock::today(), s().week_start())
+}
+
 impl ReviewSnapshot {
     pub(super) fn summary(&self, selection: ReviewSelection) -> ReviewSummary {
-        let period = match selection.period {
-            ReviewPeriod::Week => Period::Week,
-            ReviewPeriod::Month => Period::Month,
-        };
+        let period = selection_period(selection);
         let back = i32::from(selection.back);
-        let days = health_review::period_days_starting(period, self.today, back, self.week_start);
+        let days = selection_days(selection, self.today, self.week_start);
         let previous_days =
             health_review::period_days_starting(period, self.today, back + 1, self.week_start);
         let (from, to) = (days[0], days[days.len() - 1]);
@@ -130,7 +149,12 @@ impl ReviewSnapshot {
             previous: span(previous_from, comparable_to),
             previous_full: span(previous_from, previous_to),
             finance: self.finance.as_ref().map(|snapshot| {
-                snapshot.summary(selection, (from, to), (previous_from, comparable_to))
+                snapshot.summary(
+                    selection,
+                    (from, to),
+                    (previous_from, comparable_to),
+                    self.lang,
+                )
             }),
             health: self.health.as_ref().map(|snapshot| {
                 let (current, daily) = snapshot.stats(&days);
@@ -140,6 +164,7 @@ impl ReviewSnapshot {
                     previous,
                     daily,
                     garmin_connected: snapshot.connected,
+                    goal_kcal: snapshot.goal,
                     garmin_covered: snapshot.coverage.covers(from, to, self.today),
                 }
             }),
@@ -160,14 +185,21 @@ impl ReviewSnapshot {
                         .into_iter()
                         .take(24)
                         .map(|stat| {
-                            let unit = stat.unit_label();
+                            let unit = stat.unit_label_for(self.lang);
                             ReviewEvent {
                                 owner: stat.mounted.extension_id,
+                                owner_name: stat.mounted.extension_name,
                                 name: stat.mounted.kind.name,
                                 kind: stat.mounted.kind.id,
                                 unit,
                                 current: stat.current.to_string(),
                                 previous: stat.previous.to_string(),
+                                daily: stat
+                                    .daily
+                                    .into_iter()
+                                    .flatten()
+                                    .map(|value| value.to_string())
+                                    .collect(),
                             }
                         })
                         .collect(),
@@ -191,7 +223,7 @@ fn count(value: usize) -> u32 {
     u32::try_from(value).unwrap_or(u32::MAX)
 }
 
-fn currency(value: ReviewCurrency) -> Currency {
+pub(super) fn currency(value: ReviewCurrency) -> Currency {
     match value {
         ReviewCurrency::Cny => Currency::CNY,
         ReviewCurrency::Hkd => Currency::HKD,
@@ -224,6 +256,7 @@ fn flow(current: (i64, usize, Categories), previous: (i64, usize, Categories)) -
     let categories = keys
         .take(12)
         .map(|name| ReviewCategory {
+            account: name.clone(),
             name: Account::parse(name)
                 .map_or_else(|_| name.clone(), |account| account.name().to_owned()),
             current_minor: current_amounts.get(name).copied().unwrap_or(0).to_string(),
@@ -240,14 +273,93 @@ fn flow(current: (i64, usize, Categories), previous: (i64, usize, Categories)) -
     }
 }
 
+/// Keep the native ranking, grouping only the tail. Each bucket has its
+/// exact minor amount and underlying category count.
+fn cash_buckets(categories: &[(String, i64)], cap: usize, lang: Lang) -> Vec<ReviewCashBucket> {
+    let individual = if categories.len() > cap {
+        cap - 1
+    } else {
+        categories.len()
+    };
+    let mut buckets: Vec<_> = categories[..individual]
+        .iter()
+        .map(|(name, minor)| {
+            let label = Account::parse(name).map_or_else(
+                |_| name.clone(),
+                |account| crate::pages::finance::rows::category_label_for(&account, lang),
+            );
+            ReviewCashBucket {
+                label,
+                minor: minor.to_string(),
+                count: 1,
+            }
+        })
+        .collect();
+    let rest = &categories[individual..];
+    if !rest.is_empty() {
+        // The domain already checked the full nonnegative side's i64 total.
+        let amount = rest
+            .iter()
+            .map(|(_, minor)| i128::from(*minor))
+            .sum::<i128>();
+        buckets.push(ReviewCashBucket {
+            label: if lang == Lang::Zh { "其他" } else { "Other" }.into(),
+            minor: amount.to_string(),
+            count: count(rest.len()),
+        });
+    }
+    buckets
+}
+
+fn project_cash_flow(
+    result: Result<finance_review::CashFlow, finance_review::CashFlowOverflow>,
+    lang: Lang,
+) -> ReviewCashFlow {
+    let Ok(flow) = result else {
+        return ReviewCashFlow::Unavailable;
+    };
+    if flow.is_empty() {
+        return ReviewCashFlow::Empty;
+    }
+    let sources = flow
+        .sources
+        .iter()
+        .map(|(_, amount)| i128::from(*amount))
+        .sum::<i128>();
+    let uses = flow
+        .uses
+        .iter()
+        .map(|(_, amount)| i128::from(*amount))
+        .sum::<i128>();
+    let total = sources + i128::from(flow.drawn);
+    if total != uses + i128::from(flow.buys) + i128::from(flow.kept)
+        || i64::try_from(total).is_err()
+    {
+        return ReviewCashFlow::Unavailable;
+    }
+    ReviewCashFlow::Complete {
+        total_minor: total.to_string(),
+        source_minor: sources.to_string(),
+        buys_minor: flow.buys.to_string(),
+        kept_minor: flow.kept.to_string(),
+        drawn_minor: flow.drawn.to_string(),
+        source_count: count(flow.sources.len()),
+        use_count: count(flow.uses.len()),
+        sources: cash_buckets(&flow.sources, 5, lang),
+        uses: cash_buckets(&flow.uses, 4, lang),
+    }
+}
+
 impl FinanceSnapshot {
     fn summary(
         &self,
         selection: ReviewSelection,
         current: (Day, Day),
         previous: (Day, Day),
+        lang: Lang,
     ) -> ReviewFinance {
         let selected = currency(selection.currency);
+        let (from, to) = current;
         let spending = |(from, to): (Day, Day)| {
             let spending = finance_review::spending_in(&self.entries, from.0, to.0, selected);
             (spending.total, spending.records, spending.categories)
@@ -264,6 +376,12 @@ impl FinanceSnapshot {
                 .flatten()
                 .map(|budget| budget.to_string()),
             net_worth: self.net_worth(current),
+            cash_flow: (selection.period == ReviewPeriod::Month).then(|| {
+                project_cash_flow(
+                    finance_review::cash_flow(&self.entries, from.0, to.0, selected),
+                    lang,
+                )
+            }),
         }
     }
     fn net_worth(&self, (from, to): (Day, Day)) -> ReviewNetWorth {
@@ -443,6 +561,7 @@ mod tests {
                 )],
                 connected: false,
                 coverage: garmin::ReviewCoverage::default(),
+                goal: Some(1800.0),
             }),
             events: None,
             notes: Some(vec![
@@ -472,6 +591,10 @@ mod tests {
         );
         assert_eq!(f.spending.category_count, 2);
         assert_eq!(f.spending.categories[0].name, "餐饮");
+        assert_eq!(f.spending.categories[0].account, "支出:餐饮");
+        assert!(
+            matches!(f.cash_flow, Some(ReviewCashFlow::Complete {drawn_minor,..}) if drawn_minor == "12345")
+        );
         assert_eq!(f.spending.categories[1].previous_minor, "1000");
         assert_eq!(f.budget_minor.as_deref(), Some("300000"));
         assert!(
@@ -485,6 +608,7 @@ mod tests {
         assert_eq!(h.daily[1].kcal, Some(500.0));
         assert_eq!(h.daily[2].weight_kg, Some(71.0));
         assert_eq!(h.current.recovery.measured_days, 0);
+        assert_eq!(h.goal_kcal, Some(1800.0));
         assert!(!h.garmin_covered);
         assert_eq!(summary.notes.unwrap().items[0].text, "Current note ☀");
         assert!(summary.events.is_none());
@@ -496,5 +620,132 @@ mod tests {
         assert_eq!(f.spending.current_minor, "0");
         assert_eq!(f.spending.category_count, 0);
         assert_eq!(f.budget_minor, None);
+    }
+
+    #[test]
+    fn review_cash_flow_groups_exact_category_tail_and_kept_or_drawn() {
+        use navi_finance::journal::Posting;
+        let cash = Account::parse("资产:Cash").unwrap();
+        let row = |id: &str, category: Account, amount: i64, source: Source| {
+            let base = entry(id, "2026-12-01");
+            Transaction {
+                id: base.id,
+                at: base.at,
+                payee: base.payee,
+                note: base.note,
+                source,
+                postings: vec![
+                    Posting {
+                        account: category,
+                        amount,
+                    },
+                    Posting {
+                        account: cash.clone(),
+                        amount: -amount,
+                    },
+                ],
+            }
+        };
+        let manual = |id: &str, category: &str, amount: i64| {
+            row(
+                id,
+                Account::parse(category).unwrap(),
+                amount,
+                Source::Manual,
+            )
+        };
+        let holding = Account::parse(&format!(
+            "资产:{}fund",
+            navi_finance::holdings::ACCOUNT_PREFIX
+        ))
+        .unwrap();
+        let mut rows = vec![
+            manual("salary", "收入:Salary", -10000),
+            manual("bonus1", "收入:Bonus1", -400),
+            manual("bonus2", "收入:Bonus2", -300),
+            manual("bonus3", "收入:Bonus3", -200),
+            manual("bonus4", "收入:Bonus4", -100),
+            manual("refund", "支出:Refund", -500),
+            manual("food", "支出:Food", 3000),
+            manual("travel", "支出:Travel", 1000),
+            manual("reversal", "收入:Reversal", 500),
+            manual("shop", "支出:Shop", 200),
+            manual("misc", "支出:Misc", 100),
+            row(
+                "buy",
+                holding,
+                4000,
+                Source::Investment {
+                    trade_id: "fixture".into(),
+                },
+            ),
+            manual("transfer", "资产:Other wallet", 2000),
+        ];
+        let project = |rows: &[Transaction]| {
+            project_cash_flow(
+                finance_review::cash_flow(
+                    rows,
+                    day("2026-12-01").0,
+                    day("2026-12-03").0,
+                    Currency::CNY,
+                ),
+                Lang::En,
+            )
+        };
+        let ReviewCashFlow::Complete {
+            total_minor,
+            source_minor,
+            buys_minor,
+            kept_minor,
+            drawn_minor,
+            source_count,
+            use_count,
+            sources,
+            uses,
+        } = project(&rows)
+        else {
+            panic!("expected complete flow")
+        };
+        assert_eq!(
+            (
+                &*total_minor,
+                &*source_minor,
+                &*buys_minor,
+                &*kept_minor,
+                &*drawn_minor
+            ),
+            ("11500", "11500", "4000", "2700", "0")
+        );
+        assert_eq!((source_count, use_count), (6, 5));
+        assert_eq!((sources.len(), uses.len()), (5, 4));
+        assert_eq!(
+            (
+                sources[4].label.as_str(),
+                sources[4].minor.as_str(),
+                sources[4].count
+            ),
+            ("Other", "300", 2)
+        );
+        assert_eq!(
+            (
+                uses[3].label.as_str(),
+                uses[3].minor.as_str(),
+                uses[3].count
+            ),
+            ("Other", "300", 2)
+        );
+        assert!(sources.iter().any(|bucket| bucket.label == "Refund"));
+        assert!(uses.iter().any(|bucket| bucket.label == "Reversal"));
+        assert!(matches!(project(&rows[12..]), ReviewCashFlow::Empty));
+        rows.push(manual("more", "支出:Food", 5000));
+        assert!(
+            matches!(project(&rows), ReviewCashFlow::Complete {total_minor,kept_minor,drawn_minor,..}
+            if total_minor == "13800" && kept_minor == "0" && drawn_minor == "2300")
+        );
+        let overflow = [
+            manual("huge", "收入:Salary", -i64::MAX),
+            manual("extra", "收入:Salary", -1),
+        ];
+        assert!(matches!(project(&overflow), ReviewCashFlow::Unavailable));
     }
 }

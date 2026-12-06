@@ -26,7 +26,7 @@ mod parts;
 pub(crate) mod quick_edit;
 #[cfg(feature = "extensions")]
 pub(crate) mod record_actions;
-mod records;
+pub(crate) mod records;
 mod records_jump;
 pub(crate) mod review;
 mod review_calendar;

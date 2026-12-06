@@ -74,7 +74,14 @@ pub(crate) fn account_option_with_purpose(
 }
 
 pub(crate) fn category_label(account: &Account) -> String {
-    if s().lang == crate::domain::recognition::Lang::Zh {
+    category_label_for(account, s().lang)
+}
+
+pub(crate) fn category_label_for(
+    account: &Account,
+    lang: crate::domain::recognition::Lang,
+) -> String {
+    if lang == crate::domain::recognition::Lang::Zh {
         return account.name().to_owned();
     }
     match account.name() {

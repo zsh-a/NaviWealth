@@ -844,21 +844,29 @@ native authoring flow from the remaining planned runtime contributions.
   feature routes or the Review main tab only. The typed result has
   current and previous comparable finance dates, full prior body/event
   dates, and null for each undeclared section. Complete domain totals,
-  previous counts, bounded category projections and exact CNY net-worth
+  previous counts, bounded category projections with account identity,
+  checked monthly cash-flow buckets and exact CNY net-worth
   attribution come from the ledger; missing rates suppress partial
   attribution. Health keeps measured-day nutrition and Garmin averages,
-  trailing weight trends, explicit null chart gaps and coverage.
+  trailing weight trends, calorie goal, explicit null chart gaps and coverage.
   Native event-kind aggregates are limited to the visible enabled kinds,
-  with a bounded list and complete count; notes carry only the selected
-  period's exact text. The current Work identity includes the relevant
-  ledger, rates, domain observations, notes/events and locale inputs, so
+  with a bounded list, owner label, exact daily series and complete count;
+  notes carry only the selected period's exact text. A 160 KiB Review-only
+  result bound covers the complete legal projection, including all daily
+  event series and escaped period notes; other query limits stay unchanged.
+  The current Work identity includes the relevant ledger, rates, domain
+  observations, notes/events and locale inputs, so
   a superseded result never replaces current figures. Querying does not
-  start device sync or AI. Direct `open-review` commands keep the same
-  selection for native finance/body charts and editors, event
-  contribution mounts, notes and fact-filled AI reading. Native
-  reading performs its existing consent and fact citation checks.
-  Schema 40 records the new package/grant contract; increasing its
-  history or adding sections requires a fresh grant.
+  start device sync or AI. Same-package detail routes render finance, body
+  and event charts. Calendar day actions use ordinary accepted payloads;
+  currency-aware Sankey labels retain exact minor units. Direct
+  `open-review-category` and `open-review-day` commands validate the
+  corresponding section, period and confirmed record before opening native
+  drill-downs. The focused day route preserves the Records provider.
+  `open-review` retains advanced native charts/editors, event contribution
+  mounts, notes and fact-filled AI reading with consent and citation checks.
+  Schema 41 records the detail package contract; increasing Review history
+  or adding sections requires a fresh grant.
 - **Read-only public source tasks.** Declare up to four `source_tasks`
   with the default-off `source-tasks` permission. The current source
   `public-search` uses the already configured owner-owned Brave Search key

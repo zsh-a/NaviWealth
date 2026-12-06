@@ -492,18 +492,28 @@ finance interval and the full prior health/event period. The native
 calculation remains the authority; no script gets raw finance or health
 record lists from this query.
 
-The direct owner `open-review` command opens Finance, Body, Events,
-notes or AI reading at the same selection by using the existing native
-workflows. Native detail pages keep category/holding drill-down,
-Sankey, day calendar, Garmin coverage handling and note editing; AI
-reading still sends only native facts with consent and renders every
-number from the checked facts. Other extensions' Review contributions
-remain mounted at the selected period on the Events and reading pages.
-The TypeScript page retains its selection when returning from a detail
-workflow. The extension is installable/selectable; native Review remains
-the default and recovery provider. Migrating the remaining native detail
-presentation to TS is a later increment, separate from preserving the
-existing workflow capability.
+Same-package Finance, Body and Events routes receive the exact selection.
+Finance displays category comparisons and monthly cash flow, with source/use
+buckets conserved by the native checked calculation. The currency-aware
+Sankey renders exact minor-unit labels; amounts outside chart geometry's
+range remain available as an exact table. Body presents daily measured
+nutrition and weight with a marked, interactive calendar. Events display
+selected-kind daily trends with their originating package label. All three
+routes use the same typed query and the normal extension page stack.
+
+Direct owner `open-review-category` and `open-review-day` commands validate
+section grants, current action lease, selected period and real expense or
+measured-day records before opening native record detail/edit workflows.
+Calendar day actions are generic accepted-view buttons, not callbacks into
+arbitrary script; marks also work for weight-only days with no intake value.
+The focused Records route does not change the selected Records provider.
+The `open-review` command still opens advanced native Finance, Body, Events,
+notes or AI reading at the same selection. Native holding attribution,
+budget editing, Garmin sync, other extensions' Review contributions and
+fact-filled consent-bound reading retain their existing entry points.
+Back returns to the extension detail and overview with the selection intact.
+The extension is installable/selectable; native Review remains the default
+and recovery provider until full feature coverage and device acceptance.
 
 ## Feature Ownership And Migration Acceptance
 

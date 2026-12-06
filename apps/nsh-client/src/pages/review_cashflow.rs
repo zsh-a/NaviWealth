@@ -43,7 +43,24 @@ pub fn cash_flow_section(
         let (from, to) = (days[0], Day(days[days.len() - 1].0.min(clock::today().0)));
         let currency = currency.get();
         let flow = review::cash_flow(&finance::transactions_snapshot(), from.0, to.0, currency);
-        untracked(move || figure(flow, currency, focus))
+        untracked(move || match flow {
+            Ok(flow) => figure(flow, currency, focus),
+            Err(_) => view()
+                .gap_2()
+                .child(section_header(
+                    || SharedString::from(copy("Where this month's money went", "本月资金流向")),
+                    None,
+                ))
+                .child(
+                    text(copy(
+                        "Cash flow is unavailable: amount exceeds its supported range.",
+                        "资金流向暂不可用：金额超出支持范围。",
+                    ))
+                    .typo(Type::Subhead)
+                    .text_color(color::CAUTION),
+                )
+                .into_element(),
+        })
     })
 }
 
