@@ -155,7 +155,7 @@ mod tests {
     }
 
     #[test]
-    fn all_folds_weights_into_headers_and_retains_weight_only_days() {
+    fn recovery_keeps_weight_only_days_and_meal_totals() {
         let meals = vec![
             meal("a", "2026-11-12", 1, 300.0),
             meal("b", "2026-11-13", 3, 500.0),
@@ -175,19 +175,18 @@ mod tests {
         assert!(days[2].entries.is_empty());
         assert_eq!(days[2].weight.unwrap().kg, 68.9);
 
-        let rows =
-            |filter| timeline::project(&days, filter, false, None, PAGE, &BTreeSet::new()).rows;
-        assert_eq!(rows(Filter::Meals).len(), 5); // two dates and three meals
-        let body = rows(Filter::Body);
-        assert_eq!(body.len(), 4);
-        assert!(
-            matches!(&body[0], timeline::Row::Header(h) if h.weight.is_none() && h.kcal.is_none())
-        );
-        assert!(matches!(body[1], timeline::Row::Weight(w) if w.kg == 68.4));
+        let rows = timeline::project(&days, Filter::All, Some(day("2026-11-13")));
+        assert_eq!(rows.len(), 4);
+        assert!(matches!(&rows[1], timeline::Row::Weight(w) if w.kg == 68.4));
+        assert!(matches!(&rows[0], timeline::Row::Header(h) if h.kcal == Some(700.0)));
+        let weight_only = timeline::project(&days, Filter::All, Some(day("2026-11-11")));
+        assert_eq!(weight_only.len(), 2);
+        assert!(matches!(&weight_only[1], timeline::Row::Weight(w) if w.kg == 68.9));
+        assert!(timeline::project(&days, Filter::Transactions, Some(day("2026-11-13"))).is_empty());
     }
 
     #[test]
-    fn body_filter_merges_weight_and_garmin_and_supports_weights_only_toggle() {
+    fn recovery_keeps_exact_day_weight_and_garmin_rows() {
         let weights = vec![weight("2026-11-13", 68.4, 4)];
         let garmin = vec![
             garmin_day("2026-11-13", Some(27000), Some(9000)),
@@ -196,30 +195,17 @@ mod tests {
         ];
         let days = group(vec![], weights, garmin, vec![], &jiff::tz::TimeZone::UTC);
         assert_eq!(days.len(), 3);
-
-        // All view collapses the three consecutive body-only days into one Run.
-        let all_rows =
-            timeline::project(&days, Filter::All, false, None, PAGE, &BTreeSet::new()).rows;
-        assert_eq!(all_rows.len(), 1);
-        assert!(matches!(
-            &all_rows[0],
-            timeline::Row::Run {
-                count: 3,
-                weight_days: 1,
-                garmin_days: 3,
-                ..
-            }
-        ));
-
-        // Body view shows every day with both weight and Garmin rows.
-        let body_rows =
-            timeline::project(&days, Filter::Body, false, None, PAGE, &BTreeSet::new()).rows;
-        assert_eq!(body_rows.len(), 7); // 3 headers + 1 weight + 3 garmin
-
-        // Body view with weights_only narrows to days with weights (still keeping that day's Garmin).
-        let weights_only_rows =
-            timeline::project(&days, Filter::Body, true, None, PAGE, &BTreeSet::new()).rows;
-        assert_eq!(weights_only_rows.len(), 3); // 1 header + 1 weight + 1 garmin
+        let both = timeline::project(&days, Filter::All, Some(day("2026-11-13")));
+        assert_eq!(both.len(), 3);
+        assert!(matches!(&both[1], timeline::Row::Weight(w) if w.kg == 68.4));
+        assert!(
+            matches!(&both[2], timeline::Row::Garmin { day: on, after_weight: true, .. } if *on == day("2026-11-13"))
+        );
+        let garmin_only = timeline::project(&days, Filter::All, Some(day("2026-11-12")));
+        assert_eq!(garmin_only.len(), 2);
+        assert!(
+            matches!(&garmin_only[1], timeline::Row::Garmin { day: on, after_weight: false, .. } if *on == day("2026-11-12"))
+        );
     }
 
     #[test]
@@ -340,20 +326,19 @@ mod tests {
         assert!(matches!(&all[0].entries[0], Entry::Transaction(t) if t.id == "transfer"));
         assert!(matches!(&all[0].entries[1], Entry::Meal(m) if m.id == "lunch"));
         assert!(matches!(&all[0].entries[2], Entry::Transaction(t) if t.id == "expense"));
-        let project =
-            |filter| timeline::project(&all, filter, false, None, PAGE, &BTreeSet::new()).rows;
-        let money = project(Filter::Transactions);
+        let selected = Some(day("2026-11-13"));
+        let money = timeline::project(&all, Filter::Transactions, selected);
         assert_eq!(money.len(), 4);
         assert!(
             matches!(&money[0], timeline::Row::Header(h) if h.spending == Some(3150) && h.kcal.is_none())
         );
         assert_eq!(money[1].key(), "transaction:transfer");
         assert_eq!(money[2].key(), "transaction:expense");
-        let meals = project(Filter::Meals);
-        assert_eq!(meals.len(), 2);
-        assert_eq!(meals[1].key(), "meal:lunch");
+        let all_rows = timeline::project(&all, Filter::All, selected);
+        assert_eq!(all_rows.len(), 5);
+        assert_eq!(all_rows[2].key(), "meal:lunch");
         assert!(
-            matches!(&meals[0], timeline::Row::Header(h) if h.kcal == Some(300.0) && h.spending.is_none())
+            matches!(&all_rows[0], timeline::Row::Header(h) if h.kcal == Some(300.0) && h.spending == Some(3150))
         );
     }
 }

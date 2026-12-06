@@ -7,7 +7,6 @@ mod capture;
 pub(crate) use capture::receipt;
 pub(crate) mod detail_kit;
 mod dock;
-mod drafts;
 #[cfg(feature = "extensions")]
 mod extension_export;
 #[cfg(feature = "extensions")]

@@ -106,7 +106,6 @@ pub enum HoldingAction {
     UpdatePrice {},
     BindListing {},
     PriceHistory {},
-    NativeDetail {},
     OpenTrade { id: String, day: String },
     RefreshPrices { period: HoldingPeriod },
 }

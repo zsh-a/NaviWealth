@@ -168,9 +168,6 @@ pub struct AssetHistoryBreakdownResult {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "kebab-case", deny_unknown_fields)]
 pub enum AssetHistoryAction {
-    NativeDetail {
-        period: AssetHistoryPeriod,
-    },
     Refresh {
         period: AssetHistoryPeriod,
     },
@@ -562,7 +559,7 @@ impl AssetHistoryAction {
     ) -> Result<(), String> {
         match self {
             Self::Snapshots {} => Ok(()),
-            Self::NativeDetail { period } | Self::Refresh { period } => period
+            Self::Refresh { period } => period
                 .bounds(today, None, comparison)
                 .map(|_| ())
                 .ok_or("comparison has no exact scope".into()),
@@ -955,8 +952,8 @@ mod tests {
         );
         assert!(
             owner_action(
-                Command::OpenNativeAssetArchive {
-                    kind: AssetArchiveKind::ArchivedAccounts
+                Command::OpenAccount {
+                    id: "资产:Wallet".into()
                 },
                 &manifest,
                 &grant,
@@ -966,14 +963,14 @@ mod tests {
         );
         assert!(
             owner_action(
-                Command::OpenNativeAssetArchive {
-                    kind: AssetArchiveKind::ArchivedAccounts
+                Command::OpenHolding {
+                    id: "holding-a".into()
                 },
                 &manifest,
                 &grant,
                 &closed
             )
-            .is_err()
+            .is_ok()
         );
         assert!(
             owner_action(

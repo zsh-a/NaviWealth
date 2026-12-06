@@ -140,7 +140,8 @@ fn a_shared_statement_opens_its_review_and_other_files_are_declined() -> Result<
     app.wait_for("text:/^Finish or discard the statement in review/")?;
     eventually_gone(&second);
     app.press("label:Records")?;
-    app.press("Import statement")?;
+    app.wait_for("text:导入账单")?;
+    app.press("text:导入账单")?;
     app.wait_for("text:/^alipay.csv · /")?;
     assert!(!app.shows("second.csv"));
     drop(app);
@@ -217,7 +218,8 @@ fn statement_review_selects_exact_rows_confirms_and_undoes_only_the_batch() -> R
     app.press("task-sheet >> text:Done")?;
     app.press("label:Back")?;
     app.press("label:Records")?;
-    app.press("Import statement")?;
+    app.wait_for("text:导入账单")?;
+    app.press("text:导入账单")?;
     app.wait_for("id:import-summary >> text:Selected 3")?;
     app.press("text:Duplicates 1")?;
     app.press("label:Select Duplicate cafe")?;

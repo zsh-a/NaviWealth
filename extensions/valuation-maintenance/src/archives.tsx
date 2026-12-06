@@ -1,6 +1,6 @@
 // biome-ignore lint/correctness/noUnusedImports: NSH transforms native JSX into NaviUI.h calls.
 import * as NaviUI from "../../sdk/ui";
-import { marketLabel, NativeDetail, Pager, price, Sections, sourceLabel } from "./common";
+import { marketLabel, Pager, price, Sections, sourceLabel } from "./common";
 
 type Group = NaviExtension.ValuationCloseGroup;
 type Key = NaviExtension.ValuationCloseKey;
@@ -40,7 +40,6 @@ export function ClosesPage({ data }: { data: NaviExtension.ValuationClosesResult
         )}
         <Pager page={data.page} prefix="close-groups" noun="个分组" label="分组" />
       </card>
-      <NativeDetail />
     </stack>
   );
 }
@@ -83,7 +82,6 @@ export function VersionsPage({
         )}
         <Pager page={data.page} prefix="close-versions" noun="个版本" label="版本" />
       </card>
-      <NativeDetail />
     </stack>
   );
 }
@@ -130,7 +128,6 @@ export function ChangesPage({ data }: { data: NaviExtension.ValuationChangesResu
         )}
         <Pager page={data.page} prefix="changes" noun="条变动" label="变动" />
       </card>
-      <NativeDetail />
     </stack>
   );
 }

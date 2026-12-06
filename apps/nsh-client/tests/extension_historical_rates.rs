@@ -21,21 +21,6 @@ fn manager(app: &mut Headless) -> Result<(), String> {
     app.press("text:Extensions")
 }
 
-fn install(app: &mut Headless, id: &str, bytes: &'static [u8]) -> Result<(), String> {
-    let filename = format!("{id}.nwx");
-    app.on_pick(move |_| {
-        vec![PickedFile::new(
-            filename.clone(),
-            "application/json",
-            ImageData::new(bytes.to_vec()),
-        )]
-    });
-    app.press("Import from file")?;
-    app.wait_for("text:Review extension")?;
-    app.press("Install and enable")?;
-    app.wait_for(&format!("id:extension-{id}"))
-}
-
 fn back_to_home(app: &mut Headless) -> Result<(), String> {
     for _ in 0..3 {
         app.press("label:Back")?;
@@ -114,7 +99,7 @@ fn historical_valuation_family_preserves_review_period_and_owner_editor() -> Res
         .to_timestamp(date(2026, 12, 5).at(12, 0, 0, 0))
         .unwrap();
     let now = std::time::SystemTime::UNIX_EPOCH + Duration::from_secs(fixed.as_second() as u64);
-    let (mut app, storage) = start_in_with_clock(
+    let (mut app, _) = start_in_with_clock(
         Some(dir.path()),
         Vec::new(),
         None,
@@ -125,40 +110,10 @@ fn historical_valuation_family_preserves_review_period_and_owner_editor() -> Res
         environment.locale = locale;
         environment.locale_settings = LocaleSettings::of(locale);
     })?;
-    manager(&mut app)?;
-    install(
-        &mut app,
-        "valuation-maintenance",
-        navi_extensions::examples::VALUATION_MAINTENANCE,
-    )?;
-    app.press("text:估值维护")?;
-    app.press("Use for prices and rates")?;
-    app.wait_for("Restore native prices and rates")?;
-    let choice = &storage.entries()["extension.providers.v3"];
-    assert!(choice.contains("valuation-maintenance") && !choice.contains("historical-rate"));
-    assert!(!db.query_row("SELECT granted FROM ext_grants WHERE ext='valuation-maintenance' AND permission='read-valuation-records'",[],|r|r.get::<_,bool>(0)).unwrap());
-    back_to_home(&mut app)?;
-    review_finance(&mut app)?;
-    app.press("Missing exchange rates · USD")?;
-    app.wait_for("text:2026-11-29 – 2026-12-05")?;
-    app.wait_for("text:/Missing rate.*2026-11-29.*2026-12-02/")?;
-    app.press("label:Back")?;
-    app.press("label:Back")?;
-    manager(&mut app)?;
-    app.press("text:估值维护")?;
-    app.press("text:/^Read valuation records/")?;
-    app.press("label:Back")?;
-    install(
-        &mut app,
-        "review-overview",
-        navi_extensions::examples::REVIEW_OVERVIEW,
-    )?;
-    app.press("text:回顾总览")?;
-    app.press("text:/^Read selected period summaries/")?;
-    app.press("Use as main page · Review")?;
-    back_to_home(&mut app)?;
+    assert!(db.query_row("SELECT granted FROM ext_grants WHERE ext='valuation-maintenance' AND permission='read-valuation-records'",[],|r|r.get::<_,bool>(0)).unwrap());
     app.press("label:Review")?;
     app.wait_for("text:上周 · 2026-11-23 — 2026-11-29")?;
+    app.scroll("id:extension-action-open-finance", Points(300.0))?;
     action(&mut app, "open-finance")?;
     app.wait_for("text:财务详情")?;
     action(&mut app, "open-fx-usd")?;
@@ -169,15 +124,12 @@ fn historical_valuation_family_preserves_review_period_and_owner_editor() -> Res
     app.wait_for("text:7.123456")?;
     assert!(!app.shows("text:HKD → CNY"));
     assert!(!app.shows("id:extension-action-edit-historical-rate-0"));
-    action(&mut app, "native-detail")?;
-    app.wait_for("text:2026-11-22 – 2026-11-29")?;
-    app.wait_for("text:Next recorded rate")?;
-    app.press("label:Back")?;
-    app.wait_for("text:下一条汇率记录")?;
+    assert!(!app.shows("id:extension-action-native-detail"));
     app.press("label:Back")?;
     app.press("label:Back")?;
     ready(&mut app, "label:期间: 本周")?;
     app.wait_for("text:本周 · 2026-11-30 — 2026-12-05 · 进行中")?;
+    app.scroll("id:extension-action-open-finance", Points(300.0))?;
     action(&mut app, "open-finance")?;
     action(&mut app, "open-fx-usd")?;
     app.wait_for("text:2026-11-29 — 2026-12-05")?;
@@ -225,6 +177,7 @@ fn historical_valuation_family_preserves_review_period_and_owner_editor() -> Res
     app.press("label:Back")?;
     ready(&mut app, "label:期间: 上月")?;
     app.wait_for("text:上月 · 2026-11-01 — 2026-11-30")?;
+    app.scroll("id:extension-action-open-finance", Points(300.0))?;
     action(&mut app, "open-finance")?;
     action(&mut app, "open-fx-hkd")?;
     app.wait_for("text:2026-10-31 — 2026-11-30")?;
@@ -248,7 +201,13 @@ fn historical_valuation_family_preserves_review_period_and_owner_editor() -> Res
     app.wait_for("text:上月 · 2026-11-01 — 2026-11-30")?;
     action(&mut app, "open-finance")?;
     action(&mut app, "open-fx-hkd")?;
-    app.wait_for("text:2026-10-31 – 2026-11-30")?;
-    app.wait_for("text:/Missing rate.*2026-10-31.*2026-11-04/")?;
+    app.wait_for("id:provider-unavailable")?;
+    assert!(!app.shows("text:缺少汇率 · 2026-10-31 — 2026-11-04"));
+    app.press("Manage extension")?;
+    app.press("text:/^Read valuation records/")?;
+    app.press("label:Back")?;
+    app.press("Try again")?;
+    app.wait_for("text:2026-10-31 — 2026-11-30")?;
+    app.wait_for("text:缺少汇率 · 2026-10-31 — 2026-11-04")?;
     Ok(())
 }

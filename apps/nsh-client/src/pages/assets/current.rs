@@ -1,5 +1,4 @@
-//! The headline and FX drill-down consume the same reactive valuation. Labels
-//! are recomputed with the underlying balances, positions, dated rates and day.
+//! Shared exact current valuation used by the portfolio and FX capabilities.
 use super::*;
 use jiff::civil::Date;
 use navi_finance::{
@@ -7,7 +6,7 @@ use navi_finance::{
     holdings::{Book, Position, Security},
     repository::BalanceCheck,
 };
-use std::{cmp::Reverse, collections::BTreeMap, rc::Rc};
+use std::{cmp::Reverse, collections::BTreeMap};
 
 #[derive(Default, PartialEq)]
 pub(crate) struct Excluded {
@@ -16,50 +15,11 @@ pub(crate) struct Excluded {
     pub holdings: Vec<String>,
 }
 
-impl Excluded {
-    pub fn count(&self) -> usize {
-        self.cash.len() + self.debt.len() + self.holdings.len()
-    }
-
-    pub fn groups(&self) -> impl Iterator<Item = (&'static str, &[String])> {
-        [
-            (s().cash_accounts, self.cash.as_slice()),
-            (s().debt_accounts, self.debt.as_slice()),
-            (s().holdings, self.holdings.as_slice()),
-        ]
-        .into_iter()
-        .filter(|(_, names)| !names.is_empty())
-    }
-}
-
 #[derive(Default, PartialEq, Clone)]
 pub(crate) struct GroupSubtotal {
     pub cny_total: i64,
     pub has_included: bool,
     pub excluded_currencies: Vec<Currency>,
-}
-
-impl GroupSubtotal {
-    pub fn display(&self) -> Option<String> {
-        if !self.has_included {
-            return None;
-        }
-        let amount = crate::ui::currency::format(self.cny_total, Currency::CNY);
-        if self.excluded_currencies.is_empty() {
-            Some(amount)
-        } else {
-            let codes = self
-                .excluded_currencies
-                .iter()
-                .map(|c| c.code())
-                .collect::<Vec<_>>()
-                .join("/");
-            Some(format!(
-                "{amount} · {} {codes}",
-                crate::i18n::catalog::copy("excl.", "不含")
-            ))
-        }
-    }
 }
 
 #[derive(PartialEq)]
@@ -300,24 +260,4 @@ pub(crate) fn compute(
         has_included_holdings,
         at_cost,
     })
-}
-
-pub(crate) fn provide() {
-    provide_context(computed(|| {
-        compute(
-            &finance::transactions_snapshot(),
-            &finance::holdings_snapshot(),
-            &finance::rates_snapshot(),
-            &finance::checks_snapshot(),
-            clock::today().0,
-        )
-        .ok()
-        .map(Rc::new)
-    }));
-}
-
-pub(crate) fn get() -> Option<Rc<Overview>> {
-    use_context::<Memo<Option<Rc<Overview>>>>()
-        .expect("app provides the current valuation")
-        .get()
 }

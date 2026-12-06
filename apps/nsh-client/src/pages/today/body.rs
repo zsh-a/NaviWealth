@@ -6,14 +6,11 @@ use crate::{
     data::{body_metrics, clock, scale, settings, weights},
     domain::{meal::Day, weight::Weight},
     i18n::{catalog::copy, s},
-    pages::{detail_kit, home::Sheets},
+    pages::detail_kit,
     ui::{
         Icon, Type, Typo, color,
-        figures::{Scale, stat},
-        icon,
         sheet::{fitted_task_sheet, sheet_header},
-        space,
-        surface::{HAIRLINE, disclosure, row_button},
+        surface::{HAIRLINE, disclosure},
         toast::show_toast,
     },
 };
@@ -78,163 +75,8 @@ pub(crate) fn today_body(day: Day) -> Option<navi_extensions::TodayBody> {
     })
 }
 
-pub fn summary(day: impl Fn() -> Day + Copy + 'static) -> impl IntoElement {
-    let sheets = Sheets::get();
-    let data = computed(move || snapshot(day()));
-    let value = move || data.with(|d| d.as_ref().map(|d| s().kg(d.weight.kg)));
-    let date = move || {
-        data.with(|d| match d.as_ref() {
-            Some(d) if d.weight.day == day() => s().today.to_owned(),
-            Some(d) if d.weight.day.0.year() != day().0.year() => d.weight.day.to_string(),
-            Some(d) => s().short_date(d.weight.day),
-            None => String::new(),
-        })
-    };
-    let summary = row_button(move || {
-        if let Some(record_day) = data.with(|d| d.as_ref().map(|d| d.weight.day)) {
-            sheets.body.set(Some(record_day));
-        } else {
-            log_weight();
-        }
-    })
-    .flex_col()
-    .items_stretch()
-    .px(px(space::CARD))
-    .py_2()
-    .gap_3()
-    .rounded(px(crate::ui::radius::FIELD))
-    .min_w(px(0.0))
-    .accessibility_label(move || {
-        let detail = value().map_or_else(
-            || s().tap_to_log.to_owned(),
-            |kg| format!("{kg} kg, {}", date()),
-        );
-        Some(format!("{}, {detail}", s().body_metrics).into())
-    })
-    .child(
-        when(
-            move || data.with(Option::is_some),
-            move || {
-                view()
-                    .test_id("body-primary")
-                    .flex_row()
-                    .items_start()
-                    .gap_3()
-                    .style_when(|| font_scale() > 1.2, |s| s.flex_col())
-                    .child(
-                        view()
-                            .flex_grow(2.0)
-                            .basis(px(0.0))
-                            .min_w(px(0.0))
-                            .style_when(|| font_scale() > 1.2, |s| s.flex_grow(0.0).basis(auto()))
-                            .gap_1()
-                            .child(
-                                text(|| s().weight)
-                                    .typo(Type::Caption)
-                                    .text_color(color::MUTED),
-                            )
-                            .child(
-                                view()
-                                    .flex_row()
-                                    .items_baseline()
-                                    .flex_wrap()
-                                    .gap_2()
-                                    .child(stat(value, || "kg".into(), Scale::Tile))
-                                    .child(
-                                        text(move || {
-                                            let mut parts = Vec::new();
-                                            if data.with(|d| {
-                                                d.as_ref().is_some_and(|d| d.weight.day < day())
-                                            }) {
-                                                parts.push(date());
-                                            }
-                                            if let Some(delta) = data.with(|d| {
-                                                d.as_ref()
-                                                    .and_then(|d| weights::weekly_change(d.weight))
-                                            }) {
-                                                parts.push(s().week_change(delta));
-                                            }
-                                            parts.join(" · ")
-                                        })
-                                        .typo(Type::Caption)
-                                        .tabular_nums()
-                                        .text_color(color::MUTED),
-                                    ),
-                            ),
-                    )
-                    .child(fact(
-                        || s().body_fat,
-                        move || {
-                            data.with(|d| {
-                                d.as_ref()
-                                    .and_then(|d| d.metrics.as_ref())
-                                    .map(|m| format!("{:.1}%", m.body_fat_percent))
-                            })
-                        },
-                    ))
-                    .child(fact(
-                        || s().bmi,
-                        move || {
-                            data.with(|d| d.as_ref().and_then(|d| d.bmi).map(|v| format!("{v:.1}")))
-                        },
-                    ))
-            },
-        )
-        .otherwise(|| {
-            // Compact prompt before the first weight instead of three empty dashes.
-            view()
-                .flex_row()
-                .items_center()
-                .justify_between()
-                .gap_2()
-                .child(
-                    view()
-                        .flex_row()
-                        .items_center()
-                        .gap(px(6.0))
-                        .child(icon(Icon::Plus, 16.0, color::ACCENT_INK))
-                        .child(
-                            text(|| s().tap_to_log)
-                                .typo(Type::Subhead)
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(color::ACCENT_INK),
-                        ),
-                )
-                .child(icon(Icon::ChevronRight, 16.0, color::FAINT))
-        }),
-    );
-    view()
-        .child(summary)
-        .children(crate::scale::launch_button(|| {}).map(|button| {
-            view()
-                .px(px(space::CARD))
-                .pb_2()
-                .style_when(move || data.with(Option::is_some), |s| s.hidden())
-                .accessibility_elements_hidden(move || data.with(Option::is_some))
-                .child(button)
-        }))
-}
-
 pub(crate) fn log_weight() {
     crate::pages::assistant::ask(crate::i18n::catalog::copy("My weight today: ", "今天体重 "));
-}
-
-fn fact(
-    label: fn() -> &'static str,
-    value: impl Fn() -> Option<String> + 'static,
-) -> impl IntoElement {
-    view()
-        .flex_1()
-        .min_w(px(0.0))
-        .gap_1()
-        .style_when(|| font_scale() > 1.2, |s| s.flex_grow(0.0).basis(auto()))
-        .child(text(label).typo(Type::Caption).text_color(color::MUTED))
-        .child(
-            text(move || value().unwrap_or_else(|| "—".into()))
-                .typo(Type::Figure)
-                .tabular_nums()
-                .text_color(color::INK),
-        )
 }
 
 pub fn body_overview(

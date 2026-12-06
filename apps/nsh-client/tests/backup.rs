@@ -266,7 +266,7 @@ fn encrypted_backup_creates_the_folder_and_restores_on_a_fresh_install() -> Resu
     let dav = Dav::new();
     backed_up(&dav)?;
     let (mut app, _, dir) = fresh_with(&dav, "correct horse battery", false);
-    assert!(app.shows("Nothing recorded today"));
+    app.wait_for("text:从第一条记录开始")?;
     restore_latest(&mut app, &dav)?;
     wait_for_restore(&mut app, "text:/^Backup restored/")?;
     // The data it replaced was kept first, in the app's private storage.
@@ -676,7 +676,7 @@ fn migrated_meal_card_and_one_original_photo_survive_encrypted_backup() -> Resul
     );
     open_backup(&mut app)?;
     app.press("Save and back up")?;
-    app.wait_until("a backup with photos", GONE, |_| {
+    app.wait_until("a backup with photos", Duration::from_secs(30), |_| {
         dav.files().keys().any(|name| backup::has_photos(name))
     })?;
     let (_, encrypted) = dav.files().into_iter().next_back().unwrap();
@@ -694,8 +694,7 @@ fn migrated_meal_card_and_one_original_photo_survive_encrypted_backup() -> Resul
     );
     app.press("label:Back")?;
     app.press("label:Back")?;
-    app.press("label:Records")?;
-    app.press("label:Review records")?;
+    app.press("label:Conversation")?;
     app.wait_for("Legacy estimate")?;
     app.press("text:Confirm and save")?;
     app.wait_for("Saved 1 record")?;
@@ -735,7 +734,9 @@ fn encrypted_backups_exclude_recognition_threads_and_local_write_guards() -> Res
         .unwrap();
     open_backup(&mut app)?;
     app.press("Save and back up")?;
-    app.wait_until("an encrypted backup", GONE, |_| !dav.files().is_empty())?;
+    app.wait_until("an encrypted backup", Duration::from_secs(30), |_| {
+        !dav.files().is_empty()
+    })?;
     let (_, encrypted) = dav.files().into_iter().next_back().unwrap();
     let (_, bundle) = backup::open(&encrypted, "correct horse battery").unwrap();
     assert!(

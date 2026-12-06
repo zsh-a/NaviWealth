@@ -765,7 +765,7 @@ The new chart examples and import-hook/enrichment flows pass the native GTK
 light/dark scripts. The import-hook test emitted a disposed-signal diagnostic
 during the native host lifecycle; the assertions passed, but the diagnostic
 still needs investigation.
-The release feature remains off; Linux appearance does not establish Android
+At that checkpoint the release feature was off; Linux appearance did not establish Android
 performance or resource bounds.
 
 The subsequent V5 non-extension increment aligns the remaining reading and
@@ -794,8 +794,7 @@ at a 1.3× GTK DPI setting on a 360×480 window. The desktop FPS monitor reports
 near 60 Hz in steady motion, with startup and transition stalls on the
 software-rendered host. Android emulator acceptance used ADB `emulator-5554`,
 API 36, 1080×1920 at 480 dpi (360×640 dp), both font scales 1.15 and 1.3 and
-both themes. The native test
-`nsh test --target android --device emulator-5554 tests/v5-android-native.test.ts`
+both themes. The historical V5 native-page test (retired with the duplicate pages)
 exercised populated Today and Records, sticky scrolling, date choice and
 explicit confirmation, Assets, Review period selection, conversation and
 Settings navigation and Back. Both runs passed. Emulator rendering exposed
@@ -895,11 +894,13 @@ contracts and authoring workflow. The platform uses API 2 and NWX format 1.
 
 #### Current implementation (2026-12-06)
 
-The four semantic tabs have selectable first-party providers using the same
+The four semantic tabs have default first-party bundled providers using the same
 SDK, sandbox, permission review and native capability adapters as installed
-and AI-authored packages. The native shell and its recovery screens remain
-available. Feature execution is gated for release builds pending physical-device
-acceptance.
+and AI-authored packages. Asset history, valuation maintenance and recorded
+net worth likewise have bundled defaults. The runtime is required by the
+client. Native duplicate pages are retired; the shell's management, recovery,
+system permissions and confirmed workflows remain available. Physical-device
+and signed-release acceptance remain open.
 
 | Area | Implemented |
 |---|---|
@@ -912,12 +913,10 @@ acceptance.
 
 The unified owner registry resolves tabs and independent feature families with
 exact grants and lifecycle checks. The current package body contract is marked
-by SQLite schema 55. All 23 generated installers retain their 138 independent
-contract cases and are checked in QuickJS. Installer size is 740,003 bytes
-total (down from 1,252,614), with the largest at 150,607 bytes; the 256 KiB
-cap remains unchanged.
+by SQLite schema 55. All generated installers are checked in QuickJS. The
+256 KiB per-package cap remains unchanged.
 
-Latest development evidence: 183 runtime and 136 no-runtime kernel tests;
+Before default adoption, development evidence included 183 runtime and 136 no-runtime kernel tests;
 367 extension-enabled client library/integration tests passed (three ignored),
 including package recovery, fresh permissions, private data retention, AI
 proposal isolation and strict backup export/restore. Both kernel and client
@@ -987,8 +986,37 @@ Retested the same installation and database at 1280×2856 / 480 dpi:
   transactions were unchanged.
 
 This is emulator interaction evidence for seven page providers, not complete
-coverage of all 23 packages. Physical-device and default-provider adoption
-gates remain open.
+coverage of all 23 packages. Physical-device acceptance remains open.
+
+#### Default provider adoption (2026-12-06)
+
+The client now installs ten bundled packages, including all seven canonical
+page providers, on a fresh database. Their declared first-party read grants
+allow the pages to open immediately; explicit grant changes remain authoritative.
+Installed alternative providers are selected through the same registry. When
+no usable provider exists, the shared recovery page offers management and retry.
+
+The current build generates 23 installers (741,804 bytes combined) and runs
+138 independent package contracts. The kernel suites passed 186 runtime and 139 no-runtime tests, with strict
+Clippy passing.
+The client regression suite covered 583 passing tests (four ignored),
+including the corrected asynchronous account and holding workflow retests.
+The headless native default-provider flow and the mixed scale flow (33 cases)
+passed, as did strict client Clippy.
+
+ADB verification on the Android 16 emulator at 1280×2856 / 480 dpi used two
+isolated application IDs. An in-place upgrade replaced four exact retired
+bundled asset packages, retained the ten enabled packages, owner grants and
+five balanced fixture transactions, and reproduced the CNY 18,096.55 asset
+value. Disabling Today opened the shared recovery page; reenabling it restored
+Today. A clean installation showed all four tabs without importing an NWX
+or choosing a provider. With the synthetic fixture, the three separate asset
+features opened directly, including the exact 12-01 to 12-06 comparison
+(CNY +1,431.95), the manual USD rate of 7.1, and an immutable recorded snapshot.
+Today spending opened the filtered Records provider with the CNY 123.45 row.
+
+These results establish emulator default-provider and recovery behavior. The
+physical-device and signed-release gate, including frame pacing, is unchanged.
 
 #### Remaining work and dependency gates
 
@@ -998,15 +1026,15 @@ gates remain open.
    device. Exercise simultaneous scoped mounts, whole-page providers,
    tab/Back transitions, picker lifecycle, foreground/resume and failure
    isolation. Record accepted limits, signed-upgrade and data-retention
-   evidence before enabling the release feature. Keep both themes, small
+   evidence before releasing the extension-first client. Keep both themes, small
    phone layouts, large text, reduced motion and on-device interaction in
    acceptance.
-2. **Default provider adoption.** Accept the current Today, Records, Assets
-   and Review providers against their complete Product Scope behavior and
-   original domain semantics, including exact values/provenance, missing data,
-   pending records, owner confirmation and Undo. Adopt the accepted
-   providers as normal implementations only after the feature/device gates;
-   retain native recovery and current page/period/object navigation.
+2. **Default provider acceptance on the physical device.** The owner-directed
+   default adoption and emulator recovery checks are complete. Exercise the
+   now-default Today, Records, Assets, Review and independent feature providers
+   on the owner’s phone against Product Scope behavior, exact values/provenance,
+   missing data, pending records, owner confirmation and Undo. Verify recovery
+   and current page/period/object navigation without duplicate native pages.
 3. **Remaining reusable capability gaps.** Add sheet routes, reusable
    multi-step layouts, wider scoped domain queries and native command families
    only where an in-scope feature needs them. Keep exact complete totals

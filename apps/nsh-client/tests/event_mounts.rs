@@ -3,6 +3,25 @@
 #![cfg(feature = "extensions")]
 mod common;
 use common::*;
+use nsh_core::geometry::Points;
+
+fn ready(app: &mut Headless, selector: &str) -> Result<(), String> {
+    app.wait_until(selector, GONE, |screen| {
+        screen.enabled(selector).unwrap_or(false)
+    })?;
+    app.press(selector)
+}
+
+fn action(app: &mut Headless, id: &str) -> Result<(), String> {
+    ready(app, &format!("id:extension-action-{id}"))
+}
+
+fn event_records(app: &mut Headless) -> Result<(), String> {
+    app.press("label:Records")?;
+    app.wait_for("text:记录筛选")?;
+    app.scroll("text:记录筛选", Points(250.0))?;
+    ready(app, "label:记录类型: 事件")
+}
 
 #[test]
 fn immediate_scale_picker_does_not_cover_its_choices_with_the_previous_undo() -> Result<(), String>
@@ -39,35 +58,54 @@ fn general_events_quick_log_joins_today_records_and_review() -> Result<(), Strin
     app.press("text:咖啡 +1 杯")?;
     app.wait_for("text:Logged · 咖啡 +1 杯")?;
     app.wait_for("text:咖啡")?;
-    app.press("label:Records")?;
-    app.press("text:Events")?;
+    event_records(&mut app)?;
     app.wait_for("text:咖啡")?;
-    app.press("text:咖啡")?;
-    app.wait_for("text:Event")?;
+    ready(&mut app, "text:咖啡")?;
+    app.wait_for("text:记录详情")?;
     app.on_dialog(|_| nsh_testing::DialogAnswer::Press("Delete record".into()));
-    app.press("text:Delete record")?;
-    app.wait_for_gone("text:咖啡", GONE)?;
+    action(&mut app, "record-delete")?;
+    app.wait_for("text:Deleted")?;
+    app.wait_for("Undo")?;
+    let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
+    assert_eq!(
+        db.query_row(
+            "SELECT count(*) FROM ext_events WHERE ext='events'",
+            [],
+            |row| row.get::<_, i64>(0)
+        )
+        .unwrap(),
+        0
+    );
     app.press("Undo")?;
     app.wait_for("text:咖啡")?;
+    assert_eq!(
+        db.query_row(
+            "SELECT count(*) FROM ext_events WHERE ext='events'",
+            [],
+            |row| row.get::<_, i64>(0)
+        )
+        .unwrap(),
+        1
+    );
+    app.press("label:Back")?;
     // The same record contributes to the current review, not the preceding week.
     app.press("label:Review")?;
-    app.press("text:This week")?;
-    app.wait_for("text:Events")?;
+    ready(&mut app, "label:期间: 本周")?;
+    app.wait_for("text:事件")?;
     app.wait_for("text:咖啡")?;
     app.wait_for("text:1 杯")?;
-    app.press("text:Last week")?;
+    ready(&mut app, "label:期间: 上周")?;
+    app.wait_for("text:0 杯")?;
     assert!(!app.shows("text:1 杯"));
     drop(app);
 
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
     app.wait_for("text:咖啡")?;
-    app.press("label:Records")?;
-    app.press("text:Events")?;
+    event_records(&mut app)?;
     app.wait_for("text:咖啡")?;
-    app.press("label:Go to a day")?;
-    app.press(&format!("id:date-{}", today()))?;
-    app.press("text:/^Choose /")?;
-    app.wait_for("All days")?;
+    action(&mut app, "open-calendar")?;
+    action(&mut app, "calendar-focus")?;
+    app.wait_for("id:extension-action-all-days")?;
     app.wait_for("text:咖啡")?;
     drop(app);
     // The enable switch hides the contribution without losing its local record.
@@ -75,16 +113,15 @@ fn general_events_quick_log_joins_today_records_and_review() -> Result<(), Strin
     db.execute("UPDATE ext_state SET enabled=0 WHERE ext='events'", [])
         .unwrap();
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
-    app.press("label:Records")?;
-    assert!(!app.shows("text:Events"));
+    event_records(&mut app)?;
+    app.wait_for("text:共 0 条记录")?;
     assert!(!app.shows("text:咖啡"));
     drop(app);
     db.execute("UPDATE ext_state SET enabled=1 WHERE ext='events'", [])
         .unwrap();
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
     app.wait_for("text:咖啡 +1 杯")?;
-    app.press("label:Records")?;
-    app.press("text:Events")?;
+    event_records(&mut app)?;
     app.wait_for("text:咖啡")?;
     Ok(())
 }
@@ -127,7 +164,7 @@ fn custom_event_kind_persists_and_archive_preserves_its_history() -> Result<(), 
     app.press("text:Save event kind")?;
     app.wait_for("text:Quantity · +250 ml · Quick log")?;
     close_kinds_to_today(&mut app, "Water")?;
-    app.press("text:Water +250 ml")?;
+    ready(&mut app, "text:Water +250 ml")?;
     app.wait_for("text:Logged · Water +250 ml")?;
     drop(app);
 
@@ -143,12 +180,11 @@ fn custom_event_kind_persists_and_archive_preserves_its_history() -> Result<(), 
     app.wait_for("text:Quantity · +250 ml · Archived")?;
     close_kinds_to_today(&mut app, "Water intake")?;
     assert!(!app.shows("text:Water intake +250 ml"));
-    app.press("label:Records")?;
-    app.press("text:Events")?;
+    event_records(&mut app)?;
     app.wait_for("text:Water")?;
     app.wait_for("text:250 ml")?;
     app.press("label:Review")?;
-    app.press("text:This week")?;
+    ready(&mut app, "label:期间: 本周")?;
     app.wait_for("text:Water intake")?;
     app.wait_for("text:250 ml")?;
     drop(app);
@@ -190,7 +226,7 @@ fn custom_event_kind_persists_and_archive_preserves_its_history() -> Result<(), 
 }
 
 #[test]
-fn headache_sleep_observation_needs_the_health_grant_and_measured_days() -> Result<(), String> {
+fn review_sleep_association_requires_review_grant_and_measured_days() -> Result<(), String> {
     use navi_extensions::{EventValue, RecordKind, StoredEvent, ValueSpec};
     let dir = tempfile::tempdir().unwrap();
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
@@ -244,31 +280,42 @@ fn headache_sleep_observation_needs_the_health_grant_and_measured_days() -> Resu
         !granted.unwrap_or(false),
         "health summary is optional, not silently granted"
     );
+    // The canonical Review provider owns this aggregate with its own explicit
+    // health + event-association manifest declaration. The event package's
+    // separate health grant remains off, including for AI review (event_review.rs).
+    let verify = |app: &mut Headless| -> Result<(), String> {
+        app.press("label:Review")?;
+        app.wait_for("text:2 days")?;
+        app.scroll("id:extension-action-open-events", Points(500.0))?;
+        action(app, "open-events")?;
+        ready(app, "text:/^(已选|查看) · 头疼 · 通用事件$/")?;
+        app.wait_for("text:已选 · 头疼 · 通用事件")?;
+        action(app, "open-event-association")?;
+        app.wait_for("text:头疼与睡眠")?;
+        app.wait_for("text:6 小时 30 分")?;
+        app.wait_for("text:8 小时 30 分")?;
+        app.wait_for("text:/.*仅为观察关联.*不能说明事件导致睡眠变化.*/")?;
+        Ok(())
+    };
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
-    app.press("label:Review")?;
-    app.press("text:Last week")?;
-    app.wait_for("text:2 days")?;
-    assert!(!app.shows("text:Sleep and headache logs"));
-    drop(app);
-    db.execute("INSERT INTO ext_grants VALUES('events','read-health',1) ON CONFLICT(ext,permission) DO UPDATE SET granted=1", []).unwrap();
-    let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
-    app.press("label:Review")?;
-    app.press("text:Last week")?;
-    app.wait_for("text:Sleep and headache logs")?;
-    app.wait_for("text:/On 2 days with headache logs, sleep the night before averaged 6h 30m;/")?;
-    app.wait_for(
-        "text:Small sample · Garmin sleep data · observation only, not a causal finding.",
-    )?;
+    verify(&mut app)?;
     drop(app);
     db.execute(
-        "UPDATE ext_grants SET granted=0 WHERE ext='events' AND permission='read-health'",
+        "UPDATE ext_grants SET granted=0 WHERE ext='review-overview' AND permission='read-review'",
         [],
     )
     .unwrap();
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
     app.press("label:Review")?;
-    app.press("text:Last week")?;
-    app.wait_for("text:2 days")?;
-    assert!(!app.shows("text:Sleep and headache logs"));
+    app.wait_for("text:/^请在扩展权限中允许读取回顾汇总/")?;
+    assert!(!app.shows("id:extension-action-open-events"));
+    drop(app);
+    db.execute(
+        "UPDATE ext_grants SET granted=1 WHERE ext='review-overview' AND permission='read-review'",
+        [],
+    )
+    .unwrap();
+    let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
+    verify(&mut app)?;
     Ok(())
 }

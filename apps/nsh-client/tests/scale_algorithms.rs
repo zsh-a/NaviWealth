@@ -138,10 +138,27 @@ fn review_labels_each_algorithm_instead_of_joining_different_models() -> Result<
     drop(c);
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
     review_body(&mut app)?;
-    app.wait_for("text:Body fat")?;
-    app.press("label:/^Body fat, .*, Show details/")?;
-    app.wait_for("text:Segal BIA")?;
-    app.wait_for("text:Wu 2015")?;
-    app.wait_for("text:Sun 2003")?;
+    for selector in [
+        "id:extension-action-open-body-trends",
+        "label:曲线: 体脂估计",
+    ] {
+        app.wait_until(selector, GONE, |screen| {
+            screen.enabled(selector).unwrap_or(false)
+        })?;
+        app.press(selector)?;
+    }
+    app.wait_for("text:不同算法分别显示，不拼接为同一趋势。")?;
+    for (index, algorithm) in ["Segal BIA", "Sun 2003", "Wu 2015"].into_iter().enumerate() {
+        app.wait_for(&format!("text:{algorithm}"))?;
+        app.wait_for(&format!("text:算法 {} / 3", index + 1))?;
+        app.wait_for("text:同算法体脂趋势")?;
+        if index < 2 {
+            let selector = "id:extension-action-fat-next";
+            app.wait_until(selector, GONE, |screen| {
+                screen.enabled(selector).unwrap_or(false)
+            })?;
+            app.press(selector)?;
+        }
+    }
     Ok(())
 }

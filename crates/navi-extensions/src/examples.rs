@@ -9,13 +9,13 @@ pub const GENERAL_EVENTS: &[u8] = include_bytes!("../examples/events.nwx");
 /// 消费与预算: interactive ledger query and confirmed budget draft, with an optional Review page.
 pub const BUDGET_SPENDING: &[u8] = include_bytes!("../examples/budget-spending.nwx");
 
-/// 资产概览: exact portfolio query, native account/holding details, optional Assets page.
+/// 资产概览: bundled Assets provider and exact account/holding details.
 pub const ASSET_OVERVIEW: &[u8] = include_bytes!("../examples/asset-overview.nwx");
 
 /// 健康记录: installable health query and weight draft example, not bundled.
 pub const HEALTH_OVERVIEW: &[u8] = include_bytes!("../examples/health-overview.nwx");
 
-/// 记录总览: installable timeline query and native record actions, not bundled.
+/// 记录总览: bundled timeline provider and native record actions.
 pub const RECORDS_OVERVIEW: &[u8] = include_bytes!("../examples/records-overview.nwx");
 
 /// 每日清单: installable typed private tables, indexed queries and owner CRUD.
@@ -37,26 +37,32 @@ pub const FILE_NOTE_IMPORT: &[u8] = include_bytes!("../examples/file-note-import
 pub const PUBLIC_REFERENCE_SEARCH: &[u8] =
     include_bytes!("../examples/public-reference-search.nwx");
 
-/// 回顾总览: installable Review tab provider with native summaries and drill-down routes.
+/// 回顾总览: bundled Review tab provider with native summaries and drill-down routes.
 pub const REVIEW_OVERVIEW: &[u8] = include_bytes!("../examples/review-overview.nwx");
 
-/// 今日总览: installable fixed Today summary and independently granted records provider.
+/// 今日总览: bundled Today summary and independently granted records provider.
 pub const TODAY_OVERVIEW: &[u8] = include_bytes!("../examples/today-overview.nwx");
 
-/// 价格与汇率: installable valuation maintenance provider and immutable archive inspector.
+/// 价格与汇率: bundled valuation maintenance provider and immutable archive inspector.
 pub const VALUATION_MAINTENANCE: &[u8] = include_bytes!("../examples/valuation-maintenance.nwx");
 
-/// 净值快照: installable immutable net-worth history and captured-input details.
+/// 净值快照: bundled immutable net-worth history and captured-input details.
 pub const RECORDED_NET_WORTH: &[u8] = include_bytes!("../examples/recorded-net-worth.nwx");
 
-/// 资产估算历史: independently selected complete period estimates and exact change details.
+/// 资产估算历史: bundled complete period estimates and exact change details.
 pub const ASSET_HISTORY: &[u8] = include_bytes!("../examples/asset-history.nwx");
 
-pub const BUILT_INS: [&[u8]; 4] = [
+pub const BUILT_INS: [&[u8]; 10] = [
     SUBSCRIPTIONS,
     GENERAL_EVENTS,
     BUDGET_SPENDING,
     ASSET_OVERVIEW,
+    TODAY_OVERVIEW,
+    RECORDS_OVERVIEW,
+    REVIEW_OVERVIEW,
+    VALUATION_MAINTENANCE,
+    RECORDED_NET_WORTH,
+    ASSET_HISTORY,
 ];
 
 #[cfg(test)]

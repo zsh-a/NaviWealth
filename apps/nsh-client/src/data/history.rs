@@ -19,9 +19,6 @@ struct Revision(u64);
 pub fn revision() -> u64 {
     global::<Revision>().with(|revision| revision.0)
 }
-pub fn watch() {
-    let _ = revision();
-}
 pub(super) fn invalidate() {
     global::<Revision>().update(|rev| rev.0 = rev.0.wrapping_add(1));
 }

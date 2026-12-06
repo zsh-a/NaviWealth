@@ -55,7 +55,7 @@ fn a_garmin_key_connects_in_its_region_and_brings_todays_numbers() -> Result<(),
     app.press("label:Back")?;
     app.wait_for("text:Connections")?;
     app.press("label:Back")?;
-    app.wait_for("text:7h 32m")?;
+    app.wait_for("text:7 小时 32 分")?;
     let data: Vec<_> = stub
         .requests()
         .into_iter()
@@ -69,21 +69,25 @@ fn a_garmin_key_connects_in_its_region_and_brings_todays_numbers() -> Result<(),
                 .any(|(n, v)| n.eq_ignore_ascii_case("authorization") && v == "Bearer aaa.bbb.ccc")
     }));
 
-    app.wait_for("text:Score 89")?;
-    app.wait_for("text:Resting 44")?;
+    app.wait_for("text:89")?;
+    app.wait_for("text:44 bpm")?;
     // The rest of the day's Garmin data is one press away.
-    app.press("label:Sleep, 7h 32m")?;
+    app.wait_for("id:extension-action-garmin")?;
+    app.scroll(
+        "id:extension-action-garmin",
+        nsh_core::geometry::Points(350.0),
+    )?;
+    app.press("id:extension-action-garmin")?;
     app.wait_for("text:44 bpm")?;
     app.wait_for("text:75 ms")?;
     app.wait_for("text:13,794")?;
-    app.press("label:Close")?;
-    app.press("label:Garmin burn, 2,314 kcal")?;
+
     app.wait_for("text:Total burn")?;
     app.wait_for("text:546 kcal")?;
     app.wait_for("text:1,768 kcal")?;
     app.press("label:Close")?;
     review_body(&mut app)?;
-    app.wait_for("text:Average daily burn")?;
+    app.wait_for("text:日均消耗")?;
     drop(app);
 
     // Kept: a restart within 30 minutes shows them without asking Garmin.
@@ -93,8 +97,8 @@ fn a_garmin_key_connects_in_its_region_and_brings_todays_numbers() -> Result<(),
         storage.entries().into_iter().collect(),
         Some(quiet.clone()),
     );
-    app.wait_for("text:7h 32m")?;
-    app.wait_for("label:Garmin burn, 2,314 kcal")?;
+    app.wait_for("text:7 小时 32 分")?;
+    app.wait_for("text:2314 kcal")?;
     assert!(quiet.requests().is_empty());
     Ok(())
 }
@@ -128,7 +132,7 @@ fn an_existing_garmin_connection_backfills_energy_for_the_last_thirty_days() -> 
         ],
         Some(stub.clone()),
     );
-    app.wait_for("label:Garmin burn, 2,314 kcal")?;
+    app.wait_for("text:2314 kcal")?;
     let start = today().plus_days(-29);
     assert!(stub.requests().iter().any(|request| {
         request.url.contains("/v2/dailysummaries?")
@@ -273,8 +277,8 @@ fn garmin_backfills_ninety_days_in_chunks_and_keeps_review_history_after_disconn
     app.wait_for("text:Connections")?;
     app.press("label:Back")?;
     review_body(&mut app)?;
-    app.wait_for("text:Recovery")?;
-    app.wait_for("text:Average daily burn")?;
+    app.wait_for("text:恢复与消耗")?;
+    app.wait_for("text:日均消耗")?;
     Ok(())
 }
 

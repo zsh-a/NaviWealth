@@ -35,9 +35,18 @@ fn opening(
     repository::save(db, &journal::opening(entry, account, amount).unwrap()).unwrap();
 }
 
-fn more_period(app: &mut Headless, option: &str) -> Result<(), String> {
-    app.press("id:trend-period-more")?;
-    app.press(&format!("role:option[{option}]"))
+fn action(app: &mut Headless, id: &str) -> Result<(), String> {
+    let selector = format!("id:extension-action-{id}");
+    app.wait_until(&selector, GONE, |screen| {
+        screen.enabled(&selector).unwrap_or(false)
+    })?;
+    app.press(&selector)
+}
+
+fn period(app: &mut Headless, option: &str) -> Result<(), String> {
+    let selector = format!("label:期间: {option}");
+    app.wait_for(&selector)?;
+    app.press(&selector)
 }
 
 #[test]
@@ -66,32 +75,32 @@ fn ytd_includes_january_first_with_the_previous_close_and_filters_real_snapshots
     // The estimate includes January 1's ¥3, even on the first day of the year.
     let mut app = start_on(dir.path(), january);
     app.press("label:Assets")?;
-    app.press("label:/^Asset changes/")?;
-    more_period(&mut app, "YTD")?;
-    app.wait_for("text:/Since Dec 31, 2025 \\+¥3.00$/")?;
-    app.wait_for("text:Dec 31, 2025 – Jan 1, 2026")?;
+    action(&mut app, "tool-asset-history")?;
+    period(&mut app, "今年以来")?;
+    app.wait_for("text:较 2025-12-31：CNY +3.00")?;
+    app.wait_for("text:2025-12-31 — 2026-01-01")?;
     drop(app);
 
     let mut app = start_on(dir.path(), march);
     app.press("label:Assets")?;
-    app.press("label:/^Asset changes/")?;
-    more_period(&mut app, "YTD")?;
-    app.wait_for("text:/Since Dec 31, 2025 \\+¥10.00$/")?;
-    app.wait_for("text:Dec 31, 2025 – Mar 16, 2026")?;
-    app.press("Net worth snapshots")?;
-    more_period(&mut app, "YTD")?;
+    action(&mut app, "tool-asset-history")?;
+    period(&mut app, "今年以来")?;
+    app.wait_for("text:较 2025-12-31：CNY +10.00")?;
+    app.wait_for("text:2025-12-31 — 2026-03-16")?;
+    action(&mut app, "history-snapshots")?;
+    period(&mut app, "今年以来")?;
     // No snapshot was taken on December 31. Start the recorded change on
     // January 1; both the list and the chart exclude the actual Dec 30 capture.
-    app.wait_for("text:/Since Jan 1 \\+¥7.00$/")?;
-    app.wait_for("text:/^Recorded at 2026-01-01/")?;
-    assert!(!app.shows("text:/^Recorded at 2025-12-3/"));
-    more_period(&mut app, "1Y")?;
-    app.wait_for("text:/^Recorded at 2025-12-30/")?;
-    assert!(!app.shows("text:/^Recorded at 2024/"));
-    more_period(&mut app, "All")?;
-    app.wait_for("text:/^Recorded at 2024-12-15/")?;
+    app.wait_for("text:较 2026-01-01：CNY +7.00")?;
+    app.wait_for("text:/^留存于 2026-01-01/")?;
+    assert!(!app.shows("text:/^留存于 2025-12-3/"));
+    period(&mut app, "近 1 年")?;
+    app.wait_for("text:/^留存于 2025-12-30/")?;
+    assert!(!app.shows("text:/^留存于 2024/"));
+    period(&mut app, "全部")?;
+    app.wait_for("text:/^留存于 2024-12-15/")?;
     app.press("label:Back")?;
-    app.wait_for("text:Dec 31, 2025 – Mar 16, 2026")?;
+    app.wait_for("text:2025-12-31 — 2026-03-16")?;
     Ok(())
 }
 
@@ -105,12 +114,12 @@ fn first_year_uses_the_first_ledger_day_even_when_the_value_is_unchanged() -> Re
     opening(&db, &wallet, date(2026, 3, 12), 10_000);
     let mut app = start_on(dir.path(), march);
     app.press("label:Assets")?;
-    app.press("label:/^Asset changes/")?;
-    more_period(&mut app, "YTD")?;
-    app.wait_for("text:/Since Mar 12 ¥0.00$/")?;
-    app.press("Change breakdown")?;
-    app.wait_for("text:Mar 12 – Mar 16")?;
-    app.wait_for("Net worth did not change in this period.")?;
+    action(&mut app, "tool-asset-history")?;
+    period(&mut app, "今年以来")?;
+    app.wait_for("text:较 2026-03-12：CNY 0.00")?;
+    action(&mut app, "history-breakdown")?;
+    app.wait_for("text:2026-03-12 — 2026-03-16")?;
+    app.wait_for("text:CNY 0.00")?;
     Ok(())
 }
 
@@ -140,40 +149,25 @@ fn ytd_uses_the_first_complete_date_and_keeps_earlier_fx_gaps_inspectable() -> R
     .unwrap();
     let mut app = start_on(dir.path(), march);
     app.press("label:Assets")?;
-    app.press("label:/^Asset changes/")?;
-    more_period(&mut app, "YTD")?;
-    app.wait_for("text:/Since Mar 12 \\+¥14.00$/")?;
-    app.wait_for("text:Mar 12 – Mar 16")?;
-    app.wait_for("text:+¥14.00")?;
-    let gap = "Missing USD rate · 2025-12-31 – 2026-03-11";
-    app.press(gap)?;
-    app.wait_for("2025-12-31 – 2026-03-11")?;
+    action(&mut app, "tool-asset-history")?;
+    period(&mut app, "今年以来")?;
+    app.wait_for("text:较 2026-03-12：CNY +14.00")?;
+    app.wait_for("text:2025-12-31 — 2026-03-16")?;
+    app.wait_for("缺少 USD 汇率 · 2025-12-31 — 2026-03-11")?;
+    action(&mut app, "history-gap-0")?;
+    app.wait_for("2025-12-31 — 2026-03-11")?;
     app.press("label:Back")?;
-    app.wait_for("text:Mar 12 – Mar 16")?;
-    app.drag_and_hold(
-        "id:trend-inspector",
-        nsh_core::geometry::point(nsh_core::geometry::px(-180.0), nsh_core::geometry::px(0.0)),
-        Default::default(),
-    )?;
-    app.drop_held()?;
-    app.wait_for("text:—")?;
-    app.wait_for("text:/Valuation unavailable$/")?;
-    assert!(!app.shows("text:+¥14.00"));
-    // The retained disclosure keeps the inspected date across closing and
-    // reopening, then updates from the gap text back to a complete breakdown.
-    app.press("Change breakdown")?;
-    assert!(!app.shows("text:/Valuation unavailable$/"));
-    app.press("Change breakdown")?;
-    app.wait_for("text:/Valuation unavailable$/")?;
-    app.drag_and_hold(
-        "id:trend-inspector",
-        nsh_core::geometry::point(nsh_core::geometry::px(180.0), nsh_core::geometry::px(0.0)),
-        Default::default(),
-    )?;
-    app.drop_held()?;
-    app.wait_for("text:Mar 12 – Mar 16")?;
-    app.wait_for("text:+¥14.00")?;
-    assert!(!app.shows("text:/Valuation unavailable$/"));
+    app.wait_for("text:较 2026-03-12：CNY +14.00")?;
+    // Missing days are explicit rows, not fabricated chart values.
+    app.wait_for("text:2026-03-11 · 缺少汇率：USD")?;
+    action(&mut app, "history-day-5")?;
+    app.wait_for("text:区间估值不完整")?;
+    action(&mut app, "breakdown-back")?;
+    action(&mut app, "history-breakdown")?;
+    app.wait_for("text:2026-03-12 — 2026-03-16")?;
+    app.wait_for("text:CNY +14.00")?;
+    action(&mut app, "breakdown-back")?;
+    app.wait_for("text:较 2026-03-12：CNY +14.00")?;
     Ok(())
 }
 
@@ -182,35 +176,44 @@ fn first_balance_creates_one_daily_snapshot_and_history_pages_older_revisions() 
 {
     let dir = tempfile::tempdir().unwrap();
     seed_accounts(dir.path(), &[("资产:Cash", None)]);
-    let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
+    let (mut app, storage) = start_in(Some(dir.path()), Vec::new(), None);
     app.press("label:Assets")?;
-    app.press("label:Cash, Set opening balance")?;
+    app.wait_for("text:Cash")?;
+    app.press("text:Cash")?;
+    action(&mut app, "account-check-balance")?;
+    app.wait_for("label:Actual balance")?;
     app.type_text("label:Actual balance", "100.00")?;
     app.press("Review difference")?;
     app.press("Confirm balance")?;
+    app.wait_for("id:extension-action-account-check-balance")?;
     app.press("label:Back")?;
-    app.press("label:/^Asset changes/")?;
-    let basis = "Calculated from the ledger, dated prices and exchange rates.";
-    assert!(!app.shows(basis));
-    app.press("Valuation basis")?;
-    app.wait_for(basis)?;
-    app.press("Net worth snapshots")?;
-    app.wait_for("text:/^Recorded at /")?;
+    action(&mut app, "tool-asset-history")?;
+    app.wait_for("根据所选日期前的账本、持仓、价格及汇率重新计算。没有行情的持仓按成本估值。该结果不是历史留存快照。")?;
+    action(&mut app, "history-snapshots")?;
+    app.wait_for("text:/^留存于 /")?;
     assert!(!app.shows("Record current valuation"));
     let c = rusqlite::Connection::open(database_in(dir.path())).unwrap();
     app.press("label:Back")?;
-    app.press("Net worth snapshots")?;
+    action(&mut app, "history-snapshots")?;
     assert_eq!(navi_finance::valuation::load(&c).unwrap().len(), 1);
-    // Reopen with more than one page, including identical capture instants.
-    app.press("label:Back")?;
+    drop(app);
     for _ in 0..30 {
         navi_finance::valuation::record_current(&c, today().0, jiff::Timestamp::now()).unwrap();
     }
-    app.press("Net worth snapshots")?;
-    app.press("Show more")?;
-    app.wait_for_gone("Show more", GONE)?;
-    app.press("text:/^Recorded at / >> nth=30")?;
-    app.wait_for("Assets ¥100.00 · Debt ¥0.00")?;
+    let (mut app, _) = start_in(
+        Some(dir.path()),
+        storage.entries().into_iter().collect(),
+        None,
+    );
+    app.press("label:Assets")?;
+    action(&mut app, "tool-asset-snapshots")?;
+    for _ in 0..3 {
+        action(&mut app, "snapshots-next")?;
+    }
+    action(&mut app, "snapshot-6")?;
+    app.wait_for("text:快照明细")?;
+    app.wait_for("text:CNY 100.00")?;
+    app.wait_for("text:CNY 0.00")?;
     Ok(())
 }
 
@@ -307,41 +310,36 @@ fn price_history_exposes_daily_revisions_and_fx_audit() -> Result<(), String> {
         None,
     );
     app.press("label:Assets")?;
-    app.wait_for("label:/^Index, ¥6.00, Tencent unadjusted close/")?;
-    app.press("label:/^Index, ¥6.00, Tencent unadjusted close/")?;
-    app.wait_for("text:¥6")?;
-    assert!(!app.shows("id:trend-inspector"));
-    app.press("Price history")?;
+    app.wait_for("text:Index")?;
+    app.press("text:Index")?;
+    app.wait_for("text:CNY 6")?;
+    action(&mut app, "holding-price-history")?;
     app.wait_for(&format!("510300.SH · {day}"))?;
     app.press("label:Back")?;
     app.press("label:Back")?;
-    app.press("label:/^Valuation source/")?;
+    action(&mut app, "tool-prices-and-rates")?;
     app.wait_for("text:7.1")?;
-    app.drag_and_hold(
-        "id:trend-inspector",
-        nsh_core::geometry::point(nsh_core::geometry::px(-140.0), nsh_core::geometry::px(0.0)),
-        Default::default(),
-    )?;
     app.wait_for("text:7.200015")?;
-    app.drop_held()?;
-    app.press("7D")?;
+    period(&mut app, "近 7 天")?;
+    app.wait_for_gone("text:7.200015", GONE)?;
     app.wait_for("text:7.1")?;
-    assert!(!app.shows("text:/7.200015/"));
-    more_period(&mut app, "All")?;
-    app.wait_for("id:trend-period-more >> text:All")?;
-    app.wait_for("text:/7.200015/")?;
-    app.press("HKD → CNY")?;
+    period(&mut app, "全部")?;
+    app.wait_for("text:7.200015")?;
+    action(&mut app, "pair-hkd")?;
+    app.wait_for("text:已选 HKD 汇率")?;
     app.wait_for("text:0.912345")?;
-    app.wait_for("id:trend-period-more >> text:All")?;
-    app.press("Daily closes")?;
+    app.press("label:维护内容: 收盘价版本")?;
     app.wait_for(&format!("510300.SH · {day}"))?;
-    app.press(&format!("510300.SH · {day}"))?;
-    app.wait_for("Open 4 · High 6 · Low 4 · Close 6")?;
-    app.wait_for("Open 4 · High 5 · Low 4 · Close 5")?;
-    app.press("Changes")?;
-    app.wait_for("USD → CNY")?;
-    app.press("text:USD → CNY >> nth=1")?;
-    app.wait_for("7.1")?;
+    action(&mut app, "close-group-0")?;
+    app.wait_for("text:收盘价历史版本")?;
+    for amount in ["CNY 4", "CNY 5", "CNY 6"] {
+        app.wait_for(&format!("text:{amount}"))?;
+    }
+    app.wait_for("text:tencent:raw")?;
+    app.wait_for("label:维护内容: 估值变动")?;
+    app.press("label:维护内容: 估值变动")?;
+    app.wait_for("text:CNY 7.1 / USD")?;
+    app.wait_for("text:记录时间")?;
     Ok(())
 }
 
@@ -391,32 +389,32 @@ fn missing_historical_fx_keeps_known_values_and_cost_details_accessible() -> Res
         None,
     );
     app.press("label:Assets")?;
-    app.press("Holdings valued at cost: 1")?;
-    app.press("id:cost-holdings >> text:USD fund")?;
-    app.wait_for("Record trade")?;
+    app.wait_for("text:USD fund")?;
+    app.scroll("text:USD fund", nsh_core::geometry::Points(300.0))?;
+    app.press("text:USD fund")?;
+    app.wait_for("text:成本估值")?;
+    app.wait_for("id:extension-action-holding-record")?;
     app.press("label:Back")?;
-    app.press("label:/^Asset changes/")?;
+    action(&mut app, "tool-asset-history")?;
     let warning = format!(
-        "Missing USD rate · {missing_day} – {}",
+        "缺少 USD 汇率 · {missing_day} — {}",
         today().plus_days(-8).0
     );
     app.wait_for(&warning)?;
-    app.wait_for("text:¥7.00")?;
-    app.press(&warning)?;
+    app.wait_for("text:CNY 7.00")?;
+    action(&mut app, "history-gap-0")?;
     app.wait_for("text:USD → CNY")?;
-    app.wait_for(&format!("text:{missing_day} – {}", today().plus_days(-8).0))?;
+    app.wait_for(&format!("text:{missing_day} — {}", today().plus_days(-8).0))?;
     app.press("label:Back")?;
     app.wait_for(&warning)?;
-    app.press("7D")?;
+    period(&mut app, "近 7 天")?;
     app.wait_for_gone(&warning, GONE)?;
-    app.wait_for("text:¥7.00")?;
-    app.press("Net worth snapshots")?;
-    let snapshot_warning = format!("Missing exchange rates · {missing_day}");
-    app.wait_for(&snapshot_warning)?;
-    app.wait_for("text:/^Known value .*Missing FX USD/")?;
-    app.press("7D")?;
-    app.wait_for_gone(&snapshot_warning, GONE)?;
-    assert!(!app.shows("text:/^Known value .*Missing FX USD/"));
+    app.wait_for("text:CNY 7.00")?;
+    action(&mut app, "history-snapshots")?;
+    app.wait_for("text:缺少汇率：USD")?;
+    app.wait_for("text:/.*已知金额.*/")?;
+    period(&mut app, "近 7 天")?;
+    app.wait_for_gone("text:缺少汇率：USD", GONE)?;
     Ok(())
 }
 
@@ -455,38 +453,43 @@ fn overview_opens_the_exact_comparison_and_calendar_windows_remain_available() -
     };
     let mut app = restart();
     app.press("label:Assets")?;
-    assert!(!app.shows("text:/^Since 30 days ago/"));
+    app.wait_for("text:CNY 95.00")?;
+    assert!(!app.shows("text:/^较 /"));
     drop(app);
     opening("baseline", -30, 10000);
     let mut app = restart();
     app.press("label:Assets")?;
-    app.wait_for("label:Asset changes, Since 30 days ago +¥95.00")?;
-    app.press("label:/^Asset changes, Since 30 days ago/")?;
-    app.wait_for("text:¥195.00")?;
-    app.wait_for("text:+¥95.00")?;
-    app.wait_for("text:/¥100.00 – ¥195.00/")?;
-    assert!(
-        !app.shows("text:Comparison"),
-        "All already covers the exact comparison"
-    );
-    app.press("30D")?;
-    app.wait_for_gone("text:/¥100.00 – ¥195.00/", GONE)?;
-    more_period(&mut app, "All")?;
-    app.wait_for("text:+¥95.00")?;
+    let baseline = today().plus_days(-30);
+    let comparison = format!("text:较 {baseline}：CNY +95.00");
+    app.wait_for(&comparison)?;
+    action(&mut app, "tool-asset-history")?;
+    app.wait_for(&comparison)?;
+    app.wait_for("text:CNY 195.00")?;
+    action(&mut app, "history-breakdown")?;
+    app.wait_for("text:CNY 100.00 → CNY 195.00")?;
+    action(&mut app, "breakdown-back")?;
+    period(&mut app, "近 30 天")?;
+    app.wait_for_gone(&comparison, GONE)?;
+    period(&mut app, "全部")?;
+    app.wait_for(&comparison)?;
 
     drop(app);
     opening("older", -50, 500);
     let mut app = restart();
     app.press("label:Assets")?;
-    app.press("label:/^Asset changes, Since 30 days ago/")?;
-    app.wait_for("text:+¥95.00")?;
-    app.wait_for("text:/¥105.00 – ¥200.00/")?;
-    app.press("7D")?;
-    app.wait_for_gone("text:/¥105.00 – ¥200.00/", GONE)?;
-    more_period(&mut app, "Comparison")?;
-    app.wait_for("text:/¥105.00 – ¥200.00/")?;
-    app.press("Net worth snapshots")?;
+    app.wait_for(&comparison)?;
+    action(&mut app, "tool-asset-history")?;
+    app.wait_for(&comparison)?;
+    action(&mut app, "history-breakdown")?;
+    app.wait_for("text:CNY 105.00 → CNY 200.00")?;
+    action(&mut app, "breakdown-back")?;
+    period(&mut app, "近 7 天")?;
+    app.wait_for_gone(&comparison, GONE)?;
+    period(&mut app, "本次对比")?;
+    app.wait_for(&comparison)?;
+    action(&mut app, "history-snapshots")?;
+    app.wait_for("text:快照记录")?;
     app.press("label:Back")?;
-    app.wait_for("text:+¥95.00")?;
+    app.wait_for(&comparison)?;
     Ok(())
 }

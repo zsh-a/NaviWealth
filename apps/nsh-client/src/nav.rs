@@ -62,13 +62,15 @@ pub enum Route {
         params: std::collections::BTreeMap<String, navi_extensions::RouteParam>,
     },
     #[cfg(feature = "extensions")]
+    ProviderUnavailable {
+        kind: navi_extensions::EntryPointKind,
+        params: std::collections::BTreeMap<String, navi_extensions::RouteParam>,
+    },
+    #[cfg(feature = "extensions")]
     ExtensionProposal {
         session_id: String,
         proposal_id: String,
     },
-    /// Review's Finance and Body pages, for the period chosen on the tab.
-    ReviewFinance,
-    ReviewBody,
     /// Native Review workflow opened by an explicitly selected extension period.
     #[cfg(feature = "extensions")]
     ExtensionReview {
@@ -86,7 +88,6 @@ pub enum Route {
     ReviewNoteDay(Day),
     /// An own financial account.
     Account(String),
-    AccountCheck(String),
     #[cfg(feature = "extensions")]
     AccountTask {
         id: String,
@@ -102,17 +103,10 @@ pub enum Route {
     AssetHistory {
         comparison: Option<(Day, Day)>,
     },
-    #[cfg(feature = "extensions")]
-    NativeAssetHistory {
-        comparison: Option<(Day, Day)>,
-        window: crate::ui::trend::Window,
-    },
     AssetSnapshots,
-    AssetAllocation,
     ClosedHoldings,
     StatementImport,
     PricesAndRates(Option<String>),
-    ExchangeRate(navi_finance::currency::Currency),
     #[cfg(feature = "extensions")]
     FxRateTask {
         currency: navi_finance::currency::Currency,
@@ -178,13 +172,6 @@ impl AssetDetail {
         match self {
             Self::Account => navi_extensions::Scope::Account { id },
             Self::Holding => navi_extensions::Scope::Holding { id },
-        }
-    }
-
-    fn native(self, id: String) -> Route {
-        match self {
-            Self::Account => Route::Account(id),
-            Self::Holding => Route::Holding(id),
         }
     }
 }
@@ -288,11 +275,7 @@ pub fn push(route: Route) {
             return;
         }
         Route::PricesAndRates(security) => {
-            open_valuation(security, None);
-            return;
-        }
-        Route::ExchangeRate(currency) => {
-            open_valuation(None, Some(currency));
+            open_valuation(security);
             return;
         }
         Route::HistoricalRate { currency, from, to } => {
@@ -314,36 +297,28 @@ pub fn push(route: Route) {
                     ),
                 ),
             ]);
-            if !open_semantic_feature(navi_extensions::EntryPointKind::AssetHistory, params) {
-                open_native_asset_history(comparison);
-            }
+            open_semantic_or_recovery(navi_extensions::EntryPointKind::AssetHistory, params);
             return;
         }
         Route::ArchivedAccounts => {
-            if !open_semantic_feature(
+            open_semantic_or_recovery(
                 navi_extensions::EntryPointKind::ArchivedAccounts,
                 Default::default(),
-            ) {
-                push_native(Route::ArchivedAccounts);
-            }
+            );
             return;
         }
         Route::ClosedHoldings => {
-            if !open_semantic_feature(
+            open_semantic_or_recovery(
                 navi_extensions::EntryPointKind::ClosedHoldings,
                 Default::default(),
-            ) {
-                push_native(Route::ClosedHoldings);
-            }
+            );
             return;
         }
         Route::AssetSnapshots => {
-            if !open_semantic_feature(
+            open_semantic_or_recovery(
                 navi_extensions::EntryPointKind::NetWorthSnapshots,
                 Default::default(),
-            ) {
-                open_native_snapshots();
-            }
+            );
             return;
         }
         other => other,
@@ -448,8 +423,8 @@ pub fn open_extension_page(
     })
 }
 
-/// Open the selected Records provider's declared day entry, with native
-/// recovery when it lacks the capability, grant or exact date window.
+/// Open the selected Records provider's declared day entry. Keep the narrow
+/// native day inspector only for dates outside its declared read window.
 /// This pushes over the invoking page; callers choose whether to switch tabs.
 #[cfg(feature = "extensions")]
 pub fn open_records_day(day: Day, filter: RecordsFocus) {
@@ -457,20 +432,19 @@ pub fn open_records_day(day: Day, filter: RecordsFocus) {
     use navi_extensions::{EntryPointKind, RouteParam};
     use std::collections::BTreeMap;
 
-    let in_window = extensions::providers::available_entry(EntryPointKind::RecordsDay)
-        .and_then(|id| extensions::get(&id))
-        .is_some_and(|extension| {
-            extension
-                .manifest()
-                .inputs
-                .records
-                .as_ref()
-                .is_some_and(|spec| {
-                    let today = clock::today();
-                    spec.day_index
-                        && (today.plus_days(1 - i32::from(spec.days))..=today).contains(&day)
-                })
-        });
+    let provider = extensions::providers::available_entry(EntryPointKind::RecordsDay)
+        .and_then(|id| extensions::get(&id));
+    let in_window = provider.as_ref().is_none_or(|extension| {
+        extension
+            .manifest()
+            .inputs
+            .records
+            .as_ref()
+            .is_some_and(|spec| {
+                let today = clock::today();
+                spec.day_index && (today.plus_days(1 - i32::from(spec.days))..=today).contains(&day)
+            })
+    });
     if in_window {
         let params = BTreeMap::from([
             ("day".into(), RouteParam::Text(day.to_string())),
@@ -485,9 +459,8 @@ pub fn open_records_day(day: Day, filter: RecordsFocus) {
                 ),
             ),
         ]);
-        if open_semantic_feature(EntryPointKind::RecordsDay, params) {
-            return;
-        }
+        open_semantic_or_recovery(EntryPointKind::RecordsDay, params);
+        return;
     }
     push(Route::RecordsDay { day, filter });
 }
@@ -500,19 +473,7 @@ fn open_asset_detail(kind: AssetDetail, id: String) {
         "id".into(),
         navi_extensions::RouteParam::Text(id.clone()),
     )]);
-    if !open_semantic_feature(kind.entry(), params) {
-        push_native(kind.native(id));
-    }
-}
-
-#[cfg(feature = "extensions")]
-pub fn open_native_account(id: String) {
-    push_native(Route::Account(id));
-}
-
-#[cfg(feature = "extensions")]
-pub fn open_native_holding(id: String) {
-    push_native(Route::Holding(id));
+    open_semantic_or_recovery(kind.entry(), params);
 }
 
 #[cfg(feature = "extensions")]
@@ -523,28 +484,20 @@ pub(crate) fn finish_holding_task(id: &str) {
 }
 
 /// Prices & rates is an independent feature selection, not a dependency on
-/// the selected Assets tab package. Both native entry paths retain their scope.
+/// the selected Assets tab package. Both entry paths retain their scope.
 #[cfg(feature = "extensions")]
-fn open_valuation(security: Option<String>, currency: Option<navi_finance::currency::Currency>) {
+fn open_valuation(security: Option<String>) {
     use navi_extensions::{EntryPointKind, RouteParam};
-    if currency != Some(navi_finance::currency::Currency::CNY) {
-        let section = crate::pages::prices_and_rates::initial_archive_section(security.as_deref());
-        let params = std::collections::BTreeMap::from([
-            (
-                "security".into(),
-                RouteParam::Text(security.clone().unwrap_or_default()),
-            ),
-            (
-                "currency".into(),
-                RouteParam::Text(currency.map_or(String::new(), |value| value.code().into())),
-            ),
-            ("section".into(), RouteParam::Text(section.into())),
-        ]);
-        if open_semantic_feature(EntryPointKind::ValuationMaintenance, params) {
-            return;
-        }
-    }
-    open_native_valuation(security, currency);
+    let section = crate::pages::prices_and_rates::initial_archive_section(security.as_deref());
+    let params = std::collections::BTreeMap::from([
+        (
+            "security".into(),
+            RouteParam::Text(security.clone().unwrap_or_default()),
+        ),
+        ("currency".into(), RouteParam::Text(String::new())),
+        ("section".into(), RouteParam::Text(section.into())),
+    ]);
+    open_semantic_or_recovery(EntryPointKind::ValuationMaintenance, params);
 }
 
 /// Resolve independently selected features through the same declaration,
@@ -573,60 +526,30 @@ fn open_semantic_feature(
 }
 
 #[cfg(feature = "extensions")]
-pub(crate) fn open_native_asset_history(comparison: Option<(Day, Day)>) {
-    push_native(Route::AssetHistory { comparison });
-}
-#[cfg(feature = "extensions")]
-pub(crate) fn open_native_asset_history_period(
-    comparison: Option<(Day, Day)>,
-    period: navi_extensions::AssetHistoryPeriod,
+pub(crate) fn open_semantic_or_recovery(
+    kind: navi_extensions::EntryPointKind,
+    params: std::collections::BTreeMap<String, navi_extensions::RouteParam>,
 ) {
-    use crate::ui::trend::Window;
-    use navi_extensions::AssetHistoryPeriod as P;
-    let window = match period {
-        P::Week => Window::Week,
-        P::Month => Window::Month,
-        P::Quarter => Window::Quarter,
-        P::YearToDate => Window::YearToDate,
-        P::Year => Window::Year,
-        P::All => Window::All,
-        P::Comparison => {
-            let (from, to) = comparison.expect("validated comparison");
-            Window::Comparison {
-                from: from.0,
-                to: to.0,
-            }
-        }
-    };
-    push_native(Route::NativeAssetHistory { comparison, window });
-}
-#[cfg(feature = "extensions")]
-pub(crate) fn open_native_asset_archive(kind: navi_extensions::AssetArchiveKind) {
-    push_native(match kind {
-        navi_extensions::AssetArchiveKind::ArchivedAccounts => Route::ArchivedAccounts,
-        navi_extensions::AssetArchiveKind::ClosedHoldings => Route::ClosedHoldings,
-    });
-}
-
-#[cfg(feature = "extensions")]
-pub(crate) fn open_native_snapshots() {
-    push_native(Route::AssetSnapshots);
-}
-
-#[cfg(feature = "extensions")]
-pub fn open_native_valuation(
-    security: Option<String>,
-    currency: Option<navi_finance::currency::Currency>,
-) {
-    push_native(match currency {
-        Some(currency) => Route::ExchangeRate(currency),
-        None => Route::PricesAndRates(security),
-    });
+    if !open_semantic_feature(kind, params.clone()) {
+        push_native(Route::ProviderUnavailable { kind, params });
+    } else if kind == navi_extensions::EntryPointKind::HistoricalRate {
+        // This exact owner-initiated route starts the same bounded backfill
+        // after initial navigation or a successful provider recovery.
+        let text = |key| match params.get(key) {
+            Some(navi_extensions::RouteParam::Text(value)) => value.as_str(),
+            _ => unreachable!("validated historical-rate entry"),
+        };
+        let currency =
+            navi_finance::currency::Currency::parse(text("currency")).expect("validated currency");
+        let from: Day = text("from").parse().expect("validated from day");
+        let to: Day = text("to").parse().expect("validated to day");
+        crate::data::history::request_gap(currency, from.0, to.0);
+    }
 }
 
 /// The owner opened an exact missing-rate span. Selecting the provider is
 /// navigation, not an extension query; the existing native backfill starts
-/// for that span, just as on the native fallback page.
+/// for that span after a provider is available.
 #[cfg(feature = "extensions")]
 fn open_historical_rate(currency: navi_finance::currency::Currency, from: Day, to: Day) {
     use navi_extensions::{EntryPointKind, RouteParam};
@@ -639,21 +562,13 @@ fn open_historical_rate(currency: navi_finance::currency::Currency, from: Day, t
             ("from".into(), RouteParam::Text(from.to_string())),
             ("to".into(), RouteParam::Text(to.to_string())),
         ]);
-        if open_semantic_feature(EntryPointKind::HistoricalRate, params) {
-            crate::data::history::request_gap(currency, from.0, to.0);
-            return;
-        }
+        open_semantic_or_recovery(EntryPointKind::HistoricalRate, params);
+        return;
     }
-    open_native_historical_rate(currency, from, to);
-}
-
-#[cfg(feature = "extensions")]
-pub(crate) fn open_native_historical_rate(
-    currency: navi_finance::currency::Currency,
-    from: Day,
-    to: Day,
-) {
-    push_native(Route::HistoricalRate { currency, from, to });
+    crate::ui::toast::show_toast(
+        crate::i18n::catalog::copy("Invalid historical rate range.", "历史汇率区间无效。"),
+        None,
+    );
 }
 
 #[cfg(feature = "extensions")]

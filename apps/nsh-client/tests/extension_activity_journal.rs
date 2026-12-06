@@ -168,7 +168,9 @@ fn import_activity_is_emitted_after_commit_and_undo_or_restart_never_replays() -
             )]
         });
         app.press("label:Records")?;
-        app.press("Import statement")?;
+        app.wait_for("text:导入账单")?;
+        app.press("text:导入账单")?;
+        app.wait_for("Choose statement file")?;
         app.press("Choose statement file")?;
         app.wait_for("text:/^activity.csv · /")?;
         assert!(journal(&db).is_empty());

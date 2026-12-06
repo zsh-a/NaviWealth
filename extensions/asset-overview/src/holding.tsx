@@ -81,7 +81,6 @@ function Valuation({ data }: { data: Detail }): JSX.Element {
       <button label="记录交易" action="holding-record" />
       {open && <button label="更新价格" action="holding-update-price" />}
       <button label="编辑持仓" action="holding-edit-holding" />
-      <button label="打开原生持仓详情" action="holding-native-detail" />
     </card>
   );
 }

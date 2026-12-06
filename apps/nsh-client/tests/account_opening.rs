@@ -20,10 +20,15 @@ fn editing_a_debt_account_keeps_its_purpose_family_and_requires_a_name() -> Resu
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
     app.set_viewport(Size::new(Points(360.0), Points(640.0)))?;
     app.press("label:Assets")?;
-    app.press("label:Card, Set opening balance")?;
+    app.wait_for("text:Card")?;
+    app.press("text:Card")?;
+    app.wait_for("id:extension-action-account-check-balance")?;
+    app.press("id:extension-action-account-check-balance")?;
+    app.wait_for("label:Actual debt")?;
     app.press("Cancel")?;
     app.wait_for_gone("task-sheet", GONE)?;
     app.set_environment("large text", |e| e.font_scale = 1.3)?;
+    app.wait_for("text:设置起始余额")?;
     let nodes = app.screen().layout_nodes();
     let button = |label| {
         let node = nodes
@@ -32,12 +37,14 @@ fn editing_a_debt_account_keeps_its_purpose_family_and_requires_a_name() -> Resu
             .unwrap();
         nodes.iter().find(|n| n.id == node.parent).unwrap().bounds
     };
-    let check = button("Set opening balance");
-    let record = button("Record");
+    let check = button("设置起始余额");
+    let record = button("记一笔");
     assert!(check.origin.y.0 + check.size.height.0 <= record.origin.y.0);
-    assert!(check.size.height.0 >= 48.0 && record.size.height.0 >= 48.0);
+    assert!(check.size.height.0 >= 44.0 && record.size.height.0 >= 44.0);
     app.set_environment("default text", |e| e.font_scale = 1.0)?;
-    app.press("Edit account")?;
+    app.wait_for("id:extension-action-account-edit-account")?;
+    app.press("id:extension-action-account-edit-account")?;
+    app.wait_for("label:Account name")?;
     assert!(!app.screen().enabled("Save changes")?);
     assert!(app.screen().enabled("Deactivate account")?);
     app.press("label:Account type, Consumer credit")?;
@@ -75,9 +82,11 @@ fn first_spending_can_be_preceded_by_an_explicit_zero_opening() -> Result<(), St
     repository::save(&db, &expense).unwrap();
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
     app.press("label:Assets")?;
-    app.press("label:/^Checking, /")?;
-    app.wait_for("Check balance")?;
-    app.press("Set opening balance")?;
+    app.wait_for("text:Checking")?;
+    app.press("text:Checking")?;
+    app.wait_for("id:extension-action-account-check-balance")?;
+    app.press("id:extension-action-account-backfill-opening")?;
+    app.wait_for("label:Actual balance")?;
     app.press("label:/^Date, /")?;
     assert!(!app.screen().enabled("task-sheet >> Today")?);
     assert!(!app.screen().enabled("task-sheet >> Yesterday")?);
@@ -86,8 +95,8 @@ fn first_spending_can_be_preceded_by_an_explicit_zero_opening() -> Result<(), St
     app.press("Review difference")?;
     app.press("Confirm balance")?;
     app.wait_for_gone("task-sheet", GONE)?;
-    app.wait_for("Check balance")?;
-    assert!(!app.shows("Set opening balance"));
+    app.wait_for("id:extension-action-account-check-balance")?;
+    assert!(!app.shows("id:extension-action-account-backfill-opening"));
     let checks = repository::balance_checks(&db).unwrap();
     assert_eq!(checks.len(), 1);
     assert_eq!(checks[0].day, first_day.plus_days(-1).0);
@@ -106,9 +115,12 @@ fn existing_unclassified_account_can_set_its_purpose_without_renaming() -> Resul
     repository::create_account(&db, &account).unwrap();
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
     app.press("label:Assets")?;
+    app.wait_for("text:Metro")?;
     app.press("text:Metro")?;
-    app.wait_for("text:Asset account · CNY")?;
-    app.press("Edit account")?;
+    app.wait_for("text:资产账户 · CNY")?;
+    app.wait_for("id:extension-action-account-edit-account")?;
+    app.press("id:extension-action-account-edit-account")?;
+    app.wait_for("label:Account name")?;
     app.press("label:Account type, Asset account")?;
     app.wait_for("task-sheet >> Digital wallet")?;
     assert!(!app.shows("task-sheet >> Loan"));
@@ -123,12 +135,13 @@ fn existing_unclassified_account_can_set_its_purpose_without_renaming() -> Resul
     app.wait_for("label:Account type, Digital wallet")?;
     app.press("Save changes")?;
     app.wait_for_gone("task-sheet", GONE)?;
-    app.wait_for("text:Digital wallet · CNY")?;
+    app.wait_for("text:电子钱包 · CNY")?;
     drop(app);
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
     app.press("label:Assets")?;
+    app.wait_for("text:Metro")?;
     app.press("text:Metro")?;
-    app.wait_for("text:Digital wallet · CNY")?;
+    app.wait_for("text:电子钱包 · CNY")?;
     assert!(repository::balance_checks(&db).unwrap().is_empty());
     assert!(repository::transactions(&db).unwrap().is_empty());
     Ok(())

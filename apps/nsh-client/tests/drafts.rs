@@ -22,12 +22,12 @@ fn leaving_while_reading_keeps_a_draft_to_confirm_later() -> Result<(), String> 
     app.press("label:Send message")?;
     app.wait_for("text:Stop")?;
     app.press("label:Back")?;
-    app.wait_for("text:Nothing recorded today")?;
+    app.wait_for("text:尚未记录饮食")?;
     assert!(stored_meals(dir.path()).is_empty());
     app.press("label:Records")?;
-    app.wait_for("label:Review records")?;
+    app.wait_for("id:extension-action-record-review-0")?;
     assert_eq!(model.requests().len(), 1);
-    app.press("label:Review records")?;
+    app.press("id:extension-action-record-review-0")?;
     wait_card(&mut app)?;
     app.wait_for("text:White rice")?;
     app.press("text:Confirm and save")?;
@@ -155,8 +155,7 @@ fn historical_photo_draft_is_adopted_without_replaying_or_losing_evidence() -> R
     drop(db);
     let model = Provider::new(Vec::new());
     let (mut app, storage) = start_in(Some(dir.path()), model.account(), None);
-    app.press("label:Records")?;
-    app.press("label:Review records")?;
+    app.press("label:Conversation")?;
     wait_card(&mut app)?;
     app.wait_for("Old lunch photo")?;
     assert!(stored_meals(dir.path()).is_empty());
@@ -234,8 +233,7 @@ fn old_single_meal_ready_draft_moves_atomically_and_confirms_with_original_prove
     );
     assert_eq!(records(dir.path(), "capture_drafts"), drafts);
     assert_eq!(records(dir.path(), "assistant_sessions"), sessions);
-    app.press("label:Records")?;
-    app.press("label:Review records")?;
+    app.press("label:Conversation")?;
     wait_card(&mut app)?;
     app.wait_for("Original rice")?;
     app.press("text:Confirm and save")?;
@@ -282,8 +280,7 @@ fn old_single_meal_unfinished_drafts_keep_photo_and_explicit_continuation() -> R
             storage.entries().into_iter().collect(),
             None,
         );
-        app.press("label:Records")?;
-        app.press("label:/^Recognition failed/")?;
+        app.press("label:Conversation")?;
         app.wait_for(&format!("text:/{expected}/"))?;
         assert!(!app.screen().enabled("text:Confirm and save")?);
         assert!(

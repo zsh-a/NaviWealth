@@ -49,26 +49,23 @@ complete group totals and previous/next navigation; an unobserved opening
 balance is not zero. The allocation page switches type/currency and pages
 exact positive convertible members; liabilities and missing FX are excluded
 from shares. Native quote-only gain remains distinct from cost fallback.
-Tapping an account opens the selected semantic account page when the
-independent `read-account-details` grant is approved; otherwise it opens
-native recovery. Account balance trends, dated check/transaction pages and
+Tapping an account opens the authorized semantic account provider under the
+independent `read-account-details` grant; otherwise the shell offers recovery. Account balance trends, dated check/transaction pages and
 independently mounted account contributions are extension-owned; the native
 editors and original receipt workflows remain authoritative. The independently
 approved `read-holding-details` grant resolves the selected holding page,
 including closed positions; price/trade pages and actual-date sparse charts
 are extension-owned, native editors, binding and explicit refresh remain
-authoritative. Native unsent asset entry, import, archived accounts,
+authoritative. Native unsent asset entry and import, plus extension-owned archived accounts,
 closed holdings, prices/rates and valuation history/snapshots remain available
 from the extension. Version 2.3.0 owns the complete archived-account and
 closed-holding lists with exact paged rows and native object detail actions.
 The estimated history action resolves the independent `asset-history`
-provider. The TSX extension stores no portfolio data and is a selectable
-Assets provider.
+provider. The TSX extension stores no portfolio data and is the default Assets provider.
 
 ## Estimated asset history
 
-`asset-history.nwx` is the independently selectable **资产估算历史**
-provider. Approve `read-asset-history` and choose **Use for asset history**.
+`asset-history.nwx` is the bundled default **资产估算历史** provider with `read-asset-history`.
 It uses all six calendar periods and the exact original comparison, bounded
 chart samples and complete daily/gap pages. The attributed-change detail
 uses native exact totals, dated holding/correction rows and owner actions.
@@ -76,14 +73,12 @@ Historic estimates and the immutable snapshots provider stay distinct.
 
 ## Valuation maintenance
 
-`valuation-maintenance.nwx` is an independent installable **估值维护**
-provider. Approve `read-valuation-records`, choose **Use for prices and
-rates**, and open valuation source, holding price history or a current FX
+`valuation-maintenance.nwx` is the bundled default **估值维护** provider with
+`read-valuation-records`. Open valuation source, holding price history or a current FX
 link. It presents saved native rate observations, exact OHLC listing/date
 groups and complete version pages, and dated audit rows (including prior
 binding and baseline provenance). The native rate editor and explicit
 refresh remain owner-driven; a holding scope only sees its own archive.
-The native prices/rates page remains available.
 Version 1.1.0 also serves exact historical FX links from Finance Review and
 Asset changes under the same selection. It keeps prior opening evidence,
 missing dates, actual observations and next recorded evidence distinct;
@@ -91,15 +86,13 @@ the shared native editor is bounded to the invoking date interval.
 
 ## Recorded net worth
 
-`recorded-net-worth.nwx` is an independent installable **净值快照** provider.
-Approve `read-valuation-snapshots`, choose **Use for net worth snapshots**,
-and open Net worth snapshots from either the native Asset changes page or
-the Assets extension. Six periods and complete revision/gap pages show
+`recorded-net-worth.nwx` is the bundled default **净值快照** provider.
+Open Net worth snapshots from the asset-history or Assets provider. Six periods and complete revision/gap pages show
 actual saved captures (not reconstructed history). The chart uses the
 latest complete actual observations; missing rates leave known partial
 values explicit. A selected revision exposes the original paged cash/debt
 balances, holdings, quote basis and exchange rates. Subsequent edits cannot
-change captured names or amounts. Native recovery is available at any time.
+change captured names or amounts.
 
 ## Health observation example
 
@@ -116,20 +109,17 @@ The period and unsaved weight input are transient state, not private storage.
 
 ## Today overview example
 
-`today-overview.nwx` is the installable **今日总览** selectable Today tab
-provider. Approve the fixed `read-today` permission and one-day
-`read-records` scope, then choose it as the Today main page. Its TypeScript
+`today-overview.nwx` is the bundled default **今日总览** provider with the fixed
+`read-today` permission and one-day `read-records` scope. Its TypeScript
 presentation consumes today's native aggregate, dated latest weight, Garmin
 state, pending draft summary and a paged confirmed timeline. Owner buttons
 open native recording, settings, exact-date detail and device workflows;
 the composition node mounts independent Today contributions and event
-shortcuts. No script performs a confirmed business write. The native Today
-page remains available.
+shortcuts. No script performs a confirmed business write.
 
 ## Records overview example
 
-`records-overview.nwx` is an installable **记录总览** extension and selectable
-Records tab provider. The owner grants `read-records` for the declared six
+`records-overview.nwx` is the bundled default **记录总览** provider. Its `read-records` grant covers the declared six
 record kinds and a rolling 3660-day window, with explicit `day_index` access.
 The confirmed timeline queries at most 366 calendar days at a time, with
 kind and text filters, complete daily summaries and paged results. A monthly
@@ -143,8 +133,7 @@ units, missing Garmin observations remain absent, and draft rows expose only
 status and count, never unsent input. Actions open the existing native review,
 detail, editor or deletion confirmation according to the host's supported
 actions; new entry, import and supported Garmin range sync are native owner
-actions. The package does not write business data. Native Records remains
-available without this package.
+actions. The package does not write business data.
 
 ## Daily checklist example
 
@@ -222,9 +211,8 @@ available to the script; package samples never contact the provider.
 
 ## Review overview example
 
-`review-overview.nwx` is the installable **回顾总览** first-party Review
-provider. Grant `read-review` for the declared finance, health, events and
-notes sections and choose **Use as main page · Review**. The TypeScript
+`review-overview.nwx` is the bundled default **回顾总览** provider with `read-review`
+for the declared finance, health, events and notes sections. The TypeScript
 page selects calendar weeks/months and currency, displays complete
 domain-calculated summaries and same-package Finance, Body and Events
 detail pages, with exact monthly cash flow, category comparisons, marked
@@ -243,8 +231,7 @@ selected period. Notes lists the complete original dated text and opens the
 native exact-day editor. AI reading uses a separately expanded Review grant
 for typed status, paged fact-filled content, citations and follow-up actions;
 native consent, cancellation, exact-date notes and unsent questions remain
-owner actions. Native Review
-can be restored from the tab. No scripts
+owner actions. No scripts
 recalculate accounting truth, invent missing measurements or call a
 model while rendering the overview.
 

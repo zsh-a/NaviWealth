@@ -16,7 +16,6 @@ const TARGETS = [
   "update-price",
   "bind-listing",
   "price-history",
-  "native-detail",
 ] as const;
 function offset(value: unknown): number {
   return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : 0;

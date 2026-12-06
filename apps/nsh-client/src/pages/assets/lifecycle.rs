@@ -2,14 +2,6 @@ use super::*;
 use crate::i18n::catalog::copy;
 use crate::ui::{field::note, toast::show_toast};
 
-pub(super) fn archived_title() -> &'static str {
-    copy("Inactive accounts", "已停用账户")
-}
-
-pub(super) fn archived_status() -> &'static str {
-    copy("Inactive", "已停用")
-}
-
 pub(super) fn account_action(own: Signal<Account>, close: impl Fn() + 'static) -> impl IntoElement {
     let archived = computed(move || finance::archived_accounts().contains(&own.get()));
     let failed = signal(false);
@@ -51,35 +43,8 @@ pub(super) fn account_action(own: Signal<Account>, close: impl Fn() + 'static) -
         ))
 }
 
-pub fn archived_accounts_page() -> NavPage {
-    nav_page()
-        .title(archived_title)
-        .header_visible(false)
-        .status_bar(crate::pages::parts::status_bar)
-        .child(
-            view()
-                .flex_1()
-                .bg(color::CANVAS)
-                .child(crate::ui::surface::light_field())
-                .child(crate::pages::parts::top_bar(
-                    || archived_title().into(),
-                    nav::pop,
-                    None,
-                ))
-                .child(
-                    scroll().flex_1().child(
-                        view()
-                            .px(px(space::GUTTER))
-                            .pt_4()
-                            .pb_safe_area_plus(px(24.0))
-                            .child(dynamic(archived_list)),
-                    ),
-                ),
-        )
-}
-
-/// One exact projection for the native recovery list and the paginated
-/// extension. An unobserved account stays unknown, unlike a checked zero.
+/// Exact projection for the paginated extension; an unobserved account
+/// stays unknown, unlike a checked zero.
 pub(crate) fn archived_rows() -> Result<Vec<(Account, Option<i64>)>, String> {
     let accounts = finance::archived_accounts();
     let entries = finance::transactions_snapshot();
@@ -109,43 +74,4 @@ pub(crate) fn archived_rows() -> Result<Vec<(Account, Option<i64>)>, String> {
             Ok((account.clone(), displayed))
         })
         .collect()
-}
-
-fn archived_list() -> AnyElement {
-    let accounts = match archived_rows() {
-        Ok(rows) => rows,
-        Err(_) => {
-            return text(s().error_transaction_storage)
-                .typo(Type::Body)
-                .text_color(color::MUTED)
-                .into_element();
-        }
-    };
-    if accounts.is_empty() {
-        return text(copy("No inactive accounts", "暂无已停用账户"))
-            .typo(Type::Body)
-            .text_color(color::MUTED)
-            .into_element();
-    }
-    let last_index = accounts.len() - 1;
-    view()
-        .children(accounts.iter().enumerate().map(|(index, (a, balance))| {
-            let value = balance
-                .map(|v| crate::ui::currency::format(v, a.currency()))
-                .unwrap_or_else(|| "—".into());
-            let purpose = crate::ui::account_purpose::description(a, finance::account_purpose(a));
-            let glyph = account_icon(a, finance::account_purpose(a));
-            let route = a.to_string();
-            view()
-                .child(asset_row(
-                    a.name().to_owned(),
-                    value,
-                    format!("{purpose} · {}", a.currency()),
-                    true,
-                    glyph,
-                    move || nav::push(Route::Account(route.clone())),
-                ))
-                .child((index < last_index).then(asset_divider))
-        }))
-        .into_element()
 }

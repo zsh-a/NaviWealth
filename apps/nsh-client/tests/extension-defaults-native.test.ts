@@ -1,0 +1,80 @@
+import { expect, open, test } from "nsh/test";
+
+// Run against the isolated Android development host on an ADB emulator.
+// The fixture enters through the real local meal migration; it does not
+// use desktop-only preview routes, model requests, or production app data.
+const day = (offset: number) => {
+  const date = new Date();
+  date.setDate(date.getDate() + offset);
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+};
+const meals = [0, -1, -7].flatMap((offset) =>
+  Array.from({ length: offset === -7 ? 1 : 13 }, (_, index) => {
+    const date = day(offset);
+    const name = offset === 0 ? "today" : offset === -1 ? "yesterday" : "last week";
+    return {
+      id: `android-default-${offset}-${index}`,
+      day: date,
+      logged_at_ms: Date.parse(`${date}T12:00:00`) + index * 60000,
+      slot: "lunch",
+      title: `Meal ${name} ${String(index + 1).padStart(2, "0")}`,
+      foods: [
+        {
+          id: 1,
+          name: "Pasta",
+          grams: 300,
+          per_100g: { kcal: 100, protein: 4, carbs: 20, fat: 1 },
+          source: { kind: "manual" },
+        },
+      ],
+    };
+  }),
+);
+
+test("bundled extension defaults, safe-area scrolling and exact Records navigation", async () => {
+  for (const colorScheme of ["light", "dark"] as const) {
+    const app = await open("..", {
+      locale: "en-US",
+      colorScheme,
+      reducedMotion: false,
+      storage: { "meals.v1": JSON.stringify({ version: 1, meals }) },
+      network: {},
+      host: { params: { testMode: true } },
+    });
+    await app.waitFor("text:今日总览");
+    await app.waitFor("text:Meal today 13");
+    expect(app.shows("Use default page")).toBe(false);
+    await app.press("label:Records");
+    await app.waitFor("text:记录日历");
+    await app.waitFor("id:pane-today", { state: "gone" });
+    await app.scroll("text:记录筛选", 480);
+    await app.press("label:Records");
+    await app.waitFor("text:记录日历");
+    await app.press("text:记录日历");
+    await app.waitFor("text:日期记录数");
+    const yesterday = day(-1);
+    if (yesterday.slice(0, 7) !== day(0).slice(0, 7)) {
+      await app.press("id:extension-action-calendar-prev");
+    }
+    await app.waitFor(`id:extension-action-day-${yesterday}`);
+    await app.press(`id:extension-action-day-${yesterday}`);
+    await app.waitFor("text:Meal yesterday 13");
+    await app.back();
+    await app.waitFor("text:日期记录数");
+    await app.back();
+    await app.waitFor("text:记录日历");
+    await app.press("label:Assets");
+    await app.waitFor("text:资产概览");
+    await app.waitFor("text:资产维护");
+    await app.waitFor("id:pane-records", { state: "gone" });
+    await app.press("label:Review");
+    await app.waitFor("text:回顾期间");
+    await app.waitFor("id:pane-assets", { state: "gone" });
+    await app.press("text:本周");
+    await app.waitFor("text:/进行中/");
+    await app.back();
+    await app.waitFor("id:pane-today");
+    await app.press("label:Conversation");
+    await app.waitFor("label:Message");
+  }
+}, 150000);

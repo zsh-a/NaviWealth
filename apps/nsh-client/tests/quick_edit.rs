@@ -15,7 +15,8 @@ fn kept(storage: &MemoryStorage) -> Value {
 #[test]
 fn todays_goal_line_edits_the_goal() -> Result<(), String> {
     let (mut app, storage) = start(Vec::new(), None);
-    app.press("label:/edit goal$/")?;
+    app.wait_for("id:extension-action-calorie-goal")?;
+    app.press("id:extension-action-calorie-goal")?;
     app.type_text("label:Daily calorie goal", "99")?;
     assert!(
         !app.screen().enabled("Save")?,
@@ -54,19 +55,22 @@ fn reviews_budget_line_edits_the_budget() -> Result<(), String> {
         None,
     );
     review_finance(&mut app)?;
-    app.press("Month")?;
+    app.wait_for("text:上月")?;
+    app.press("text:上月")?;
+    app.wait_for("id:extension-action-open-budget")?;
     app.scroll(
-        "label:Monthly budget, edit",
+        "id:extension-action-open-budget",
         nsh_core::geometry::Points(400.0),
     )?;
-    app.press("label:Monthly budget, edit")?;
+    app.press("id:extension-action-open-budget")?;
+    app.wait_for("label:Monthly budget")?;
     app.clear("label:Monthly budget")?;
     app.type_text("label:Monthly budget", "abc")?;
     assert!(!app.screen().enabled("Save")?);
     app.clear("label:Monthly budget")?;
     app.type_text("label:Monthly budget", "4500")?;
     app.press("Save")?;
-    app.wait_for("text:/¥4,500.00/")?;
+    app.wait_for("text:/CNY 4,500.00/")?;
     assert_eq!(kept(&storage)["monthly_budget_minor"], 450_000);
     Ok(())
 }

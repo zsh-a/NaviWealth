@@ -76,8 +76,7 @@ fn open_record(
                 crate::ui::toast::show_toast(s().error_transaction_missing, None);
             }
         }
-        Record::Note { day, .. } => {
-            crate::pages::week_review::locate(*day);
+        Record::Note { .. } => {
             nav::push(Route::SavedObservation {
                 id,
                 record: Rc::new(record.clone()),

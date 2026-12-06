@@ -64,6 +64,6 @@ pub fn jump_sheet(sheets: Sheets) -> impl IntoElement {
             ..Default::default()
         },
         Some(marks),
-        move |day| super::records::jump_to_day(sheets, day, crate::nav::RecordsFocus::All),
+        move |day| super::records::jump_to_day(day, crate::nav::RecordsFocus::All),
     )
 }

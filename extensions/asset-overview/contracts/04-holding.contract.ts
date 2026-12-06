@@ -704,11 +704,6 @@ export default defineContracts([
                       action: "holding-edit-holding",
                       type: "button",
                     },
-                    {
-                      label: "打开原生持仓详情",
-                      action: "holding-native-detail",
-                      type: "button",
-                    },
                   ],
                 },
                 {
@@ -1612,11 +1607,6 @@ export default defineContracts([
                     {
                       label: "编辑持仓",
                       action: "holding-edit-holding",
-                      type: "button",
-                    },
-                    {
-                      label: "打开原生持仓详情",
-                      action: "holding-native-detail",
                       type: "button",
                     },
                   ],

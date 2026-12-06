@@ -398,8 +398,9 @@ pub fn bundled_update(id: &str) -> Option<String> {
     global::<Activity>().with(|_| ());
     bundled_candidate(id).map(|p| p.manifest.version)
 }
-/// Incompatible installed IDs stay visible in management. Bundled IDs have
-/// an offered replacement; other IDs require a new package from the owner.
+/// Incompatible installed IDs and removed default providers stay visible in
+/// management. Bundled IDs have an offered replacement; other IDs require a
+/// new package from the owner.
 pub fn recoverable_packages() -> Vec<(String, Option<String>)> {
     global::<Activity>().with(|_| ());
     let ids = with_db(|c| {
@@ -416,6 +417,19 @@ pub fn recoverable_packages() -> Vec<(String, Option<String>)> {
             let (id, body, version) = row?;
             if Package::parse_revision(body.as_bytes(), &id, version.as_deref()).is_err() {
                 ids.insert(id);
+            }
+        }
+        // An explicit uninstall suppresses seeding, but a providerless page
+        // still needs an owner-reviewed way to recover its bundled package.
+        for provider in super::providers::ProviderKey::ALL {
+            let id = provider.default_id();
+            let removed = c.query_row(
+                "SELECT EXISTS(SELECT 1 FROM ext_packages WHERE ext=?1 AND body IS NULL)",
+                [id],
+                |row| row.get::<_, bool>(0),
+            )?;
+            if removed {
+                ids.insert(id.to_owned());
             }
         }
         Ok(ids)
@@ -441,7 +455,7 @@ pub async fn prepare_bundled_recovery(id: &str) -> Result<Prepared, String> {
         .iter()
         .any(|(candidate, name)| candidate == id && name.is_some())
     {
-        return Err("No incompatible built-in package".into());
+        return Err("No recoverable built-in package".into());
     }
     let package = examples::BUILT_INS
         .into_iter()

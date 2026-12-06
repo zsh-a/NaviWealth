@@ -427,8 +427,6 @@ declare namespace NaviExtension {
   type Command =
     | { type: "valuation-action"; target: ValuationActionTarget }
     | { type: "asset-history-action"; target: AssetHistoryAction }
-    | { type: "open-native-asset-archive"; kind: AssetArchiveKind }
-    | { type: "open-native-snapshots" }
     | { type: "today-action"; target: TodayAction }
     | { type: "propose-records"; records: RecordProposal[] }
     | { type: "open-account"; id: string }
@@ -437,6 +435,8 @@ declare namespace NaviExtension {
     | { type: "holding-action"; id: string; target: HoldingActionTarget }
     | { type: "open-page"; route: string; params: RouteParams }
     | { type: "open-asset-tool"; tool: AssetTool }
+    | { type: "retry-portfolio-quotes" }
+    | { type: "open-missing-portfolio-rate"; currency: "USD" | "HKD" }
     | { type: "open-review"; selection: ReviewSelection; area: ReviewArea }
     | { type: "open-review-category"; selection: ReviewSelection; category: string }
     | { type: "open-review-day"; selection: ReviewSelection; day: string }
@@ -856,7 +856,7 @@ declare namespace NaviExtension {
     checks: Page<AccountCheckRow>;
   };
   type AccountActionTarget =
-    | { type: "check-balance" | "backfill-opening" | "edit-account" | "record" | "native-detail" }
+    | { type: "check-balance" | "backfill-opening" | "edit-account" | "record" }
     | { type: "open-transaction"; id: string; day: string };
   type PortfolioHolding = {
     id: string;
@@ -914,13 +914,7 @@ declare namespace NaviExtension {
   };
   type HoldingActionTarget =
     | {
-        type:
-          | "record"
-          | "edit-holding"
-          | "update-price"
-          | "bind-listing"
-          | "price-history"
-          | "native-detail";
+        type: "record" | "edit-holding" | "update-price" | "bind-listing" | "price-history";
       }
     | { type: "open-trade"; id: string; day: string }
     | { type: "refresh-prices"; period: HoldingPeriod };
@@ -995,7 +989,6 @@ declare namespace NaviExtension {
   };
   type ValuationChangesResult = { security: string | null; page: Page<ValuationChange> };
   type ValuationActionTarget =
-    | { type: "native-detail" }
     | { type: "edit-rate"; currency: ValuationRateCurrency; day: string }
     | { type: "retry-rate"; currency: ValuationRateCurrency }
     | { type: "refresh-rates"; currency: ValuationRateCurrency; period: HoldingPeriod }
@@ -1073,6 +1066,14 @@ declare namespace NaviExtension {
     debts: Page<PortfolioAccount>;
     archived_account_count: number;
     closed_holding_count: number;
+    quote_refresh: "idle" | "loading" | "failed";
+    comparison: {
+      from: string;
+      to: string;
+      start_minor: string;
+      end_minor: string;
+      change_minor: string;
+    } | null;
   };
   type PortfolioSubtotal = { minor: string | null; missing_currencies: string[] };
   type PortfolioAllocationDimension = "type" | "currency";
@@ -1168,7 +1169,7 @@ declare namespace NaviExtension {
     details: Page<AssetHistoryDetail>;
   };
   type AssetHistoryAction =
-    | { type: "native-detail" | "refresh"; period: AssetHistoryPeriod }
+    | { type: "refresh"; period: AssetHistoryPeriod }
     | {
         type: "historical-rate";
         period: AssetHistoryPeriod;

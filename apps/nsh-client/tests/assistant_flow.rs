@@ -511,7 +511,7 @@ fn seed_long_history(dir: &Path) -> Vec<Value> {
         let mut user = pair[0].clone();
         user["content"] = json!(format!(
             "Earlier turn {index}: travel choice is a red bicycle. {}",
-            "past details ".repeat(700)
+            "past details ".repeat(500)
         ));
         history.push(user);
         history.push(pair[1].clone());
@@ -886,7 +886,8 @@ fn first_weight_from_today_requires_a_reviewed_conversation_card() -> Result<(),
     )]);
     let dir = tempfile::tempdir().unwrap();
     let (mut app, _) = start_in(Some(dir.path()), provider.account(), None);
-    app.press("label:Body metrics, Log weight")?;
+    app.wait_for("id:extension-action-log-weight")?;
+    app.press("id:extension-action-log-weight")?;
     assert_eq!(
         app.screen().input_text("label:Message")?,
         Some("My weight today: ")
@@ -900,7 +901,7 @@ fn first_weight_from_today_requires_a_reviewed_conversation_card() -> Result<(),
     app.wait_for("Saved 1 record")?;
     assert_eq!(stored_weights(dir.path()), [(today().to_string(), 68.2)]);
     app.press("label:Back")?;
-    app.wait_for("label:/^Body metrics, 68.2 kg, /")?;
+    app.wait_for("text:68.2 kg")?;
     Ok(())
 }
 

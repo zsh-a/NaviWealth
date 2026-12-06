@@ -17,6 +17,8 @@ use std::{
 use nsh_core::prelude::*;
 use rusqlite::Connection;
 
+mod bundled_defaults;
+
 const FILE: &str = "naviwealth.sqlite";
 
 /// Every schema change, in order. Never edit one that has shipped.
@@ -251,6 +253,7 @@ pub fn open() -> Result<(), String> {
         log::error!("db: cannot open {FILE}: {error}");
         error.to_string()
     })?;
+    bundled_defaults::upgrade(&connection).map_err(|error| error.to_string())?;
     super::assistant_store::discard_incompatible_extension_proposals(&connection)?;
     db().set(Db(Some(Rc::new(connection))));
     Ok(())
@@ -584,6 +587,7 @@ fn restore_file_with_photos(
         return Err(RestoreError::Newer);
     }
     migrate(&mut restored).map_err(|_| RestoreError::Unreadable)?;
+    bundled_defaults::upgrade(&restored).map_err(|_| RestoreError::Unreadable)?;
     super::assistant_store::prune_unlinked_drafts(&restored)
         .map_err(|_| RestoreError::Unreadable)?;
     validate_restored(&restored).map_err(|_| RestoreError::Unreadable)?;

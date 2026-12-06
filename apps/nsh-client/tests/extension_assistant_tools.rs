@@ -302,8 +302,16 @@ fn published_fact_tool_reads_today_publications_not_the_selected_review_period()
     app.press(format!("text:{GRANT}").as_str())?;
     leave_detail(&mut app)?;
     app.press("label:Review")?;
-    app.press("text:This week")?;
+    app.wait_for("text:本周")?;
+    app.press("text:本周")?;
+    app.wait_for("id:extension-action-open-events")?;
+    app.scroll(
+        "id:extension-action-open-events",
+        nsh_core::geometry::Points(650.0),
+    )?;
+    app.press("id:extension-action-open-events")?;
     app.wait_for("text:Review publication")?;
+    app.press("label:Back")?;
     ask(
         &mut app,
         "What is currently published?",

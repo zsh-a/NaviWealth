@@ -29,7 +29,7 @@ fn stored_favorites(dir: &Path) -> Vec<Value> {
 
 /// Saves today's pasta as a favorite from its page and goes back to Today.
 fn save_pasta(app: &mut Headless) -> Result<(), String> {
-    app.wait_for("text:300")?;
+    app.wait_for("text:300 kcal")?;
     app.press("Tomato pasta")?;
     app.wait_for("text:Nutrition")?;
     app.press("label:Save as favorite")?;
@@ -49,7 +49,7 @@ fn a_favorite_outlives_its_meal_and_logs_with_one_tap() -> Result<(), String> {
 
     // The meal goes; the favorite stays.
     app.press("label:Delete meal")?;
-    app.wait_for("Nothing recorded today")?;
+    app.wait_for("text:尚未记录饮食")?;
 
     open_favorites(&mut app)?;
     app.wait_for("text:Favorites")?;
@@ -57,7 +57,7 @@ fn a_favorite_outlives_its_meal_and_logs_with_one_tap() -> Result<(), String> {
     app.press(TILE)?;
     app.wait_for("Logged Tomato pasta")?;
     app.conversation_home()?;
-    app.wait_for("text:1 meal")?;
+    app.wait_for("text:1 餐饮食记录")?;
     let meals = stored_meals(dir.path());
     assert_eq!(meals.len(), 1);
     assert_ne!(meals[0]["id"], "m1", "a new meal");
@@ -69,7 +69,7 @@ fn a_favorite_outlives_its_meal_and_logs_with_one_tap() -> Result<(), String> {
     );
 
     app.press("Undo")?;
-    app.wait_for("Nothing recorded today")?;
+    app.wait_for("text:尚未记录饮食")?;
     assert!(stored_meals(dir.path()).is_empty());
     drop(app);
 
@@ -162,7 +162,7 @@ fn logging_a_favorite_rolls_back_the_meal_when_last_use_cannot_commit() -> Resul
     app.press(TILE)?;
     app.wait_for("Logged Tomato pasta")?;
     app.conversation_home()?;
-    app.wait_for("text:2 meals")?;
+    app.wait_for("text:2 餐饮食记录")?;
     assert_eq!(stored_meals(dir.path()).len(), 2);
     Ok(())
 }

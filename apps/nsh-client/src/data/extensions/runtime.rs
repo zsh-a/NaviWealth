@@ -43,6 +43,7 @@ struct NativeInputs {
 }
 #[derive(Clone, PartialEq)]
 struct PortfolioInputs {
+    quote_refresh: navi_extensions::PortfolioQuoteRefresh,
     price_provenance_revision: u64,
     market_days: crate::data::clock::MarketDays,
     bindings: Vec<navi_finance::catalog::SecurityBinding>,
@@ -382,6 +383,7 @@ fn native_inputs(ext: &super::Extension, scope: &Scope) -> NativeInputs {
         review,
         ledger: (portfolio || spending).then(finance::transactions_snapshot),
         portfolio: portfolio.then(|| PortfolioInputs {
+            quote_refresh: effects::portfolio_quote_refresh(),
             price_provenance_revision: crate::data::market::price_provenance_revision(),
             market_days: crate::data::clock::market_days(),
             bindings: crate::data::catalog::bindings(),

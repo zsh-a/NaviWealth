@@ -460,7 +460,8 @@ test("scale mixed: three Rust models recompute one live draft without reconnecti
   await app.press("Confirm and save");
   await app.waitFor("Measurement saved");
   await home(app);
-  await app.press("label:/^Body metrics, 58.1 kg, /");
+  await app.waitFor("text:58.1 kg");
+  await app.press("id:extension-action-body");
   // The native overview reads the confirmed Measurement's algorithm version.
   await app.waitFor("text:Sun 2003 · Experimental");
   await app.waitFor("text:12.0%");
@@ -554,7 +555,7 @@ test("scale mixed: unsupported model is recoverable and never claims missing imp
   await app.press("Save weight only");
   await app.waitFor("Measurement saved");
   await home(app);
-  await app.waitFor("label:/^Body metrics, 58.1 kg, /");
+  await app.waitFor("text:58.1 kg");
 }, 30000);
 
 test("scale mixed: changing the model resets replacement confirmation for the new review token", async () => {
@@ -617,10 +618,10 @@ test("scale mixed: native Rust settings open TSX, Rust-generated command and con
   await packet(app, sessionId, IMPEDANCE);
   expect(app.shows("id:scale-preview")).toBe(false);
   await home(app);
-  await app.waitFor("label:/^Body metrics, 58.1 kg, /");
-  expect(app.texts().join(" ")).toContain("Body fat");
-  await app.press("label:/^Body metrics, 58.1 kg, /");
-  expect(app.texts().join(" ")).toContain("Scale estimate");
+  await app.waitFor("text:58.1 kg");
+  expect(app.texts().join(" ")).toContain("体脂率");
+  await app.press("id:extension-action-body");
+  await app.waitFor("Scale estimate");
 }, 30000);
 
 test("scale mixed: cancelling a reviewed measurement writes no weight and ignores old notifications", async () => {
@@ -635,11 +636,12 @@ test("scale mixed: cancelling a reviewed measurement writes no weight and ignore
   await app.waitFor("Connections");
   await app.press("label:Back");
   await packet(app, sessionId, IMPEDANCE);
-  await app.waitFor("label:Body metrics, Log weight");
+  await app.waitFor("text:尚未记录体重。");
+  await app.waitFor("id:extension-action-log-weight");
   expect(calls(app, "ble.disconnect").length).toBe(1);
   // The Rust conversation entry remains usable after TSX cancellation.
-  expect(app.shows("Connect scale")).toBe(true);
-  await app.press("label:Body metrics, Log weight");
+  expect(app.shows("id:extension-action-scale")).toBe(true);
+  await app.press("id:extension-action-log-weight");
   await app.waitFor("label:Message");
   expect(app.shows("Save weight")).toBe(false);
 }, 30000);
@@ -665,7 +667,8 @@ test("scale mixed: unavailable hardware host gives a recoverable message without
     "This environment cannot connect to a Bluetooth scale. Use the Android build with scale support.",
   );
   await home(app);
-  await app.waitFor("label:Body metrics, Log weight");
+  await app.waitFor("text:尚未记录体重。");
+  await app.waitFor("id:extension-action-log-weight");
 }, 30000);
 
 test("scale mixed: a matching device name without verified manufacturer metadata cannot connect or write", async () => {
@@ -679,7 +682,8 @@ test("scale mixed: a matching device name without verified manufacturer metadata
   expect(calls(app, "ble.connect").length).toBe(0);
   expect(calls(app, "ble.write").length).toBe(0);
   await home(app);
-  await app.waitFor("label:Body metrics, Log weight");
+  await app.waitFor("text:尚未记录体重。");
+  await app.waitFor("id:extension-action-log-weight");
 }, 30000);
 
 test("scale mixed: unrelated service candidates cannot masquerade as AFU-WL scales", async () => {
@@ -706,7 +710,8 @@ test("scale mixed: closing keeps a local draft and reopening does not reconnect"
   await packet(app, sessionId, IMPEDANCE);
   await app.waitFor("Confirm and save");
   await home(app);
-  await app.waitFor("label:Body metrics, Log weight");
+  await app.waitFor("text:尚未记录体重。");
+  await app.waitFor("id:extension-action-log-weight");
   await app.press("label:Settings");
   await app.scroll("Smart scale", 250);
   await app.press("text:Smart scale");
@@ -716,7 +721,7 @@ test("scale mixed: closing keeps a local draft and reopening does not reconnect"
   await app.press("Confirm and save");
   await app.waitFor("Measurement saved");
   await home(app);
-  await app.waitFor("label:/^Body metrics, 58.1 kg, /");
+  await app.waitFor("text:58.1 kg");
 }, 30000);
 
 test("scale mixed: replacing a same-day measurement requires a second explicit confirmation", async () => {
@@ -727,7 +732,7 @@ test("scale mixed: replacing a same-day measurement requires a second explicit c
   await app.press("Confirm and save");
   await app.waitFor("Measurement saved");
   await home(app);
-  await app.waitFor("label:/^Body metrics, 58.1 kg, /");
+  await app.waitFor("text:58.1 kg");
   await app.press("label:Settings");
   await app.scroll("Smart scale", 250);
   await app.press("text:Smart scale");
@@ -749,7 +754,7 @@ test("scale mixed: replacing a same-day measurement requires a second explicit c
   await app.press("Replace and save");
   await app.waitFor("Measurement saved");
   await home(app);
-  await app.waitFor("label:/^Body metrics, 61.0 kg, /");
+  await app.waitFor("text:61.0 kg");
 }, 30000);
 
 test("scale mixed: first-use Android permission gate reaches native scan authorization", async () => {
@@ -765,7 +770,8 @@ test("scale mixed: first-use Android permission gate reaches native scan authori
   expect(app.shows("Try again")).toBe(false);
   await home(app);
   expect(calls(app, "ble.scan.stop").length).toBe(1);
-  await app.waitFor("label:Body metrics, Log weight");
+  await app.waitFor("text:尚未记录体重。");
+  await app.waitFor("id:extension-action-log-weight");
 }, 30000);
 
 test("scale mixed: dynamic weight invalidates the old preview until a new stable reading", async () => {
@@ -790,7 +796,8 @@ test("scale mixed: dynamic weight invalidates the old preview until a new stable
   await app.press("label:Back");
   await app.waitFor("Connections");
   await app.press("label:Back");
-  await app.waitFor("label:Body metrics, Log weight");
+  await app.waitFor("text:尚未记录体重。");
+  await app.waitFor("id:extension-action-log-weight");
 }, 30000);
 
 test("scale mixed: stable weight invites the owner to stay on for composition", async () => {
@@ -916,7 +923,7 @@ test("scale mixed: background disconnect keeps a completed review and ignores la
   await app.press("Confirm and save");
   await app.waitFor("Measurement saved");
   await home(app);
-  await app.waitFor("label:/^Body metrics, 58.1 kg, /");
+  await app.waitFor("text:58.1 kg");
 }, 30000);
 
 test("scale mixed: transient inactive permission UI does not cancel scanning", async () => {
@@ -950,7 +957,8 @@ test("scale mixed: oversized malformed evidence removes the retained Rust previe
   expect(app.shows("id:scale-preview")).toBe(false);
   expect(app.shows("Confirm and save")).toBe(false);
   await home(app);
-  await app.waitFor("label:Body metrics, Log weight");
+  await app.waitFor("text:尚未记录体重。");
+  await app.waitFor("id:extension-action-log-weight");
   await app.press("label:Settings");
   await app.scroll("Smart scale", 250);
   await app.press("text:Smart scale");
@@ -995,7 +1003,8 @@ test("scale mixed: notifications during profile initialization are replayed only
   await app.press("label:Back");
   await app.waitFor("Connections");
   await app.press("label:Back");
-  await app.waitFor("label:Body metrics, Log weight");
+  await app.waitFor("text:尚未记录体重。");
+  await app.waitFor("id:extension-action-log-weight");
 }, 30000);
 
 test("scale mixed: rejected profile after clock sync discards buffered readings and does not remember the scale", async () => {
@@ -1028,7 +1037,8 @@ test("scale mixed: rejected profile after clock sync discards buffered readings 
   expect(app.shows("id:scale-preview")).toBe(false);
   expect(app.storage()[REMEMBERED_SCALE_KEY]).toBe(undefined);
   await home(app);
-  await app.waitFor("label:Body metrics, Log weight");
+  await app.waitFor("text:尚未记录体重。");
+  await app.waitFor("id:extension-action-log-weight");
   await app.press("label:Settings");
   await app.scroll("Smart scale", 250);
   await app.press("text:Smart scale");

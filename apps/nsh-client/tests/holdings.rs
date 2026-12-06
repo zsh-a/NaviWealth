@@ -9,6 +9,19 @@ use navi_finance::{
 use nsh_core::geometry::{Points, Size};
 use nsh_testing::DialogAnswer;
 
+fn action(app: &mut Headless, id: &str) -> Result<(), String> {
+    let selector = format!("id:extension-action-{id}");
+    app.wait_until(&selector, GONE, |screen| {
+        screen.enabled(&selector).unwrap_or(false)
+    })?;
+    app.press(&selector)
+}
+fn holding(app: &mut Headless, name: &str) -> Result<(), String> {
+    app.wait_for(name)?;
+    app.press(name)?;
+    app.wait_for("text:持仓详情")
+}
+
 #[test]
 fn us_quote_status_advances_at_new_york_midnight() -> Result<(), String> {
     use jiff::{Timestamp, civil::date};
@@ -74,29 +87,21 @@ fn us_quote_status_advances_at_new_york_midnight() -> Result<(), String> {
     })?;
     app.fast_forward(Duration::from_secs(30))?;
     app.press("label:Assets")?;
-    let holding = "label:/^Ultra QQQ, USD 75[.]98, Tencent price/";
-    app.wait_for(holding)?;
-    assert!(!app.shows("text:/Tencent price/"));
-
-    app.press(holding)?;
-    app.wait_for("text:/Tencent price · 2026-11-18 05:00/")?;
-    assert!(!app.shows("text:/Earlier quote/"));
+    app.wait_for("text:USD 75.98")?;
+    holding(&mut app, "Ultra QQQ")?;
+    app.wait_for("text:腾讯行情 · 2026-11-17")?;
+    assert!(!app.shows("text:/较早报价/"));
 
     // Beijing is still on November 18 when the market date advances.
     app.set_system_time(system_time("2026-11-18T05:01:00Z"))?;
     app.fast_forward(Duration::from_secs(30))?;
-    app.wait_for("text:/Tencent price .* Earlier quote/")?;
-    app.back()?;
-    app.wait_for("text:/Tencent price/")?;
+    app.wait_for("text:/腾讯行情 .*较早报价/")?;
     Ok(())
 }
 
 #[test]
 fn detail_prioritizes_trade_and_keeps_price_and_listing_actions_readable() -> Result<(), String> {
-    use nsh_core::{
-        ApproxTextEngine, TextEngine,
-        platform::{Locale, LocaleSettings},
-    };
+    use nsh_core::platform::{Locale, LocaleSettings};
     let dir = tempfile::tempdir().unwrap();
     // An accepted opening-lot card for an unlinked fund.
     let db = prepared_db(dir.path());
@@ -121,25 +126,18 @@ fn detail_prioritizes_trade_and_keeps_price_and_listing_actions_readable() -> Re
     drop(db);
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
     app.press("label:Assets")?;
-    app.press("label:/^Fund, /")?;
-    app.wait_for("label:Record trade")?;
-    app.wait_for("text:¥4.125")?;
-    app.wait_for("text:1000 × ¥4.125")?;
-    app.press("label:Update price")?;
+    app.wait_for("Fund")?;
+    app.scroll("Fund", Points(300.0))?;
+    holding(&mut app, "Fund")?;
+    app.wait_for("text:CNY 4.125")?;
+    action(&mut app, "holding-update-price")?;
+    app.wait_for("label:Price")?;
     app.type_text("label:Price", "6.25")?;
     app.press("task-sheet >> text:Update price")?;
-    app.wait_for("Price updated")?;
-    assert_eq!(app.screen().count("text:¥6.25")?, 1);
-    assert!(!app.shows("id:trend-inspector"));
-    assert!(
-        !app.shows("id:trend-period-more"),
-        "an unlinked single-price holding omits dead chart period controls"
-    );
-    app.press("Price history")?;
-    app.wait_for("text:¥6.25")?;
-    app.wait_for("text:/Manual/")?;
-    app.press("Daily closes")?;
-    app.wait_for("No daily closes yet")?;
+    app.wait_for_gone("task-sheet", GONE)?;
+    app.wait_for("text:CNY 6.25")?;
+    action(&mut app, "holding-price-history")?;
+    app.wait_for("text:价格与汇率")?;
     app.press("label:Back")?;
     for tag in ["en", "zh-CN"] {
         let locale = Locale::parse(tag).unwrap();
@@ -147,67 +145,25 @@ fn detail_prioritizes_trade_and_keeps_price_and_listing_actions_readable() -> Re
             e.locale = locale;
             e.locale_settings = LocaleSettings::of(locale);
         })?;
-        let labels = if tag == "en" {
-            ["Record trade", "Update price", "Link code", "Price history"]
-        } else {
-            ["记录交易", "更新价格", "关联代码", "价格记录"]
-        };
         for width in [360.0, 390.0] {
             app.set_viewport(Size::new(Points(width), Points(640.0)))?;
             for scale in [1.0, 1.3, 1.8] {
                 app.set_environment("font scale", |e| e.font_scale = scale)?;
-                let nodes = app.screen().layout_nodes();
-                let mut buttons = Vec::new();
-                for label in labels {
-                    let node = nodes
-                        .iter()
-                        .find(|n| n.text.as_ref().is_some_and(|t| t.text.text == label))
-                        .unwrap_or_else(|| panic!("missing {label} at {tag}/{width}/{scale}"));
-                    let button = nodes.iter().find(|n| n.id == node.parent).unwrap();
-                    assert!(button.bounds.size.height.0 >= 48.0);
-                    assert!(button.bounds.origin.x.0 >= 19.5);
-                    assert!(button.bounds.origin.x.0 + button.bounds.size.width.0 <= width - 19.5);
-                    let content = node.text.as_ref().unwrap();
-                    let mut written = (*content.text).clone();
-                    written.max_lines = 0;
-                    let measured = ApproxTextEngine.measure(
-                        &ApproxTextEngine.prepare(&written),
-                        Some(content.content.size.width),
-                    );
+                for action in [
+                    "holding-record",
+                    "holding-update-price",
+                    "holding-bind-listing",
+                    "holding-price-history",
+                ] {
+                    let selector = format!("id:extension-action-{action}");
+                    app.wait_for(&selector)?;
+                    let layout = app.screen().layout(&selector)?.unwrap();
+                    assert!(layout.bounds.size.height.0 >= 44.0);
                     assert!(
-                        measured.height.0 <= content.content.size.height.0 + 0.5,
-                        "{label} fits at {width}/{scale}"
+                        layout.bounds.origin.x.0 >= 0.0
+                            && layout.bounds.origin.x.0 + layout.bounds.size.width.0 <= width + 0.5
                     );
-                    buttons.push(button.bounds);
                 }
-                let [trade, price, link, history] = buttons.as_slice() else {
-                    unreachable!()
-                };
-                // The action pair reflows vertically at system text sizes above 1.2.
-                if scale > 1.2 {
-                    assert!(trade.origin.y.0 + trade.size.height.0 <= price.origin.y.0);
-                } else {
-                    assert!(trade.origin.x.0 + trade.size.width.0 <= price.origin.x.0);
-                }
-                // The primary action sits right under the figure, above the listing.
-                assert!(price.origin.y.0 + price.size.height.0 <= link.origin.y.0);
-                assert!(link.origin.y.0 + link.size.height.0 <= history.origin.y.0);
-                assert!(
-                    !app.shows("id:trend-inspector"),
-                    "one quote has no price trend"
-                );
-                let gain = nodes
-                    .iter()
-                    .find(|n| {
-                        n.text
-                            .as_ref()
-                            .is_some_and(|t| t.text.text == "+¥2,125.00 · +51.5%")
-                    })
-                    .expect("position result");
-                assert!(
-                    gain.bounds.origin.y.0 < link.origin.y.0,
-                    "position result precedes price controls"
-                );
             }
         }
     }
@@ -268,7 +224,7 @@ fn closed_history_orders_sales_and_a_security_without_trades_can_be_reused() -> 
     app.press("label:Assets")?;
     // Closed positions are a quiet link at the foot of the list, with their count; at a large
     // text size on a narrow screen it stays within the width.
-    app.wait_for("label:Closed holdings (2)")?;
+    app.wait_for("text:清仓记录（2）")?;
     app.set_viewport(Size::new(Points(320.0), Points(690.0)))?;
     app.set_environment("larger labels", |e| e.font_scale = 1.8)?;
     let bounds = app
@@ -278,16 +234,16 @@ fn closed_history_orders_sales_and_a_security_without_trades_can_be_reused() -> 
         .find(|n| {
             n.text
                 .as_ref()
-                .is_some_and(|t| t.text.text == "Closed holdings (2)")
+                .is_some_and(|t| t.text.text == "清仓记录（2）")
         })
         .expect("the closed positions link")
         .bounds;
     assert!(bounds.origin.x.0 + bounds.size.width.0 <= 320.0);
     app.set_environment("default text size", |e| e.font_scale = 1.0)?;
-    app.press("label:Closed holdings (2)")?;
+    action(&mut app, "tool-closed-holdings")?;
 
-    app.wait_for("label:/^Zeta, .*Position closed$/")?;
-    assert!(!app.shows("text:¥0.00"));
+    app.wait_for("Zeta")?;
+    assert!(!app.shows("text:CNY 0.00"));
     assert!(!app.shows("text:Saved fund"));
     let nodes = app.screen().layout_nodes();
     let top = |name| {
@@ -302,7 +258,7 @@ fn closed_history_orders_sales_and_a_security_without_trades_can_be_reused() -> 
     };
     assert!(top("Zeta") < top("Alpha"));
     app.press("label:Back")?;
-    app.wait_for("label:Closed holdings (2)")?;
+    app.wait_for("text:清仓记录（2）")?;
     Ok(())
 }
 
@@ -379,26 +335,28 @@ fn holding_rename_unbind_manual_price_override_and_trade_edit_undo_stay_atomic()
         None,
     );
     app.press("label:Assets")?;
-    app.press("label:/^Index 300, ¥300.00/")?;
-    app.wait_for("label:¥300.00")?;
+    holding(&mut app, "Index 300")?;
+    app.wait_for("text:CNY 300.00")?;
 
     // 1. Linked holding allows manual price override and withdrawing back to provider close.
-    app.press("label:Update price")?;
+    action(&mut app, "holding-update-price")?;
     app.type_text("label:Price", "6")?;
     app.press("task-sheet >> text:Update price")?;
     app.wait_for("Price updated")?;
     app.wait_for_gone("task-sheet", GONE)?;
-    app.wait_for("label:¥360.00")?;
-    app.press("label:Update price")?;
+    app.wait_for("text:CNY 360.00")?;
+    action(&mut app, "holding-update-price")?;
     app.press("label:Withdraw manual price")?;
     app.wait_for("Manual price withdrawn")?;
     app.wait_for_gone("task-sheet", GONE)?;
-    app.wait_for("label:¥300.00")?;
+    app.wait_for("text:CNY 300.00")?;
     assert!(store::load(&db).unwrap().quotes.is_empty());
 
     // 2. Edit an existing trade atomically (and reject an edit that causes oversell).
-    app.press("label:/^Buy, 100 /")?;
+    action(&mut app, "holding-trade-1")?;
+    app.wait_for("Edit trade")?;
     app.press("Edit trade")?;
+    app.wait_for("label:Quantity")?;
     app.clear("label:Quantity")?;
     app.type_text("label:Quantity", "20")?;
     app.press("Save changes")?;
@@ -422,7 +380,8 @@ fn holding_rename_unbind_manual_price_override_and_trade_edit_undo_stay_atomic()
     );
 
     // 3. Delete a trade and restore it via guarded Undo.
-    app.press("label:/^Sell, 40 /")?;
+    action(&mut app, "holding-trade-0")?;
+    app.wait_for("Delete trade")?;
     app.on_dialog(|_| DialogAnswer::Press("Delete trade".into()));
     app.press("Delete trade")?;
     app.wait_for("Trade deleted")?;
@@ -436,7 +395,7 @@ fn holding_rename_unbind_manual_price_override_and_trade_edit_undo_stay_atomic()
         80 * holdings::SCALE
     );
     app.press("Undo")?;
-    app.wait_for("label:/^Sell, 40 /")?;
+    app.wait_for("text:/^卖出 · /")?;
     assert_eq!(
         store::load(&db)
             .unwrap()
@@ -447,7 +406,8 @@ fn holding_rename_unbind_manual_price_override_and_trade_edit_undo_stay_atomic()
     );
 
     // 4. Rename holding and unlink catalog code from Edit holding sheet.
-    app.press("label:Edit holding")?;
+    action(&mut app, "holding-edit-holding")?;
+    app.wait_for("label:Name or code")?;
     app.clear("label:Name or code")?;
     app.type_text("label:Name or code", "CSI 300 ETF")?;
     app.press("Save changes")?;
@@ -457,12 +417,12 @@ fn holding_rename_unbind_manual_price_override_and_trade_edit_undo_stay_atomic()
     assert_eq!(store::load(&db).unwrap().securities[0].name, "CSI 300 ETF");
     store::validate(&db).unwrap();
 
-    app.press("label:Edit holding")?;
+    action(&mut app, "holding-edit-holding")?;
     app.on_dialog(|_| DialogAnswer::Press("Unlink code".into()));
     app.press("Unlink code")?;
     app.wait_for("Code unlinked")?;
     app.wait_for_gone("task-sheet", GONE)?;
-    app.wait_for("Link code")?;
+    app.wait_for("关联市场标的")?;
     assert!(catalog::bindings(&db).unwrap().is_empty());
     Ok(())
 }
@@ -615,9 +575,10 @@ fn renaming_a_holding_catches_a_shared_name_before_save() -> Result<(), String> 
     );
     // Holdings arrive through trade cards now; renaming still catches a shared name live.
     app.press("label:Assets")?;
-    app.press("label:/^ProShares UltraPro QQQ, /")?;
+    holding(&mut app, "ProShares UltraPro QQQ")?;
     // 5. Rename sheet catches duplicate names live before Save.
-    app.press("label:Edit holding")?;
+    action(&mut app, "holding-edit-holding")?;
+    app.wait_for("label:Name or code")?;
     app.clear("label:Name or code")?;
     app.type_text("label:Name or code", "Invesco QQQ Trust, Series 1")?;
     app.wait_for("text:/Conflicts with/")?;

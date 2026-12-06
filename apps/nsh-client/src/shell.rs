@@ -10,7 +10,6 @@ use crate::{
 };
 
 pub fn shell() -> impl IntoElement {
-    crate::pages::assets::current::provide();
     let finance = crate::pages::finance::host();
     let meals = crate::pages::meal_detail::host();
     let health = crate::pages::home::health_record_host();
@@ -61,6 +60,10 @@ pub fn shell() -> impl IntoElement {
                                 extension, route, params,
                             ),
                             #[cfg(feature = "extensions")]
+                            Route::ProviderUnavailable { kind, params } => {
+                                crate::pages::extensions_page::provider_recovery_page(kind, params)
+                            }
+                            #[cfg(feature = "extensions")]
                             Route::ExtensionProposal {
                                 session_id,
                                 proposal_id,
@@ -68,8 +71,6 @@ pub fn shell() -> impl IntoElement {
                                 session_id,
                                 proposal_id,
                             ),
-                            Route::ReviewFinance => crate::pages::review_v5::finance_page(),
-                            Route::ReviewBody => crate::pages::review_v5::body_page(),
                             #[cfg(feature = "extensions")]
                             Route::ExtensionReview { selection, area } => {
                                 crate::pages::review_v5::extension_review_page(selection, area)
@@ -82,20 +83,10 @@ pub fn shell() -> impl IntoElement {
                             Route::ReviewNoteDay(day) => {
                                 crate::pages::review_note::note_day_page(day)
                             }
-                            Route::Account(name) => {
-                                crate::pages::assets::account_page(&name, false)
-                            }
-                            Route::AccountCheck(name) => {
-                                crate::pages::assets::account_page(&name, true)
-                            }
                             #[cfg(feature = "extensions")]
                             Route::AccountTask { id, task } => {
                                 crate::pages::assets::account_task_page(&id, task)
                             }
-                            Route::ArchivedAccounts => {
-                                crate::pages::assets::archived_accounts_page()
-                            }
-                            Route::Holding(id) => crate::pages::holdings::holding_page(&id),
                             #[cfg(feature = "extensions")]
                             Route::HoldingTask { id, task } => {
                                 crate::pages::holdings::holding_task_page(&id, &task)
@@ -112,19 +103,6 @@ pub fn shell() -> impl IntoElement {
                                     Some(trade),
                                 )
                             }
-                            #[cfg(feature = "extensions")]
-                            Route::NativeAssetHistory { comparison, window } => {
-                                crate::pages::assets::history_page_with_window(
-                                    comparison,
-                                    Some(window),
-                                )
-                            }
-                            Route::AssetHistory { comparison } => {
-                                crate::pages::assets::history_page(comparison)
-                            }
-                            Route::AssetSnapshots => crate::pages::assets::snapshots_page(),
-                            Route::AssetAllocation => crate::pages::assets::allocation_page(),
-                            Route::ClosedHoldings => crate::pages::holdings::closed_page(),
                             Route::Spending {
                                 from,
                                 to,
@@ -136,12 +114,6 @@ pub fn shell() -> impl IntoElement {
                             Route::StatementImport => {
                                 crate::pages::statement_import::statement_import_page()
                             }
-                            Route::PricesAndRates(id) => {
-                                crate::pages::prices_and_rates::page(id, None)
-                            }
-                            Route::ExchangeRate(currency) => {
-                                crate::pages::prices_and_rates::page(None, Some(currency))
-                            }
                             #[cfg(feature = "extensions")]
                             Route::FxRateTask {
                                 currency,
@@ -150,9 +122,16 @@ pub fn shell() -> impl IntoElement {
                             } => {
                                 crate::pages::prices_and_rates::rate_task_page(currency, day, range)
                             }
-                            Route::HistoricalRate { currency, from, to } => {
-                                crate::pages::prices_and_rates::historical_rate(currency, from, to)
-                            }
+                            Route::Account(_)
+                            | Route::Holding(_)
+                            | Route::ArchivedAccounts
+                            | Route::ClosedHoldings
+                            | Route::AssetHistory { .. }
+                            | Route::AssetSnapshots
+                            | Route::PricesAndRates(_)
+                            | Route::HistoricalRate { .. } => unreachable!(
+                                "semantic feature intents are resolved before mounting"
+                            ),
                         };
                         // Back on iOS and Android is the system's: it pops the page
                         // natively, and the routes follow.
@@ -163,20 +142,6 @@ pub fn shell() -> impl IntoElement {
         .child(finance)
         .child(meals)
         .child(health);
-    #[cfg(feature = "extensions")]
-    let root = root.child(when(
-        || {
-            matches!(
-                nav::open().last(),
-                Some(
-                    Route::ExtensionPage(_)
-                        | Route::ExtensionFeature { .. }
-                        | Route::ExtensionDetail(_)
-                )
-            ) && !crate::pages::record_actions::overlay_open()
-        },
-        || crate::ui::toast::toast_view(|| safe_area().bottom.0 + 12.0),
-    ));
     #[cfg(feature = "extensions")]
     let root = root
         .child(crate::ui::ext_view::event_host())

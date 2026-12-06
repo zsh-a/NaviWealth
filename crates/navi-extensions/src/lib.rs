@@ -95,8 +95,9 @@ pub use package::{Contract, MAX_PACKAGE_BYTES, PACKAGE_FORMAT, Package, ViewCase
 pub use portfolio::{
     MAX_PORTFOLIO_RESULT_BYTES, Page, PageRequest, PortfolioAccount, PortfolioAllocationMember,
     PortfolioAllocationResult, PortfolioAllocationSlice, PortfolioAllocationSummary,
-    PortfolioDimension, PortfolioGain, PortfolioHistoryPoint, PortfolioHistoryResult,
-    PortfolioHolding, PortfolioResult, PortfolioSubtotal,
+    PortfolioComparison, PortfolioDimension, PortfolioGain, PortfolioHistoryPoint,
+    PortfolioHistoryResult, PortfolioHolding, PortfolioQuoteRefresh, PortfolioResult,
+    PortfolioSubtotal,
 };
 pub use private_data::{
     MAX_PRIVATE_BYTES, MAX_PRIVATE_OPERATIONS, MAX_PRIVATE_ROW_BYTES, MAX_PRIVATE_ROWS,

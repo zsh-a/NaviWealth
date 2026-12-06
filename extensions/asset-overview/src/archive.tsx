@@ -66,7 +66,6 @@ function ArchivePage({ data }: { data: NaviExtension.AssetArchiveResult }): JSX.
           ),
         ]
       )}
-      <button label="打开原生列表" action="archive-native" />
     </card>
   );
 }
@@ -90,9 +89,6 @@ export function archiveOutput(
   const event = api.event;
   const at = offset(api.state["archive-offset"]);
   if (event?.type === "action") {
-    if (event.id === "archive-native") {
-      return { effect: { type: "command", command: { type: "open-native-asset-archive", kind } } };
-    }
     if (event.id === "archive-prev" || event.id === "archive-next") {
       const next = offset(payload(event)?.offset);
       return {

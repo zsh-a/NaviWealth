@@ -24,12 +24,6 @@ pub use events::{
     quick_log,
 };
 
-/// Everything extensions contributed to `slot`; each contribution names its extension and is
-/// isolated, so one that fails to render disappears alone.
-pub fn slot(slot: Slot) -> AnyElement {
-    mounted_slot(slot, || Scope::Today, None)
-}
-
 /// The mount supplies its actual page scope. Only that scope's accepted
 /// result can render; a different object or period never inherits it.
 pub fn mounted_slot(
@@ -81,11 +75,9 @@ pub fn mounted_slot(
             return false;
         }
         match scope {
-        Scope::Account { id } => {
-            matches!(crate::nav::open().last(),Some(crate::nav::Route::Account(active)|crate::nav::Route::AccountCheck(active)) if active==&id)
-        }
+        Scope::Account { .. } => false,
         Scope::Holding { id } => {
-            matches!(crate::nav::open().last(),Some(crate::nav::Route::Holding(active)|crate::nav::Route::SavedTrade{security:active,..}) if active==&id)
+            matches!(crate::nav::open().last(),Some(crate::nav::Route::SavedTrade{security:active,..}) if active==&id)
         }
         Scope::Settings => {
             matches!(crate::nav::open().last(),Some(crate::nav::Route::ExtensionDetail(active)) if only_id.as_ref()==Some(active))
@@ -302,14 +294,6 @@ pub(crate) fn foreground_cards() -> AnyElement {
     foreground::panel()
 }
 
-pub fn suggestions() -> AnyElement {
-    view()
-        .gap_3()
-        .child(foreground_cards())
-        .child(suggestion_cards())
-        .into_element()
-}
-
 fn suggestion_cards() -> AnyElement {
     dynamic(|| {
         extensions::suggestions()
@@ -462,12 +446,25 @@ fn review_contributions(selection: ReviewSelection, mount: Option<&controls::Mou
                     })
             })
     };
-    tracked_slot(
-        Slot::ReviewSections,
-        move || extensions::selected_review_scope(selection),
-        None,
-        active,
-    )
+    when(active.clone(), move || {
+        // Review sections also publish facts for the host's period reading.
+        // Their request is shared rather than owned by this disposable view:
+        // changing a fact ticket can invalidate the parent Review snapshot,
+        // and releasing the request there would endlessly remount it.
+        let scope = move || extensions::selected_review_scope(selection);
+        let request_active = active.clone();
+        effect(move || {
+            if request_active() {
+                extensions::request_slot(Slot::ReviewSections, scope(), None);
+            }
+        });
+        // Only interaction ownership follows this exact accepted parent.
+        // A hidden or superseded parent cannot render or run child actions;
+        // its settled fact request remains available for the same period.
+        let child = action_owner(scope, active.clone());
+        render_slot(Slot::ReviewSections, scope, None, None, Some(child))
+    })
+    .into_element()
 }
 
 /// Today contributes independent, owner-authorized cards and native quick

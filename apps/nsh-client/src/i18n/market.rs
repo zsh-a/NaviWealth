@@ -24,41 +24,4 @@ impl Strings {
             format!("Since {date}")
         }
     }
-
-    pub fn missing_rate(&self, currency: &str) -> String {
-        if self.zh() {
-            format!("缺少 {currency} 汇率")
-        } else {
-            format!("Missing {currency} rate")
-        }
-    }
-    pub fn excluded_count(&self, count: usize) -> String {
-        if self.zh() {
-            format!("共 {count} 项未计入")
-        } else {
-            format!("{count} items excluded")
-        }
-    }
-
-    pub fn excluded_currencies(&self, codes: &str) -> String {
-        if self.zh() {
-            format!("{codes} 未计入 · 缺少汇率")
-        } else {
-            format!("{codes} excluded · Missing rate")
-        }
-    }
-    pub fn cost_count(&self, count: usize) -> String {
-        if self.zh() {
-            format!("{count} 项按成本计")
-        } else {
-            format!("{count} at cost")
-        }
-    }
-    pub fn cost_holdings(&self, count: usize) -> String {
-        if self.zh() {
-            format!("{count} 项持仓按成本计入")
-        } else {
-            format!("Holdings valued at cost: {count}")
-        }
-    }
 }

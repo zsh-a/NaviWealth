@@ -8,14 +8,14 @@ use common::*;
 
 #[test]
 fn an_empty_day_explains_what_to_do() -> Result<(), String> {
-    let (app, _) = start(Vec::new(), None);
-    assert!(app.shows("Nothing recorded today"));
-    assert!(app.shows("Connect a model account"));
+    let (mut app, _) = start(Vec::new(), None);
+    app.wait_for("text:尚未记录饮食")?;
+    assert!(app.shows("配置模型账户"));
     assert!(
-        app.screen().enabled("text:Start recording").is_ok(),
+        app.screen().enabled("text:开始记录").is_ok(),
         "the first-use card offers the unified entry"
     );
-    assert!(app.shows("Describe or photograph a record. AI prepares a draft for you to confirm."));
+    assert!(app.shows("说一句话或拍一张照片，AI 会整理成草稿，确认后才保存。"));
     Ok(())
 }
 
@@ -37,20 +37,24 @@ fn saved_meal_counts_toward_today_and_slot_can_be_edited() -> Result<(), String>
         Nutrients::new(130.0, 0.0, 0.0, 0.0),
     )]);
     let (mut app, _) = start_in(Some(dir.path()), seed, None);
-    app.wait_for("text:1 meal")?;
-    app.wait_for("text:325")?;
+    app.wait_for("text:1 餐饮食记录")?;
+    app.wait_for("text:325 kcal")?;
     assert!(app.shows("Rice"));
-    app.wait_for("text:Breakfast")?;
     app.set_viewport(nsh_core::Size::new(
         nsh_core::Points(360.0),
         nsh_core::Points(640.0),
     ))?;
     app.set_environment("large text", |e| e.font_scale = 1.3)?;
-    app.scroll("text:Today's records", nsh_core::geometry::Points(260.0))?;
-    open_meal_editor(&mut app, "label:Rice, 325 kcal")?;
+    app.scroll("text:今日记录", nsh_core::geometry::Points(260.0))?;
+    app.press("Rice")?;
+    app.wait_for("task-sheet >> text:/^Breakfast · /")?;
+    app.press("task-sheet >> text:Edit")?;
+    app.wait_for("Edit meal")?;
     app.press("text:Dinner")?;
     app.press("text:/^Save meal/")?;
-    app.wait_for("text:Dinner")?;
+    app.wait_for("text:1 餐饮食记录")?;
+    app.press("Rice")?;
+    app.wait_for("task-sheet >> text:/^Dinner · /")?;
     assert_eq!(stored_meals(dir.path())[0]["slot"], "dinner");
     Ok(())
 }
@@ -102,7 +106,7 @@ fn a_photo_is_sent_only_after_consent_and_becomes_editable_foods() -> Result<(),
     app.press("text:Confirm and save")?;
     app.wait_for("Saved 1 record")?;
     app.press("label:Back")?;
-    app.wait_for("text:1 meal")?;
+    app.wait_for("text:1 餐饮食记录")?;
     app.wait_for("text:Beef noodle soup")?;
     let saved = stored_meals(dir.path());
     assert!(saved[0]["photo"].as_str().is_some());
@@ -180,12 +184,12 @@ fn deleting_a_meal_can_be_undone() -> Result<(), String> {
         extension_origin: None,
     };
     let (mut app, _) = start(vec![("meals.v1".to_owned(), encode_meals(&[meal]))], None);
-    app.wait_for("text:300")?;
+    app.wait_for("text:300 kcal")?;
     app.press("Tomato pasta")?;
     app.wait_for("text:Nutrition")?;
     app.press("label:Delete meal")?;
     app.wait_for("Meal deleted")?;
-    app.wait_for("Nothing recorded today")?;
+    app.wait_for("text:尚未记录饮食")?;
     app.press("Undo")?;
     app.wait_for("Tomato pasta")?;
     app.wait_for_gone("Meal deleted", GONE)?;
@@ -252,14 +256,14 @@ fn a_recent_food_fills_an_added_food_in_a_saved_meal() -> Result<(), String> {
         Nutrients::new(130.0, 0.0, 0.0, 0.0),
     ));
     let (mut app, _) = start_in(Some(dir.path()), meal_entries(&seed), None);
-    open_meal_editor(&mut app, "label:Rice, 325 kcal")?;
+    open_meal_editor(&mut app, "Rice")?;
     app.press("Add food")?;
     app.wait_for("Recent")?;
     app.press("text:Pasta")?;
     app.press("Done")?;
     app.press("text:/^Save meal/")?;
-    app.wait_for("text:2 meals")?;
-    app.wait_for("text:925")?;
+    app.wait_for("text:2 餐饮食记录")?;
+    app.wait_for("text:925 kcal")?;
     let kept = stored_meals(dir.path());
     let rice = kept.iter().find(|m| m["id"] == "fixture-Rice").unwrap();
     let pasta = kept.iter().find(|m| m["id"] == "m1").unwrap();
@@ -325,7 +329,7 @@ fn more_nutrition_edits_save_and_persist() -> Result<(), String> {
         Nutrients::new(379.0, 13.2, 67.7, 6.5),
     )]);
     let (mut app, _) = start_in(Some(dir.path()), seed, None);
-    open_meal_editor(&mut app, "label:Oats, 379 kcal")?;
+    open_meal_editor(&mut app, "Oats")?;
     app.press("text:Oats")?;
     app.press("text:More nutrition")?;
     app.type_text("label:Fiber", "10.1")?;
@@ -335,7 +339,7 @@ fn more_nutrition_edits_save_and_persist() -> Result<(), String> {
     app.press("Done")?;
     app.wait_for("text:Fiber 10 g · Sugars 1 g · Sodium 6 mg · Sat. fat 1.1 g")?;
     app.press("text:/^Save meal/")?;
-    app.wait_for("text:1 meal")?;
+    app.wait_for("text:1 餐饮食记录")?;
     let kept = stored_meals(dir.path());
     let extra = &kept[0]["foods"][0]["per_100g"]["extra"];
     assert_eq!(extra["fiber"], 10.1);
@@ -415,7 +419,7 @@ fn a_meal_with_more_nutrition_shows_its_sums_and_editor() -> Result<(), String> 
         extension_origin: None,
     };
     let (mut app, _) = start(vec![("meals.v1".to_owned(), encode_meals(&[meal]))], None);
-    app.wait_for("text:300")?;
+    app.wait_for("text:300 kcal")?;
     app.press("Tomato pasta")?;
     app.press("text:Edit")?;
     app.wait_for("Edit meal")?;
@@ -633,7 +637,7 @@ fn failed_meal_edit_preserves_the_editor_and_can_be_retried() -> Result<(), Stri
     let dialogs = storage_dialogs(&mut app);
     let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
     db.execute_batch("CREATE TRIGGER reject_meal BEFORE INSERT ON meals BEGIN SELECT RAISE(ABORT,'full disk'); END;").unwrap();
-    open_meal_editor(&mut app, "label:Rice, 325 kcal")?;
+    open_meal_editor(&mut app, "Rice")?;
     app.press("text:Rice")?;
     app.clear("label:Amount eaten")?;
     app.type_text("label:Amount eaten", "300")?;
@@ -645,7 +649,7 @@ fn failed_meal_edit_preserves_the_editor_and_can_be_retried() -> Result<(), Stri
     assert!(app.screen().enabled("text:/^Save meal/")?);
     db.execute_batch("DROP TRIGGER reject_meal").unwrap();
     app.press("text:/^Save meal/")?;
-    app.wait_for("text:1 meal")?;
+    app.wait_for("text:1 餐饮食记录")?;
     assert_eq!(stored_meals(dir.path())[0]["foods"][0]["grams"], 300.0);
     Ok(())
 }

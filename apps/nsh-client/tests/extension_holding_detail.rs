@@ -149,14 +149,13 @@ fn generated_holding_detail_keeps_price_history_and_native_tasks() -> Result<(),
     app.press("text:/^Read selected holding details/")?;
     app.press("label:Back")?;
     choose_asset(&mut app)?;
-    assert!(!db.query_row("SELECT granted FROM ext_grants WHERE ext='asset-overview' AND permission='read-holding-details'",[],|r|r.get::<_,bool>(0)).unwrap());
-    app.press("Use as main page · Assets")?;
-    app.press("text:Read current portfolio (account balances and holdings)")?;
+    assert!(db.query_row("SELECT granted FROM ext_grants WHERE ext='asset-overview' AND permission='read-holding-details'",[],|r|r.get::<_,bool>(0)).unwrap());
+    app.press("text:/^Read selected holding details/")?;
     back_to_assets(&mut app)?;
     app.wait_for("Index fund")?;
     app.scroll("text:持仓", Points(550.0))?;
     app.press("Index fund")?;
-    app.wait_for("label:Record trade")?;
+    app.wait_for("id:provider-unavailable")?;
     app.press("label:Back")?;
     manager(&mut app)?;
     choose_asset(&mut app)?;

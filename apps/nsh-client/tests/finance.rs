@@ -63,7 +63,8 @@ fn seed_expense(dir: &Path, more: bool) {
 }
 
 fn open_expense(app: &mut Headless) -> Result<(), String> {
-    app.press("label:/^Lunch shop, −¥31.50/")?;
+    app.wait_for("text:Lunch shop")?;
+    app.press("text:Lunch shop")?;
     app.press("text:Edit")?;
     app.wait_for("Save transaction")?;
     assert!(!app.shows("Add account"));
@@ -75,7 +76,8 @@ fn expense_income_and_transfer_share_one_balanced_persistent_journal() -> Result
     let dir = tempfile::tempdir().unwrap();
     seed_expense(dir.path(), true);
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
-    app.press(r"label:/^Employer, \+¥99.00/")?;
+    app.wait_for("text:Employer")?;
+    app.press("text:Employer")?;
     app.press("text:Edit")?;
     app.clear("label:Amount")?;
     app.type_text("label:Amount", "100.00")?;
@@ -98,18 +100,18 @@ fn expense_income_and_transfer_share_one_balanced_persistent_journal() -> Result
     assert_eq!(balances[&Account::parse("资产:Cash").unwrap()], 4850);
     assert_eq!(balances[&Account::parse("负债:Card").unwrap()], 2000);
     app.press("label:Records")?;
-    app.wait_for("text:Spending ¥31.50")?;
-    app.wait_for("label:Tomato pasta, 300 kcal")?;
-    app.wait_for(r"label:/^Employer, \+¥100.00/")?;
-    app.press("Money")?;
-    app.wait_for_gone("label:Tomato pasta, 300 kcal", GONE)?;
-    app.wait_for("label:/^Lunch shop, −¥31.50/")?;
-    app.press("Meals")?;
-    app.wait_for("label:Tomato pasta, 300 kcal")?;
-    app.wait_for_gone("label:/^Lunch shop, /", GONE)?;
+    app.wait_for("text:净支出 CNY 31.50")?;
+    app.wait_for("text:Tomato pasta")?;
+    app.wait_for("text:Employer")?;
+    app.press("text:交易")?;
+    app.wait_for_gone("text:Tomato pasta", GONE)?;
+    app.wait_for("text:Lunch shop")?;
+    app.press("text:饮食")?;
+    app.wait_for("text:Tomato pasta")?;
+    app.wait_for_gone("text:Lunch shop", GONE)?;
     drop(app);
     let (mut again, _) = start_in(Some(dir.path()), Vec::new(), None);
-    again.wait_for("label:/^Lunch shop, −¥31.50/")?;
+    again.wait_for("text:Lunch shop")?;
     assert_eq!(stored(dir.path()), entries);
     Ok(())
 }
@@ -141,7 +143,8 @@ fn edited_date_is_reachable_from_calendar_and_delete_can_be_undone() -> Result<(
     let dir = tempfile::tempdir().unwrap();
     seed_expense(dir.path(), false);
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
-    app.press("label:/^Lunch shop, −¥31.50/")?;
+    app.wait_for("text:Lunch shop")?;
+    app.press("text:Lunch shop")?;
     app.press("text:Edit")?;
     let previous = today().plus_days(-1);
     app.press("Date")?;
@@ -151,18 +154,21 @@ fn edited_date_is_reachable_from_calendar_and_delete_can_be_undone() -> Result<(
     app.type_text("label:Amount", "42.25")?;
     app.press("Save transaction")?;
     app.wait_for_gone("Save transaction", GONE)?;
-    assert!(!app.shows("label:/^Lunch shop, /"));
+    assert!(!app.shows("text:Lunch shop"));
     assert_eq!(stored(dir.path())[0].at.date(), previous.0);
     app.press("label:Records")?;
-    app.wait_for("label:/^Lunch shop, −¥42.25/")?;
-    app.press("label:Go to a day")?;
+    app.wait_for("text:Lunch shop")?;
+    app.wait_for("text:记录日历")?;
+    app.press("text:记录日历")?;
     if previous.0.month() != today().0.month() {
-        app.press("label:Previous month")?;
+        app.press("id:extension-action-calendar-prev")?;
     }
-    app.press(&format!("id:date-{previous}"))?;
-    app.press("text:/^Choose /")?;
-    app.wait_for("All days")?;
-    app.press("label:/^Lunch shop, −¥42.25/")?;
+    app.wait_for(&format!("id:extension-action-day-{previous}"))?;
+    app.press(&format!("id:extension-action-day-{previous}"))?;
+    app.wait_for("text:全部日期")?;
+    app.press("text:Lunch shop")?;
+    app.wait_for("id:extension-action-record-open")?;
+    app.press("id:extension-action-record-open")?;
     app.wait_for("text:Details")?;
     assert!(!app.shows("label:Amount"));
     app.on_dialog(|_| DialogAnswer::Press("Delete transaction".into()));
@@ -170,7 +176,7 @@ fn edited_date_is_reachable_from_calendar_and_delete_can_be_undone() -> Result<(
     app.wait_for("Undo")?;
     assert!(stored(dir.path()).is_empty());
     app.press("Undo")?;
-    app.wait_for("label:/^Lunch shop, −¥42.25/")?;
+    app.wait_for("text:Lunch shop")?;
     assert_eq!(stored(dir.path()).len(), 1);
     Ok(())
 }
@@ -181,7 +187,8 @@ fn delete_is_visible_above_the_keyboard_and_cancel_keeps_unsaved_changes() -> Re
     let dir = tempfile::tempdir().unwrap();
     seed_expense(dir.path(), false);
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
-    app.press("label:/^Lunch shop, −¥31.50/")?;
+    app.wait_for("text:Lunch shop")?;
+    app.press("text:Lunch shop")?;
     app.press("text:Edit")?;
     app.set_viewport(Size::new(Points(360.0), Points(640.0)))?;
     app.set_environment("large text with keyboard", |env| {
@@ -227,7 +234,8 @@ fn failed_delete_and_failed_undo_can_retry_without_partial_postings() -> Result<
     let original = stored(dir.path());
     let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
     db.execute_batch("CREATE TRIGGER reject_delete BEFORE DELETE ON finance_postings WHEN OLD.position=1 BEGIN SELECT RAISE(ABORT,'full disk'); END;").unwrap();
-    app.press("label:/^Lunch shop, −¥31.50/")?;
+    app.wait_for("text:Lunch shop")?;
+    app.press("text:Lunch shop")?;
     app.press("text:Edit")?;
     app.on_dialog(|_| DialogAnswer::Press("Delete transaction".into()));
     app.press("id:task-header >> label:Delete transaction")?;
@@ -244,7 +252,7 @@ fn failed_delete_and_failed_undo_can_retry_without_partial_postings() -> Result<
     assert!(stored(dir.path()).is_empty());
     db.execute_batch("DROP TRIGGER reject_restore").unwrap();
     app.press("Try again")?;
-    app.wait_for("label:/^Lunch shop, −¥31.50/")?;
+    app.wait_for("text:Lunch shop")?;
     assert_eq!(stored(dir.path()), original);
     Ok(())
 }
@@ -255,7 +263,8 @@ fn undo_refuses_to_overwrite_a_newer_transaction_with_the_same_identity() -> Res
     seed_expense(dir.path(), false);
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
     let mut newer = stored(dir.path())[0].clone();
-    app.press("label:/^Lunch shop, −¥31.50/")?;
+    app.wait_for("text:Lunch shop")?;
+    app.press("text:Lunch shop")?;
     app.press("text:Edit")?;
     app.on_dialog(|_| DialogAnswer::Press("Delete transaction".into()));
     app.press("id:task-header >> label:Delete transaction")?;

@@ -1,4 +1,4 @@
-//! Independent recorded-net-worth route: immutable captured values and native recovery.
+//! Independent bundled recorded-net-worth route: immutable captured values and unavailable recovery.
 #![cfg(feature = "extensions")]
 mod common;
 use common::*;
@@ -144,43 +144,14 @@ fn seed(dir: &Path) -> rusqlite::Connection {
     db
 }
 
-fn native_entry(app: &mut Headless) -> Result<(), String> {
-    app.press("label:/^Asset changes/")?;
-    app.press("Net worth snapshots")
-}
-
 #[test]
-fn recorded_net_worth_keeps_immutable_details_and_independent_native_recovery() -> Result<(), String>
-{
+fn recorded_net_worth_keeps_immutable_details_and_independent_recovery() -> Result<(), String> {
     let dir = tempfile::tempdir().unwrap();
     let db = seed(dir.path());
-    let (mut app, storage) = start_in(Some(dir.path()), Vec::new(), None);
-    manager(&mut app)?;
-    app.on_pick(|_| {
-        vec![PickedFile::new(
-            "recorded-net-worth.nwx",
-            "application/json",
-            ImageData::new(navi_extensions::examples::RECORDED_NET_WORTH.to_vec()),
-        )]
-    });
-    app.press("Import from file")?;
-    app.wait_for("text:Review extension")?;
-    app.press("Install and enable")?;
-    provider(&mut app)?;
-    assert!(!db.query_row("SELECT granted FROM ext_grants WHERE ext='recorded-net-worth' AND permission='read-valuation-snapshots'", [], |r| r.get::<_, bool>(0)).unwrap());
-    app.press("Use for net worth snapshots")?;
-    app.wait_for("Restore native net worth snapshots")?;
-    assert!(storage.entries()["extension.providers.v3"].contains("recorded-net-worth"));
-    back_to_assets(&mut app)?;
-    native_entry(&mut app)?;
-    app.wait_for("text:Recorded net worth")?;
-    app.press("label:Back")?;
-    app.press("label:Back")?;
-    manager(&mut app)?;
-    provider(&mut app)?;
-    app.press("text:/^Read recorded net worth/")?;
-    back_to_assets(&mut app)?;
-    native_entry(&mut app)?;
+    let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
+    assert!(db.query_row("SELECT granted FROM ext_grants WHERE ext='recorded-net-worth' AND permission='read-valuation-snapshots'", [], |r| r.get::<_, bool>(0)).unwrap());
+    app.press("label:Assets")?;
+    action(&mut app, "tool-asset-snapshots")?;
     app.wait_for("text:净值快照")?;
     app.wait_for("id:extension-sparkline")?;
     app.wait_for("text:CNY 1,622.70")?;
@@ -213,24 +184,19 @@ fn recorded_net_worth_keeps_immutable_details_and_independent_native_recovery() 
     app.wait_for("text:/.*缺少汇率.*USD.*/")?;
     action(&mut app, "snapshot-back")?;
     app.wait_for("id:extension-action-snapshots-prev")?;
-    action(&mut app, "native-detail")?;
-    app.wait_for("text:Recorded net worth")?;
-    for _ in 0..3 {
-        app.press("label:Back")?;
-    }
-    manager(&mut app)?;
-    app.press("text:资产概览")?;
-    app.press("Use as main page · Assets")?;
-    app.press("text:Read current portfolio (account balances and holdings)")?;
-    back_to_assets(&mut app)?;
-    action(&mut app, "tool-asset-snapshots")?;
-    app.wait_for("text:净值快照")?;
+    assert!(!app.shows("id:extension-action-native-detail"));
     app.press("label:Back")?;
     manager(&mut app)?;
     provider(&mut app)?;
     app.press("text:/^Read recorded net worth/")?;
     back_to_assets(&mut app)?;
     action(&mut app, "tool-asset-snapshots")?;
-    app.wait_for("text:Recorded net worth")?;
+    app.wait_for("id:provider-unavailable")?;
+    assert!(!app.shows("id:extension-sparkline"));
+    app.press("Manage extension")?;
+    app.press("text:/^Read recorded net worth/")?;
+    app.press("label:Back")?;
+    app.press("Try again")?;
+    app.wait_for("id:extension-sparkline")?;
     Ok(())
 }

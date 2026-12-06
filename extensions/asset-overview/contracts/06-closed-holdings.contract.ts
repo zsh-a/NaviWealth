@@ -102,11 +102,6 @@ export default defineContracts([
                   text: "第 1–2 个 / 共 2 个持仓",
                   type: "text",
                 },
-                {
-                  label: "打开原生列表",
-                  action: "archive-native",
-                  type: "button",
-                },
               ],
             },
           },
@@ -141,35 +136,6 @@ export default defineContracts([
           command: {
             type: "open-holding",
             id: "closed-fund",
-          },
-        },
-      },
-    },
-  },
-  {
-    id: "view-closed-holdings-native",
-    type: "view",
-    case: {
-      slot: "extension-page",
-      inputs: {
-        today: "2026-12-05",
-        scope: {
-          type: "feature",
-          route: "closed-holdings",
-          params: {},
-        },
-        storage: {},
-      },
-      event: {
-        type: "action",
-        id: "archive-native",
-      },
-      expected: {
-        effect: {
-          type: "command",
-          command: {
-            type: "open-native-asset-archive",
-            kind: "closed-holdings",
           },
         },
       },

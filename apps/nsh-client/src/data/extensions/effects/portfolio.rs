@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use crate::{
     data::{
         clock, finance,
-        market::{PriceSource, PriceSources},
+        market::{self, PriceSource, PriceSources, QuoteRefresh},
     },
     nav::Route,
     pages::assets::{
@@ -16,9 +16,9 @@ use crate::{
 use jiff::civil::Date;
 use navi_extensions::{
     Page, PageRequest, PortfolioAccount, PortfolioAllocationMember, PortfolioAllocationResult,
-    PortfolioAllocationSlice, PortfolioAllocationSummary, PortfolioDimension, PortfolioGain,
-    PortfolioHistoryPoint, PortfolioHistoryResult, PortfolioHolding, PortfolioResult,
-    PortfolioSubtotal,
+    PortfolioAllocationSlice, PortfolioAllocationSummary, PortfolioComparison, PortfolioDimension,
+    PortfolioGain, PortfolioHistoryPoint, PortfolioHistoryResult, PortfolioHolding,
+    PortfolioQuoteRefresh, PortfolioResult, PortfolioSubtotal,
 };
 use navi_finance::{
     account::{Account, AccountKind},
@@ -27,6 +27,20 @@ use navi_finance::{
     holdings::{Book, Position, Security},
     journal::{self, Transaction},
 };
+use nsh_core::prelude::network;
+
+/// The current foreground request state is useful even when no new price
+/// arrived. Offline readers keep their saved values without a retry prompt.
+pub(in crate::data::extensions) fn quote_refresh() -> PortfolioQuoteRefresh {
+    if !network().online() {
+        return PortfolioQuoteRefresh::Idle;
+    }
+    match market::quote_refresh() {
+        QuoteRefresh::Idle | QuoteRefresh::Ready => PortfolioQuoteRefresh::Idle,
+        QuoteRefresh::Loading => PortfolioQuoteRefresh::Loading,
+        QuoteRefresh::Failed => PortfolioQuoteRefresh::Failed,
+    }
+}
 
 fn count(length: usize) -> Result<u32, String> {
     u32::try_from(length).map_err(|_| "portfolio row count is too large".to_owned())
@@ -210,6 +224,61 @@ fn gain(
     })
 }
 
+/// Preserve the exact endpoints chosen by the overview: never substitute
+/// a partial FX total or invent a balance before the first complete day.
+fn comparison(
+    entries: &[Transaction],
+    book: &Book,
+    rates: &[FxRate],
+    day: Date,
+) -> Option<PortfolioComparison> {
+    let from = day.checked_sub(jiff::Span::new().days(30)).ok()?;
+    let points = book.valuation_range(entries, rates, from, day);
+    let complete = |value: &Result<navi_finance::holdings::ValuedOverview, _>| {
+        value
+            .as_ref()
+            .ok()
+            .filter(|value| value.missing.is_empty())
+            .map(|value| value.snapshot.net)
+    };
+    let (last, last_value) = points.last()?;
+    let end = complete(last_value)?;
+    let (first, start) = points
+        .iter()
+        .find_map(|(date, value)| complete(value).map(|value| (*date, value)))?;
+    let change = end.checked_sub(start)?;
+    if first == *last || (first != from && change == 0) {
+        return None;
+    }
+    Some(PortfolioComparison {
+        from: first.to_string(),
+        to: last.to_string(),
+        start_minor: start.to_string(),
+        end_minor: end.to_string(),
+        change_minor: change.to_string(),
+    })
+}
+
+pub(super) fn comparison_days() -> Option<(crate::domain::meal::Day, crate::domain::meal::Day)> {
+    let value = comparison(
+        &finance::transactions_snapshot(),
+        &finance::holdings_snapshot(),
+        &finance::rates_snapshot(),
+        clock::today().0,
+    )?;
+    Some((value.from.parse().ok()?, value.to.parse().ok()?))
+}
+
+pub(super) fn missing_rate(currency: Currency) -> bool {
+    finance::holdings_snapshot()
+        .overview_with_rates(
+            &finance::transactions_snapshot(),
+            clock::today().0,
+            &finance::rates_snapshot(),
+        )
+        .is_ok_and(|value| value.missing.contains(&currency))
+}
+
 pub(super) fn current(
     accounts_request: &PageRequest,
     holdings_request: &PageRequest,
@@ -284,6 +353,11 @@ pub(super) fn current(
         unrealized: gain(&overview.positions.open, &rates, day)?,
         archived_account_count: count(archived.len())?,
         closed_holding_count: count(overview.positions.closed_count)?,
+        quote_refresh: quote_refresh(),
+        comparison: overview
+            .has_values
+            .then(|| comparison(&entries, &book, &rates, day))
+            .flatten(),
     })
 }
 
@@ -573,6 +647,22 @@ mod tests {
         };
         let all = current(&request, &request, &request).unwrap();
         all.check(&today.to_string()).unwrap();
+        assert_eq!(all.quote_refresh, PortfolioQuoteRefresh::Idle);
+        for (state, expected) in [
+            (QuoteRefresh::Loading, PortfolioQuoteRefresh::Loading),
+            (QuoteRefresh::Failed, PortfolioQuoteRefresh::Failed),
+            (QuoteRefresh::Ready, PortfolioQuoteRefresh::Idle),
+        ] {
+            market::set_quote_refresh(state);
+            let refreshed = current(&request, &request, &request).unwrap();
+            assert_eq!(
+                refreshed,
+                PortfolioResult {
+                    quote_refresh: expected,
+                    ..all.clone()
+                }
+            );
+        }
         assert_eq!(all.accounts.total, 5);
         assert_eq!(all.debts.total, 1);
         assert_eq!(all.holdings.total, 2);
@@ -741,7 +831,10 @@ mod tests {
 
     #[test]
     fn current_portfolio_pages_preserve_exact_domain_totals_and_observation_provenance() {
-        let mut app = Headless::start(EngineConfig::new(Root::of::<PortfolioProbe>())).unwrap();
+        let mut config = EngineConfig::new(Root::of::<PortfolioProbe>());
+        config.environment.network =
+            nsh_core::platform::Network::new(nsh_core::platform::NetworkKind::Wifi);
+        let mut app = Headless::start(config).unwrap();
         app.wait_for("Native portfolio projection checked").unwrap();
     }
 

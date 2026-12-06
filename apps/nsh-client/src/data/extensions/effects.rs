@@ -21,6 +21,7 @@ mod holding_detail;
 mod valuation;
 pub(super) use valuation::{ValuationFreshness, freshness as valuation_freshness};
 mod portfolio;
+pub(super) use portfolio::quote_refresh as portfolio_quote_refresh;
 mod records;
 mod review_summary;
 mod snapshots;
@@ -577,14 +578,6 @@ pub(super) fn command(
         Command::HoldingAction { id, target } => holding_detail::action(id, target),
         Command::ValuationAction { target } => valuation::action(scope, target),
         Command::AssetHistoryAction { target } => asset_history::action(scope, target),
-        Command::OpenNativeAssetArchive { kind } => {
-            nav::open_native_asset_archive(*kind);
-            Ok(())
-        }
-        Command::OpenNativeSnapshots {} => {
-            nav::open_native_snapshots();
-            Ok(())
-        }
         Command::OpenAccount { id } => {
             let account = Account::parse(id).map_err(|_| "invalid account identity")?;
             let archived = super::get(extension).is_some_and(|ext| {
@@ -615,9 +608,45 @@ pub(super) fn command(
                 AssetTool::ArchivedAccounts => Route::ArchivedAccounts,
                 AssetTool::ClosedHoldings => Route::ClosedHoldings,
                 AssetTool::PricesAndRates => Route::PricesAndRates(None),
-                AssetTool::AssetHistory => Route::AssetHistory { comparison: None },
+                AssetTool::AssetHistory => Route::AssetHistory {
+                    comparison: portfolio::comparison_days(),
+                },
                 AssetTool::AssetSnapshots => Route::AssetSnapshots,
             });
+            Ok(())
+        }
+        Command::RetryPortfolioQuotes {} => {
+            if portfolio::quote_refresh() != navi_extensions::PortfolioQuoteRefresh::Failed {
+                return Err("No failed quote request to retry.".into());
+            }
+            crate::data::market::retry_quotes();
+            Ok(())
+        }
+        Command::OpenMissingPortfolioRate { currency } => {
+            let pair = navi_finance::currency::Currency::parse(currency)
+                .ok_or("Invalid foreign currency.")?;
+            if !portfolio::missing_rate(pair) {
+                return Err(
+                    "This currency is no longer missing from the current valuation.".into(),
+                );
+            }
+            nav::open_semantic_or_recovery(
+                navi_extensions::EntryPointKind::ValuationMaintenance,
+                std::collections::BTreeMap::from([
+                    (
+                        "security".into(),
+                        navi_extensions::RouteParam::Text(String::new()),
+                    ),
+                    (
+                        "currency".into(),
+                        navi_extensions::RouteParam::Text(currency.clone()),
+                    ),
+                    (
+                        "section".into(),
+                        navi_extensions::RouteParam::Text("rates".into()),
+                    ),
+                ]),
+            );
             Ok(())
         }
         Command::OpenHolding { id } => {

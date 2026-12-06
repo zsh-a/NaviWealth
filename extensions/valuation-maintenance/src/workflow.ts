@@ -361,8 +361,6 @@ function historicalOutput(
         return query(offset(payload.offset));
       case "retry-historical-rate":
         return command({ type: "retry-historical-rate" });
-      case "native-detail":
-        return command({ type: "native-detail" });
       default:
         if (
           /^edit-historical-rate(?:-\d+)?$/.test(event.id) &&
@@ -422,9 +420,6 @@ export function valuationOutput(
     return historicalOutput(api, slot, api.scope);
   }
   const ctx = context(api.scope, api.state);
-  if (api.event?.type === "action" && api.event.id === "native-detail") {
-    return command({ type: "native-detail" });
-  }
   switch (ctx.section) {
     case "rates":
       return ratesOutput(api, slot, ctx);

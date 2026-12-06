@@ -146,6 +146,7 @@ fn subscription_reminders_are_owner_dismissed_and_account_sections_use_exact_pos
     app.wait_for("text:预计每月合计 ¥32.00")?;
     assert!(!app.shows("text:Other subscription"));
     app.press("label:Back")?;
+    app.wait_for("text:Other card")?;
     app.press("text:Other card")?;
     app.wait_for("text:预计每月合计 ¥12.00")?;
     assert!(!app.shows("text:Scoped renewal"));
@@ -159,7 +160,6 @@ fn subscription_reminders_are_owner_dismissed_and_account_sections_use_exact_pos
 #[test]
 fn multi_slot_passive_runs_serialize_private_storage_and_review_uses_selected_period()
 -> Result<(), String> {
-    use nsh_testing::DialogAnswer;
     let dir = tempfile::tempdir().unwrap();
     let (app, _) = start_in(Some(dir.path()), Vec::new(), None);
     drop(app);
@@ -196,6 +196,7 @@ fn multi_slot_passive_runs_serialize_private_storage_and_review_uses_selected_pe
         json!({"a":7,"b":9})
     );
     app.press("label:Review")?;
+    extension_action(&mut app, "open-events")?;
     app.wait_for("text:/^Scoped period /")?;
     let days = crate::common::today();
     let from = days.plus_days(-i32::from(
@@ -214,13 +215,18 @@ fn multi_slot_passive_runs_serialize_private_storage_and_review_uses_selected_pe
                     .any(|p| p.account.currency() == Currency::CNY)
         })
         .count();
-    app.on_dialog(|_| DialogAnswer::Press("Send".into()));
-    app.press("Generate reading")?;
+    app.press("label:Back")?;
+    extension_action(&mut app, "open-reading")?;
+    generate_reading(&mut app)?;
     app.wait_for(&format!("text:Scoped count: {expected}"))?;
     app.wait_for(&format!("text:Scoped rows · Scoped test {expected}"))?;
-    app.press("text:This week")?;
+    app.press("label:Back")?;
+    app.wait_for("label:期间: 本周")?;
+    app.press("label:期间: 本周")?;
+    extension_action(&mut app, "open-events")?;
     app.wait_for(&format!("text:Scoped period {from} {days}"))?;
     assert!(!app.shows(&format!("text:Scoped period {prev_from} {prev_to}")));
+    app.press("label:Back")?;
     app.press("label:Today")?;
     app.wait_for("text:Scoped card")?;
     open_extensions(&mut app)?;
@@ -230,7 +236,7 @@ fn multi_slot_passive_runs_serialize_private_storage_and_review_uses_selected_pe
         app.press("label:Back")?;
     }
     app.press("label:Review")?;
-    app.press("text:This week")?;
+    extension_action(&mut app, "open-events")?;
     app.wait(Duration::from_millis(250))?;
     assert!(!app.shows("text:/^Scoped period /"));
     Ok(())
@@ -296,13 +302,15 @@ fn holding_and_money_detail_mounts_read_only_the_exact_granted_object() -> Resul
     app.wait_for("text:Scoped analysis")?;
     app.press("label:Back")?;
     app.press("label:Back")?;
-    app.press("label:/^Core expense, −¥31.50/")?;
+    app.wait_for("Core expense")?;
+    app.press("Core expense")?;
     app.wait_for("text:Confirmed expense")?;
     app.wait_for("text:CNY minor units: -3150")?;
     app.press("task-sheet >> label:Close")?;
     app.wait_for_gone("task-sheet", GONE)?;
     app.press("label:Assets")?;
-    app.press("label:/^Exact ETF, /")?;
+    app.wait_for("Exact ETF")?;
+    app.press("Exact ETF")?;
     app.wait_for("text:Position snapshot")?;
     app.wait_for("text:Quantity (millionths): 1234567")?;
     app.press("label:Back")?;
@@ -314,7 +322,8 @@ fn holding_and_money_detail_mounts_read_only_the_exact_granted_object() -> Resul
         app.press("label:Back")?;
     }
     app.press("label:Assets")?;
-    app.press("label:/^Exact ETF, /")?;
+    app.wait_for("Exact ETF")?;
+    app.press("Exact ETF")?;
     app.wait(Duration::from_millis(250))?;
     assert!(!app.shows("text:Position snapshot"));
     Ok(())
@@ -365,7 +374,7 @@ fn the_extensions_page_turns_one_off_and_revokes_a_permission() -> Result<(), St
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
     app.wait_for("text:¥246.00")?;
     app.press("label:Settings")?;
-    app.wait_for("text:4/4 extensions running")?;
+    app.wait_for("text:10/10 extensions running")?;
     app.scroll("text:Connections", nsh_core::geometry::Points(500.0))?;
     app.press("text:Data flow")?;
     app.wait_for("text:Extensions · local only")?;
@@ -376,7 +385,7 @@ fn the_extensions_page_turns_one_off_and_revokes_a_permission() -> Result<(), St
     // Off: its card leaves at once.
     app.press("id:extension-subs >> text:On")?;
     app.press("label:Back")?;
-    app.wait_for("text:3/4 extensions running")?;
+    app.wait_for("text:9/10 extensions running")?;
     app.press("text:Data flow")?;
     app.wait_for("text:通用事件")?;
     app.wait_for("text:Add own event records · Publish Review facts")?;
@@ -424,7 +433,6 @@ fn the_extensions_page_turns_one_off_and_revokes_a_permission() -> Result<(), St
 
 #[test]
 fn a_published_fact_can_be_cited_by_the_review_reading() -> Result<(), String> {
-    use nsh_testing::DialogAnswer;
     let dir = tempfile::tempdir().unwrap();
     let (app, _) = start_in(Some(dir.path()), Vec::new(), None);
     drop(app);
@@ -437,13 +445,32 @@ fn a_published_fact_can_be_cited_by_the_review_reading() -> Result<(), String> {
     let model = network(200, reply);
     let (mut app, _) = start_in(Some(dir.path()), account(true), Some(model.clone()));
     app.wait_for("text:¥246.00")?;
-    app.on_dialog(|_| DialogAnswer::Press("Send".into()));
     app.press("label:Review")?;
-    app.press("Last week")?;
-    app.press("Generate reading")?;
+    extension_action(&mut app, "open-reading")?;
+    generate_reading(&mut app)?;
     app.wait_for("text:Subscriptions come to ¥246.00 a month.")?;
     app.wait_for("text:订阅每月合计 · 订阅追踪 ¥246.00")?;
     Ok(())
+}
+
+fn extension_action(app: &mut Headless, action: &str) -> Result<(), String> {
+    let selector = format!("id:extension-action-{action}");
+    app.wait_until(&selector, GONE, |screen| {
+        screen.enabled(&selector).unwrap_or(false)
+    })?;
+    app.press(&selector)
+}
+
+fn generate_reading(app: &mut Headless) -> Result<(), String> {
+    // The extension action finishes asynchronously. Answer the native
+    // consent only after the dialog actually opens.
+    app.answer_dialogs_myself();
+    let dialogs = app.screen().dialogs().len();
+    extension_action(app, "generate-reading")?;
+    app.wait_until("native Review confirmation", GONE, |screen| {
+        screen.dialogs().len() > dialogs
+    })?;
+    app.answer_dialog(nsh_testing::DialogAnswer::Press("Send".into()))
 }
 
 fn open_extensions(app: &mut Headless) -> Result<(), String> {
@@ -480,7 +507,7 @@ fn create_with_ai_opens_unsent_composer_and_keeps_the_owners_existing_text() -> 
             |r| r.get::<_, i64>(0)
         )
         .unwrap(),
-        4
+        navi_extensions::examples::BUILT_INS.len() as i64
     );
     Ok(())
 }
@@ -681,6 +708,7 @@ fn imported_record_kind_grants_and_retained_data_keep_their_type() -> Result<(),
     app.wait_for("text:Water logging")?;
     app.press("label:Back")?;
     app.press("label:Back")?;
+    app.wait_for("Water glass +2 glasses")?;
     app.press("text:Water glass +2 glasses")?;
     app.wait_for("text:Logged · Water glass +2 glasses")?;
     app.wait_for("text:Water glass")?;

@@ -1,17 +1,10 @@
-//! The Review tab: a unified periodic briefing across Finance and Health.
-//! Leads with a compact period control band, a one-sentence insight and a
-//! flat hairline 2×2 snapshot grid, then unfolds cleanly into Finance
-//! (recorded spending, net-worth attribution) and Health (intake & macros,
-//! weight & collapsible body-fat trends, Garmin recovery), closing with a
-//! quiet period note.
+//! Native scoped Review details and host fact helpers.
 
 use std::rc::Rc;
 
-use navi_finance::{currency::Currency, review as finance_review};
-use nsh_core::{geometry::Point, prelude::*};
+use nsh_core::prelude::*;
 
 use super::{
-    home::Sheets,
     review_calendar::{Pick, calendar, legend, month_days},
     review_charts::{chart, health_trend},
     rows::PRESS_BLEED,
@@ -32,17 +25,10 @@ use crate::{
         Btn, Icon, Size, Type, Typo, chip, color,
         feedback::appear,
         figures::{Scale, macro_ribbon, stat},
-        icon, radius, space,
+        icon, radius,
         surface::{HAIRLINE, disclosure_chevron, hairline, row_button, section},
     },
 };
-
-#[derive(Clone, Default, PartialEq)]
-struct RequestedWeek(Option<Day>);
-
-pub(super) fn locate(day: Day) {
-    global::<RequestedWeek>().set(RequestedWeek(Some(day)));
-}
 
 /// Review also includes dated balance checks and positions which need not
 /// create a transaction in the Records timeline.
@@ -52,7 +38,7 @@ pub(super) fn has_review_data() -> bool {
         || !finance::holdings_snapshot().trades.is_empty()
 }
 
-/// The Review tab's content.
+/// Compose scoped Review contributions in a native task workflow.
 pub(super) fn extension_review(
     days: Memo<Vec<Day>>,
     before: Memo<Vec<Day>>,
@@ -109,141 +95,6 @@ pub(super) fn extension_review(
         let _ = (days, before, detail);
         None
     }
-}
-
-pub fn review_tab() -> impl IntoElement {
-    let period = signal(Period::Week);
-    #[cfg(not(any(target_os = "android", target_os = "ios")))]
-    if crate::preview::review_month() {
-        period.set(Period::Month);
-    }
-    // Periods back from the current one.
-    // Opens on the last complete week, as the prototype does.
-    let back = signal(1_i32);
-    effect(move || {
-        if let Some(day) = global::<RequestedWeek>().get().0 {
-            untracked(|| {
-                let today = clock::today();
-                let start =
-                    review::period_days_starting(Period::Week, today, 0, s().week_start())[0];
-                back.set((start.days_since(day) + 6).div_euclid(7).max(0));
-                period.set(Period::Week);
-                global::<RequestedWeek>().set(RequestedWeek(None));
-            });
-        }
-    });
-    let days = computed(move || {
-        review::period_days_starting(period.get(), clock::today(), back.get(), s().week_start())
-    });
-    let before = computed(move || {
-        review::period_days_starting(
-            period.get(),
-            clock::today(),
-            back.get() + 1,
-            s().week_start(),
-        )
-    });
-    let selected_currency = signal(Currency::CNY);
-    super::review_v5::share(period, back, selected_currency);
-    // Keep Briefing and Recorded Spending on the exact same currency: if CNY has
-    // no spending in the current period while a foreign currency does, switch
-    // seamlessly so the two views never contradict each other.
-    effect(move || {
-        let current_days = days.get();
-        let from = current_days[0];
-        let to = Day(current_days[current_days.len() - 1].0.min(clock::today().0));
-        let entries = finance::transactions_snapshot();
-        let cur = selected_currency.get_untracked();
-        if finance_review::spending_in(&entries, from.0, to.0, cur).records == 0
-            && let Some(active) = Currency::ALL
-                .into_iter()
-                .find(|&c| finance_review::spending_in(&entries, from.0, to.0, c).records > 0)
-        {
-            selected_currency.set(active);
-        }
-    });
-    let list = element_ref();
-    let seen = stored(untracked(|| nav::retap_count(Tab::Review)));
-    effect(move || {
-        let count = nav::retap_count(Tab::Review);
-        if count != seen.replace(count) {
-            list.scroll_to(
-                Point {
-                    x: px(0.0),
-                    y: px(0.0),
-                },
-                !untracked(reduce_motion),
-            );
-        }
-    });
-    view()
-        .flex_1()
-        .relative()
-        .child(
-            scroll()
-                .flex_1()
-                .element_ref(&list)
-                .on_scroll(crate::pages::dock::follow_scroll(Tab::Review))
-                .child(
-                    view()
-                        .px(px(space::GUTTER))
-                        .pt_safe_area_plus(px(12.0))
-                        .pb(move || px(crate::pages::home::dock_top_inset() + 28.0))
-                        .gap(px(20.0))
-                        .child(crate::pages::home::receding_header(
-                            Tab::Review,
-                            text(|| s().review)
-                                .typo(Type::LargeTitle)
-                                .text_color(color::INK)
-                                .role(AccessibilityRole::Header),
-                        ))
-                        .child(crate::ui::feedback::offline_notice())
-                        .child(crate::pages::home::receding_hero(
-                            Tab::Review,
-                            view()
-                                .gap_3()
-                                .child(super::review_v5::period_tabs(period, back))
-                                .child(when(has_review_data, move || {
-                                    super::review_v5::figures(days, selected_currency)
-                                })),
-                        ))
-                        .child(super::review_reading::reading_section(
-                            period,
-                            back,
-                            days,
-                            before,
-                            selected_currency,
-                        ))
-                        .child(super::review_reading::ask_bar(
-                            period,
-                            days,
-                            before,
-                            selected_currency,
-                        ))
-                        .child(when(has_review_data, move || {
-                            view()
-                                .gap_5()
-                                .child(super::review_v5::domains(period, days, selected_currency))
-                                .children(extension_review(days, before, None))
-                        }))
-                        // Closing reflection note.
-                        .child(super::review_note::note_editor(days)),
-                ),
-        )
-        // Subtle status-bar dissolve so scrolled numerals never collide with system icons.
-        .child(
-            view()
-                .absolute()
-                .top_0()
-                .left_0()
-                .right_0()
-                .h(move || px(safe_area().top.0 + 14.0))
-                .bg_linear_to_b()
-                .gradient_from(color::CANVAS)
-                .gradient_to(color::CANVAS.opacity(0.0))
-                .pointer_events(PointerEvents::None)
-                .accessibility_elements_hidden(true),
-        )
 }
 
 fn intake_of(days: Vec<Day>) -> Intake {
@@ -335,14 +186,9 @@ pub(super) fn intake_section(
                                 let any_weighed = weighed.iter().any(|&w| w);
                                 let start = s().week_start();
                                 untracked(move || {
-                                    let sheets = Sheets::get();
                                     let pick: Pick = Rc::new(move |day| {
                                         // From Review's Body page: back to the tabs, on Records.
-                                        super::records::jump_to_day(
-                                            sheets,
-                                            day,
-                                            nav::RecordsFocus::All,
-                                        );
+                                        super::records::jump_to_day(day, nav::RecordsFocus::All);
                                     });
                                     appear(
                                         0,

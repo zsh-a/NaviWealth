@@ -317,11 +317,6 @@ export default defineContracts([
                       action: "account-edit-account",
                       type: "button",
                     },
-                    {
-                      label: "打开原生账户详情",
-                      action: "account-native-detail",
-                      type: "button",
-                    },
                   ],
                 },
                 {

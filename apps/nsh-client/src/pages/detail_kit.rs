@@ -1,12 +1,6 @@
-//! Shared pieces of the V5 detail pages (the prototype's detail-account, detail-holding and
-//! alloc-breakdown): an identity row, the change line, a quiet sparkline, a pair of glass
-//! actions, and titled glass groups of facts or rows.
+//! Shared native detail and confirmation workflow pieces.
 
-use nsh_base::plot::{Curve, Scale, area, line, plot};
-use nsh_core::{
-    element::{RowAccessor, Rows},
-    prelude::*,
-};
+use nsh_core::prelude::*;
 
 use crate::ui::{
     Icon, Type, Typo, color, icon,
@@ -49,101 +43,6 @@ pub fn identity(glyph: Icon, title: String, sub: String) -> impl IntoElement {
                         .number_of_lines(2),
                 ),
         )
-}
-
-/// "Compared with … +¥x · …": the label muted, the change toned, the rest muted.
-pub fn change_line(
-    label: String,
-    change: Option<(String, i64)>,
-    tail: Option<String>,
-) -> impl IntoElement {
-    view()
-        .flex_row()
-        .flex_wrap()
-        .items_baseline()
-        .gap_x(px(6.0))
-        .child(text(label).typo(Type::Subhead).text_color(color::MUTED))
-        .children(change.map(|(text_value, sign)| {
-            text(text_value)
-                .typo(Type::Subhead)
-                .tabular_nums()
-                .text_color(if sign > 0 {
-                    color::POSITIVE
-                } else if sign < 0 {
-                    color::DANGER
-                } else {
-                    color::MUTED
-                })
-        }))
-        .children(tail.map(|t| {
-            text(format!("· {t}"))
-                .typo(Type::Subhead)
-                .tabular_nums()
-                .text_color(color::MUTED)
-        }))
-}
-
-/// A quiet line of `values` (oldest first) with a dot on the latest; nothing for fewer than two.
-pub fn sparkline(values: Vec<f64>) -> Option<AnyElement> {
-    if values.len() < 2 {
-        return None;
-    }
-    let low = values.iter().copied().fold(f64::INFINITY, f64::min);
-    let high = values.iter().copied().fold(f64::NEG_INFINITY, f64::max);
-    let pad = ((high - low) * 0.14).max(1.0);
-    let n = values.len();
-    let rows = |xs: Vec<f64>, ys: Vec<f64>| {
-        let len = xs.len();
-        Rows::from_columns(len, [("x".into(), xs), ("y".into(), ys)])
-    };
-    let xs: Vec<f64> = (0..n).map(|i| i as f64).collect();
-    let all = rows(xs.clone(), values.clone());
-    let last = rows(vec![(n - 1) as f64], vec![values[n - 1]]);
-    Some(
-        plot()
-            .h(px(72.0))
-            .interactive(false)
-            .x_scale(Scale::Linear {
-                domain: Some([0.0, (n - 1) as f64 + 0.4]),
-                reverse: false,
-            })
-            .y_scale(Scale::Linear {
-                domain: Some([low - pad, high + pad]),
-                reverse: false,
-            })
-            .child(
-                area()
-                    .data(Some(all.clone()))
-                    .x(Some(RowAccessor::from("x")))
-                    .y1(Some(RowAccessor::from("y")))
-                    .y0(Some((low - pad).into()))
-                    .curve(Curve::Linear)
-                    .background_style(|s| {
-                        s.bg_linear_to_b()
-                            .gradient_from(color::INK.opacity(0.12))
-                            .gradient_to(color::INK.opacity(0.0))
-                    }),
-            )
-            .child(
-                line()
-                    .data(Some(all))
-                    .x(Some(RowAccessor::from("x")))
-                    .y(Some(RowAccessor::from("y")))
-                    .curve(Curve::Linear)
-                    .stroke_width(px(1.5))
-                    .text_color(color::INK),
-            )
-            .child(
-                line()
-                    .data(Some(last))
-                    .x(Some(RowAccessor::from("x")))
-                    .y(Some(RowAccessor::from("y")))
-                    .dot(true)
-                    .stroke_width(px(1.75))
-                    .text_color(color::INK),
-            )
-            .into_element(),
-    )
 }
 
 /// One of the page's two main actions: a large glass button, the first tinted.

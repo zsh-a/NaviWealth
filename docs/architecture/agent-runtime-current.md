@@ -245,12 +245,13 @@ loaded and only `handle(request)` is global.
 
 The shell retains Today, Records, Assets, Review, Settings, the conversation
 and recovery. A bundled or installed package declares `page_tab` for one of
-those four tabs together with `extension-page`. Selecting it is a device-local
-presentation preference, changed only through the owner's extension management
-or the default-page action on the tab. The same `handle(request)` receives `Scope::Tab { tab }` instead of
-`Scope::Page`. The kernel checks the declaration
-against the exact scope. A provider that becomes disabled, uninstalled or
-unavailable cannot block the native page. A covering page or hidden tab ends
+those four tabs together with `extension-page`. The four first-party tab
+packages are bundled defaults. Selecting an alternative is a device-local
+presentation preference changed in extension management. The same
+`handle(request)` receives `Scope::Tab { tab }` instead of `Scope::Page`.
+The kernel checks the declaration against the exact scope. An unavailable
+alternative resolves the built-in provider; an unavailable built-in shows
+the shell's recovery surface. A covering page or hidden tab ends
 the current execution lease, but a retained mount can keep its transient state
 for Back.
 
@@ -271,7 +272,7 @@ new capabilities do not introduce another callback or execution lifecycle.
 `spending` returns complete signed CNY spending total and at most 64 largest
 category sums from `navi-finance`, full category count, exact integer strings,
 within the declared transaction window and current Review interval. `portfolio`
-requires `read-portfolio` (default-off). The request carries independent
+requires `read-portfolio` (off for new owner-installed packages). The request carries independent
 `accounts`, `holdings` and `debts` page requests `{offset,limit}` (limit 1–16,
 u32 nonnegative offset). The reply carries complete current-day native CNY
 totals, nullable cash/holding/debt subtotals with excluded currencies,
@@ -279,6 +280,11 @@ known unrealized gain and unavailable count, archived/closed counts and
 three typed row pages. Unknown balances are not zero. Native valuation
 order, quote/cost basis and dated FX/quote sources are retained. Totals
 never depend on which page is read; the portfolio result bound is 96 KiB.
+The exact comparison within the last 30 days keeps its actual complete
+endpoints, not a partial or zero-imputed valuation. The live quote refresh
+status is a separate fact; a valid owner retry invokes the bounded existing
+foreground scheduler. Missing-currency actions revalidate the current
+portfolio gap and open the exact valuation-maintenance pair.
 
 `portfolio-allocation` exposes the same native positive-asset distribution
 by type or currency, with exact CNY amounts and integer tenth-percent
@@ -290,10 +296,10 @@ revalidate their native targets and open the existing workflows (including
 unsent asset entry, import, archival, prices/rates and valuation history).
 Queries never trigger price retrieval or confirmed writes.
 
-The standalone `read-account-details` grant is default-off and requires
+The standalone `read-account-details` grant requires
 `read-portfolio` for the exact account detail capability. The semantic Assets
 entry `account-detail` declares one text account ID parameter; native account
-links resolve the selected authorized provider, otherwise native recovery.
+links resolve the authorized provider, otherwise the provider recovery surface.
 The scoped `account-detail` query returns current and opening facts, 31
 dated exact balances, complete independently paged transaction and check
 history with correction provenance. It cannot substitute another account.
@@ -323,11 +329,14 @@ providers without exposing their data to the parent.
 All selected providers use one device-local registry (`extension.providers.v3`),
 keyed by the four tabs and independent feature families. Semantic subroutes
 resolve the same owner's choice, validate their declarations and required
-grants, and otherwise fall back to native recovery. `valuation-maintenance`
-uses the `read-valuation-records` grant and
+grants, and otherwise show the provider recovery surface. The seven
+bundled defaults are Today, Records, Assets, Review, asset history,
+valuation maintenance and recorded net worth. Fresh bundled providers receive
+only their declared read grants; imported packages and expanded access need
+owner review, and revocations remain effective. `valuation-maintenance` uses the `read-valuation-records` grant and
 exact `security/currency/section` feature parameters. The native resolver
 handles global valuation source, holding price history and current FX
-links with native recovery if the provider is absent or unauthorized.
+links, including the exact retry route when the provider is unavailable.
 The typed valuation queries disclose complete paged rates, listing/date
 groups, their actual OHLC versions, and audit records. Scoped security
 pages cannot query global history or rates. Rate data includes exact
@@ -353,7 +362,7 @@ exact date bound; retry and recovery derive their scope from the route.
 Accepted results track only saved rates and archive/request freshness.
 
 `net-worth-snapshots` uses the same standalone semantic feature resolver,
-with a separate default-off `read-valuation-snapshots` grant and an empty
+with a separate `read-valuation-snapshots` grant and an empty
 route parameter map. `snapshot-history` reads only immutable dated
 observation summaries, not the current ledger: complete capture revisions
 are paged by actual capture time/ID, while each date's latest revision by
@@ -364,10 +373,9 @@ immutable body and projects separately paged original account balances and
 holdings, captured rates and provenance; raw journal, trades and complete
 calculation inputs never enter the script. All amounts are exact strings,
 including partial known net worth. Accepted results track the snapshot
-revision rather than current ledger/market edits. An owner tap can open
-native recovery with `open-native-snapshots`.
+revision rather than current ledger/market edits.
 
-The independent `asset-history` provider has default-off `read-asset-history`
+The independent `asset-history` default provider requires `read-asset-history`
 and the exact `{from,to}` route (both empty for ordinary navigation, or the
 original comparison dates). Its six complete calendar windows and exact
 comparison use `Book::valuation_range`: no pre-record dates or partial
@@ -377,12 +385,12 @@ FX/error spans. `asset-history-breakdown` attributes the selected actual day
 against the native period baseline, with exact contribution/member pages.
 Owner actions open validated native rate, holding and correction workflows,
 refresh the selected history range, or navigate to immutable snapshots.
-Native recovery preserves the selected period and comparison.
+The semantic route preserves the selected period and comparison.
 Archived accounts and closed holdings are semantic subroutes of the selected
 Assets tab using `read-portfolio`; `asset-archive` pages the complete respective
 list, including unknown balances and closed dates. Row actions verify current
 archive membership before resolving the existing object detail and native
-editor; native list recovery remains available.
+editor.
 
 `portfolio-history` requires the independent default-off
 `read-portfolio-history` grant and `inputs.portfolio_history_days` (1–366
@@ -396,14 +404,14 @@ ledger, dated quotes and rates available on each day; dates before the first
 record are unavailable, not zero. The query uses stored observations and does
 not start market-data retrieval. Recalculated estimates remain separate from
 immutable recorded valuation snapshots, accessible through the independently
-selected feature or native recovery.
+selected feature provider.
 The `health` query requires `read-health-series` and the declared inclusive
 health series window. It accepts at most 31 requested days inside the grant and
 selected Review interval, returns `{from,to,series}` with the same validated
 health series as native snapshots, and distinguishes missing observations from
 zero. Both the query and typed result are checked against the authorized scope.
 
-The `read-today` permission is separately default-off. A `today-summary`
+The `read-today` permission is separately granted. A `today-summary`
 query has no date parameter: it projects the host's current local day,
 exact native-currency spending and nutrition, the latest dated body
 observation, Garmin state and today's measurements, pending draft count
@@ -415,7 +423,7 @@ suggestions and native event shortcuts under their own grants; the parent
 script never reads the contributions. Confirmed timeline rows still use
 the separately granted one-day Records capability.
 
-The generic `records` and `record` queries use `read-records` (default-off)
+The generic `records` and `record` queries use `read-records` (off for new owner-installed packages)
 and `inputs.records: {days,kinds,day_index?}` (1–3660 inclusive days and an explicit
 subset of `transaction`, `meal`, `weight`, `garmin`, `event`, `draft`). Wider
 windows, added kinds or expanded day-index access require fresh approval. A list request specifies an
@@ -476,8 +484,9 @@ state and exact authorized supported range of up to 90 days. Semantic
 provider's exact day entry with `day:day, filter:text` parameters and all
 five confirmed kinds. The shell sends `all` or `transaction` from native
 Today/Review navigation after rechecking availability, grants and date
-window. Otherwise the native focused day is the recovery path. Native tab
-links enter Records; an extension Review day command pushes over its
+window. Only dates outside the declared window retain a native focused-day
+inspector; absent or unauthorized providers use provider recovery. An
+extension Review day command pushes over its
 invoking feature so Back returns to that feature. The selected provider
 preference is unchanged.
 
@@ -543,15 +552,15 @@ period changes and budget proposals on an extension page or selected Review tab;
 allocation by type/currency with paged member detail, a declared history
 feature page and native maintenance navigation on the selected Assets
 tab. Account and holding details have scoped semantic routes, complete
-paged histories and native editor tasks. Page offsets, dimension and history period use transient state. Both
-native tabs remain available; the portfolio maintenance/detail UI remains native.
+paged histories and native editor tasks. Page offsets, dimension and history period use transient state.
+The native editors and confirmation workflows are independent of the default extension pages.
 The installable `health-overview` package exercises date-scoped health queries
 a user-entered weight proposal, and a declared day detail page using a fresh
 query. It uses TSX components and transient period/form state; it does not
 replace Today. The budget package also keeps its proposed amount and period
 in the mount rather than private storage.
-The asset provider covers the grouped overview and allocation; native account,
-holding and historical maintenance/detail workflows remain independent recovery paths.
+The asset provider covers the grouped overview, allocation and account/holding details;
+valuation maintenance, history and snapshots are independent bundled providers.
 Further feature migrations and missing capabilities follow the
 [Extension-first Architecture](extension-first.md); delivery is tracked in
 [roadmap R4](../roadmap/roadmap-nsh.md#r4--app-extension-platform).
@@ -985,7 +994,7 @@ history; a conflicting version identity is rejected. These merges are
 performed on the checked scratch database before atomic replacement.
 
 The assistant can inspect installed extension manifests and code and draft
-new packages or revisions through the feature-gated `inspect_extensions`
+new packages or revisions through the `inspect_extensions`
 and `propose_extension` tools. The following contracts distinguish this
 native authoring flow from the remaining planned runtime contributions.
 
@@ -1216,8 +1225,8 @@ range. Insufficient observations do not produce a change fact.
 only supplied fact ids and may not contain any digit, otherwise it is rejected
 with a code (`READING-NUMBER`, `READING-FACT`, `READING-SHAPE`). Readings are
 kept per period with the facts they cited (`review_readings`, created on first
-use); there is no rule-written fallback. The native page and extension
-provider share the same generation, cancellation, persisted reading and
+use); there is no rule-written fallback. Native workflows and extension
+views share the same generation, cancellation, persisted reading and
 fact calculation workflows. Every extension-originating generation requires
 native confirmation of the actual configured destination and freshly
 validated selected facts; the reading projection contains no raw model

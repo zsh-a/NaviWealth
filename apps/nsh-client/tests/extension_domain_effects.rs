@@ -373,13 +373,11 @@ fn records_provider_pages_all_native_kinds_and_opens_confirmed_workflows() -> Re
     )
     .unwrap();
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
-    install(
-        &mut app,
-        "records-overview",
-        "记录总览",
-        include_bytes!("../../../crates/navi-extensions/examples/records-overview.nwx"),
-    )?;
-    app.press("Use as main page · Records")?;
+    app.press("label:Settings")?;
+    app.scroll("text:Connections", nsh_core::geometry::Points(500.0))?;
+    app.press("text:Extensions")?;
+    app.press("text:记录总览")?;
+    app.press("text:/^Read saved records and draft summaries/")?;
     for _ in 0..3 {
         app.press("label:Back")?;
     }
@@ -652,17 +650,6 @@ fn records_provider_calendar_focus_body_and_pinned_drafts_use_native_utilities()
         e.locale_settings = LocaleSettings::of(locale);
         e.locale_settings.time_zone = nsh_core::platform::TimeZone::parse("UTC").unwrap();
     })?;
-    install(
-        &mut app,
-        "records-overview",
-        "记录总览",
-        navi_extensions::examples::RECORDS_OVERVIEW,
-    )?;
-    app.press("text:/^Read saved records and draft summaries/")?;
-    app.press("Use as main page · Records")?;
-    for _ in 0..3 {
-        app.press("label:Back")?;
-    }
     app.press("label:Records")?;
     app.wait_for("text:共 4 条记录")?;
     app.wait_for("text:共 5 条待审核草稿")?;

@@ -419,8 +419,7 @@ invalid source identities before replacing current rows. Health-only backups
 explicitly confirmed. Balances and spending are derived, never stored as truth.
 Statement import and the optional monthly CNY budget are implemented.
 Choose a native reader (Alipay CSV, WeChat XLSX/CSV, CMB statement text), or
-use automatic detection. With the experimental extensions feature enabled,
-installed and granted file readers appear alongside them. The
+use automatic detection. Installed and granted extension file readers appear alongside them. The
 [CCB importer example](../../crates/navi-extensions/examples/README.md) is an
 installable `.nwx` package and independent representative CSV, not an
 implicitly enabled importer. Parsed extension drafts retain the typed rows,

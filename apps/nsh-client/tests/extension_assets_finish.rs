@@ -1,4 +1,4 @@
-//! Acceptance of the final Assets semantic pages and unified provider preferences.
+//! Acceptance of the bundled Assets semantic pages and their native editors.
 #![cfg(feature = "extensions")]
 mod common;
 use common::*;
@@ -33,18 +33,6 @@ fn start_fixed(
     .unwrap();
     (app, storage)
 }
-fn manager(app: &mut Headless) -> Result<(), String> {
-    app.press("label:Today")?;
-    app.press("label:Settings")?;
-    app.scroll("text:Connections", Points(500.0))?;
-    app.press("text:Extensions")
-}
-fn home(app: &mut Headless) -> Result<(), String> {
-    for _ in 0..3 {
-        app.press("label:Back")?;
-    }
-    Ok(())
-}
 fn ready(app: &mut Headless, selector: &str) -> Result<(), String> {
     app.wait_until(selector, GONE, |s| s.enabled(selector).unwrap_or(false))?;
     app.press(selector)
@@ -63,7 +51,7 @@ fn entry(id: &str, day: jiff::civil::Date) -> Entry {
 }
 
 #[test]
-fn estimated_history_exact_review_comparison_all_dates_and_native_recovery() -> Result<(), String> {
+fn estimated_history_exact_review_comparison_all_dates() -> Result<(), String> {
     let dir = tempfile::tempdir().unwrap();
     let db = prepared_db(dir.path());
     let cash = Account::parse("资产:Long-term cash").unwrap();
@@ -106,34 +94,17 @@ fn estimated_history_exact_review_comparison_all_dates_and_native_recovery() -> 
         &journal::adjustment(correction, &cash, -1_000).unwrap(),
     )
     .unwrap();
-    let (mut app, storage) = start_fixed(dir.path(), Vec::new());
-    manager(&mut app)?;
-    app.on_pick(|_| {
-        vec![PickedFile::new(
-            "asset-history.nwx",
-            "application/json",
-            ImageData::new(navi_extensions::examples::ASSET_HISTORY.to_vec()),
-        )]
-    });
-    app.press("Import from file")?;
-    app.wait_for("text:Review extension")?;
-    app.press("Install and enable")?;
-    app.wait_for("id:extension-asset-history")?;
-    app.press("text:资产估算历史")?;
-    app.press("Use for asset history")?;
-    app.wait_for("Restore native asset history")?;
-    assert!(storage.entries()["extension.providers.v3"].contains("asset-history"));
-    home(&mut app)?;
+    let (mut app, _) = start_fixed(dir.path(), Vec::new());
     app.press("label:Assets")?;
-    app.press("label:/^Asset changes/")?;
-    app.wait_for("text:Asset changes")?;
+    action(&mut app, "tool-asset-history")?;
+    app.wait_for("text:资产估算历史")?;
     app.press("label:Back")?;
-    manager(&mut app)?;
-    app.press("text:资产估算历史")?;
-    app.press("text:/^Read full estimated asset history/")?;
-    home(&mut app)?;
-    review_finance(&mut app)?;
-    app.press("Trend")?;
+    app.press("label:Review")?;
+    ready(&mut app, "label:期间: 本周")?;
+    app.wait_for("text:本周 · 2026-11-30 — 2026-12-05 · 进行中")?;
+    app.scroll("id:extension-action-open-finance", Points(300.0))?;
+    action(&mut app, "open-finance")?;
+    action(&mut app, "open-trend")?;
     app.wait_for("text:资产估算历史")?;
     app.wait_for("text:2026-11-29 — 2026-12-05")?;
     action(&mut app, "history-breakdown")?;
@@ -146,17 +117,13 @@ fn estimated_history_exact_review_comparison_all_dates_and_native_recovery() -> 
     action(&mut app, "history-points-next")?;
     app.wait_for("id:extension-action-history-points-prev")?;
     action(&mut app, "history-gap-0")?;
-    app.wait_for("text:2026-11-01 – 2026-11-14")?;
+    app.wait_for("text:2026-11-01 — 2026-11-14")?;
     app.press("label:Back")?;
     ready(&mut app, "label:期间: 今年以来")?;
     app.wait_for("text:2025-12-31 — 2026-12-05")?;
-    action(&mut app, "history-native")?;
-    app.wait_for("text:Asset changes")?;
-    app.wait_for("id:trend-period-more >> text:YTD")?;
+    assert!(!app.shows("id:extension-action-history-native"));
     app.press("label:Back")?;
-    app.wait_for("text:2025-12-31 — 2026-12-05")?;
-    app.press("label:Back")?;
-    app.wait_for("text:Net worth change")?;
+    app.wait_for("text:财务详情")?;
     Ok(())
 }
 
@@ -198,30 +165,17 @@ fn archived_accounts_and_closed_holdings_follow_selected_assets_provider() -> Re
             .unwrap();
         }
     }
-    let (mut app, storage) = start_fixed(dir.path(), Vec::new());
-    app.wait_until("Assets provider ready", GONE, |_| {
-        db.query_row(
-            "SELECT count(*) FROM ext_audit WHERE ext='asset-overview' AND event='contract-passed'",
-            [],
-            |r| r.get::<_, i64>(0),
-        )
-        .is_ok_and(|count| count > 0)
-    })?;
-    manager(&mut app)?;
-    app.press("text:资产概览")?;
-    app.press("Use as main page · Assets")?;
-    app.wait_for("Restore default page")?;
-    app.press("text:Read current portfolio (account balances and holdings)")?;
-    home(&mut app)?;
+    let (mut app, _) = start_fixed(dir.path(), Vec::new());
     app.press("label:Assets")?;
-    assert!(storage.entries()["extension.providers.v3"].contains("asset-overview"));
     action(&mut app, "tool-archived-accounts")?;
     app.wait_for("text:Archived 0")?;
     action(&mut app, "archive-next")?;
     app.wait_for("text:Archived 8")?;
     app.press("Archived 8")?;
+    action(&mut app, "account-edit-account")?;
     app.wait_for("Reactivate account")?;
     app.press("Reactivate account")?;
+    app.wait_for("id:extension-action-account-edit-account")?;
     app.press("label:Back")?;
     app.wait_for_gone("text:Archived 8", GONE)?;
     assert!(
@@ -236,11 +190,10 @@ fn archived_accounts_and_closed_holdings_follow_selected_assets_provider() -> Re
     action(&mut app, "archive-next")?;
     app.wait_for("text:Closed 0")?;
     app.press("Closed 0")?;
-    app.wait_for("label:Record trade")?;
+    app.wait_for("id:extension-action-holding-record")?;
     app.press("label:Back")?;
-    action(&mut app, "archive-native")?;
-    app.wait_for("text:Closed holdings")?;
-    app.press("label:Back")?;
+    app.wait_for("text:Closed 0")?;
+    assert!(!app.shows("id:extension-action-archive-native"));
     app.press("label:Back")?;
     Ok(())
 }

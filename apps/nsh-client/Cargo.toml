@@ -15,7 +15,8 @@ unsafe_code = "forbid"
 all = { level = "warn", priority = -1 }
 
 [features]
-# App extensions (prototype slice, roadmap R4): off until the device spike numbers are recorded.
+# The primary feature pages require the extension runtime.
+default = ["extensions"]
 extensions = ["navi-extensions/runtime"]
 
 [dependencies]

@@ -376,11 +376,6 @@ pub fn update_owner_kind(
 
 /// Active record kinds are visible independently of whether the user granted
 /// new writes, or recorded anything yet.
-pub fn has_event_kinds() -> bool {
-    installed()
-        .iter()
-        .any(|e| e.enabled && e.ready && !mounted_kinds(e).is_empty())
-}
 pub fn writable_kinds() -> Vec<MountedKind> {
     installed()
         .into_iter()

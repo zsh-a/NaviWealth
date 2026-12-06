@@ -1,7 +1,7 @@
 import { formatMillionths } from "../../sdk/format";
 // biome-ignore lint/correctness/noUnusedImports: NSH transforms native JSX into NaviUI.h calls.
 import * as NaviUI from "../../sdk/ui";
-import { NativeDetail, Pager, sourceLabel, statusText } from "./common";
+import { Pager, sourceLabel, statusText } from "./common";
 
 type History = NaviExtension.HistoricalRatesResult;
 
@@ -80,7 +80,6 @@ export function HistoricalRatesPage({ data }: { data: History }): JSX.Element {
           description="区间结束后的第一条留存，仅作参考，不用于区间估值。"
         />
       )}
-      <NativeDetail label="打开原生历史汇率" />
     </stack>
   );
 }

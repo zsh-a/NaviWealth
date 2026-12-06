@@ -2,13 +2,7 @@ import { ACCOUNT_PAGE_SIZE, AccountDenied, AccountPage } from "./account";
 
 type State = Readonly<NaviExtension.State>;
 type FeatureScope = Extract<NaviExtension.Scope, { type: "feature" }>;
-const TARGETS = [
-  "check-balance",
-  "backfill-opening",
-  "edit-account",
-  "record",
-  "native-detail",
-] as const;
+const TARGETS = ["check-balance", "backfill-opening", "edit-account", "record"] as const;
 function offset(value: unknown): number {
   return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : 0;
 }

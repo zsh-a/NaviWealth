@@ -5,12 +5,29 @@ use common::*;
 use navi_finance::{account::Account, assets, journal, repository};
 use nsh_core::geometry::{Points, Size};
 
-/// Opens a seeded, unused account's page, where an accepted account card lands.
-fn create(app: &mut Headless, name: &str, _debt: bool) -> Result<(), String> {
+fn action(app: &mut Headless, id: &str) -> Result<(), String> {
+    let selector = format!("id:extension-action-{id}");
+    app.wait_until(&selector, GONE, |screen| {
+        screen.enabled(&selector).unwrap_or(false)
+    })?;
+    app.press(&selector)
+}
+fn open_account(app: &mut Headless, name: &str) -> Result<(), String> {
+    app.wait_for(name)?;
+    app.press(name)?;
+    app.wait_for("text:账户详情")
+}
+
+/// An unused account opens its extension detail; editing remains an explicit native task.
+fn create(app: &mut Headless, name: &str, debt: bool) -> Result<(), String> {
     app.press("label:Assets")?;
-    // The unused account's row opens its page with the opening balance task; start from the page.
-    app.press(&format!("label:{name}, Set opening balance"))?;
-    app.wait_for("label:Actual balance")?;
+    open_account(app, name)?;
+    action(app, "account-check-balance")?;
+    app.wait_for(if debt {
+        "label:Actual debt"
+    } else {
+        "label:Actual balance"
+    })?;
     app.press("Cancel")?;
     app.wait_for_gone("task-sheet", GONE)?;
     Ok(())
@@ -22,11 +39,7 @@ fn cash(dir: &Path, names: &[&str]) {
 }
 fn verify(app: &mut Headless, value: &str, debt: bool) -> Result<(), String> {
     app.wait_for_gone("task-sheet", GONE)?;
-    app.press(if app.shows("Set opening balance") {
-        "Set opening balance"
-    } else {
-        "Check balance"
-    })?;
+    action(app, "account-check-balance")?;
     app.wait_for(if debt {
         "label:Actual debt"
     } else {
@@ -77,24 +90,23 @@ fn accounts_balances_rename_and_net_worth_survive_restart() -> Result<(), String
     app.wait_for("Confirm and save")?;
     app.press("label:Back")?;
     assert!(!app.shows("text:/^Balance checked through/"));
-    app.press("label:/^Cash, ¥1,000.00, Balance checked through/")?;
-    app.press("label:Edit account")?;
+    open_account(&mut app, "Cash")?;
+    action(&mut app, "account-edit-account")?;
+    app.wait_for("label:Account name")?;
     app.clear("label:Account name")?;
     app.type_text("label:Account name", "Wallet")?;
     app.press("Save changes")?;
     app.wait_for("Account updated")?;
     app.press("label:Back")?;
-    app.wait_for("label:/^Wallet, ¥1,000.00/")?;
-    app.press("label:Card, Set opening balance")?;
-    app.press("Cancel")?;
+    app.wait_for("Wallet")?;
+    open_account(&mut app, "Card")?;
     verify(&mut app, "250.00", true)?;
     app.press("label:Back")?;
-    app.wait_for("label:¥750.00")?;
-    app.press("label:/^Asset changes/")?;
-    app.press("Valuation basis")?;
-    app.wait_for("Calculated from the ledger, dated prices and exchange rates.")?;
+    app.wait_for("text:CNY 750.00")?;
+    action(&mut app, "tool-asset-history")?;
+    app.wait_for("text:资产估算历史")?;
     app.press("label:Back")?;
-    app.wait_for("label:¥750.00")?;
+    app.wait_for("text:CNY 750.00")?;
     let c = rusqlite::Connection::open(database_in(dir.path())).unwrap();
     let entries = repository::transactions(&c).unwrap();
     assert_eq!(assets::snapshot(&entries, today().0).net, 75000);
@@ -125,8 +137,8 @@ fn accounts_balances_rename_and_net_worth_survive_restart() -> Result<(), String
         None,
     );
     app.press("label:Assets")?;
-    app.wait_for("label:¥750.00")?;
-    app.press("label:/^Card, ¥250.00/")?;
+    app.wait_for("text:CNY 750.00")?;
+    open_account(&mut app, "Card")?;
     // Reconfirming the same actual debt adds an observation, not fake spending.
     verify(&mut app, "250.00", true)?;
     assert_eq!(repository::transactions(&c).unwrap(), entries);
@@ -142,13 +154,13 @@ fn deactivated_account_keeps_its_balance_and_can_be_reactivated_from_list_footer
     let (mut app, storage) = start_in(Some(dir.path()), Vec::new(), None);
     create(&mut app, "Reserve", false)?;
     verify(&mut app, "135.50", false)?;
-    app.press("label:Edit account")?;
+    action(&mut app, "account-edit-account")?;
+    app.wait_for("Deactivate account")?;
     app.press("Deactivate account")?;
     app.wait_for_gone("task-sheet", GONE)?;
-    app.wait_for("Reactivate account")?;
-    app.wait_for("Opening balance")?;
+    app.wait_for("text:/已归档/")?;
     app.press("label:Back")?;
-    app.wait_for("label:Reserve, ¥135.50, Inactive")?;
+    app.wait_for("text:已归档账户（1）")?;
     drop(app);
     let (mut app, _) = start_in(
         Some(dir.path()),
@@ -156,15 +168,18 @@ fn deactivated_account_keeps_its_balance_and_can_be_reactivated_from_list_footer
         None,
     );
     app.press("label:Assets")?;
-    app.press("label:/^Inactive accounts \\(1\\)/")?;
-    app.press("label:/^Reserve, ¥135.50/")?;
+    action(&mut app, "tool-archived-accounts")?;
+    open_account(&mut app, "Reserve")?;
+    action(&mut app, "account-edit-account")?;
+    app.wait_for("Reactivate account")?;
     app.press("Reactivate account")?;
-    app.wait_for("Check balance")?;
+    app.wait_for("text:核对余额")?;
     app.press("label:Back")?;
-    app.wait_for("No inactive accounts")?;
+    app.wait_for("text:暂无已停用账户。")?;
     app.press("label:Back")?;
-    assert!(!app.shows("text:/^Inactive accounts/"));
-    app.wait_for("label:/^Reserve, ¥135.50, Balance checked through/")?;
+    assert!(!app.shows("id:extension-action-tool-archived-accounts"));
+    app.wait_for("Reserve")?;
+    app.wait_for("text:CNY 135.50")?;
     Ok(())
 }
 
@@ -174,35 +189,30 @@ fn new_account_keeps_its_opening_action_until_a_balance_is_recorded() -> Result<
     cash(dir.path(), &["资产:Wallet"]);
     let (mut app, storage) = start_in(Some(dir.path()), Vec::new(), None);
     create(&mut app, "Wallet", false)?;
-    assert!(!app.shows("label:¥0.00"));
+    app.wait_for("text:未设置起始余额")?;
     drop(app);
     let (mut app, _) = start_in(
         Some(dir.path()),
         storage.entries().into_iter().collect(),
         None,
     );
-    app.press("label:Assets")?;
-    app.press("label:Wallet, Set opening balance")?;
-    app.wait_for("label:Actual balance")?;
-    app.press("Cancel")?;
-    app.wait_for_gone("task-sheet", GONE)?;
-    app.press("label:Back")?;
-    app.wait_for("label:Wallet, Set opening balance")?;
+    create(&mut app, "Wallet", false)?;
+    app.wait_for("text:未设置起始余额")?;
     verify(&mut app, "0.00", false)?;
-    app.press("label:Back")?;
-    app.wait_for("label:/^Wallet, ¥0.00, Balance checked through/")?;
-    assert!(!app.shows("Set opening balance"));
+    app.wait_for("text:CNY 0.00")?;
+    app.wait_for("text:核对余额")?;
     let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
     assert_eq!(repository::balance_checks(&db).unwrap().len(), 1);
     assert!(repository::transactions(&db).unwrap().is_empty());
-    app.press("label:/^Wallet, ¥0.00, Balance checked through/")?;
-    app.press("label:Edit account")?;
+    action(&mut app, "account-edit-account")?;
+    app.wait_for("Deactivate account")?;
     app.press("Deactivate account")?;
     app.wait_for_gone("task-sheet", GONE)?;
     app.press("label:Back")?;
     assert!(!app.shows("text:Wallet"));
-    app.press("label:/^Inactive accounts \\(1\\)/")?;
-    app.wait_for("label:/^Wallet, ¥0.00,/")?;
+    action(&mut app, "tool-archived-accounts")?;
+    app.wait_for("Wallet")?;
+    app.wait_for("text:CNY 0.00")?;
     Ok(())
 }
 
@@ -212,7 +222,7 @@ fn failed_balance_confirmation_preserves_preview_and_can_retry_once() -> Result<
     cash(dir.path(), &["资产:Cash"]);
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
     create(&mut app, "Cash", false)?;
-    app.press("Set opening balance")?;
+    action(&mut app, "account-check-balance")?;
     app.set_viewport(Size::new(Points(360.0), Points(640.0)))?;
     app.set_environment("large text with IME", |e| {
         e.font_scale = 1.3;
@@ -236,7 +246,7 @@ fn failed_balance_confirmation_preserves_preview_and_can_retry_once() -> Result<
     app.wait_for_gone("task-sheet", GONE)?;
     assert_eq!(repository::transactions(&c).unwrap().len(), 1);
     assert_eq!(repository::balance_checks(&c).unwrap().len(), 1);
-    app.press("label:/^Opening balance, ¥500.01/")?;
+    action(&mut app, "account-check-correction-0")?;
     app.wait_for(
         "This entry comes from a balance check. Check the account again, or revoke this entry to recalculate its balance.",
     )?;
@@ -255,7 +265,7 @@ fn balance_entry_revocation_and_undo_keep_the_check_and_journal_together() -> Re
     let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
     let entries = repository::transactions(&db).unwrap();
     let checks = repository::balance_checks(&db).unwrap();
-    app.press("label:/^Opening balance, ¥500.00/")?;
+    action(&mut app, "account-check-correction-0")?;
     app.on_dialog(|dialog| {
         assert_eq!(dialog.title.as_deref(), Some("Revoke this balance entry?"));
         let summary = dialog.message.as_deref().unwrap();
@@ -277,7 +287,7 @@ fn balance_entry_revocation_and_undo_keep_the_check_and_journal_together() -> Re
             .contains(&Account::parse("资产:Cash").unwrap())
     );
     app.press("Undo")?;
-    app.wait_for("label:/^Opening balance, ¥500.00/")?;
+    app.wait_for("text:CNY 500.00")?;
     assert_eq!(repository::transactions(&db).unwrap(), entries);
     assert_eq!(repository::balance_checks(&db).unwrap(), checks);
     Ok(())
@@ -287,19 +297,13 @@ fn balance_entry_revocation_and_undo_keep_the_check_and_journal_together() -> Re
 fn adding_starts_a_sentence_to_the_ai_or_a_statement_import() -> Result<(), String> {
     let (mut app, _) = start(Vec::new(), None);
     app.press("label:Assets")?;
-    // V5 has no account or holding forms: the empty state offers the two ways in.
-    app.wait_for("Import statement")?;
-    app.press("Tell AI to add an account")?;
-    app.wait_for("text:Add")?;
-    app.press("label:Back")?;
-    app.press("label:Add an account, holding or statement")?;
-    app.wait_for("task-sheet >> Import statement")?;
-    for removed in ["Add account", "Add holding", "Prices & rates"] {
-        assert!(!app.shows(&format!("task-sheet >> {removed}")));
-    }
-    app.press("task-sheet >> Tell AI what to add")?;
-    app.wait_for_gone("task-sheet", GONE)?;
+    // The extension exposes the two real entry points directly, without a duplicate Add sheet.
+    action(&mut app, "tool-new-entry")?;
     app.wait_for("label:Message")?;
+    assert_eq!(app.screen().input_text("label:Message")?, Some("Add "));
+    app.press("label:Back")?;
+    action(&mut app, "tool-statement-import")?;
+    app.wait_for("Import statement")?;
     Ok(())
 }
 
@@ -311,7 +315,8 @@ fn a_showing_keyboard_lifts_a_task_sheet_without_resizing_it() -> Result<(), Str
     app.set_viewport(Size::new(Points(390.0), Points(844.0)))?;
     app.set_environment("still", |e| e.reduce_motion = true)?;
     app.press("label:Assets")?;
-    app.press("label:Cash, Set opening balance")?;
+    open_account(&mut app, "Cash")?;
+    action(&mut app, "account-check-balance")?;
     app.wait_for("label:Actual balance")?;
     let frame = |app: &Headless| {
         app.screen()
@@ -370,9 +375,11 @@ fn narrow_large_text_keeps_account_suffixes_and_foreign_balances_readable() -> R
     app.set_viewport(Size::new(Points(360.0), Points(640.0)))?;
     app.set_environment("large text", |env| env.font_scale = 1.5)?;
     app.press("label:Assets")?;
+    app.wait_for(names[0])?;
+    app.wait_for(names[1])?;
     let nodes = app.screen().layout_nodes();
     for name in names {
-        let label = format!("{name} · USD");
+        let label = name;
         let node = nodes
             .iter()
             .find(|n| n.text.as_ref().is_some_and(|t| t.text.text == label))
@@ -392,10 +399,7 @@ fn narrow_large_text_keeps_account_suffixes_and_foreign_balances_readable() -> R
     for value in ["USD 1,234,567.89", "USD 1,234,567.90"] {
         let node = nodes
             .iter()
-            .find(|n| {
-                n.test_id.as_deref() == Some("asset-row-value")
-                    && n.text.as_ref().is_some_and(|t| t.text.text == value)
-            })
+            .find(|n| n.text.as_ref().is_some_and(|t| t.text.text == value))
             .unwrap();
         assert!(
             node.bounds.size.width.0 > 0.0
@@ -408,8 +412,7 @@ fn narrow_large_text_keeps_account_suffixes_and_foreign_balances_readable() -> R
 }
 
 #[test]
-fn asset_allocation_ribbon_and_interactive_ring_handle_types_currencies_and_exclusions()
--> Result<(), String> {
+fn extension_allocation_handles_types_currencies_and_exclusions() -> Result<(), String> {
     use navi_finance::{
         account::{AccountKind, AccountPurpose},
         currency::{self, Currency, FxRate},
@@ -446,10 +449,7 @@ fn asset_allocation_ribbon_and_interactive_ring_handle_types_currencies_and_excl
         None,
     );
     app.press("label:Assets")?;
-    assert!(
-        !app.shows("id:asset-allocation-ribbon"),
-        "single-bucket single-currency portfolio omits redundant 100% ribbon"
-    );
+    app.wait_for("text:100.0% · CNY 3,000.00")?;
     drop(app);
 
     // Add a CNY holding (¥7,000.00), a USD wallet ($1,000 @ 7.0 = ¥7,000.00? Use $1,000? Let's make exact clean numbers:
@@ -545,68 +545,18 @@ fn asset_allocation_ribbon_and_interactive_ring_handle_types_currencies_and_excl
         None,
     );
     app.press("label:Assets")?;
-    app.wait_for("id:asset-allocation-ribbon")?;
-    app.press("id:asset-allocation-ribbon")?;
-    app.wait_for("text:Asset allocation")?;
-    app.wait_for("id:allocation-center >> text:¥10,000.00")?;
-    app.wait_for("text:HKD excluded · Missing rate")?;
-    app.wait_for("text:Positive assets only. Liabilities are shown separately on Assets.")?;
-
-    // Selecting a bucket focuses the center readout and expands its member items.
-    app.press("label:/^Brokerage cash, ¥4,000.00, 40.0%/")?;
-    app.wait_for("id:allocation-center >> text:40.0%")?;
-    app.wait_for("text:IBKR · USD")?;
-
-    // Switching to By currency resets selection and shows CNY 60.0% / USD 40.0%.
-    app.press("By currency")?;
-    app.wait_for("id:allocation-center >> text:¥10,000.00")?;
-    app.press("label:/^CNY, ¥6,000.00, 60.0%/")?;
-    app.wait_for("id:allocation-center >> text:60.0%")?;
-    app.press("label:/^CSI 300 ETF, ¥3,000.00, 30.0%/")?;
-    app.wait_for("Record trade")?;
-    app.press("label:Back")?;
-    // The Sankey runs from each share to the accounts and holdings behind it: a type focuses
-    // its path, a member opens its detail.
-    app.wait_for("id:allocation-flow")?;
-    app.press("id:allocation-flow >> label:CNY, 60.0%")?;
-    app.press("id:allocation-flow >> label:CSI 300 ETF, ¥3,000.00")?;
-    app.wait_for("Record trade")?;
-    Ok(())
-}
-
-#[test]
-fn fitted_add_sheet_preserves_nonzero_scrollable_body_height() -> Result<(), String> {
-    let (mut app, _) = start(Vec::new(), None);
-    app.set_viewport(Size::new(Points(390.0), Points(844.0)))?;
-    app.set_environment("still", |e| e.reduce_motion = true)?;
-    app.press("label:Assets")?;
-    app.press("label:Add an account, holding or statement")?;
-    app.wait_for("task-sheet >> Tell AI what to add")?;
-    let nodes = app.screen().layout_nodes();
-    let scroll_bounds = nodes
-        .iter()
-        .find(|n| n.test_id.as_deref() == Some("task-body-scroll"))
-        .map(|n| n.bounds)
-        .expect("fitted task sheet mounts its scroll body");
-    assert!(
-        scroll_bounds.size.height.0 >= 150.0,
-        "fitted task sheet scroll viewport must not collapse to zero height: {scroll_bounds:?}"
-    );
-    for label in ["Tell AI what to add", "Import statement"] {
-        let item = nodes
-            .iter()
-            .filter(|n| n.text.as_ref().is_some_and(|t| t.text.text == label))
-            .map(|n| n.bounds)
-            .find(|b| {
-                b.size.height.0 > 0.0
-                    && b.origin.y.0 >= scroll_bounds.origin.y.0
-                    && b.origin.y.0 + b.size.height.0
-                        <= scroll_bounds.origin.y.0 + scroll_bounds.size.height.0 + 1.0
-            });
-        assert!(
-            item.is_some(),
-            "{label} must appear visibly inside the Manage scroll viewport ({scroll_bounds:?})"
-        );
-    }
+    action(&mut app, "open-allocation")?;
+    app.wait_for("text:CNY 10,000.00")?;
+    app.wait_for("text:缺少 HKD 汇率，相关资产未计入分布。")?;
+    app.wait_for("text:负债另计 CNY 1,500.00")?;
+    app.wait_for("text:40.0% · CNY 4,000.00")?;
+    action(&mut app, "allocation-slice-0")?;
+    app.wait_for("IBKR")?;
+    action(&mut app, "allocation-currency")?;
+    app.wait_for("text:60.0% · CNY 6,000.00")?;
+    action(&mut app, "allocation-slice-0")?;
+    app.wait_for("CSI 300 ETF")?;
+    action(&mut app, "allocation-holding-1")?;
+    app.wait_for("id:extension-action-holding-record")?;
     Ok(())
 }

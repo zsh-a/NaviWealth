@@ -115,5 +115,17 @@ fn declared_pages_open_from_root_and_tab_back_restores_exact_parent_and_depth_is
     app.wait_for("text:Tab root")?;
     app.wait_for("text:Local count 2")?;
     assert!(!app.shows("text:Declared detail"));
+    // Resetting an alternative selects the actual bundled Review provider.
+    app.press("label:Settings")?;
+    app.scroll("text:Connections", nsh_core::geometry::Points(500.0))?;
+    app.press("text:Extensions")?;
+    app.press("text:Route fixture")?;
+    app.press("Use built-in provider")?;
+    for _ in 0..3 {
+        app.press("label:Back")?;
+    }
+    app.press("label:Review")?;
+    app.wait_for("text:回顾期间")?;
+    assert!(!app.shows("text:Tab root"));
     Ok(())
 }

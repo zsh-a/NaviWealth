@@ -1,7 +1,7 @@
 import { formatNativeAmount, minorParts } from "../../sdk/format";
 // biome-ignore lint/correctness/noUnusedImports: NSH transforms native JSX into NaviUI.h calls.
 import * as NaviUI from "../../sdk/ui";
-import { missingLabel, NativeDetail, Pager, PERIODS, summaryValue } from "./common";
+import { missingLabel, Pager, PERIODS, summaryValue } from "./common";
 
 type History = NaviExtension.SnapshotHistoryResult;
 
@@ -125,7 +125,6 @@ export function HistoryPage({ data }: { data: History }): JSX.Element {
       <Trend data={data} />
       <GapDays page={data.gaps} />
       <Snapshots page={data.page} />
-      <NativeDetail />
     </stack>
   );
 }

@@ -21,6 +21,13 @@ belong under `src/`; contracts are checked TypeScript data bundled separately
 and never linked into the runtime script. Build the portable `.nwx` installer
 from these sources rather than editing generated packages.
 
+Seven of these packages supply the default semantic providers: Today, Records,
+Assets, Review, asset history, valuation maintenance and recorded net worth.
+They are seeded with the exact read scopes required by their existing feature
+contracts. Owner-installed packages use the ordinary individual grant review.
+Default provider recovery is part of the native shell, not a second set of
+feature pages.
+
 Use the same NSH CLI pinned for the Android client (currently 0.8.0). Install
 the locked, development-only tools once, from the repository root:
 
@@ -614,7 +621,7 @@ there is no persistent extension cache or automatic requery.
 
 ### Build a native-data Review page
 
-`review-overview` is an installable, selectable Review tab provider. It
+`review-overview` is the bundled default Review tab provider. It
 requests the distinct `read-review` grant and declares exactly the native
 summary sections and historical range it needs:
 
@@ -827,9 +834,8 @@ using the accepted category account or measured civil day. All commands
 are scoped to the exact selection and preserve the selected tab providers.
 Record writes and model requests remain under their native confirmation
 paths. Back returns to the mounted detail and its page offset; Back again
-returns to the original overview. Install and explicitly select the
-optional Review provider; use Restore default page to return to the
-existing native Review tab.
+returns to the original overview. An installed alternative can be selected
+in extension management and reset to the bundled provider there.
 
 ### Host query and command examples
 
@@ -853,7 +859,11 @@ Each group discloses missing conversion currencies; quoted holdings retain
 exact native unrealized gain, and cost-based positions do not contribute an
 invented gain. The aggregate gain reports the known CNY portion and how
 many positions were unavailable. Row and aggregate data retain dated quote
-and FX provenance.
+and FX provenance. `comparison` is null or the exact complete two-endpoint
+comparison within the most recent 30 calendar days, including its actual
+dates and signed minor-unit change. `quote_refresh` reports the existing
+foreground scheduler's idle, loading or failed state. It does not alter
+retained valuations.
 
 The allocation summary contains complete positive convertible assets by
 type and currency, debt outside the denominator, excluded currencies and
@@ -874,11 +884,14 @@ An unavailable formerly selected bucket returns an empty page so the view
 can reset selection without inventing data.
 
 The account and holding buttons carry an exact host-bound object identity;
-`open-account` and `open-holding` open the native details. `open-asset-tool`
+`open-account` and `open-holding` resolve the authorized Assets detail provider. `open-asset-tool`
 can open an unsent asset-entry conversation, statement import, archived
-accounts, closed holdings, prices and rates, native asset history, or net
-value snapshots. Those commands require `read-portfolio` and a direct owner
-button tap. The extension can provide the Assets tab itself.
+accounts, closed holdings, prices and rates, the independent asset history
+provider, or net value snapshots. `open-missing-portfolio-rate` opens the
+selected missing currency's valuation scope; `retry-portfolio-quotes`
+requests a retry only while the current online refresh status is failed.
+Those commands require `read-portfolio` and a direct owner button tap.
+The extension can provide the Assets tab itself.
 
 ### Account detail and semantic object entry
 
@@ -893,7 +906,7 @@ An Assets provider can declare a separate `read-account-details` grant with
 
 The app resolves native account links to the selected, authorized Assets
 provider and passes the exact canonical account ID. Without the additional
-grant or a matching entry, it opens the native detail. Query only that account:
+grant or a matching entry, the shell offers provider recovery. Query only that account:
 
 ```ts
 return { effect: { type: "query", id: "account", query: {
@@ -914,7 +927,7 @@ in the current portfolio grant.
 
 Account actions use `{type:"account-action",id:accountId,target:{type:"check-balance"}}`
 and the same accepted owner-tap contract. Other targets are
-`backfill-opening`, `edit-account`, `record`, `native-detail` and
+`backfill-opening`, `edit-account`, `record` and
 `open-transaction` with exact transaction ID and date belonging to the account.
 The native editor owns confirmation, cancellation, errors and rename
 identity. Recording opens an unsent conversation, not a direct write.
@@ -929,7 +942,7 @@ The same Assets provider can declare `read-holding-details` (independent
 approval alongside `read-portfolio`) and the semantic
 `{ "kind": "holding-detail", "route": "holding" }` entry with a single
 text `id` parameter. Native holding links, including the closed-position
-list, resolve the selected authorized provider or the native recovery page.
+list, resolve the authorized provider or show the provider recovery surface.
 
 ```ts
 return { effect: { type: "query", id: "holding", query: {
@@ -953,7 +966,7 @@ paged amounts.
 
 `holding-action` with the selected security ID supports native
 `record`, `edit-holding`, `update-price`, `bind-listing`, `price-history`,
-`native-detail`, exact `open-trade` (trade ID and date), and
+exact `open-trade` (trade ID and date), and
 `refresh-prices` for a selected supported period. The owner tap is
 required to initiate the native price refresh; a query never fetches.
 Trade edit, deletion, Undo, manual quote and binding confirmation stay
@@ -973,7 +986,7 @@ stored by the package.
 
 ### Complete estimated asset history and archived objects
 
-`asset-history` is a separately selectable feature, with default-off
+`asset-history` is the bundled default for the separately selectable feature, with
 `read-asset-history`, `extension-page` and the semantic entry
 `{kind:"asset-history",route:"history"}`. Its route declares exactly
 `{from:"text",to:"text"}`: both empty for ordinary navigation, or both
@@ -988,7 +1001,7 @@ FX/error intervals. Estimates use stored dated observations and complete
 domain calculations, not immutable snapshots. `asset-history-breakdown
 {period,end,page}` attributes the selected actual day against the period
 baseline and returns exact totals and holding/correction detail pages.
-Owner `asset-history-action` targets are `native-detail`, `refresh`,
+Owner `asset-history-action` targets are `refresh`,
 `historical-rate`, `open-holding`, `open-transaction` and `snapshots`.
 The host derives dates and validates selected gap/detail membership;
 the query never fetches or writes.
@@ -998,12 +1011,11 @@ semantic entries with zero route parameters. They share the Assets tab
 choice and `read-portfolio`; `asset-archive {kind,page}` returns the
 complete account or holding page, including exact balances or closed dates.
 `open-account` and `open-holding` resolve the correct object detail after
-checking current membership. `open-native-asset-archive {kind}` opens the
-native list without recursive semantic navigation.
+checking current membership.
 
 ### Independently selected valuation maintenance
 
-The installable `valuation-maintenance` package is independent of the
+The bundled default `valuation-maintenance` package is independent of the
 Assets tab provider. Declare `read-valuation-records` and:
 
 ```json
@@ -1046,7 +1058,7 @@ explicit. The rate result uses a scoped 96 KiB bound. Queries never fetch
 or modify price observations. An accepted owner action
 `{type:"valuation-action",target:{type:"edit-rate",currency:"USD",day:api.today}}`
 opens the native rate editor. Other targets include `retry-rate`,
-`refresh-rates` for supported longer windows, and `native-detail`.
+and `refresh-rates` for supported longer windows.
 The owner controls saving and refresh; no script commits money data.
 
 The secondary `historical-rate` entry shares the valuation-maintenance
@@ -1063,14 +1075,14 @@ effective observation; it is context, never used for historical valuation.
 All rate amounts are native millionth strings with dates and sources.
 Opening a native missing-rate link requests the existing native backfill;
 the query itself never fetches. Direct owner targets within `valuation-action`
-are `edit-historical-rate {day}`, `retry-historical-rate {}` and `native-detail {}`.
+are `edit-historical-rate {day}` and `retry-historical-rate {}`.
 The native rate task restricts the date picker and save to the exact interval.
 No current-rate suggestion is substituted for a missing historical date.
 
 ### Recorded net worth snapshots
 
-The installable `recorded-net-worth` package can be selected independently
-of the Assets tab with the default-off `read-valuation-snapshots` grant.
+The bundled `recorded-net-worth` package is the default for this independent
+feature with the `read-valuation-snapshots` grant.
 Declare the `extension-page` slot and the semantic feature:
 
 ```json
@@ -1078,10 +1090,9 @@ Declare the `extension-page` slot and the semantic feature:
 "routes": [{ "id": "snapshots", "title": "Net worth snapshots", "params": {} }]
 ```
 
-Choose **Use for net worth snapshots** in the extension manager. The native
-Asset changes page and the Assets provider's existing `asset-snapshots`
-action both resolve the selected granted provider. The owner can restore the
-native page, disable the package, or revoke the grant.
+The asset-history provider and the Assets provider's `asset-snapshots`
+action both resolve the authorized provider. Choose an alternative in the
+extension manager; disabling a provider or revoking its grant uses recovery.
 
 - `snapshot-history` takes a standard six-window `period`, independent
   `page` (capture revisions) and `gaps` (latest partial observation dates)
@@ -1103,8 +1114,7 @@ native page, disable the package, or revoke the grant.
 
 Both queries require the declared semantic scope. Reading neither creates
 a new capture nor fetches history; no raw transaction or private calculation
-inputs are returned. Owner action `{type:"open-native-snapshots"}` opens
-native recovery and Back returns to the invoking extension.
+inputs are returned. Back returns to the invoking extension.
 
 ### Records overview
 
@@ -1152,8 +1162,8 @@ declare the native semantic entry point:
 ```
 
 The provider must declare all confirmed kinds. The host resolves native
-day navigation to the selected authorized provider (otherwise the native
-page). Focused routes keep the date in transient state for adjacent-day
+day navigation to the authorized provider (otherwise the recovery surface;
+out-of-window dates use a narrow native day inspector). Focused routes keep the date in transient state for adjacent-day
 navigation; `record-utility` target `all-days` returns to the selected
 Records tab. Additional utility targets open native assistant entry,
 statement import, and Garmin settings. The host supplies exact Garmin
@@ -1206,8 +1216,9 @@ node to mount other providers' Today cards and suggestions, and native
 event quick-log controls using their own grants and action leases. The parent
 does not receive their data. The native shell retains foreground confirmations.
 
-Install `today-overview.nwx`, approve both read grants and select it as the
-Today provider. The native default remains available.
+`today-overview.nwx` supplies the bundled default Today provider; both read
+grants are approved on the fresh bundled install. Owner-installed alternatives
+require their own grants.
 
 `health-overview` is an installable full-page extension. It declares the
 31-day `read-health-series` scope (nutrition and weight) and requests an
@@ -1229,10 +1240,10 @@ use the ordinary capture editor and never commit without confirmation.
 | Source package | Example |
 |---|---|
 | `activity-journal` | Installable foreground metadata observer with reviewed receipt summaries in private tables |
-| `valuation-maintenance` | Independently selectable prices/rates, source versions and audit archive |
-| `recorded-net-worth` | Independently selectable historical snapshot archive, immutable detail and missing-FX gaps |
-| `asset-overview` | Built-in paginated portfolio, object details, archived accounts and closed holdings; optional Assets tab provider |
-| `asset-history` | Independently selectable full estimated asset history, exact comparisons and attribution |
+| `valuation-maintenance` | Default bundled feature provider: prices/rates, source versions and audit archive |
+| `recorded-net-worth` | Default bundled feature provider: historical snapshot archive, immutable detail and missing-FX gaps |
+| `asset-overview` | Default Assets provider: paginated portfolio, object details, archived accounts and closed holdings |
+| `asset-history` | Default bundled feature provider: full estimated asset history, exact comparisons and attribution |
 | `budget-spending` | Built-in spending page, live ledger query and budget proposal; optional Review tab provider |
 | `caffeine` | Coffee event estimate, private settings, assistant tool |
 | `ccb-import` | Exact CCB CSV statement reader |
@@ -1244,10 +1255,10 @@ use the ordinary capture editor and never commit without confirmation.
 | `health-overview` | Installable health observation and owner-confirmed weight draft |
 | `merchant-rules` | Selected statement-row enrichment with an explicit merchant rule |
 | `public-reference-search` | Installable owner-consented public search and bounded inert reference leads |
-| `today-overview` | Installable Today tab provider, daily summaries, pending confirmation, device workflows and scoped timeline |
-| `records-overview` | Installable Records tab provider with date/kind/search filters, exact detail and native actions |
+| `today-overview` | Default bundled Today provider, daily summaries, pending confirmation, device workflows and scoped timeline |
+| `records-overview` | Default bundled Records provider with date/kind/search filters, exact detail and native actions |
 | `review-note-ai` | Installable consented model task and optional owner-confirmed review note draft |
-| `review-overview` | Installable Review tab provider, exact period summaries and native drill-down workflows |
+| `review-overview` | Default bundled Review provider, exact period summaries and native drill-down workflows |
 | `scoped-analysis` | Scoped Review, holding and saved-record snapshot views |
 | `supplement-tracker` | Event kinds and daily progress, also used by the assistant proposal preview |
 | `typed-charts` | Synthetic views demonstrating the native chart vocabulary |

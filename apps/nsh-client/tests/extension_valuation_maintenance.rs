@@ -144,33 +144,20 @@ fn seed(dir: &Path) -> rusqlite::Connection {
 fn standalone_valuation_provider_has_exact_pages_and_native_rate_task() -> Result<(), String> {
     let dir = tempfile::tempdir().unwrap();
     let db = seed(dir.path());
-    let (mut app, storage) = start_in(Some(dir.path()), Vec::new(), None);
+    let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
     manager(&mut app)?;
-    app.on_pick(|_| {
-        vec![PickedFile::new(
-            "valuation-maintenance.nwx",
-            "application/json",
-            ImageData::new(navi_extensions::examples::VALUATION_MAINTENANCE.to_vec()),
-        )]
-    });
-    app.press("Import from file")?;
-    app.wait_for("text:Review extension")?;
-    app.press("Install and enable")?;
     provider(&mut app)?;
-    assert!(!db.query_row("SELECT granted FROM ext_grants WHERE ext='valuation-maintenance' AND permission='read-valuation-records'",[],|r|r.get::<_,bool>(0)).unwrap());
-    app.press("Use for prices and rates")?;
-    app.wait_for("Restore native prices and rates")?;
-    assert!(storage.entries()["extension.providers.v3"].contains("valuation-maintenance"));
+    assert!(db.query_row("SELECT granted FROM ext_grants WHERE ext='valuation-maintenance' AND permission='read-valuation-records'",[],|r|r.get::<_,bool>(0)).unwrap());
+    app.press("text:/^Read valuation records/")?;
     back_to_assets(&mut app)?;
-    app.press("label:/^Valuation source/")?;
-    app.wait_for("text:Prices & rates")?;
+    action(&mut app, "tool-prices-and-rates")?;
+    app.wait_for("id:provider-unavailable")?;
     app.press("label:Back")?;
     manager(&mut app)?;
     provider(&mut app)?;
     app.press("text:/^Read valuation records/")?;
     back_to_assets(&mut app)?;
-    assert!(!app.shows("Use default page"), "Assets remains native");
-    app.press("label:/^Valuation source/")?;
+    action(&mut app, "tool-prices-and-rates")?;
     app.wait_for("text:价格与汇率")?;
     app.wait_for("text:USD → CNY")?;
     app.wait_for("id:extension-sparkline")?;
@@ -215,9 +202,10 @@ fn standalone_valuation_provider_has_exact_pages_and_native_rate_task() -> Resul
     action(&mut app, "changes-next")?;
     app.wait_for("id:extension-action-changes-prev")?;
     app.press("label:Back")?;
-    app.press("label:/^Alpha Fund, /")?;
-    app.wait_for("label:Record trade")?;
-    app.press("Price history")?;
+    app.wait_for("Alpha Fund")?;
+    app.press("Alpha Fund")?;
+    app.wait_for("text:持仓详情")?;
+    action(&mut app, "holding-price-history")?;
     app.wait_for("text:价格与汇率")?;
     app.wait_for("text:Alpha Fund")?;
     assert!(!app.shows("Beta Fund"));
@@ -231,8 +219,7 @@ fn standalone_valuation_provider_has_exact_pages_and_native_rate_task() -> Resul
     provider(&mut app)?;
     app.press("text:/^Read valuation records/")?;
     back_to_assets(&mut app)?;
-    app.scroll("text:Holdings", Points(550.0))?;
-    app.press("label:/^Valuation source/")?;
-    app.wait_for("text:Prices & rates")?;
+    action(&mut app, "tool-prices-and-rates")?;
+    app.wait_for("id:provider-unavailable")?;
     Ok(())
 }

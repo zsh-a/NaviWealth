@@ -414,11 +414,6 @@ export default defineContracts([
                       action: "history-snapshots",
                       type: "button",
                     },
-                    {
-                      label: "打开原生资产变化",
-                      action: "history-native",
-                      type: "button",
-                    },
                   ],
                 },
               ],
@@ -1707,11 +1702,6 @@ export default defineContracts([
                     {
                       label: "查看净值快照",
                       action: "history-snapshots",
-                      type: "button",
-                    },
-                    {
-                      label: "打开原生资产变化",
-                      action: "history-native",
                       type: "button",
                     },
                   ],

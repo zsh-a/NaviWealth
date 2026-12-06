@@ -336,11 +336,6 @@ export default defineContracts([
                   },
                   type: "button",
                 },
-                {
-                  label: "打开原生列表",
-                  action: "archive-native",
-                  type: "button",
-                },
               ],
             },
           },

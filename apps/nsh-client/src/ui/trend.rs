@@ -5,7 +5,7 @@ use crate::{
     i18n::{s, statement_import::copy},
 };
 use jiff::civil::Date;
-use navi_finance::{currency::Currency, holdings};
+use navi_finance::currency::Currency;
 use nsh_base::{OpenChangeReason, SelectEvent, SelectItem};
 use nsh_core::prelude::*;
 
@@ -16,25 +16,19 @@ pub type Point = (Date, Option<i64>);
 
 #[derive(Clone, Copy)]
 pub enum Unit {
-    Money,
     Price(Currency),
-    Rate,
 }
 
 impl Unit {
     fn last_record_label(self) -> &'static str {
         match self {
             Self::Price(_) => copy("Last quote", "最近报价"),
-            Self::Rate => copy("Last rate", "最近汇率"),
-            Self::Money => copy("Last valuation", "最近估值"),
         }
     }
 
     fn format(self, n: i64) -> String {
         match self {
-            Self::Money => currency::format(n, Currency::CNY),
             Self::Price(c) => currency::unit_price(n, c),
-            Self::Rate => holdings::format_units(n),
         }
     }
 }
@@ -120,7 +114,7 @@ impl ChartDates {
     }
 
     /// Use an existing control if it already covers the comparison's observations.
-    fn comparison_control(self, unit: Unit) -> Option<Window> {
+    fn comparison_control(self) -> Option<Window> {
         let (from, to) = self.comparison?;
         let regular = [
             Window::Month,
@@ -128,14 +122,11 @@ impl ChartDates {
             Window::All,
             Window::Quarter,
             Window::Year,
-            Window::YearToDate,
         ]
         .into_iter()
         .find(|w| {
             let (start, end) = self.bounds(*w);
-            (*w != Window::YearToDate || matches!(unit, Unit::Money))
-                && start.max(self.earliest) == from
-                && end == to
+            start.max(self.earliest) == from && end == to
         });
         Some(regular.unwrap_or(Window::Comparison { from, to }))
     }
@@ -185,7 +176,7 @@ pub(crate) fn chart_from(
                 .text_color(color::INK)
                 .role(AccessibilityRole::Header),
         )
-        .child(period_picker(unit, window, dates, selection))
+        .child(period_picker(window, dates, selection))
         .child(dynamic(move || {
             let (from, to) = dates.bounds(window.get());
             data.with(|points| {
@@ -225,12 +216,11 @@ pub(crate) fn chart_from(
 
 /// The same controls serve plots, compact single prices and empty periods.
 pub(crate) fn period_picker(
-    unit: Unit,
     window: Signal<Window>,
     dates: ChartDates,
     selection: Option<Signal<Option<Date>>>,
 ) -> AnyElement {
-    let comparison = dates.comparison_control(unit);
+    let comparison = dates.comparison_control();
     let active = move || match window.get() {
         w @ Window::Comparison { .. } => comparison.unwrap_or(w),
         w => w,
@@ -247,7 +237,6 @@ pub(crate) fn period_picker(
         comparison
             .filter(|w| matches!(w, Window::Comparison { .. }))
             .into_iter()
-            .chain(matches!(unit, Unit::Money).then_some(Window::YearToDate))
             .chain([Window::Year, Window::All])
             .collect::<Vec<_>>(),
     );
@@ -466,13 +455,13 @@ mod tests {
     fn TrendProbe() -> impl IntoElement {
         let day = Day(jiff::civil::date(2026, 11, 20));
         series(
-            "Net worth".into(),
+            "Unit price".into(),
             &[
-                (day.plus_days(-2).0, Some(100)),
+                (day.plus_days(-2).0, Some(1_000_000)),
                 (day.plus_days(-1).0, None),
-                (day.0, Some(-200)),
+                (day.0, Some(2_000_000)),
             ],
-            Unit::Money,
+            Unit::Price(Currency::CNY),
             day.plus_days(-2).0,
             day.0,
             Window::Month,
@@ -570,9 +559,9 @@ mod tests {
         let window = signal(Window::Month);
         view()
             .child(chart(
-                "Net worth".into(),
+                "Unit price".into(),
                 vec![(today, Some(5_000))],
-                Unit::Money,
+                Unit::Price(Currency::CNY),
                 window,
                 today,
             ))
@@ -596,9 +585,9 @@ mod tests {
             .unwrap();
         let trigger = "id:trend-period-more";
         app.press(trigger).unwrap();
-        app.wait_for("text:YTD").unwrap();
+        app.wait_for("text:All").unwrap();
         app.back().unwrap();
-        app.wait_for_gone("text:YTD", std::time::Duration::from_secs(2))
+        app.wait_for_gone("text:All", std::time::Duration::from_secs(2))
             .unwrap();
         app.wait_for("Current Month").unwrap();
         app.press(trigger).unwrap();
@@ -640,7 +629,7 @@ mod tests {
             comparison: Some((earliest, today)),
         };
         view()
-            .child(period_picker(Unit::Money, window, dates, None))
+            .child(period_picker(window, dates, None))
             .child(text(move || format!("Current {:?}", window.get())))
     }
 
@@ -652,12 +641,10 @@ mod tests {
             earliest: jiff::civil::date(2025, 8, 1),
             comparison: Some((jiff::civil::date(2026, 4, 12), today)),
         };
-        view().items_end().p_2().child(period_picker(
-            Unit::Money,
-            signal(Window::Month),
-            dates,
-            None,
-        ))
+        view()
+            .items_end()
+            .p_2()
+            .child(period_picker(signal(Window::Month), dates, None))
     }
 
     #[test]
@@ -668,7 +655,7 @@ mod tests {
             platform::{Locale, LocaleSettings, Os},
         };
         let mut app = Headless::start(EngineConfig::new(Root::of::<FullMenu>())).unwrap();
-        for (language, title) in [("zh-CN", "今年以来"), ("en", "Comparison")] {
+        for (language, title) in [("zh-CN", "本次对比"), ("en", "Comparison")] {
             let locale = Locale::parse(language).unwrap();
             for (width, scale) in [(390.0, 1.0), (320.0, 1.0), (320.0, 1.8)] {
                 app.set_environment("desktop language and type size", |e| {
@@ -733,16 +720,16 @@ mod tests {
     #[test]
     fn keyboard_and_touch_inspect_the_same_gap_without_inventing_a_value() {
         let mut app = Headless::start(EngineConfig::new(Root::of::<TrendProbe>())).unwrap();
-        app.wait_for("text:−¥2.00").unwrap();
+        app.wait_for("text:¥2").unwrap();
         app.set_environment("desktop keyboard", |e| e.os = nsh_core::platform::Os::Linux)
             .unwrap();
         app.press_key("tab").unwrap();
         app.press_key("home").unwrap();
-        app.wait_for("text:¥1.00").unwrap();
+        app.wait_for("text:¥1").unwrap();
         app.press_key("right").unwrap();
         app.wait_for("text:—").unwrap();
         app.press_key("end").unwrap();
-        app.wait_for("text:−¥2.00").unwrap();
+        app.wait_for("text:¥2").unwrap();
         app.drag_and_hold(
             "id:trend-inspector",
             nsh_core::geometry::point(px(1.0), px(0.0)),

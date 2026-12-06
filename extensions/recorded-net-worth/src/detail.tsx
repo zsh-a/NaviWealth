@@ -1,7 +1,7 @@
 import { formatMillionths, formatNativeAmount } from "../../sdk/format";
 // biome-ignore lint/correctness/noUnusedImports: NSH transforms native JSX into NaviUI.h calls.
 import * as NaviUI from "../../sdk/ui";
-import { missingLabel, NativeDetail, Pager, sourceLabel, summaryValue } from "./common";
+import { missingLabel, Pager, sourceLabel, summaryValue } from "./common";
 
 type Detail = NaviExtension.SnapshotDetailResult;
 
@@ -118,7 +118,6 @@ export function DetailPage({ data }: { data: Detail }): JSX.Element {
       <Balances page={data.balances} />
       <Holdings page={data.holdings} />
       <Rates rates={data.rates} />
-      <NativeDetail />
     </stack>
   );
 }

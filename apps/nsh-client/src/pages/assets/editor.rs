@@ -125,10 +125,6 @@ fn guarded(
 
 /// Edit the name and purpose of an existing account. Its accounting side and
 /// currency are fixed; opening and reconciliation use the balance sheet.
-pub fn account_editor(open: Signal<bool>, own: Signal<Account>) -> impl IntoElement {
-    account_editor_after_close(open, own, || {})
-}
-
 pub(super) fn account_editor_after_close(
     open: Signal<bool>,
     own: Signal<Account>,
@@ -349,14 +345,6 @@ struct Preview {
     day: Day,
     book: i64,
     actual: i64,
-}
-
-pub fn balance_editor(
-    open: Signal<bool>,
-    own: Signal<Account>,
-    opening: Signal<bool>,
-) -> impl IntoElement {
-    balance_editor_after_close(open, own, opening, || {})
 }
 
 pub(super) fn balance_editor_after_close(

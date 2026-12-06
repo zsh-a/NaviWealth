@@ -32,7 +32,14 @@ fn page(
                             .gap_4()
                             .child(body),
                     ),
-                ),
+                )
+                // A pushed native navigation surface does not share home's
+                // overlay. Mirror the same timed Undo here while no task
+                // sheet covers it; the home host still owns the deadline.
+                .child(when(
+                    || !crate::pages::record_actions::overlay_open(),
+                    || crate::ui::toast::toast_view(|| safe_area().bottom.0 + 12.0),
+                )),
         )
 }
 
@@ -643,8 +650,13 @@ mod enabled {
     ) -> AnyElement {
         use extensions::providers;
         let label_id = id.clone();
+        let current_default = id == key.default_id();
+        let disabled_id = id.clone();
         Btn::secondary()
             .label(move || title(providers::selected(key).as_deref() == Some(&label_id)).into())
+            .disabled(move || {
+                current_default && providers::selected(key).as_deref() == Some(&disabled_id)
+            })
             .on_press(move || {
                 let next =
                     (providers::selected(key).as_deref() != Some(&id)).then_some(id.as_str());
@@ -659,13 +671,18 @@ mod enabled {
         id: String,
         error: Signal<Option<String>>,
     ) -> AnyElement {
+        let bundled = id == extensions::providers::ProviderKey::tab(tab).default_id();
         provider_choice(
             extensions::providers::ProviderKey::tab(tab),
             id,
             error,
             move |chosen| {
                 if chosen {
-                    copy("Restore default page", "恢复默认页面").to_owned()
+                    if bundled {
+                        copy("Current default provider", "当前默认提供者").to_owned()
+                    } else {
+                        copy("Use built-in provider", "使用内置提供者").to_owned()
+                    }
                 } else {
                     format!(
                         "{} · {}",
@@ -682,22 +699,22 @@ mod enabled {
         error: Signal<Option<String>>,
     ) -> AnyElement {
         use extensions::providers::ProviderKey;
+        let bundled = id == key.default_id();
         provider_choice(key, id, error, move |chosen| {
-            match key {
-                ProviderKey::ValuationMaintenance if chosen => {
-                    copy("Restore native prices and rates", "恢复原生价格与汇率")
+            if chosen {
+                return if bundled {
+                    copy("Current default provider", "当前默认提供者")
+                } else {
+                    copy("Use built-in provider", "使用内置提供者")
                 }
+                .into();
+            }
+            match key {
                 ProviderKey::ValuationMaintenance => {
                     copy("Use for prices and rates", "用于价格与汇率")
                 }
-                ProviderKey::NetWorthSnapshots if chosen => {
-                    copy("Restore native net worth snapshots", "恢复原生净值快照")
-                }
                 ProviderKey::NetWorthSnapshots => {
                     copy("Use for net worth snapshots", "用于净值快照")
-                }
-                ProviderKey::AssetHistory if chosen => {
-                    copy("Restore native asset history", "恢复原生资产变化")
                 }
                 ProviderKey::AssetHistory => copy("Use for asset history", "用于资产变化"),
                 _ => unreachable!("standalone feature choice"),
@@ -1146,13 +1163,88 @@ mod enabled {
                             let bundled = name.is_some();
                             card().p_3().gap_2()
                                 .child(text(name.unwrap_or_else(|| id.clone())).typo(Type::Body).text_color(color::INK))
-                                .child(note(copy("Outdated package format. Review a replacement before enabling it.", "扩展包格式已过期。请审查替换版本后再启用。")))
+                                .child(note(copy("Package missing or incompatible. Review a replacement before enabling it.", "扩展包缺失或不兼容，请审查替换版本后再启用。")))
                                 .child(Btn::tonal().label(move || if bundled {copy("Review replacement", "审查替换版本")} else {copy("Import replacement", "导入替换版本")}.into()).busy(move || ui.busy.get()).on_press(move || if bundled {ui.bundled_recovery(id.clone())} else {ui.pick(Some(id.clone()))}))
                         },
                     )))
                     .child(Btn::primary().icon(Icon::Conversation).label(||copy("Create with AI","用 AI 制作").into()).disabled(move||ui.busy.get()).on_press(||crate::pages::assistant::ask(copy("Create an extension that ","制作一个扩展，用来"))))
                     .child(Btn::secondary().icon(Icon::Archive).label(|| copy("Import from file", "从文件导入").into()).busy(move || ui.busy.get()).on_press(move || ui.pick(None))).into_element()
             })))
+    }
+
+    /// The shell can recover a disabled, revoked or removed provider without
+    /// retaining a second implementation of its business page.
+    pub fn provider_recovery(key: extensions::providers::ProviderKey) -> AnyElement {
+        dynamic(move || {
+            let id = key.default_id();
+            let installed = extensions::get(id);
+            if installed
+                .as_ref()
+                .is_some_and(|ext| ext.enabled && !ext.ready && !ext.check_failed)
+            {
+                return note(copy("Preparing extension…", "正在准备扩展…")).into_element();
+            }
+            view()
+                .test_id("provider-unavailable")
+                .gap_3()
+                .child(
+                    card()
+                        .p_4()
+                        .gap_3()
+                        .child(
+                            text(copy("Feature provider unavailable", "功能提供者不可用"))
+                                .typo(Type::Headline)
+                                .text_color(color::INK),
+                        )
+                        .child(note(copy(
+                            "Enable the built-in provider or review its permissions to continue.",
+                            "请启用内置提供者或检查权限后继续。",
+                        )))
+                        .child(
+                            Btn::primary()
+                                .label(move || {
+                                    if installed.is_some() {
+                                        copy("Manage extension", "管理扩展")
+                                    } else {
+                                        copy("Manage extensions", "管理扩展列表")
+                                    }
+                                    .into()
+                                })
+                                .on_press(move || {
+                                    if extensions::get(id).is_some() {
+                                        nav::push(Route::ExtensionDetail(id.into()));
+                                    } else {
+                                        nav::push(Route::Extensions);
+                                    }
+                                }),
+                        ),
+                )
+                .into_element()
+        })
+        .into_element()
+    }
+
+    pub fn provider_recovery_page(
+        kind: navi_extensions::EntryPointKind,
+        params: std::collections::BTreeMap<String, navi_extensions::RouteParam>,
+    ) -> NavPage {
+        page(
+            || copy("Extension provider", "扩展提供者").into(),
+            nav::pop,
+            view()
+                .gap_3()
+                .child(provider_recovery(
+                    extensions::providers::ProviderKey::for_entry(kind),
+                ))
+                .child(
+                    Btn::secondary()
+                        .label(|| copy("Try again", "重试").into())
+                        .on_press(move || {
+                            nav::pop();
+                            nav::open_semantic_or_recovery(kind, params.clone());
+                        }),
+                ),
+        )
     }
 
     fn permission_choices(
@@ -1991,6 +2083,6 @@ mod enabled {
 pub use enabled::{
     content_page as extension_content_page, detail_page as extension_detail_page,
     feature_page as extension_feature_page, management_page as extensions_page,
-    proposal_page as extension_proposal_page,
+    proposal_page as extension_proposal_page, provider_recovery, provider_recovery_page,
 };
 pub(crate) use enabled::{permission_description, slot_label, tab_label};

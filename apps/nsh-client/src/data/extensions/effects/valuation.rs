@@ -313,7 +313,7 @@ pub(super) fn changes(
     })
 }
 
-fn original_scope(scope: &Scope) -> Result<(Option<String>, Option<Currency>), String> {
+fn require_global_scope(scope: &Scope) -> Result<(), String> {
     let Scope::Feature { params, .. } = scope else {
         return Err("Valuation action requires its selected page.".into());
     };
@@ -325,26 +325,21 @@ fn original_scope(scope: &Scope) -> Result<(Option<String>, Option<Currency>), S
     let currency = text("currency")?;
     let security = (!security.is_empty()).then(|| security.to_owned());
     validate_security(security.as_deref())?;
-    let currency = (!currency.is_empty())
-        .then(|| foreign(currency))
-        .transpose()?;
-    Ok((security, currency))
+    if security.is_some() {
+        return Err("A holding archive cannot change exchange rates.".into());
+    }
+    if !currency.is_empty() {
+        foreign(currency)?;
+    }
+    Ok(())
 }
 
 pub(super) fn action(scope: &Scope, target: &ValuationAction) -> Result<(), String> {
     if let Some((currency, from, to)) = historical_scope(scope) {
         return historical_action(currency, from, to, target);
     }
-    let (security, initial_currency) = original_scope(scope)?;
-    if matches!(target, ValuationAction::NativeDetail {}) {
-        nav::open_native_valuation(security, initial_currency);
-        return Ok(());
-    }
-    if security.is_some() {
-        return Err("A holding archive cannot change exchange rates.".into());
-    }
+    require_global_scope(scope)?;
     match target {
-        ValuationAction::NativeDetail {} => unreachable!("handled native route"),
         ValuationAction::EditRate { currency, day } => {
             let currency = foreign(currency)?;
             let date = day.parse::<Date>().map_err(|e| e.to_string())?;
@@ -394,7 +389,6 @@ fn historical_action(
     target: &ValuationAction,
 ) -> Result<(), String> {
     match target {
-        ValuationAction::NativeDetail {} => nav::open_native_historical_rate(currency, from, to),
         ValuationAction::EditHistoricalRate { day } => {
             let date = day.parse::<Day>().map_err(|e| e.to_string())?;
             if date.to_string() != *day || !(from..=to).contains(&date) {

@@ -26,7 +26,8 @@ fn text() -> String {
 }
 fn enter(app: &mut Headless) -> Result<(), String> {
     app.press("label:Records")?;
-    app.press("Import statement")?;
+    app.wait_for("text:导入账单")?;
+    app.press("text:导入账单")?;
     Ok(())
 }
 #[test]
@@ -36,6 +37,7 @@ fn picker_review_resumes_and_confirmation_remembers_mapping_only_once() -> Resul
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), Some(network.clone()));
     pick(&mut app, "alipay.csv", &text());
     enter(&mut app)?;
+    app.wait_for("Choose statement file")?;
     app.press("Choose statement file")?;
     app.wait_for("text:/^alipay.csv · /")?;
     app.press("label:Map 余额")?;
@@ -81,7 +83,9 @@ fn picker_review_resumes_and_confirmation_remembers_mapping_only_once() -> Resul
     );
     app.press("Done")?;
     pick(&mut app, "alipay.csv", &text());
-    app.press("Import statement")?;
+    app.wait_for("text:导入账单")?;
+    app.press("text:导入账单")?;
+    app.wait_for("Choose statement file")?;
     app.press("Choose statement file")?;
     app.wait_for("text:/Already imported/")?;
     assert!(app.shows("Import 0"));
@@ -100,9 +104,11 @@ fn pdf_and_cancelled_picker_never_make_financial_drafts() -> Result<(), String> 
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
     enter(&mut app)?;
     app.on_pick(|_| Vec::new());
+    app.wait_for("Choose statement file")?;
     app.press("Choose statement file")?;
     app.wait_for("Choose statement file")?;
     pick(&mut app, "card.pdf", "%PDF-1.7");
+    app.wait_for("Choose statement file")?;
     app.press("Choose statement file")?;
     app.wait_for("text:/^Cannot read this statement/")?;
     let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
@@ -118,6 +124,7 @@ fn review_filters_keep_original_row_selection_and_do_not_preselect_possible_dupl
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
     pick(&mut app, "first.csv", &text());
     enter(&mut app)?;
+    app.wait_for("Choose statement file")?;
     app.press("Choose statement file")?;
     app.wait_for("text:/^first.csv · /")?;
     app.press("label:Map 余额")?;
@@ -138,6 +145,7 @@ fn review_filters_keep_original_row_selection_and_do_not_preselect_possible_dupl
         );
     pick(&mut app, "second.csv", &second);
     enter(&mut app)?;
+    app.wait_for("Choose statement file")?;
     app.press("Choose statement file")?;
     app.wait_for("text:/^second.csv · /")?;
     app.wait_for("Import 1")?;

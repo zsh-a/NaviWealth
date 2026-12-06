@@ -61,10 +61,6 @@ export function Denied(): JSX.Element {
   );
 }
 
-export function NativeDetail(): JSX.Element {
-  return <button label="打开原生净值快照" action="native-detail" />;
-}
-
 export function Pager({
   page,
   prefix,

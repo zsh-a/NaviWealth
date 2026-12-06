@@ -87,7 +87,6 @@ pub enum AccountAction {
     BackfillOpening {},
     EditAccount {},
     Record {},
-    NativeDetail {},
     OpenTransaction { id: String, day: String },
 }
 

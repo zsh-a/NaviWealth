@@ -22,13 +22,8 @@ use crate::domain::{format, meal::Day, nutrition::ExtraNutrients, recognition::L
 pub struct Strings {
     pub lang: Lang,
     // Holdings
-    pub asset_history: &'static str,
-    pub closed_holdings: &'static str,
-    pub no_closed_holdings: &'static str,
     pub cash_accounts: &'static str,
     pub debt_accounts: &'static str,
-    pub valuation_recorded: &'static str,
-    pub valuation_book: &'static str,
     pub value_range: &'static str,
     pub holdings: &'static str,
     pub security_name: &'static str,
@@ -55,7 +50,6 @@ pub struct Strings {
     pub price_date: &'static str,
     pub manual_source: &'static str,
     pub unpriced: &'static str,
-    pub holding_closed: &'static str,
     pub fee: &'static str,
     pub cash_account: &'static str,
     pub dividend_amount: &'static str,
@@ -66,18 +60,11 @@ pub struct Strings {
     pub holding_duplicate: &'static str,
     pub holding_delete_title: &'static str,
     pub holding_delete_body: &'static str,
-    pub portfolio_basis: &'static str,
-    pub portfolio_net: &'static str,
     pub remove_trade: &'static str,
     // Assets
     pub save_account_changes: &'static str,
     pub view_account: &'static str,
     pub assets: &'static str,
-    pub total_assets: &'static str,
-    pub total_debt: &'static str,
-    pub assets_empty: &'static str,
-    pub assets_basis: &'static str,
-    pub account_unchecked: &'static str,
     pub account_balance: &'static str,
     pub account_debt: &'static str,
     pub check_balance: &'static str,
@@ -94,8 +81,6 @@ pub struct Strings {
     pub balance_changed: &'static str,
     pub opening_balance: &'static str,
     pub balance_adjustment: &'static str,
-    pub account_activity: &'static str,
-    pub account_activity_empty: &'static str,
     pub edit_account: &'static str,
     pub account_updated: &'static str,
     pub account_exists: &'static str,
@@ -110,7 +95,6 @@ pub struct Strings {
     pub capture_need_destination: &'static str,
     pub capture_payee: &'static str,
     pub capture_prompt: &'static str,
-    pub capture_photo: &'static str,
     pub capture_review: &'static str,
     pub capture_reading: &'static str,
     pub capture_edit_amount: &'static str,
@@ -179,15 +163,11 @@ pub struct Strings {
     pub appearance_light: &'static str,
     pub appearance_dark: &'static str,
     pub kcal: &'static str,
-    pub kcal_today: &'static str,
     pub protein: &'static str,
     pub carbs: &'static str,
     pub fat: &'static str,
-    pub nothing_logged: &'static str,
     pub meals: &'static str,
-    pub empty_today: &'static str,
     pub empty_day: &'static str,
-    pub setup_title: &'static str,
     pub breakfast: &'static str,
     pub lunch: &'static str,
     pub dinner: &'static str,
@@ -209,19 +189,12 @@ pub struct Strings {
     pub delete_meal: &'static str,
     pub records: &'static str,
     pub review: &'static str,
-    pub new_entry: &'static str,
     pub log_weight: &'static str,
-    pub tap_to_log: &'static str,
     pub resting: &'static str,
-    pub todays_records: &'static str,
-    pub spent_today: &'static str,
-    pub intake_hint: &'static str,
     pub capture_choose_category: &'static str,
-    pub all_records: &'static str,
     pub show_earlier: &'static str,
     pub no_records: &'static str,
     pub meal_day: &'static str,
-    pub to_confirm: &'static str,
     pub previous_day: &'static str,
     pub next_day: &'static str,
     pub all_days: &'static str,
@@ -242,9 +215,6 @@ pub struct Strings {
     pub delete_weight: &'static str,
     pub save_weight: &'static str,
     pub body_fat: &'static str,
-    pub weight_only_days: &'static str,
-    pub expand_records: &'static str,
-    pub collapse_records: &'static str,
     pub seven_days: &'static str,
     pub body_metrics: &'static str,
     pub body_more: &'static str,
@@ -296,7 +266,6 @@ pub struct Strings {
     pub body_battery: &'static str,
     pub steps: &'static str,
     pub stress: &'static str,
-    pub garmin_burn: &'static str,
     pub total_burn: &'static str,
     pub active_burn: &'static str,
     pub resting_burn: &'static str,
@@ -325,7 +294,6 @@ pub struct Strings {
     pub update_never: &'static str,
     pub update_failed: &'static str,
     pub update_note: &'static str,
-    pub intake: &'static str,
     pub trend_average: &'static str,
     pub weight_week: &'static str,
     pub recovery: &'static str,
@@ -412,7 +380,6 @@ pub struct Strings {
     pub hide_key: &'static str,
     pub test_connection: &'static str,
     pub kcal_per_logged_day: &'static str,
-    pub net_change_30d: &'static str,
     pub chart_goal: &'static str,
     pub daily_goal: &'static str,
     pub goal_note: &'static str,
@@ -503,37 +470,6 @@ impl Strings {
             format!("WebDAV 服务器返回 {status}。")
         } else {
             format!("The WebDAV server answered {status}.")
-        }
-    }
-
-    /// `n` meals.
-    pub fn meal_count(&self, n: usize) -> String {
-        match (self.zh(), n) {
-            (true, _) => format!("{n} 餐"),
-            (false, 1) => "1 meal".to_owned(),
-            (false, _) => format!("{n} meals"),
-        }
-    }
-
-    /// Today's records header: how many (the day's spending is in the
-    /// summary card above).
-    pub fn records_summary(&self, n: usize, meals_only: bool) -> String {
-        match (meals_only, self.zh(), n) {
-            (true, _, _) => self.meal_count(n),
-            (false, true, _) => format!("{n} 条"),
-            (false, false, 1) => "1 record".to_owned(),
-            (false, false, _) => format!("{n} records"),
-        }
-    }
-
-    /// What is left of the goal, or how far past it the day is.
-    pub fn goal_status(&self, eaten: f64, goal: f64) -> String {
-        let left = goal - eaten;
-        match (self.zh(), left >= 0.0) {
-            (true, true) => format!("还剩 {} 千卡", format::kcal(left)),
-            (true, false) => format!("超出 {} 千卡", format::kcal(-left)),
-            (false, true) => format!("{} kcal left", format::kcal(left)),
-            (false, false) => format!("{} kcal over", format::kcal(-left)),
         }
     }
 
@@ -687,19 +623,6 @@ impl Strings {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn both_languages_read_naturally() {
-        let (en, zh) = (strings(Lang::En), strings(Lang::Zh));
-        assert_eq!(en.meal_count(1), "1 meal");
-        assert_eq!(en.meal_count(3), "3 meals");
-        assert_eq!(en.records_summary(1, false), "1 record");
-        assert_eq!(en.records_summary(3, false), "3 records");
-        assert_eq!(zh.records_summary(3, false), "3 条");
-        assert_eq!(zh.meal_count(3), "3 餐");
-        assert_eq!(en.goal_status(1240.0, 2000.0), "760 kcal left");
-        assert_eq!(zh.goal_status(2120.0, 2000.0), "超出 120 千卡");
-    }
 
     #[test]
     fn dates_and_day_titles() {

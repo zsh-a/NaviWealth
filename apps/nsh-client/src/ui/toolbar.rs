@@ -1,6 +1,4 @@
-//! Unified top-bar and corner action controls: light-surface circles, pills
-//! and multi-action clusters that echo the floating dock's precision while
-//! staying calm above scrolling content.
+//! Unified top-bar and corner action controls.
 
 use std::rc::Rc;
 
@@ -76,64 +74,4 @@ impl ToolbarIcon {
         )
         .child(icon(glyph, 19.0, color::INK))
     }
-}
-
-fn vertical_slop() -> EdgeInsets {
-    EdgeInsets {
-        top: px(BAR_SLOP),
-        right: px(0.0),
-        bottom: px(BAR_SLOP),
-        left: px(0.0),
-    }
-}
-
-/// A shared light-surface capsule joining two or more related header actions
-/// separated by crisp 0.5 pt vertical hairlines. Scales cleanly across pages
-/// without scattering loose ghost controls across the top-right corner.
-pub fn toolbar_cluster(items: Vec<AnyElement>) -> View {
-    toolbar_surface(
-        view()
-            .flex_row()
-            .items_center()
-            .min_h(px(BAR_CONTROL))
-            .rounded_full()
-            .overflow_hidden(),
-    )
-    .children(items.into_iter().enumerate().map(|(index, item)| {
-        view()
-            .flex_row()
-            .items_center()
-            .child((index > 0).then(|| {
-                view()
-                    .w(px(HAIRLINE))
-                    .h(px(18.0))
-                    .bg(color::LINE)
-                    .accessibility_elements_hidden(true)
-            }))
-            .child(item)
-    }))
-}
-
-/// An icon-only segment inside a [`toolbar_cluster`].
-pub fn cluster_icon(
-    glyph: Icon,
-    label: impl Fn() -> SharedString + 'static,
-    press: impl Fn() + 'static,
-) -> AnyElement {
-    button()
-        .on_press(press)
-        .accessibility_label(move || Some(label()))
-        .min_w(px(48.0))
-        .min_h(px(BAR_CONTROL))
-        .hit_slop(vertical_slop())
-        .px(px(12.0))
-        .items_center()
-        .justify_center()
-        .transition_colors()
-        .duration(motion::INSTANT)
-        .hover(|s| s.bg(color::SURFACE_2))
-        .active(|s| s.bg(color::SUNKEN))
-        .focus_visible(|s| s.outline(px(2.0)).outline_color(color::INK))
-        .child(icon(glyph, 18.0, color::INK))
-        .into_element()
 }

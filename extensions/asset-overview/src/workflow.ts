@@ -84,6 +84,19 @@ export function portfolioOutput(
       effect: { type: "command", command: { type: "open-page", route: "allocation", params: {} } },
     };
   }
+  if (event?.type === "action" && event.id === "retry-portfolio-quotes") {
+    return { effect: { type: "command", command: { type: "retry-portfolio-quotes" } } };
+  }
+  const currency = payload(event)?.currency;
+  if (
+    event?.type === "action" &&
+    (currency === "USD" || currency === "HKD") &&
+    event.id === `missing-rate-${currency.toLowerCase()}`
+  ) {
+    return {
+      effect: { type: "command", command: { type: "open-missing-portfolio-rate", currency } },
+    };
+  }
   const accountOffset = offset(api.state["account-offset"]);
   const holdingOffset = offset(api.state["holding-offset"]);
   const debtOffset = offset(api.state["debt-offset"]);

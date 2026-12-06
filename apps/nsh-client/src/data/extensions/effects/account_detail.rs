@@ -214,7 +214,6 @@ pub(super) fn action(id: &str, action: &AccountAction) -> Result<(), String> {
             active()?;
             crate::pages::assistant::ask(&format!("{} ", account.name()));
         }
-        AccountAction::NativeDetail {} => nav::open_native_account(id.to_owned()),
         AccountAction::OpenTransaction {
             id,
             day: expected_day,

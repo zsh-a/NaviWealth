@@ -129,6 +129,29 @@ pub struct PortfolioResult {
     pub unrealized: PortfolioGain,
     pub archived_account_count: u32,
     pub closed_holding_count: u32,
+    pub quote_refresh: PortfolioQuoteRefresh,
+    #[serde(deserialize_with = "required_nullable")]
+    pub comparison: Option<PortfolioComparison>,
+}
+
+/// Exact complete valuation endpoints, at most thirty calendar days apart.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PortfolioComparison {
+    pub from: String,
+    pub to: String,
+    pub start_minor: String,
+    pub end_minor: String,
+    pub change_minor: String,
+}
+
+/// The foreground quote request does not affect saved valuation amounts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum PortfolioQuoteRefresh {
+    Idle,
+    Loading,
+    Failed,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -474,6 +497,37 @@ impl PortfolioResult {
         {
             return Err("invalid portfolio totals or currency".into());
         }
+        if let Some(comparison) = &self.comparison {
+            let from = civil(&comparison.from).ok_or("invalid portfolio comparison day")?;
+            let days = day
+                .since(from)
+                .map_err(|_| "invalid portfolio comparison window")?
+                .get_days();
+            let start = comparison
+                .start_minor
+                .parse::<i64>()
+                .map_err(|_| "invalid comparison start")?;
+            let end = comparison
+                .end_minor
+                .parse::<i64>()
+                .map_err(|_| "invalid comparison end")?;
+            let change = comparison
+                .change_minor
+                .parse::<i64>()
+                .map_err(|_| "invalid comparison change")?;
+            if !(1..=30).contains(&days)
+                || comparison.to != self.day
+                || !self.has_values
+                || !self.missing_currencies.is_empty()
+                || comparison.end_minor != self.net_minor
+                || !exact_integer(&comparison.start_minor)
+                || !exact_integer(&comparison.change_minor)
+                || end.checked_sub(start) != Some(change)
+                || (days < 30 && change == 0)
+            {
+                return Err("invalid complete portfolio comparison".into());
+            }
+        }
         self.accounts.check()?;
         self.holdings.check()?;
         self.debts.check()?;
@@ -564,7 +618,7 @@ pub(crate) mod tests {
         json!({
             "day":"2026-12-06","currency":"CNY",
             "net_minor":"-9007199254740993","assets_minor":"1000","debt_minor":"9007199254741993",
-            "missing_currencies":["HKD"],"archived_account_count":3,"closed_holding_count":1,
+            "missing_currencies":["HKD"],"archived_account_count":3,"closed_holding_count":1,"quote_refresh":"idle","comparison":null,
             "debts":{"offset":0,"limit":16,"total":0,"items":[]},
             "cash_subtotal":{"minor":null,"missing_currencies":[]},
             "holdings_subtotal":{"minor":"1000","missing_currencies":[]},
@@ -582,6 +636,45 @@ pub(crate) mod tests {
                 "quote_source":null,"basis":"quote","fx_day":"2026-12-05","fx_source":"provider"
             }]}
         })
+    }
+
+    #[test]
+    fn portfolio_comparison_requires_complete_exact_current_endpoints() {
+        let mut value = serde_json::from_value::<PortfolioResult>(example()).unwrap();
+        value.missing_currencies.clear();
+        value.comparison = Some(PortfolioComparison {
+            from: "2026-11-06".into(),
+            to: value.day.clone(),
+            start_minor: "-9007199254740994".into(),
+            end_minor: value.net_minor.clone(),
+            change_minor: "1".into(),
+        });
+        assert!(value.check("2026-12-06").is_ok());
+        let wire = serde_json::to_value(&value).unwrap();
+        for (pointer, bad) in [
+            ("/comparison/from", json!("2026-11-05")),
+            ("/comparison/to", json!("2026-12-05")),
+            ("/comparison/change_minor", json!("2")),
+            ("/comparison/end_minor", json!("0")),
+            ("/missing_currencies", json!(["USD"])),
+            ("/has_values", json!(false)),
+        ] {
+            let mut changed = wire.clone();
+            *changed.pointer_mut(pointer).unwrap() = bad;
+            assert!(
+                serde_json::from_value::<PortfolioResult>(changed)
+                    .unwrap()
+                    .check("2026-12-06")
+                    .is_err(),
+                "{pointer}"
+            );
+        }
+        let mut comparison = value.comparison.clone().unwrap();
+        comparison.from = "2026-12-05".into();
+        comparison.start_minor = value.net_minor.clone();
+        comparison.change_minor = "0".into();
+        value.comparison = Some(comparison);
+        assert!(value.check("2026-12-06").is_err());
     }
 
     fn allocation_summary() -> PortfolioAllocationSummary {
@@ -861,7 +954,7 @@ pub(crate) mod tests {
             allocation:serde_json::from_value(json!({"total_minor":"480","debt_minor":"80","excluded_currencies":[],"negative_asset_accounts":0,
                 "by_type":[{"key":"bank","minor":"160","share_tenths":333,"member_count":16},{"key":"holdings","minor":"320","share_tenths":667,"member_count":16}],
                 "by_currency":[{"key":"USD","minor":"480","share_tenths":1000,"member_count":32}]})).unwrap(),
-            unrealized:PortfolioGain{minor:Some("160".into()),unavailable_count:0},archived_account_count:0,closed_holding_count:0,
+            unrealized:PortfolioGain{minor:Some("160".into()),unavailable_count:0},archived_account_count:0,closed_holding_count:0,quote_refresh:PortfolioQuoteRefresh::Idle,comparison:None,
         }
     }
 

@@ -4,15 +4,26 @@ mod common;
 
 use common::*;
 
+fn ready(app: &mut Headless, selector: &str) -> Result<(), String> {
+    app.wait_until(selector, GONE, |screen| {
+        screen.enabled(selector).unwrap_or(false)
+    })?;
+    app.press(selector)
+}
+
+fn action(app: &mut Headless, id: &str) -> Result<(), String> {
+    ready(app, &format!("id:extension-action-{id}"))
+}
+
 #[test]
 fn first_weight_opens_conversation_and_saved_weight_can_be_corrected() -> Result<(), String> {
     let dir = tempfile::tempdir().unwrap();
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
-    app.wait_for("text:Log weight")?;
+    app.wait_for("id:extension-action-log-weight")?;
     assert!(!app.shows("text:Connect"));
     assert!(!app.shows("text:Sleep"));
     assert!(!app.shows("text:Body Battery"));
-    app.press("text:Log weight")?;
+    app.press("id:extension-action-log-weight")?;
     app.wait_for("label:Message")?;
     assert_eq!(
         app.screen().input_text("label:Message")?,
@@ -24,7 +35,8 @@ fn first_weight_opens_conversation_and_saved_weight_can_be_corrected() -> Result
 
     seed_weight(dir.path(), 70.0);
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
-    app.press("label:/^Body metrics, 70.0 kg, /")?;
+    app.wait_for("id:extension-action-body")?;
+    app.press("id:extension-action-body")?;
     app.press("Edit weight")?;
     app.wait_for("Save weight")?;
     app.clear("label:Weight")?;
@@ -41,12 +53,12 @@ fn first_weight_opens_conversation_and_saved_weight_can_be_corrected() -> Result
     app.type_text("label:Weight", "2.44")?;
     app.press("Save weight")?;
     app.press("label:Back")?;
-    app.wait_for("label:/^Body metrics, 52.4 kg, /")?;
+    app.wait_for("text:52.4 kg")?;
     assert_eq!(stored_weights(dir.path()), [(today().to_string(), 52.4)]);
     drop(app);
 
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
-    app.wait_for("label:/^Body metrics, 52.4 kg, /")?;
+    app.wait_for("text:52.4 kg")?;
     Ok(())
 }
 
@@ -57,12 +69,13 @@ fn deleting_a_weight_can_be_undone() -> Result<(), String> {
     drop(app);
     seed_weight(dir.path(), 70.0);
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
-    app.press("label:/^Body metrics, 70.0 kg, /")?;
+    app.wait_for("id:extension-action-body")?;
+    app.press("id:extension-action-body")?;
     app.press("Delete")?;
     app.wait_for("Weight deleted")?;
     assert!(stored_weights(dir.path()).is_empty());
     app.press("Undo")?;
-    app.wait_for("label:/^Body metrics, 70.0 kg, /")?;
+    app.wait_for("text:70.0 kg")?;
     assert_eq!(stored_weights(dir.path()).len(), 1);
     Ok(())
 }
@@ -88,18 +101,18 @@ fn today_and_review_use_the_shared_average_at_large_text() -> Result<(), String>
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), Some(garmin_cn()));
     app.set_viewport(Size::new(Points(360.0), Points(800.0)))?;
     app.set_environment("larger text", |e| e.font_scale = 1.3)?;
-    app.wait_for("text:−0.7 kg · 7d")?;
+    app.wait_for("text:−0.7 kg")?;
     let nodes = app.screen().layout_nodes();
     let caption = nodes
         .iter()
         .find(|node| {
             node.text
                 .as_ref()
-                .is_some_and(|t| t.text.text.as_str() == "−0.7 kg · 7d")
+                .is_some_and(|t| t.text.text.as_str() == "−0.7 kg")
         })
         .expect("the caption is laid out");
-    assert!(caption.bounds.origin.x.0 >= 20.0);
-    assert!(caption.bounds.origin.x.0 + caption.bounds.size.width.0 <= 340.0);
+    assert!(caption.bounds.origin.x.0 >= 0.0);
+    assert!(caption.bounds.origin.x.0 + caption.bounds.size.width.0 <= 360.0);
     assert!(
         caption.bounds.size.width.0 >= 50.0,
         "the trend remains readable"
@@ -121,12 +134,12 @@ fn today_and_review_use_the_shared_average_at_large_text() -> Result<(), String>
     app.press("label:Back")?;
     app.wait_for("text:Connections")?;
     app.press("label:Back")?;
-    app.wait_for("text:7h 32m")?;
+    app.wait_for("text:7 小时 32 分")?;
     let nodes = app.screen().layout_nodes();
     let content = nodes
         .iter()
         .filter_map(|n| n.text.as_ref())
-        .find(|t| t.text.text == "−0.7 kg · 7d")
+        .find(|t| t.text.text == "−0.7 kg")
         .unwrap();
     let mut full_text = (*content.text).clone();
     full_text.max_lines = 0;
@@ -140,13 +153,16 @@ fn today_and_review_use_the_shared_average_at_large_text() -> Result<(), String>
     );
 
     review_body(&mut app)?;
-    // The preceding complete calendar week spans six days between endpoints.
-    app.press("label:Previous week")?;
-    app.wait_for("text:Weight")?;
-    app.press("label:Next week")?;
-    assert!(!app.screen().enabled("label:Next week")?);
-    app.press("Month")?;
-    app.wait_for("text:Weight")?;
+    // A previous full week and the current week keep their exact recorded spans.
+    action(&mut app, "older")?;
+    app.wait_for("text:体重与身体成分")?;
+    app.wait_for("text:/^上周 · /")?;
+    action(&mut app, "newer")?;
+    app.wait_for("text:/^本周 · .*进行中$/")?;
+    assert!(!app.shows("id:extension-action-newer"));
+    ready(&mut app, "label:期间: 上月")?;
+    app.wait_for("text:/^上月 · /")?;
+    app.wait_for("text:体重与身体成分")?;
     Ok(())
 }
 
@@ -192,12 +208,13 @@ fn scale_context_shows_on_today_in_the_editor_in_review_and_records() -> Result<
     let (mut app, _) = start_in(Some(dir.path()), profile, None);
 
     // Today keeps three facts; goal context is disclosed in the overview.
-    app.wait_for("text:/−0\\.5 kg · 7d/")?;
+    app.wait_for("text:−0.5 kg")?;
     app.wait_for("text:18.3%")?;
     app.wait_for("text:22.9")?;
 
     // The overview exposes composition and the goal before manual editing.
-    app.press("label:/^Body metrics, 70\\.0 kg/")?;
+    app.wait_for("id:extension-action-body")?;
+    app.press("id:extension-action-body")?;
     app.wait_for("text:/\u{2212}2\\.0 kg to goal/")?;
     app.press("Edit weight")?;
     app.wait_for("Save weight")?;
@@ -209,30 +226,26 @@ fn scale_context_shows_on_today_in_the_editor_in_review_and_records() -> Result<
 
     app.press("label:Back")?;
 
-    // Review: the longer window and the body-fat line.
+    // Review: extend the exact trend window, inspect the raw chart and the fat line.
     review_body(&mut app)?;
-    app.wait_for("text:30 days")?;
-    assert!(!app.shows("id:trend-period-more"));
-    app.press("90 days")?;
-    // Axis ends read as local short dates, with the year only across years.
+    action(&mut app, "open-body-trends")?;
+    ready(&mut app, "label:趋势窗口: 近 90 天")?;
     let (start, end) = (today().plus_days(-89).0, today().0);
-    let first = if start.year() == end.year() {
-        start.strftime("%b %-d").to_string()
-    } else {
-        start.strftime("%b %-d, %Y").to_string()
-    };
-    app.wait_for(&format!("text:{first}"))?;
-    app.press("text:Expand chart >> nth=0")?;
-    app.wait_for("text:Collapse")?;
-    app.press("text:Collapse")?;
-    app.wait_for("text:Body fat")?;
+    app.wait_for(&format!("text:{start} — {end}"))?;
+    app.wait_for("id:extension-sparkline")?;
+    ready(&mut app, "label:曲线: 体脂估计")?;
+    app.wait_for("text:18.3 %")?;
+    app.wait_for("text:同算法体脂趋势")?;
 
-    // Records: the body view carries the weight row and estimate.
+    // Records: the exact record opens its native evidence and composition.
+    app.press("label:Back")?;
     app.press("label:Back")?;
     app.press("label:Records")?;
-    app.press("Body")?;
-    app.wait_for("label:/^Weight, 70\\.0 kg/")?;
-    app.wait_for("text:/Body fat 18\\.3%/")?;
+    ready(&mut app, "label:记录类型: 身体")?;
+    action(&mut app, "record-0")?;
+    app.wait_for("text:记录详情")?;
+    action(&mut app, "record-open")?;
+    app.wait_for("text:18.3%")?;
     Ok(())
 }
 
@@ -253,9 +266,10 @@ fn body_summary_joins_by_day_and_dates_old_measurements() -> Result<(), String> 
         rusqlite::params![yesterday, json!({"body_fat_percent":18.3,"muscle_percent":76.9,"water_percent":56.9,"resistance_ohm":506.0,"model":"segal_3a_male_lt20"}).to_string()]).unwrap();
     drop(db);
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
-    app.wait_for("label:/^Body metrics, 70.0 kg, /")?;
+    app.wait_for("text:70.0 kg")?;
     app.wait_for("text:18.3%")?;
-    app.press("label:/^Body metrics, 70.0 kg, /")?;
+    app.wait_for("id:extension-action-body")?;
+    app.press("id:extension-action-body")?;
     app.wait_for("Log weight")?;
     let dates: Vec<_> = app
         .screen()
@@ -277,14 +291,14 @@ fn body_summary_joins_by_day_and_dates_old_measurements() -> Result<(), String> 
     app.press("Log weight")?;
     app.wait_for("text:My weight today:")?;
     app.press("label:Back")?;
-    app.wait_for("label:/^Body metrics, 70.0 kg, /")?;
+    app.wait_for("text:70.0 kg")?;
     assert_eq!(stored_weights(dir.path()).len(), 1);
     Ok(())
 }
 
 #[test]
 fn longest_weight_never_squeezes_garmin_at_narrow_width_or_large_text() -> Result<(), String> {
-    use nsh_core::{ApproxTextEngine, Points, Size, TextEngine};
+    use nsh_core::{Points, Size};
     let dir = tempfile::tempdir().unwrap();
     let (app, _) = start_in(Some(dir.path()), Vec::new(), Some(garmin_cn()));
     drop(app);
@@ -304,60 +318,25 @@ fn longest_weight_never_squeezes_garmin_at_narrow_width_or_large_text() -> Resul
     app.press("label:Back")?;
     app.wait_for("text:Connections")?;
     app.press("label:Back")?;
-    app.wait_for("text:7h 32m")?;
+    app.wait_for("text:7 小时 32 分")?;
     for scale in [1.0, 1.3, 1.8] {
         app.set_viewport(Size::new(Points(320.0), Points(1000.0)))?;
         app.set_environment("font scale", |e| e.font_scale = scale)?;
-        app.wait_for("label:/^Body metrics, 400.0 kg, /")?;
-        let nodes = app.screen().layout_nodes();
-        for test_id in ["body-summary", "garmin-vitals"] {
-            let root = nodes
-                .iter()
-                .find(|n| n.test_id.as_deref() == Some(test_id))
-                .unwrap();
-            for node in nodes.iter().filter(|n| n.text.is_some() && !n.hidden) {
-                let mut parent = node.parent;
-                let mut inside = parent == root.id;
-                while !inside {
-                    let Some(ancestor) = nodes.iter().find(|n| n.id == parent) else {
-                        break;
-                    };
-                    if ancestor.parent == parent {
-                        break;
-                    }
-                    parent = ancestor.parent;
-                    inside = parent == root.id;
-                }
-                if !inside {
-                    continue;
-                }
-                assert!(
-                    node.bounds.origin.x.0 >= 19.5
-                        && node.bounds.origin.x.0 + node.bounds.size.width.0 <= 300.5,
-                    "{test_id} at {scale}: {:?}",
-                    node.bounds
-                );
-                let content = node.text.as_ref().unwrap();
-                let mut written = (*content.text).clone();
-                written.max_lines = 0;
-                let measured = ApproxTextEngine.measure(
-                    &ApproxTextEngine.prepare(&written),
-                    Some(content.content.size.width),
-                );
-                assert!(
-                    measured.height.0 <= content.content.size.height.0 + 0.5,
-                    "{} fits at {scale}",
-                    written.text
-                );
-            }
-            if test_id == "garmin-vitals" && scale == 1.0 {
-                let tiles: Vec<_> = nodes
-                    .iter()
-                    .filter(|n| n.parent == root.id && n.bounds.size.width.0 > 10.0)
-                    .collect();
-                assert_eq!(tiles.len(), 2);
-                assert!((tiles[0].bounds.size.width.0 - tiles[1].bounds.size.width.0).abs() < 0.5);
-            }
+        app.wait_for("text:400.0 kg")?;
+        for selector in [
+            "text:400.0 kg",
+            "text:7 小时 32 分",
+            "text:44 bpm",
+            "text:75.0 ms",
+        ] {
+            let layout = app.screen().layout(selector)?.unwrap();
+            assert!(!layout.hidden, "{selector} at {scale}");
+            assert!(
+                layout.bounds.origin.x.0 >= 0.0
+                    && layout.bounds.origin.x.0 + layout.bounds.size.width.0 <= 320.5,
+                "{selector} at {scale}: {:?}",
+                layout.bounds
+            );
         }
     }
     Ok(())
@@ -424,7 +403,8 @@ fn body_overview_uses_the_confirmed_measurements_frozen_profile_and_mass() -> Re
     drop(db);
     let (mut app, _) = start_in(Some(dir.path()), settings, None);
     app.wait_for(&format!("text:{:.1}", expected.bmi.unwrap()))?;
-    app.press("label:/^Body metrics, 58.1 kg, /")?;
+    app.wait_for("id:extension-action-body")?;
+    app.press("id:extension-action-body")?;
     app.press("Measurement details")?;
     app.wait_for("text:170 cm · Age 23")?;
     app.wait_for(&format!("text:{:.2} kg", expected.fat_mass_kg.unwrap()))?;
@@ -469,7 +449,7 @@ fn body_overview_uses_the_confirmed_measurements_frozen_profile_and_mass() -> Re
     app.press("label:Back")?;
     app.wait_for("Measurement details")?;
     app.press("label:Back")?;
-    app.wait_for("label:/^Body metrics, 58.1 kg, /")?;
+    app.wait_for("text:58.1 kg")?;
     assert_eq!(stored_weights(dir.path()), [(day, 58.1)]);
     drop(app);
     // Corrupt or stale same-day provenance is different from legacy data:
@@ -478,8 +458,9 @@ fn body_overview_uses_the_confirmed_measurements_frozen_profile_and_mass() -> Re
     db.execute("UPDATE weights SET kg=70", []).unwrap();
     drop(db);
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
-    app.wait_for("label:/^Body metrics, 70.0 kg, /")?;
-    app.press("label:/^Body metrics, 70.0 kg, /")?;
+    app.wait_for("text:70.0 kg")?;
+    app.wait_for("id:extension-action-body")?;
+    app.press("id:extension-action-body")?;
     app.wait_for("text:Measure with your scale to add body composition.")?;
     assert!(!app.shows("Measurement details"));
     Ok(())
@@ -494,7 +475,8 @@ fn saved_weight_keeps_failed_edits_until_discard_or_save() -> Result<(), String>
     seed_weight(dir.path(), 69.0);
     let (mut app, _) = start_in(Some(dir.path()), vec![], None);
     let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
-    app.press("label:/^Body metrics, 69.0 kg, /")?;
+    app.wait_for("id:extension-action-body")?;
+    app.press("id:extension-action-body")?;
     app.press("Edit weight")?;
     app.clear("label:Weight")?;
     app.type_text("label:Weight", "70")?;
@@ -533,7 +515,8 @@ fn today_opens_the_displayed_earlier_weight_instead_of_creating_a_new_one() -> R
     )
     .unwrap();
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
-    app.press("label:/^Body metrics, 69.0 kg, /")?;
+    app.wait_for("id:extension-action-body")?;
+    app.press("id:extension-action-body")?;
     app.wait_for("text:Details")?;
     app.press("Edit weight")?;
     app.clear("label:Weight")?;

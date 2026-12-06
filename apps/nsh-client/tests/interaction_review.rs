@@ -6,9 +6,15 @@ use naviwealth_app::domain::capture::{Draft, Record, Status};
 fn seed(dir: &Path, later_messages: usize) -> Draft {
     let (app, _) = start_in(Some(dir), Vec::new(), None);
     drop(app);
+    // Old enough to be outside the displayed range, within the granted record history.
+    let created_at_ms = (std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_millis() as i64)
+        - 90 * 86_400_000;
     let draft = Draft {
         id: "review-draft".into(),
-        created_at_ms: 1,
+        created_at_ms,
         input: "Weight and note".into(),
         correction: String::new(),
         photo: None,
@@ -42,8 +48,12 @@ fn seed(dir: &Path, later_messages: usize) -> Draft {
         "messages":messages, "history":[], "status":"idle"});
     let db = rusqlite::Connection::open(database_in(dir)).unwrap();
     db.execute(
-        "INSERT INTO capture_drafts(id,created_at_ms,body) VALUES(?1,1,?2)",
-        rusqlite::params![draft.id, serde_json::to_string(&draft).unwrap()],
+        "INSERT INTO capture_drafts(id,created_at_ms,body) VALUES(?1,?2,?3)",
+        rusqlite::params![
+            draft.id,
+            created_at_ms,
+            serde_json::to_string(&draft).unwrap()
+        ],
     )
     .unwrap();
     db.execute(
@@ -152,8 +162,16 @@ fn opening_an_old_pending_card_loads_and_scrolls_to_it_then_returns_to_latest() 
     seed(dir.path(), 85);
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
     // Today summarizes the waiting drafts; they open on Records.
-    app.press("id:today-pending")?;
-    app.press("label:Review records")?;
+    let selector = "id:extension-action-records";
+    app.wait_until(selector, GONE, |screen| {
+        screen.enabled(selector).unwrap_or(false)
+    })?;
+    app.press(selector)?;
+    let selector = "id:extension-action-record-review-0";
+    app.wait_until(selector, GONE, |screen| {
+        screen.enabled(selector).unwrap_or(false)
+    })?;
+    app.press(selector)?;
     app.wait_for("id:conversation-message-review-card")?;
     app.wait(Duration::from_millis(250))?;
     let card = app

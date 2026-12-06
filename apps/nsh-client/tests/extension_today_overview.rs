@@ -1,4 +1,4 @@
-//! The actual selectable Today provider retains native data and owner workflows.
+//! The bundled Today provider retains native data and owner workflows.
 #![cfg(feature = "extensions")]
 mod common;
 use common::*;
@@ -33,16 +33,11 @@ fn import(app: &mut Headless, id: &str, title: &str, bytes: Vec<u8>) -> Result<(
     app.wait_for(&format!("id:extension-{id}"))?;
     app.press(&format!("text:{title}"))
 }
-fn install_today(app: &mut Headless) -> Result<(), String> {
-    import(
-        app,
-        "today-overview",
-        "今日总览",
-        navi_extensions::examples::TODAY_OVERVIEW.to_vec(),
-    )
+fn today_detail(app: &mut Headless) -> Result<(), String> {
+    app.wait_for("id:extension-today-overview")?;
+    app.press("text:今日总览")
 }
-fn selected_today(app: &mut Headless) -> Result<(), String> {
-    app.press("Use as main page · Today")?;
+fn back_to_today(app: &mut Headless) -> Result<(), String> {
     for _ in 0..3 {
         app.press("label:Back")?;
     }
@@ -62,10 +57,10 @@ fn generated_today_first_use_and_independent_read_grants() -> Result<(), String>
     let db = prepared_db(dir.path());
     let (mut app, storage) = start_in(Some(dir.path()), Vec::new(), None);
     manager(&mut app)?;
-    install_today(&mut app)?;
+    today_detail(&mut app)?;
     for permission in ["read-today", "read-records"] {
         assert!(
-            !db.query_row(
+            db.query_row(
                 "SELECT granted FROM ext_grants WHERE ext='today-overview' AND permission=?1",
                 [permission],
                 |r| r.get::<_, bool>(0)
@@ -73,11 +68,13 @@ fn generated_today_first_use_and_independent_read_grants() -> Result<(), String>
             .unwrap()
         );
     }
+    app.press(TODAY_GRANT)?;
+    app.press(RECORDS_GRANT)?;
     app.press("Open extension page")?;
     app.wait_for("text:请授权读取今日汇总。可在扩展权限中更改授权。")?;
     app.press("label:Back")?;
     app.press(TODAY_GRANT)?;
-    selected_today(&mut app)?;
+    back_to_today(&mut app)?;
     app.wait_for("text:从第一条记录开始")?;
     app.wait_for("text:尚未记录饮食")?;
     app.wait_for("text:尚未记录体重。")?;
@@ -311,9 +308,9 @@ fn generated_today_exact_totals_paged_records_contributions_and_native_commands(
     }
     assert!(!granted());
     app.press("label:Back")?;
-    install_today(&mut app)?;
-    app.press(TODAY_GRANT)?;
-    selected_today(&mut app)?;
+    today_detail(&mut app)?;
+    app.press(RECORDS_GRANT)?;
+    back_to_today(&mut app)?;
     app.wait_for("text:2026-12-05")?;
     app.wait_for("text:500 kcal")?;
     app.wait_for("text:距目标 1300 kcal")?;
@@ -339,10 +336,10 @@ fn generated_today_exact_totals_paged_records_contributions_and_native_commands(
     app.wait_for("text:/^请授权读取今日记录/")?;
     assert!(!app.shows("Expense today-7"));
     assert!(network.requests().is_empty(), "{:?}", network.requests());
-    // The native Today spending route is independent of the optional
-    // record-timeline grant and preserves the invoking page on Back.
+    // The Records provider independently authorizes Today's spending route
+    // and preserves the invoking page on Back.
     ready(&mut app, "spending")?;
-    app.wait_for("id:native-records-day")?;
+    app.wait_for("text:记录日期")?;
     app.wait_for("Expense today-7")?;
     assert!(!app.shows("Yesterday only"));
     assert!(!app.shows("Today's lunch"));
@@ -437,15 +434,15 @@ fn generated_today_exact_totals_paged_records_contributions_and_native_commands(
         );
     }
     ready(&mut app, "records")?;
-    app.wait_for("text:To confirm")?;
-    app.wait_for("text:Review records")?;
+    app.wait_for("text:共 1 条待审核草稿")?;
+    app.wait_for("text:继续审核草稿")?;
     assert_eq!(
         db.query_row("SELECT count(*) FROM capture_drafts", [], |r| r
             .get::<_, i64>(0))
             .unwrap(),
         1
     );
-    app.press("Review records")?;
+    app.press("继续审核草稿")?;
     app.wait_for("Confirm and save")?;
     assert_eq!(
         db.query_row(

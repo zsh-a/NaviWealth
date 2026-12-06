@@ -15,8 +15,10 @@ test("V5 native record and asset details", async () => {
       host: { params: { testMode: true } },
     });
     await app.press("label:Records");
-    await app.waitFor("label:/^Lunch, −¥31.50/");
-    await app.press("label:/^Lunch, −¥31.50/");
+    await app.waitFor("text:Lunch");
+    await app.press("text:Lunch");
+    await app.waitFor("id:extension-action-record-open");
+    await app.press("id:extension-action-record-open");
     await app.waitFor("task-sheet >> text:Details");
     expect(app.shows("label:Amount")).toBe(false);
     await app.screenshot(`.nsh/v5-money-${colorScheme}.png`);
@@ -24,21 +26,26 @@ test("V5 native record and asset details", async () => {
     await app.waitFor("label:Amount");
     await app.press("task-sheet >> text:Cancel");
     await app.waitFor("task-sheet", { state: "gone" });
-    await app.press("label:Beef noodle soup, 572 kcal");
+    await app.back();
+    await app.waitFor("text:Beef noodle soup");
+    await app.press("text:Beef noodle soup");
+    await app.waitFor("id:extension-action-record-open");
+    await app.press("id:extension-action-record-open");
     await app.waitFor("task-sheet >> text:Nutrition");
     await app.screenshot(`.nsh/v5-meal-${colorScheme}.png`);
     await app.press("task-sheet >> label:Close");
     await app.waitFor("task-sheet", { state: "gone" });
+    await app.back();
     await app.press("label:Assets");
-    await app.waitFor("text:Holdings");
-    await app.scroll("text:Net worth", 360);
-    await app.press("label:/^Wallet, ¥/");
-    await app.waitFor("text:Info");
+    await app.waitFor("text:持仓");
+    await app.scroll("text:净资产", 360);
+    await app.press("text:Wallet");
+    await app.waitFor("text:账户详情");
     await app.screenshot(`.nsh/v5-account-${colorScheme}.png`);
     await app.press("label:Back");
-    await app.waitFor("text:Holdings");
-    await app.press("label:/^CSI 300 ETF, ¥/");
-    await app.waitFor("text:Record trade");
+    await app.waitFor("text:持仓");
+    await app.press("text:CSI 300 ETF");
+    await app.waitFor("text:持仓详情");
     await app.screenshot(`.nsh/v5-holding-${colorScheme}.png`);
   }
 });

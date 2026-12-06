@@ -44,10 +44,20 @@ impl Plan {
         let book = finance::holdings_snapshot();
         let accounts = finance::accounts_snapshot();
         let bindings = catalog::bindings();
-        let show_rates = matches!(
-            nav::open().last(),
-            Some(nav::Route::PricesAndRates(None) | nav::Route::ExchangeRate(_))
-        );
+        let show_rates = match nav::open().last() {
+            Some(nav::Route::ExtensionFeature {
+                extension,
+                route,
+                params,
+            }) => crate::data::extensions::get(extension).is_some_and(|ext| {
+                ext.manifest()
+                    .entry_point(navi_extensions::EntryPointKind::ValuationMaintenance)
+                    == Some(route.as_str())
+                    && params.get("security")
+                        == Some(&navi_extensions::RouteParam::Text(String::new()))
+            }),
+            _ => false,
+        };
         let needs = |currency| {
             accounts
                 .iter()
@@ -222,6 +232,7 @@ mod tests {
         catalog::load().unwrap();
         market::load().unwrap();
         market::disable_live();
+        crate::data::extensions::load();
         start_with(|currencies, day| {
             let gate = FETCH_GATE.lock().unwrap();
             let gate = gate.as_ref().unwrap();
@@ -250,6 +261,14 @@ mod tests {
                 .unwrap();
             }))
             .child(text("View rates").on_press(|| nav::push(nav::Route::PricesAndRates(None))))
+            .child(text(|| {
+                use crate::data::extensions::providers::{self, ProviderKey};
+                if providers::available(ProviderKey::ValuationMaintenance).is_some() {
+                    "Valuation provider ready"
+                } else {
+                    "Preparing valuation provider"
+                }
+            }))
             .child(text(|| {
                 if nav::open().is_empty() {
                     "Home"
@@ -287,6 +306,7 @@ mod tests {
         let mut app =
             Headless::start(EngineConfig::new(Root::of::<ForeignAccountProbe>())).unwrap();
         app.wait_for("0 rates · 0 changes").unwrap();
+        app.wait_for("Valuation provider ready").unwrap();
         app.press("Add dollar account").unwrap();
         assert_eq!(
             requests.recv_timeout(Duration::from_secs(5)).unwrap(),

@@ -7,6 +7,13 @@ use navi_finance::{
     journal::{self, Entry, Source},
     repository,
 };
+fn action(app: &mut Headless, id: &str) -> Result<(), String> {
+    let selector = format!("id:extension-action-{id}");
+    app.wait_until(&selector, GONE, |screen| {
+        screen.enabled(&selector).unwrap_or(false)
+    })?;
+    app.press(&selector)
+}
 fn stub() -> Arc<StubNetwork> {
     Arc::new(StubNetwork::new(Vec::<(String, StubResponse)>::new()))
 }
@@ -49,13 +56,16 @@ fn editing_foreign_expense_keeps_currency_and_category_after_restart() -> Result
     let dir = tempfile::tempdir().unwrap();
     seed(dir.path(), true);
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), Some(stub()));
-    app.press("label:/^Dollar lunch, −USD 31.50/")?;
-    app.press("text:Edit")?;
+    app.press("label:Records")?;
+    app.wait_for("text:Dollar lunch")?;
+    app.press("text:Dollar lunch")?;
+    action(&mut app, "record-edit")?;
+    app.wait_for("label:Amount")?;
     app.clear("label:Amount")?;
     app.type_text("label:Amount", "42.25")?;
     app.press("Save transaction")?;
     app.wait_for_gone("Save transaction", GONE)?;
-    app.wait_for("label:/^Dollar lunch, −USD 42.25/")?;
+    app.wait_for("text:USD −42.25")?;
     let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
     let entries = repository::transactions(&db).unwrap();
     let t = entries.iter().find(|t| t.id == "lunch").unwrap();
@@ -70,7 +80,8 @@ fn editing_foreign_expense_keeps_currency_and_category_after_restart() -> Result
     );
     drop(app);
     let (mut again, _) = start_in(Some(dir.path()), Vec::new(), Some(stub()));
-    again.wait_for("label:/^Dollar lunch, −USD 42.25/")?;
+    again.press("label:Records")?;
+    again.wait_for("text:USD −42.25")?;
     Ok(())
 }
 #[test]
@@ -99,8 +110,11 @@ fn cross_currency_transfer_records_both_explicit_amounts() -> Result<(), String>
     )
     .unwrap();
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), Some(stub()));
-    app.press("label:/^Dollar bank · USD → Yuan bank, USD 100.00, Transfer/")?;
-    app.press("text:Edit")?;
+    app.press("label:Records")?;
+    app.wait_for("text:Transfer")?;
+    app.press("text:Transfer")?;
+    action(&mut app, "record-edit")?;
+    app.wait_for("label:Amount")?;
     app.press("To account")?;
     assert!(!app.shows("label:Dollar bank, Asset account · USD"));
     app.press("Swap accounts")?;
@@ -113,7 +127,7 @@ fn cross_currency_transfer_records_both_explicit_amounts() -> Result<(), String>
     app.press("Swap accounts")?;
     app.press("Save transaction")?;
     app.wait_for_gone("Save transaction", GONE)?;
-    app.wait_for("label:/^Dollar bank · USD → Yuan bank, USD 100.00, Transfer/")?;
+    app.wait_for("text:USD −100.00")?;
     let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
     let entries = repository::transactions(&db).unwrap();
     let t = entries.iter().find(|t| t.id != "opening").unwrap();
@@ -140,10 +154,11 @@ fn missing_fx_and_stored_provider_rates_are_visible_without_update_controls() ->
     seed(dir.path(), false);
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), Some(stub()));
     app.press("label:Assets")?;
-    app.wait_for("Included assets")?;
-    app.wait_for("Included debt")?;
-    app.press("label:/^USD excluded · Missing rate, Cash accounts · Dollar bank/")?;
-    app.wait_for("CNY per US dollar")?;
+    app.wait_for("text:可折算资产合计")?;
+    app.wait_for("text:可折算负债合计")?;
+    action(&mut app, "missing-rate-usd")?;
+    app.wait_for("1 USD 兑人民币")?;
+    app.wait_for("text:Dollar bank")?;
     assert!(!app.shows("Save rate") && !app.shows("Refresh prices and rates"));
     drop(app);
     let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
@@ -159,15 +174,15 @@ fn missing_fx_and_stored_provider_rates_are_visible_without_update_controls() ->
     .unwrap();
     let (mut again, _) = start_in(Some(dir.path()), Vec::new(), Some(stub()));
     again.press("label:Assets")?;
-    again.wait_for("label:¥7,000.00")?;
-    assert!(!again.shows("Known value · CNY"));
-    assert!(!again.shows("Included assets"));
-    assert!(!again.shows("label:/excluded · Missing rate/"));
-    again.press("label:/^Valuation source/")?;
-    again.wait_for("text:/ECB$/")?;
-    again.press("Changes")?;
-    again.press("text:USD → CNY")?;
-    again.wait_for("text:/^Recorded at /")?;
+    again.wait_for("text:CNY 7,000.00")?;
+    again.wait_for("text:净资产")?;
+    assert!(!again.shows("text:可折算资产合计"));
+    assert!(!again.shows("id:extension-action-missing-rate-usd"));
+    action(&mut again, "tool-prices-and-rates")?;
+    again.wait_for("text:frankfurter:ecb")?;
+    again.press("label:维护内容: 估值变动")?;
+    again.wait_for("text:CNY 7 / USD")?;
+    again.wait_for("text:记录时间")?;
     Ok(())
 }
 
@@ -230,25 +245,26 @@ fn missing_rate_routes_to_its_pair_and_names_only_excluded_balances_and_open_pos
     store::add_trade(&db, Some(&security), &trade, today().0).unwrap();
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), Some(stub()));
     app.press("label:Assets")?;
-    app.wait_for("label:/^USD excluded · Missing rate, Cash accounts · Dollar bank/")?;
-    app.press("label:HKD excluded · Missing rate, 4 items excluded, View exchange rate")?;
-    app.wait_for("CNY per HK dollar")?;
+    app.wait_for("id:extension-action-missing-rate-usd")?;
+    action(&mut app, "missing-rate-hkd")?;
+    app.wait_for("1 HKD 兑人民币")?;
     for name in long_names
         .into_iter()
         .chain(["Hong Kong card", "Hong Kong fund"])
     {
-        app.wait_for(&format!("id:excluded-fx-items >> text:{name}"))?;
+        app.wait_for(&format!("text:{name}"))?;
     }
-    assert!(!app.shows("id:excluded-fx-items >> text:Unused HKD wallet"));
-    assert!(!app.shows("id:excluded-fx-items >> text:Dollar bank"));
-    app.press("Changes")?;
-    app.press("Rates")?;
-    app.wait_for("CNY per HK dollar")?;
+    assert!(!app.shows("text:Unused HKD wallet"));
+    assert!(!app.shows("text:Dollar bank"));
+    app.press("label:维护内容: 估值变动")?;
+    app.wait_for("label:维护内容: 汇率")?;
+    app.press("label:维护内容: 汇率")?;
+    app.wait_for("1 HKD 兑人民币")?;
     app.press("label:Back")?;
-    app.press("label:/^USD excluded · Missing rate/")?;
-    app.wait_for("CNY per US dollar")?;
-    app.wait_for("id:excluded-fx-items >> text:Dollar bank")?;
-    assert!(!app.shows("id:excluded-fx-items >> text:Hong Kong card"));
+    action(&mut app, "missing-rate-usd")?;
+    app.wait_for("1 USD 兑人民币")?;
+    app.wait_for("text:Dollar bank")?;
+    assert!(!app.shows("text:Hong Kong card"));
     Ok(())
 }
 
@@ -290,25 +306,22 @@ fn short_history_names_the_first_convertible_day_in_its_change() -> Result<(), S
     .unwrap();
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), Some(stub()));
     app.press("label:Assets")?;
-    let expected_date = if first_complete.year() == today().0.year() {
-        first_complete.strftime("%b %-d").to_string()
-    } else {
-        first_complete.strftime("%b %-d, %Y").to_string()
-    };
+    let comparison = format!("text:较 {first_complete}：CNY +7,000.00");
+    app.wait_for(&comparison)?;
+    action(&mut app, "tool-asset-history")?;
+    app.wait_for(&comparison)?;
+    action(&mut app, "history-breakdown")?;
+    app.wait_for("text:期初录入")?;
+    app.wait_for("text:CNY +7,000.00")?;
+    action(&mut app, "breakdown-back")?;
+    assert!(!app.shows("text:/^缺少 USD 汇率/"));
+    app.wait_for("label:期间: 近 30 天")?;
+    app.press("label:期间: 近 30 天")?;
     app.wait_for(&format!(
-        "label:Asset changes, Since {expected_date} +¥7,000.00"
-    ))?;
-    app.press("label:/^Asset changes, Since/")?;
-    app.wait_for("text:+¥7,000.00")?;
-    app.wait_for("text:Opening balances")?;
-    assert!(!app.shows("text:/^Missing USD rate/"));
-    app.press("30D")?;
-    app.wait_for(&format!(
-        "Missing USD rate · {start} – {}",
+        "缺少 USD 汇率 · {start} — {}",
         first_complete.yesterday().unwrap()
     ))?;
-    app.press("id:trend-period-more")?;
-    app.press("role:option[Comparison]")?;
-    app.wait_for("text:+¥7,000.00")?;
+    app.press("label:期间: 本次对比")?;
+    app.wait_for(&comparison)?;
     Ok(())
 }

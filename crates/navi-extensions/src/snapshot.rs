@@ -423,8 +423,8 @@ impl SnapshotDetailResult {
 pub(crate) mod tests {
     use super::*;
     use crate::{
-        Command, Effect, Inputs, Interaction, PageRequest, Permission, Query, QueryKind,
-        RouteParam, RouteParamKind, Slot,
+        Effect, Inputs, Interaction, PageRequest, Permission, Query, QueryKind, RouteParam,
+        RouteParamKind, Slot,
     };
     use serde_json::json;
 
@@ -511,7 +511,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn snapshot_queries_results_and_owner_command_require_exact_scope_and_grant() {
+    fn snapshot_queries_and_results_require_exact_scope_and_grant() {
         let manifest = manifest();
         let page = PageRequest {
             offset: 0,
@@ -547,13 +547,6 @@ pub(crate) mod tests {
                 value: serde_json::to_value(detail()).unwrap(),
             },
         ];
-        let command = Effect::Command {
-            command: Command::OpenNativeSnapshots {},
-        };
-        let action = Interaction::Action {
-            id: "open".into(),
-            payload: None,
-        };
         for (scope, valid) in [
             (feature(), true),
             (Scope::Page, false),
@@ -610,22 +603,6 @@ pub(crate) mod tests {
                         .is_err()
                 );
             }
-            assert_eq!(
-                command
-                    .check_context(&manifest, &grant, &inputs, Some(&action))
-                    .is_ok(),
-                valid
-            );
-            assert!(
-                command
-                    .check_context(&manifest, &grant, &inputs, None)
-                    .is_err()
-            );
-            assert!(
-                command
-                    .check_context(&manifest, &[], &inputs, Some(&action))
-                    .is_err()
-            );
         }
         let inputs = Inputs {
             today: TODAY.into(),
@@ -662,10 +639,6 @@ pub(crate) mod tests {
         assert!(
             query
                 .check_context(&manifest, &manifest.permissions, &inputs, None)
-                .is_err()
-        );
-        assert!(
-            serde_json::from_value::<Command>(json!({"type":"open-native-snapshots","id":"1"}))
                 .is_err()
         );
     }

@@ -105,17 +105,17 @@ A package declares its named contributions and capabilities. It may provide:
 - Typed record kinds, importers, enrichers, fact providers, foreground event
   handlers and assistant tools. Contributions may exist without a page.
 
-The target is first-party extension implementations as the normal providers of
-core product pages after coverage and device acceptance. A package that covers
-only a subset may be offered as an explicitly selected alternative, but must
-not silently replace complete native functionality. The shell retains a
-built-in default/recovery path independent of executing a package; the owner
-can restore it directly from the tab. Disabling, uninstalling, incompatible
-updates, missing dependencies or a failed provider must never prevent access to
-records, Settings, backups, the conversation or extension management. Retain
-existing complete native pages until their functionality has been accepted in
-the extension-owned replacement; after acceptance, keep a reliable recovery
-surface rather than developing duplicate feature implementations.
+First-party extension implementations are the default providers of the four
+tabs and of asset history, valuation maintenance and recorded net worth.
+The owner may select an installed alternative in extension management. If an
+alternative becomes unavailable, the registry resolves the built-in provider.
+If that provider cannot run, the shell shows one recovery surface with access
+to extension management and permissions. Native duplicate business pages and
+commands to open them are retired. The shell retains Settings, backups,
+conversation, confirmed record inspection and editing, and system recovery
+independently of extension execution. Records dates outside a provider's
+declared read window retain a narrow native exact-day inspector. No failed
+provider relaxes a grant or bypasses the native confirmation boundary.
 
 Within an extension, API 2 supports declared page routes with typed parameters
 and a bounded native stack for workflows or drill-downs. Declared sheet routes
@@ -529,8 +529,9 @@ not delivery order and does not authorize additional product features.
 The current first-party providers are `today-overview`, `records-overview`,
 `asset-overview` and `review-overview`. Asset history, valuation maintenance
 and recorded net-worth snapshots have independently selected feature providers.
-These share the semantic provider registry and remain selectable until the
-feature and device gates pass. Current behavior and exact capability contracts
+These are bundled defaults in the semantic provider registry; alternatives
+remain selectable. Device and release acceptance remain separately tracked.
+Current behavior and exact capability contracts
 are documented in the [runtime reference](agent-runtime-current.md#app-extensions-and-the-assistant);
 remaining acceptance belongs to [R4](../roadmap/roadmap-nsh.md#r4--app-extension-platform).
 New feature providers use the same SDK and validation as existing packages.

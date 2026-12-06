@@ -30,7 +30,8 @@ fn transfer_completion_excludes_its_source_and_view_reveals_a_multi_day_batch() 
     );
     let (mut app, _) = start_in(Some(dir.path()), model.account(), None);
     app.press("label:Records")?;
-    app.press("Meals")?;
+    app.wait_for("text:饮食")?;
+    app.press("text:饮食")?;
     app.press("label:Conversation")?;
     // Keep this account/batch contract on the normal viewport. The compact
     // composer test below owns small-screen/IME coverage; simulating an IME
@@ -146,8 +147,10 @@ fn account_completion_is_local_durable_and_never_posts_before_confirmation() -> 
     );
     // View must reveal the saved transaction even after a meal-only filter.
     app.press("label:Records")?;
-    app.press("Meals")?;
-    app.press("label:Review records")?;
+    app.wait_for("text:饮食")?;
+    app.press("text:饮食")?;
+    app.wait_for("id:extension-action-record-review-0")?;
+    app.press("id:extension-action-record-review-0")?;
     app.wait_for("label:Account, Cash")?;
     app.press("Confirm and save")?;
     app.wait_for("Saved 1 record")?;

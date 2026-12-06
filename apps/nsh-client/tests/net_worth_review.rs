@@ -37,6 +37,36 @@ fn long_ago() -> jiff::civil::Date {
     today().plus_days(-40).0
 }
 
+fn action(app: &mut Headless, id: &str) -> Result<(), String> {
+    let selector = format!("id:extension-action-{id}");
+    app.wait_until(&selector, GONE, |screen| {
+        screen.enabled(&selector).unwrap_or(false)
+    })?;
+    app.press(&selector)
+}
+
+fn current_finance(app: &mut Headless) -> Result<(), String> {
+    app.press("label:Review")?;
+    let selector = "label:期间: 本周";
+    app.wait_until(selector, GONE, |screen| {
+        screen.enabled(selector).unwrap_or(false)
+    })?;
+    app.press(selector)?;
+    app.wait_for("id:extension-action-open-finance")?;
+    app.scroll(
+        "id:extension-action-open-finance",
+        nsh_core::geometry::Points(300.0),
+    )?;
+    action(app, "open-finance")?;
+    app.wait_for("id:extension-action-open-spending-categories")
+}
+
+fn history(app: &mut Headless) -> Result<(), String> {
+    app.press("label:Assets")?;
+    action(app, "tool-asset-history")?;
+    app.wait_for("text:资产估算历史")
+}
+
 #[test]
 fn recorded_parts_explain_the_change_and_corrections_open_their_entry() -> Result<(), String> {
     let cash = Account::new(AccountKind::Assets, "Cash").unwrap();
@@ -61,23 +91,18 @@ fn recorded_parts_explain_the_change_and_corrections_open_their_entry() -> Resul
             repository::save(db, &t.unwrap()).unwrap();
         }
     });
-    review_finance(&mut app)?;
-    app.wait_for("Net worth change")?;
-    app.wait_for("text:+¥4,948.50")?;
-    app.wait_for("text:/ close ¥1,000.00 → ¥5,948.50$/")?;
-    // The only change of a ledger-only period leads the page.
-    for part in ["Income", "+¥5,000.00", "Spending", "−¥31.50"] {
-        app.wait_for(&format!("text:{part}"))?;
-    }
-    // Nothing moved for investments, openings or rates: no zero rows.
-    assert!(!app.shows("text:Investments"));
-    assert!(!app.shows("text:Exchange rates"));
-    assert!(!app.shows("text:Opening balances"));
-    app.scroll("Net worth change", nsh_core::geometry::Points(240.0))?;
-    app.press("label:/^Balance corrections, −¥20.00, Show details/")?;
-    app.wait_for("label:/^Balance corrections, −¥20.00, Hide details/")?;
-    app.press("text:/^Check · /")?;
-    app.wait_for("text:/Balance adjustment/")?;
+    current_finance(&mut app)?;
+    app.wait_for("text:净资产变化（CNY）")?;
+    app.wait_for("text:CNY +4,948.50")?;
+    app.wait_for("text:CNY 1,000.00 → CNY 5,948.50")?;
+    app.wait_for("text:经济变化 CNY +4,968.50")?;
+    app.wait_for("text:账务调整 CNY −20.00")?;
+    app.wait_for("text:CNY +5,000.00")?;
+    app.wait_for("text:CNY −31.50")?;
+    action(&mut app, "open-adjustments")?;
+    app.wait_for("text:Check")?;
+    action(&mut app, "open-transaction-0")?;
+    app.wait_for("text:Balance adjustment")?;
     Ok(())
 }
 
@@ -106,9 +131,9 @@ fn investments_open_per_holding() -> Result<(), String> {
             store::set_quote(db, &quote, today().0).unwrap();
         }
     });
-    review_finance(&mut app)?;
-    app.wait_for("text:+¥200.00")?;
-    app.press("label:/^Investments, \\+¥200.00, Show details/")?;
+    current_finance(&mut app)?;
+    app.wait_for("text:CNY +200.00")?;
+    action(&mut app, "open-investment")?;
     app.wait_for("text:Test ETF")?;
     Ok(())
 }
@@ -120,25 +145,15 @@ fn a_missing_rate_is_said_instead_of_a_partial_split() -> Result<(), String> {
         let t = journal::opening(entry("USD", long_ago(), Source::Manual), &usd, 10_000);
         repository::save(db, &t.unwrap()).unwrap();
     });
-    review_finance(&mut app)?;
-    app.wait_for("text:Missing exchange rates · USD")?;
-    assert!(!app.shows("text:/^Net worth (rose|fell)/"));
-    assert!(!app.shows("text:/close ¥/"));
-    Ok(())
-}
-
-#[test]
-fn health_only_review_has_no_net_worth() -> Result<(), String> {
-    let (mut app, _) = start(pasta_today(), None);
-    review_finance(&mut app)?;
-    app.wait_for("label:Previous week")?;
-    assert!(!app.shows("Net worth change"));
+    current_finance(&mut app)?;
+    app.wait_for("text:缺少汇率：USD")?;
+    assert!(!app.shows("text:/^经济变化/"));
+    assert!(!app.shows("text:/^CNY .* → CNY/"));
     Ok(())
 }
 
 #[test]
 fn assets_explains_the_inspected_close_from_the_first_plotted_close() -> Result<(), String> {
-    use nsh_core::geometry::{point, px};
     let cash = Account::parse("资产:Wallet").unwrap();
     let (mut app, _) = seeded(|db| {
         let day = today();
@@ -163,45 +178,28 @@ fn assets_explains_the_inspected_close_from_the_first_plotted_close() -> Result<
             repository::save(db, &t.unwrap()).unwrap();
         }
     });
-    app.press("label:Assets")?;
-    app.press("label:/^Asset changes/")?;
-    // A short, complete history uses its first recorded day, with the
-    // explanation already open. The normal 30-day control covers these dates.
-    assert!(!app.shows("text:Comparison"));
+    history(&mut app)?;
     let start_day = today().plus_days(-2).0;
-    let baseline = if start_day.year() == today().0.year() {
-        start_day.strftime("%b %-d").to_string()
-    } else {
-        start_day.strftime("%b %-d, %Y").to_string()
-    };
-    app.wait_for(&format!("text:/Since {baseline} −¥12.50$/"))?;
-    app.wait_for("text:−¥12.50")?;
-    app.wait_for("text:−¥2.50")?;
-    assert!(
-        !app.shows("text:Opening balances"),
-        "the chart starts after the opening transaction"
-    );
-    app.press("label:/^Balance corrections, −¥10.00, Show details/")?;
-    app.press("text:/^Correction · /")?;
+    app.wait_for(&format!("text:较 {start_day}：CNY −12.50"))?;
+    action(&mut app, "history-breakdown")?;
+    app.wait_for("text:CNY −12.50")?;
+    app.wait_for("text:CNY −2.50")?;
+    app.wait_for("text:CNY −10.00")?;
+    app.wait_for("text:/^Correction · /")?;
+    app.press("查看 Correction")?;
     app.wait_for("text:Balance adjustment")?;
     app.press("text:Close")?;
     app.wait_for_gone("task-sheet", GONE)?;
     app.wait_for("text:/^Correction · /")?;
-    app.drag_and_hold(
-        "id:trend-inspector",
-        point(px(0.0), px(0.0)),
-        Default::default(),
-    )?;
-    app.drop_held()?;
-    app.wait_for("text:¥97.50")?;
-    assert!(!app.shows("text:−¥12.50"));
-    assert!(!app.shows("text:Balance corrections"));
-    app.press("Net worth snapshots")?;
-    app.press("label:Back")?;
-    app.wait_for("text:¥97.50")?;
-    app.wait_for("text:Spending")?;
-    app.press("7D")?;
-    app.wait_for("text:−¥12.50")?;
+    action(&mut app, "breakdown-back")?;
+    app.wait_for("text:每日估值")?;
+    let day = today().plus_days(-1).0;
+    let selector = format!("查看 {day} 变化来源");
+    app.wait_for(&selector)?;
+    app.press(&selector)?;
+    app.wait_for("text:CNY 100.00 → CNY 97.50")?;
+    app.wait_for("text:CNY −2.50")?;
+    assert!(!app.shows("text:/^Correction · /"));
     Ok(())
 }
 
@@ -231,11 +229,10 @@ fn assets_does_not_shift_the_baseline_past_a_missing_dated_rate() -> Result<(), 
         )
         .unwrap();
     });
-    app.press("label:Assets")?;
-    app.press("label:/^Asset changes/")?;
-    app.press("Change breakdown")?;
-    app.wait_for("text:Missing exchange rates · USD")?;
-    assert!(!app.shows("text:Exchange rates"));
+    history(&mut app)?;
+    action(&mut app, "history-breakdown")?;
+    app.wait_for("text:缺少汇率：USD")?;
+    assert!(!app.shows("text:汇率"));
     Ok(())
 }
 
@@ -259,19 +256,18 @@ fn disjoint_missing_currency_ranges_open_their_own_dates() -> Result<(), String>
             repository::save(db, &txn).unwrap();
         }
     });
-    app.press("label:Assets")?;
-    app.press("label:/^Asset changes/")?;
-    app.press("Missing USD rate · 7 days")?;
-    for (from, to) in [(-10, -9), (-6, -5), (-2, 0)] {
+    history(&mut app)?;
+    for (index, (from, to)) in [(-10, -9), (-6, -5), (-2, 0)].into_iter().enumerate() {
         let span = format!(
-            "{} – {}",
+            "{} — {}",
             today().plus_days(from).0,
             today().plus_days(to).0
         );
-        app.press(&format!("Missing USD rate · {span}"))?;
-        app.wait_for("text:USD → CNY")?;
-        app.wait_for(&format!("text:{span}"))?;
+        app.wait_for(&format!("text:缺少 USD 汇率 · {span}"))?;
+        action(&mut app, &format!("history-gap-{index}"))?;
+        app.wait_for(&format!("text:缺少汇率 · {span}"))?;
         app.press("label:Back")?;
+        app.wait_for("text:资产估算历史")?;
     }
     Ok(())
 }
@@ -333,25 +329,19 @@ fn account_history_keeps_matched_checks_and_original_adjustments_after_backfills
         .unwrap();
     });
     app.press("label:Assets")?;
-    let effective = today().plus_days(-2).0;
-    let checked = format!(
-        "Balance checked through {}",
-        effective.strftime(if effective.year() == today().0.year() {
-            "%b %-d"
-        } else {
-            "%b %-d, %Y"
-        })
-    );
-    app.press(&format!("label:Card, ¥145.00, {checked}"))?;
-    app.press(&format!("text:{checked}"))?;
-    app.wait_for("text:Matched at the time")?;
-    app.wait_for("text:¥100.00")?;
-    app.wait_for("text:¥125.00")?;
-    app.press("label:/Balance adjustment \\+¥25.00/")?;
+    app.wait_for("text:Card")?;
+    app.scroll("text:Card", nsh_core::geometry::Points(300.0))?;
+    app.press("text:Card")?;
+    app.wait_for("text:账户详情")?;
+    app.wait_for("text:CNY 145.00")?;
+    app.wait_for("text:核对时相符")?;
+    app.wait_for("text:实测余额 CNY 100.00")?;
+    app.wait_for("text:实测余额 CNY 125.00")?;
+    action(&mut app, "account-check-correction-0")?;
     app.wait_for("text:Balance adjustment")?;
     app.wait_for("label:Revoke balance entry")?;
     app.press("text:Close")?;
     app.wait_for_gone("task-sheet", GONE)?;
-    app.wait_for("text:Matched at the time")?;
+    app.wait_for("text:核对时相符")?;
     Ok(())
 }

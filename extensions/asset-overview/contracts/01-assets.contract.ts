@@ -247,6 +247,8 @@ export default defineContracts([
               },
             ],
           },
+          quote_refresh: "failed",
+          comparison: null,
           archived_account_count: 1,
           closed_holding_count: 2,
           debts: {
@@ -328,6 +330,21 @@ export default defineContracts([
               type: "stack",
               children: [
                 {
+                  title: "价格刷新失败",
+                  type: "card",
+                  children: [
+                    {
+                      text: "仍使用已保存的价格（如有）。明细保留实际观测日期。",
+                      type: "text",
+                    },
+                    {
+                      label: "重试刷新价格",
+                      action: "retry-portfolio-quotes",
+                      type: "button",
+                    },
+                  ],
+                },
+                {
                   title: "可折算净资产",
                   type: "card",
                   children: [
@@ -352,6 +369,12 @@ export default defineContracts([
                     {
                       text: "缺少 USD 汇率，以上仅为可折算部分。明细保留原币金额。",
                       type: "text",
+                    },
+                    {
+                      type: "button",
+                      label: "查看 USD 汇率",
+                      action: "missing-rate-usd",
+                      payload: { currency: "USD" },
                     },
                     {
                       text: "没有报价的持仓按成本估值，明细标明估值依据。",
@@ -1051,6 +1074,22 @@ export default defineContracts([
             },
           },
         ],
+      },
+    },
+  },
+  {
+    id: "action-retry-portfolio-quotes",
+    type: "view",
+    case: {
+      slot: "extension-page",
+      inputs: {
+        today: "2026-12-05",
+        scope: { type: "tab", tab: "assets" },
+        storage: {},
+      },
+      event: { type: "action", id: "retry-portfolio-quotes" },
+      expected: {
+        effect: { type: "command", command: { type: "retry-portfolio-quotes" } },
       },
     },
   },

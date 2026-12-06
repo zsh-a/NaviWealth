@@ -621,10 +621,6 @@ pub enum Command {
     AssetHistoryAction {
         target: AssetHistoryAction,
     },
-    OpenNativeAssetArchive {
-        kind: AssetArchiveKind,
-    },
-    OpenNativeSnapshots {},
     ValuationAction {
         target: ValuationAction,
     },
@@ -650,6 +646,10 @@ pub enum Command {
     },
     OpenAssetTool {
         tool: AssetTool,
+    },
+    RetryPortfolioQuotes {},
+    OpenMissingPortfolioRate {
+        currency: String,
     },
     OpenPage {
         route: String,
@@ -1534,12 +1534,6 @@ impl Command {
                 QueryKind::AssetHistory.check_permission(manifest, granted)?;
                 target.check()?;
             }
-            Self::OpenNativeAssetArchive { .. } => {
-                QueryKind::AssetArchive.check_permission(manifest, granted)?
-            }
-            Self::OpenNativeSnapshots {} => {
-                QueryKind::SnapshotDetail.check_permission(manifest, granted)?
-            }
             Self::ValuationAction { target } => {
                 QueryKind::ValuationRates.check_permission(manifest, granted)?;
                 target.check(None)?;
@@ -1704,6 +1698,15 @@ impl Command {
                     return Err("opening an asset utility needs the read-portfolio grant".into());
                 }
             }
+            Self::RetryPortfolioQuotes {} => {
+                QueryKind::Portfolio.check_permission(manifest, granted)?;
+            }
+            Self::OpenMissingPortfolioRate { currency } => {
+                QueryKind::Portfolio.check_permission(manifest, granted)?;
+                if !valid_rate_currency(currency) {
+                    return Err("invalid selected foreign currency".into());
+                }
+            }
             Self::RecordUtility { target } => {
                 QueryKind::Records.check_permission(manifest, granted)?;
                 target.check(
@@ -1829,18 +1832,26 @@ impl Effect {
                     return Err("host command needs a current owner button action".into());
                 }
                 match command {
+                    Command::RetryPortfolioQuotes {} | Command::OpenMissingPortfolioRate { .. } => {
+                        command.check_permission(manifest, granted)?;
+                        if !matches!(
+                            inputs.scope,
+                            Scope::Page
+                                | Scope::Tab {
+                                    tab: crate::PageTab::Assets
+                                }
+                        ) {
+                            return Err(
+                                "portfolio action requires the current portfolio page".into()
+                            );
+                        }
+                    }
                     Command::AssetHistoryAction { target } => {
                         command.check_permission(manifest, granted)?;
                         let today = civil(&inputs.today).ok_or("invalid history day")?;
                         let comparison = asset_history_scope(manifest, &inputs.scope, today)
                             .ok_or("asset history action requires exact feature scope")?;
                         target.check_scope(today, comparison)?;
-                    }
-                    Command::OpenNativeAssetArchive { kind } => {
-                        QueryKind::AssetArchive.check_scope(manifest, granted, inputs)?;
-                        if !kind.scope(manifest, &inputs.scope) {
-                            return Err("native archive action requires exact archive kind".into());
-                        }
                     }
                     Command::OpenAccount { .. }
                         if AssetArchiveKind::ClosedHoldings.scope(manifest, &inputs.scope) =>
@@ -1852,9 +1863,6 @@ impl Effect {
                     {
                         return Err("cannot open holding from archived account scope".into());
                     }
-                    Command::OpenNativeSnapshots {} => {
-                        QueryKind::SnapshotDetail.check_scope(manifest, granted, inputs)?;
-                    }
                     Command::ValuationAction { target } => {
                         command.check_permission(manifest, granted)?;
                         let today = civil(&inputs.today).ok_or("invalid valuation action date")?;
@@ -1863,8 +1871,7 @@ impl Effect {
                             historical_rate_scope(manifest, &inputs.scope, today)
                         {
                             match target {
-                                ValuationAction::NativeDetail {}
-                                | ValuationAction::RetryHistoricalRate {} => {}
+                                ValuationAction::RetryHistoricalRate {} => {}
                                 ValuationAction::EditHistoricalRate { day }
                                     if civil(day).is_some_and(|day| day >= from && day <= to) => {}
                                 _ => {
@@ -1884,9 +1891,7 @@ impl Effect {
                                     "historical rate action requires exact historical scope".into(),
                                 );
                             }
-                            if !security.is_empty()
-                                && !matches!(target, ValuationAction::NativeDetail {})
-                            {
+                            if !security.is_empty() {
                                 return Err("rate action requires global valuation scope".into());
                             }
                         }
@@ -1990,6 +1995,89 @@ mod tests {
     use crate::{Outputs, Slot};
     use serde_json::json;
 
+    #[test]
+    fn duplicate_native_page_commands_are_not_supported() {
+        for retired in [
+            json!({"type":"account-action","id":"资产:Cash","target":{"type":"native-detail"}}),
+            json!({"type":"holding-action","id":"fund","target":{"type":"native-detail"}}),
+            json!({"type":"asset-history-action","target":{"type":"native-detail","period":"all"}}),
+            json!({"type":"valuation-action","target":{"type":"native-detail"}}),
+            json!({"type":"open-native-asset-archive","kind":"archived-accounts"}),
+            json!({"type":"open-native-snapshots"}),
+        ] {
+            assert!(serde_json::from_value::<Command>(retired).is_err());
+        }
+    }
+
+    #[test]
+    fn portfolio_quote_retry_and_missing_rate_require_accepted_current_action_and_grant() {
+        let manifest = Manifest::parse(
+            r#"{"id":"portfolio","name":"Portfolio","version":"1","api":"2","slots":["extension-page"],"page_tab":"assets","permissions":["read-portfolio"]}"#,
+        )
+        .unwrap();
+        let action = Interaction::Action {
+            id: "retry".into(),
+            payload: None,
+        };
+        let effects = [
+            Effect::Command {
+                command: Command::RetryPortfolioQuotes {},
+            },
+            Effect::Command {
+                command: Command::OpenMissingPortfolioRate {
+                    currency: "HKD".into(),
+                },
+            },
+        ];
+        assert!(
+            Command::OpenMissingPortfolioRate {
+                currency: "CNY".into()
+            }
+            .check_permission(&manifest, &[Permission::ReadPortfolio])
+            .is_err()
+        );
+        let grant = [Permission::ReadPortfolio];
+        for (scope, allowed) in [
+            (Scope::Page, true),
+            (
+                Scope::Tab {
+                    tab: crate::PageTab::Assets,
+                },
+                true,
+            ),
+            (
+                Scope::Tab {
+                    tab: crate::PageTab::Today,
+                },
+                false,
+            ),
+            (Scope::Today, false),
+        ] {
+            let inputs = Inputs {
+                scope,
+                ..Default::default()
+            };
+            for effect in &effects {
+                assert_eq!(
+                    effect
+                        .check_context(&manifest, &grant, &inputs, Some(&action))
+                        .is_ok(),
+                    allowed
+                );
+                assert!(
+                    effect
+                        .check_context(&manifest, &[], &inputs, Some(&action))
+                        .is_err()
+                );
+                assert!(
+                    effect
+                        .check_context(&manifest, &grant, &inputs, None)
+                        .is_err()
+                );
+            }
+        }
+    }
+
     fn manifest() -> Manifest {
         Manifest::parse(
             r#"{"id":"test","name":"Test","version":"1","api":"2","slots":["extension-page","review-sections","record-details"],"inputs":{"transactions_days":10},"permissions":["read-finance","propose-records"],"draft_kinds":["budget"]}"#,
@@ -2016,7 +2104,7 @@ mod tests {
     fn portfolio_value(day: &str) -> Value {
         json!({
             "day":day,"currency":"CNY","net_minor":"0","assets_minor":"0","debt_minor":"0",
-            "missing_currencies":[],"archived_account_count":0,"closed_holding_count":0,
+            "missing_currencies":[],"archived_account_count":0,"closed_holding_count":0,"quote_refresh":"idle","comparison":null,
             "accounts":{"offset":0,"limit":16,"total":0,"items":[]},
             "holdings":{"offset":0,"limit":16,"total":0,"items":[]},
             "debts":{"offset":0,"limit":16,"total":0,"items":[]},

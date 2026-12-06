@@ -49,7 +49,10 @@ tests/      headless meal, weight, Garmin, review and backup flows
   backup orchestration and cross-domain capture/scale transactions.
 - New user-facing features default to independent TypeScript extensions per
   `docs/architecture/extension-first.md`. Bundled and installed packages share
-  the same SDK. Add Rust code for reusable host capabilities, domain rules,
+  the same SDK. The four tabs and three independent asset features use bundled
+  default providers; do not restore retired duplicate native pages. The native
+  recovery surface manages unavailable providers. Add Rust code for reusable
+  host capabilities, domain rules,
   device/system adapters, permission and confirmation boundaries, or essential
   shell/recovery interactions; do not implement new feature-specific Rust pages
   when the SDK can express them. The current runtime/SDK and roadmap distinguish
@@ -105,10 +108,9 @@ build` after editing; `rtk npm --prefix extensions run check` checks formatting,
 lint, types and installer freshness. Use ordinary TypeScript modules with one
 exported `handle` entry; the linker exposes only that handler to the sandbox.
 The committed `.nwx` installers in `crates/navi-extensions/examples/` are
-generated artifacts, including the built-ins. CI exercises the client with
-`--features extensions` as well as
-the default build. Keep execution off by default until the physical-device
-gate is met.
+generated artifacts, including the built-ins. The client requires the runtime
+and CI checks the default build. Keep the physical-device and signed-release
+acceptance gate separate from the owner's default-provider adoption.
 
 Securities catalog and docs:
 

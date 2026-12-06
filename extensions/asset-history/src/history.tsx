@@ -128,7 +128,6 @@ export function HistoryPage({
       <card title="估值依据">
         <text text="根据所选日期前的账本、持仓、价格及汇率重新计算。没有行情的持仓按成本估值。该结果不是历史留存快照。" />
         <button label="查看净值快照" action="history-snapshots" />
-        <button label="打开原生资产变化" action="history-native" />
       </card>
     </stack>
   );

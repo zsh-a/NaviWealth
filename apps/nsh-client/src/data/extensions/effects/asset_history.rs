@@ -380,11 +380,6 @@ pub(super) fn breakdown(
 
 pub(super) fn action(scope: &Scope, target: &AssetHistoryAction) -> Result<(), String> {
     match target {
-        AssetHistoryAction::NativeDetail { period } => {
-            let model = projection(scope, *period)?;
-            let original = comparison(scope, model.today)?.map(|(from, to)| (Day(from), Day(to)));
-            nav::open_native_asset_history_period(original, *period);
-        }
         AssetHistoryAction::Refresh { period } => {
             let model = projection(scope, *period)?;
             if matches!(period, AssetHistoryPeriod::Week | AssetHistoryPeriod::Month) {

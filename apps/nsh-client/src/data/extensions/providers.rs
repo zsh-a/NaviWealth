@@ -22,6 +22,44 @@ pub enum ProviderKey {
 }
 
 impl ProviderKey {
+    pub const ALL: [Self; 7] = [
+        Self::Today,
+        Self::Records,
+        Self::Assets,
+        Self::Review,
+        Self::ValuationMaintenance,
+        Self::NetWorthSnapshots,
+        Self::AssetHistory,
+    ];
+
+    pub const fn default_id(self) -> &'static str {
+        match self {
+            Self::Today => "today-overview",
+            Self::Records => "records-overview",
+            Self::Assets => "asset-overview",
+            Self::Review => "review-overview",
+            Self::ValuationMaintenance => "valuation-maintenance",
+            Self::NetWorthSnapshots => "recorded-net-worth",
+            Self::AssetHistory => "asset-history",
+        }
+    }
+
+    /// Fresh app-bundled providers replace native local reads. No imported
+    /// package receives these grants, and a later manifest cannot expand this
+    /// allowlist merely by declaring another permission.
+    pub const fn default_grants(self) -> &'static [Permission] {
+        use Permission::*;
+        match self {
+            Self::Today => &[ReadToday, ReadRecords],
+            Self::Records => &[ReadRecords],
+            Self::Assets => &[ReadPortfolio, ReadAccountDetails, ReadHoldingDetails],
+            Self::Review => &[ReadReview],
+            Self::ValuationMaintenance => &[ReadValuationRecords],
+            Self::NetWorthSnapshots => &[ReadValuationSnapshots],
+            Self::AssetHistory => &[ReadAssetHistory],
+        }
+    }
+
     pub fn tab(tab: PageTab) -> Self {
         match tab {
             PageTab::Today => Self::Today,
@@ -29,6 +67,10 @@ impl ProviderKey {
             PageTab::Assets => Self::Assets,
             PageTab::Review => Self::Review,
         }
+    }
+
+    pub fn for_entry(kind: EntryPointKind) -> Self {
+        entry(kind).0
     }
 
     fn declaration(self) -> Declaration {
@@ -94,7 +136,13 @@ pub fn selectable_entry(kind: EntryPointKind) -> Option<ProviderKey> {
 }
 
 pub fn selected(key: ProviderKey) -> Option<String> {
-    global::<Selection>().with(|choices| choices.0.get(&key).cloned())
+    Some(global::<Selection>().with(|choices| {
+        choices
+            .0
+            .get(&key)
+            .cloned()
+            .unwrap_or_else(|| key.default_id().into())
+    }))
 }
 
 fn ready(key: ProviderKey, id: &str) -> Option<super::Extension> {
@@ -116,7 +164,7 @@ fn has_entry(extension: &super::Extension, kind: EntryPointKind) -> bool {
 }
 
 pub fn available(key: ProviderKey) -> Option<String> {
-    selected(key).filter(|id| {
+    resolve(key, |id| {
         ready(key, id).is_some_and(|extension| match key.declaration() {
             Declaration::Tab(_) => true,
             Declaration::Entry(kind) => has_entry(&extension, kind),
@@ -126,7 +174,21 @@ pub fn available(key: ProviderKey) -> Option<String> {
 
 pub(crate) fn available_entry(kind: EntryPointKind) -> Option<String> {
     let (key, _) = entry(kind);
-    selected(key).filter(|id| ready(key, id).is_some_and(|extension| has_entry(&extension, kind)))
+    resolve(key, |id| {
+        ready(key, id).is_some_and(|extension| has_entry(&extension, kind))
+    })
+}
+
+/// Losing an optional provider never selects a native implementation.
+/// Keep the configured choice for recovery, but use its bundled replacement
+/// when ready. If both are unavailable the shell owns the recovery surface.
+fn resolve(key: ProviderKey, usable: impl Fn(&str) -> bool) -> Option<String> {
+    let id = selected(key)?;
+    if usable(&id) {
+        return Some(id);
+    }
+    let default = key.default_id();
+    (id != default && usable(default)).then(|| default.into())
 }
 
 pub fn choose(key: ProviderKey, id: Option<&str>) -> Result<(), String> {
@@ -134,7 +196,7 @@ pub fn choose(key: ProviderKey, id: Option<&str>) -> Result<(), String> {
         return Err("extension is not available for this feature".into());
     }
     let mut choices = global::<Selection>().get_untracked();
-    if let Some(id) = id {
+    if let Some(id) = id.filter(|id| *id != key.default_id()) {
         choices.0.insert(key, id.to_owned());
     } else {
         choices.0.remove(&key);
@@ -158,4 +220,157 @@ pub(super) fn granted_scope(
 ) -> bool {
     has_entry(extension, kind)
         && matches!(scope,Scope::Feature{route,params} if extension.manifest().entry_point(kind)==Some(route.as_str()) && extension.manifest().route(route,params).is_ok())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::data::{db, tasks};
+    use navi_extensions::Package;
+    use nsh_engine::{EngineConfig, Root};
+    use nsh_testing::{Headless, MemoryStorage};
+    use std::rc::Rc;
+
+    #[component]
+    fn ProviderPolicyProbe() -> impl IntoElement {
+        db::open().unwrap();
+        tasks::mark_root();
+        let extensions = super::super::stored().unwrap();
+        assert_eq!(extensions.len(), 10);
+        for key in ProviderKey::ALL {
+            let extension = extensions
+                .iter()
+                .find(|extension| extension.manifest().id == key.default_id())
+                .unwrap();
+            assert!(extension.enabled);
+            assert_eq!(extension.granted, key.default_grants());
+            assert_eq!(extension.manifest().permissions, key.default_grants());
+        }
+        assert!(!super::super::default_install_grant(Permission::ReadToday));
+        assert!(!super::super::initial_bundled_grant(
+            "today-overview",
+            Permission::ModelCalls
+        ));
+
+        // The registry distinguishes a stored/checked provider from a ready
+        // provider. Exercise its selection policy independently of activation.
+        super::super::registry().set(super::super::Registry(extensions));
+        assert_eq!(available(ProviderKey::Today), None);
+        super::super::registry().update(|r| {
+            for extension in &mut r.0 {
+                extension.ready = true;
+            }
+        });
+        for key in ProviderKey::ALL {
+            assert_eq!(selected(key).as_deref(), Some(key.default_id()));
+            assert_eq!(available(key).as_deref(), Some(key.default_id()));
+        }
+        assert_eq!(
+            available_entry(EntryPointKind::AccountDetail).as_deref(),
+            Some(ProviderKey::Assets.default_id())
+        );
+
+        let package = Package::parse(
+            br#"{"format":1,"manifest":{"id":"alternative-assets","name":"Alternative Assets","version":"1","api":"2","slots":["extension-page"],"page_tab":"assets"},"script":"function handle(){return {}}","contracts":[]}"#,
+        )
+        .unwrap();
+        super::super::registry().update(|r| {
+            r.0.push(super::super::Extension {
+                package: Rc::new(package),
+                enabled: true,
+                ready: true,
+                granted: vec![],
+                check_failed: false,
+            });
+        });
+        choose(ProviderKey::Assets, Some("alternative-assets")).unwrap();
+        assert_eq!(
+            available(ProviderKey::Assets).as_deref(),
+            Some("alternative-assets")
+        );
+        // A tab-only override must never strand a semantic child route.
+        assert_eq!(
+            available_entry(EntryPointKind::AccountDetail).as_deref(),
+            Some(ProviderKey::Assets.default_id())
+        );
+        super::super::registry().update(|r| r.0.last_mut().unwrap().enabled = false);
+        assert_eq!(
+            selected(ProviderKey::Assets).as_deref(),
+            Some("alternative-assets")
+        );
+        assert_eq!(
+            available(ProviderKey::Assets).as_deref(),
+            Some(ProviderKey::Assets.default_id())
+        );
+        choose(ProviderKey::Assets, None).unwrap();
+        assert_eq!(
+            selected(ProviderKey::Assets).as_deref(),
+            Some(ProviderKey::Assets.default_id())
+        );
+
+        // Stored authorizations are final even for trusted defaults. Loading
+        // the registry a second time must not revive revoked scopes.
+        let id = ProviderKey::Assets.default_id();
+        super::super::set_granted(id, Permission::ReadAccountDetails, false).unwrap();
+        assert_eq!(available_entry(EntryPointKind::AccountDetail), None);
+        assert!(
+            super::super::stored()
+                .unwrap()
+                .iter()
+                .find(|ext| ext.manifest().id == id)
+                .is_some_and(|ext| !ext.granted.contains(&Permission::ReadAccountDetails))
+        );
+
+        // Uninstall is durable, but default recovery still offers the actual
+        // bundled package for explicit review. No automatic regrant on review.
+        let id = ProviderKey::Today.default_id();
+        super::super::uninstall(id, true).unwrap();
+        assert_eq!(available(ProviderKey::Today), None);
+        assert!(
+            !super::super::stored()
+                .unwrap()
+                .iter()
+                .any(|ext| ext.manifest().id == id)
+        );
+        assert!(
+            super::super::recoverable_packages()
+                .iter()
+                .any(|(candidate, bundled)| candidate == id && bundled.is_some())
+        );
+        let status = signal("Checking recovery");
+        tasks::spawn_app(async move {
+            let prepared = super::super::prepare_bundled_recovery(id).await.unwrap();
+            assert_eq!(prepared.package().manifest.id, id);
+            assert!(prepared.retained_permissions().is_empty());
+            assert_eq!(
+                prepared.added_permissions(),
+                [Permission::ReadToday, Permission::ReadRecords]
+            );
+            super::super::commit(prepared, vec![Permission::ReadToday])
+                .await
+                .unwrap();
+            assert_eq!(
+                super::super::get(id).unwrap().granted,
+                [Permission::ReadToday]
+            );
+            assert_eq!(available(ProviderKey::Today).as_deref(), Some(id));
+            assert!(
+                !super::super::recoverable_packages()
+                    .iter()
+                    .any(|(candidate, _)| candidate == id)
+            );
+            status.set("Default provider policy checked");
+        });
+        text(move || status.get())
+    }
+
+    #[test]
+    fn seeded_defaults_overrides_revocation_and_reviewed_recovery() {
+        let mut config = EngineConfig::new(Root::of::<ProviderPolicyProbe>());
+        let storage = MemoryStorage::new(Vec::new());
+        config.storage = Some(storage.clone());
+        let mut app = Headless::start(config).unwrap();
+        app.wait_for("Default provider policy checked").unwrap();
+        assert_eq!(storage.entries().get(KEY).map(String::as_str), Some("{}"));
+    }
 }

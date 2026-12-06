@@ -172,7 +172,6 @@ pub(super) fn action(id: &str, action: &HoldingAction) -> Result<(), String> {
         }
         HoldingAction::BindListing {} => task(HoldingTask::BindListing),
         HoldingAction::PriceHistory {} => nav::push(Route::PricesAndRates(Some(id.to_owned()))),
-        HoldingAction::NativeDetail {} => nav::open_native_holding(id.to_owned()),
         HoldingAction::OpenTrade {
             id: trade,
             day: expected_day,

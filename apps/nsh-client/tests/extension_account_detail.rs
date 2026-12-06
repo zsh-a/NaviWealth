@@ -140,15 +140,14 @@ fn generated_account_detail_scopes_history_and_reuses_native_tasks() -> Result<(
     app.press("text:/^Read selected account details/")?;
     app.press("label:Back")?;
     choose_asset(&mut app)?;
-    assert!(!db.query_row("SELECT granted FROM ext_grants WHERE ext='asset-overview' AND permission='read-account-details'",[],|r|r.get::<_,bool>(0)).unwrap());
-    app.press("Use as main page · Assets")?;
-    app.press("text:Read current portfolio (account balances and holdings)")?;
+    assert!(db.query_row("SELECT granted FROM ext_grants WHERE ext='asset-overview' AND permission='read-account-details'",[],|r|r.get::<_,bool>(0)).unwrap());
+    app.press("text:/^Read selected account details/")?;
     back_to_assets(&mut app)?;
     app.wait_for("text:CNY 1,493.00")?;
     app.scroll("text:账户", Points(400.0))?;
     app.press("Checking")?;
-    // Without the additional grant the same semantic entry stays native.
-    app.wait_for("Check balance")?;
+    // A revoked scope cannot expose the old native details as a bypass.
+    app.wait_for("id:provider-unavailable")?;
     app.press("label:Back")?;
     manager(&mut app)?;
     choose_asset(&mut app)?;

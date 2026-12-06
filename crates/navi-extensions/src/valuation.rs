@@ -171,7 +171,6 @@ pub struct ValuationChangesResult {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "kebab-case", deny_unknown_fields)]
 pub enum ValuationAction {
-    NativeDetail {},
     EditRate {
         currency: String,
         day: String,
@@ -698,7 +697,7 @@ impl ValuationChangesResult {
 impl ValuationAction {
     pub(crate) fn check(&self, today: Option<Date>) -> Result<(), String> {
         match self {
-            Self::NativeDetail {} | Self::RetryHistoricalRate {} => {}
+            Self::RetryHistoricalRate {} => {}
             Self::EditHistoricalRate { day } => {
                 if civil(day).is_none_or(|day| today.is_some_and(|today| day > today)) {
                     return Err("invalid historical rate edit target".into());
@@ -902,43 +901,38 @@ pub(crate) mod tests {
             query: QueryKind::HistoricalRates,
             value: serde_json::to_value(historical_result()).unwrap(),
         };
-        for (scope, historical, exact_result, general, native) in [
+        for (scope, historical, exact_result, general) in [
             (
                 historical_feature("USD", "2026-11-21", "2026-12-05"),
                 true,
                 true,
                 false,
-                true,
             ),
             (
                 historical_feature("HKD", "2026-11-21", "2026-12-05"),
                 true,
                 false,
                 false,
-                true,
             ),
             (
                 historical_feature("USD", "2026-11-22", "2026-12-05"),
                 true,
                 false,
                 false,
-                true,
             ),
             (
                 historical_feature("USD", "2026-11-21", "2026-12-07"),
                 false,
                 false,
                 false,
-                false,
             ),
-            (feature("", "USD", "rates"), false, false, true, true),
-            (feature("stock-1", "", "closes"), false, false, false, true),
-            (Scope::Page, false, false, false, false),
+            (feature("", "USD", "rates"), false, false, true),
+            (feature("stock-1", "", "closes"), false, false, false),
+            (Scope::Page, false, false, false),
             (
                 Scope::Holding {
                     id: "stock-1".into(),
                 },
-                false,
                 false,
                 false,
                 false,
@@ -1023,7 +1017,6 @@ pub(crate) mod tests {
                     },
                     general,
                 ),
-                (ValuationAction::NativeDetail {}, native),
             ] {
                 let effect = Effect::Command {
                     command: Command::ValuationAction { target },
@@ -1240,11 +1233,6 @@ pub(crate) mod tests {
                     },
                 },
             };
-            let native = Effect::Command {
-                command: Command::ValuationAction {
-                    target: ValuationAction::NativeDetail {},
-                },
-            };
             let action = Interaction::Action {
                 id: "open".into(),
                 payload: None,
@@ -1260,19 +1248,13 @@ pub(crate) mod tests {
                     .is_ok(),
                 global
             );
-            assert_eq!(
-                native
-                    .check_context(&manifest, &grant, &inputs, Some(&action))
-                    .is_ok(),
-                valid
-            );
             assert!(
-                native
+                command
                     .check_context(&manifest, &grant, &inputs, None)
                     .is_err()
             );
             assert!(
-                native
+                command
                     .check_context(&manifest, &[], &inputs, Some(&action))
                     .is_err()
             );
@@ -1350,12 +1332,6 @@ pub(crate) mod tests {
                     .is_err()
             );
         }
-        assert!(
-            serde_json::from_value::<ValuationAction>(
-                json!({"type":"native-detail","security":"other"})
-            )
-            .is_err()
-        );
         assert!(
             serde_json::from_value::<Query>(
                 json!({"type":"valuation-changes","page":{"offset":0,"limit":1}})

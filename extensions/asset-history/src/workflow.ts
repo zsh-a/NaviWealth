@@ -92,8 +92,6 @@ function selected(
   if (event?.type === "action") {
     const payload = object(event.payload) ? event.payload : {};
     switch (event.id) {
-      case "history-native":
-        return command({ type: "native-detail", period });
       case "history-refresh":
         return command({ type: "refresh", period });
       case "history-snapshots":

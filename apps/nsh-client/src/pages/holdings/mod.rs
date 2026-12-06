@@ -19,7 +19,6 @@ use crate::{
 };
 pub(in crate::pages) use editor::trade_edit_editor;
 pub(crate) use list::closed_holdings;
-pub use list::{closed_page, section};
 use navi_finance::{
     currency::Currency,
     holdings::{self, Kind, Security},
@@ -126,10 +125,6 @@ fn watch_price_window(id: Stored<String>, window: Signal<Window>) {
             });
         }
     });
-}
-
-pub fn holding_page(id: &str) -> NavPage {
-    holding_page_with_receipt(id, None)
 }
 
 pub(crate) fn holding_page_with_receipt(id: &str, initial_trade: Option<String>) -> NavPage {
@@ -886,7 +881,7 @@ fn price_trend(
     };
     view()
         .gap_1()
-        .child(trend::period_picker(unit, window, dates, None))
+        .child(trend::period_picker(window, dates, None))
         .child(when(
             move || last_quote.is_some_and(|day| day < dates.bounds(window.get()).0),
             || {

@@ -1229,11 +1229,6 @@ export default defineContracts([
                     },
                   ],
                 },
-                {
-                  label: "打开原生净值快照",
-                  action: "native-detail",
-                  type: "button",
-                },
               ],
             },
           },
@@ -1987,11 +1982,6 @@ export default defineContracts([
                     },
                   ],
                 },
-                {
-                  label: "打开原生净值快照",
-                  action: "native-detail",
-                  type: "button",
-                },
               ],
             },
           },
@@ -2051,43 +2041,6 @@ export default defineContracts([
           "selected-snapshot": null,
           "balance-offset": 0,
           "holding-offset": 0,
-        },
-      },
-    },
-  },
-  {
-    id: "view-snapshots-native-detail",
-    type: "view",
-    case: {
-      slot: "extension-page",
-      inputs: {
-        today: "2026-12-06",
-        scope: {
-          type: "feature",
-          route: "snapshots",
-          params: {},
-        },
-        storage: {},
-        state: {
-          "snapshot-period": "year",
-          "query-period": "year",
-          "snapshot-offset": 0,
-          "gap-offset": 0,
-          "selected-snapshot": null,
-          "balance-offset": 0,
-          "holding-offset": 0,
-        },
-      },
-      event: {
-        type: "action",
-        id: "native-detail",
-      },
-      expected: {
-        effect: {
-          type: "command",
-          command: {
-            type: "open-native-snapshots",
-          },
         },
       },
     },

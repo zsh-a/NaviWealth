@@ -1,9 +1,16 @@
-# NaviWealth native client: design standards
+# NaviWealth extension-first client: design standards
 
-The NSH (Rust) client's design system and the decisions behind it. Tokens
-live in `src/ui/theme.rs`; every screen is composed from `src/ui/`. Product
+The NSH client's shared design system and the decisions behind it. Tokens
+live in `src/ui/theme.rs`. Native shell and task surfaces use `src/ui/`;
+feature pages are authored in the default TypeScript packages and rendered
+through the same components in `src/ui/ext_view.rs`. Product
 rules come from `docs/product/product-scope.md`: personal use, local-first,
 AI capture drafts and a general assistant using the owner's model account.
+
+The V5 visual references below guide feature presentation. The current
+feature-specific layouts and controls are defined by the bundled extension
+sources, not parallel Rust page implementations. See the extension-first
+architecture for ownership and recovery rules.
 
 ## The task
 
@@ -612,23 +619,23 @@ V5 alignment (2026-12-06, matching the prototype's screens):
   top line and a soft fall, with 22 pt corners. Sheets and toasts are level-2 glass. Pushed
   pages' top bars are translucent over the field. Without blur (GTK, Android), both
   levels use an opaque tint.
-- **Today:** the title with the date under it; a compact pending-drafts card and a weekly
-  ritual card; intake and spending as side-by-side light figures; a goal bar with Goal … ✎
-  and what is left; the macros row; then one row of metric cells.
-- **Records:** a timeline with a time column and dots, headline-size amounts, and glass day
-  bands.
-- **Assets:** a plain + action; net worth with its change and percentage; a taller ink area
-  chart; the allocation ribbon and a compact totals line; the lists in one glass sheet.
+- **Today:** the default Today provider presents dated summaries, pending drafts,
+  intake and goal, money, body and device facts, contribution cards and today's records.
+- **Records:** the default Records provider owns the filters, calendar, complete day
+  totals and paged timeline. Pending drafts remain separate.
+- **Assets:** the default Assets provider owns net worth, allocation, grouped paged
+  accounts, holdings and liabilities. Asset history and valuation maintenance have
+  their own bundled providers.
 - **Record details:** money and meals share the root sheet hosts, with nearby
   records linked across the two; transaction and meal edits are entered explicitly.
   Meals show their local photo, identity, calories, nutrition ribbon and foods,
   with favorite and undoable delete actions. Body records show the dated weight,
   exact-day composition and original scale evidence, with separate Edit and Undoable
-  Delete; an older weight can be edited without creating a new record. Account and holding details use the
-  shared identity tile, change line, glass action row and titled facts groups.
-- **Review:** three period tabs with dates; a figures row; the reading card; a glass ask pill
-  with suggestion chips; Finance and Body folded into a glass sheet, each opening its page
-  with the Week/Month switch and a stepper.
+  Delete; an older weight can be edited without creating a new record. Account and holding
+  feature details are extension-owned, with native editing and receipt tasks.
+- **Review:** the default Review provider owns period and currency choices,
+  Finance, Body, Events, notes and reading routes. Native consent and confirmation
+  stay independent of the rendering.
 
 V5 additions (2026-12-06): `sankey` (shared by the Review month's cash flow
 and the allocation breakdown: canvas ribbons in one tonal ramp with labels as

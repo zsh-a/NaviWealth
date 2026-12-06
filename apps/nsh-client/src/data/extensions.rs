@@ -47,9 +47,8 @@ pub use event_review::{event_review_snapshot, review_event};
 pub(crate) use events::selected_event;
 pub use events::{
     EventRecord, EventStat, MountedKind, add_owner_kind, can_manage_kinds, event_facts, events,
-    events_on, has_event_kinds, headache_sleep_observation, log_event, managed_kinds,
-    package_kinds, record_count, remove_event, restore_event, review_stats, update_owner_kind,
-    writable_kinds,
+    events_on, headache_sleep_observation, log_event, managed_kinds, package_kinds, record_count,
+    remove_event, restore_event, review_stats, update_owner_kind, writable_kinds,
 };
 pub use pairs::{
     PairDecision, dependencies_available, incoming as incoming_pairs, outgoing as outgoing_pairs,
@@ -165,8 +164,22 @@ pub fn default_install_grant(permission: Permission) -> bool {
     )
 }
 
-/// Built-in packages ship once. A null body is an explicit
-/// uninstall marker, so removing it does not bring it back on every restart.
+fn initial_bundled_grant(id: &str, permission: Permission) -> bool {
+    if let Some(provider) = providers::ProviderKey::ALL
+        .into_iter()
+        .find(|provider| provider.default_id() == id)
+    {
+        provider.default_grants().contains(&permission)
+    } else {
+        default_install_grant(permission)
+            && !matches!(permission, Permission::ReadHealth | Permission::ModelCalls)
+    }
+}
+
+/// Built-in packages ship once. Only a fresh, app-bundled default provider
+/// receives its explicit local read grants; existing decisions are retained.
+/// A null body is an explicit uninstall marker, so removing a package does
+/// not bring it back on every restart.
 fn stored() -> Result<Vec<Extension>, String> {
     let packages = examples::BUILT_INS
         .into_iter()
@@ -190,12 +203,7 @@ fn stored() -> Result<Vec<Extension>, String> {
                 for p in &package.manifest.permissions {
                     tx.execute(
                         "INSERT OR IGNORE INTO ext_grants VALUES(?1,?2,?3)",
-                        params![
-                            id,
-                            p.key(),
-                            default_install_grant(*p)
-                                && !matches!(p, Permission::ReadHealth | Permission::ModelCalls)
-                        ],
+                        params![id, p.key(), initial_bundled_grant(id, *p)],
                     )?;
                 }
                 tx.execute("INSERT OR IGNORE INTO ext_state VALUES(?1,1)", [id])?;

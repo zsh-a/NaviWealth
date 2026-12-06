@@ -1,15 +1,7 @@
 import { chartMillionths, formatMillionths } from "../../sdk/format";
 // biome-ignore lint/correctness/noUnusedImports: NSH transforms native JSX into NaviUI.h calls.
 import * as NaviUI from "../../sdk/ui";
-import {
-  NativeDetail,
-  Pager,
-  PERIODS,
-  refreshSupported,
-  Sections,
-  sourceLabel,
-  statusText,
-} from "./common";
+import { Pager, PERIODS, refreshSupported, Sections, sourceLabel, statusText } from "./common";
 
 type Result = NaviExtension.ValuationRatesResult;
 type Pair = Result["current"][number];
@@ -145,7 +137,6 @@ export function RatesPage({ data }: { data: Result }): JSX.Element {
       <RateTrend data={data} />
       <RateHistory data={data} />
       {data.affected !== null && <Affected page={data.affected} />}
-      <NativeDetail />
     </stack>
   );
 }

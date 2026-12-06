@@ -73,10 +73,6 @@ jobs:
           cargo fmt --all -- --check
           cargo clippy --all-targets --locked -- -D warnings
           cargo test --locked
-      - name: Check experimental extension runtime
-        run: |
-          cargo clippy --all-targets --locked --features extensions -- -D warnings
-          cargo test --locked --features extensions --lib --test 'extension_*' --test extensions --test event_mounts --test event_review
       - name: Check TSX types and mixed flows
         run: |
           nsh check

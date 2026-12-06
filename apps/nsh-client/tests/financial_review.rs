@@ -6,6 +6,30 @@ use navi_finance::{
     journal::{self, Entry, Source},
     repository,
 };
+fn action(app: &mut Headless, id: &str) -> Result<(), String> {
+    let selector = format!("id:extension-action-{id}");
+    app.wait_until(&selector, GONE, |screen| {
+        screen.enabled(&selector).unwrap_or(false)
+    })?;
+    app.press(&selector)
+}
+
+fn current_finance(app: &mut Headless) -> Result<(), String> {
+    app.press("label:Review")?;
+    let selector = "label:期间: 本周";
+    app.wait_until(selector, GONE, |screen| {
+        screen.enabled(selector).unwrap_or(false)
+    })?;
+    app.press(selector)?;
+    app.wait_for("id:extension-action-open-finance")?;
+    app.scroll(
+        "id:extension-action-open-finance",
+        nsh_core::geometry::Points(300.0),
+    )?;
+    action(app, "open-finance")?;
+    app.wait_for("id:extension-action-open-spending-categories")
+}
+
 #[test]
 fn category_drilldown_edits_the_original_transaction() -> Result<(), String> {
     let dir = tempfile::tempdir().unwrap();
@@ -29,10 +53,10 @@ fn category_drilldown_edits_the_original_transaction() -> Result<(), String> {
     }
     drop(db);
     let (mut app, _) = start_in(Some(dir.path()), vec![], None);
-    review_finance(&mut app)?;
-    app.wait_for("Recorded spending")?;
-    app.wait_for("text:¥33.50")?;
-    app.press("text:Dining")?;
+    current_finance(&mut app)?;
+    app.wait_for("text:CNY 33.50")?;
+    action(&mut app, "open-spending-categories")?;
+    action(&mut app, "category-spend-0")?;
     app.wait_for("label:/^Lunch shop, −¥31.50/")?;
     assert!(!app.shows("label:/^Bus, /"));
     app.press("label:/^Lunch shop, −¥31.50/")?;
@@ -47,10 +71,10 @@ fn category_drilldown_edits_the_original_transaction() -> Result<(), String> {
 #[test]
 fn health_only_review_does_not_invent_financial_zero() -> Result<(), String> {
     let (mut app, _) = start(pasta_today(), None);
-    review_finance(&mut app)?;
-    app.wait_for("label:Previous week")?;
-    assert!(!app.shows("Recorded spending"));
-    assert!(!app.shows("text:¥0.00"));
+    current_finance(&mut app)?;
+    app.wait_for("text:没有足够的资产记录。")?;
+    app.wait_for("text:前期 — · 本期 0 笔 / 前期 0 笔")?;
+    assert!(!app.shows("text:CNY 0.00"));
     Ok(())
 }
 
@@ -86,9 +110,13 @@ fn current_month_compares_only_elapsed_days() -> Result<(), String> {
     }
     drop(db);
     let (mut app, _) = start_in(Some(dir.path()), vec![], None);
-    review_finance(&mut app)?;
-    app.press("Month")?;
-    app.wait_for("No spending recorded in the comparison period")?;
+    current_finance(&mut app)?;
+    app.wait_for("label:期间: 上月")?;
+    app.press("label:期间: 上月")?;
+    app.wait_for("id:extension-action-newer")?;
+    action(&mut app, "newer")?;
+    app.wait_for("text:/^本月 · .*进行中$/")?;
+    app.wait_for("text:前期 — · 本期 1 笔 / 前期 0 笔")?;
     Ok(())
 }
 
@@ -115,21 +143,18 @@ fn the_month_cash_flow_balances_income_spending_and_kept() -> Result<(), String>
     }
     drop(db);
     let (mut app, _) = start_in(Some(dir.path()), vec![], None);
-    review_finance(&mut app)?;
+    current_finance(&mut app)?;
     // A week links to the month view instead of drawing a partial flow.
-    app.wait_for("Where money went, by month")?;
-    app.press("Month")?;
-    app.wait_for("id:cash-flow")?;
-    app.wait_for("text:Income ¥10,000.00 · kept ¥8,800.00")?;
+    action(&mut app, "show-month-flow")?;
+    app.wait_for("id:extension-sankey")?;
+    app.wait_for("text:收入 CNY 10,000.00 · 动用结余 CNY 0.00")?;
     for label in [
         "label:Salary, ¥10,000.00",
         "label:Dining, ¥1,200.00",
-        "label:Kept, ¥8,800.00",
+        "label:留存, ¥8,800.00",
     ] {
         app.wait_for(label)?;
     }
     assert!(!app.shows("text:Top up"), "transfers move nothing here");
-    app.press("label:Dining, ¥1,200.00")?;
-    app.press("label:Dining, ¥1,200.00")?;
     Ok(())
 }

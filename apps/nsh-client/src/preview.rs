@@ -899,23 +899,9 @@ fn seed_extension_scopes() {
     }
 }
 
-pub fn assets_opened(manage: Signal<bool>) {
-    if env::var("NW_PREVIEW_ROUTE").as_deref() == Ok("assets-add") {
-        manage.set(true);
-    }
-}
 pub fn holding_detail_opened(price: Signal<bool>) {
     if env::var("NW_PREVIEW_ROUTE").as_deref() == Ok("holding-price") {
         price.set(true);
-    }
-}
-
-pub fn balance_opened(open: Signal<bool>) {
-    if matches!(
-        env::var("NW_PREVIEW_ROUTE").as_deref(),
-        Ok("asset-balance" | "asset-debt-balance")
-    ) {
-        open.set(true);
     }
 }
 
@@ -969,11 +955,7 @@ fn seed_drafts() {
 }
 
 /// Opens a saved transaction detail or the Records calendar after Home mounts.
-pub fn home_opened(
-    jump: Signal<bool>,
-    jump_to: Signal<Option<Day>>,
-    finance: Signal<Option<String>>,
-) {
+pub fn home_opened(jump: Signal<bool>, finance: Signal<Option<String>>) {
     let sheet = match env::var("NW_PREVIEW_ROUTE").as_deref() {
         Ok("transaction") => {
             set_timeout(std::time::Duration::from_millis(600), move || {
@@ -985,7 +967,7 @@ pub fn home_opened(
             nav::select(nav::Tab::Records);
             let day = untracked(clock::today).plus_days(-1);
             set_timeout(std::time::Duration::from_millis(600), move || {
-                jump_to.set(Some(day))
+                nav::open_records_day(day, nav::RecordsFocus::All)
             });
             return;
         }
@@ -1159,9 +1141,4 @@ fn seed_meals() {
         })
         .expect("preview meal");
     }
-}
-
-/// Whether Review opens on the month (`NW_PREVIEW_ROUTE=review-month`).
-pub fn review_month() -> bool {
-    env::var("NW_PREVIEW_ROUTE").is_ok_and(|route| route == "review-month")
 }

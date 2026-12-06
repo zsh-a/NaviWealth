@@ -143,13 +143,14 @@ fn the_dock_compacts_while_reading_down_and_expands_on_the_way_back() -> Result<
     app.set_viewport(Size::new(Points(390.0), Points(560.0)))?;
     app.press("label:Review")?;
     app.wait_for("text:Today")?;
-    app.scroll("id:review-reading", Points(240.0))?;
+    app.wait_for("text:回顾期间")?;
+    app.scroll("text:回顾期间", Points(240.0))?;
     app.wait_for_gone("text:Today", GONE)?;
     assert!(
         app.screen().enabled("label:Today").is_ok(),
         "the tab keeps its name for assistive technology"
     );
-    app.scroll("id:review-reading", Points(-200.0))?;
+    app.scroll("text:回顾期间", Points(-240.0))?;
     app.wait_for("text:Today")?;
     Ok(())
 }

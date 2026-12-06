@@ -174,11 +174,6 @@ fn complete(
         .child(breakdown_with_span(&a, Some(period_span), edit))
 }
 
-/// Both Review and the dated Assets chart present the same six journal parts.
-pub(super) fn breakdown(a: &Attribution, edit: Signal<Option<String>>) -> View {
-    breakdown_with_span(a, None, edit)
-}
-
 fn breakdown_with_span(
     a: &Attribution,
     period_span: Option<(Day, Day)>,

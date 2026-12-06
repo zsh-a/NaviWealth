@@ -206,9 +206,6 @@ export function snapshotOutput(
   ) {
     throw new Error("Unsupported snapshot scope");
   }
-  if (api.event?.type === "action" && api.event.id === "native-detail") {
-    return { effect: { type: "command", command: { type: "open-native-snapshots" } } };
-  }
   const selected = snapshotId(api.state["selected-snapshot"]);
   return selected === null ? historyOutput(api, slot) : detailOutput(api, slot, selected);
 }

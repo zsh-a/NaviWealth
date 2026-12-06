@@ -186,7 +186,7 @@ use super::{
     Typo,
     icons::{Icon, icon},
     material::{self, Glass},
-    surface::{HAIRLINE, hairline, row_button},
+    surface::{HAIRLINE, hairline},
     theme::{Type, color, motion, radius, size, space},
 };
 
@@ -538,69 +538,4 @@ pub fn sheet_header(
                 })),
         )
         .child(sheet_close(close_label, close))
-}
-
-/// Standard grouped action list inside an Action Menu sheet, with indented
-/// 0.5 pt hairlines between consecutive rows.
-pub fn action_menu_group(
-    title: impl Fn() -> &'static str + 'static,
-    rows: Vec<AnyElement>,
-) -> View {
-    view()
-        .gap_1()
-        .child(
-            text(title)
-                .typo(Type::Label)
-                .text_color(color::MUTED)
-                .role(AccessibilityRole::Header),
-        )
-        .child(
-            view().children(rows.into_iter().enumerate().map(|(idx, row)| {
-                view()
-                    .child((idx > 0).then(|| super::surface::inset_hairline(42.0, 0.0)))
-                    .child(row)
-            })),
-        )
-}
-
-/// Standard row inside an [`action_menu_group`]: 28 pt icon column, title,
-/// optional subtitle note, optional count, and a quiet FAINT chevron.
-pub fn action_menu_row(
-    glyph: Icon,
-    label: impl Fn() -> &'static str + 'static,
-    note: Option<fn() -> &'static str>,
-    count: Option<usize>,
-    press: impl Fn() + 'static,
-) -> AnyElement {
-    row_button(press)
-        .mx(px(-8.0))
-        .px(px(8.0))
-        .py_2()
-        .rounded(px(radius::FIELD))
-        .min_h(px(54.0))
-        .gap(px(14.0))
-        .child(
-            view()
-                .w(px(28.0))
-                .flex_shrink_0()
-                .items_center()
-                .justify_center()
-                .child(icon(glyph, 20.0, color::MUTED)),
-        )
-        .child(
-            view()
-                .flex_1()
-                .min_w(px(0.0))
-                .gap(px(2.0))
-                .child(text(label).typo(Type::Headline).text_color(color::INK))
-                .child(note.map(|n| text(n).typo(Type::Caption).text_color(color::MUTED))),
-        )
-        .child(count.map(|n| {
-            text(n.to_string())
-                .typo(Type::Subhead)
-                .tabular_nums()
-                .text_color(color::MUTED)
-        }))
-        .child(icon(Icon::ChevronRight, 15.0, color::FAINT))
-        .into_element()
 }

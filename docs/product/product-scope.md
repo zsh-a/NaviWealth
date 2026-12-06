@@ -42,9 +42,10 @@ whether the owner uses a feature every day or every week.
 7. New user-facing features use extensions by default, with first-party and
    owner-installed packages using the same SDK. Native code owns the four
    semantic tabs, shared conversation, extension management, recovery,
-   confirmation, domain invariants and system capabilities. An owner-selected
-   extension may provide the entire content of a tab, with the native page
-   always available. Extensions never write core business data except through
+   confirmation, domain invariants and system capabilities. Bundled feature
+   extensions provide the tab content by default; the owner can choose a
+   different extension. The shell provides recovery when no provider is
+   available. Extensions never write core business data except through
    ordinary confirmation. The owner authorized the
    [extension-first direction](../architecture/extension-first.md) on 2026-12-06.
 
@@ -308,10 +309,11 @@ connectivity, credentials, storage, model transport and backup.
   sections and actions on record, account and holding details; statement
   importers; enrichment suggestions on drafts and import rows; assistant tools;
   a Settings page; and the extension's own full pages, opened from its
-  contributions. They may register a primary page for one semantic tab; the
-  owner chooses it from extension management and may restore the default page
-  directly from that tab. Disabled, removed or unavailable providers fall back
-  to the native tab. They never add a main tab, alter shell chrome or claim
+  contributions. They may register a primary page for one semantic tab;
+  the bundled provider is the default and the owner chooses alternatives or
+  restores the built-in provider from extension management. Unavailable
+  alternatives resolve the built-in provider; an unavailable built-in
+  opens the shell recovery surface. They never add a main tab, alter shell chrome or claim
   another extension's private contribution.
 - **Host API.** Extensions use the versioned, grant-checked API rather than
   core internals. The platform uses host API 2 and NWX format 1. Current

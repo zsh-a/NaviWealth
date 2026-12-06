@@ -187,11 +187,6 @@ export default defineContracts([
                     },
                   ],
                 },
-                {
-                  label: "打开原生历史汇率",
-                  action: "native-detail",
-                  type: "button",
-                },
               ],
             },
           },
@@ -533,11 +528,6 @@ export default defineContracts([
                     },
                   ],
                 },
-                {
-                  label: "打开原生历史汇率",
-                  action: "native-detail",
-                  type: "button",
-                },
               ],
             },
           },
@@ -673,11 +663,6 @@ export default defineContracts([
                     },
                   ],
                 },
-                {
-                  label: "打开原生历史汇率",
-                  action: "native-detail",
-                  type: "button",
-                },
               ],
             },
           },
@@ -809,45 +794,6 @@ export default defineContracts([
             type: "valuation-action",
             target: {
               type: "retry-historical-rate",
-            },
-          },
-        },
-      },
-    },
-  },
-  {
-    id: "view-historical-rate-native-detail",
-    type: "view",
-    case: {
-      slot: "extension-page",
-      inputs: {
-        today: "2026-12-05",
-        scope: {
-          type: "feature",
-          route: "historical-rate",
-          params: {
-            currency: "USD",
-            from: "2026-11-15",
-            to: "2026-11-30",
-          },
-        },
-        storage: {},
-        state: {
-          "scope-key": '["historical-rate","USD","2026-11-15","2026-11-30"]',
-          "historical-rate-offset": 0,
-        },
-      },
-      event: {
-        type: "action",
-        id: "native-detail",
-      },
-      expected: {
-        effect: {
-          type: "command",
-          command: {
-            type: "valuation-action",
-            target: {
-              type: "native-detail",
             },
           },
         },

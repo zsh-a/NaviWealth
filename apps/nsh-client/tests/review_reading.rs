@@ -1,6 +1,7 @@
 //! The AI-native Review: a reading is explicit and consented, its figures are app facts that open
 //! their calculation, a reply that writes a number is rejected, and without a model the page names
 //! the fix instead of inventing a rule-written summary.
+#![cfg(feature = "extensions")]
 mod common;
 use common::*;
 use navi_finance::{
@@ -39,98 +40,6 @@ fn seeded(dir: &Path) {
     .unwrap();
 }
 
-fn generate(app: &mut Headless) -> Result<(), String> {
-    app.wait_until("the selected period's extension facts settle", GONE, |a| {
-        a.enabled("Generate reading").unwrap_or(false)
-    })?;
-    app.press("Generate reading")
-}
-
-#[test]
-fn without_a_model_the_reading_names_the_fix() -> Result<(), String> {
-    let dir = tempfile::tempdir().unwrap();
-    seeded(dir.path());
-    let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
-    app.press("label:Review")?;
-    app.press("This week")?;
-    app.wait_for("This week is still in progress.")?;
-    app.press("Last week")?;
-    generate(&mut app)?;
-    app.wait_for("No model account yet")?;
-    app.wait_for("text:Code MODEL-NONE")?;
-    app.press("Set up model account")?;
-    app.wait_for("label:Back")?;
-    Ok(())
-}
-
-#[test]
-fn a_reading_cites_app_facts_and_a_written_number_is_rejected() -> Result<(), String> {
-    let dir = tempfile::tempdir().unwrap();
-    seeded(dir.path());
-    let model = network(200, reading_reply("Last week you spent "));
-    let (mut app, _) = start_in(Some(dir.path()), account(true), Some(model.clone()));
-    app.on_dialog(|_| nsh_testing::DialogAnswer::Press("Send".into()));
-    app.press("label:Review")?;
-    app.press("Last week")?;
-    generate(&mut app)?;
-    app.wait_for("text:Last week you spent ¥120.00.")?;
-    assert_eq!(model.requests().len(), 1);
-    let nsh_core::platform::HttpBody::Bytes(bytes) = &model.requests()[0].body else {
-        panic!("JSON request")
-    };
-    let sent = String::from_utf8_lossy(bytes).to_string();
-    assert!(sent.contains("top_category"), "facts go by id");
-    assert!(!sent.contains("Dinner"), "no individual records are sent");
-    // The figure opens its calculation.
-    app.on_dialog(|d| {
-        assert!(
-            d.message
-                .as_deref()
-                .unwrap_or("")
-                .contains("Confirmed spending ¥120.00")
-        );
-        nsh_testing::DialogAnswer::Press("Done".into())
-    });
-    app.press("id:reading-facts >> Spending ¥120.00")?;
-    app.wait_for("Regenerate")?;
-    // A reading that writes its own figure is not shown.
-    let dir = tempfile::tempdir().unwrap();
-    seeded(dir.path());
-    let liar = network(200, reading_reply("You spent 120 yuan, i.e. "));
-    let (mut app, _) = start_in(Some(dir.path()), account(true), Some(liar));
-    app.on_dialog(|_| nsh_testing::DialogAnswer::Press("Send".into()));
-    app.press("label:Review")?;
-    app.press("Last week")?;
-    generate(&mut app)?;
-    app.wait_for("text:Code READING-NUMBER")?;
-    assert!(!app.shows("text:/You spent 120/"));
-    Ok(())
-}
-
-#[cfg(feature = "extensions")]
-fn select_review_provider(dir: &Path, entries: &mut Vec<(String, String)>) {
-    let db = rusqlite::Connection::open(database_in(dir)).unwrap();
-    let package = navi_extensions::Package::parse(include_bytes!(
-        "../../../crates/navi-extensions/examples/review-overview.nwx"
-    ))
-    .unwrap();
-    db.execute(
-        "INSERT INTO ext_packages(ext,body) VALUES(?1,?2)",
-        rusqlite::params![package.manifest.id, package.encode().unwrap()],
-    )
-    .unwrap();
-    db.execute_batch(
-        "INSERT INTO ext_state VALUES('review-overview',1);
-         INSERT INTO ext_grants VALUES('review-overview','read-review',1);",
-    )
-    .unwrap();
-    entries.push((
-        "extension.providers.v3".into(),
-        json!({"review":"review-overview"}).to_string(),
-    ));
-}
-
-#[cfg(feature = "extensions")]
 fn extension_action(app: &mut Headless, id: &str) -> Result<(), String> {
     let selector = format!("id:extension-action-{id}");
     app.wait_until(&selector, GONE, |screen| {
@@ -139,7 +48,6 @@ fn extension_action(app: &mut Headless, id: &str) -> Result<(), String> {
     app.press(&selector)
 }
 
-#[cfg(feature = "extensions")]
 fn extension_dialog(app: &mut Headless, selector: &str) -> Result<(), String> {
     app.answer_dialogs_myself();
     let dialogs = app.screen().dialogs().len();
@@ -152,7 +60,23 @@ fn extension_dialog(app: &mut Headless, selector: &str) -> Result<(), String> {
     })
 }
 
-#[cfg(feature = "extensions")]
+fn generate(app: &mut Headless) -> Result<(), String> {
+    extension_dialog(app, "id:extension-action-generate-reading")?;
+    app.answer_dialog(nsh_testing::DialogAnswer::Press("Send".into()))
+}
+
+fn open_reading(app: &mut Headless) -> Result<(), String> {
+    extension_action(app, "open-reading")?;
+    app.wait_for("text:AI 回顾")
+}
+
+fn type_question(app: &mut Headless, question: &str) -> Result<(), String> {
+    app.wait_for("label:问问这一期")?;
+    app.clear("label:问问这一期")?;
+    app.type_text("label:问问这一期", question)?;
+    app.press("Save 问问这一期")
+}
+
 #[test]
 fn generated_review_reading_uses_scoped_facts_and_explicit_native_consent() -> Result<(), String> {
     let dir = tempfile::tempdir().unwrap();
@@ -178,9 +102,7 @@ fn generated_review_reading_uses_scoped_facts_and_explicit_native_consent() -> R
     .unwrap();
 
     let model = network(200, reading_reply("Last week you spent "));
-    let mut entries = account(true);
-    select_review_provider(dir.path(), &mut entries);
-    let (mut app, storage) = start_in(Some(dir.path()), entries, Some(model.clone()));
+    let (mut app, storage) = start_in(Some(dir.path()), account(true), Some(model.clone()));
     app.press("label:Review")?;
     app.wait_for("id:extension-action-open-reading")?;
     assert!(
@@ -264,7 +186,6 @@ fn generated_review_reading_uses_scoped_facts_and_explicit_native_consent() -> R
     Ok(())
 }
 
-#[cfg(feature = "extensions")]
 #[test]
 fn generated_reading_stops_and_rejects_model_written_numbers() -> Result<(), String> {
     use nsh_testing::StubRoute;
@@ -291,9 +212,7 @@ fn generated_reading_stops_and_rejects_model_written_numbers() -> Result<(), Str
             }
         })),
     )]));
-    let mut entries = account(true);
-    select_review_provider(dir.path(), &mut entries);
-    let (mut app, _) = start_in(Some(dir.path()), entries, Some(model.clone()));
+    let (mut app, _) = start_in(Some(dir.path()), account(true), Some(model.clone()));
     app.press("label:Review")?;
     extension_action(&mut app, "open-reading")?;
     app.wait_for("text:AI 回顾")?;
@@ -341,14 +260,11 @@ fn generated_reading_stops_and_rejects_model_written_numbers() -> Result<(), Str
     Ok(())
 }
 
-#[cfg(feature = "extensions")]
 #[test]
 fn generated_reading_no_model_and_scoped_question_remain_native_workflows() -> Result<(), String> {
     let dir = tempfile::tempdir().unwrap();
     seeded(dir.path());
-    let mut entries = Vec::new();
-    select_review_provider(dir.path(), &mut entries);
-    let (mut app, _) = start_in(Some(dir.path()), entries, None);
+    let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
     use nsh_core::platform::{Locale, LocaleSettings};
     let locale = Locale::parse("en-GB").unwrap();
     app.set_environment("Monday-first Review", |e| {
@@ -356,7 +272,11 @@ fn generated_reading_no_model_and_scoped_question_remain_native_workflows() -> R
         e.locale_settings = LocaleSettings::of(locale);
     })?;
     app.press("label:Review")?;
-    extension_action(&mut app, "open-reading")?;
+    open_reading(&mut app)?;
+    app.wait_for("label:期间: 本周")?;
+    app.press("label:期间: 本周")?;
+    app.wait_for("text:/^这一周仍在进行中/")?;
+    app.press("label:期间: 上周")?;
     extension_action(&mut app, "generate-reading")?;
     app.wait_for("text:No model account yet")?;
     app.wait_for("text:/.*MODEL-NONE.*/")?;
@@ -423,11 +343,10 @@ fn a_gateway_failure_returns_only_the_safe_status_without_retry() -> Result<(), 
         json!({"error":{"message":"private fixture credential contents"}}),
     );
     let (mut app, _) = start_in(Some(dir.path()), account(true), Some(model.clone()));
-    app.on_dialog(|_| nsh_testing::DialogAnswer::Press("Send".into()));
     app.press("label:Review")?;
-    app.press("Last week")?;
+    open_reading(&mut app)?;
     generate(&mut app)?;
-    app.wait_for("text:Code HTTP 401")?;
+    app.wait_for("text:代码 HTTP 401")?;
     assert_eq!(model.requests().len(), 1);
     assert!(!app.shows("private fixture credential contents"));
     Ok(())
@@ -438,12 +357,21 @@ fn the_ask_bar_keeps_a_note_or_opens_the_question_in_the_conversation() -> Resul
     let dir = tempfile::tempdir().unwrap();
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
     app.press("label:Review")?;
-    app.press("Last week")?;
-    app.type_text("label:Ask about this period", "Note: cooked at home more")?;
-    app.press("label:Send")?;
-    app.wait_for("Noted for this period")?;
-    app.type_text("label:Ask about this period", "Why did dining drop?")?;
-    app.press("label:Send")?;
+    open_reading(&mut app)?;
+    type_question(&mut app, "Note: cooked at home more")?;
+    extension_dialog(&mut app, "id:extension-action-reading-ask")?;
+    app.answer_dialog(nsh_testing::DialogAnswer::Press("Save note".into()))?;
+    let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
+    app.wait_until("the exact note is saved", GONE, |_| {
+        db.query_row(
+            "SELECT EXISTS(SELECT 1 FROM review_notes WHERE text='cooked at home more')",
+            [],
+            |row| row.get::<_, bool>(0),
+        )
+        .unwrap()
+    })?;
+    type_question(&mut app, "Why did dining drop?")?;
+    extension_action(&mut app, "reading-ask")?;
     app.wait_for("label:Message")?;
     let draft = app
         .screen()
@@ -460,7 +388,10 @@ fn month(back: i32) -> (Day, Day) {
 }
 
 fn choose_previous_month(app: &mut Headless) -> Result<(), String> {
-    app.press(&format!("text:{}", month(1).0.0.strftime("%B")))
+    app.wait_for("label:期间: 上月")?;
+    app.press("label:期间: 上月")?;
+    let (from, to) = month(1);
+    app.wait_for(&format!("text:上月 · {from} — {to}"))
 }
 
 fn weight_reply() -> Value {
@@ -499,10 +430,13 @@ fn historical_weight_strip_and_reading_use_the_same_seven_day_means() -> Result<
     let (mut app, _) = start_in(Some(dir.path()), account(true), Some(model.clone()));
     app.press("label:Review")?;
     choose_previous_month(&mut app)?;
-    app.wait_for("id:review-figures >> text:−8.3 kg")?;
-    app.wait_for("label:/^Body, Weight −8.3 kg/")?;
-    assert!(!app.shows("id:review-figures >> text:−10.0 kg"));
-    app.on_dialog(|_| nsh_testing::DialogAnswer::Press("Send".into()));
+    app.wait_for("text:−8.3 kg")?;
+    assert!(!app.shows("text:−10.0 kg"));
+    extension_action(&mut app, "open-body")?;
+    app.wait_for("text:所选周期体重趋势变化")?;
+    app.wait_for("text:−8.3 kg")?;
+    app.press("label:Back")?;
+    open_reading(&mut app)?;
     generate(&mut app)?;
     app.wait_for("text:Weight trend: −8.3 kg")?;
     let nsh_core::platform::HttpBody::Bytes(bytes) = &model.requests()[0].body else {
@@ -513,14 +447,17 @@ fn historical_weight_strip_and_reading_use_the_same_seven_day_means() -> Result<
         sent.contains("weight_change") && sent.contains("−8.3 kg"),
         "{sent}"
     );
-    app.on_dialog(move |d| {
-        let body = d.message.as_deref().unwrap_or_default();
-        assert!(body.contains("Trailing seven-calendar-day means"));
-        assert!(body.contains(&from.to_string()) && body.contains(&to.to_string()));
-        assert!(body.contains("78.57 kg") && body.contains("70.29 kg"));
-        nsh_testing::DialogAnswer::Press("Done".into())
-    });
-    app.press("id:reading-facts >> text:Weight trend change −8.3 kg")?;
+    extension_dialog(&mut app, "text:Weight trend change −8.3 kg")?;
+    let body = app
+        .pending_dialog()
+        .unwrap()
+        .message
+        .as_deref()
+        .unwrap_or_default();
+    assert!(body.contains("Trailing seven-calendar-day means"));
+    assert!(body.contains(&from.to_string()) && body.contains(&to.to_string()));
+    assert!(body.contains("78.57 kg") && body.contains("70.29 kg"));
+    app.answer_dialog(nsh_testing::DialogAnswer::Press("Done".into()))?;
     drop(app);
 
     // The same records reach the general assistant through its actual
@@ -536,7 +473,9 @@ fn historical_weight_strip_and_reading_use_the_same_seven_day_means() -> Result<
     let (mut app, _) = start_in(Some(dir.path()), provider.account(), None);
     app.press("label:Review")?;
     choose_previous_month(&mut app)?;
-    app.press("text:How is my weight trending?")?;
+    open_reading(&mut app)?;
+    type_question(&mut app, "How is my weight trending?")?;
+    extension_action(&mut app, "reading-ask")?;
     app.wait_for("label:Message")?;
     assert!(provider.requests().is_empty());
     app.press("label:Send message")?;
@@ -570,8 +509,10 @@ fn sparse_weight_does_not_become_a_first_last_change() -> Result<(), String> {
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
     app.press("label:Review")?;
     choose_previous_month(&mut app)?;
-    app.wait_for("label:/^Body, Weight —/")?;
-    assert!(!app.shows("id:review-figures >> text:−5.0 kg"));
+    extension_action(&mut app, "open-body")?;
+    app.wait_for("text:所选周期体重趋势变化")?;
+    app.wait_for("text:—")?;
+    assert!(!app.shows("text:−5.0 kg"));
     Ok(())
 }
 
@@ -610,9 +551,12 @@ fn a_historical_question_opens_a_new_unsent_draft_with_dates_and_currency() -> R
     app.press("label:Back")?;
     app.press("label:Review")?;
     choose_previous_month(&mut app)?;
-    app.wait_for("id:review-figures >> text:USD 42.50")?;
-    app.type_text("label:Ask about this period", "What changed in spending?")?;
-    app.press("id:review-ask >> label:Send")?;
+    app.wait_for("label:金额币种: USD")?;
+    app.press("label:金额币种: USD")?;
+    app.wait_for("text:USD 42.50")?;
+    open_reading(&mut app)?;
+    type_question(&mut app, "What changed in spending?")?;
+    extension_action(&mut app, "reading-ask")?;
     app.wait_for("label:Message")?;
     let expected = format!(
         "What changed in spending?\n\nReview period: {from} to {to} (inclusive); previous comparison: {pf} to {pt}; spending currency: USD."
@@ -671,8 +615,12 @@ fn current_week_questions_stop_at_today_and_reading_questions_keep_historical_da
     let model = network(200, reading_reply("Last week you spent "));
     let (mut app, _) = start_in(Some(dir.path()), account(true), Some(model.clone()));
     app.press("label:Review")?;
-    app.press("This week")?;
-    app.press("text:How is my weight trending?")?;
+    open_reading(&mut app)?;
+    app.wait_for("label:期间: 本周")?;
+    app.press("label:期间: 本周")?;
+    app.wait_for("text:/^这一周仍在进行中/")?;
+    type_question(&mut app, "How is my weight trending?")?;
+    extension_action(&mut app, "reading-ask")?;
     app.wait_for("label:Message")?;
     let draft = app
         .screen()
@@ -683,11 +631,11 @@ fn current_week_questions_stop_at_today_and_reading_questions_keep_historical_da
     assert!(draft.contains(&format!("to {} (inclusive)", today())));
     assert!(model.requests().is_empty());
     app.press("label:Back")?;
-    app.press("Last week")?;
-    app.on_dialog(|_| nsh_testing::DialogAnswer::Press("Send".into()));
+    app.wait_for("label:期间: 上周")?;
+    app.press("label:期间: 上周")?;
     generate(&mut app)?;
     app.wait_for("text:Last week you spent ¥120.00.")?;
-    app.press("id:review-reading >> text:How does this compare?")?;
+    app.press("text:How does this compare?")?;
     app.wait_for("label:Message")?;
     let current = app
         .screen()

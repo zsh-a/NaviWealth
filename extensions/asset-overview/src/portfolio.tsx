@@ -81,6 +81,18 @@ function PortfolioTotals({ data }: { data: Portfolio }): JSX.Element {
           text={`缺少 ${data.missing_currencies.join("、")} 汇率，以上仅为可折算部分。明细保留原币金额。`}
         />
       )}
+      {data.missing_currencies.map((currency) => (
+        <button
+          label={`查看 ${currency} 汇率`}
+          action={`missing-rate-${currency.toLowerCase()}`}
+          payload={{ currency }}
+        />
+      ))}
+      {data.comparison && (
+        <text
+          text={`较 ${data.comparison.from}：${signedNativeAmount(data.comparison.change_minor, data.currency)}`}
+        />
+      )}
       <text text="没有报价的持仓按成本估值，明细标明估值依据。" />
       <ToolButton tool="asset-history" label="查看资产估算历史" />
     </card>
@@ -213,6 +225,13 @@ function HoldingRow({ row, index }: { row: Holding; index: number }): JSX.Elemen
 export function PortfolioPage({ data }: { data: Portfolio }): JSX.Element {
   return (
     <stack>
+      {data.quote_refresh === "loading" && <text text="正在刷新价格…" />}
+      {data.quote_refresh === "failed" && (
+        <card title="价格刷新失败">
+          <text text="仍使用已保存的价格（如有）。明细保留实际观测日期。" />
+          <button label="重试刷新价格" action="retry-portfolio-quotes" />
+        </card>
+      )}
       <PortfolioTotals data={data} />
       {AllocationOverview({ allocation: data.allocation })}
       <card title="账户">

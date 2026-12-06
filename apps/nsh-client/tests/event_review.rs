@@ -79,9 +79,17 @@ fn seeded(dir: &Path) -> rusqlite::Connection {
 
 fn open_event(app: &mut Headless) -> Result<(), String> {
     app.press("label:Records")?;
-    app.wait_for("text:Events")?;
-    app.press("text:Events")?;
-    app.press("label:头疼, 3/5")?;
+    let ready = |app: &mut Headless, selector: &str| -> Result<(), String> {
+        app.wait_until(selector, GONE, |screen| {
+            screen.enabled(selector).unwrap_or(false)
+        })?;
+        app.press(selector)
+    };
+    app.wait_for("text:记录筛选")?;
+    app.scroll("text:记录筛选", nsh_core::geometry::Points(250.0))?;
+    ready(app, "label:记录类型: 事件")?;
+    ready(app, "text:头疼")?;
+    ready(app, "id:extension-action-record-open")?;
     app.wait_for("task-sheet >> text:3/5")?;
     Ok(())
 }

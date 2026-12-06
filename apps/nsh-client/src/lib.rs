@@ -2,6 +2,9 @@
 //! own record models, calculations and validated repositories; this app owns
 //! device adapters, reactive UI and explicitly confirmed cross-domain writes.
 
+#[cfg(not(feature = "extensions"))]
+compile_error!("NaviWealth requires the extension runtime");
+
 mod data;
 pub mod domain;
 mod i18n;

@@ -1,4 +1,4 @@
-//! The generated selectable Review page uses the exact same native period
+//! The bundled Review page uses the exact same native period
 //! calculations and keeps selected dates/currency when drilling into workflows.
 #![cfg(feature = "extensions")]
 
@@ -170,8 +170,7 @@ fn manager(app: &mut Headless) -> Result<(), String> {
 }
 
 #[test]
-fn native_today_and_review_calendar_use_the_selected_records_day_entry_and_recover()
--> Result<(), String> {
+fn bundled_today_and_review_use_the_default_records_day_entry_and_recover() -> Result<(), String> {
     let dir = tempfile::tempdir().unwrap();
     let db = prepared_db(dir.path());
     let selected_day = day(2026, 12, 5);
@@ -209,34 +208,17 @@ fn native_today_and_review_calendar_use_the_selected_records_day_entry_and_recov
     );
     meal.day = selected_day;
     navi_health::store::save_meal(&db, &meal).unwrap();
-    let package =
-        navi_extensions::Package::parse(navi_extensions::examples::RECORDS_OVERVIEW).unwrap();
-    db.execute(
-        "INSERT INTO ext_packages(ext,body) VALUES(?1,?2)",
-        rusqlite::params![package.manifest.id, package.encode().unwrap()],
-    )
-    .unwrap();
-    db.execute_batch("INSERT INTO ext_state VALUES('records-overview',1); INSERT INTO ext_grants VALUES('records-overview','read-records',1);").unwrap();
     let fixed = TimeZone::UTC
         .to_timestamp(selected_day.0.at(12, 0, 0, 0))
         .unwrap();
     let clock = nsh_core::time::Clock::manual(
         std::time::SystemTime::UNIX_EPOCH + Duration::from_secs(fixed.as_second() as u64),
     );
-    let (mut app, storage) = start_in_with_clock(
-        Some(dir.path()),
-        vec![(
-            "extension.providers.v3".into(),
-            json!({"records":"records-overview"}).to_string(),
-        )],
-        None,
-        clock,
-    );
+    let (mut app, storage) = start_in_with_clock(Some(dir.path()), Vec::new(), None, clock);
     app.wait_until("selected Records package ready", GONE, |_| db.query_row(
         "SELECT count(*) FROM ext_audit WHERE ext='records-overview' AND event='contract-passed'", [], |row|row.get::<_,i64>(0),
     ).is_ok_and(|count|count>0))?;
-    app.wait_for("label:Spent today, ¥35.00")?;
-    app.press("label:Spent today, ¥35.00")?;
+    ready(&mut app, "id:extension-action-spending")?;
     app.wait_for("text:记录日期")?;
     app.wait_for("text:Today coffee")?;
     assert!(!app.screen().matches("text:Semantic lunch")?);
@@ -250,11 +232,12 @@ fn native_today_and_review_calendar_use_the_selected_records_day_entry_and_recov
     app.wait_for("text:记录总览")?;
     app.wait_for("text:记录筛选")?;
 
-    // Native Review's own calendar goes to the same selected provider,
+    // Review's measured-day link goes to the same bundled provider,
     // but with the unfiltered exact day rather than the spending view.
-    review_body(&mut app)?;
-    app.press("Month")?;
-    app.press(&format!("label:{selected_day}"))?;
+    app.press("label:Review")?;
+    ready(&mut app, "label:期间: 本周")?;
+    ready(&mut app, "id:extension-action-open-body")?;
+    ready(&mut app, &format!("id:extension-action-day-{selected_day}"))?;
     app.wait_for("text:记录日期")?;
     app.wait_for("text:Semantic lunch")?;
     app.wait_for("text:Today coffee")?;
@@ -264,8 +247,7 @@ fn native_today_and_review_calendar_use_the_selected_records_day_entry_and_recov
     app.wait_for("text:记录总览")?;
     app.wait_for("text:记录筛选")?;
 
-    // Revoking the new capability must not trap the native spending link
-    // or silently replace the explicitly selected main page.
+    // Revoking the Records capability must not open the old native view.
     manager(&mut app)?;
     app.press("text:记录总览")?;
     app.press("text:/^Read saved records and draft summaries/")?;
@@ -273,14 +255,13 @@ fn native_today_and_review_calendar_use_the_selected_records_day_entry_and_recov
         app.press("label:Back")?;
     }
     app.press("label:Today")?;
-    app.press("label:Spent today, ¥35.00")?;
-    app.wait_for("id:native-records-day")?;
-    app.wait_for("text:Today coffee")?;
-    assert!(!app.screen().matches("text:Semantic lunch")?);
-    app.press("All days")?;
+    ready(&mut app, "id:extension-action-spending")?;
+    app.wait_for("id:provider-unavailable")?;
+    assert!(!app.screen().matches("text:Today coffee")?);
+    app.press("label:Back")?;
+    app.press("label:Records")?;
     app.wait_for("text:/^允许读取记录后/")?;
-    let choice: Value = serde_json::from_str(&storage.entries()["extension.providers.v3"]).unwrap();
-    assert_eq!(choice["records"], "records-overview");
+    assert!(!storage.entries().contains_key("extension.providers.v3"));
     Ok(())
 }
 
@@ -306,20 +287,12 @@ fn generated_review_provider_keeps_periods_currency_and_native_workflows() -> Re
         environment.locale = locale;
         environment.locale_settings = LocaleSettings::of(locale);
     })?;
-    app.on_pick(move |_| {
-        vec![PickedFile::new(
-            "review-overview.nwx",
-            "application/json",
-            ImageData::new(navi_extensions::examples::REVIEW_OVERVIEW.to_vec()),
-        )]
-    });
     manager(&mut app)?;
-    app.press("Import from file")?;
-    app.wait_for("text:Review extension")?;
-    app.press("Install and enable")?;
     app.wait_for("id:extension-review-overview")?;
     app.press("text:回顾总览")?;
-    assert!(!db.query_row("SELECT granted FROM ext_grants WHERE ext='review-overview' AND permission='read-review'", [], |row| row.get::<_, bool>(0)).unwrap());
+    app.wait_for("Open extension page")?;
+    assert!(db.query_row("SELECT granted FROM ext_grants WHERE ext='review-overview' AND permission='read-review'", [], |row| row.get::<_, bool>(0)).unwrap());
+    app.press(GRANT)?;
     app.press("Open extension page")?;
     app.wait_for("text:请在扩展权限中允许读取回顾汇总，才能查看所选期间的记录。")?;
     assert!(!app.shows("text:CNY 120.55"));
@@ -331,22 +304,6 @@ fn generated_review_provider_keeps_periods_currency_and_native_workflows() -> Re
     app.wait_for("text:/dated individual records .*selected-period sleep averages/")?;
     app.wait_for("text:/Saved AI period readings, exact cited figures and follow-up questions/")?;
     app.press(GRANT)?;
-    app.press("Use as main page · Review")?;
-    app.press("label:Back")?;
-    app.on_pick(move |_| {
-        vec![PickedFile::new(
-            "records-overview.nwx",
-            "application/json",
-            ImageData::new(navi_extensions::examples::RECORDS_OVERVIEW.to_vec()),
-        )]
-    });
-    app.press("Import from file")?;
-    app.wait_for("text:Review extension")?;
-    app.press("Install and enable")?;
-    app.wait_for("id:extension-records-overview")?;
-    app.press("text:记录总览")?;
-    app.press("text:/^Read saved records and draft summaries/")?;
-    app.press("Use as main page · Records")?;
     for _ in 0..3 {
         app.press("label:Back")?;
     }
@@ -644,12 +601,12 @@ fn generated_review_provider_keeps_periods_currency_and_native_workflows() -> Re
     app.wait_for("text:记录总览")?;
     manager(&mut app)?;
     app.press("text:回顾总览")?;
-    app.press("Restore default page")?;
+    app.press("Disable")?;
     for _ in 0..3 {
         app.press("label:Back")?;
     }
     app.press("label:Review")?;
-    app.wait_for("id:period-strip")?;
+    app.wait_for("id:provider-unavailable")?;
     assert!(!app.shows(DEFAULT_WEEK));
     Ok(())
 }
@@ -829,24 +786,6 @@ fn generated_advanced_finance_paginates_exact_details_and_opens_native_objects()
         e.locale = locale;
         e.locale_settings = LocaleSettings::of(locale);
     })?;
-    app.on_pick(move |_| {
-        vec![PickedFile::new(
-            "review-overview.nwx",
-            "application/json",
-            ImageData::new(navi_extensions::examples::REVIEW_OVERVIEW.to_vec()),
-        )]
-    });
-    manager(&mut app)?;
-    app.press("Import from file")?;
-    app.wait_for("text:Review extension")?;
-    app.press("Install and enable")?;
-    app.wait_for("id:extension-review-overview")?;
-    app.press("text:回顾总览")?;
-    app.press(GRANT)?;
-    app.press("Use as main page · Review")?;
-    for _ in 0..3 {
-        app.press("label:Back")?;
-    }
     app.press("label:Review")?;
     app.wait_for(DEFAULT_WEEK)?;
     ready(&mut app, "id:extension-action-open-finance")?;
@@ -946,7 +885,7 @@ fn generated_advanced_finance_paginates_exact_details_and_opens_native_objects()
     app.wait_for("text:财务详情")?;
     app.wait_for("text:CNY +5,470.00")?;
     ready(&mut app, "id:extension-action-open-trend")?;
-    app.wait_for("text:Asset changes")?;
+    app.wait_for("text:资产估算历史")?;
     app.press("label:Back")?;
     app.wait_for("text:财务详情")?;
     app.press("label:Back")?;
@@ -956,6 +895,7 @@ fn generated_advanced_finance_paginates_exact_details_and_opens_native_objects()
     app.wait_for(MONTH)?;
     ready(&mut app, "id:extension-action-newer")?;
     app.wait_for("text:本月 · 2026-12-01 — 2026-12-05 · 进行中")?;
+    app.scroll("text:回顾期间", nsh_core::geometry::Points(350.0))?;
     ready(&mut app, "id:extension-action-open-finance")?;
     app.wait_for("text:财务详情")?;
     app.wait_for("text:已超预算 CNY 50.00")?;
@@ -1043,24 +983,6 @@ fn generated_body_detail_syncs_only_on_owner_action_and_keeps_sparse_latest() ->
         e.locale = locale;
         e.locale_settings = LocaleSettings::of(locale);
     })?;
-    app.on_pick(move |_| {
-        vec![PickedFile::new(
-            "review-overview.nwx",
-            "application/json",
-            ImageData::new(navi_extensions::examples::REVIEW_OVERVIEW.to_vec()),
-        )]
-    });
-    manager(&mut app)?;
-    app.press("Import from file")?;
-    app.wait_for("text:Review extension")?;
-    app.press("Install and enable")?;
-    app.wait_for("id:extension-review-overview")?;
-    app.press("text:回顾总览")?;
-    app.press(GRANT)?;
-    app.press("Use as main page · Review")?;
-    for _ in 0..3 {
-        app.press("label:Back")?;
-    }
     app.press("label:Review")?;
     app.wait_for(DEFAULT_WEEK)?;
     ready(&mut app, "id:extension-action-open-body")?;
@@ -1240,20 +1162,6 @@ fn generated_events_review_paginates_real_kinds_records_and_observed_sleep() -> 
     assert!(!read_finance());
     app.press("label:Back")?;
     drop(grants);
-    app.on_pick(move |_| {
-        vec![PickedFile::new(
-            "review-overview.nwx",
-            "application/json",
-            ImageData::new(navi_extensions::examples::REVIEW_OVERVIEW.to_vec()),
-        )]
-    });
-    app.press("Import from file")?;
-    app.wait_for("text:Review extension")?;
-    app.press("Install and enable")?;
-    app.wait_for("id:extension-review-overview")?;
-    app.press("text:回顾总览")?;
-    app.press(GRANT)?;
-    app.press("Use as main page · Review")?;
     let stored = storage.entries().into_iter().collect();
     drop(app);
     let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();

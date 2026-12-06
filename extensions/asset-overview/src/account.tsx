@@ -77,7 +77,6 @@ function AccountSummary({ data }: { data: Detail }): JSX.Element {
         label={account.archived ? "编辑账户与恢复" : "编辑账户"}
         action="account-edit-account"
       />
-      <button label="打开原生账户详情" action="account-native-detail" />
     </card>
   );
 }

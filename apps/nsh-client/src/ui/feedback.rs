@@ -1,15 +1,15 @@
-//! Waiting and state: spinners, shimmering placeholders, badges, empty
+//! Waiting and state: spinners, badges, empty
 //! states, and the entrance every arriving piece of content shares.
 
 use nsh_core::{
-    element::{AnimatedValue, Animation, ImageSrc, Timing},
+    element::{ImageSrc, Timing},
     prelude::*,
 };
 
 use super::{
     Typo,
     icons::{Icon, icon},
-    theme::{Type, color, motion, radius},
+    theme::{Type, color, motion},
 };
 
 const SPINNER: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M12 3.2a8.8 8.8 0 1 1-8.8 8.8"/></svg>"#;
@@ -22,46 +22,6 @@ pub fn spinner(size: f32, tint: impl IntoReactive<AdaptiveColor>) -> impl IntoEl
         .text_color(tint)
         .when(!reduce_motion(), |s| s.animate_spin())
         .accessibility_elements_hidden(true)
-}
-
-/// A light that keeps passing over placeholders while content loads (0 to
-/// 1, then again); it rests at 0 with reduced motion. Make one per group of
-/// placeholders, so they shimmer together.
-pub fn shimmer() -> AnimatedValue {
-    let sweep = animated_value(0.0);
-    if !reduce_motion() {
-        let animation = Animation::sequence([
-            Animation::timing(&sweep, 1.0, Timing::new(1300.0, Easing::EaseInOut)),
-            Animation::delay(250.0),
-        ])
-        .looped(None);
-        animation.start();
-        cleanup(move || animation.stop());
-    }
-    sweep
-}
-
-/// A placeholder block of a known shape, with the `sweep` light passing.
-pub fn skeleton(width: Option<f32>, height: f32, sweep: AnimatedValue) -> View {
-    let travel = width.unwrap_or(360.0);
-    view()
-        .h(px(height))
-        .when_some(width, |v, w| v.w(px(w)))
-        .rounded(px((height / 2.0).min(radius::BADGE)))
-        .bg(color::SUNKEN)
-        .overflow_hidden()
-        .child(
-            view()
-                .absolute()
-                .top_0()
-                .bottom_0()
-                .w(px(140.0))
-                .bind_translate_x(&sweep.interpolate(&[0.0, 1.0], &[-140.0, travel + 140.0]))
-                .bg_linear_to_r()
-                .gradient_from(color::SURFACE.opacity(0.0))
-                .gradient_via(color::SURFACE.opacity(0.75))
-                .gradient_to(color::SURFACE.opacity(0.0)),
-        )
 }
 
 /// What a badge says.

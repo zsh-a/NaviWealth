@@ -90,6 +90,13 @@ fn start_root(
     }
     let mut app = Headless::start(config).expect("the app starts");
     app.wait_for("label:Conversation").expect("the home shows");
+    // Default packages are contract-checked asynchronously at startup.
+    // Test interactions must start from an accepted provider view (or its
+    // actual recovery state), not the shell's transient preparation frame.
+    app.wait_for_gone("text:Preparing extension…", GONE)
+        .expect("the default provider is prepared");
+    app.wait_for_gone("text:Loading extension…", GONE)
+        .expect("the default page has settled");
     (app, storage)
 }
 
@@ -507,15 +514,27 @@ pub fn seed_accounts(
 /// design does); its controls step to other weeks and months.
 pub fn review_body(app: &mut Headless) -> Result<(), String> {
     app.press("label:Review")?;
-    app.press("id:period-strip >> text:This week")?;
-    app.scroll("label:/^Body, /", nsh_core::geometry::Points(300.0))?;
-    app.press("label:/^Body, /")
+    app.wait_for("text:本周")?;
+    app.press("text:本周")?;
+    app.wait_for("id:extension-action-open-body")?;
+    app.scroll(
+        "id:extension-action-open-body",
+        nsh_core::geometry::Points(650.0),
+    )?;
+    app.press("id:extension-action-open-body")?;
+    app.wait_for("text:身体详情")
 }
 
 /// Opens Review's Finance page for the week in progress.
 pub fn review_finance(app: &mut Headless) -> Result<(), String> {
     app.press("label:Review")?;
-    app.press("id:period-strip >> text:This week")?;
-    app.scroll("label:/^Finance, /", nsh_core::geometry::Points(300.0))?;
-    app.press("label:/^Finance, /")
+    app.wait_for("text:本周")?;
+    app.press("text:本周")?;
+    app.wait_for("id:extension-action-open-finance")?;
+    app.scroll(
+        "id:extension-action-open-finance",
+        nsh_core::geometry::Points(450.0),
+    )?;
+    app.press("id:extension-action-open-finance")?;
+    app.wait_for("text:财务详情")
 }

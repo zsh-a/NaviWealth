@@ -12,10 +12,8 @@ use nsh_core::{
 use super::{
     dock::{self, tab_name},
     parts::status_bar,
-    records::records_tab,
     records_jump::jump_sheet,
-    today::{body_overview, garmin_sheet, today_tab, weight_editor},
-    week_review::review_tab,
+    today::{body_overview, garmin_sheet, weight_editor},
 };
 use crate::{
     data::incoming::{self, Opened},
@@ -90,10 +88,6 @@ pub struct Sheets {
     pub garmin: Signal<Option<Day>>,
     /// The Records calendar for going to a day.
     pub jump: Signal<bool>,
-    /// The day Records should scroll to, set by the calendar.
-    pub jump_to: Signal<Option<Day>>,
-    /// The day Records should focus filtered to transactions (e.g., from Today's spending).
-    pub jump_transactions: Signal<Option<Day>>,
 }
 
 impl Sheets {
@@ -104,13 +98,6 @@ impl Sheets {
             || self.finance.with(Option::is_some)
             || self.garmin.with(Option::is_some)
             || self.jump.get()
-    }
-}
-
-impl Sheets {
-    /// The home's sheets; only the home's tabs call it.
-    pub fn get() -> Self {
-        use_context::<Sheets>().expect("the home provides its sheets")
     }
 }
 
@@ -161,13 +148,11 @@ pub fn home_page() -> NavPage {
         finance: crate::pages::finance::record_signal(),
         garmin: health.garmin,
         jump: signal(false),
-        jump_to: signal(None),
-        jump_transactions: signal(None),
     };
     provide_context(sheets);
     open_shared(sheets);
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
-    crate::preview::home_opened(sheets.jump, sheets.jump_to, sheets.finance);
+    crate::preview::home_opened(sheets.jump, sheets.finance);
     nav_page()
         .title(|| SharedString::from(tab_name(nav::tab())))
         .header_visible(false)
@@ -177,13 +162,7 @@ pub fn home_page() -> NavPage {
                 .flex_1()
                 .bg(color::CANVAS)
                 .child(home_field(sheets))
-                .child(pane(Tab::Today, tab_content(Tab::Today, today_tab)))
-                .child(pane(Tab::Records, tab_content(Tab::Records, records_tab)))
-                .child(pane(
-                    Tab::Assets,
-                    tab_content(Tab::Assets, super::assets::assets_tab),
-                ))
-                .child(pane(Tab::Review, tab_content(Tab::Review, review_tab)))
+                .children(Tab::ALL.map(|tab| pane(tab, tab_content(tab))))
                 .child(dock::dock(sheets))
                 .child(
                     view()
@@ -246,40 +225,28 @@ pub(in crate::pages) fn body_sheet(
     )
 }
 
-/// The shell owns the four questions and navigation. An owner-selected
-/// extension may implement the entire content of one tab.
-fn tab_content<E: IntoElement + 'static>(tab: Tab, native: impl Fn() -> E + 'static) -> AnyElement {
-    #[cfg(not(feature = "extensions"))]
-    {
-        let _ = tab;
-        native().into_element()
-    }
-    #[cfg(feature = "extensions")]
-    {
-        let page_tab = crate::data::extensions::providers::from_tab(tab);
-        let selected = computed(move || {
-            crate::data::extensions::providers::available(
-                crate::data::extensions::providers::ProviderKey::tab(page_tab),
-            )
-        });
-        dynamic(move || match selected.get() {
-            Some(id) => extension_tab(tab, page_tab, id),
-            None => native().into_element(),
-        })
-        .into_element()
-    }
+/// The shell owns the tab and recovery chrome; only an extension owns its
+/// feature content.
+fn tab_content(tab: Tab) -> AnyElement {
+    use crate::data::extensions::providers::{self, ProviderKey};
+    let page_tab = providers::from_tab(tab);
+    let key = ProviderKey::tab(page_tab);
+    let selected = computed(move || providers::available(key));
+    dynamic(move || extension_tab(tab, page_tab, selected.get())).into_element()
 }
 
-#[cfg(feature = "extensions")]
-fn extension_tab(tab: Tab, page_tab: navi_extensions::PageTab, id: String) -> AnyElement {
+fn extension_tab(tab: Tab, page_tab: navi_extensions::PageTab, id: Option<String>) -> AnyElement {
     use crate::{
         data::extensions::{self, providers},
-        i18n::catalog::copy,
-        ui::{Btn, Icon, Type, Typo, space, toolbar::ToolbarIcon},
+        ui::{Icon, Type, Typo, space, toolbar::ToolbarIcon},
     };
-    let provider = extensions::get(&id)
+    let provider = id
+        .as_deref()
+        .and_then(extensions::get)
         .map(|ext| ext.manifest().name.clone())
         .unwrap_or_default();
+    let key = providers::ProviderKey::tab(page_tab);
+    let manage_id = id.clone();
     let list = element_ref();
     let seen = stored(untracked(|| nav::retap_count(tab)));
     effect(move || {
@@ -319,31 +286,50 @@ fn extension_tab(tab: Tab, page_tab: navi_extensions::PageTab, id: String) -> An
                                         .text_color(color::INK)
                                         .role(AccessibilityRole::Header),
                                 )
-                                .child(text(provider).typo(Type::Subhead).text_color(color::MUTED)),
+                                .children(id.as_ref().map(|_| {
+                                    text(provider).typo(Type::Subhead).text_color(color::MUTED)
+                                })),
                         )
                         .child(
                             ToolbarIcon::new(Icon::Sliders, || s().settings.into())
                                 .on_press(|| nav::push(Route::Settings)),
                         ),
                 )
-                .child(
-                    Btn::ghost()
-                        .label(|| copy("Use default page", "恢复默认页面").into())
-                        .on_press(move || {
-                            if let Err(error) =
-                                providers::choose(providers::ProviderKey::tab(page_tab), None)
-                            {
-                                show_toast(error, None);
-                            }
-                        }),
-                )
-                .children((tab == Tab::Today).then(crate::ui::feedback::offline_notice))
+                .child(crate::ui::feedback::offline_notice())
                 .children((tab == Tab::Today).then(crate::ui::ext_view::foreground_cards))
-                .child(crate::ui::ext_view::mounted_slot(
-                    navi_extensions::Slot::ExtensionPage,
-                    move || navi_extensions::Scope::Tab { tab: page_tab },
-                    Some(id),
-                )),
+                .child(dynamic(move || {
+                    let Some(id) = &manage_id else {
+                        return view().into_element();
+                    };
+                    if id != key.default_id()
+                        || !extensions::get(id).is_some_and(|ext| {
+                            key.default_grants()
+                                .iter()
+                                .any(|grant| !ext.granted.contains(grant))
+                        })
+                    {
+                        return view().into_element();
+                    }
+                    let id = id.clone();
+                    crate::ui::Btn::secondary()
+                        .label(|| {
+                            crate::i18n::catalog::copy(
+                                "Review provider permissions",
+                                "检查提供者权限",
+                            )
+                            .into()
+                        })
+                        .on_press(move || nav::push(Route::ExtensionDetail(id.clone())))
+                        .into_element()
+                }))
+                .child(match id {
+                    Some(id) => crate::ui::ext_view::mounted_slot(
+                        navi_extensions::Slot::ExtensionPage,
+                        move || navi_extensions::Scope::Tab { tab: page_tab },
+                        Some(id),
+                    ),
+                    None => super::extensions_page::provider_recovery(key),
+                }),
         );
     // The system status icons occupy a fixed inset, not part of the
     // scrollable extension content.
@@ -487,32 +473,6 @@ fn home_field(sheets: Sheets) -> impl IntoElement {
                         })),
                 ),
         )
-}
-
-fn scroll_progress(tab: Tab) -> f32 {
-    if reduce_motion() {
-        0.0
-    } else {
-        (dock::scroll_offset(tab) / 260.0).clamp(0.0, 1.0)
-    }
-}
-
-/// The page header softens as it leaves, without shifting its controls.
-pub(crate) fn receding_header(tab: Tab, content: impl IntoElement) -> impl IntoElement {
-    view()
-        .opacity(move || 1.0 - 0.35 * scroll_progress(tab))
-        .child(content)
-}
-
-/// The upper reading plane recedes under the scroll, while its layout and
-/// activation remain part of the original scroll content.
-pub(crate) fn receding_hero(tab: Tab, content: impl IntoElement) -> impl IntoElement {
-    view()
-        .origin_top()
-        .opacity(move || 1.0 - 0.6 * scroll_progress(tab))
-        .translate_y(move || px(22.0 * scroll_progress(tab)))
-        .scale(move || 1.0 - 0.025 * scroll_progress(tab))
-        .child(content)
 }
 
 #[cfg(test)]

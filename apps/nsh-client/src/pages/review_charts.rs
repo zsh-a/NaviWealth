@@ -9,7 +9,6 @@ use crate::{
     domain::{format, meal::Day},
     i18n::{catalog::copy, s},
     nav::RecordsFocus,
-    pages::home::Sheets,
     ui::{
         Btn, Icon, Size, Type, Typo, color,
         figures::{counted, grown},
@@ -42,7 +41,6 @@ pub fn chart(
         }
     }
     let selected = signal(None::<usize>);
-    let sheets = use_context::<Sheets>();
     let top = kcal
         .iter()
         .flatten()
@@ -220,7 +218,7 @@ pub fn chart(
                     .flex_1(),
                 )
                 .child(dynamic(move || {
-                    if let (Some(day), Some(sheets)) = (inspected_day(), sheets) {
+                    if let Some(day) = inspected_day() {
                         button()
                             .flex_row()
                             .items_center()
@@ -229,7 +227,7 @@ pub fn chart(
                             .py(px(2.0))
                             .rounded_full()
                             .on_press(move || {
-                                super::records::jump_to_day(sheets, day, RecordsFocus::All);
+                                super::records::jump_to_day(day, RecordsFocus::All);
                             })
                             .child(
                                 text(|| copy("Records", "查看记录"))

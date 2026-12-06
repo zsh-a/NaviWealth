@@ -101,13 +101,6 @@ export function Sections({
     </card>
   );
 }
-export function NativeDetail({
-  label = "打开原生价格与汇率",
-}: {
-  label?: string;
-} = {}): JSX.Element {
-  return <button label={label} action="native-detail" />;
-}
 export function Pager({
   page,
   prefix,
