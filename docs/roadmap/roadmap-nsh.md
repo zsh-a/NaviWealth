@@ -778,17 +778,27 @@ navigation paths:
   day and filters before returning to Today.
 - One date chooser serves Records, profile and dated edits, with explicit
   date confirmation, local week start, record dots where available, month
-  and year navigation where appropriate, and caller-owned date bounds.
+  and year navigation where appropriate, and caller-owned date bounds. Its
+  calendar scrolls within a fitted sheet or editor panel, with the exact-date
+  confirmation fixed at the bottom instead of reserving keyboard space.
 - The home composites four iris palettes with parallax, bounded drift,
   receding headers and heroes, tab crossfades and a progressive dock feather.
   Reduced motion disables these effects. The root Back hierarchy preserves
   normal modal and pushed-page dismissal.
 
+GTK flows exercise the scrolling timeline, date selection and confirmation,
+and tab/field transitions in both themes. The date picker was also exercised
+at a 1.3× GTK DPI setting on a 360×480 window. The desktop FPS monitor reports
+near 60 Hz in steady motion, with startup and transition stalls on the
+software-rendered host. The Android x86_64 emulator passed the native modal,
+Records filter, conversation and Settings Back hierarchy at font scale 1.3.
 Physical-device font-scale, blur cost and frame-pacing acceptance remains
 open. Extension implementation is paused at the owner's direction.
 
-Current headless verification: the client passes 435 tests with execution
-off. The feature-enabled full run passed 469 tests; five asynchronous
+Current headless verification: the client passed 448 tests with execution
+off (4 ignored); after fitting the date sheet to the available height, the
+64 affected caller tests and 3 picker tests passed. The feature-enabled
+full run passed 469 tests; five asynchronous
 readiness, scroll and backup timeout fixtures were aligned and their four
 suites rerun successfully (474 tests covered in total, 4 ignored in each
 configuration). Strict Clippy is clean in both. Finance passes 101 tests,
