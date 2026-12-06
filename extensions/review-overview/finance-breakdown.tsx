@@ -1,7 +1,8 @@
 // biome-ignore lint/correctness/noUnusedImports: NSH transforms native JSX into NaviUI.h calls.
 import * as NaviUI from "../sdk/ui";
-import { payload, transactionKind } from "./finance-target";
+import { transactionKind } from "./finance-target";
 import { money, short, signedMoney, span } from "./format";
+import { payload } from "./interaction";
 import { type Feature, type FinanceKind, matches, periodLabel } from "./selection";
 
 type Breakdown = Extract<Feature, { route: "finance-breakdown" }>;

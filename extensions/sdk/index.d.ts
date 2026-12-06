@@ -208,6 +208,7 @@ declare namespace NaviExtension {
     "service-call": ServiceCallResult;
     "review-summary": ReviewSummary;
     "review-finance-detail": ReviewFinanceDetail;
+    "review-body-detail": ReviewBodyDetail;
   };
   type QueryKind = keyof QueryResults;
   type QueryResult = {
@@ -250,6 +251,7 @@ declare namespace NaviExtension {
     | { type: "portfolio-history"; from: string; to: string }
     | { type: "health"; from: string; to: string }
     | { type: "review-summary"; selection: ReviewSelection }
+    | { type: "review-body-detail"; selection: ReviewSelection; days: 30 | 90 }
     | {
         type: "review-finance-detail";
         selection: ReviewSelection;
@@ -354,6 +356,7 @@ declare namespace NaviExtension {
     | { type: "open-review"; selection: ReviewSelection; area: ReviewArea }
     | { type: "open-review-category"; selection: ReviewSelection; category: string }
     | { type: "open-review-day"; selection: ReviewSelection; day: string }
+    | { type: "open-review-body"; selection: ReviewSelection; target: ReviewBodyTarget }
     | { type: "open-review-finance"; selection: ReviewSelection; target: ReviewFinanceTarget }
     | { type: "record-action"; record: RecordRef; action: RecordAction }
     | { type: "private-transaction"; operations: PrivateOperation[] };
@@ -376,7 +379,12 @@ declare namespace NaviExtension {
   type ReviewSelection = { period: "week" | "month"; back: number; currency: CurrencyCode };
   type ReviewArea = "finance" | "body" | "events" | "notes" | "reading";
   type ReviewSection = "finance" | "health" | "events" | "notes";
-  type ReviewReadSpec = { max_back: number; sections: ReviewSection[]; finance_details?: boolean };
+  type ReviewReadSpec = {
+    max_back: number;
+    sections: ReviewSection[];
+    finance_details?: boolean;
+    health_details?: boolean;
+  };
   type ReviewSpan = { from: string; to: string };
   type ReviewCategory = {
     account: string;
@@ -504,6 +512,50 @@ declare namespace NaviExtension {
     garmin_covered: boolean;
     goal_kcal: number | null;
   };
+  type ReviewWeightTrend = {
+    from: string;
+    to: string;
+    latest: { day: string; kg: number } | null;
+    goal_kg: number | null;
+    change_kg: number | null;
+    goal_delta_kg: number | null;
+    points: { day: string; kg: number | null; trend_kg: number | null }[];
+    fat: { day: string; algorithm: number; label: string; percent: number }[];
+  };
+  type ReviewGarminCounts = Record<
+    | "sleep_seconds"
+    | "sleep_score"
+    | "resting_hr"
+    | "hrv_ms"
+    | "body_battery_high"
+    | "steps"
+    | "stress_avg"
+    | "burned_kcal",
+    number
+  >;
+  type ReviewGarminState =
+    | { status: "idle" }
+    | { status: "syncing"; progress: { completed: number; total: number } | null }
+    | { status: "failed"; reason: "key-rejected" | "rate-limited" | "network" | "unreadable" };
+  type ReviewBodyDetail = {
+    selection: ReviewSelection;
+    current: ReviewSpan;
+    previous: ReviewSpan;
+    previous_full: ReviewSpan;
+    days: 30 | 90;
+    health: ReviewHealth;
+    trend: ReviewWeightTrend;
+    garmin: {
+      previous_covered: boolean;
+      sync_supported: boolean;
+      state: ReviewGarminState;
+      current_counts: ReviewGarminCounts;
+      previous_counts: ReviewGarminCounts;
+    };
+  };
+  type ReviewBodyTarget =
+    | { type: "sync-garmin" | "garmin-settings" | "calorie-goal" | "body-profile" }
+    | { type: "weight-day"; day: string };
   type ReviewEvent = {
     owner: string;
     owner_name: string;
@@ -828,6 +880,11 @@ declare namespace NaviExtension {
         label: string;
         unit?: string;
         points: { day: string; value: number | null }[];
+        reference?: { value: number; label: string };
+        /** Connect actual observed points without filling gaps. */
+        connect_observed?: boolean;
+        /** Native expandable/scrubbable inspection plot. */
+        inspect?: boolean;
       }
     | {
         type: "calendar-heatmap";

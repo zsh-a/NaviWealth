@@ -567,7 +567,8 @@ summary sections and historical range it needs:
 "inputs": { "review": {
   "max_back": 120,
   "sections": ["finance", "health", "events", "notes"],
-  "finance_details": true
+  "finance_details": true,
+  "health_details": true
 } }
 ```
 
@@ -658,14 +659,49 @@ return { effect: { type: "command", command: {
 } } };
 ```
 
+For the advanced Body page and its independently mounted `body-trends`
+feature, declare `health_details: true` and obtain the expanded `read-review`
+consent. `review-body-detail` requests the same selected period plus a 30- or
+90-day trailing trend window ending on the actual selected period end:
+
+```ts
+return { effect: { type: "query", id: "body-detail", query: {
+  type: "review-body-detail", selection: currentSelection, days: 90,
+} } };
+```
+
+This result includes actual logged-day nutrition and Garmin averages with
+per-metric measurement counts, current/prior sync coverage, native status,
+raw weights and rolling seven-day trend points, weight goal and trend
+comparison, plus dated body-fat estimates grouped by algorithm. A latest
+reading can precede the shorter window; absent data remains null.
+`review-overview` renders one selected series at a time. On a `sparkline`,
+`inspect: true` enables the expandable native inspection chart, `reference`
+adds a labelled goal line and `connect_observed: true` connects raw measured
+points without inventing intermediate observations. Rolling trend gaps are
+left disconnected, and body-fat algorithms never share a curve.
+
+```tsx
+<sparkline label="Measured body weight" unit="kg" points={observations}
+  inspect={true} connect_observed={true}
+  reference={{ value: 68, label: "Weight goal" }} />
+```
+
+Native `open-review-body` targets are `calorie-goal`, `body-profile`,
+`garmin-settings`, `sync-garmin`, and `weight-day` with an exact measured
+civil day. Reading a summary never starts Garmin transport; only the
+owner's Sync or Retry action requests the exact current and full previous
+period while connected and within the supported range. Syncing states and
+failures remain visible, as do retained observations after disconnection.
+
 `open-review-category` and `open-review-day` open native record detail/editing
 using the accepted category account or measured civil day. `open-review`
-continues to support the native Body, Events, editable notes and consented
+continues to support the native Events, editable notes and consented
 fact-filled reading and contextual assistant workflows. All are scoped to the
-exact selection, do not themselves write business records or run a model, and
-preserve the selected tab providers. Back returns to the mounted detail and
-its page offset; Back again returns to the original overview. Install and
-explicitly select the optional Review provider; use Restore default page to
+exact selection and preserve the selected tab providers. Record writes and
+model requests remain under their native confirmation paths. Back returns
+to the mounted detail and its page offset; Back again returns to the
+original overview. Install and explicitly select the optional Review provider; use Restore default page to
 return to the existing native Review tab.
 
 ### Host query and command examples

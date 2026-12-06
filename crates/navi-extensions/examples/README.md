@@ -164,8 +164,10 @@ health calendar and daily event charts. Expense categories and measured
 calendar days open native confirmed record detail workflows. The expanded
 finance detail declaration enables complete paged category and attribution
 breakdowns and native budget, trend, rate, holding and transaction actions
-at the selected period. Advanced Body, Events, notes and AI reading remain
-available at the same period. Notes and model generation remain owner actions;
+at the selected period. Expanded health detail access supports 30/90-day
+weight and algorithm-specific body-fat curves, native chart inspection,
+Garmin coverage, recovery counts and exact-period sync actions. Advanced Events,
+notes and AI reading remain available at the same period. Notes and model generation remain owner actions;
 existing fact citation, consent and editing paths are preserved. Native Review
 can be restored from the tab. No scripts
 recalculate accounting truth, invent missing measurements or call a

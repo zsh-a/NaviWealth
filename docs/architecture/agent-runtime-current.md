@@ -633,7 +633,7 @@ caption), `text`, `list`, and the following visual summaries.
 | `progress` | `label`, numeric `value` and `max`; optional `over` must agree with `value > max`; optional `display` replaces the numeric caption; `marker:{value,label}` marks a named reference within 0–max |
 | `dots-head` | `days`: one to seven column labels |
 | `dots` | `label`, one to seven integral `values` (0–99), `summary`; optional matching `days`, `unit`, `showCount` and comparison `vs` |
-| `sparkline` | `label`, optional `unit`, 2–90 consecutive `{day,value}` points; `null` is missing |
+| `sparkline` | `label`, optional `unit`, 2–90 consecutive `{day,value}` points; `null` is missing; optional `reference:{value,label}`, `connect_observed` and `inspect` |
 | `calendar-heatmap` | `label`, optional `unit`, civil `start`, 1–42 daily numeric or null `values`, `max` |
 | `sankey` | `label`, `unit`, 2 or 3 conserved integer `columns` of `{key,label,value}` and adjacent `links` of `{from,to,value}` |
 
@@ -647,7 +647,11 @@ without converting unbounded money into an imprecise chart number. Dots include 
 even when counts are not printed in the cells. On compact or large-text
 layouts the visual rows stack instead of clipping their labels and marks.
 Sparklines use consecutive civil days with explicit missing observations and
-draw separate segments across gaps. Calendar heatmaps distinguish an unrecorded
+draw separate segments across gaps by default. `connect_observed` deliberately
+connects only actual samples and leaves the missing-day disclosure intact.
+`reference` is a labelled same-unit line included in the plot scale; `inspect`
+reuses the native expandable dated chart and retained readout without a script
+callback or write. Calendar heatmaps distinguish an unrecorded
 day from a recorded zero and use a declared maximum. Sankey diagrams accept
 only bounded adjacent-column integer flows whose node and column totals
 conserve exactly. All three include an owner-expandable exact data listing.
@@ -840,7 +844,7 @@ native authoring flow from the remaining planned runtime contributions.
   Widening or changing a task requires a fresh grant. A separate owner tap
   may prepare a normal record draft.
 - **Selected-period Review composition.** A page declares
-  `inputs.review:{max_back,sections,finance_details?}` with `read-review` default off,
+  `inputs.review:{max_back,sections,finance_details?,health_details?}` with `read-review` default off,
   up to 120 preceding calendar weeks/months and exact finance, health,
   events, notes sections. The `review-summary` query takes
   `selection:{period,back,currency}` in extension pages, declared
@@ -879,10 +883,22 @@ native authoring flow from the remaining planned runtime contributions.
   current owner action: native validates the selection and fresh target
   membership before opening budget, spending, dated trend, missing-rate,
   holding and confirmed-record utilities. No direct writes. `open-review`
-  retains native recovery, Body/Events advanced workflows, notes and
+  retains native recovery, advanced Events workflows, notes and
   fact-filled AI reading with consent and citation checks.
-  Schema 42 records the paged detail contract; increasing Review history,
-  adding sections or enabling finance_details requires a fresh grant.
+  `health_details:true` explicitly widens access to a selected-period
+  `review-body-detail` response with 30 or 90 contiguous trailing days, native
+  measured weights and seven-day means, actual latest dated measurement, goal,
+  native trend change and goal distance, sparse body-fat estimates with exact
+  algorithm-family separation, and per-metric Garmin recovery counts. The
+  response carries exact current/previous dates, health summary, coverage for
+  both intervals, native sync status/progress/failure and exact-range support.
+  It is read-only and bounded at 64 KiB. `open-review-body` directs current
+  owner actions to native goal/profile/Garmin settings, real measured weight
+  details, or sync of the exact prior/current span when connected and supported;
+  queries never start a sync and no credentials or raw provider data cross the
+  boundary. Body uses the normal feature route and native chart inspection.
+  Schema 43 records the body detail contract; increasing Review history,
+  adding sections or enabling either detail flag requires a fresh grant.
 - **Read-only public source tasks.** Declare up to four `source_tasks`
   with the default-off `source-tasks` permission. The current source
   `public-search` uses the already configured owner-owned Brave Search key

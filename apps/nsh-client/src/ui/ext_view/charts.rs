@@ -1,5 +1,7 @@
 //! Typed charts use native plot/layout components; null observations remain distinct from zero.
-use navi_extensions::{CalendarDayAction, FlowLink, FlowNode, ReviewCurrency, SparkPoint};
+use navi_extensions::{
+    CalendarDayAction, FlowLink, FlowNode, ReviewCurrency, SparkPoint, SparkReference,
+};
 use nsh_base::plot::{Curve, Scale, dot, line, plot};
 use nsh_core::{
     element::{RowAccessor, Rows},
@@ -54,27 +56,141 @@ fn disclosure(rows: Vec<(String, String)>) -> AnyElement {
         .into_element()
 }
 
-pub(super) fn sparkline(label: &str, unit: Option<&str>, points: &[SparkPoint]) -> AnyElement {
+pub(super) struct Sparkline<'a> {
+    pub label: &'a str,
+    pub unit: Option<&'a str>,
+    pub points: &'a [SparkPoint],
+    pub reference: Option<&'a SparkReference>,
+    pub connect_observed: bool,
+    pub inspect: bool,
+}
+
+pub(super) fn sparkline(spec: Sparkline<'_>) -> AnyElement {
+    let Sparkline {
+        label,
+        unit,
+        points,
+        reference,
+        connect_observed,
+        inspect,
+    } = spec;
     let observed: Vec<_> = points
         .iter()
         .enumerate()
         .filter_map(|(i, p)| p.value.as_ref().map(|v| (i, number(v))))
         .collect();
-    let low = observed
+    let reference_value = reference.map(|r| number(&r.value));
+    let mut low = observed
         .iter()
         .map(|(_, v)| *v)
         .fold(f64::INFINITY, f64::min);
-    let high = observed
+    let mut high = observed
         .iter()
         .map(|(_, v)| *v)
         .fold(f64::NEG_INFINITY, f64::max);
+    if let Some(reference) = reference_value {
+        low = low.min(reference);
+        high = high.max(reference);
+    }
     let pad = ((high - low) * 0.14).max(0.01);
+    let domain = [low - pad, high + pad];
+    let data = || {
+        disclosure(
+            points
+                .iter()
+                .map(|p| (p.day.clone(), measurement(p.value.as_ref(), unit)))
+                .collect(),
+        )
+    };
+    let caption = reference.map(|r| format!("{} · {}", r.label, measurement(Some(&r.value), unit)));
+    let range = format!("{} – {}", points[0].day, points.last().unwrap().day);
+    let gap_note = (connect_observed && observed.len() != points.len()).then(|| {
+        text(copy(
+            "Lines connect recorded dates; gaps are unmeasured.",
+            "仅连接实测日期；间隔内没有实测值。",
+        ))
+        .typo(Type::Caption)
+        .text_color(color::MUTED)
+    });
+    if inspect {
+        use crate::ui::trend::{InspectionPlot, Sample, date_caption};
+        let view_from = points[0].day.parse::<Day>().expect("validated date").0;
+        let view_to = points
+            .last()
+            .unwrap()
+            .day
+            .parse::<Day>()
+            .expect("validated date")
+            .0;
+        let samples = points
+            .iter()
+            .filter(|p| !connect_observed || p.value.is_some())
+            .map(|p| {
+                let day = p.day.parse::<Day>().expect("validated date").0;
+                Sample {
+                    day,
+                    y: p.value.as_ref().map(number),
+                    caption: date_caption(day, view_from, view_to),
+                    value: measurement(p.value.as_ref(), unit),
+                }
+            })
+            .collect();
+        let expanded = signal(false);
+        let height =
+            crate::ui::figures::counted(move || if expanded.get() { 196.0 } else { 112.0 });
+        return view()
+            .test_id("extension-sparkline")
+            .gap_2()
+            .child(
+                view()
+                    .flex_row()
+                    .flex_wrap()
+                    .items_center()
+                    .gap_2()
+                    .child(
+                        text(label.to_owned())
+                            .typo(Type::Subhead)
+                            .text_color(color::INK)
+                            .flex_1(),
+                    )
+                    .child(
+                        Btn::ghost()
+                            .size(crate::ui::Size::Small)
+                            .label(move || {
+                                if expanded.get() {
+                                    copy("Collapse", "收起")
+                                } else {
+                                    copy("Expand chart", "展开图表")
+                                }
+                                .into()
+                            })
+                            .on_press(move || expanded.update(|open| *open = !*open)),
+                    ),
+            )
+            .child(
+                InspectionPlot {
+                    title: label.to_owned(),
+                    from: view_from,
+                    end: view_to,
+                    domain,
+                    samples,
+                    color: color::ACCENT,
+                    goal: reference_value,
+                }
+                .draw(move || height.get() as f32),
+            )
+            .children(caption.map(|value| text(value).typo(Type::Caption).text_color(color::MUTED)))
+            .child(text(range).typo(Type::Caption).text_color(color::MUTED))
+            .children(gap_note)
+            .child(data())
+            .into_element();
+    }
     let mut segments: Vec<Vec<(usize, f64)>> = vec![];
     for (i, v) in observed.iter().copied() {
         if segments
             .last()
             .and_then(|seg| seg.last())
-            .is_none_or(|(prev, _)| *prev + 1 != i)
+            .is_none_or(|(prev, _)| !connect_observed && *prev + 1 != i)
         {
             segments.push(vec![]);
         }
@@ -108,7 +224,6 @@ pub(super) fn sparkline(label: &str, unit: Option<&str>, points: &[SparkPoint]) 
                 .text_color(color::ACCENT)
         });
     let last = &points[observed.last().unwrap().0];
-    let range = format!("{} – {}", points[0].day, points.last().unwrap().day);
     let latest = format!("{} {}", copy("Latest", "最近记录"), last.day);
     view()
         .test_id("extension-sparkline")
@@ -141,9 +256,17 @@ pub(super) fn sparkline(label: &str, unit: Option<&str>, points: &[SparkPoint]) 
                                 reverse: false,
                             })
                             .y_scale(Scale::Linear {
-                                domain: Some([low - pad, high + pad]),
+                                domain: Some(domain),
                                 reverse: false,
                             })
+                            .children(reference_value.map(|value| {
+                                line()
+                                    .data(Some(rows(&[(0, value), (points.len() - 1, value)])))
+                                    .x(Some(RowAccessor::from("x")))
+                                    .y(Some(RowAccessor::from("y")))
+                                    .stroke_width(px(1.0))
+                                    .text_color(color::CARBS)
+                            }))
                             .children(marks)
                             .child(
                                 dot()
@@ -158,13 +281,10 @@ pub(super) fn sparkline(label: &str, unit: Option<&str>, points: &[SparkPoint]) 
             format!("{} / {}", observed.len(), points.len()),
             color::MUTED,
         ))
+        .children(caption.map(|value| text(value).typo(Type::Caption).text_color(color::MUTED)))
         .child(text(range).typo(Type::Caption).text_color(color::MUTED))
-        .child(disclosure(
-            points
-                .iter()
-                .map(|p| (p.day.clone(), measurement(p.value.as_ref(), unit)))
-                .collect(),
-        ))
+        .children(gap_note)
+        .child(data())
         .into_element()
 }
 

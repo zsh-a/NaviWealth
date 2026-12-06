@@ -915,13 +915,13 @@ contract previews and encrypted backup/restore remain part of the baseline.
 | Capability family | Implemented on API 2 | Remaining to satisfy the target |
 |---|---|---|
 | UI, navigation and state | Typed native view tree and TSX components, controls, accepted action IDs/payloads, tab providers, current object navigation, scoped transient state, declared typed same-package page routes, bounded query continuation | Reusable feature layouts, sheet routes and complete multi-step feature workflows |
-| Query and Command | Grant-filtered snapshots; spending/health effects, typed paged portfolio with valuation provenance and separately granted history; cross-domain paged record/detail queries with scope and search; native record open/edit/delete/review, asset maintenance commands, generic scoped record-draft batches, exact calendar Review summaries, paged finance breakdown and native object actions | Broader exact domain queries/computations, remaining domain detail presentations and navigation commands |
+| Query and Command | Grant-filtered snapshots; spending/health effects, typed paged portfolio with valuation provenance and separately granted history; cross-domain paged record/detail queries with scope and search; native record open/edit/delete/review, asset maintenance commands, generic scoped record-draft batches, exact calendar Review summaries, paged finance breakdown, body trend/coverage and native object/device actions | Broader exact domain queries/computations, remaining domain detail presentations and navigation commands |
 | Private data | Namespaced JSON, typed event records, declared private tables with logical composite indexes, typed bounded queries, atomic batches and non-destructive schema migration, compatible rollback, backup/export/restore | Evaluate physical-index storage if device measurements require larger namespaces; general structured shared-record composition |
 | Events | UI/action/query-result, specialized import hook, six typed foreground subscriptions with independent grants and receipt-bound private-data suggestion review | General business-draft suggestion actions, further consumers of the unified registry |
 | AI and external effects | AI package proposals, read-only extension assistant tools, event reviews, typed model tasks with native consent and local receipts, owner-picked text-file effects, consented public-source search, statement readers | Additional bounded source adapters as concrete feature consumers need them |
 | Services | Pair-granted published facts and selected record kinds; exact versioned service contracts, typed callers, read-only pure/private-table projections and freshness checks | Broader scoped service sources and deeper composition when justified by feature consumers |
 | Package management | Manifest/sample checks, modular TypeScript authoring with locked formatter/linter/compiler/linker checks, install, grants, update, rollback, disable, uninstall, audit and encrypted backup | Integrated visual preview/reload diagnostics and service contracts |
-| Feature migration | Selectable Assets, Records and Review providers (including dedicated Review overview and finance/body/event detail routes), existing contribution packages | Remaining Body/Events, notes and AI reading presentation and default provider acceptance; complete first-party implementations for Assets, Today, Records and remaining in-scope workflows |
+| Feature migration | Selectable Assets, Records and Review providers (including dedicated Review overview and finance/body/event detail routes), existing contribution packages | Remaining Events, notes and AI reading presentation and default provider acceptance; complete first-party implementations for Assets, Today, Records and remaining in-scope workflows |
 
 API 2 development evidence: extension contracts passed 44 tests with runtime
 and 23 without it; the client library passed 215 tests with extensions and
@@ -1154,6 +1154,35 @@ strict Clippy, TypeScript quality, installer freshness and docs checks passed.
 Physical-device acceptance and advanced Body/Events/notes/AI reading migration
 remain open.
 
+Review Overview 1.3.0 (schema 43) completes the extension's Body chapter
+presentation. The explicitly expanded `health_details` grant exposes native
+30/90-day weight and trailing-seven-day trend points, exact dated latest
+measurement, goal and native change/distance, plus dated body-fat estimates
+separated by algorithm. Native chart inspection, expansion, named reference
+lines and recorded-point connections are reusable typed sparkline capabilities;
+missing observations remain null. The provider owns one-chart-at-a-time trend
+and paged measured-date routes, current/prior Garmin counts, coverage and sync
+status/progress/failure. Only an accepted owner action starts the native
+connected, supported, exact current+prior Garmin request. Goal/profile,
+connection and measured-weight workflows open directly. Native Body remains
+a recovery implementation, not a required provider page.
+
+Three generated-provider headless flows passed, covering existing finance,
+event/note workflows, 30/90-day and sparse latest weight, mixed body-fat
+algorithms, native measurement/settings navigation, narrow 360×640 at 1.3
+font scale, and scoped Garmin sync through the test transport. That flow
+observed no requests on reads, a held sync with no duplicate action, a 429
+failure, explicit retry for the identical prior/current dates, and complete
+coverage with actual measured-day counts. Generic inspectable chart layout,
+expansion, native touch/readout and missing-data disclosure passed at 320 px
+with 1.8 font scale. Kernel tests passed 120 runtime and 85 no-runtime cases;
+all nineteen installers passed final validation. Client feature library and
+six affected regression suites passed 306 (three ignored), four chart tests
+and three provider flows additionally passed. Default library passed 215
+(three ignored). Strict Clippy, TypeScript quality, generated artifact
+freshness and documentation checks passed. Physical-device acceptance and
+advanced Events/notes/AI reading presentation remain open.
+
 The first native R4 slice (2026-12-05) ran on the QuickJS already embedded in
 NSH's hosts (`quickjs-jit` 0.14.2), so the app links one engine. Emulator
 (Android 16, x86_64) evidence for that slice: crate tests on device, sandbox
@@ -1220,8 +1249,10 @@ AI authoring description, permissions and integration tests.
    health, events and note summaries plus finance, body and event detail
    routes, cash-flow/category charts and interactive marked health calendar.
    Finance now owns complete paged category and attribution breakdowns,
-   budget progress and scoped native object/utility actions. Complete
-   advanced Body/Events, notes and AI reading presentation and default
+   budget progress and scoped native object/utility actions. Body owns 30/90-day
+   trend and body-fat chart selection, recovery counts and Garmin sync status
+   with scoped native settings and exact range actions. Complete advanced
+   Events, notes and AI reading presentation and default
    provider acceptance while preserving in-scope behavior. Exit: composed figures match complete domain periods, missing
    dependencies suspend only dependents, and AI/network consent, exact facts,
    cancellation and data-access limits hold throughout the chain.

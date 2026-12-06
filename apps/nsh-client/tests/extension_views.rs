@@ -171,6 +171,67 @@ fn normalized_progress_retains_exact_display_and_reference_geometry() -> Result<
 }
 
 #[test]
+fn inspected_sparse_sparkline_keeps_goal_and_missing_observations() -> Result<(), String> {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
+    open_extensions(&mut app)?;
+    pick_package(
+        &mut app,
+        "inspect-weights",
+        "Inspect weights",
+        vec![slot(json!({
+            "type":"sparkline","label":"Weight history","unit":"kg","inspect":true,"connect_observed":true,
+            "reference":{"value":70,"label":"Goal"},"points":[{"day":"2026-12-01","value":71},{"day":"2026-12-02","value":null},{"day":"2026-12-03","value":70.5}]
+        }))],
+    )?;
+    app.wait_for("text:Review extension")?;
+    app.press("Install and enable")?;
+    app.wait_for("text:Inspect weights")?;
+    app.press("label:Back")?;
+    app.press("label:Back")?;
+    app.set_viewport(Size::new(Points(320.0), Points(1700.0)))?;
+    app.set_environment("large chart text", |e| e.font_scale = 1.8)?;
+    app.wait_for("text:Goal · 70 kg")?;
+    app.wait_for("text:70.5 kg")?;
+    let inspector = "id:trend-inspector";
+    let layout = app
+        .screen()
+        .layout(inspector)?
+        .expect("native chart inspector");
+    assert!(
+        layout.bounds.size.width.0 > 30.0
+            && layout.bounds.origin.x.0 + layout.bounds.size.width.0 <= 320.1
+    );
+    app.press("id:extension-sparkline >> text:Expand chart")?;
+    app.wait_until(inspector, GONE, |screen| {
+        screen
+            .layout(inspector)
+            .ok()
+            .flatten()
+            .is_some_and(|layout| layout.bounds.size.height.0 > 180.0)
+    })?;
+    app.drag_and_hold(
+        inspector,
+        nsh_core::geometry::point(
+            nsh_core::geometry::px(5.0 - layout.bounds.size.width.0 / 2.0),
+            nsh_core::geometry::px(0.0),
+        ),
+        Default::default(),
+    )?;
+    app.drop_held()?;
+    app.wait_for("text:71 kg")?;
+    app.press("id:extension-sparkline >> text:Latest")?;
+    app.wait_for("text:70.5 kg")?;
+    app.press("id:extension-sparkline >> text:Collapse")?;
+    // Inspect the full disclosure without the Today dock covering its button.
+    app.set_viewport(Size::new(Points(320.0), Points(2400.0)))?;
+    app.press("id:extension-sparkline >> text:Show data")?;
+    app.wait_for("text:2026-12-02")?;
+    app.wait_for("text:No record")?;
+    Ok(())
+}
+
+#[test]
 fn malformed_chart_packages_fail_review_before_installation() -> Result<(), String> {
     let dir = tempfile::tempdir().unwrap();
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);

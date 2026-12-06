@@ -1,5 +1,7 @@
+import { body } from "./body";
 import { breakdown } from "./finance-breakdown";
-import { breakdownAction, payload, utilityTarget } from "./finance-target";
+import { breakdownAction, utilityTarget } from "./finance-target";
+import { payload } from "./interaction";
 import { changed, detail, MAX_BACK, matches, type Selection, selected } from "./selection";
 import { ReviewDenied, ReviewPage } from "./views";
 
@@ -26,6 +28,9 @@ export function handle(request: NaviExtension.Invocation): NaviExtension.Invocat
   if (feature?.route === "finance-breakdown") {
     return breakdown(api, slot, feature);
   }
+  if (feature?.route === "body" || feature?.route === "body-trends") {
+    return body(api, slot, feature.route, feature.selection);
+  }
   const selection = selected(api.state, feature?.selection);
   const event = api.event;
   if (event?.type === "action") {
@@ -45,7 +50,7 @@ export function handle(request: NaviExtension.Invocation): NaviExtension.Invocat
         selection,
       });
     }
-    if (event.id === "open-native" && feature && feature.route !== "finance") {
+    if (event.id === "open-native" && feature?.route === "events") {
       return command({ type: "open-review", area: feature.route, selection });
     }
     const data = payload(event);
@@ -69,9 +74,6 @@ export function handle(request: NaviExtension.Invocation): NaviExtension.Invocat
       if (target) {
         return command({ type: "open-review-finance", selection, target });
       }
-    }
-    if (event.id.startsWith("day-") && feature?.route === "body" && typeof data.day === "string") {
-      return command({ type: "open-review-day", selection, day: data.day });
     }
     if (
       event.id.startsWith("event-page-") &&

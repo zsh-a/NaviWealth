@@ -80,6 +80,17 @@ fn seed(dir: &Path) -> rusqlite::Connection {
         meal.day = when;
         navi_health::store::save_meal(&db, &meal).unwrap();
     }
+    // Dense historical readings support real 30/90-day trailing trends;
+    // stop before the existing selected week's independent baseline.
+    let first_weight = day(2026, 8, 27);
+    for offset in (0..=80).step_by(2) {
+        let date = first_weight.plus_days(offset).to_string();
+        db.execute(
+            "INSERT INTO weights(day,kg,logged_at_ms) VALUES(?1,72.0,0)",
+            [&date],
+        )
+        .unwrap();
+    }
     for (d, kg) in [
         (19, 71.0),
         (21, 71.0),
@@ -93,6 +104,13 @@ fn seed(dir: &Path) -> rusqlite::Connection {
             rusqlite::params![day(2026, 11, d).to_string(), kg],
         )
         .unwrap();
+    }
+    for (d, algorithm, fat) in [
+        (23, "segal_3a_male_lt20", 25.5),
+        (25, "segal_3a_male_lt20", 24.0),
+        (27, "wu2015_foot_to_foot_ffm", 26.0),
+    ] {
+        db.execute("INSERT INTO body_metrics(day,body,fetched_at_ms) VALUES(?1,?2,0)",rusqlite::params![day(2026,11,d).to_string(),json!({"body_fat_percent":fat,"muscle_percent":40.0,"water_percent":50.0,"resistance_ohm":null,"model":algorithm}).to_string()]).unwrap();
     }
     let when = day(2026, 11, 24);
     db.execute(
@@ -152,7 +170,10 @@ fn generated_review_provider_keeps_periods_currency_and_native_workflows() -> Re
     let now = std::time::SystemTime::UNIX_EPOCH + Duration::from_secs(fixed.as_second() as u64);
     let (mut app, _) = start_in_with_clock(
         Some(dir.path()),
-        Vec::new(),
+        vec![(
+            "settings.v1".into(),
+            json!({"goal_kg":68.0,"goal_kcal":1800.0}).to_string(),
+        )],
         None,
         nsh_core::time::Clock::manual(now),
     );
@@ -314,7 +335,7 @@ fn generated_review_provider_keeps_periods_currency_and_native_workflows() -> Re
     app.wait_for(MONTH)?;
     app.wait_for("text:400 kcal/日")?;
     app.wait_for("id:extension-heatmap")?;
-    assert!(!app.shows("id:extension-action-day-2026-11-02"));
+    assert!(!app.shows("id:extension-action-day-2026-11-18"));
     ready(&mut app, "id:extension-action-day-2026-11-24")?;
     app.wait_for("id:review-records-day")?;
     app.wait_for("Current lunch")?;
@@ -323,13 +344,67 @@ fn generated_review_provider_keeps_periods_currency_and_native_workflows() -> Re
     app.wait_for("text:身体详情")?;
     app.wait_for(MONTH)?;
     app.wait_for("id:extension-heatmap")?;
+    assert!(!app.shows("id:extension-action-open-native"));
+    app.wait_for("text:Garmin 未连接")?;
+    assert!(!app.shows("id:extension-action-sync-garmin"));
+    ready(&mut app, "id:extension-action-open-body-trends")?;
+    app.wait_for("text:体重与体脂趋势")?;
+    app.wait_for("text:2026-11-01 — 2026-11-30")?;
+    app.wait_for("text:七日滚动体重趋势")?;
+    app.wait_for("id:trend-value")?;
+    app.wait_for("text:−2.0 kg")?;
+    app.wait_for("text:+2.0 kg")?;
+    app.set_viewport(Size::new(Points(360.0), Points(640.0)))?;
+    app.set_environment("large trend text", |e| e.font_scale = 1.3)?;
+    app.wait_for("text:2026-11-01 — 2026-11-30")?;
+    for selector in ["text:2026-11-01 — 2026-11-30", "label:趋势窗口: 近 30 天"] {
+        let layout = app.screen().layout(selector)?.unwrap();
+        assert!(!layout.hidden && !layout.clipped, "{selector}: {layout:?}");
+        assert!(
+            layout.bounds.origin.x.0 >= 0.0
+                && layout.bounds.origin.x.0 + layout.bounds.size.width.0 <= 360.1
+        );
+    }
+    ready(&mut app, "label:趋势窗口: 近 90 天")?;
+    app.wait_for("text:2026-09-02 — 2026-11-30")?;
+    app.set_environment("normal trend text", |e| e.font_scale = 1.0)?;
+    app.set_viewport(Size::new(Points(390.0), Points(844.0)))?;
+    app.wait_for("text:七日滚动体重趋势")?;
+    ready(&mut app, "label:曲线: 原始体重")?;
+    app.wait_for("text:实测体重")?;
+    ready(&mut app, "label:曲线: 体脂估计")?;
+    app.wait_for("text:Segal BIA")?;
+    app.wait_for("text:同算法体脂趋势")?;
+    app.wait_for("text:24.0 %")?;
+    ready(&mut app, "id:extension-action-fat-next")?;
+    app.wait_for("text:Wu 2015")?;
+    app.wait_for("text:26.0 %")?;
+    app.wait_for("text:该算法只有一次可用估计；不绘制变化曲线。")?;
+    assert!(!app.shows("id:extension-sparkline"));
+    ready(&mut app, "id:extension-action-open-latest-weight")?;
+    app.wait_for("text:Body metrics")?;
+    app.wait_for("Edit weight")?;
+    app.press("task-sheet >> label:Back")?;
+    app.wait_for_gone("task-sheet", GONE)?;
+    app.wait_for("text:体重与体脂趋势")?;
+    app.wait_for("text:2026-09-02 — 2026-11-30")?;
+    app.press("label:Back")?;
+    app.wait_for("text:身体详情")?;
+    app.wait_for(MONTH)?;
     ready(&mut app, "label:期间: 上周")?;
     app.wait_for(DEFAULT_WEEK)?;
-    ready(&mut app, "id:extension-action-open-native")?;
-    app.wait_for("text:Body")?;
-    app.wait_for("text:Nov 23 – 29")?;
-    app.wait_for("text:500")?;
-    app.wait_for("text:2 of 7 days logged")?;
+    app.wait_for("text:500 kcal/日")?;
+    app.wait_for("text:每日摄入")?;
+    ready(&mut app, "id:extension-action-open-calorie-goal")?;
+    app.wait_for("text:Daily calorie goal")?;
+    app.press("label:Back")?;
+    app.wait_for("text:身体详情")?;
+    ready(&mut app, "id:extension-action-open-body-profile")?;
+    app.wait_for("text:You")?;
+    app.press("label:Back")?;
+    app.wait_for("text:身体详情")?;
+    ready(&mut app, "id:extension-action-open-garmin-settings")?;
+    app.wait_for("text:Paste your Garmin key")?;
     app.press("label:Back")?;
     app.wait_for("text:身体详情")?;
     app.wait_for(DEFAULT_WEEK)?;
@@ -710,5 +785,151 @@ fn generated_advanced_finance_paginates_exact_details_and_opens_native_objects()
     assert!(!db.query_row("SELECT granted FROM ext_grants WHERE ext='review-overview' AND permission='read-review'", [], |row| row.get::<_,bool>(0)).unwrap());
     app.press("Open extension page")?;
     app.wait_for("text:请在扩展权限中允许读取回顾汇总，才能查看所选期间的记录。")?;
+    Ok(())
+}
+
+#[test]
+fn generated_body_detail_syncs_only_on_owner_action_and_keeps_sparse_latest() -> Result<(), String>
+{
+    use nsh_testing::StubRoute;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let dir = tempfile::tempdir().unwrap();
+    let db = prepared_db(dir.path());
+    db.execute(
+        "INSERT INTO weights(day,kg,logged_at_ms) VALUES('2026-10-01',70.5,0)",
+        [],
+    )
+    .unwrap();
+    let fixed = TimeZone::UTC
+        .to_timestamp(day(2026, 12, 5).0.at(12, 0, 0, 0))
+        .unwrap();
+    let now = std::time::SystemTime::UNIX_EPOCH + Duration::from_secs(fixed.as_second() as u64);
+    let entries = vec![
+        ("secret.garmin-key.v1".into(),"GCDC-fixture-key".into()),
+        ("garmin.v1".into(),json!({"region":"china","last_sync_ms":fixed.as_millisecond(),"energy_history_synced":true}).to_string()),
+    ];
+    let daily = json!({"data":[
+       {"calendarDate":"2026-11-24","movement":{"steps":{"value":8000}},"calories":{"burnedTotal":2100}},
+       {"calendarDate":"2026-11-17","movement":{"steps":{"value":6000}},"calories":{"burnedTotal":2000}}
+    ]});
+    let sleep = json!([{"calendarDate":"2026-11-24","sleepTimeSeconds":25200},{"calendarDate":"2026-11-17","sleepTimeSeconds":21600}]);
+    let hrv = json!({"hrvSummaries":[{"calendarDate":"2026-11-24","lastNightAvg":75,"status":"BALANCED"}]});
+    let (send_held, held) = std::sync::mpsc::channel();
+    let calls = AtomicUsize::new(0);
+    let network = Arc::new(StubNetwork::new([
+        (
+            format!("POST {GARMIN_CN}/personalapitoken-service/*"),
+            StubRoute::Response(raw(200, "aaa.bbb.ccc")),
+        ),
+        (
+            format!("GET {GARMIN_CN}/usersummary-service/v2/dailysummaries*"),
+            StubRoute::Handler(Arc::new(move |_, reply| {
+                if calls.fetch_add(1, Ordering::Relaxed) == 0 {
+                    send_held.send(reply).unwrap();
+                } else {
+                    reply.send(raw(200, &daily.to_string()));
+                }
+            })),
+        ),
+        (
+            format!("GET {GARMIN_CN}/sleep-service/*"),
+            StubRoute::Response(raw(200, &sleep.to_string())),
+        ),
+        (
+            format!("GET {GARMIN_CN}/hrv-service/*"),
+            StubRoute::Response(raw(200, &hrv.to_string())),
+        ),
+    ]));
+    let (mut app, _) = start_in_with_clock(
+        Some(dir.path()),
+        entries,
+        Some(network.clone()),
+        nsh_core::time::Clock::manual(now),
+    );
+    let locale = Locale::parse("en-GB").unwrap();
+    app.set_environment("Monday-first locale", |e| {
+        e.locale = locale;
+        e.locale_settings = LocaleSettings::of(locale);
+    })?;
+    app.on_pick(move |_| {
+        vec![PickedFile::new(
+            "review-overview.nwx",
+            "application/json",
+            ImageData::new(navi_extensions::examples::REVIEW_OVERVIEW.to_vec()),
+        )]
+    });
+    manager(&mut app)?;
+    app.press("Import from file")?;
+    app.wait_for("text:Review extension")?;
+    app.press("Install and enable")?;
+    app.wait_for("id:extension-review-overview")?;
+    app.press("text:回顾总览")?;
+    app.press(GRANT)?;
+    app.press("Use as main page · Review")?;
+    for _ in 0..3 {
+        app.press("label:Back")?;
+    }
+    app.press("label:Review")?;
+    app.wait_for(DEFAULT_WEEK)?;
+    ready(&mut app, "id:extension-action-open-body")?;
+    app.wait_for("text:身体详情")?;
+    app.wait_for("text:Garmin 已连接")?;
+    app.wait_for("text:本期覆盖不足 · 前期覆盖不足")?;
+    assert!(
+        network.requests().is_empty(),
+        "read-only Review must not start Garmin transport"
+    );
+    ready(&mut app, "id:extension-action-open-body-trends")?;
+    app.wait_for("text:2026-10-31 — 2026-11-29")?;
+    app.wait_for("text:最近实测早于所选趋势窗口。")?;
+    app.wait_for("text:70.5 kg")?;
+    app.wait_for("text:所选趋势区间没有可绘制的体重观测。")?;
+    assert!(!app.shows("id:extension-sparkline"));
+    ready(&mut app, "id:extension-action-open-latest-weight")?;
+    app.wait_for("text:Body metrics")?;
+    app.wait_for("Edit weight")?;
+    app.press("task-sheet >> label:Back")?;
+    app.wait_for_gone("task-sheet", GONE)?;
+    app.wait_for("text:最近实测早于所选趋势窗口。")?;
+    app.press("label:Back")?;
+    app.wait_for("text:身体详情")?;
+    assert!(network.requests().is_empty());
+
+    ready(&mut app, "id:extension-action-sync-garmin")?;
+    app.wait_for("text:/同步中/")?;
+    let reply = held
+        .recv_timeout(GONE)
+        .map_err(|_| "Garmin request not observed")?;
+    assert!(!app.shows("id:extension-action-sync-garmin"));
+    reply.send(raw(429, "Too Many Requests"));
+    app.wait_for("text:Garmin 请求受限，请稍后重试。")?;
+    app.wait_for("重试同步本期及前期")?;
+    let before = network.requests().len();
+    assert!(before > 0);
+    ready(&mut app, "id:extension-action-sync-garmin")?;
+    app.wait_for("text:本期已覆盖 · 前期已覆盖")?;
+    app.wait_for("text:7 小时 0 分")?;
+    app.wait_for("text:本期 1 天 · 前期 6 小时 0 分（1 天）")?;
+    app.wait_for("text:8000 步")?;
+    app.wait_for("text:75.0 ms")?;
+    let daily_requests: Vec<_> = network
+        .requests()
+        .into_iter()
+        .filter(|r| r.url.contains("/v2/dailysummaries?"))
+        .collect();
+    assert_eq!(daily_requests.len(), 2);
+    for request in daily_requests {
+        assert!(
+            request.url.contains("startDate=2026-11-16")
+                && request.url.contains("endDate=2026-11-29"),
+            "{request:?}"
+        );
+    }
+    assert_eq!(
+        db.query_row("SELECT count(*) FROM garmin_days", [], |row| row
+            .get::<_, i64>(0))
+            .unwrap(),
+        2
+    );
     Ok(())
 }

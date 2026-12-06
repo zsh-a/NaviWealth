@@ -108,6 +108,14 @@ pub enum View {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         unit: Option<String>,
         points: Vec<SparkPoint>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        reference: Option<SparkReference>,
+        /// Connect actual observations across gaps, without filling missing values.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        connect_observed: bool,
+        /// Native local selection and expanded chart, not a script callback.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        inspect: bool,
     },
     /// A calendar interval with an explicit intensity scale. `null` means
     /// no observation; a measured zero remains a separate value.
@@ -162,6 +170,14 @@ pub struct BarItem {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ProgressMarker {
+    pub value: Number,
+    pub label: String,
+}
+
+/// A labelled horizontal reference on a dated series.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SparkReference {
     pub value: Number,
     pub label: String,
 }
@@ -819,9 +835,22 @@ impl View {
                     label: name,
                     unit,
                     points,
+                    reference,
+                    ..
                 } => {
                     label(name)?;
                     chart_unit(unit.as_deref())?;
+                    if let Some(reference) = reference {
+                        label(&reference.label)?;
+                        if reference
+                            .value
+                            .as_f64()
+                            .is_none_or(|v| !v.is_finite() || v.abs() > MAX_NUMBER)
+                        {
+                            return Err("invalid sparkline reference".into());
+                        }
+                        count(budget, 1)?;
+                    }
                     sparkline(points, budget)
                 }
                 View::CalendarHeatmap {
@@ -1165,6 +1194,29 @@ mod tests {
             panic!("card")
         };
         assert!(matches!(&children[0],View::Text{text} if text.contains("超出估算范围")));
+    }
+
+    #[test]
+    fn sparkline_reference_and_local_inspection_preserve_checked_daily_values() {
+        let valid = json!({"type":"sparkline","label":"Weights","unit":"kg","inspect":true,"connect_observed":true,"reference":{"value":70,"label":"Goal"},"points":[{"day":"2026-12-01","value":71},{"day":"2026-12-02","value":null},{"day":"2026-12-03","value":70.5}]});
+        let check = |value| {
+            serde_json::from_value::<View>(value)
+                .map_err(|e| e.to_string())
+                .and_then(|v| v.check())
+        };
+        assert!(check(valid.clone()).is_ok());
+        for reference in [
+            json!({"value":1000000000001u64,"label":"Goal"}),
+            json!({"value":70,"label":""}),
+            json!({"value":70,"label":"Goal","callback":true}),
+        ] {
+            let mut invalid = valid.clone();
+            invalid["reference"] = reference;
+            assert!(check(invalid).is_err());
+        }
+        let mut invalid = valid;
+        invalid["points"][1]["day"] = json!("2026-12-04");
+        assert!(check(invalid).is_err());
     }
 
     #[test]

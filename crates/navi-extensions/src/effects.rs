@@ -10,9 +10,9 @@ use serde_json::{Map, Value};
 use crate::{
     DraftKind, HealthInput, Inputs, Manifest, PageRequest, Permission, PortfolioHistoryResult,
     PortfolioResult, PrivateOperation, PrivateRowsResult, RecordAction, RecordRef, RecordRow,
-    RecordType, RecordsResult, ReviewArea, ReviewFinanceDetail, ReviewFinanceDetailKind,
-    ReviewFinanceTarget, ReviewSelection, ReviewSummary, Scope, ServiceCall, ServiceCallResult,
-    SourceInput, SourceResult, TextFile,
+    RecordType, RecordsResult, ReviewArea, ReviewBodyDetail, ReviewBodyTarget, ReviewFinanceDetail,
+    ReviewFinanceDetailKind, ReviewFinanceTarget, ReviewSelection, ReviewSummary, Scope,
+    ServiceCall, ServiceCallResult, SourceInput, SourceResult, TextFile,
     io::{civil, recent_range},
     portfolio::valid_portfolio_id,
     record_query::{checked_interval, valid_kinds},
@@ -145,6 +145,11 @@ impl Interaction {
                 // or its invocation scope has ceased to authorize that kind.
                 query.check_scope(manifest, granted, inputs)?;
                 match query {
+                    QueryKind::ReviewBodyDetail => {
+                        let detail: ReviewBodyDetail = serde_json::from_value(value.clone())
+                            .map_err(|error| error.to_string())?;
+                        detail.check(manifest, &inputs.today)
+                    }
                     QueryKind::ReviewFinanceDetail => {
                         let detail: ReviewFinanceDetail = serde_json::from_value(value.clone())
                             .map_err(|error| error.to_string())?;
@@ -256,6 +261,10 @@ pub enum Query {
     ReviewSummary {
         selection: ReviewSelection,
     },
+    ReviewBodyDetail {
+        selection: ReviewSelection,
+        days: u8,
+    },
     ReviewFinanceDetail {
         selection: ReviewSelection,
         kind: ReviewFinanceDetailKind,
@@ -305,6 +314,7 @@ pub enum QueryKind {
     Spending,
     ReviewSummary,
     ReviewFinanceDetail,
+    ReviewBodyDetail,
     Portfolio,
     PortfolioHistory,
     Health,
@@ -353,6 +363,10 @@ pub enum Command {
     OpenReviewDay {
         selection: ReviewSelection,
         day: String,
+    },
+    OpenReviewBody {
+        selection: ReviewSelection,
+        target: ReviewBodyTarget,
     },
     OpenReviewFinance {
         selection: ReviewSelection,
@@ -537,6 +551,7 @@ impl Query {
             Self::Spending { .. } => QueryKind::Spending,
             Self::ReviewSummary { .. } => QueryKind::ReviewSummary,
             Self::ReviewFinanceDetail { .. } => QueryKind::ReviewFinanceDetail,
+            Self::ReviewBodyDetail { .. } => QueryKind::ReviewBodyDetail,
             Self::Portfolio { .. } => QueryKind::Portfolio,
             Self::PortfolioHistory { .. } => QueryKind::PortfolioHistory,
             Self::Health { .. } => QueryKind::Health,
@@ -566,6 +581,16 @@ impl Query {
 
     fn check_shape(&self, manifest: &Manifest) -> Result<(), String> {
         match self {
+            Self::ReviewBodyDetail { selection, days } => {
+                let spec = manifest
+                    .inputs
+                    .review
+                    .as_ref()
+                    .ok_or("review body detail needs declared sections")?;
+                spec.check_health_details()?;
+                spec.check_selection(selection)?;
+                crate::review::check_body_days(*days)?;
+            }
             Self::ReviewFinanceDetail {
                 selection, page, ..
             } => {
@@ -709,6 +734,15 @@ impl QueryKind {
                 Ok(())
             }
             Self::Portfolio if has(manifest, granted, Permission::ReadPortfolio) => Ok(()),
+            Self::ReviewBodyDetail => {
+                Self::ReviewSummary.check_permission(manifest, granted)?;
+                manifest
+                    .inputs
+                    .review
+                    .as_ref()
+                    .ok_or("missing Review input spec")?
+                    .check_health_details()
+            }
             Self::ReviewFinanceDetail => {
                 Self::ReviewSummary.check_permission(manifest, granted)?;
                 manifest
@@ -780,10 +814,12 @@ impl QueryKind {
     ) -> Result<(), String> {
         self.check_permission(manifest, granted)?;
         match self {
-            Self::ReviewSummary | Self::ReviewFinanceDetail if review_scope(&inputs.scope) => {
+            Self::ReviewSummary | Self::ReviewFinanceDetail | Self::ReviewBodyDetail
+                if review_scope(&inputs.scope) =>
+            {
                 Ok(())
             }
-            Self::ReviewSummary | Self::ReviewFinanceDetail => {
+            Self::ReviewSummary | Self::ReviewFinanceDetail | Self::ReviewBodyDetail => {
                 Err("review summary requires Review tab or extension page scope".into())
             }
             Self::Spending => spending_range(manifest, inputs).map(|_| ()),
@@ -826,6 +862,20 @@ impl Command {
                             "record proposal kind was not declared by this extension".into()
                         );
                     }
+                }
+            }
+            Self::OpenReviewBody { selection, target } => {
+                QueryKind::ReviewBodyDetail.check_permission(manifest, granted)?;
+                manifest
+                    .inputs
+                    .review
+                    .as_ref()
+                    .ok_or("missing Review input spec")?
+                    .check_selection(selection)?;
+                if let ReviewBodyTarget::WeightDay { day } = target
+                    && civil(day).is_none()
+                {
+                    return Err("invalid weight day".into());
                 }
             }
             Self::OpenReviewFinance { selection, target } => {
@@ -1010,6 +1060,13 @@ impl Effect {
                     return Err("host command needs a current owner button action".into());
                 }
                 match command {
+                    Command::OpenReviewBody { selection, target } => {
+                        command.check_permission(manifest, granted)?;
+                        QueryKind::ReviewBodyDetail.check_scope(manifest, granted, inputs)?;
+                        if let ReviewBodyTarget::WeightDay { day } = target {
+                            crate::review::check_body_weight_day(*selection, day, &inputs.today)?;
+                        }
+                    }
                     Command::OpenReviewFinance { selection, target } => {
                         command.check_permission(manifest, granted)?;
                         QueryKind::ReviewFinanceDetail.check_scope(manifest, granted, inputs)?;

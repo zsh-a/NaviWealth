@@ -190,6 +190,8 @@ const MIGRATIONS: &[&str] = &[
     "SELECT 1;",
     // 42: explicitly authorized paged Review finance details and object actions.
     "SELECT 1;",
+    // 43: explicitly authorized Review body trends and scoped device workflow.
+    "SELECT 1;",
 ];
 
 #[derive(Clone, Default)]
@@ -1538,6 +1540,15 @@ mod tests {
                 .unwrap()
                 .finance_details
         );
+        assert!(
+            package
+                .manifest
+                .inputs
+                .review
+                .as_ref()
+                .unwrap()
+                .health_details
+        );
         let encoded = package.encode().unwrap();
         source
             .execute(
@@ -1578,6 +1589,12 @@ mod tests {
         // different section, even when runtime execution is disabled.
         damaged.execute(
             "UPDATE ext_packages SET body=json_set(?1,'$.manifest.inputs.review.sections',json('[\"health\"]'))",
+            [&encoded],
+        ).unwrap();
+        assert_eq!(restore_file(&target, &path), Err(RestoreError::Unreadable));
+        assert_eq!(restored(), encoded);
+        damaged.execute(
+            "UPDATE ext_packages SET body=json_set(?1,'$.manifest.inputs.review.sections',json('[\"finance\"]'))",
             [&encoded],
         ).unwrap();
         assert_eq!(restore_file(&target, &path), Err(RestoreError::Unreadable));

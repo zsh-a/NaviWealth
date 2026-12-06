@@ -2,58 +2,13 @@
 import * as NaviUI from "../sdk/ui";
 import { Events, EventsDetail, Notes } from "./activity";
 import { Finance, FinanceDetail } from "./finance";
-import { flowAmount, measured, signedMoney, span, weight } from "./format";
-import { BodyDetail, Health } from "./health";
-import {
-  CURRENCY_KEY,
-  type DetailRoute,
-  MAX_BACK,
-  PERIOD_KEY,
-  periodKey,
-  periodLabel,
-  periodOptions,
-} from "./selection";
+import { flowAmount, measured, signedMoney, weight } from "./format";
+import { Health } from "./health";
+import { Period } from "./period";
+import type { DetailRoute } from "./selection";
 
 export function ReviewDenied(): JSX.Element {
   return <text text="请在扩展权限中允许读取回顾汇总，才能查看所选期间的记录。" />;
-}
-
-function Period({ summary }: { summary: NaviExtension.ReviewSummary }): JSX.Element {
-  const selection = summary.selection;
-  return (
-    <card title="回顾期间">
-      <control
-        control={{
-          key: PERIOD_KEY,
-          binding: "state",
-          label: "期间",
-          value: periodKey(selection),
-          spec: { type: "chips", options: periodOptions(selection) },
-        }}
-      />
-      <text
-        text={`${periodLabel(selection)} · ${span(summary.current)}${selection.back === 0 ? " · 进行中" : ""}`}
-      />
-      {selection.back < MAX_BACK && <button label="较早一期" action="older" />}
-      {selection.back > 0 && <button label="较近一期" action="newer" />}
-      <control
-        control={{
-          key: CURRENCY_KEY,
-          binding: "state",
-          label: "金额币种",
-          value: selection.currency,
-          spec: {
-            type: "chips",
-            options: [
-              { value: "CNY", label: "CNY" },
-              { value: "HKD", label: "HKD" },
-              { value: "USD", label: "USD" },
-            ],
-          },
-        }}
-      />
-    </card>
-  );
 }
 
 function Figures({ summary }: { summary: NaviExtension.ReviewSummary }): JSX.Element {
@@ -100,16 +55,12 @@ export function ReviewPage({
 }: {
   summary: NaviExtension.ReviewSummary;
   today: string;
-  route: DetailRoute | null;
+  route: Exclude<DetailRoute, "body"> | null;
   state: Readonly<NaviExtension.State>;
 }): JSX.Element {
   if (route !== null) {
     const content =
-      route === "finance"
-        ? FinanceDetail({ summary, today })
-        : route === "body"
-          ? BodyDetail({ summary })
-          : EventsDetail({ summary, state });
+      route === "finance" ? FinanceDetail({ summary, today }) : EventsDetail({ summary, state });
     return (
       <stack>
         <Period summary={summary} />

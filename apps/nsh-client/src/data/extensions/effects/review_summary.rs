@@ -32,6 +32,9 @@ use navi_health::{
 use std::{collections::BTreeMap, rc::Rc};
 
 use super::super::events;
+mod body;
+use body::BodySnapshot;
+pub(super) use body::{body_target, selected_sync_span};
 
 #[derive(Clone, PartialEq)]
 pub(in crate::data::extensions) struct ReviewSnapshot {
@@ -59,6 +62,7 @@ struct HealthSnapshot {
     connected: bool,
     coverage: garmin::ReviewCoverage,
     goal: Option<f64>,
+    body: Option<BodySnapshot>,
 }
 
 pub(in crate::data::extensions) fn snapshot(manifest: &Manifest) -> Option<ReviewSnapshot> {
@@ -88,6 +92,9 @@ pub(in crate::data::extensions) fn snapshot(manifest: &Manifest) -> Option<Revie
             connected: garmin::connected(),
             coverage: garmin::review_coverage(),
             goal: settings::goal(),
+            body: spec
+                .health_details
+                .then(|| BodySnapshot::current(earliest, today)),
         }),
         events: includes(ReviewSection::Events).then(events::review_snapshot),
         notes: includes(ReviewSection::Notes).then(|| notes::between(earliest, today)),
@@ -186,18 +193,10 @@ impl ReviewSnapshot {
                     self.lang,
                 )
             }),
-            health: self.health.as_ref().map(|snapshot| {
-                let (current, daily) = snapshot.stats(&days);
-                let (previous, _) = snapshot.stats(&previous_days);
-                ReviewHealth {
-                    current,
-                    previous,
-                    daily,
-                    garmin_connected: snapshot.connected,
-                    goal_kcal: snapshot.goal,
-                    garmin_covered: snapshot.coverage.covers(from, to, self.today),
-                }
-            }),
+            health: self
+                .health
+                .as_ref()
+                .map(|snapshot| snapshot.summary(&days, &previous_days, self.today)),
             events: self.events.as_ref().map(|snapshot| {
                 let mut stats: Vec<_> = snapshot
                     .stats(from, to, previous_from, previous_to, period == Period::Week)
@@ -830,6 +829,18 @@ pub(super) fn finance_target(
 }
 
 impl HealthSnapshot {
+    fn summary(&self, days: &[Day], previous_days: &[Day], today: Day) -> ReviewHealth {
+        let (current, daily) = self.stats(days);
+        let (previous, _) = self.stats(previous_days);
+        ReviewHealth {
+            current,
+            previous,
+            daily,
+            garmin_connected: self.connected,
+            goal_kcal: self.goal,
+            garmin_covered: self.coverage.covers(days[0], days[days.len() - 1], today),
+        }
+    }
     fn stats(&self, days: &[Day]) -> (ReviewHealthStats, Vec<ReviewDay>) {
         let first = days[0];
         let last = days[days.len() - 1];
@@ -973,6 +984,7 @@ mod tests {
                 connected: false,
                 coverage: garmin::ReviewCoverage::default(),
                 goal: Some(1800.0),
+                body: None,
             }),
             events: None,
             notes: Some(vec![

@@ -2,7 +2,7 @@
   "manifest": {
     "id": "review-overview",
     "name": "回顾总览",
-    "version": "1.2.0",
+    "version": "1.3.0",
     "api": "2",
     "slots": [
       "extension-page"
@@ -20,7 +20,8 @@
           "events",
           "notes"
         ],
-        "finance_details": true
+        "finance_details": true,
+        "health_details": true
       }
     },
     "routes": [
@@ -59,6 +60,15 @@
           "back": "integer",
           "currency": "text",
           "kind": "text"
+        }
+      },
+      {
+        "id": "body-trends",
+        "title": "体重与体脂趋势",
+        "params": {
+          "period": "text",
+          "back": "integer",
+          "currency": "text"
         }
       }
     ]
@@ -1427,8 +1437,8 @@
       },
       "event": {
         "type": "query-result",
-        "id": "review",
-        "query": "review-summary",
+        "id": "body-detail",
+        "query": "review-body-detail",
         "value": {
           "selection": {
             "period": "month",
@@ -1447,93 +1457,7 @@
             "from": "2026-10-01",
             "to": "2026-10-31"
           },
-          "finance": {
-            "spending": {
-              "current_minor": "123456",
-              "current_records": 2,
-              "previous_minor": "100000",
-              "previous_records": 1,
-              "category_count": 2,
-              "categories": [
-                {
-                  "name": "餐饮",
-                  "current_minor": "100000",
-                  "previous_minor": "100000",
-                  "account": "支出:餐饮"
-                },
-                {
-                  "name": "交通",
-                  "current_minor": "23456",
-                  "previous_minor": "0",
-                  "account": "支出:交通"
-                }
-              ]
-            },
-            "income": {
-              "current_minor": "500000",
-              "current_records": 1,
-              "previous_minor": "440000",
-              "previous_records": 1,
-              "category_count": 1,
-              "categories": [
-                {
-                  "name": "工资",
-                  "current_minor": "500000",
-                  "previous_minor": "440000",
-                  "account": "收入:工资"
-                }
-              ]
-            },
-            "budget_minor": "300000",
-            "net_worth": {
-              "status": "complete",
-              "start_minor": "10000000",
-              "end_minor": "10100000",
-              "change_minor": "100000",
-              "contributions": {
-                "income_minor": "500000",
-                "spending_minor": "-123456",
-                "investment_minor": "1000",
-                "openings_minor": "0",
-                "adjustments_minor": "-277544",
-                "exchange_minor": "0"
-              }
-            },
-            "cash_flow": {
-              "status": "complete",
-              "total_minor": "500000",
-              "source_minor": "500000",
-              "buys_minor": "30000",
-              "kept_minor": "346544",
-              "drawn_minor": "0",
-              "source_count": 3,
-              "use_count": 2,
-              "sources": [
-                {
-                  "label": "工资",
-                  "minor": "400000",
-                  "count": 1
-                },
-                {
-                  "label": "其他",
-                  "minor": "100000",
-                  "count": 2
-                }
-              ],
-              "uses": [
-                {
-                  "label": "餐饮",
-                  "minor": "100000",
-                  "count": 1
-                },
-                {
-                  "label": "交通",
-                  "minor": "23456",
-                  "count": 1
-                }
-              ]
-            }
-          },
+          "days": 30,
           "health": {
             "current": {
               "logged_days": 2,
@@ -1737,59 +1661,216 @@
             "garmin_covered": true,
             "goal_kcal": 1800
           },
-          "events": {
-            "total": 1,
-            "items": [
+          "trend": {
+            "from": "2026-11-01",
+            "to": "2026-11-30",
+            "latest": {
+              "day": "2026-11-29",
+              "kg": 69.9
+            },
+            "goal_kg": 68,
+            "change_kg": null,
+            "goal_delta_kg": 2.13333333333334,
+            "points": [
               {
-                "owner": "events",
-                "kind": "walk",
-                "name": "散步",
-                "unit": "次",
-                "current": "2",
-                "previous": "1",
-                "owner_name": "通用事件",
-                "daily": [
-                  "0",
-                  "0",
-                  "0",
-                  "0",
-                  "0",
-                  "0",
-                  "0",
-                  "0",
-                  "0",
-                  "0",
-                  "0",
-                  "0",
-                  "0",
-                  "0",
-                  "0",
-                  "0",
-                  "0",
-                  "0",
-                  "0",
-                  "0",
-                  "0",
-                  "0",
-                  "0",
-                  "1",
-                  "0",
-                  "0",
-                  "1",
-                  "0",
-                  "0",
-                  "0"
-                ]
+                "day": "2026-11-01",
+                "kg": null,
+                "trend_kg": null
+              },
+              {
+                "day": "2026-11-02",
+                "kg": null,
+                "trend_kg": null
+              },
+              {
+                "day": "2026-11-03",
+                "kg": null,
+                "trend_kg": null
+              },
+              {
+                "day": "2026-11-04",
+                "kg": null,
+                "trend_kg": null
+              },
+              {
+                "day": "2026-11-05",
+                "kg": null,
+                "trend_kg": null
+              },
+              {
+                "day": "2026-11-06",
+                "kg": null,
+                "trend_kg": null
+              },
+              {
+                "day": "2026-11-07",
+                "kg": null,
+                "trend_kg": null
+              },
+              {
+                "day": "2026-11-08",
+                "kg": null,
+                "trend_kg": null
+              },
+              {
+                "day": "2026-11-09",
+                "kg": null,
+                "trend_kg": null
+              },
+              {
+                "day": "2026-11-10",
+                "kg": null,
+                "trend_kg": null
+              },
+              {
+                "day": "2026-11-11",
+                "kg": null,
+                "trend_kg": null
+              },
+              {
+                "day": "2026-11-12",
+                "kg": null,
+                "trend_kg": null
+              },
+              {
+                "day": "2026-11-13",
+                "kg": null,
+                "trend_kg": null
+              },
+              {
+                "day": "2026-11-14",
+                "kg": null,
+                "trend_kg": null
+              },
+              {
+                "day": "2026-11-15",
+                "kg": null,
+                "trend_kg": null
+              },
+              {
+                "day": "2026-11-16",
+                "kg": null,
+                "trend_kg": null
+              },
+              {
+                "day": "2026-11-17",
+                "kg": null,
+                "trend_kg": null
+              },
+              {
+                "day": "2026-11-18",
+                "kg": null,
+                "trend_kg": null
+              },
+              {
+                "day": "2026-11-19",
+                "kg": null,
+                "trend_kg": null
+              },
+              {
+                "day": "2026-11-20",
+                "kg": null,
+                "trend_kg": null
+              },
+              {
+                "day": "2026-11-21",
+                "kg": null,
+                "trend_kg": null
+              },
+              {
+                "day": "2026-11-22",
+                "kg": null,
+                "trend_kg": null
+              },
+              {
+                "day": "2026-11-23",
+                "kg": null,
+                "trend_kg": null
+              },
+              {
+                "day": "2026-11-24",
+                "kg": 70.5,
+                "trend_kg": null
+              },
+              {
+                "day": "2026-11-25",
+                "kg": null,
+                "trend_kg": null
+              },
+              {
+                "day": "2026-11-26",
+                "kg": null,
+                "trend_kg": null
+              },
+              {
+                "day": "2026-11-27",
+                "kg": 70,
+                "trend_kg": null
+              },
+              {
+                "day": "2026-11-28",
+                "kg": null,
+                "trend_kg": null
+              },
+              {
+                "day": "2026-11-29",
+                "kg": 69.9,
+                "trend_kg": 70.13333333333334
+              },
+              {
+                "day": "2026-11-30",
+                "kg": null,
+                "trend_kg": 70.13333333333334
+              }
+            ],
+            "fat": [
+              {
+                "day": "2026-11-24",
+                "algorithm": 0,
+                "label": "Segal",
+                "percent": 25
+              },
+              {
+                "day": "2026-11-27",
+                "algorithm": 0,
+                "label": "Segal",
+                "percent": 24.5
+              },
+              {
+                "day": "2026-11-29",
+                "algorithm": 1,
+                "label": "Wu 2015",
+                "percent": 26
               }
             ]
           },
-          "notes": {
-            "items": [
-              {
-                "day": "2026-11-24",
-                "text": "晚饭后散步十分钟。"
-              }
-            ]
+          "garmin": {
+            "previous_covered": false,
+            "sync_supported": true,
+            "state": {
+              "status": "failed",
+              "reason": "network"
+            },
+            "current_counts": {
+              "sleep_seconds": 2,
+              "sleep_score": 2,
+              "resting_hr": 2,
+              "hrv_ms": 2,
+              "body_battery_high": 2,
+              "steps": 2,
+              "stress_avg": 2,
+              "burned_kcal": 2
+            },
+            "previous_counts": {
+              "sleep_seconds": 1,
+              "sleep_score": 1,
+              "resting_hr": 1,
+              "hrv_ms": 1,
+              "body_battery_high": 1,
+              "steps": 1,
+              "stress_avg": 1,
+              "burned_kcal": 1
+            }
           }
         }
       },
@@ -1894,81 +1975,81 @@
                       "type": "text"
                     },
                     {
-                      "type": "stack",
-                      "children": [
+                      "label": "查看与修改每日目标",
+                      "action": "open-calorie-goal",
+                      "type": "button"
+                    },
+                    {
+                      "label": "月度摄入日历",
+                      "unit": "kcal",
+                      "start": "2026-11-01",
+                      "values": [
+                        null,
+                        null,
+                        null,
+                        null,
+                        null,
+                        null,
+                        null,
+                        null,
+                        null,
+                        null,
+                        null,
+                        null,
+                        null,
+                        null,
+                        null,
+                        null,
+                        null,
+                        null,
+                        null,
+                        null,
+                        null,
+                        null,
+                        null,
+                        1400,
+                        null,
+                        null,
+                        1600,
+                        null,
+                        null,
+                        null
+                      ],
+                      "max": 1800,
+                      "day_actions": [
                         {
-                          "label": "月度摄入日历",
-                          "unit": "kcal",
-                          "start": "2026-11-01",
-                          "values": [
-                            null,
-                            null,
-                            null,
-                            null,
-                            null,
-                            null,
-                            null,
-                            null,
-                            null,
-                            null,
-                            null,
-                            null,
-                            null,
-                            null,
-                            null,
-                            null,
-                            null,
-                            null,
-                            null,
-                            null,
-                            null,
-                            null,
-                            null,
-                            1400,
-                            null,
-                            null,
-                            1600,
-                            null,
-                            null,
-                            null
-                          ],
-                          "max": 1800,
-                          "day_actions": [
-                            {
-                              "day": "2026-11-24",
-                              "action": "day-2026-11-24",
-                              "payload": {
-                                "day": "2026-11-24"
-                              }
-                            },
-                            {
-                              "day": "2026-11-27",
-                              "action": "day-2026-11-27",
-                              "payload": {
-                                "day": "2026-11-27"
-                              }
-                            },
-                            {
-                              "day": "2026-11-29",
-                              "action": "day-2026-11-29",
-                              "payload": {
-                                "day": "2026-11-29"
-                              }
-                            }
-                          ],
-                          "marks": [
-                            "2026-11-24",
-                            "2026-11-27",
-                            "2026-11-29"
-                          ],
-                          "mark_label": "有体重记录",
-                          "type": "calendar-heatmap"
+                          "day": "2026-11-24",
+                          "action": "day-2026-11-24",
+                          "payload": {
+                            "day": "2026-11-24"
+                          }
                         },
                         {
-                          "text": "空白为未记录；体重标记表示有实测。点有记录的日期打开当天记录。",
-                          "type": "text"
+                          "day": "2026-11-27",
+                          "action": "day-2026-11-27",
+                          "payload": {
+                            "day": "2026-11-27"
+                          }
+                        },
+                        {
+                          "day": "2026-11-29",
+                          "action": "day-2026-11-29",
+                          "payload": {
+                            "day": "2026-11-29"
+                          }
                         }
-                      ]
+                      ],
+                      "marks": [
+                        "2026-11-24",
+                        "2026-11-27",
+                        "2026-11-29"
+                      ],
+                      "mark_label": "有体重记录",
+                      "type": "calendar-heatmap"
+                    },
+                    {
+                      "text": "空白为未记录；体重标记表示有实测。点有记录的日期打开当天记录。",
+                      "type": "text"
                     },
                     {
                       "items": [
@@ -1990,12 +2071,12 @@
                   ]
                 },
                 {
-                  "title": "体重",
+                  "title": "体重与身体成分",
                   "type": "card",
                   "children": [
                     {
                       "value": "−0.5 kg",
-                      "caption": "体重趋势变化",
+                      "caption": "所选周期体重趋势变化",
                       "type": "metric"
                     },
                     {
@@ -2003,131 +2084,18 @@
                       "type": "text"
                     },
                     {
-                      "label": "实测体重",
-                      "unit": "kg",
-                      "points": [
-                        {
-                          "day": "2026-11-01",
-                          "value": null
-                        },
-                        {
-                          "day": "2026-11-02",
-                          "value": null
-                        },
-                        {
-                          "day": "2026-11-03",
-                          "value": null
-                        },
-                        {
-                          "day": "2026-11-04",
-                          "value": null
-                        },
-                        {
-                          "day": "2026-11-05",
-                          "value": null
-                        },
-                        {
-                          "day": "2026-11-06",
-                          "value": null
-                        },
-                        {
-                          "day": "2026-11-07",
-                          "value": null
-                        },
-                        {
-                          "day": "2026-11-08",
-                          "value": null
-                        },
-                        {
-                          "day": "2026-11-09",
-                          "value": null
-                        },
-                        {
-                          "day": "2026-11-10",
-                          "value": null
-                        },
-                        {
-                          "day": "2026-11-11",
-                          "value": null
-                        },
-                        {
-                          "day": "2026-11-12",
-                          "value": null
-                        },
-                        {
-                          "day": "2026-11-13",
-                          "value": null
-                        },
-                        {
-                          "day": "2026-11-14",
-                          "value": null
-                        },
-                        {
-                          "day": "2026-11-15",
-                          "value": null
-                        },
-                        {
-                          "day": "2026-11-16",
-                          "value": null
-                        },
-                        {
-                          "day": "2026-11-17",
-                          "value": null
-                        },
-                        {
-                          "day": "2026-11-18",
-                          "value": null
-                        },
-                        {
-                          "day": "2026-11-19",
-                          "value": null
-                        },
-                        {
-                          "day": "2026-11-20",
-                          "value": null
-                        },
-                        {
-                          "day": "2026-11-21",
-                          "value": null
-                        },
-                        {
-                          "day": "2026-11-22",
-                          "value": null
-                        },
-                        {
-                          "day": "2026-11-23",
-                          "value": null
-                        },
-                        {
-                          "day": "2026-11-24",
-                          "value": 70.5
-                        },
-                        {
-                          "day": "2026-11-25",
-                          "value": null
-                        },
-                        {
-                          "day": "2026-11-26",
-                          "value": null
-                        },
-                        {
-                          "day": "2026-11-27",
-                          "value": 70
-                        },
-                        {
-                          "day": "2026-11-28",
-                          "value": null
-                        },
-                        {
-                          "day": "2026-11-29",
-                          "value": 69.9
-                        },
-                        {
-                          "day": "2026-11-30",
-                          "value": null
-                        }
-                      ],
-                      "type": "sparkline"
+                      "text": "最近实测 2026-11-29 · 69.9 kg",
+                      "type": "text"
+                    },
+                    {
+                      "label": "查看体重与体脂趋势",
+                      "action": "open-body-trends",
+                      "type": "button"
+                    },
+                    {
+                      "label": "身体资料与体脂算法",
+                      "action": "open-body-profile",
+                      "type": "button"
                     }
                   ]
                 },
@@ -2139,66 +2107,79 @@
                       "type": "stack",
                       "children": [
                         {
-                          "text": "Garmin：本期 2 天 / 前期 1 天有恢复数据；本期已覆盖。",
+                          "text": "Garmin 已连接",
                           "type": "text"
                         },
                         {
-                          "items": [
-                            {
-                              "title": "平均睡眠",
-                              "value": "7 小时 0 分",
-                              "sub": "前期 6 小时 0 分"
-                            },
-                            {
-                              "title": "睡眠评分",
-                              "value": "80 分",
-                              "sub": "前期 72 分"
-                            },
-                            {
-                              "title": "静息心率",
-                              "value": "60 bpm",
-                              "sub": "前期 63 bpm"
-                            },
-                            {
-                              "title": "HRV",
-                              "value": "42.0 ms",
-                              "sub": "前期 37.0 ms"
-                            },
-                            {
-                              "title": "身体电量峰值",
-                              "value": "75 分",
-                              "sub": "前期 62 分"
-                            },
-                            {
-                              "title": "步数",
-                              "value": "8000 步/日",
-                              "sub": "前期 6500 步/日"
-                            },
-                            {
-                              "title": "压力",
-                              "value": "20 分",
-                              "sub": "前期 24 分"
-                            },
-                            {
-                              "title": "日均消耗",
-                              "value": "2200 kcal",
-                              "sub": "前期 2050 kcal"
-                            }
-                          ],
-                          "type": "list"
+                          "text": "本期已覆盖 · 前期覆盖不足",
+                          "type": "text"
                         },
                         {
-                          "text": "消耗统计：本期 2 天 / 前期 1 天有完整消耗数据。",
+                          "text": "Garmin 网络请求失败，可重试。",
                           "type": "text"
+                        },
+                        {
+                          "label": "重试同步本期及前期",
+                          "action": "sync-garmin",
+                          "type": "button"
+                        },
+                        {
+                          "label": "Garmin 连接设置",
+                          "action": "open-garmin-settings",
+                          "type": "button"
                         }
                       ]
+                    },
+                    {
+                      "text": "本期 2 天 / 前期 1 天有恢复数据。",
+                      "type": "text"
+                    },
+                    {
+                      "items": [
+                        {
+                          "title": "平均睡眠",
+                          "value": "7 小时 0 分",
+                          "sub": "本期 2 天 · 前期 6 小时 0 分（1 天）"
+                        },
+                        {
+                          "title": "睡眠评分",
+                          "value": "80 分",
+                          "sub": "本期 2 天 · 前期 72 分（1 天）"
+                        },
+                        {
+                          "title": "静息心率",
+                          "value": "60 bpm",
+                          "sub": "本期 2 天 · 前期 63 bpm（1 天）"
+                        },
+                        {
+                          "title": "HRV",
+                          "value": "42.0 ms",
+                          "sub": "本期 2 天 · 前期 37.0 ms（1 天）"
+                        },
+                        {
+                          "title": "身体电量峰值",
+                          "value": "75 分",
+                          "sub": "本期 2 天 · 前期 62 分（1 天）"
+                        },
+                        {
+                          "title": "日均步数",
+                          "value": "8000 步",
+                          "sub": "本期 2 天 · 前期 6500 步（1 天）"
+                        },
+                        {
+                          "title": "平均压力",
+                          "value": "20 分",
+                          "sub": "本期 2 天 · 前期 24 分（1 天）"
+                        },
+                        {
+                          "title": "日均消耗",
+                          "value": "2200 kcal",
+                          "sub": "本期 2 天 · 前期 2050 kcal（1 天）"
+                        }
+                      ],
+                      "type": "list"
                     }
                   ]
-                },
-                {
-                  "label": "打开原生身体 · 完整曲线与身体成分",
-                  "action": "open-native",
-                  "type": "button"
                 }
               ]
             }
@@ -2631,37 +2612,1341 @@
         "today": "2026-12-05",
         "scope": {
           "type": "feature",
-          "route": "finance-breakdown",
+          "route": "body-trends",
           "params": {
             "period": "month",
             "back": 1,
-            "currency": "CNY",
-            "kind": "spending-categories"
+            "currency": "CNY"
           }
         },
-        "storage": {}
+        "storage": {},
+        "state": {
+          "period-selection": "month-1",
+          "currency": "CNY",
+          "trend-days": "days-90"
+        }
       },
-      "expected": {
-        "effect": {
-          "type": "query",
-          "id": "finance-detail",
-          "query": {
-            "type": "review-finance-detail",
-            "selection": {
-              "period": "month",
-              "back": 1,
-              "currency": "CNY"
+      "event": {
+        "type": "query-result",
+        "id": "body-detail",
+        "query": "review-body-detail",
+        "value": {
+          "selection": {
+            "period": "month",
+            "back": 1,
+            "currency": "CNY"
+          },
+          "current": {
+            "from": "2026-11-01",
+            "to": "2026-11-30"
+          },
+          "previous": {
+            "from": "2026-10-01",
+            "to": "2026-10-31"
+          },
+          "previous_full": {
+            "from": "2026-10-01",
+            "to": "2026-10-31"
+          },
+          "days": 90,
+          "health": {
+            "current": {
+              "logged_days": 2,
+              "average": {
+                "kcal": 1500,
+                "protein_g": 90,
+                "carbs_g": 180,
+                "fat_g": 50
+              },
+              "weight_days": 3,
+              "weight_change_kg": -0.5,
+              "recovery": {
+                "measured_days": 2,
+                "sleep_seconds": 25200,
+                "sleep_score": 80,
+                "resting_hr": 60,
+                "hrv_ms": 42,
+                "body_battery_high": 75,
+                "steps": 8000,
+                "stress_avg": 20,
+                "burned_kcal": 2200,
+                "burned_days": 2
+              }
             },
-            "kind": "spending-categories",
-            "page": {
-              "offset": 0,
-              "limit": 8
+            "previous": {
+              "logged_days": 1,
+              "average": {
+                "kcal": 1000,
+                "protein_g": 60,
+                "carbs_g": 120,
+                "fat_g": 40
+              },
+              "weight_days": 1,
+              "weight_change_kg": null,
+              "recovery": {
+                "measured_days": 1,
+                "sleep_seconds": 21600,
+                "sleep_score": 72,
+                "resting_hr": 63,
+                "hrv_ms": 37,
+                "body_battery_high": 62,
+                "steps": 6500,
+                "stress_avg": 24,
+                "burned_kcal": 2050,
+                "burned_days": 1
+              }
+            },
+            "daily": [
+              {
+                "day": "2026-11-01",
+                "kcal": null,
+                "weight_kg": null
+              },
+              {
+                "day": "2026-11-02",
+                "kcal": null,
+                "weight_kg": null
+              },
+              {
+                "day": "2026-11-03",
+                "kcal": null,
+                "weight_kg": null
+              },
+              {
+                "day": "2026-11-04",
+                "kcal": null,
+                "weight_kg": null
+              },
+              {
+                "day": "2026-11-05",
+                "kcal": null,
+                "weight_kg": null
+              },
+              {
+                "day": "2026-11-06",
+                "kcal": null,
+                "weight_kg": null
+              },
+              {
+                "day": "2026-11-07",
+                "kcal": null,
+                "weight_kg": null
+              },
+              {
+                "day": "2026-11-08",
+                "kcal": null,
+                "weight_kg": null
+              },
+              {
+                "day": "2026-11-09",
+                "kcal": null,
+                "weight_kg": null
+              },
+              {
+                "day": "2026-11-10",
+                "kcal": null,
+                "weight_kg": null
+              },
+              {
+                "day": "2026-11-11",
+                "kcal": null,
+                "weight_kg": null
+              },
+              {
+                "day": "2026-11-12",
+                "kcal": null,
+                "weight_kg": null
+              },
+              {
+                "day": "2026-11-13",
+                "kcal": null,
+                "weight_kg": null
+              },
+              {
+                "day": "2026-11-14",
+                "kcal": null,
+                "weight_kg": null
+              },
+              {
+                "day": "2026-11-15",
+                "kcal": null,
+                "weight_kg": null
+              },
+              {
+                "day": "2026-11-16",
+                "kcal": null,
+                "weight_kg": null
+              },
+              {
+                "day": "2026-11-17",
+                "kcal": null,
+                "weight_kg": null
+              },
+              {
+                "day": "2026-11-18",
+                "kcal": null,
+                "weight_kg": null
+              },
+              {
+                "day": "2026-11-19",
+                "kcal": null,
+                "weight_kg": null
+              },
+              {
+                "day": "2026-11-20",
+                "kcal": null,
+                "weight_kg": null
+              },
+              {
+                "day": "2026-11-21",
+                "kcal": null,
+                "weight_kg": null
+              },
+              {
+                "day": "2026-11-22",
+                "kcal": null,
+                "weight_kg": null
+              },
+              {
+                "day": "2026-11-23",
+                "kcal": null,
+                "weight_kg": null
+              },
+              {
+                "day": "2026-11-24",
+                "kcal": 1400,
+                "weight_kg": 70.5
+              },
+              {
+                "day": "2026-11-25",
+                "kcal": null,
+                "weight_kg": null
+              },
+              {
+                "day": "2026-11-26",
+                "kcal": null,
+                "weight_kg": null
+              },
+              {
+                "day": "2026-11-27",
+                "kcal": 1600,
+                "weight_kg": 70
+              },
+              {
+                "day": "2026-11-28",
+                "kcal": null,
+                "weight_kg": null
+              },
+              {
+                "day": "2026-11-29",
+                "kcal": null,
+                "weight_kg": 69.9
+              },
+              {
+                "day": "2026-11-30",
+                "kcal": null,
+                "weight_kg": null
+              }
+            ],
+            "garmin_connected": true,
+            "garmin_covered": true,
+            "goal_kcal": 1800
+          },
+          "trend": {
+            "from": "2026-09-02",
+            "to": "2026-11-30",
+            "latest": {
+              "day": "2026-11-29",
+              "kg": 69.9
+            },
+            "goal_kg": 68,
+            "change_kg": null,
+            "goal_delta_kg": 2.13333333333334,
+            "points": [
+              {
+                "day": "2026-09-02",
+                "kg": 71,
+                "trend_kg": 71
+              },
+              {
+                "day": "2026-09-03",
+                "kg": null,
+                "trend_kg": null
+              },
+              {
+                "day": "2026-09-04",
+                "kg": null,
+                "trend_kg": null
+              },
+              {
+                "day": "2026-09-05",
+                "kg": null,
+                "trend_kg": null
+              },
+              {
+                "day": "2026-09-06",
+                "kg": null,
+                "trend_kg": null
+              },
+              {
+                "day": "2026-09-07",
+                "kg": null,
+                "trend_kg": null
+              },
+              {
+                "day": "2026-09-08",
+                "kg": 71,
+                "trend_kg": 71
+              },
+              {
+                "day": "2026-09-09",
+                "kg": null,
+                "trend_kg": null
+              },
+              {
+                "day": "2026-09-10",
+                "kg": null,
+                "trend_kg": null
+              },
+              {
+                "day": "2026-09-11",
+                "kg": null,
+                "trend_kg": null
+              },
+              {
+                "day": "2026-09-12",
+                "kg": null,
+                "trend_kg": null
+              },
+              {
+                "day": "2026-09-13",
+                "kg": null,
+                "trend_kg": null
+              },
+              {
+                "day": "2026-09-14",
+                "kg": 71,
+                "trend_kg": 71
+              },
+              {
+                "day": "2026-09-15",
+                "kg": null,
+                "trend_kg": null
+              },
+              {
+                "day": "2026-09-16",
+                "kg": null,
+                "trend_kg": null
+              },
+              {
+                "day": "2026-09-17",
+                "kg": null,
+                "trend_kg": null
+              },
+              {
+                "day": "2026-09-18",
+                "kg": null,
+                "trend_kg": null
+              },
+              {
+                "day": "2026-09-19",
+                "kg": null,
+                "trend_kg": null
+              },
+              {
+                "day": "2026-09-20",
+                "kg": 71,
+                "trend_kg": 71
+              },
+              {
+                "day": "2026-09-21",
+                "kg": null,
+                "trend_kg": null
+              },
+              {
+                "day": "2026-09-22",
+                "kg": null,
+                "trend_kg": null
+              },
+              {
+                "day": "2026-09-23",
+                "kg": null,
+                "trend_kg": null
+              },
+              {
+                "day": "2026-09-24",
+                "kg": null,
+                "trend_kg": null
+              },
+              {
+                "day": "2026-09-25",
+                "kg": null,
+                "trend_kg": null
+              },
+              {
+                "day": "2026-09-26",
+                "kg": 71,
+                "trend_kg": 71
+              },
+              {
+                "day": "2026-09-27",
+                "kg": null,
+                "trend_kg": null
+              },
+              {
+                "day": "2026-09-28",
+                "kg": null,
+                "trend_kg": null
+              },
+              {
+                "day": "2026-09-29",
+                "kg": null,
+                "trend_kg": null
+              },
+              {
+                "day": "2026-09-30",
+                "kg": null,
+                "trend_kg": null
+              },
+              {
+                "day": "2026-10-01",
+                "kg": null,
+                "trend_kg": null
+              },
+              {
+                "day": "2026-10-02",
+                "kg": 71,
+                "trend_kg": 71
+              },
+              {
+                "day": "2026-10-03",
+                "kg": null,
+                "trend_kg": null
+              },
+              {
+                "day": "2026-10-04",
+                "kg": null,
+                "trend_kg": null
+              },
+              {
+                "day": "2026-10-05",
+                "kg": null,
+                "trend_kg": null
+              },
+              {
+                "day": "2026-10-06",
+                "kg": null,
+                "trend_kg": null
+              },
+              {
+                "day": "2026-10-07",
+                "kg": null,
+                "trend_kg": null
+              },
+              {
+                "day": "2026-10-08",
+                "kg": 71,
+                "trend_kg": 71
+              },
+              {
+                "day": "2026-10-09",
+                "kg": null,
+                "trend_kg": null
+              },
+              {
+                "day": "2026-10-10",
+                "kg": null,
+                "trend_kg": null
+              },
+              {
+                "day": "2026-10-11",
+                "kg": null,
+                "trend_kg": null
+              },
+              {
+                "day": "2026-10-12",
+                "kg": null,
+                "trend_kg": null
+              },
+              {
+                "day": "2026-10-13",
+                "kg": null,
+                "trend_kg": null
+              },
+              {
+                "day": "2026-10-14",
+                "kg": 71,
+                "trend_kg": 71
+              },
+              {
+                "day": "2026-10-15",
+                "kg": null,
+                "trend_kg": null
+              },
+              {
+                "day": "2026-10-16",
+                "kg": null,
+                "trend_kg": null
+              },
+              {
+                "day": "2026-10-17",
+                "kg": null,
+                "trend_kg": null
+              },
+              {
+                "day": "2026-10-18",
+                "kg": null,
+                "trend_kg": null
+              },
+              {
+                "day": "2026-10-19",
+                "kg": null,
+                "trend_kg": null
+              },
+              {
+                "day": "2026-10-20",
+                "kg": 71,
+                "trend_kg": 71
+              },
+              {
+                "day": "2026-10-21",
+                "kg": null,
+                "trend_kg": null
+              },
+              {
+                "day": "2026-10-22",
+                "kg": null,
+                "trend_kg": null
+              },
+              {
+                "day": "2026-10-23",
+                "kg": null,
+                "trend_kg": null
+              },
+              {
+                "day": "2026-10-24",
+                "kg": null,
+                "trend_kg": null
+              },
+              {
+                "day": "2026-10-25",
+                "kg": null,
+                "trend_kg": null
+              },
+              {
+                "day": "2026-10-26",
+                "kg": 71,
+                "trend_kg": 71
+              },
+              {
+                "day": "2026-10-27",
+                "kg": null,
+                "trend_kg": null
+              },
+              {
+                "day": "2026-10-28",
+                "kg": null,
+                "trend_kg": null
+              },
+              {
+                "day": "2026-10-29",
+                "kg": null,
+                "trend_kg": null
+              },
+              {
+                "day": "2026-10-30",
+                "kg": null,
+                "trend_kg": null
+              },
+              {
+                "day": "2026-10-31",
+                "kg": null,
+                "trend_kg": null
+              },
+              {
+                "day": "2026-11-01",
+                "kg": null,
+                "trend_kg": null
+              },
+              {
+                "day": "2026-11-02",
+                "kg": null,
+                "trend_kg": null
+              },
+              {
+                "day": "2026-11-03",
+                "kg": null,
+                "trend_kg": null
+              },
+              {
+                "day": "2026-11-04",
+                "kg": null,
+                "trend_kg": null
+              },
+              {
+                "day": "2026-11-05",
+                "kg": null,
+                "trend_kg": null
+              },
+              {
+                "day": "2026-11-06",
+                "kg": null,
+                "trend_kg": null
+              },
+              {
+                "day": "2026-11-07",
+                "kg": null,
+                "trend_kg": null
+              },
+              {
+                "day": "2026-11-08",
+                "kg": null,
+                "trend_kg": null
+              },
+              {
+                "day": "2026-11-09",
+                "kg": null,
+                "trend_kg": null
+              },
+              {
+                "day": "2026-11-10",
+                "kg": null,
+                "trend_kg": null
+              },
+              {
+                "day": "2026-11-11",
+                "kg": null,
+                "trend_kg": null
+              },
+              {
+                "day": "2026-11-12",
+                "kg": null,
+                "trend_kg": null
+              },
+              {
+                "day": "2026-11-13",
+                "kg": null,
+                "trend_kg": null
+              },
+              {
+                "day": "2026-11-14",
+                "kg": null,
+                "trend_kg": null
+              },
+              {
+                "day": "2026-11-15",
+                "kg": null,
+                "trend_kg": null
+              },
+              {
+                "day": "2026-11-16",
+                "kg": null,
+                "trend_kg": null
+              },
+              {
+                "day": "2026-11-17",
+                "kg": null,
+                "trend_kg": null
+              },
+              {
+                "day": "2026-11-18",
+                "kg": null,
+                "trend_kg": null
+              },
+              {
+                "day": "2026-11-19",
+                "kg": null,
+                "trend_kg": null
+              },
+              {
+                "day": "2026-11-20",
+                "kg": null,
+                "trend_kg": null
+              },
+              {
+                "day": "2026-11-21",
+                "kg": null,
+                "trend_kg": null
+              },
+              {
+                "day": "2026-11-22",
+                "kg": null,
+                "trend_kg": null
+              },
+              {
+                "day": "2026-11-23",
+                "kg": null,
+                "trend_kg": null
+              },
+              {
+                "day": "2026-11-24",
+                "kg": 70.5,
+                "trend_kg": null
+              },
+              {
+                "day": "2026-11-25",
+                "kg": null,
+                "trend_kg": null
+              },
+              {
+                "day": "2026-11-26",
+                "kg": null,
+                "trend_kg": null
+              },
+              {
+                "day": "2026-11-27",
+                "kg": 70,
+                "trend_kg": null
+              },
+              {
+                "day": "2026-11-28",
+                "kg": null,
+                "trend_kg": null
+              },
+              {
+                "day": "2026-11-29",
+                "kg": 69.9,
+                "trend_kg": 70.13333333333334
+              },
+              {
+                "day": "2026-11-30",
+                "kg": null,
+                "trend_kg": 70.13333333333334
+              }
+            ],
+            "fat": [
+              {
+                "day": "2026-11-24",
+                "algorithm": 0,
+                "label": "Segal",
+                "percent": 25
+              },
+              {
+                "day": "2026-11-27",
+                "algorithm": 0,
+                "label": "Segal",
+                "percent": 24.5
+              },
+              {
+                "day": "2026-11-29",
+                "algorithm": 1,
+                "label": "Wu 2015",
+                "percent": 26
+              }
+            ]
+          },
+          "garmin": {
+            "previous_covered": false,
+            "sync_supported": true,
+            "state": {
+              "status": "idle"
+            },
+            "current_counts": {
+              "sleep_seconds": 2,
+              "sleep_score": 2,
+              "resting_hr": 2,
+              "hrv_ms": 2,
+              "body_battery_high": 2,
+              "steps": 2,
+              "stress_avg": 2,
+              "burned_kcal": 2
+            },
+            "previous_counts": {
+              "sleep_seconds": 1,
+              "sleep_score": 1,
+              "resting_hr": 1,
+              "hrv_ms": 1,
+              "body_battery_high": 1,
+              "steps": 1,
+              "stress_avg": 1,
+              "burned_kcal": 1
             }
           }
-        },
-        "state": {
-          "offset": 0
         }
+      },
+      "expected": {
+        "views": [
+          {
+            "slot": "extension-page",
+            "view": {
+              "type": "stack",
+              "children": [
+                {
+                  "title": "体重与体脂趋势",
+                  "type": "card",
+                  "children": [
+                    {
+                      "text": "上月 · 回顾至 2026-11-30",
+                      "type": "text"
+                    },
+                    {
+                      "control": {
+                        "key": "trend-days",
+                        "binding": "state",
+                        "label": "趋势窗口",
+                        "value": "days-90",
+                        "spec": {
+                          "type": "chips",
+                          "options": [
+                            {
+                              "value": "days-30",
+                              "label": "近 30 天"
+                            },
+                            {
+                              "value": "days-90",
+                              "label": "近 90 天"
+                            }
+                          ]
+                        }
+                      },
+                      "type": "control"
+                    },
+                    {
+                      "text": "2026-09-02 — 2026-11-30",
+                      "type": "text"
+                    },
+                    {
+                      "type": "stack",
+                      "children": [
+                        {
+                          "value": "69.9 kg",
+                          "caption": "最近实测 · 2026-11-29",
+                          "type": "metric"
+                        }
+                      ]
+                    },
+                    {
+                      "label": "查看最近实测",
+                      "action": "open-latest-weight",
+                      "payload": {
+                        "day": "2026-11-29"
+                      },
+                      "type": "button"
+                    },
+                    {
+                      "items": [
+                        {
+                          "title": "窗口趋势变化",
+                          "value": "—"
+                        },
+                        {
+                          "title": "体重目标",
+                          "value": "68.0 kg"
+                        },
+                        {
+                          "title": "趋势与目标差值",
+                          "value": "+2.1 kg"
+                        }
+                      ],
+                      "type": "list"
+                    },
+                    {
+                      "label": "身体资料与体重目标",
+                      "action": "open-body-profile",
+                      "type": "button"
+                    }
+                  ]
+                },
+                {
+                  "title": "观察曲线",
+                  "type": "card",
+                  "children": [
+                    {
+                      "control": {
+                        "key": "chart-mode",
+                        "binding": "state",
+                        "label": "曲线",
+                        "value": "trend",
+                        "spec": {
+                          "type": "chips",
+                          "options": [
+                            {
+                              "value": "trend",
+                              "label": "体重趋势"
+                            },
+                            {
+                              "value": "raw",
+                              "label": "原始体重"
+                            },
+                            {
+                              "value": "fat",
+                              "label": "体脂估计"
+                            }
+                          ]
+                        }
+                      },
+                      "type": "control"
+                    },
+                    {
+                      "type": "stack",
+                      "children": [
+                        {
+                          "label": "七日滚动体重趋势",
+                          "unit": "kg",
+                          "points": [
+                            {
+                              "day": "2026-09-02",
+                              "value": 71
+                            },
+                            {
+                              "day": "2026-09-03",
+                              "value": null
+                            },
+                            {
+                              "day": "2026-09-04",
+                              "value": null
+                            },
+                            {
+                              "day": "2026-09-05",
+                              "value": null
+                            },
+                            {
+                              "day": "2026-09-06",
+                              "value": null
+                            },
+                            {
+                              "day": "2026-09-07",
+                              "value": null
+                            },
+                            {
+                              "day": "2026-09-08",
+                              "value": 71
+                            },
+                            {
+                              "day": "2026-09-09",
+                              "value": null
+                            },
+                            {
+                              "day": "2026-09-10",
+                              "value": null
+                            },
+                            {
+                              "day": "2026-09-11",
+                              "value": null
+                            },
+                            {
+                              "day": "2026-09-12",
+                              "value": null
+                            },
+                            {
+                              "day": "2026-09-13",
+                              "value": null
+                            },
+                            {
+                              "day": "2026-09-14",
+                              "value": 71
+                            },
+                            {
+                              "day": "2026-09-15",
+                              "value": null
+                            },
+                            {
+                              "day": "2026-09-16",
+                              "value": null
+                            },
+                            {
+                              "day": "2026-09-17",
+                              "value": null
+                            },
+                            {
+                              "day": "2026-09-18",
+                              "value": null
+                            },
+                            {
+                              "day": "2026-09-19",
+                              "value": null
+                            },
+                            {
+                              "day": "2026-09-20",
+                              "value": 71
+                            },
+                            {
+                              "day": "2026-09-21",
+                              "value": null
+                            },
+                            {
+                              "day": "2026-09-22",
+                              "value": null
+                            },
+                            {
+                              "day": "2026-09-23",
+                              "value": null
+                            },
+                            {
+                              "day": "2026-09-24",
+                              "value": null
+                            },
+                            {
+                              "day": "2026-09-25",
+                              "value": null
+                            },
+                            {
+                              "day": "2026-09-26",
+                              "value": 71
+                            },
+                            {
+                              "day": "2026-09-27",
+                              "value": null
+                            },
+                            {
+                              "day": "2026-09-28",
+                              "value": null
+                            },
+                            {
+                              "day": "2026-09-29",
+                              "value": null
+                            },
+                            {
+                              "day": "2026-09-30",
+                              "value": null
+                            },
+                            {
+                              "day": "2026-10-01",
+                              "value": null
+                            },
+                            {
+                              "day": "2026-10-02",
+                              "value": 71
+                            },
+                            {
+                              "day": "2026-10-03",
+                              "value": null
+                            },
+                            {
+                              "day": "2026-10-04",
+                              "value": null
+                            },
+                            {
+                              "day": "2026-10-05",
+                              "value": null
+                            },
+                            {
+                              "day": "2026-10-06",
+                              "value": null
+                            },
+                            {
+                              "day": "2026-10-07",
+                              "value": null
+                            },
+                            {
+                              "day": "2026-10-08",
+                              "value": 71
+                            },
+                            {
+                              "day": "2026-10-09",
+                              "value": null
+                            },
+                            {
+                              "day": "2026-10-10",
+                              "value": null
+                            },
+                            {
+                              "day": "2026-10-11",
+                              "value": null
+                            },
+                            {
+                              "day": "2026-10-12",
+                              "value": null
+                            },
+                            {
+                              "day": "2026-10-13",
+                              "value": null
+                            },
+                            {
+                              "day": "2026-10-14",
+                              "value": 71
+                            },
+                            {
+                              "day": "2026-10-15",
+                              "value": null
+                            },
+                            {
+                              "day": "2026-10-16",
+                              "value": null
+                            },
+                            {
+                              "day": "2026-10-17",
+                              "value": null
+                            },
+                            {
+                              "day": "2026-10-18",
+                              "value": null
+                            },
+                            {
+                              "day": "2026-10-19",
+                              "value": null
+                            },
+                            {
+                              "day": "2026-10-20",
+                              "value": 71
+                            },
+                            {
+                              "day": "2026-10-21",
+                              "value": null
+                            },
+                            {
+                              "day": "2026-10-22",
+                              "value": null
+                            },
+                            {
+                              "day": "2026-10-23",
+                              "value": null
+                            },
+                            {
+                              "day": "2026-10-24",
+                              "value": null
+                            },
+                            {
+                              "day": "2026-10-25",
+                              "value": null
+                            },
+                            {
+                              "day": "2026-10-26",
+                              "value": 71
+                            },
+                            {
+                              "day": "2026-10-27",
+                              "value": null
+                            },
+                            {
+                              "day": "2026-10-28",
+                              "value": null
+                            },
+                            {
+                              "day": "2026-10-29",
+                              "value": null
+                            },
+                            {
+                              "day": "2026-10-30",
+                              "value": null
+                            },
+                            {
+                              "day": "2026-10-31",
+                              "value": null
+                            },
+                            {
+                              "day": "2026-11-01",
+                              "value": null
+                            },
+                            {
+                              "day": "2026-11-02",
+                              "value": null
+                            },
+                            {
+                              "day": "2026-11-03",
+                              "value": null
+                            },
+                            {
+                              "day": "2026-11-04",
+                              "value": null
+                            },
+                            {
+                              "day": "2026-11-05",
+                              "value": null
+                            },
+                            {
+                              "day": "2026-11-06",
+                              "value": null
+                            },
+                            {
+                              "day": "2026-11-07",
+                              "value": null
+                            },
+                            {
+                              "day": "2026-11-08",
+                              "value": null
+                            },
+                            {
+                              "day": "2026-11-09",
+                              "value": null
+                            },
+                            {
+                              "day": "2026-11-10",
+                              "value": null
+                            },
+                            {
+                              "day": "2026-11-11",
+                              "value": null
+                            },
+                            {
+                              "day": "2026-11-12",
+                              "value": null
+                            },
+                            {
+                              "day": "2026-11-13",
+                              "value": null
+                            },
+                            {
+                              "day": "2026-11-14",
+                              "value": null
+                            },
+                            {
+                              "day": "2026-11-15",
+                              "value": null
+                            },
+                            {
+                              "day": "2026-11-16",
+                              "value": null
+                            },
+                            {
+                              "day": "2026-11-17",
+                              "value": null
+                            },
+                            {
+                              "day": "2026-11-18",
+                              "value": null
+                            },
+                            {
+                              "day": "2026-11-19",
+                              "value": null
+                            },
+                            {
+                              "day": "2026-11-20",
+                              "value": null
+                            },
+                            {
+                              "day": "2026-11-21",
+                              "value": null
+                            },
+                            {
+                              "day": "2026-11-22",
+                              "value": null
+                            },
+                            {
+                              "day": "2026-11-23",
+                              "value": null
+                            },
+                            {
+                              "day": "2026-11-24",
+                              "value": null
+                            },
+                            {
+                              "day": "2026-11-25",
+                              "value": null
+                            },
+                            {
+                              "day": "2026-11-26",
+                              "value": null
+                            },
+                            {
+                              "day": "2026-11-27",
+                              "value": null
+                            },
+                            {
+                              "day": "2026-11-28",
+                              "value": null
+                            },
+                            {
+                              "day": "2026-11-29",
+                              "value": 70.1
+                            },
+                            {
+                              "day": "2026-11-30",
+                              "value": 70.1
+                            }
+                          ],
+                          "reference": {
+                            "value": 68,
+                            "label": "体重目标"
+                          },
+                          "inspect": true,
+                          "connect_observed": false,
+                          "type": "sparkline"
+                        },
+                        {
+                          "text": "趋势由原生七日测量计算；缺测趋势保持断开。",
+                          "type": "text"
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "title": "实测日期",
+                  "type": "card",
+                  "children": [
+                    {
+                      "text": "第 1–8 / 共 13 次实测",
+                      "type": "text"
+                    },
+                    {
+                      "label": "2026-11-29 · 69.9 kg",
+                      "action": "weight-day-2026-11-29",
+                      "payload": {
+                        "day": "2026-11-29"
+                      },
+                      "type": "button"
+                    },
+                    {
+                      "label": "2026-11-27 · 70.0 kg",
+                      "action": "weight-day-2026-11-27",
+                      "payload": {
+                        "day": "2026-11-27"
+                      },
+                      "type": "button"
+                    },
+                    {
+                      "label": "2026-11-24 · 70.5 kg",
+                      "action": "weight-day-2026-11-24",
+                      "payload": {
+                        "day": "2026-11-24"
+                      },
+                      "type": "button"
+                    },
+                    {
+                      "label": "2026-10-26 · 71.0 kg",
+                      "action": "weight-day-2026-10-26",
+                      "payload": {
+                        "day": "2026-10-26"
+                      },
+                      "type": "button"
+                    },
+                    {
+                      "label": "2026-10-20 · 71.0 kg",
+                      "action": "weight-day-2026-10-20",
+                      "payload": {
+                        "day": "2026-10-20"
+                      },
+                      "type": "button"
+                    },
+                    {
+                      "label": "2026-10-14 · 71.0 kg",
+                      "action": "weight-day-2026-10-14",
+                      "payload": {
+                        "day": "2026-10-14"
+                      },
+                      "type": "button"
+                    },
+                    {
+                      "label": "2026-10-08 · 71.0 kg",
+                      "action": "weight-day-2026-10-08",
+                      "payload": {
+                        "day": "2026-10-08"
+                      },
+                      "type": "button"
+                    },
+                    {
+                      "label": "2026-10-02 · 71.0 kg",
+                      "action": "weight-day-2026-10-02",
+                      "payload": {
+                        "day": "2026-10-02"
+                      },
+                      "type": "button"
+                    },
+                    {
+                      "label": "下一页实测",
+                      "action": "weight-next",
+                      "payload": {
+                        "offset": 8
+                      },
+                      "type": "button"
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        ]
       }
     },
     {
@@ -2948,47 +4233,775 @@
         "today": "2026-12-05",
         "scope": {
           "type": "feature",
-          "route": "finance-breakdown",
+          "route": "body-trends",
           "params": {
             "period": "month",
             "back": 1,
-            "currency": "CNY",
-            "kind": "income-records"
+            "currency": "CNY"
           }
         },
         "storage": {},
         "state": {
-          "offset": 0
+          "period-selection": "month-1",
+          "currency": "CNY",
+          "chart-mode": "fat",
+          "fat-algorithm": 0
         }
       },
       "event": {
-        "type": "action",
-        "id": "open-transaction-0",
-        "payload": {
-          "id": "salary-fixture",
-          "day": "2026-11-24",
-          "currency": "USD"
-        }
-      },
-      "expected": {
-        "effect": {
-          "type": "command",
-          "command": {
-            "type": "open-review-finance",
-            "selection": {
-              "period": "month",
-              "back": 1,
-              "currency": "CNY"
+        "type": "query-result",
+        "id": "body-detail",
+        "query": "review-body-detail",
+        "value": {
+          "selection": {
+            "period": "month",
+            "back": 1,
+            "currency": "CNY"
+          },
+          "current": {
+            "from": "2026-11-01",
+            "to": "2026-11-30"
+          },
+          "previous": {
+            "from": "2026-10-01",
+            "to": "2026-10-31"
+          },
+          "previous_full": {
+            "from": "2026-10-01",
+            "to": "2026-10-31"
+          },
+          "days": 30,
+          "health": {
+            "current": {
+              "logged_days": 2,
+              "average": {
+                "kcal": 1500,
+                "protein_g": 90,
+                "carbs_g": 180,
+                "fat_g": 50
+              },
+              "weight_days": 3,
+              "weight_change_kg": -0.5,
+              "recovery": {
+                "measured_days": 2,
+                "sleep_seconds": 25200,
+                "sleep_score": 80,
+                "resting_hr": 60,
+                "hrv_ms": 42,
+                "body_battery_high": 75,
+                "steps": 8000,
+                "stress_avg": 20,
+                "burned_kcal": 2200,
+                "burned_days": 2
+              }
             },
-            "target": {
-              "type": "transaction",
-              "kind": "income-records",
-              "id": "salary-fixture",
-              "day": "2026-11-24",
-              "currency": "USD"
+            "previous": {
+              "logged_days": 1,
+              "average": {
+                "kcal": 1000,
+                "protein_g": 60,
+                "carbs_g": 120,
+                "fat_g": 40
+              },
+              "weight_days": 1,
+              "weight_change_kg": null,
+              "recovery": {
+                "measured_days": 1,
+                "sleep_seconds": 21600,
+                "sleep_score": 72,
+                "resting_hr": 63,
+                "hrv_ms": 37,
+                "body_battery_high": 62,
+                "steps": 6500,
+                "stress_avg": 24,
+                "burned_kcal": 2050,
+                "burned_days": 1
+              }
+            },
+            "daily": [
+              {
+                "day": "2026-11-01",
+                "kcal": null,
+                "weight_kg": null
+              },
+              {
+                "day": "2026-11-02",
+                "kcal": null,
+                "weight_kg": null
+              },
+              {
+                "day": "2026-11-03",
+                "kcal": null,
+                "weight_kg": null
+              },
+              {
+                "day": "2026-11-04",
+                "kcal": null,
+                "weight_kg": null
+              },
+              {
+                "day": "2026-11-05",
+                "kcal": null,
+                "weight_kg": null
+              },
+              {
+                "day": "2026-11-06",
+                "kcal": null,
+                "weight_kg": null
+              },
+              {
+                "day": "2026-11-07",
+                "kcal": null,
+                "weight_kg": null
+              },
+              {
+                "day": "2026-11-08",
+                "kcal": null,
+                "weight_kg": null
+              },
+              {
+                "day": "2026-11-09",
+                "kcal": null,
+                "weight_kg": null
+              },
+              {
+                "day": "2026-11-10",
+                "kcal": null,
+                "weight_kg": null
+              },
+              {
+                "day": "2026-11-11",
+                "kcal": null,
+                "weight_kg": null
+              },
+              {
+                "day": "2026-11-12",
+                "kcal": null,
+                "weight_kg": null
+              },
+              {
+                "day": "2026-11-13",
+                "kcal": null,
+                "weight_kg": null
+              },
+              {
+                "day": "2026-11-14",
+                "kcal": null,
+                "weight_kg": null
+              },
+              {
+                "day": "2026-11-15",
+                "kcal": null,
+                "weight_kg": null
+              },
+              {
+                "day": "2026-11-16",
+                "kcal": null,
+                "weight_kg": null
+              },
+              {
+                "day": "2026-11-17",
+                "kcal": null,
+                "weight_kg": null
+              },
+              {
+                "day": "2026-11-18",
+                "kcal": null,
+                "weight_kg": null
+              },
+              {
+                "day": "2026-11-19",
+                "kcal": null,
+                "weight_kg": null
+              },
+              {
+                "day": "2026-11-20",
+                "kcal": null,
+                "weight_kg": null
+              },
+              {
+                "day": "2026-11-21",
+                "kcal": null,
+                "weight_kg": null
+              },
+              {
+                "day": "2026-11-22",
+                "kcal": null,
+                "weight_kg": null
+              },
+              {
+                "day": "2026-11-23",
+                "kcal": null,
+                "weight_kg": null
+              },
+              {
+                "day": "2026-11-24",
+                "kcal": 1400,
+                "weight_kg": 70.5
+              },
+              {
+                "day": "2026-11-25",
+                "kcal": null,
+                "weight_kg": null
+              },
+              {
+                "day": "2026-11-26",
+                "kcal": null,
+                "weight_kg": null
+              },
+              {
+                "day": "2026-11-27",
+                "kcal": 1600,
+                "weight_kg": 70
+              },
+              {
+                "day": "2026-11-28",
+                "kcal": null,
+                "weight_kg": null
+              },
+              {
+                "day": "2026-11-29",
+                "kcal": null,
+                "weight_kg": 69.9
+              },
+              {
+                "day": "2026-11-30",
+                "kcal": null,
+                "weight_kg": null
+              }
+            ],
+            "garmin_connected": true,
+            "garmin_covered": true,
+            "goal_kcal": 1800
+          },
+          "trend": {
+            "from": "2026-11-01",
+            "to": "2026-11-30",
+            "latest": {
+              "day": "2026-11-29",
+              "kg": 69.9
+            },
+            "goal_kg": 68,
+            "change_kg": null,
+            "goal_delta_kg": 2.13333333333334,
+            "points": [
+              {
+                "day": "2026-11-01",
+                "kg": null,
+                "trend_kg": null
+              },
+              {
+                "day": "2026-11-02",
+                "kg": null,
+                "trend_kg": null
+              },
+              {
+                "day": "2026-11-03",
+                "kg": null,
+                "trend_kg": null
+              },
+              {
+                "day": "2026-11-04",
+                "kg": null,
+                "trend_kg": null
+              },
+              {
+                "day": "2026-11-05",
+                "kg": null,
+                "trend_kg": null
+              },
+              {
+                "day": "2026-11-06",
+                "kg": null,
+                "trend_kg": null
+              },
+              {
+                "day": "2026-11-07",
+                "kg": null,
+                "trend_kg": null
+              },
+              {
+                "day": "2026-11-08",
+                "kg": null,
+                "trend_kg": null
+              },
+              {
+                "day": "2026-11-09",
+                "kg": null,
+                "trend_kg": null
+              },
+              {
+                "day": "2026-11-10",
+                "kg": null,
+                "trend_kg": null
+              },
+              {
+                "day": "2026-11-11",
+                "kg": null,
+                "trend_kg": null
+              },
+              {
+                "day": "2026-11-12",
+                "kg": null,
+                "trend_kg": null
+              },
+              {
+                "day": "2026-11-13",
+                "kg": null,
+                "trend_kg": null
+              },
+              {
+                "day": "2026-11-14",
+                "kg": null,
+                "trend_kg": null
+              },
+              {
+                "day": "2026-11-15",
+                "kg": null,
+                "trend_kg": null
+              },
+              {
+                "day": "2026-11-16",
+                "kg": null,
+                "trend_kg": null
+              },
+              {
+                "day": "2026-11-17",
+                "kg": null,
+                "trend_kg": null
+              },
+              {
+                "day": "2026-11-18",
+                "kg": null,
+                "trend_kg": null
+              },
+              {
+                "day": "2026-11-19",
+                "kg": null,
+                "trend_kg": null
+              },
+              {
+                "day": "2026-11-20",
+                "kg": null,
+                "trend_kg": null
+              },
+              {
+                "day": "2026-11-21",
+                "kg": null,
+                "trend_kg": null
+              },
+              {
+                "day": "2026-11-22",
+                "kg": null,
+                "trend_kg": null
+              },
+              {
+                "day": "2026-11-23",
+                "kg": null,
+                "trend_kg": null
+              },
+              {
+                "day": "2026-11-24",
+                "kg": 70.5,
+                "trend_kg": null
+              },
+              {
+                "day": "2026-11-25",
+                "kg": null,
+                "trend_kg": null
+              },
+              {
+                "day": "2026-11-26",
+                "kg": null,
+                "trend_kg": null
+              },
+              {
+                "day": "2026-11-27",
+                "kg": 70,
+                "trend_kg": null
+              },
+              {
+                "day": "2026-11-28",
+                "kg": null,
+                "trend_kg": null
+              },
+              {
+                "day": "2026-11-29",
+                "kg": 69.9,
+                "trend_kg": 70.13333333333334
+              },
+              {
+                "day": "2026-11-30",
+                "kg": null,
+                "trend_kg": 70.13333333333334
+              }
+            ],
+            "fat": [
+              {
+                "day": "2026-11-24",
+                "algorithm": 0,
+                "label": "Segal",
+                "percent": 25
+              },
+              {
+                "day": "2026-11-27",
+                "algorithm": 0,
+                "label": "Segal",
+                "percent": 24.5
+              },
+              {
+                "day": "2026-11-29",
+                "algorithm": 1,
+                "label": "Wu 2015",
+                "percent": 26
+              }
+            ]
+          },
+          "garmin": {
+            "previous_covered": false,
+            "sync_supported": true,
+            "state": {
+              "status": "syncing",
+              "progress": {
+                "completed": 2,
+                "total": 3
+              }
+            },
+            "current_counts": {
+              "sleep_seconds": 2,
+              "sleep_score": 2,
+              "resting_hr": 2,
+              "hrv_ms": 2,
+              "body_battery_high": 2,
+              "steps": 2,
+              "stress_avg": 2,
+              "burned_kcal": 2
+            },
+            "previous_counts": {
+              "sleep_seconds": 1,
+              "sleep_score": 1,
+              "resting_hr": 1,
+              "hrv_ms": 1,
+              "body_battery_high": 1,
+              "steps": 1,
+              "stress_avg": 1,
+              "burned_kcal": 1
             }
           }
         }
+      },
+      "expected": {
+        "views": [
+          {
+            "slot": "extension-page",
+            "view": {
+              "type": "stack",
+              "children": [
+                {
+                  "title": "体重与体脂趋势",
+                  "type": "card",
+                  "children": [
+                    {
+                      "text": "上月 · 回顾至 2026-11-30",
+                      "type": "text"
+                    },
+                    {
+                      "control": {
+                        "key": "trend-days",
+                        "binding": "state",
+                        "label": "趋势窗口",
+                        "value": "days-30",
+                        "spec": {
+                          "type": "chips",
+                          "options": [
+                            {
+                              "value": "days-30",
+                              "label": "近 30 天"
+                            },
+                            {
+                              "value": "days-90",
+                              "label": "近 90 天"
+                            }
+                          ]
+                        }
+                      },
+                      "type": "control"
+                    },
+                    {
+                      "text": "2026-11-01 — 2026-11-30",
+                      "type": "text"
+                    },
+                    {
+                      "type": "stack",
+                      "children": [
+                        {
+                          "value": "69.9 kg",
+                          "caption": "最近实测 · 2026-11-29",
+                          "type": "metric"
+                        }
+                      ]
+                    },
+                    {
+                      "label": "查看最近实测",
+                      "action": "open-latest-weight",
+                      "payload": {
+                        "day": "2026-11-29"
+                      },
+                      "type": "button"
+                    },
+                    {
+                      "items": [
+                        {
+                          "title": "窗口趋势变化",
+                          "value": "—"
+                        },
+                        {
+                          "title": "体重目标",
+                          "value": "68.0 kg"
+                        },
+                        {
+                          "title": "趋势与目标差值",
+                          "value": "+2.1 kg"
+                        }
+                      ],
+                      "type": "list"
+                    },
+                    {
+                      "label": "身体资料与体重目标",
+                      "action": "open-body-profile",
+                      "type": "button"
+                    }
+                  ]
+                },
+                {
+                  "title": "观察曲线",
+                  "type": "card",
+                  "children": [
+                    {
+                      "control": {
+                        "key": "chart-mode",
+                        "binding": "state",
+                        "label": "曲线",
+                        "value": "fat",
+                        "spec": {
+                          "type": "chips",
+                          "options": [
+                            {
+                              "value": "trend",
+                              "label": "体重趋势"
+                            },
+                            {
+                              "value": "raw",
+                              "label": "原始体重"
+                            },
+                            {
+                              "value": "fat",
+                              "label": "体脂估计"
+                            }
+                          ]
+                        }
+                      },
+                      "type": "control"
+                    },
+                    {
+                      "type": "stack",
+                      "children": [
+                        {
+                          "text": "Segal",
+                          "type": "text"
+                        },
+                        {
+                          "value": "24.5 %",
+                          "caption": "最近体脂估计 · 2026-11-27",
+                          "type": "metric"
+                        },
+                        {
+                          "label": "同算法体脂趋势",
+                          "unit": "%",
+                          "points": [
+                            {
+                              "day": "2026-11-01",
+                              "value": null
+                            },
+                            {
+                              "day": "2026-11-02",
+                              "value": null
+                            },
+                            {
+                              "day": "2026-11-03",
+                              "value": null
+                            },
+                            {
+                              "day": "2026-11-04",
+                              "value": null
+                            },
+                            {
+                              "day": "2026-11-05",
+                              "value": null
+                            },
+                            {
+                              "day": "2026-11-06",
+                              "value": null
+                            },
+                            {
+                              "day": "2026-11-07",
+                              "value": null
+                            },
+                            {
+                              "day": "2026-11-08",
+                              "value": null
+                            },
+                            {
+                              "day": "2026-11-09",
+                              "value": null
+                            },
+                            {
+                              "day": "2026-11-10",
+                              "value": null
+                            },
+                            {
+                              "day": "2026-11-11",
+                              "value": null
+                            },
+                            {
+                              "day": "2026-11-12",
+                              "value": null
+                            },
+                            {
+                              "day": "2026-11-13",
+                              "value": null
+                            },
+                            {
+                              "day": "2026-11-14",
+                              "value": null
+                            },
+                            {
+                              "day": "2026-11-15",
+                              "value": null
+                            },
+                            {
+                              "day": "2026-11-16",
+                              "value": null
+                            },
+                            {
+                              "day": "2026-11-17",
+                              "value": null
+                            },
+                            {
+                              "day": "2026-11-18",
+                              "value": null
+                            },
+                            {
+                              "day": "2026-11-19",
+                              "value": null
+                            },
+                            {
+                              "day": "2026-11-20",
+                              "value": null
+                            },
+                            {
+                              "day": "2026-11-21",
+                              "value": null
+                            },
+                            {
+                              "day": "2026-11-22",
+                              "value": null
+                            },
+                            {
+                              "day": "2026-11-23",
+                              "value": null
+                            },
+                            {
+                              "day": "2026-11-24",
+                              "value": 25
+                            },
+                            {
+                              "day": "2026-11-25",
+                              "value": null
+                            },
+                            {
+                              "day": "2026-11-26",
+                              "value": null
+                            },
+                            {
+                              "day": "2026-11-27",
+                              "value": 24.5
+                            },
+                            {
+                              "day": "2026-11-28",
+                              "value": null
+                            },
+                            {
+                              "day": "2026-11-29",
+                              "value": null
+                            },
+                            {
+                              "day": "2026-11-30",
+                              "value": null
+                            }
+                          ],
+                          "inspect": true,
+                          "connect_observed": true,
+                          "type": "sparkline"
+                        },
+                        {
+                          "text": "不同算法分别显示，不拼接为同一趋势。",
+                          "type": "text"
+                        },
+                        {
+                          "label": "下一个体脂算法",
+                          "action": "fat-next",
+                          "payload": {
+                            "algorithm": 1
+                          },
+                          "type": "button"
+                        },
+                        {
+                          "text": "算法 1 / 2",
+                          "type": "text"
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "title": "实测日期",
+                  "type": "card",
+                  "children": [
+                    {
+                      "text": "第 1–3 / 共 3 次实测",
+                      "type": "text"
+                    },
+                    {
+                      "label": "2026-11-29 · 69.9 kg",
+                      "action": "weight-day-2026-11-29",
+                      "payload": {
+                        "day": "2026-11-29"
+                      },
+                      "type": "button"
+                    },
+                    {
+                      "label": "2026-11-27 · 70.0 kg",
+                      "action": "weight-day-2026-11-27",
+                      "payload": {
+                        "day": "2026-11-27"
+                      },
+                      "type": "button"
+                    },
+                    {
+                      "label": "2026-11-24 · 70.5 kg",
+                      "action": "weight-day-2026-11-24",
+                      "payload": {
+                        "day": "2026-11-24"
+                      },
+                      "type": "button"
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        ]
       }
     }
   ]

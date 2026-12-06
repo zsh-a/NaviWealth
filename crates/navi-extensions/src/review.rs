@@ -60,6 +60,8 @@ pub struct ReviewSpec {
     pub sections: Vec<ReviewSection>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub finance_details: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub health_details: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -154,6 +156,127 @@ pub enum ReviewFinanceTarget {
         day: String,
         currency: ReviewCurrency,
     },
+}
+
+/// Body detail fits the ordinary 64 KiB query-result bound. Even a
+/// conservative maximal compact encoding is at most 50,509 bytes (90
+/// weight and fat rows, 4-byte labels and overestimated float widths).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReviewBodyDetail {
+    pub selection: ReviewSelection,
+    pub current: ReviewSpan,
+    pub previous: ReviewSpan,
+    pub previous_full: ReviewSpan,
+    pub days: u8,
+    pub health: ReviewHealth,
+    pub trend: ReviewWeightTrend,
+    pub garmin: ReviewGarminDetail,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReviewWeightTrend {
+    pub from: String,
+    pub to: String,
+    #[serde(deserialize_with = "required_nullable")]
+    pub latest: Option<ReviewWeightReading>,
+    #[serde(deserialize_with = "required_nullable")]
+    pub goal_kg: Option<f64>,
+    #[serde(deserialize_with = "required_nullable")]
+    pub change_kg: Option<f64>,
+    #[serde(deserialize_with = "required_nullable")]
+    pub goal_delta_kg: Option<f64>,
+    pub points: Vec<ReviewWeightPoint>,
+    pub fat: Vec<ReviewFatReading>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReviewWeightReading {
+    pub day: String,
+    pub kg: f64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReviewWeightPoint {
+    pub day: String,
+    #[serde(deserialize_with = "required_nullable")]
+    pub kg: Option<f64>,
+    #[serde(deserialize_with = "required_nullable")]
+    pub trend_kg: Option<f64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReviewFatReading {
+    pub day: String,
+    pub algorithm: u8,
+    pub label: String,
+    pub percent: f64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReviewGarminDetail {
+    pub previous_covered: bool,
+    pub sync_supported: bool,
+    pub state: ReviewGarminSync,
+    pub current_counts: ReviewRecoveryCounts,
+    pub previous_counts: ReviewRecoveryCounts,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "status", rename_all = "kebab-case", deny_unknown_fields)]
+pub enum ReviewGarminSync {
+    Idle,
+    Syncing {
+        #[serde(deserialize_with = "required_nullable")]
+        progress: Option<ReviewSyncProgress>,
+    },
+    Failed {
+        reason: ReviewGarminFailure,
+    },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReviewSyncProgress {
+    pub completed: u32,
+    pub total: u32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ReviewGarminFailure {
+    KeyRejected,
+    RateLimited,
+    Network,
+    Unreadable,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReviewRecoveryCounts {
+    pub sleep_seconds: u32,
+    pub sleep_score: u32,
+    pub resting_hr: u32,
+    pub hrv_ms: u32,
+    pub body_battery_high: u32,
+    pub steps: u32,
+    pub stress_avg: u32,
+    pub burned_kcal: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "kebab-case", deny_unknown_fields)]
+pub enum ReviewBodyTarget {
+    SyncGarmin,
+    GarminSettings,
+    CalorieGoal,
+    BodyProfile,
+    WeightDay { day: String },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -372,6 +495,9 @@ impl ReviewSpec {
         if self.finance_details {
             self.check_finance_details()?;
         }
+        if self.health_details {
+            self.check_health_details()?;
+        }
         Ok(())
     }
 
@@ -379,6 +505,15 @@ impl ReviewSpec {
         if !self.finance_details || !self.sections.contains(&ReviewSection::Finance) {
             return Err(
                 "Review finance details require explicit declaration and Finance section".into(),
+            );
+        }
+        Ok(())
+    }
+
+    pub fn check_health_details(&self) -> Result<(), String> {
+        if !self.health_details || !self.sections.contains(&ReviewSection::Health) {
+            return Err(
+                "Review body details require explicit declaration and Health section".into(),
             );
         }
         Ok(())
@@ -482,6 +617,30 @@ pub(crate) fn check_review_day(
         }
     }
     Err("Review day outside selected period".into())
+}
+
+pub(crate) fn check_body_weight_day(
+    selection: ReviewSelection,
+    day: &str,
+    today: &str,
+) -> Result<(), String> {
+    let day = civil(day).ok_or("invalid body weight day")?;
+    let today = civil(today).ok_or("invalid Review origin day")?;
+    for week_start in [0, 6] {
+        let (_, last, _) = period_bounds(selection, today, week_start)?;
+        let end = last.min(today);
+        if (day_shift(end, -89)?..=end).contains(&day) {
+            return Ok(());
+        }
+    }
+    Err("weight day is outside the trailing Review 90-day range".into())
+}
+
+pub(crate) fn check_body_days(days: u8) -> Result<(), String> {
+    if !matches!(days, 30 | 90) {
+        return Err("Review body detail requires 30 or 90 days".into());
+    }
+    Ok(())
 }
 
 pub(crate) fn valid_review_category(account: &str) -> bool {
@@ -930,6 +1089,170 @@ impl ReviewHealth {
     }
 }
 
+impl ReviewWeightTrend {
+    fn check(&self, days: u8, end: Date) -> Result<(), String> {
+        let first = day_shift(end, 1 - i64::from(days))?;
+        if civil(&self.from) != Some(first)
+            || civil(&self.to) != Some(end)
+            || self.points.len() != usize::from(days)
+            || self.goal_kg.is_some_and(|kg| !crate::health::weight(kg))
+        {
+            return Err(
+                "Review weight trend must cover trailing selected days and valid goal".into(),
+            );
+        }
+        for (index, point) in self.points.iter().enumerate() {
+            if civil(&point.day) != Some(day_shift(first, index as i64)?)
+                || point.kg.is_some_and(|kg| !crate::health::weight(kg))
+                || point.trend_kg.is_some_and(|kg| !crate::health::weight(kg))
+            {
+                return Err("invalid Review weight observation or trend date".into());
+            }
+        }
+
+        let recent = day_shift(end, -89)?;
+        let last_raw = self.points.iter().rev().find(|point| point.kg.is_some());
+        match (&self.latest, last_raw) {
+            (Some(latest), Some(point))
+                if latest.day == point.day
+                    && Some(latest.kg) == point.kg
+                    && crate::health::weight(latest.kg) => {}
+            (Some(latest), None)
+                if civil(&latest.day).is_some_and(|day| (recent..first).contains(&day))
+                    && crate::health::weight(latest.kg) => {}
+            (None, None) => {}
+            _ => return Err("latest Review weight does not match trailing observations".into()),
+        }
+        let last_trend = self.points.iter().rev().find_map(|point| point.trend_kg);
+        let expected_delta = self
+            .goal_kg
+            .zip(last_trend)
+            .map(|(goal, trend)| trend - goal);
+        match (self.goal_delta_kg, expected_delta) {
+            (Some(delta), Some(expected))
+                if delta.is_finite() && (delta - expected).abs() <= 1e-6 => {}
+            (None, None) => {}
+            _ => {
+                return Err(
+                    "Review trend-to-goal delta disagrees with latest trend and goal".into(),
+                );
+            }
+        }
+        if let Some(change) = self.change_kg {
+            let expected = self
+                .points
+                .first()
+                .and_then(|point| point.trend_kg)
+                .zip(self.points.last().and_then(|point| point.trend_kg))
+                .map(|(start, end)| ((end - start) * 10.0).round() / 10.0);
+            if !change.is_finite()
+                || expected.is_none_or(|expected| (change - expected).abs() > 1e-6)
+                || self
+                    .points
+                    .windows(7)
+                    .any(|window| window.iter().all(|point| point.kg.is_none()))
+            {
+                return Err("Review weight change disagrees with trend endpoints".into());
+            }
+        }
+
+        let mut algorithms = std::collections::BTreeMap::new();
+        let mut previous_day = None;
+        if self.fat.len() > usize::from(days) {
+            return Err("too many Review body-fat readings".into());
+        }
+        for reading in &self.fat {
+            let day = civil(&reading.day).ok_or("invalid body-fat day")?;
+            if !(first..=end).contains(&day)
+                || previous_day.is_some_and(|previous| day <= previous)
+                || reading.algorithm > 89
+                || !bounded_text(&reading.label, 80, false)
+                || !reading.percent.is_finite()
+                || !(3.0..=60.0).contains(&reading.percent)
+                || algorithms
+                    .insert(reading.algorithm, reading.label.as_str())
+                    .is_some_and(|label| label != reading.label)
+            {
+                return Err(
+                    "invalid or unordered Review body-fat observation or algorithm label".into(),
+                );
+            }
+            previous_day = Some(day);
+        }
+        Ok(())
+    }
+}
+
+impl ReviewRecoveryCounts {
+    fn check(&self, recovery: &ReviewRecovery) -> Result<(), String> {
+        if self.burned_kcal != recovery.burned_days
+            || [
+                (self.sleep_seconds, recovery.sleep_seconds),
+                (self.sleep_score, recovery.sleep_score),
+                (self.resting_hr, recovery.resting_hr),
+                (self.hrv_ms, recovery.hrv_ms),
+                (self.body_battery_high, recovery.body_battery_high),
+                (self.steps, recovery.steps),
+                (self.stress_avg, recovery.stress_avg),
+                (self.burned_kcal, recovery.burned_kcal),
+            ]
+            .into_iter()
+            .any(|(count, average)| {
+                count > recovery.measured_days || (count > 0) != average.is_some()
+            })
+        {
+            return Err(
+                "Review recovery counts disagree with measured days or metric averages".into(),
+            );
+        }
+        Ok(())
+    }
+}
+
+impl ReviewGarminDetail {
+    fn check(&self, health: &ReviewHealth) -> Result<(), String> {
+        if let ReviewGarminSync::Syncing {
+            progress: Some(progress),
+        } = &self.state
+            && (progress.total == 0 || progress.completed > progress.total)
+        {
+            return Err("invalid Garmin sync progress".into());
+        }
+        self.current_counts.check(&health.current.recovery)?;
+        self.previous_counts.check(&health.previous.recovery)
+    }
+}
+
+impl ReviewBodyDetail {
+    pub fn check(&self, manifest: &Manifest, today: &str) -> Result<(), String> {
+        let spec = manifest
+            .inputs
+            .review
+            .as_ref()
+            .ok_or("missing Review input spec")?;
+        spec.check_health_details()?;
+        spec.check_selection(&self.selection)?;
+        check_body_days(self.days)?;
+        let (from, end, previous_days) = check_spans(
+            self.selection,
+            &self.current,
+            &self.previous,
+            &self.previous_full,
+            civil(today).ok_or("invalid Review origin day")?,
+        )?;
+        self.health.check(from, end, previous_days)?;
+        self.trend.check(self.days, end)?;
+        for day in &self.health.daily {
+            if let Some(point) = self.trend.points.iter().find(|point| point.day == day.day)
+                && point.kg != day.weight_kg
+            {
+                return Err("Review period and weight trend disagree on measured weight".into());
+            }
+        }
+        self.garmin.check(&self.health)
+    }
+}
+
 impl ReviewEvents {
     fn check(&self, days: u32) -> Result<(), String> {
         if self.items.len() != self.total.min(24) as usize {
@@ -1180,6 +1503,303 @@ pub(crate) mod tests {
                 )
                 .is_err()
         );
+    }
+
+    fn body_manifest() -> Manifest {
+        let mut manifest = manifest();
+        manifest.inputs.review.as_mut().unwrap().health_details = true;
+        manifest
+    }
+
+    fn body_detail(days: u8) -> ReviewBodyDetail {
+        let summary = summary();
+        let mut health = summary.health.unwrap();
+        health.current.recovery.measured_days = 2;
+        health.current.recovery.sleep_seconds = Some(24_000.0);
+        health.current.recovery.burned_kcal = Some(1800.0);
+        health.current.recovery.burned_days = 1;
+        let end = civil(&summary.current.to).unwrap();
+        let from = day_shift(end, 1 - i64::from(days)).unwrap();
+        let points = (0..days)
+            .map(|index| {
+                let day = day_shift(from, i64::from(index)).unwrap();
+                let kg = if day == end {
+                    Some(65.0)
+                } else if day < civil(&summary.current.from).unwrap() && index % 6 == 0 {
+                    Some(65.5)
+                } else {
+                    None
+                };
+                ReviewWeightPoint {
+                    day: day.to_string(),
+                    kg,
+                    trend_kg: (index == 0)
+                        .then_some(65.5)
+                        .or_else(|| (day == end).then_some(65.0)),
+                }
+            })
+            .collect();
+        ReviewBodyDetail {
+            selection: summary.selection,
+            current: summary.current,
+            previous: summary.previous,
+            previous_full: summary.previous_full,
+            days,
+            health,
+            trend: ReviewWeightTrend {
+                from: from.to_string(),
+                to: end.to_string(),
+                latest: Some(ReviewWeightReading {
+                    day: end.to_string(),
+                    kg: 65.0,
+                }),
+                goal_kg: Some(64.0),
+                change_kg: Some(-0.5),
+                goal_delta_kg: Some(1.0),
+                points,
+                fat: vec![
+                    ReviewFatReading {
+                        day: from.to_string(),
+                        algorithm: 0,
+                        label: "Estimate".into(),
+                        percent: 20.0,
+                    },
+                    ReviewFatReading {
+                        day: end.to_string(),
+                        algorithm: 0,
+                        label: "Estimate".into(),
+                        percent: 21.0,
+                    },
+                ],
+            },
+            garmin: ReviewGarminDetail {
+                previous_covered: false,
+                sync_supported: true,
+                state: ReviewGarminSync::Syncing {
+                    progress: Some(ReviewSyncProgress {
+                        completed: 2,
+                        total: 3,
+                    }),
+                },
+                current_counts: ReviewRecoveryCounts {
+                    sleep_seconds: 2,
+                    burned_kcal: 1,
+                    ..Default::default()
+                },
+                previous_counts: Default::default(),
+            },
+        }
+    }
+
+    #[test]
+    fn body_details_validate_trends_latest_goal_fat_and_recovery_counts() {
+        let manifest = body_manifest();
+        let good = body_detail(30);
+        assert!(good.check(&manifest, "2026-12-05").is_ok());
+        let wire = serde_json::to_value(&good).unwrap();
+        for (pointer, invalid) in [
+            ("/days", json!(31)),
+            ("/trend/from", json!("2026-11-05")),
+            ("/trend/latest", Value::Null),
+            ("/trend/latest/kg", json!(64.9)),
+            ("/trend/latest/day", json!("2026-12-04")),
+            ("/trend/goal_kg", json!(401)),
+            ("/trend/goal_delta_kg", json!(-1)),
+            ("/trend/change_kg", json!(-0.3)),
+            ("/trend/points/0/day", json!("2026-11-07")),
+            ("/trend/points/29/kg", json!(64.9)),
+            ("/trend/points/1/trend_kg", json!(0)),
+            ("/trend/fat/0/algorithm", json!(90)),
+            ("/trend/fat/0/label", json!("Other")),
+            ("/trend/fat/0/day", json!("2026-11-05")),
+            ("/trend/fat/0/percent", json!(60.1)),
+            ("/garmin/current_counts/sleep_seconds", json!(3)),
+            ("/garmin/current_counts/sleep_seconds", json!(0)),
+            ("/garmin/current_counts/steps", json!(1)),
+            ("/garmin/current_counts/burned_kcal", json!(2)),
+            ("/garmin/state/progress/completed", json!(4)),
+        ] {
+            let mut value = wire.clone();
+            *value.pointer_mut(pointer).unwrap() = invalid;
+            let detail: ReviewBodyDetail = serde_json::from_value(value).unwrap();
+            assert!(detail.check(&manifest, "2026-12-05").is_err(), "{pointer}");
+        }
+        let mut missing = wire;
+        missing["trend"]["points"][0]
+            .as_object_mut()
+            .unwrap()
+            .remove("kg");
+        assert!(serde_json::from_value::<ReviewBodyDetail>(missing).is_err());
+        let mut gap = good.clone();
+        gap.trend.points[6].kg = None;
+        assert!(gap.check(&manifest, "2026-12-05").is_err());
+        gap.trend.change_kg = None;
+        assert!(gap.check(&manifest, "2026-12-05").is_ok());
+        let mut earlier = good;
+        for point in &mut earlier.trend.points {
+            point.kg = None;
+            point.trend_kg = None;
+        }
+        earlier.trend.change_kg = None;
+        earlier.trend.goal_delta_kg = None;
+        earlier.trend.latest = Some(ReviewWeightReading {
+            day: "2026-10-01".into(),
+            kg: 66.0,
+        });
+        earlier.health.current.weight_days = 0;
+        for day in &mut earlier.health.daily {
+            day.weight_kg = None;
+        }
+        assert!(earlier.check(&manifest, "2026-12-05").is_ok());
+        earlier.trend.latest.as_mut().unwrap().day = "2026-09-06".into();
+        assert!(earlier.check(&manifest, "2026-12-05").is_err());
+    }
+
+    #[test]
+    fn body_detail_maximum_fat_labels_stay_under_normal_query_bound() {
+        let manifest = body_manifest();
+        let mut detail = body_detail(90);
+        // A large legal response exercises the 90-day projection and all
+        // 90 possible algorithm labels without a special byte allowance.
+        detail.trend.change_kg = None;
+        detail.trend.fat = detail
+            .trend
+            .points
+            .iter()
+            .enumerate()
+            .map(|(index, point)| ReviewFatReading {
+                day: point.day.clone(),
+                algorithm: index as u8,
+                label: "🌿".repeat(80),
+                percent: 60.0,
+            })
+            .collect();
+        assert!(detail.check(&manifest, "2026-12-05").is_ok());
+        let value = serde_json::to_value(&detail).unwrap();
+        assert!(serde_json::to_vec(&value).unwrap().len() < 64 * 1024);
+        let event = Interaction::QueryResult {
+            id: "body".into(),
+            query: QueryKind::ReviewBodyDetail,
+            value,
+        };
+        let inputs = Inputs {
+            today: "2026-12-05".into(),
+            scope: Scope::Page,
+            ..Default::default()
+        };
+        event
+            .check(
+                &manifest,
+                &[Permission::ReadReview],
+                &inputs,
+                Slot::ExtensionPage,
+            )
+            .unwrap();
+    }
+
+    #[test]
+    fn body_queries_and_actions_require_health_opt_in_and_bounded_range() {
+        let ordinary = manifest();
+        let manifest = body_manifest();
+        let grants = [Permission::ReadReview];
+        let selection = summary().selection;
+        let inputs = Inputs {
+            today: "2026-12-05".into(),
+            scope: Scope::Tab {
+                tab: PageTab::Review,
+            },
+            ..Default::default()
+        };
+        let query = |days| Effect::Query {
+            id: "body".into(),
+            query: Query::ReviewBodyDetail { selection, days },
+        };
+        for days in [30, 90] {
+            assert!(
+                query(days)
+                    .check_context(&manifest, &grants, &inputs, None)
+                    .is_ok()
+            );
+        }
+        assert!(
+            query(31)
+                .check_context(&manifest, &grants, &inputs, None)
+                .is_err()
+        );
+        assert!(
+            query(30)
+                .check_context(&ordinary, &grants, &inputs, None)
+                .is_err()
+        );
+        assert!(
+            query(30)
+                .check_context(&manifest, &[], &inputs, None)
+                .is_err()
+        );
+        let action = Interaction::Action {
+            id: "open".into(),
+            payload: None,
+        };
+        for target in [
+            ReviewBodyTarget::SyncGarmin,
+            ReviewBodyTarget::GarminSettings,
+            ReviewBodyTarget::CalorieGoal,
+            ReviewBodyTarget::BodyProfile,
+            ReviewBodyTarget::WeightDay {
+                day: "2026-09-07".into(),
+            },
+        ] {
+            let effect = Effect::Command {
+                command: Command::OpenReviewBody { selection, target },
+            };
+            assert!(
+                effect
+                    .check_context(&manifest, &grants, &inputs, Some(&action))
+                    .is_ok()
+            );
+            assert!(
+                effect
+                    .check_context(&manifest, &grants, &inputs, None)
+                    .is_err()
+            );
+            assert!(
+                effect
+                    .check_context(&ordinary, &grants, &inputs, Some(&action))
+                    .is_err()
+            );
+            assert!(
+                effect
+                    .check_context(&manifest, &[], &inputs, Some(&action))
+                    .is_err()
+            );
+            let wrong = Inputs {
+                scope: Scope::Tab {
+                    tab: PageTab::Assets,
+                },
+                ..inputs.clone()
+            };
+            assert!(
+                effect
+                    .check_context(&manifest, &grants, &wrong, Some(&action))
+                    .is_err()
+            );
+        }
+        for day in ["2026-09-06", "2026-12-06", "2026-12-5"] {
+            let effect = Effect::Command {
+                command: Command::OpenReviewBody {
+                    selection,
+                    target: ReviewBodyTarget::WeightDay { day: day.into() },
+                },
+            };
+            assert!(
+                effect
+                    .check_context(&manifest, &grants, &inputs, Some(&action))
+                    .is_err()
+            );
+        }
+        let mut invalid = manifest.clone();
+        invalid.inputs.review.as_mut().unwrap().sections = vec![ReviewSection::Finance];
+        assert!(invalid.check().is_err());
     }
 
     fn detail_manifest() -> Manifest {

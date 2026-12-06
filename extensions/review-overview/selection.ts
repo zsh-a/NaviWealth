@@ -12,7 +12,8 @@ export type DetailRoute = "finance" | "body" | "events";
 export type FinanceKind = NaviExtension.ReviewFinanceDetailKind;
 export type Feature =
   | { route: DetailRoute; selection: Selection }
-  | { route: "finance-breakdown"; selection: Selection; kind: FinanceKind };
+  | { route: "finance-breakdown"; selection: Selection; kind: FinanceKind }
+  | { route: "body-trends"; selection: Selection };
 
 export function financeKind(value: NaviExtension.Json | undefined): FinanceKind | null {
   switch (value) {
@@ -39,7 +40,8 @@ export function detail(scope: NaviExtension.Scope): Feature | null {
     (route !== "finance" &&
       route !== "body" &&
       route !== "events" &&
-      route !== "finance-breakdown") ||
+      route !== "finance-breakdown" &&
+      route !== "body-trends") ||
     (period !== "week" && period !== "month") ||
     typeof back !== "number" ||
     !Number.isInteger(back) ||

@@ -597,7 +597,17 @@ fn render_inner(node: &Node, mount: Option<&controls::Mount>) -> AnyElement {
             label,
             unit,
             points,
-        } => charts::sparkline(label, unit.as_deref(), points),
+            reference,
+            connect_observed,
+            inspect,
+        } => charts::sparkline(charts::Sparkline {
+            label,
+            unit: unit.as_deref(),
+            points,
+            reference: reference.as_ref(),
+            connect_observed: *connect_observed,
+            inspect: *inspect,
+        }),
         Node::CalendarHeatmap {
             label,
             unit,

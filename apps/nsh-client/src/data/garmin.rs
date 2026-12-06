@@ -36,6 +36,12 @@ const FIRST_DAYS: i32 = 30;
 const AUTO_GAP_MAX_DAYS: i32 = 365;
 /// Maximum historical lookback horizon (10 years).
 const MAX_LOOKBACK_DAYS: i32 = 3650;
+/// Whether a requested Review span fits the native pull without clamping.
+#[cfg(feature = "extensions")]
+pub(super) fn review_sync_supported(from: Day, to: Day, today: Day) -> bool {
+    from <= to && from >= today.plus_days(1 - MAX_LOOKBACK_DAYS) && to <= today
+}
+
 /// Recent days that remain mutable while the watch finishes syncing.
 const HOT_WINDOW_DAYS: i32 = 3;
 /// A token is renewed this long before Garmin's 24 hours run out.
@@ -341,16 +347,16 @@ pub(super) struct ReviewCoverage {
 }
 #[cfg(feature = "extensions")]
 impl ReviewCoverage {
+    pub(super) fn new(covered: Vec<DateSpan>, synced: bool) -> Self {
+        Self { covered, synced }
+    }
     pub(super) fn covers(&self, from: Day, to: Day, today: Day) -> bool {
         range_covered(from, to, today, &self.covered, self.synced)
     }
 }
 #[cfg(feature = "extensions")]
 pub(super) fn review_coverage() -> ReviewCoverage {
-    state().with(|s| ReviewCoverage {
-        covered: s.covered.clone(),
-        synced: s.link.last_sync_ms.is_some(),
-    })
+    state().with(|s| ReviewCoverage::new(s.covered.clone(), s.link.last_sync_ms.is_some()))
 }
 
 /// Connects `key`: finds its region by exchanging it for a token and keeps

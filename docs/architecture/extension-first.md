@@ -493,7 +493,9 @@ calculation remains the authority; no script gets raw finance or health
 record lists from this query. A package may explicitly add `finance_details:true`
 under that same declaration. This widens the owner-reviewed grant to paged
 category identities, holdings and selected income/spending/bookkeeping record projections;
-updating from summary-only requires fresh authorization.
+updating from summary-only requires fresh authorization. `health_details:true`
+separately discloses up to 90 days of date-specific weights and body-fat
+estimates, weight goal, and Garmin measurement counts and sync status.
 
 Same-package Finance, Body and Events routes receive the exact selection.
 Finance displays category comparisons and monthly cash flow, with source/use
@@ -522,9 +524,21 @@ six economic/bookkeeping contributions; `open-review-finance`
 validates the exact selected period and current object before opening the native
 budget editor, spending list, dated asset trend, missing FX, holding or record
 workflow. No separate native Finance detail page is needed by the provider.
-The `open-review` command retains native recovery and advanced Body, Events,
-notes and AI reading at the same selection. Garmin sync, other extensions'
-Review contributions and fact-filled consent-bound reading remain native.
+Body uses `review-body-detail` for the selected period and a 30/90-day
+trailing window ending on that period's last day. Native seven-day means,
+actual weigh-ins, known/missing change, goal distance and dated composition
+estimates stay separate; algorithm IDs are stable across 30/90 switching.
+The same-package trend route renders one selected curve at a time and uses
+the reusable native inspectable sparkline (reference line, exact date readout,
+expand and recorded-point connection). Missing measurements stay null.
+Garmin recovery averages disclose per-metric measured-day counts, current and
+prior coverage, connection status, progress and typed failure. No query sends
+network requests. `open-review-body` validates a current owner action for
+native weight detail, goal/profile/connection settings and exact supported
+current+prior Garmin sync. The provider needs no separate native Body page.
+The `open-review` command retains native recovery, advanced Events, notes
+and AI reading at the same selection. Other extensions' Review contributions
+and fact-filled consent-bound reading remain native.
 Back returns to the extension detail and overview with the selection intact.
 The extension is installable/selectable; native Review remains the default
 and recovery provider until full feature coverage and device acceptance.

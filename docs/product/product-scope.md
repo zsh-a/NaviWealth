@@ -193,10 +193,13 @@ Updated 2026-11-28.
   progress and economic/bookkeeping attribution, including holding and record
   details under an explicitly expanded grant. Category and measured-day
   actions open real native records; native budget editing, dated asset trend,
-  holding and missing-rate repair retain their exact workflow. Advanced
-  body/event workflows, notes and AI reading remain available at the exact
-  selected period; the native Review tab
-  is still the default/recovery provider until complete migration and
+  holding and missing-rate repair retain their exact workflow.
+  Body presents 30/90-day native weight trends, algorithm-specific body-fat
+  curves, exact goal reference, and Garmin measurements, coverage and sync
+  state through an explicitly expanded health grant. Native settings and
+  measured-record actions remain available. Advanced event workflows, notes
+  and AI reading remain available at the exact selected period; the native
+  Review tab is still the default/recovery provider until complete migration and
   physical-device acceptance.
 
 ## Kept Features

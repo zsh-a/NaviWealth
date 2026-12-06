@@ -327,6 +327,10 @@ mod enabled {
                         "Finance summaries, cash flow and net-worth attribution",
                         "财务汇总、现金流与净资产归因",
                     ),
+                    navi_extensions::ReviewSection::Health if spec.health_details => copy(
+                        "Health summaries, calorie and weight goals, up to 90 days of dated weight and body-fat estimates by algorithm, Garmin measurement counts and sync status",
+                        "健康汇总、热量及体重目标、最多90日带日期的体重与分算法体脂估算、Garmin测量计数及同步状态",
+                    ),
                     navi_extensions::ReviewSection::Health => copy(
                         "Health summaries, calorie goal and daily measurements",
                         "健康汇总、热量目标与每日测量",

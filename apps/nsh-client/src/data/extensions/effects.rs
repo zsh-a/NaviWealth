@@ -8,7 +8,7 @@ use crate::{
 use jiff::civil::Date;
 use navi_extensions::{
     AssetTool, Command, Inputs, Manifest, PrivateDatabase, Query, RecordAction, RecordRef,
-    RecordType, ReviewFinanceTarget, ServiceCall,
+    RecordType, ReviewBodyTarget, ReviewFinanceTarget, ServiceCall,
 };
 use navi_finance::{account::Account, review};
 use serde_json::{Value, json};
@@ -139,6 +139,12 @@ pub(super) async fn query(
             review_data
                 .ok_or("review snapshot not available")?
                 .summary(*selection),
+        )
+        .map_err(|error| error.to_string()),
+        Query::ReviewBodyDetail { selection, days } => serde_json::to_value(
+            review_data
+                .ok_or("review snapshot not available")?
+                .body_detail(*selection, *days)?,
         )
         .map_err(|error| error.to_string()),
         Query::ReviewFinanceDetail {
@@ -281,6 +287,30 @@ pub(super) fn command(
                         &RecordRef {
                             kind: RecordType::Transaction,
                             id: id.clone(),
+                            day: day.clone(),
+                        },
+                        RecordAction::Open,
+                    )?;
+                }
+            }
+            Ok(())
+        }
+        Command::OpenReviewBody { selection, target } => {
+            let owner = super::get(extension).ok_or("review extension no longer available")?;
+            review_summary::body_target(owner.manifest(), *selection, target)?;
+            match target {
+                ReviewBodyTarget::SyncGarmin => {
+                    let (from, to) = review_summary::selected_sync_span(*selection);
+                    crate::data::garmin::request_range(from, to, true);
+                }
+                ReviewBodyTarget::GarminSettings => nav::push(Route::GarminSettings),
+                ReviewBodyTarget::CalorieGoal => nav::push(Route::EditGoal),
+                ReviewBodyTarget::BodyProfile => nav::push(Route::BodyProfile),
+                ReviewBodyTarget::WeightDay { day } => {
+                    crate::pages::record_actions::perform(
+                        &RecordRef {
+                            kind: RecordType::Weight,
+                            id: day.clone(),
                             day: day.clone(),
                         },
                         RecordAction::Open,
