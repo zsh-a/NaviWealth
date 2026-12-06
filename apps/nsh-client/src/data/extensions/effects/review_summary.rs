@@ -9,18 +9,20 @@ use crate::{
     i18n::s,
 };
 use navi_extensions::{
-    Manifest, ReviewCashBucket, ReviewCashFlow, ReviewCategory, ReviewContributions,
-    ReviewCurrency, ReviewDay, ReviewEvent, ReviewEvents, ReviewFinance, ReviewFlow, ReviewHealth,
-    ReviewHealthStats, ReviewNetWorth, ReviewNote, ReviewNotes, ReviewNutrition, ReviewPeriod,
-    ReviewRecovery, ReviewSection, ReviewSelection, ReviewSpan, ReviewSummary,
+    Manifest, Page, PageRequest, ReviewCashBucket, ReviewCashFlow, ReviewCategory,
+    ReviewContributions, ReviewCurrency, ReviewDay, ReviewEvent, ReviewEvents, ReviewFinance,
+    ReviewFinanceDetail, ReviewFinanceDetailKind, ReviewFinanceDetailStatus, ReviewFinanceRow,
+    ReviewFinanceTarget, ReviewFlow, ReviewHealth, ReviewHealthStats, ReviewNetWorth, ReviewNote,
+    ReviewNotes, ReviewNutrition, ReviewPeriod, ReviewRecovery, ReviewSection, ReviewSelection,
+    ReviewSpan, ReviewSummary,
 };
 use navi_finance::{
-    account::Account,
+    account::{Account, AccountKind},
     attribution::{self, Outcome},
     currency::{Currency, FxRate},
     holdings::Book,
-    journal::Transaction,
-    review as finance_review,
+    journal::{Source, Transaction},
+    review::{self as finance_review, FlowKind, FlowTotals},
 };
 use navi_health::{
     garmin::GarminDay,
@@ -37,6 +39,7 @@ pub(in crate::data::extensions) struct ReviewSnapshot {
     week_start: WeekStart,
     lang: Lang,
     finance: Option<FinanceSnapshot>,
+    finance_details: bool,
     health: Option<HealthSnapshot>,
     events: Option<events::ReviewSnapshot>,
     notes: Option<Vec<(Day, String)>>,
@@ -76,12 +79,8 @@ pub(in crate::data::extensions) fn snapshot(manifest: &Manifest) -> Option<Revie
         today,
         week_start,
         lang: strings.lang,
-        finance: includes(ReviewSection::Finance).then(|| FinanceSnapshot {
-            entries: finance::transactions_snapshot(),
-            book: finance::holdings_snapshot(),
-            rates: finance::rates_snapshot(),
-            budget: settings::monthly_budget(),
-        }),
+        finance: includes(ReviewSection::Finance).then(FinanceSnapshot::current),
+        finance_details: spec.finance_details,
         health: includes(ReviewSection::Health).then(|| HealthSnapshot {
             meals: meals::summaries_between(earliest, today),
             weights: weights::all(),
@@ -122,13 +121,24 @@ pub(super) fn selected_days(selection: ReviewSelection) -> Vec<Day> {
     selection_days(selection, clock::today(), s().week_start())
 }
 
-impl ReviewSnapshot {
-    pub(super) fn summary(&self, selection: ReviewSelection) -> ReviewSummary {
+/// All Review consumers use these same locale/calendar spans.
+struct Periods {
+    days: Vec<Day>,
+    previous_days: Vec<Day>,
+    current: (Day, Day),
+    previous: (Day, Day),
+    previous_full: (Day, Day),
+}
+impl Periods {
+    fn new(selection: ReviewSelection, today: Day, week_start: WeekStart) -> Self {
         let period = selection_period(selection);
-        let back = i32::from(selection.back);
-        let days = selection_days(selection, self.today, self.week_start);
-        let previous_days =
-            health_review::period_days_starting(period, self.today, back + 1, self.week_start);
+        let days = selection_days(selection, today, week_start);
+        let previous_days = health_review::period_days_starting(
+            period,
+            today,
+            i32::from(selection.back) + 1,
+            week_start,
+        );
         let (from, to) = (days[0], days[days.len() - 1]);
         let (previous_from, previous_to) =
             (previous_days[0], previous_days[previous_days.len() - 1]);
@@ -141,8 +151,28 @@ impl ReviewSnapshot {
             full_end.0,
             previous_from.0,
             previous_to.0,
-            self.today.0,
+            today.0,
         ));
+        Self {
+            days,
+            previous_days,
+            current: (from, to),
+            previous: (previous_from, comparable_to),
+            previous_full: (previous_from, previous_to),
+        }
+    }
+}
+
+impl ReviewSnapshot {
+    pub(super) fn summary(&self, selection: ReviewSelection) -> ReviewSummary {
+        let period = selection_period(selection);
+        let Periods {
+            days,
+            previous_days,
+            current: (from, to),
+            previous: (previous_from, comparable_to),
+            previous_full: (_, previous_to),
+        } = Periods::new(selection, self.today, self.week_start);
         ReviewSummary {
             selection,
             current: span(from, to),
@@ -217,6 +247,44 @@ impl ReviewSnapshot {
             }),
         }
     }
+
+    pub(super) fn finance_detail(
+        &self,
+        selection: ReviewSelection,
+        kind: ReviewFinanceDetailKind,
+        page: &PageRequest,
+    ) -> Result<ReviewFinanceDetail, String> {
+        page.check()?;
+        if !self.finance_details {
+            return Err("review finance details are not declared".into());
+        }
+        let finance = self
+            .finance
+            .as_ref()
+            .ok_or("review finance not available")?;
+        let periods = Periods::new(selection, self.today, self.week_start);
+        let (status, rows) = finance.detail_rows(selection, &periods, kind, self.lang);
+        let total = u32::try_from(rows.len()).map_err(|_| "too many Review finance detail rows")?;
+        let items = rows
+            .into_iter()
+            .skip(page.offset as usize)
+            .take(usize::from(page.limit))
+            .collect();
+        Ok(ReviewFinanceDetail {
+            selection,
+            kind,
+            status,
+            current: span(periods.current.0, periods.current.1),
+            previous: span(periods.previous.0, periods.previous.1),
+            previous_full: span(periods.previous_full.0, periods.previous_full.1),
+            page: Page {
+                offset: page.offset,
+                limit: page.limit,
+                total,
+                items,
+            },
+        })
+    }
 }
 
 fn count(value: usize) -> u32 {
@@ -238,38 +306,92 @@ fn review_currency(value: Currency) -> ReviewCurrency {
     }
 }
 
-type Categories = Vec<(String, i64)>;
-fn flow(current: (i64, usize, Categories), previous: (i64, usize, Categories)) -> ReviewFlow {
-    let (current_minor, current_records, current_categories) = current;
-    let (previous_minor, previous_records, previous_categories) = previous;
-    let current_amounts: BTreeMap<_, _> = current_categories.iter().cloned().collect();
-    let previous_amounts: BTreeMap<_, _> = previous_categories.iter().cloned().collect();
-    // Current native ranking first, followed by categories present only in
-    // the comparable period; absent category amounts really are zero.
-    let keys = current_categories.iter().map(|(name, _)| name).chain(
-        previous_categories
+struct ComparedCategory {
+    account: String,
+    current: Option<i128>,
+    previous: Option<i128>,
+}
+impl ComparedCategory {
+    fn name(&self) -> String {
+        Account::parse(&self.account).map_or_else(
+            |_| self.account.clone(),
+            |account| account.name().to_owned(),
+        )
+    }
+}
+
+struct ComparedFlow {
+    current: FlowTotals,
+    previous: FlowTotals,
+}
+impl ComparedFlow {
+    fn categories(&self) -> Vec<ComparedCategory> {
+        let current: BTreeMap<_, _> = self
+            .current
+            .categories
+            .iter()
+            .map(|(name, amount)| (name, *amount))
+            .collect();
+        let previous: BTreeMap<_, _> = self
+            .previous
+            .categories
+            .iter()
+            .map(|(name, amount)| (name, *amount))
+            .collect();
+        // Preserve native ordering; prior-only categories follow current
+        // categories, including observed net-zero amounts.
+        self.current
+            .categories
             .iter()
             .map(|(name, _)| name)
-            .filter(|name| !current_amounts.contains_key(*name)),
-    );
-    let category_count = count(keys.clone().count());
-    let categories = keys
-        .take(12)
-        .map(|name| ReviewCategory {
-            account: name.clone(),
-            name: Account::parse(name)
-                .map_or_else(|_| name.clone(), |account| account.name().to_owned()),
-            current_minor: current_amounts.get(name).copied().unwrap_or(0).to_string(),
-            previous_minor: previous_amounts.get(name).copied().unwrap_or(0).to_string(),
-        })
-        .collect();
-    ReviewFlow {
-        current_minor: current_minor.to_string(),
-        current_records: count(current_records),
-        previous_minor: previous_minor.to_string(),
-        previous_records: count(previous_records),
-        category_count,
-        categories,
+            .chain(
+                self.previous
+                    .categories
+                    .iter()
+                    .map(|(name, _)| name)
+                    .filter(|name| !current.contains_key(name)),
+            )
+            .map(|name| ComparedCategory {
+                account: name.clone(),
+                current: current.get(name).copied(),
+                previous: previous.get(name).copied(),
+            })
+            .collect()
+    }
+    fn summary(&self) -> ReviewFlow {
+        let categories = self.categories();
+        let category_count = count(categories.len());
+        let categories = categories
+            .into_iter()
+            .take(12)
+            .map(|category| ReviewCategory {
+                name: category.name(),
+                account: category.account,
+                current_minor: category.current.unwrap_or(0).to_string(),
+                previous_minor: category.previous.unwrap_or(0).to_string(),
+            })
+            .collect();
+        ReviewFlow {
+            current_minor: self.current.total.to_string(),
+            current_records: count(self.current.records),
+            previous_minor: self.previous.total.to_string(),
+            previous_records: count(self.previous.records),
+            category_count,
+            categories,
+        }
+    }
+    fn rows(&self) -> Vec<ReviewFinanceRow> {
+        self.categories()
+            .into_iter()
+            .map(|category| ReviewFinanceRow::Category {
+                name: category.name(),
+                account: category.account,
+                current_minor: category.current.unwrap_or(0).to_string(),
+                previous_minor: category.previous.unwrap_or(0).to_string(),
+                current_present: category.current.is_some(),
+                previous_present: category.previous.is_some(),
+            })
+            .collect()
     }
 }
 
@@ -351,6 +473,31 @@ fn project_cash_flow(
 }
 
 impl FinanceSnapshot {
+    fn current() -> Self {
+        Self {
+            entries: finance::transactions_snapshot(),
+            book: finance::holdings_snapshot(),
+            rates: finance::rates_snapshot(),
+            budget: settings::monthly_budget(),
+        }
+    }
+
+    fn compared_flow(
+        &self,
+        selected: Currency,
+        current: (Day, Day),
+        previous: (Day, Day),
+        kind: FlowKind,
+    ) -> ComparedFlow {
+        let flow = |(from, to): (Day, Day)| {
+            finance_review::flow_in(&self.entries, from.0, to.0, selected, kind)
+        };
+        ComparedFlow {
+            current: flow(current),
+            previous: flow(previous),
+        }
+    }
+
     fn summary(
         &self,
         selection: ReviewSelection,
@@ -360,17 +507,13 @@ impl FinanceSnapshot {
     ) -> ReviewFinance {
         let selected = currency(selection.currency);
         let (from, to) = current;
-        let spending = |(from, to): (Day, Day)| {
-            let spending = finance_review::spending_in(&self.entries, from.0, to.0, selected);
-            (spending.total, spending.records, spending.categories)
-        };
-        let income = |(from, to): (Day, Day)| {
-            let income = finance_review::income_in(&self.entries, from.0, to.0, selected);
-            (income.total, income.records, income.categories)
-        };
         ReviewFinance {
-            spending: flow(spending(current), spending(previous)),
-            income: flow(income(current), income(previous)),
+            spending: self
+                .compared_flow(selected, current, previous, FlowKind::Spending)
+                .summary(),
+            income: self
+                .compared_flow(selected, current, previous, FlowKind::Income)
+                .summary(),
             budget_minor: (selection.period == ReviewPeriod::Month && selected == Currency::CNY)
                 .then_some(self.budget)
                 .flatten()
@@ -384,18 +527,27 @@ impl FinanceSnapshot {
             }),
         }
     }
-    fn net_worth(&self, (from, to): (Day, Day)) -> ReviewNetWorth {
+    fn attribution(
+        &self,
+        (from, to): (Day, Day),
+    ) -> Result<Option<Outcome>, navi_finance::holdings::Error> {
         if self.entries.is_empty() {
-            return ReviewNetWorth::NoRecords;
+            return Ok(None);
         }
-        match attribution::attribute(
+        attribution::attribute(
             &self.book,
             &self.entries,
             &self.rates,
             from.plus_days(-1).0,
             to.0,
-        ) {
-            Ok(Outcome::Complete(a)) => ReviewNetWorth::Complete {
+        )
+        .map(Some)
+    }
+
+    fn net_worth(&self, current: (Day, Day)) -> ReviewNetWorth {
+        match self.attribution(current) {
+            Ok(None) => ReviewNetWorth::NoRecords,
+            Ok(Some(Outcome::Complete(a))) => ReviewNetWorth::Complete {
                 start_minor: a.start.to_string(),
                 end_minor: a.end.to_string(),
                 change_minor: a.change().to_string(),
@@ -408,7 +560,7 @@ impl FinanceSnapshot {
                     exchange_minor: a.exchange.to_string(),
                 },
             },
-            Ok(Outcome::Missing(currencies)) => ReviewNetWorth::MissingRates {
+            Ok(Some(Outcome::Missing(currencies))) => ReviewNetWorth::MissingRates {
                 currencies: currencies.into_iter().map(review_currency).collect(),
             },
             Err(error) => {
@@ -417,6 +569,264 @@ impl FinanceSnapshot {
             }
         }
     }
+}
+
+/// Amounts in attribution details are CNY contributions. Ordinary income
+/// rows carry their own native currencies instead: the attribution converts
+/// the aggregate, so individual FX conversions cannot reproduce its total.
+fn transaction_title(row: &Transaction, fallback: &str) -> String {
+    let label: String = row
+        .payee
+        .trim()
+        .chars()
+        .filter(|c| !c.is_control())
+        .take(160)
+        .collect();
+    if label.trim().is_empty() {
+        fallback.to_owned()
+    } else {
+        label
+    }
+}
+
+impl FinanceSnapshot {
+    fn flow_records(
+        &self,
+        (from, to): (Day, Day),
+        kind: FlowKind,
+        lang: Lang,
+    ) -> Vec<ReviewFinanceRow> {
+        let (account_kind, sign) = match kind {
+            FlowKind::Income => (AccountKind::Income, -1),
+            FlowKind::Spending => (AccountKind::Expenses, 1),
+        };
+        let mut entries: Vec<_> = self
+            .entries
+            .iter()
+            .filter(|row| {
+                (from.0..=to.0).contains(&row.at.date())
+                    && !matches!(row.source, Source::Investment { .. })
+            })
+            .collect();
+        entries.sort_by(|a, b| b.at.cmp(&a.at).then(a.id.cmp(&b.id)));
+        let mut rows = Vec::new();
+        for entry in entries {
+            for currency in Currency::ALL {
+                let mut postings = entry.postings.iter().filter(|posting| {
+                    posting.account.kind() == account_kind && posting.account.currency() == currency
+                });
+                let Some(first) = postings.next() else {
+                    continue;
+                };
+                let amount = sign
+                    * (i128::from(first.amount)
+                        + postings
+                            .map(|posting| i128::from(posting.amount))
+                            .sum::<i128>());
+                if amount == 0 {
+                    continue;
+                }
+                let fallback =
+                    crate::pages::finance::rows::category_label_for(&first.account, lang);
+                let title = transaction_title(entry, &fallback);
+                rows.push(ReviewFinanceRow::Transaction {
+                    id: entry.id.clone(),
+                    day: entry.at.date().to_string(),
+                    title,
+                    minor: amount.to_string(),
+                    currency: review_currency(currency),
+                });
+            }
+        }
+        rows
+    }
+
+    fn detail_rows(
+        &self,
+        selection: ReviewSelection,
+        periods: &Periods,
+        kind: ReviewFinanceDetailKind,
+        lang: Lang,
+    ) -> (ReviewFinanceDetailStatus, Vec<ReviewFinanceRow>) {
+        use ReviewFinanceDetailKind as Kind;
+        use ReviewFinanceDetailStatus as Status;
+        match kind {
+            Kind::SpendingCategories | Kind::IncomeCategories => {
+                let flow_kind = if kind == Kind::SpendingCategories {
+                    FlowKind::Spending
+                } else {
+                    FlowKind::Income
+                };
+                return (
+                    Status::Complete,
+                    self.compared_flow(
+                        currency(selection.currency),
+                        periods.current,
+                        periods.previous,
+                        flow_kind,
+                    )
+                    .rows(),
+                );
+            }
+            Kind::IncomeRecords | Kind::SpendingRecords => {
+                let flow_kind = if kind == Kind::IncomeRecords {
+                    FlowKind::Income
+                } else {
+                    FlowKind::Spending
+                };
+                return (
+                    Status::Complete,
+                    self.flow_records(periods.current, flow_kind, lang),
+                );
+            }
+            Kind::Investment | Kind::Openings | Kind::Adjustments => {}
+        }
+        let attribution = match self.attribution(periods.current) {
+            Ok(Some(Outcome::Complete(attribution))) => attribution,
+            Ok(Some(Outcome::Missing(_))) => return (Status::MissingRates, Vec::new()),
+            Ok(None) => return (Status::NoRecords, Vec::new()),
+            Err(error) => {
+                log::warn!("review: no net worth attribution: {error}");
+                return (Status::Unavailable, Vec::new());
+            }
+        };
+        let strings = crate::i18n::strings(lang);
+        let rows = match kind {
+            Kind::Investment => attribution
+                .holdings
+                .into_iter()
+                .map(|(id, minor)| {
+                    let security = self
+                        .book
+                        .securities
+                        .iter()
+                        .find(|security| security.id == id);
+                    ReviewFinanceRow::Holding {
+                        id: security.map(|security| security.id.clone()),
+                        name: security.map_or_else(
+                            || strings.net_worth_other_investments().to_owned(),
+                            |security| security.name.clone(),
+                        ),
+                        minor: minor.to_string(),
+                    }
+                })
+                .collect(),
+            Kind::Openings | Kind::Adjustments => {
+                let (part, fallback) = if kind == Kind::Openings {
+                    (attribution::Part::Openings, strings.opening_balance)
+                } else {
+                    (attribution::Part::Adjustments, strings.balance_adjustment)
+                };
+                let entries: BTreeMap<_, _> = self
+                    .entries
+                    .iter()
+                    .map(|entry| (entry.id.as_str(), entry))
+                    .collect();
+                attribution
+                    .corrections
+                    .into_iter()
+                    .filter(|correction| correction.part == part)
+                    .map(|correction| {
+                        let title = entries.get(correction.transaction.as_str()).map_or_else(
+                            || fallback.to_owned(),
+                            |entry| transaction_title(entry, fallback),
+                        );
+                        ReviewFinanceRow::Transaction {
+                            id: correction.transaction,
+                            day: correction.day.to_string(),
+                            title,
+                            minor: correction.amount.to_string(),
+                            currency: ReviewCurrency::Cny,
+                        }
+                    })
+                    .collect()
+            }
+            _ => unreachable!("only attribution detail kinds remain"),
+        };
+        (Status::Complete, rows)
+    }
+
+    fn target_available(
+        &self,
+        selection: ReviewSelection,
+        periods: &Periods,
+        target: &ReviewFinanceTarget,
+        lang: Lang,
+    ) -> bool {
+        use ReviewFinanceDetailKind as Kind;
+        use ReviewFinanceTarget as Target;
+        match target {
+            Target::Budget => {
+                selection.period == ReviewPeriod::Month && selection.currency == ReviewCurrency::Cny
+            }
+            Target::Spending => {
+                let (from, to) = periods.current;
+                finance_review::flow_in(
+                    &self.entries,
+                    from.0,
+                    to.0,
+                    currency(selection.currency),
+                    FlowKind::Spending,
+                )
+                .records
+                    > 0
+            }
+            Target::Trend => matches!(
+                self.attribution(periods.current),
+                Ok(Some(Outcome::Complete(_)))
+            ),
+            Target::ExchangeRate {
+                currency: requested,
+            } => {
+                matches!(self.attribution(periods.current),Ok(Some(Outcome::Missing(missing))) if missing.contains(&currency(*requested)))
+            }
+            Target::Holding { id } => {
+                self.book
+                    .securities
+                    .iter()
+                    .any(|security| security.id == *id)
+                    && matches!(self.attribution(periods.current),Ok(Some(Outcome::Complete(attribution))) if attribution.holdings.iter().any(|(holding,_)|holding == id))
+            }
+            Target::Transaction {
+                kind,
+                id,
+                day,
+                currency,
+            } => {
+                if !matches!(
+                    kind,
+                    Kind::Openings
+                        | Kind::Adjustments
+                        | Kind::IncomeRecords
+                        | Kind::SpendingRecords
+                ) {
+                    return false;
+                }
+                let (status, rows) = self.detail_rows(selection, periods, *kind, lang);
+                status == ReviewFinanceDetailStatus::Complete && rows.into_iter().any(|row| matches!(row,ReviewFinanceRow::Transaction{id:row_id,day:row_day,currency:row_currency,..} if row_id == *id && row_day == *day && row_currency == *currency))
+            }
+        }
+    }
+}
+
+pub(super) fn finance_target(
+    manifest: &Manifest,
+    selection: ReviewSelection,
+    target: &ReviewFinanceTarget,
+) -> Result<(), String> {
+    let spec = manifest
+        .inputs
+        .review
+        .as_ref()
+        .ok_or("review finance details are not declared")?;
+    spec.check_selection(&selection)?;
+    spec.check_finance_details()?;
+    let strings = s();
+    let periods = Periods::new(selection, clock::today(), strings.week_start());
+    if !FinanceSnapshot::current().target_available(selection, &periods, target, strings.lang) {
+        return Err("review finance target is no longer available".into());
+    }
+    Ok(())
 }
 
 impl HealthSnapshot {
@@ -517,6 +927,7 @@ mod tests {
             today: day("2026-12-03"),
             week_start: WeekStart::Monday,
             lang: Lang::En,
+            finance_details: true,
             finance: Some(FinanceSnapshot {
                 entries: Rc::new(entries),
                 book: Rc::default(),
@@ -747,5 +1158,409 @@ mod tests {
             manual("extra", "收入:Salary", -1),
         ];
         assert!(matches!(project(&overflow), ReviewCashFlow::Unavailable));
+    }
+
+    fn finance_fixture(
+        entries: Vec<Transaction>,
+        rates: Vec<FxRate>,
+    ) -> (Manifest, ReviewSnapshot, ReviewSelection) {
+        let manifest = Manifest::parse(r#"{"id":"finance-detail","name":"Finance detail","version":"1","api":"2","slots":["extension-page"],"permissions":["read-review"],"inputs":{"review":{"max_back":12,"sections":["finance"],"finance_details":true}}}"#).unwrap();
+        let snapshot = ReviewSnapshot {
+            today: day("2026-12-03"),
+            week_start: WeekStart::Monday,
+            lang: Lang::En,
+            finance_details: true,
+            finance: Some(FinanceSnapshot {
+                entries: Rc::new(entries),
+                book: Rc::default(),
+                rates: Rc::new(rates),
+                budget: None,
+            }),
+            health: None,
+            events: None,
+            notes: None,
+        };
+        let selection = ReviewSelection {
+            period: ReviewPeriod::Month,
+            back: 0,
+            currency: ReviewCurrency::Cny,
+        };
+        (manifest, snapshot, selection)
+    }
+
+    #[test]
+    fn finance_detail_pages_include_zero_and_prior_only_categories_with_exact_wide_amounts() {
+        let cash = Account::parse("资产:Cash").unwrap();
+        let spend = |id: &str, date: &str, name: &str, amount: i64| {
+            let category = Account::parse(&format!("支出:{name}")).unwrap();
+            // Reflect refunds through the same debit/credit postings.
+            let mut transaction =
+                journal::spend(entry(id, date), &cash, &category, amount.abs()).unwrap();
+            if amount < 0 {
+                for posting in &mut transaction.postings {
+                    posting.amount = -posting.amount;
+                }
+            }
+            transaction
+        };
+        let mut entries = (1..=18)
+            .map(|index| {
+                spend(
+                    &format!("spend-{index}"),
+                    "2026-12-01",
+                    &format!("Category {index}"),
+                    index,
+                )
+            })
+            .collect::<Vec<_>>();
+        entries.extend([
+            spend("zero-debit", "2026-12-01", "Zero", 7),
+            spend("zero-refund", "2026-12-02", "Zero", -7),
+            spend("prior", "2026-11-02", "Prior", 13),
+            spend("prior-after-comparison", "2026-11-20", "Excluded", 100),
+            spend("huge", "2026-12-01", "Wide", i64::MAX),
+            spend("extra", "2026-12-02", "Wide", 1),
+        ]);
+        let (manifest, snapshot, selection) = finance_fixture(entries, Vec::new());
+        let summary = snapshot.summary(selection);
+        summary.check(&manifest, "2026-12-03").unwrap();
+        let spending = summary.finance.unwrap().spending;
+        assert_eq!(
+            spending.current_minor,
+            (i128::from(i64::MAX) + 1 + (1..=18).sum::<i128>()).to_string()
+        );
+        assert_eq!(spending.categories[0].name, "Wide");
+        assert_eq!(
+            spending.categories[0].current_minor,
+            (i128::from(i64::MAX) + 1).to_string()
+        );
+        let detail = |offset| {
+            let detail = snapshot
+                .finance_detail(
+                    selection,
+                    ReviewFinanceDetailKind::SpendingCategories,
+                    &PageRequest { offset, limit: 16 },
+                )
+                .unwrap();
+            detail.check(&manifest, "2026-12-03").unwrap();
+            detail
+        };
+        let first = detail(0);
+        let second = detail(16);
+        assert_eq!((first.page.total, second.page.total), (21, 21));
+        assert_eq!((first.page.items.len(), second.page.items.len()), (16, 5));
+        assert!(detail(32).page.items.is_empty());
+        assert!(
+            matches!(&first.page.items[0],ReviewFinanceRow::Category{account,current_minor,..}
+            if account=="支出:Wide" && current_minor==&spending.categories[0].current_minor)
+        );
+        assert!(
+            matches!(&second.page.items[3],ReviewFinanceRow::Category{account,current_minor,current_present,previous_present,..}
+            if account=="支出:Zero" && current_minor=="0" && *current_present && !previous_present)
+        );
+        assert!(
+            matches!(&second.page.items[4],ReviewFinanceRow::Category{account,previous_minor,current_present,previous_present,..}
+            if account=="支出:Prior" && previous_minor=="13" && !current_present && *previous_present)
+        );
+        assert_eq!(first.previous, span(day("2026-11-01"), day("2026-11-03")));
+    }
+
+    #[test]
+    fn finance_detail_native_income_and_attribution_targets_recheck_exact_rows() {
+        use ReviewFinanceDetailKind as Kind;
+        use ReviewFinanceDetailStatus as Status;
+        use ReviewFinanceTarget as Target;
+        use navi_finance::journal::Posting;
+        let account = |kind, name, currency| Account::new_in(kind, name, currency).unwrap();
+        let cash = account(AccountKind::Assets, "Cash", Currency::CNY);
+        let usd_cash = account(AccountKind::Assets, "US cash", Currency::USD);
+        let salary = account(AccountKind::Income, "Salary", Currency::CNY);
+        let usd_salary = account(AccountKind::Income, "Consulting", Currency::USD);
+        let posting = |account, amount| Posting { account, amount };
+        let row = |id: &str, date: &str, source, postings| Transaction {
+            id: id.into(),
+            at: day(date).0.at(12, 0, 0, 0),
+            payee: String::new(),
+            note: String::new(),
+            source,
+            postings,
+        };
+        let entries = vec![
+            row(
+                "split",
+                "2026-12-02",
+                Source::Manual,
+                vec![
+                    posting(cash.clone(), 180),
+                    posting(salary.clone(), -200),
+                    posting(salary.clone(), 20),
+                    posting(usd_cash.clone(), 100),
+                    posting(usd_salary.clone(), -100),
+                ],
+            ),
+            row(
+                "investment",
+                "2026-12-03",
+                Source::Investment {
+                    trade_id: "unknown".into(),
+                },
+                vec![posting(cash.clone(), 40), posting(salary.clone(), -40)],
+            ),
+            row(
+                "wide-income",
+                "2026-12-01",
+                Source::Manual,
+                vec![
+                    posting(cash.clone(), i64::MAX),
+                    posting(salary.clone(), -i64::MAX),
+                    posting(cash.clone(), 1),
+                    posting(salary.clone(), -1),
+                ],
+            ),
+        ];
+        for entry in &entries {
+            entry.validate().unwrap();
+        }
+        let (manifest, mut snapshot, selection) = finance_fixture(entries, Vec::new());
+        let page = PageRequest {
+            offset: 0,
+            limit: 16,
+        };
+        let result = snapshot
+            .finance_detail(selection, Kind::IncomeRecords, &page)
+            .unwrap();
+        result.check(&manifest, "2026-12-03").unwrap();
+        assert_eq!(result.status, Status::Complete);
+        assert_eq!(result.page.total, 3);
+        assert!(
+            matches!(&result.page.items[0],ReviewFinanceRow::Transaction{id,minor,currency:ReviewCurrency::Cny,..}
+            if id=="split" && minor=="180")
+        );
+        assert!(
+            matches!(&result.page.items[1],ReviewFinanceRow::Transaction{id,minor,currency:ReviewCurrency::Usd,..}
+            if id=="split" && minor=="100")
+        );
+        assert!(
+            matches!(&result.page.items[2],ReviewFinanceRow::Transaction{id,minor,..}
+            if id=="wide-income" && minor==&(i128::from(i64::MAX)+1).to_string())
+        );
+        let finance = snapshot.finance.as_mut().unwrap();
+        let periods = Periods::new(selection, snapshot.today, snapshot.week_start);
+        let target = |kind, id: &str, date: &str, currency| Target::Transaction {
+            kind,
+            id: id.into(),
+            day: date.into(),
+            currency,
+        };
+        assert!(finance.target_available(
+            selection,
+            &periods,
+            &target(
+                Kind::IncomeRecords,
+                "split",
+                "2026-12-02",
+                ReviewCurrency::Usd
+            ),
+            Lang::En
+        ));
+        assert!(!finance.target_available(
+            selection,
+            &periods,
+            &target(
+                Kind::IncomeRecords,
+                "split",
+                "2026-12-01",
+                ReviewCurrency::Usd
+            ),
+            Lang::En
+        ));
+        assert!(!finance.target_available(
+            selection,
+            &periods,
+            &target(
+                Kind::IncomeRecords,
+                "split",
+                "2026-12-02",
+                ReviewCurrency::Hkd
+            ),
+            Lang::En
+        ));
+        assert!(!finance.target_available(
+            selection,
+            &periods,
+            &target(
+                Kind::IncomeRecords,
+                "investment",
+                "2026-12-03",
+                ReviewCurrency::Cny
+            ),
+            Lang::En
+        ));
+
+        // A new immutable snapshot of the current native rows invalidates an
+        // old accepted identity after the owner removes the income transaction.
+        Rc::make_mut(&mut finance.entries).retain(|entry| entry.id != "split");
+        assert!(!finance.target_available(
+            selection,
+            &periods,
+            &target(
+                Kind::IncomeRecords,
+                "split",
+                "2026-12-02",
+                ReviewCurrency::Usd
+            ),
+            Lang::En
+        ));
+
+        // With representable foreign income but no dated rate, attribution
+        // exposes no partial rows and only the genuinely missing-rate target.
+        finance.entries = Rc::new(vec![
+            journal::receive(entry("foreign", "2026-12-01"), &usd_cash, &usd_salary, 300).unwrap(),
+        ]);
+        assert!(finance.target_available(
+            selection,
+            &periods,
+            &Target::ExchangeRate {
+                currency: ReviewCurrency::Usd
+            },
+            Lang::En
+        ));
+        assert!(!finance.target_available(
+            selection,
+            &periods,
+            &Target::ExchangeRate {
+                currency: ReviewCurrency::Hkd
+            },
+            Lang::En
+        ));
+        assert!(!finance.target_available(selection, &periods, &Target::Trend, Lang::En));
+        assert_eq!(
+            finance.detail_rows(selection, &periods, Kind::Investment, Lang::En),
+            (Status::MissingRates, Vec::new())
+        );
+        finance.rates = Rc::new(vec![FxRate {
+            currency: Currency::USD,
+            day: day("2026-11-30").0,
+            rate: 7_000_000,
+            source: "manual".into(),
+        }]);
+        Rc::make_mut(&mut finance.entries)
+            .push(journal::opening(entry("opening", "2026-12-02"), &usd_cash, 100).unwrap());
+        let (status, rows) = finance.detail_rows(selection, &periods, Kind::Openings, Lang::En);
+        assert_eq!(status, Status::Complete);
+        assert!(
+            matches!(&rows[0],ReviewFinanceRow::Transaction{id,minor,currency:ReviewCurrency::Cny,..} if id=="opening" && minor=="700")
+        );
+        assert!(finance.target_available(selection, &periods, &Target::Trend, Lang::En));
+        assert!(!finance.target_available(
+            selection,
+            &periods,
+            &Target::ExchangeRate {
+                currency: ReviewCurrency::Usd
+            },
+            Lang::En
+        ));
+        assert!(finance.target_available(
+            selection,
+            &periods,
+            &target(Kind::Openings, "opening", "2026-12-02", ReviewCurrency::Cny),
+            Lang::En
+        ));
+        assert!(!finance.target_available(
+            selection,
+            &periods,
+            &target(Kind::Openings, "opening", "2026-12-02", ReviewCurrency::Usd),
+            Lang::En
+        ));
+    }
+
+    #[test]
+    fn finance_detail_native_expense_records_are_not_selected_currency_subset() {
+        use ReviewFinanceDetailKind as Kind;
+        use navi_finance::journal::Posting;
+        let account = |kind, name, currency| Account::new_in(kind, name, currency).unwrap();
+        let bank = account(AccountKind::Assets, "Cash", Currency::CNY);
+        let food = account(AccountKind::Expenses, "Food", Currency::CNY);
+        let foreign_bank = account(AccountKind::Assets, "US cash", Currency::USD);
+        let travel = account(AccountKind::Expenses, "Travel", Currency::USD);
+        let posting = |account, amount| Posting { account, amount };
+        let row = |id: &str, date: &str, source, postings| Transaction {
+            id: id.into(),
+            at: day(date).0.at(12, 0, 0, 0),
+            payee: String::new(),
+            note: String::new(),
+            source,
+            postings,
+        };
+        let entries = vec![
+            row(
+                "mixed",
+                "2026-12-02",
+                Source::Manual,
+                vec![
+                    posting(bank.clone(), -100),
+                    posting(food.clone(), 100),
+                    posting(foreign_bank.clone(), -300),
+                    posting(travel.clone(), 300),
+                ],
+            ),
+            row(
+                "refund",
+                "2026-12-01",
+                Source::Manual,
+                vec![
+                    posting(foreign_bank.clone(), 20),
+                    posting(travel.clone(), -20),
+                ],
+            ),
+            row(
+                "zero",
+                "2026-12-03",
+                Source::Manual,
+                vec![posting(food.clone(), 10), posting(food.clone(), -10)],
+            ),
+            row(
+                "investment",
+                "2026-12-03",
+                Source::Investment {
+                    trade_id: "unknown".into(),
+                },
+                vec![posting(bank, -7), posting(food, 7)],
+            ),
+        ];
+        for entry in &entries {
+            entry.validate().unwrap();
+        }
+        let (manifest, snapshot, selection) = finance_fixture(entries, Vec::new());
+        let detail = snapshot
+            .finance_detail(
+                selection,
+                Kind::SpendingRecords,
+                &PageRequest {
+                    offset: 0,
+                    limit: 16,
+                },
+            )
+            .unwrap();
+        detail.check(&manifest, "2026-12-03").unwrap();
+        assert_eq!(detail.page.total, 3);
+        assert!(
+            matches!(&detail.page.items[0],ReviewFinanceRow::Transaction{id,minor,currency:ReviewCurrency::Cny,..} if id=="mixed" && minor=="100")
+        );
+        assert!(
+            matches!(&detail.page.items[1],ReviewFinanceRow::Transaction{id,minor,currency:ReviewCurrency::Usd,..} if id=="mixed" && minor=="300")
+        );
+        assert!(
+            matches!(&detail.page.items[2],ReviewFinanceRow::Transaction{id,minor,currency:ReviewCurrency::Usd,..} if id=="refund" && minor=="-20")
+        );
+        let finance = snapshot.finance.as_ref().unwrap();
+        let periods = Periods::new(selection, snapshot.today, snapshot.week_start);
+        let target = ReviewFinanceTarget::Transaction {
+            kind: Kind::SpendingRecords,
+            id: "refund".into(),
+            day: "2026-12-01".into(),
+            currency: ReviewCurrency::Usd,
+        };
+        assert!(finance.target_available(selection, &periods, &target, Lang::En));
     }
 }

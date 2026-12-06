@@ -630,7 +630,7 @@ caption), `text`, `list`, and the following visual summaries.
 | Node | Fields and meaning |
 |---|---|
 | `bars` | `items`: each has `label`, numeric `value` and `max`, and formatted `display` |
-| `progress` | `label`, numeric `value` and `max`; optional `over` must agree with `value > max` |
+| `progress` | `label`, numeric `value` and `max`; optional `over` must agree with `value > max`; optional `display` replaces the numeric caption; `marker:{value,label}` marks a named reference within 0–max |
 | `dots-head` | `days`: one to seven column labels |
 | `dots` | `label`, one to seven integral `values` (0–99), `summary`; optional matching `days`, `unit`, `showCount` and comparison `vs` |
 | `sparkline` | `label`, optional `unit`, 2–90 consecutive `{day,value}` points; `null` is missing |
@@ -640,7 +640,10 @@ caption), `text`, `list`, and the following visual summaries.
 Chart numbers must be finite and at most 10¹² in magnitude, with maxima at least
 0.000001. Bars reject a value above their maximum. Progress can exceed its
 maximum: the track fills once and native accessibility reports the actual
-value and limit. Dots include each count and day in their accessible name,
+value and limit, or the supplied exact display string for normalized geometry.
+A reference marker is rendered on the same track with its visible and
+accessible label; extensions can show exact budget usage and calendar pacing
+without converting unbounded money into an imprecise chart number. Dots include each count and day in their accessible name,
 even when counts are not printed in the cells. On compact or large-text
 layouts the visual rows stack instead of clipping their labels and marks.
 Sparklines use consecutive civil days with explicit missing observations and
@@ -837,7 +840,7 @@ native authoring flow from the remaining planned runtime contributions.
   Widening or changing a task requires a fresh grant. A separate owner tap
   may prepare a normal record draft.
 - **Selected-period Review composition.** A page declares
-  `inputs.review:{max_back,sections}` with `read-review` default off,
+  `inputs.review:{max_back,sections,finance_details?}` with `read-review` default off,
   up to 120 preceding calendar weeks/months and exact finance, health,
   events, notes sections. The `review-summary` query takes
   `selection:{period,back,currency}` in extension pages, declared
@@ -845,7 +848,8 @@ native authoring flow from the remaining planned runtime contributions.
   current and previous comparable finance dates, full prior body/event
   dates, and null for each undeclared section. Complete domain totals,
   previous counts, bounded category projections with account identity,
-  checked monthly cash-flow buckets and exact CNY net-worth
+  wide exact signed minor-unit strings for income/spending, checked monthly
+  cash-flow buckets and exact CNY net-worth
   attribution come from the ledger; missing rates suppress partial
   attribution. Health keeps measured-day nutrition and Garmin averages,
   trailing weight trends, calorie goal, explicit null chart gaps and coverage.
@@ -863,10 +867,22 @@ native authoring flow from the remaining planned runtime contributions.
   `open-review-category` and `open-review-day` commands validate the
   corresponding section, period and confirmed record before opening native
   drill-downs. The focused day route preserves the Records provider.
-  `open-review` retains advanced native charts/editors, event contribution
-  mounts, notes and fact-filled AI reading with consent and citation checks.
-  Schema 41 records the detail package contract; increasing Review history
-  or adding sections requires a fresh grant.
+  `finance_details:true` explicitly widens the finance grant to complete
+  paged categories and selected-period holding/transaction rows. The
+  `review-finance-detail` query takes selection, kind and ordinary page request
+  (1–16 rows); result echoes exact dates, kind, status and total. Category
+  presence is explicit even at net zero. Investment and bookkeeping rows use
+  the same native checked CNY attribution; missing or unavailable attribution
+  yields no partial rows. Ordinary income and spending rows exclude
+  investment sources, retain native currency and are distinct from converted
+  CNY attribution. `open-review-finance` is a direct
+  current owner action: native validates the selection and fresh target
+  membership before opening budget, spending, dated trend, missing-rate,
+  holding and confirmed-record utilities. No direct writes. `open-review`
+  retains native recovery, Body/Events advanced workflows, notes and
+  fact-filled AI reading with consent and citation checks.
+  Schema 42 records the paged detail contract; increasing Review history,
+  adding sections or enabling finance_details requires a fresh grant.
 - **Read-only public source tasks.** Declare up to four `source_tasks`
   with the default-off `source-tasks` permission. The current source
   `public-search` uses the already configured owner-owned Brave Search key

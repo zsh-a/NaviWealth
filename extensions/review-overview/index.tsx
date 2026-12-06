@@ -1,3 +1,5 @@
+import { breakdown } from "./finance-breakdown";
+import { breakdownAction, payload, utilityTarget } from "./finance-target";
 import { changed, detail, MAX_BACK, matches, type Selection, selected } from "./selection";
 import { ReviewDenied, ReviewPage } from "./views";
 
@@ -12,11 +14,6 @@ function command(command: NaviExtension.Command): NaviExtension.Output {
   return { effect: { type: "command", command } };
 }
 
-function payload(event: { payload?: NaviExtension.Json }): Record<string, NaviExtension.Json> {
-  const value = event.payload;
-  return typeof value === "object" && value !== null && !Array.isArray(value) ? value : {};
-}
-
 export function handle(request: NaviExtension.Invocation): NaviExtension.InvocationResult {
   if (request.type !== "view" || request.slot !== "extension-page") {
     throw new Error("Unsupported invocation");
@@ -26,6 +23,9 @@ export function handle(request: NaviExtension.Invocation): NaviExtension.Invocat
     return { views: [{ slot, view: ReviewDenied() }] };
   }
   const feature = detail(api.scope);
+  if (feature?.route === "finance-breakdown") {
+    return breakdown(api, slot, feature);
+  }
   const selection = selected(api.state, feature?.selection);
   const event = api.event;
   if (event?.type === "action") {
@@ -45,7 +45,7 @@ export function handle(request: NaviExtension.Invocation): NaviExtension.Invocat
         selection,
       });
     }
-    if (event.id === "open-native" && feature) {
+    if (event.id === "open-native" && feature && feature.route !== "finance") {
       return command({ type: "open-review", area: feature.route, selection });
     }
     const data = payload(event);
@@ -56,12 +56,19 @@ export function handle(request: NaviExtension.Invocation): NaviExtension.Invocat
     ) {
       return query({ ...selection, period: "month", back: data.back }, api.state);
     }
-    if (
-      event.id.startsWith("category-") &&
-      feature?.route === "finance" &&
-      typeof data.account === "string"
-    ) {
-      return command({ type: "open-review-category", selection, category: data.account });
+    if (feature?.route === "finance") {
+      const kind = breakdownAction(event.id);
+      if (kind) {
+        return command({
+          type: "open-page",
+          route: "finance-breakdown",
+          params: { ...selection, kind },
+        });
+      }
+      const target = utilityTarget(event.id);
+      if (target) {
+        return command({ type: "open-review-finance", selection, target });
+      }
     }
     if (event.id.startsWith("day-") && feature?.route === "body" && typeof data.day === "string") {
       return command({ type: "open-review-day", selection, day: data.day });

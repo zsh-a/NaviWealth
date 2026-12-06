@@ -490,7 +490,10 @@ only those typed sections, with complete native totals, exact minor-unit
 strings, measured-day averages, explicit missing values, a comparable
 finance interval and the full prior health/event period. The native
 calculation remains the authority; no script gets raw finance or health
-record lists from this query.
+record lists from this query. A package may explicitly add `finance_details:true`
+under that same declaration. This widens the owner-reviewed grant to paged
+category identities, holdings and selected income/spending/bookkeeping record projections;
+updating from summary-only requires fresh authorization.
 
 Same-package Finance, Body and Events routes receive the exact selection.
 Finance displays category comparisons and monthly cash flow, with source/use
@@ -507,10 +510,21 @@ measured-day records before opening native record detail/edit workflows.
 Calendar day actions are generic accepted-view buttons, not callbacks into
 arbitrary script; marks also work for weight-only days with no intake value.
 The focused Records route does not change the selected Records provider.
-The `open-review` command still opens advanced native Finance, Body, Events,
-notes or AI reading at the same selection. Native holding attribution,
-budget editing, Garmin sync, other extensions' Review contributions and
-fact-filled consent-bound reading retain their existing entry points.
+Finance's same-package breakdown route pages complete category lists and
+investment/opening/adjustment attribution rows through `review-finance-detail`.
+The complete summary is independent of page size, and net-zero recorded
+categories are distinct from absent categories. Ordinary income and spending
+record rows exclude investment sources and retain their native currency; they
+are not a converted attribution subtotal.
+Missing rates suppress partial CNY attribution. The provider organizes budget
+progress with an exact caption and calendar-paced reference marker, and the
+six economic/bookkeeping contributions; `open-review-finance`
+validates the exact selected period and current object before opening the native
+budget editor, spending list, dated asset trend, missing FX, holding or record
+workflow. No separate native Finance detail page is needed by the provider.
+The `open-review` command retains native recovery and advanced Body, Events,
+notes and AI reading at the same selection. Garmin sync, other extensions'
+Review contributions and fact-filled consent-bound reading remain native.
 Back returns to the extension detail and overview with the selection intact.
 The extension is installable/selectable; native Review remains the default
 and recovery provider until full feature coverage and device acceptance.

@@ -1,16 +1,19 @@
-//! Bounded, aggregate native Review projections. No raw ledger, meal or
-//! event rows are exposed through this contract.
+//! Bounded native Review projections, including separately declared finance
+//! details. No arbitrary ledger, meal or event queries are exposed.
+
+use std::collections::BTreeSet;
 
 use jiff::{Span, civil::Date};
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    Manifest, PageTab, Scope,
+    Manifest, Page, PageTab, Scope,
     io::{civil, exact_integer, required_nullable},
+    portfolio::valid_portfolio_id,
 };
 
 /// Maximum compact JSON for a complete native Review. The conservative
-/// schema-wide bound is 155,869 bytes: finance 49,862, health 4,439,
+/// schema-wide bound is 156,909 bytes: finance 50,902, health 4,439,
 /// events 48,222, notes 53,083, plus header and delimiters. This includes
 /// four-byte Unicode labels, six-byte escaped note controls, maximal exact
 /// amounts/counts and an overestimate for floats and invalid combinations.
@@ -55,6 +58,8 @@ pub enum ReviewArea {
 pub struct ReviewSpec {
     pub max_back: u16,
     pub sections: Vec<ReviewSection>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub finance_details: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -70,6 +75,85 @@ pub struct ReviewSelection {
 pub struct ReviewSpan {
     pub from: String,
     pub to: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ReviewFinanceDetailKind {
+    SpendingCategories,
+    IncomeCategories,
+    Investment,
+    Openings,
+    Adjustments,
+    IncomeRecords,
+    SpendingRecords,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ReviewFinanceDetailStatus {
+    Complete,
+    NoRecords,
+    MissingRates,
+    Unavailable,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReviewFinanceDetail {
+    pub selection: ReviewSelection,
+    pub current: ReviewSpan,
+    pub previous: ReviewSpan,
+    pub previous_full: ReviewSpan,
+    pub kind: ReviewFinanceDetailKind,
+    pub status: ReviewFinanceDetailStatus,
+    pub page: Page<ReviewFinanceRow>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "kebab-case", deny_unknown_fields)]
+pub enum ReviewFinanceRow {
+    Category {
+        account: String,
+        name: String,
+        current_minor: String,
+        previous_minor: String,
+        current_present: bool,
+        previous_present: bool,
+    },
+    Holding {
+        #[serde(deserialize_with = "required_nullable")]
+        id: Option<String>,
+        name: String,
+        minor: String,
+    },
+    Transaction {
+        id: String,
+        day: String,
+        title: String,
+        minor: String,
+        currency: ReviewCurrency,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "kebab-case", deny_unknown_fields)]
+pub enum ReviewFinanceTarget {
+    Budget,
+    Spending,
+    Trend,
+    ExchangeRate {
+        currency: ReviewCurrency,
+    },
+    Holding {
+        id: String,
+    },
+    Transaction {
+        kind: ReviewFinanceDetailKind,
+        id: String,
+        day: String,
+        currency: ReviewCurrency,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -285,6 +369,18 @@ impl ReviewSpec {
         {
             return Err("review spec needs distinct sections and max_back 0–120".into());
         }
+        if self.finance_details {
+            self.check_finance_details()?;
+        }
+        Ok(())
+    }
+
+    pub fn check_finance_details(&self) -> Result<(), String> {
+        if !self.finance_details || !self.sections.contains(&ReviewSection::Finance) {
+            return Err(
+                "Review finance details require explicit declaration and Finance section".into(),
+            );
+        }
         Ok(())
     }
 
@@ -394,12 +490,18 @@ pub(crate) fn valid_review_category(account: &str) -> bool {
 
 /// Check calendar windows without knowing the owner's week-start preference.
 /// Either locale convention is accepted, but all three spans must agree.
-fn check_spans(summary: &ReviewSummary, today: Date) -> Result<(Date, Date, u32), String> {
-    let current = summary.current.dates()?;
-    let previous = summary.previous.dates()?;
-    let previous_full = summary.previous_full.dates()?;
+fn check_spans(
+    selection: ReviewSelection,
+    current: &ReviewSpan,
+    previous: &ReviewSpan,
+    previous_full: &ReviewSpan,
+    today: Date,
+) -> Result<(Date, Date, u32), String> {
+    let current = current.dates()?;
+    let previous = previous.dates()?;
+    let previous_full = previous_full.dates()?;
     let (first, last, previous_first) = period_bounds(
-        summary.selection,
+        selection,
         today,
         current.0.weekday().to_monday_zero_offset(),
     )?;
@@ -428,16 +530,176 @@ fn amount(value: &str) -> Result<i128, String> {
     Ok(i128::from(value.parse::<i64>().expect("checked exact i64")))
 }
 
+/// Native period flow sums accumulate in i128 to preserve exact totals
+/// across many independently valid i64 postings.
+fn flow_amount(value: &str) -> Result<i128, String> {
+    value
+        .parse::<i128>()
+        .ok()
+        .filter(|amount| amount.to_string() == value)
+        .ok_or_else(|| "Review flow amount must be canonical signed i128 minor units".into())
+}
+
 fn bounded_text(text: &str, max: usize, allow_empty: bool) -> bool {
     (allow_empty || !text.trim().is_empty())
         && text.chars().count() <= max
         && !text.chars().any(char::is_control)
 }
 
+impl ReviewFinanceDetailKind {
+    fn is_category(self) -> bool {
+        matches!(self, Self::SpendingCategories | Self::IncomeCategories)
+    }
+
+    fn is_native_flow_records(self) -> bool {
+        matches!(self, Self::IncomeRecords | Self::SpendingRecords)
+    }
+
+    fn is_transaction(self) -> bool {
+        self.is_native_flow_records() || matches!(self, Self::Openings | Self::Adjustments)
+    }
+
+    fn check_transaction(
+        self,
+        id: &str,
+        day: &str,
+        currency: ReviewCurrency,
+    ) -> Result<(), String> {
+        if !self.is_transaction()
+            || !valid_portfolio_id(id)
+            || civil(day).is_none()
+            || (!self.is_native_flow_records() && currency != ReviewCurrency::Cny)
+        {
+            return Err("invalid native Review transaction identity, kind or currency".into());
+        }
+        Ok(())
+    }
+}
+
+impl ReviewFinanceDetail {
+    pub fn check(&self, manifest: &Manifest, today: &str) -> Result<(), String> {
+        let spec = manifest
+            .inputs
+            .review
+            .as_ref()
+            .ok_or("missing Review input spec")?;
+        spec.check_finance_details()?;
+        spec.check_selection(&self.selection)?;
+        let (from, to, _) = check_spans(
+            self.selection,
+            &self.current,
+            &self.previous,
+            &self.previous_full,
+            civil(today).ok_or("invalid Review origin day")?,
+        )?;
+        self.page.check()?;
+        if self.status != ReviewFinanceDetailStatus::Complete {
+            if self.kind.is_category() || self.kind.is_native_flow_records() || self.page.total != 0
+            {
+                return Err("Review finance detail status disagrees with its kind or page".into());
+            }
+            return Ok(());
+        }
+        let mut category_ids = BTreeSet::new();
+        let mut holding_ids = BTreeSet::new();
+        let mut transaction_ids = Vec::new();
+        for row in &self.page.items {
+            match row {
+                ReviewFinanceRow::Category {
+                    account,
+                    name,
+                    current_minor,
+                    previous_minor,
+                    current_present,
+                    previous_present,
+                } if self.kind.is_category() => {
+                    let current = flow_amount(current_minor)?;
+                    let previous = flow_amount(previous_minor)?;
+                    if !valid_review_category(account)
+                        || !bounded_text(name, 160, false)
+                        || !category_ids.insert(account)
+                        || (!current_present && !previous_present)
+                        || (!current_present && current != 0)
+                        || (!previous_present && previous != 0)
+                    {
+                        return Err("invalid or duplicate Review finance category".into());
+                    }
+                }
+                ReviewFinanceRow::Holding { id, name, minor }
+                    if self.kind == ReviewFinanceDetailKind::Investment =>
+                {
+                    if !bounded_text(name, 160, false)
+                        || id
+                            .as_ref()
+                            .is_some_and(|id| !valid_portfolio_id(id) || !holding_ids.insert(id))
+                    {
+                        return Err("invalid or duplicate Review finance holding".into());
+                    }
+                    if amount(minor)? == 0 {
+                        return Err("Review finance holding contribution must be nonzero".into());
+                    }
+                }
+                ReviewFinanceRow::Transaction {
+                    id,
+                    day,
+                    title,
+                    minor,
+                    currency,
+                } if self.kind.is_transaction() => {
+                    self.kind.check_transaction(id, day, *currency)?;
+                    if !bounded_text(title, 160, false)
+                        || !civil(day).is_some_and(|day| (from..=to).contains(&day))
+                        || transaction_ids.contains(&(id, *currency))
+                    {
+                        return Err("invalid or duplicate Review finance transaction".into());
+                    }
+                    transaction_ids.push((id, *currency));
+                    let minor = if self.kind.is_native_flow_records() {
+                        flow_amount(minor)?
+                    } else {
+                        amount(minor)?
+                    };
+                    if minor == 0 {
+                        return Err("Review finance transaction amount must be nonzero".into());
+                    }
+                }
+                _ => return Err("Review finance row does not match its declared kind".into()),
+            }
+        }
+        Ok(())
+    }
+}
+
+impl ReviewFinanceTarget {
+    pub(crate) fn check(&self, selection: ReviewSelection) -> Result<(), String> {
+        match self {
+            Self::Budget
+                if selection.period != ReviewPeriod::Month
+                    || selection.currency != ReviewCurrency::Cny =>
+            {
+                Err("Review budget needs monthly CNY selection".into())
+            }
+            Self::ExchangeRate {
+                currency: ReviewCurrency::Cny,
+            } => Err("CNY has no foreign exchange rate".into()),
+            Self::Holding { id } if !valid_portfolio_id(id) => {
+                Err("invalid native holding identity".into())
+            }
+            Self::Transaction {
+                kind,
+                id,
+                day,
+                currency,
+            } => kind.check_transaction(id, day, *currency),
+            _ => Ok(()),
+        }
+    }
+}
+
 impl ReviewFlow {
     fn check(&self) -> Result<(), String> {
-        amount(&self.current_minor)?;
-        amount(&self.previous_minor)?;
+        flow_amount(&self.current_minor)?;
+        flow_amount(&self.previous_minor)?;
         if self.categories.len() != self.category_count.min(12) as usize {
             return Err(
                 "Review categories must contain the bounded projection of their count".into(),
@@ -452,8 +714,8 @@ impl ReviewFlow {
             {
                 return Err("invalid Review category label".into());
             }
-            amount(&category.current_minor)?;
-            amount(&category.previous_minor)?;
+            flow_amount(&category.current_minor)?;
+            flow_amount(&category.previous_minor)?;
         }
         Ok(())
     }
@@ -736,8 +998,13 @@ impl ReviewSummary {
             .as_ref()
             .ok_or("missing Review input spec")?;
         spec.check_selection(&self.selection)?;
-        let (from, to, previous_days) =
-            check_spans(self, civil(today).ok_or("invalid Review origin day")?)?;
+        let (from, to, previous_days) = check_spans(
+            self.selection,
+            &self.current,
+            &self.previous,
+            &self.previous_full,
+            civil(today).ok_or("invalid Review origin day")?,
+        )?;
         for (section, present) in [
             (ReviewSection::Finance, self.finance.is_some()),
             (ReviewSection::Health, self.health.is_some()),
@@ -804,13 +1071,15 @@ pub(crate) mod tests {
         summary.previous.to = "2026-11-30".into();
         let finance = summary.finance.as_mut().unwrap();
         for flow in [&mut finance.spending, &mut finance.income] {
+            flow.current_minor = i128::MIN.to_string();
+            flow.previous_minor = i128::MIN.to_string();
             flow.category_count = 12;
             flow.categories = (0..12)
                 .map(|index| ReviewCategory {
                     name: "🌿".repeat(160),
                     account: format!("{}{:02}", "🌿".repeat(254), index),
-                    current_minor: i64::MIN.to_string(),
-                    previous_minor: i64::MIN.to_string(),
+                    current_minor: i128::MIN.to_string(),
+                    previous_minor: i128::MIN.to_string(),
                 })
                 .collect();
         }
@@ -910,6 +1179,463 @@ pub(crate) mod tests {
                     Slot::ExtensionPage
                 )
                 .is_err()
+        );
+    }
+
+    fn detail_manifest() -> Manifest {
+        let mut manifest = manifest();
+        manifest.inputs.review.as_mut().unwrap().finance_details = true;
+        manifest
+    }
+
+    fn finance_detail(kind: ReviewFinanceDetailKind, row: ReviewFinanceRow) -> ReviewFinanceDetail {
+        let summary = summary();
+        ReviewFinanceDetail {
+            selection: summary.selection,
+            current: summary.current,
+            previous: summary.previous,
+            previous_full: summary.previous_full,
+            kind,
+            status: ReviewFinanceDetailStatus::Complete,
+            page: Page {
+                offset: 0,
+                limit: 16,
+                total: 1,
+                items: vec![row],
+            },
+        }
+    }
+
+    fn category_row() -> ReviewFinanceRow {
+        ReviewFinanceRow::Category {
+            account: "支出:餐饮".into(),
+            name: "餐饮".into(),
+            current_minor: "0".into(),
+            previous_minor: "100".into(),
+            current_present: true,
+            previous_present: true,
+        }
+    }
+
+    fn transaction_row(id: &str, currency: ReviewCurrency) -> ReviewFinanceRow {
+        ReviewFinanceRow::Transaction {
+            id: id.into(),
+            day: "2026-12-05".into(),
+            title: "Salary".into(),
+            minor: "9007199254740993".into(),
+            currency,
+        }
+    }
+
+    #[test]
+    fn advanced_finance_pages_validate_exact_kind_dates_status_and_identities() {
+        let manifest = detail_manifest();
+        let good = finance_detail(ReviewFinanceDetailKind::SpendingCategories, category_row());
+        assert!(good.check(&manifest, "2026-12-05").is_ok());
+        let wire = serde_json::to_value(&good).unwrap();
+        for (pointer, invalid) in [
+            ("/kind", json!("investment")),
+            ("/status", json!("no-records")),
+            ("/page/total", json!(2)),
+            ("/page/items/0/current_minor", json!("01")),
+            ("/page/items/0/previous_present", json!(false)),
+            ("/page/items/0/account", json!("")),
+            ("/previous/to", json!("2026-11-06")),
+        ] {
+            let mut value = wire.clone();
+            *value.pointer_mut(pointer).unwrap() = invalid;
+            assert!(
+                serde_json::from_value::<ReviewFinanceDetail>(value)
+                    .unwrap()
+                    .check(&manifest, "2026-12-05")
+                    .is_err(),
+                "{pointer}"
+            );
+        }
+        let mut duplicate = good.clone();
+        duplicate.page.total = 2;
+        duplicate.page.items.push(category_row());
+        assert!(duplicate.check(&manifest, "2026-12-05").is_err());
+        let mut zero_present = good;
+        if let ReviewFinanceRow::Category {
+            current_present,
+            previous_present,
+            previous_minor,
+            ..
+        } = &mut zero_present.page.items[0]
+        {
+            *current_present = false;
+            *previous_present = false;
+            *previous_minor = "0".into();
+        }
+        assert!(zero_present.check(&manifest, "2026-12-05").is_err());
+        for row in [
+            finance_detail(
+                ReviewFinanceDetailKind::Investment,
+                ReviewFinanceRow::Holding {
+                    id: None,
+                    name: "Other".into(),
+                    minor: "0".into(),
+                },
+            ),
+            finance_detail(
+                ReviewFinanceDetailKind::IncomeRecords,
+                ReviewFinanceRow::Transaction {
+                    id: "tx".into(),
+                    day: "2026-12-05".into(),
+                    title: "Salary".into(),
+                    minor: "0".into(),
+                    currency: ReviewCurrency::Cny,
+                },
+            ),
+            finance_detail(
+                ReviewFinanceDetailKind::Adjustments,
+                ReviewFinanceRow::Transaction {
+                    id: "tx".into(),
+                    day: "2026-12-05".into(),
+                    title: "Correction".into(),
+                    minor: "0".into(),
+                    currency: ReviewCurrency::Cny,
+                },
+            ),
+        ] {
+            assert!(row.check(&manifest, "2026-12-05").is_err());
+        }
+        let mut empty = finance_detail(
+            ReviewFinanceDetailKind::Investment,
+            ReviewFinanceRow::Holding {
+                id: None,
+                name: "Other".into(),
+                minor: "-10".into(),
+            },
+        );
+        assert!(empty.check(&manifest, "2026-12-05").is_ok());
+        empty.page.total = 0;
+        empty.page.items.clear();
+        empty.status = ReviewFinanceDetailStatus::MissingRates;
+        assert!(empty.check(&manifest, "2026-12-05").is_ok());
+        empty.kind = ReviewFinanceDetailKind::IncomeRecords;
+        assert!(empty.check(&manifest, "2026-12-05").is_err());
+        let mut txn = finance_detail(
+            ReviewFinanceDetailKind::IncomeRecords,
+            transaction_row("tx", ReviewCurrency::Cny),
+        );
+        txn.page.total = 2;
+        txn.page
+            .items
+            .push(transaction_row("tx", ReviewCurrency::Usd));
+        assert!(txn.check(&manifest, "2026-12-05").is_ok());
+        txn.page.items[1] = transaction_row("tx", ReviewCurrency::Cny);
+        assert!(txn.check(&manifest, "2026-12-05").is_err());
+        txn.page.items.truncate(1);
+        txn.page.total = 1;
+        txn.kind = ReviewFinanceDetailKind::Openings;
+        assert!(txn.check(&manifest, "2026-12-05").is_ok());
+        txn.page.items[0] = transaction_row("tx", ReviewCurrency::Usd);
+        assert!(txn.check(&manifest, "2026-12-05").is_err());
+        txn.page.items[0] = transaction_row("tx", ReviewCurrency::Cny);
+        if let ReviewFinanceRow::Transaction { day, .. } = &mut txn.page.items[0] {
+            *day = "2026-12-06".into();
+        }
+        assert!(txn.check(&manifest, "2026-12-05").is_err());
+        let mut holding = finance_detail(
+            ReviewFinanceDetailKind::Investment,
+            ReviewFinanceRow::Holding {
+                id: Some("asset-id".into()),
+                name: "Investment".into(),
+                minor: "1".into(),
+            },
+        );
+        holding.page.total = 2;
+        holding.page.items.push(holding.page.items[0].clone());
+        assert!(holding.check(&manifest, "2026-12-05").is_err());
+        let mut wire = serde_json::to_value(&holding).unwrap();
+        wire["page"]["items"][0]
+            .as_object_mut()
+            .unwrap()
+            .remove("id");
+        assert!(serde_json::from_value::<ReviewFinanceDetail>(wire).is_err());
+    }
+
+    #[test]
+    fn period_flows_and_income_rows_preserve_i128_while_cny_attribution_is_i64() {
+        let manifest = detail_manifest();
+        let mut summary = summary();
+        let huge = i128::MAX.to_string();
+        let flow = &mut summary.finance.as_mut().unwrap().income;
+        flow.current_minor = huge.clone();
+        flow.previous_minor = i128::MIN.to_string();
+        assert!(summary.check(&manifest, "2026-12-05").is_ok());
+        let mut category =
+            finance_detail(ReviewFinanceDetailKind::IncomeCategories, category_row());
+        if let ReviewFinanceRow::Category { current_minor, .. } = &mut category.page.items[0] {
+            *current_minor = huge.clone();
+        }
+        assert!(category.check(&manifest, "2026-12-05").is_ok());
+        let mut income = finance_detail(
+            ReviewFinanceDetailKind::IncomeRecords,
+            transaction_row("tx", ReviewCurrency::Cny),
+        );
+        if let ReviewFinanceRow::Transaction { minor, .. } = &mut income.page.items[0] {
+            *minor = huge.clone();
+        }
+        assert!(income.check(&manifest, "2026-12-05").is_ok());
+        income.kind = ReviewFinanceDetailKind::Adjustments;
+        assert!(income.check(&manifest, "2026-12-05").is_err());
+        for bad in [
+            "170141183460469231731687303715884105728",
+            "-170141183460469231731687303715884105729",
+            "-0",
+            "+1",
+            "01",
+            "1.0",
+        ] {
+            assert!(flow_amount(bad).is_err());
+        }
+    }
+
+    #[test]
+    fn spending_records_are_complete_cross_currency_exact_and_prefer_native_money() {
+        let manifest = detail_manifest();
+        let mut detail = finance_detail(
+            ReviewFinanceDetailKind::SpendingRecords,
+            transaction_row("tx", ReviewCurrency::Usd),
+        );
+        if let ReviewFinanceRow::Transaction { minor, .. } = &mut detail.page.items[0] {
+            *minor = i128::MIN.to_string();
+        }
+        detail
+            .page
+            .items
+            .push(transaction_row("tx", ReviewCurrency::Hkd));
+        detail.page.total = 2;
+        assert!(detail.check(&manifest, "2026-12-05").is_ok());
+        let action = Interaction::Action {
+            id: "open".into(),
+            payload: None,
+        };
+        let command = Effect::Command {
+            command: Command::OpenReviewFinance {
+                selection: detail.selection,
+                target: ReviewFinanceTarget::Transaction {
+                    kind: detail.kind,
+                    id: "tx".into(),
+                    day: "2026-12-05".into(),
+                    currency: ReviewCurrency::Usd,
+                },
+            },
+        };
+        let inputs = Inputs {
+            today: "2026-12-05".into(),
+            scope: Scope::Page,
+            ..Default::default()
+        };
+        assert!(
+            command
+                .check_context(&manifest, &[Permission::ReadReview], &inputs, Some(&action))
+                .is_ok()
+        );
+        detail.page.total = 0;
+        detail.page.items.clear();
+        detail.status = ReviewFinanceDetailStatus::Unavailable;
+        assert!(detail.check(&manifest, "2026-12-05").is_err());
+    }
+
+    #[test]
+    fn advanced_finance_queries_and_targets_need_specific_opt_in_scope_and_grant() {
+        let ordinary = manifest();
+        let manifest = detail_manifest();
+        let grants = [Permission::ReadReview];
+        let summary = summary();
+        let selection = summary.selection;
+        let inputs = Inputs {
+            today: "2026-12-05".into(),
+            scope: Scope::Tab {
+                tab: PageTab::Review,
+            },
+            ..Default::default()
+        };
+        let query = Effect::Query {
+            id: "detail".into(),
+            query: Query::ReviewFinanceDetail {
+                selection,
+                kind: ReviewFinanceDetailKind::IncomeCategories,
+                page: crate::PageRequest {
+                    offset: 0,
+                    limit: 16,
+                },
+            },
+        };
+        let event = Interaction::QueryResult {
+            id: "detail".into(),
+            query: QueryKind::ReviewFinanceDetail,
+            value: serde_json::to_value(finance_detail(
+                ReviewFinanceDetailKind::SpendingCategories,
+                category_row(),
+            ))
+            .unwrap(),
+        };
+        assert!(
+            query
+                .check_context(&manifest, &grants, &inputs, None)
+                .is_ok()
+        );
+        assert!(
+            query
+                .check_context(&ordinary, &grants, &inputs, None)
+                .is_err()
+        );
+        assert!(query.check_context(&manifest, &[], &inputs, None).is_err());
+        assert!(
+            event
+                .check(&manifest, &grants, &inputs, Slot::ExtensionPage)
+                .is_ok()
+        );
+        assert!(
+            event
+                .check(&ordinary, &grants, &inputs, Slot::ExtensionPage)
+                .is_err()
+        );
+        assert!(
+            event
+                .check(&manifest, &[], &inputs, Slot::ExtensionPage)
+                .is_err()
+        );
+        let mut nonfinance = manifest.clone();
+        nonfinance.inputs.review.as_mut().unwrap().sections = vec![ReviewSection::Notes];
+        assert!(nonfinance.check().is_err());
+        let action = Interaction::Action {
+            id: "open".into(),
+            payload: None,
+        };
+        let check = |target: ReviewFinanceTarget, selection: ReviewSelection, allowed: bool| {
+            let effect = Effect::Command {
+                command: Command::OpenReviewFinance { selection, target },
+            };
+            assert_eq!(
+                effect
+                    .check_context(&manifest, &grants, &inputs, Some(&action))
+                    .is_ok(),
+                allowed
+            );
+            assert!(
+                effect
+                    .check_context(&ordinary, &grants, &inputs, Some(&action))
+                    .is_err()
+            );
+            assert!(
+                effect
+                    .check_context(&manifest, &[], &inputs, Some(&action))
+                    .is_err()
+            );
+            assert!(
+                effect
+                    .check_context(&manifest, &grants, &inputs, None)
+                    .is_err()
+            );
+            let wrongscope = Inputs {
+                scope: Scope::Tab {
+                    tab: PageTab::Assets,
+                },
+                ..inputs.clone()
+            };
+            assert!(
+                effect
+                    .check_context(&manifest, &grants, &wrongscope, Some(&action))
+                    .is_err()
+            );
+        };
+        for target in [
+            ReviewFinanceTarget::Budget,
+            ReviewFinanceTarget::Spending,
+            ReviewFinanceTarget::Trend,
+            ReviewFinanceTarget::ExchangeRate {
+                currency: ReviewCurrency::Usd,
+            },
+            ReviewFinanceTarget::Holding {
+                id: "holding".into(),
+            },
+        ] {
+            check(target, selection, true);
+        }
+        check(
+            ReviewFinanceTarget::Budget,
+            ReviewSelection {
+                period: ReviewPeriod::Week,
+                ..selection
+            },
+            false,
+        );
+        check(
+            ReviewFinanceTarget::Budget,
+            ReviewSelection {
+                currency: ReviewCurrency::Usd,
+                ..selection
+            },
+            false,
+        );
+        check(
+            ReviewFinanceTarget::ExchangeRate {
+                currency: ReviewCurrency::Cny,
+            },
+            selection,
+            false,
+        );
+        check(
+            ReviewFinanceTarget::Holding { id: "".into() },
+            selection,
+            false,
+        );
+        let txn = |kind, day: &str, currency| ReviewFinanceTarget::Transaction {
+            kind,
+            id: "tx".into(),
+            day: day.into(),
+            currency,
+        };
+        check(
+            txn(
+                ReviewFinanceDetailKind::IncomeRecords,
+                "2026-12-05",
+                ReviewCurrency::Usd,
+            ),
+            selection,
+            true,
+        );
+        check(
+            txn(
+                ReviewFinanceDetailKind::Adjustments,
+                "2026-12-05",
+                ReviewCurrency::Cny,
+            ),
+            selection,
+            true,
+        );
+        check(
+            txn(
+                ReviewFinanceDetailKind::Adjustments,
+                "2026-12-05",
+                ReviewCurrency::Usd,
+            ),
+            selection,
+            false,
+        );
+        check(
+            txn(
+                ReviewFinanceDetailKind::Investment,
+                "2026-12-05",
+                ReviewCurrency::Cny,
+            ),
+            selection,
+            false,
+        );
+        check(
+            txn(
+                ReviewFinanceDetailKind::IncomeRecords,
+                "2026-11-30",
+                ReviewCurrency::Cny,
+            ),
+            selection,
+            false,
         );
     }
 

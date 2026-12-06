@@ -79,6 +79,11 @@ pub enum View {
         /// Optional prototype flag. It must agree with the numeric comparison.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         over: Option<bool>,
+        /// Exact owner-facing text when numeric geometry is normalized.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        display: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        marker: Option<ProgressMarker>,
     },
     #[serde(rename = "dots-head")]
     DotsHead {
@@ -151,6 +156,14 @@ pub struct BarItem {
     /// The extension can add a unit or localized format; geometry and
     /// accessibility still use the typed numeric values.
     pub display: String,
+}
+
+/// A named reference point on the same scale as a progress bar.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ProgressMarker {
+    pub value: Number,
+    pub label: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -750,11 +763,24 @@ impl View {
                     value,
                     max,
                     over,
+                    display,
+                    marker,
                 } => {
                     label(name)?;
-                    let (value, max) = ratio(value, max)?;
-                    if over.is_some_and(|over| over != (value > max)) {
+                    let (value, maximum) = ratio(value, max)?;
+                    if over.is_some_and(|over| over != (value > maximum)) {
                         return Err("progress over flag contradicts its value".into());
+                    }
+                    if let Some(display) = display {
+                        label(display)?;
+                    }
+                    if let Some(marker) = marker {
+                        label(&marker.label)?;
+                        let (position, _) = ratio(&marker.value, max)?;
+                        if position > maximum {
+                            return Err("progress marker exceeds maximum".into());
+                        }
+                        count(budget, 1)?;
                     }
                     Ok(())
                 }
@@ -1139,6 +1165,33 @@ mod tests {
             panic!("card")
         };
         assert!(matches!(&children[0],View::Text{text} if text.contains("超出估算范围")));
+    }
+
+    #[test]
+    fn progress_display_and_reference_marker_use_validated_geometry() {
+        let valid = json!({"type":"progress","label":"Budget","value":10001,"max":10000,"over":true,"display":"175%","marker":{"value":4000,"label":"Day 12/30"}});
+        let check = |value| {
+            serde_json::from_value::<View>(value)
+                .map_err(|e| e.to_string())
+                .and_then(|v| v.check())
+        };
+        assert!(check(valid.clone()).is_ok());
+        for marker in [
+            json!({"value":10001,"label":"Out of scale"}),
+            json!({"value":-1,"label":"Before start"}),
+            json!({"value":4000,"label":""}),
+            json!({"value":4000,"label":"Day","extra":true}),
+        ] {
+            let mut invalid = valid.clone();
+            invalid["marker"] = marker;
+            assert!(check(invalid).is_err());
+        }
+        let mut invalid = valid.clone();
+        invalid["display"] = json!("");
+        assert!(check(invalid).is_err());
+        let mut invalid = valid;
+        invalid["value"] = json!(10000);
+        assert!(check(invalid).is_err());
     }
 
     #[test]

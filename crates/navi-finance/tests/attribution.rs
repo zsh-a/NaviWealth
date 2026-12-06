@@ -328,3 +328,39 @@ fn an_unpriced_holding_stays_at_cost_and_an_empty_period_is_all_zero() {
     assert!(a.holdings.is_empty() && a.corrections.is_empty());
     assert!(attribute(&book, &generated, &[], END, START).is_err());
 }
+
+#[test]
+fn complete_attribution_requires_representable_change_between_valid_endpoints() {
+    let wallet = cash("Wallet", Currency::CNY);
+    let magnitude = 6_000_000_000_000_000_000;
+    let entries = vec![
+        journal::opening(manual("prior", START), &wallet, -magnitude).unwrap(),
+        journal::receive(
+            manual("income", date(2026, 11, 1)),
+            &wallet,
+            &defaults::income("工资"),
+            magnitude,
+        )
+        .unwrap(),
+        journal::adjustment(manual("adjust", END), &wallet, magnitude).unwrap(),
+    ];
+    let book = Book::default();
+    assert_eq!(
+        book.overview_with_rates(&entries, START, &[])
+            .unwrap()
+            .snapshot
+            .net,
+        -magnitude
+    );
+    assert_eq!(
+        book.overview_with_rates(&entries, END, &[])
+            .unwrap()
+            .snapshot
+            .net,
+        magnitude
+    );
+    assert!(matches!(
+        attribute(&book, &entries, &[], START, END),
+        Err(holdings::Error::Overflow)
+    ));
+}

@@ -490,20 +490,29 @@ fn render_inner(node: &Node, mount: Option<&controls::Mount>) -> AnyElement {
             .children(items.iter().cloned().map(bar))
             .into_element(),
         Node::Progress {
-            label, value, max, ..
+            label,
+            value,
+            max,
+            display,
+            marker,
+            ..
         } => {
             let current = number(value);
             let maximum = number(max);
             let over = current > maximum;
-            let exact = format!("{value} / {max}");
-            let spoken = if over {
-                format!(
-                    "{exact} · {}",
-                    crate::i18n::catalog::copy("Over limit", "已超出上限")
-                )
-            } else {
-                exact.clone()
-            };
+            let exact = display
+                .clone()
+                .unwrap_or_else(|| format!("{value} / {max}"));
+            let mut spoken = exact.clone();
+            if over {
+                spoken.push_str(" · ");
+                spoken.push_str(crate::i18n::catalog::copy("Over limit", "已超出上限"));
+            }
+            if let Some(marker) = marker {
+                spoken.push_str(" · ");
+                spoken.push_str(&marker.label);
+            }
+            let tint = if over { color::CAUTION } else { color::INK };
             view()
                 .gap_2()
                 .accessible(true)
@@ -519,15 +528,31 @@ fn render_inner(node: &Node, mount: Option<&controls::Mount>) -> AnyElement {
                     view()
                         .accessibility_elements_hidden(true)
                         .gap_2()
-                        .child(data_heading(
-                            label.clone(),
-                            exact,
-                            if over { color::CAUTION } else { color::INK },
-                        ))
-                        .child(track(
-                            (current / maximum).min(1.0),
-                            if over { color::CAUTION } else { color::INK },
-                        )),
+                        .child(data_heading(label.clone(), exact, tint))
+                        .child(
+                            view()
+                                .relative()
+                                .child(track((current / maximum).min(1.0), tint))
+                                .children(marker.as_ref().map(|marker| {
+                                    let fraction =
+                                        (number(&marker.value) / maximum).clamp(0.02, 0.98);
+                                    view()
+                                        .absolute()
+                                        .top(px(-2.0))
+                                        .bottom(px(-2.0))
+                                        .left(relative(fraction as f32))
+                                        .w(px(2.0))
+                                        .rounded_full()
+                                        .bg(color::INK)
+                                        .opacity(0.65)
+                                        .test_id("extension-progress-marker")
+                                })),
+                        )
+                        .children(marker.as_ref().map(|marker| {
+                            text(marker.label.clone())
+                                .typo(Type::Caption)
+                                .text_color(color::MUTED)
+                        })),
                 )
                 .into_element()
         }

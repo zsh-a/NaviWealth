@@ -123,6 +123,54 @@ fn typed_charts_render_from_an_imported_today_package_and_are_read_only() -> Res
 }
 
 #[test]
+fn normalized_progress_retains_exact_display_and_reference_geometry() -> Result<(), String> {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
+    open_extensions(&mut app)?;
+    pick_package(
+        &mut app,
+        "progress-reference",
+        "Progress reference",
+        vec![slot(json!({
+            "type":"progress","label":"Budget used","value":10001,"max":10000,"over":true,
+            "display":"175%","marker":{"value":4000,"label":"Day 12/30"}
+        }))],
+    )?;
+    app.wait_for("text:Review extension")?;
+    app.press("Install and enable")?;
+    app.wait_for("text:Progress reference")?;
+    app.press("label:Back")?;
+    app.press("label:Back")?;
+    let selector = "label:Budget used";
+    app.wait_for(selector)?;
+    let progress = app.screen().accessibility(Some(selector))?.unwrap();
+    assert_eq!(progress.role, Some(AccessibilityRole::Progressbar));
+    assert_eq!(
+        progress.value.as_deref(),
+        Some("175% · Over limit · Day 12/30")
+    );
+    for (width, scale) in [(390.0, 1.0), (320.0, 1.8)] {
+        app.set_viewport(Size::new(Points(width), Points(1700.0)))?;
+        app.set_environment("progress text scale", |e| e.font_scale = scale)?;
+        let bounds = |part: &str| -> Result<_, String> {
+            Ok(app
+                .screen()
+                .layout(&format!("{selector} >> id:{part}"))?
+                .expect("progress component")
+                .bounds)
+        };
+        let track = bounds("extension-chart-track")?;
+        let fill = bounds("extension-chart-fill")?;
+        let marker = bounds("extension-progress-marker")?;
+        assert!(track.size.width.0 > 30.0 && track.origin.x.0 + track.size.width.0 <= width + 0.1);
+        assert!((fill.size.width.0 / track.size.width.0 - 1.0).abs() < 0.02);
+        assert!(((marker.origin.x.0 - track.origin.x.0) / track.size.width.0 - 0.4).abs() < 0.02);
+        assert!(marker.size.height.0 >= track.size.height.0);
+    }
+    Ok(())
+}
+
+#[test]
 fn malformed_chart_packages_fail_review_before_installation() -> Result<(), String> {
     let dir = tempfile::tempdir().unwrap();
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);

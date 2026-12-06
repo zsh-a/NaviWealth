@@ -1,5 +1,6 @@
 // biome-ignore lint/correctness/noUnusedImports: NSH transforms native JSX into NaviUI.h calls.
 import * as NaviUI from "../sdk/ui";
+import { Budget } from "./budget";
 import { CashFlow } from "./cashflow";
 import { chartMinor, flowAmount, money, short, signedMoney, span } from "./format";
 
@@ -27,27 +28,48 @@ function NetWorth({ net }: { net: NaviExtension.ReviewNetWorth }): JSX.Element {
     return (
       <card title="净资产变化（CNY）">
         <text text={netReason(net)} />
+        {net.status === "missing-rates" &&
+          net.currencies
+            .filter((currency) => currency !== "CNY")
+            .map((currency) => (
+              <button
+                label={`查看 ${currency} 汇率`}
+                action={`open-fx-${currency.toLowerCase()}`}
+              />
+            ))}
       </card>
     );
   }
   const c = net.contributions;
-  const components = [
+  const group = (rows: [string, string][]) => ({
+    total: signedMoney(rows.reduce((sum, [, minor]) => sum + BigInt(minor), 0n).toString(), "CNY"),
+    rows: rows.map(([title, minor]) => ({ title, value: signedMoney(minor, "CNY") })),
+  });
+  const economic = group([
     ["收入", c.income_minor],
     ["支出", c.spending_minor],
     ["投资收益", c.investment_minor],
+    ["汇率", c.exchange_minor],
+  ]);
+  const bookkeeping = group([
     ["期初录入", c.openings_minor],
     ["余额调整", c.adjustments_minor],
-    ["汇率", c.exchange_minor],
-  ].filter(([, minor]) => minor !== "0");
+  ]);
   return (
     <card title="净资产变化（CNY）">
       <metric value={signedMoney(net.change_minor, "CNY")} />
       <text text={`${money(net.start_minor, "CNY")} → ${money(net.end_minor, "CNY")}`} />
-      {components.length > 0 && (
-        <list
-          items={components.map(([title, minor]) => ({ title, value: signedMoney(minor, "CNY") }))}
-        />
-      )}
+      <text text={`经济变化 ${economic.total}`} />
+      <list items={economic.rows} />
+      <button label="查看各原币种普通收入记录" action="net-income-records" />
+      <button label="查看各原币种支出记录" action="open-spending-records" />
+      <button label="查看投资收益明细" action="open-investment" />
+      <text text={`账务调整 ${bookkeeping.total}`} />
+      <list items={bookkeeping.rows} />
+      <text text="期初录入与余额调整是账务变化，不是投资收益。" />
+      <button label="查看期初录入明细" action="open-openings" />
+      <button label="查看余额调整明细" action="open-adjustments" />
+      <button label="查看净资产趋势" action="open-trend" />
     </card>
   );
 }
@@ -63,7 +85,7 @@ function CategoryFlow({
   flow: NaviExtension.ReviewFlow;
   currency: NaviExtension.CurrencyCode;
 }): JSX.Element {
-  const rows = flow.categories.slice(0, 6);
+  const rows = flow.categories.slice(0, 3);
   const pairs = rows.flatMap((row) => [
     { label: `${short(row.name, 100)} · 本期`, minor: row.current_minor },
     { label: `${short(row.name, 100)} · 前期`, minor: row.previous_minor },
@@ -98,19 +120,19 @@ function CategoryFlow({
           }))}
         />
       )}
-      {rows.map(
-        (row, index) =>
-          actionPrefix === "spend" &&
-          row.current_minor !== "0" && (
-            <button
-              label={`查看分类 · ${short(row.name, 52)}`}
-              action={`category-${actionPrefix}-${index}`}
-              payload={{ account: row.account }}
-            />
-          ),
-      )}
+      {rows.length > 0 && <text text="这里显示分类净额；全部分类区分无记录与记录净额为零。" />}
       {flow.category_count > rows.length && (
-        <text text={`已列 ${rows.length} / ${flow.category_count} 类，完整分类见原生财务。`} />
+        <text text={`已列 ${rows.length} / ${flow.category_count} 类`} />
+      )}
+      <button
+        label={actionPrefix === "spend" ? "查看全部支出分类" : "查看全部收入分类"}
+        action={actionPrefix === "spend" ? "open-spending-categories" : "open-income-categories"}
+      />
+      {actionPrefix === "spend" && flow.current_records > 0 && (
+        <button label="查看本期支出记录" action="open-spending" />
+      )}
+      {actionPrefix === "income" && (
+        <button label="查看普通收入记录" action="open-income-records" />
       )}
     </card>
   );
@@ -174,9 +196,7 @@ export function FinanceDetail({
         flow={finance.spending}
         currency={currency}
       />
-      {finance.budget_minor !== null && (
-        <text text={`月预算 ${money(finance.budget_minor, "CNY")}`} />
-      )}
+      {summary.selection.period === "month" && currency === "CNY" && <Budget summary={summary} />}
       <CategoryFlow
         title="已记录收入"
         actionPrefix="income"
@@ -185,7 +205,6 @@ export function FinanceDetail({
       />
       <CashFlow summary={summary} today={today} />
       <NetWorth net={finance.net_worth} />
-      <button label="打开原生财务 · 完整分类与预算" action="open-native" />
     </stack>
   );
 }

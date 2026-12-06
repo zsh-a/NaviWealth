@@ -2,7 +2,7 @@
   "manifest": {
     "id": "review-overview",
     "name": "回顾总览",
-    "version": "1.1.0",
+    "version": "1.2.0",
     "api": "2",
     "slots": [
       "extension-page"
@@ -19,7 +19,8 @@
           "health",
           "events",
           "notes"
-        ]
+        ],
+        "finance_details": true
       }
     },
     "routes": [
@@ -48,6 +49,16 @@
           "period": "text",
           "back": "integer",
           "currency": "text"
+        }
+      },
+      {
+        "id": "finance-breakdown",
+        "title": "财务分解",
+        "params": {
+          "period": "text",
+          "back": "integer",
+          "currency": "text",
+          "kind": "text"
         }
       }
     ]
@@ -537,73 +548,6 @@
       "inputs": {
         "today": "2026-12-05",
         "scope": {
-          "type": "tab",
-          "tab": "review"
-        },
-        "storage": {},
-        "state": {
-          "period-selection": "week-1",
-          "currency": "CNY"
-        }
-      },
-      "event": {
-        "type": "action",
-        "id": "open-finance"
-      },
-      "expected": {
-        "effect": {
-          "type": "command",
-          "command": {
-            "type": "open-page",
-            "route": "finance",
-            "params": {
-              "period": "week",
-              "back": 1,
-              "currency": "CNY"
-            }
-          }
-        }
-      }
-    },
-    {
-      "slot": "extension-page",
-      "inputs": {
-        "today": "2026-12-05",
-        "scope": {
-          "type": "feature",
-          "route": "finance",
-          "params": {
-            "period": "month",
-            "back": 1,
-            "currency": "CNY"
-          }
-        },
-        "storage": {}
-      },
-      "expected": {
-        "effect": {
-          "type": "query",
-          "id": "review",
-          "query": {
-            "type": "review-summary",
-            "selection": {
-              "period": "month",
-              "back": 1,
-              "currency": "CNY"
-            }
-          }
-        },
-        "state": {
-          "period-selection": "month-1",
-          "currency": "CNY"
-        }
-      }
-    },
-    {
-      "slot": "extension-page",
-      "inputs": {
-        "today": "2026-12-05",
-        "scope": {
           "type": "feature",
           "route": "finance",
           "params": {
@@ -677,7 +621,7 @@
                 }
               ]
             },
-            "budget_minor": "300000",
+            "budget_minor": "100000",
             "net_worth": {
               "status": "complete",
               "start_minor": "10000000",
@@ -1126,26 +1070,47 @@
                       "type": "list"
                     },
                     {
-                      "label": "查看分类 · 餐饮",
-                      "action": "category-spend-0",
-                      "payload": {
-                        "account": "支出:餐饮"
-                      },
+                      "text": "这里显示分类净额；全部分类区分无记录与记录净额为零。",
+                      "type": "text"
+                    },
+                    {
+                      "label": "查看全部支出分类",
+                      "action": "open-spending-categories",
                       "type": "button"
                     },
                     {
-                      "label": "查看分类 · 交通",
-                      "action": "category-spend-1",
-                      "payload": {
-                        "account": "支出:交通"
-                      },
+                      "label": "查看本期支出记录",
+                      "action": "open-spending",
                       "type": "button"
                     }
                   ]
                 },
                 {
-                  "text": "月预算 CNY 3,000.00",
-                  "type": "text"
+                  "title": "月预算",
+                  "type": "card",
+                  "children": [
+                    {
+                      "value": "CNY 1,000.00",
+                      "type": "metric"
+                    },
+                    {
+                      "label": "预算使用",
+                      "display": "123%",
+                      "value": 10001,
+                      "max": 10000,
+                      "over": true,
+                      "type": "progress"
+                    },
+                    {
+                      "text": "已超预算 CNY 234.56",
+                      "type": "text"
+                    },
+                    {
+                      "label": "修改月预算",
+                      "action": "open-budget",
+                      "type": "button"
+                    }
+                  ]
                 },
                 {
                   "title": "已记录收入",
@@ -1185,6 +1150,20 @@
                         }
                       ],
                       "type": "list"
+                    },
+                    {
+                      "text": "这里显示分类净额；全部分类区分无记录与记录净额为零。",
+                      "type": "text"
+                    },
+                    {
+                      "label": "查看全部收入分类",
+                      "action": "open-income-categories",
+                      "type": "button"
+                    },
+                    {
+                      "label": "查看普通收入记录",
+                      "action": "open-income-records",
+                      "type": "button"
                     }
                   ]
                 },
@@ -1344,6 +1323,10 @@
                       "type": "text"
                     },
                     {
+                      "text": "经济变化 CNY +3,775.44",
+                      "type": "text"
+                    },
+                    {
                       "items": [
                         {
                           "title": "收入",
@@ -1358,18 +1341,64 @@
                           "value": "CNY +10.00"
                         },
                         {
+                          "title": "汇率",
+                          "value": "CNY 0.00"
+                        }
+                      ],
+                      "type": "list"
+                    },
+                    {
+                      "label": "查看各原币种普通收入记录",
+                      "action": "net-income-records",
+                      "type": "button"
+                    },
+                    {
+                      "label": "查看各原币种支出记录",
+                      "action": "open-spending-records",
+                      "type": "button"
+                    },
+                    {
+                      "label": "查看投资收益明细",
+                      "action": "open-investment",
+                      "type": "button"
+                    },
+                    {
+                      "text": "账务调整 CNY −2,775.44",
+                      "type": "text"
+                    },
+                    {
+                      "items": [
+                        {
+                          "title": "期初录入",
+                          "value": "CNY 0.00"
+                        },
+                        {
                           "title": "余额调整",
                           "value": "CNY −2,775.44"
                         }
                       ],
                       "type": "list"
+                    },
+                    {
+                      "text": "期初录入与余额调整是账务变化，不是投资收益。",
+                      "type": "text"
+                    },
+                    {
+                      "label": "查看期初录入明细",
+                      "action": "open-openings",
+                      "type": "button"
+                    },
+                    {
+                      "label": "查看余额调整明细",
+                      "action": "open-adjustments",
+                      "type": "button"
+                    },
+                    {
+                      "label": "查看净资产趋势",
+                      "action": "open-trend",
+                      "type": "button"
                     }
                   ]
-                },
-                {
-                  "label": "打开原生财务 · 完整分类与预算",
-                  "action": "open-native",
-                  "type": "button"
                 }
               ]
             }
@@ -2602,42 +2631,363 @@
         "today": "2026-12-05",
         "scope": {
           "type": "feature",
-          "route": "finance",
+          "route": "finance-breakdown",
           "params": {
-            "period": "week",
-            "back": 4,
-            "currency": "CNY"
+            "period": "month",
+            "back": 1,
+            "currency": "CNY",
+            "kind": "spending-categories"
           }
         },
-        "storage": {},
-        "state": {
-          "period-selection": "week-4",
-          "currency": "CNY"
-        }
-      },
-      "event": {
-        "type": "action",
-        "id": "show-month-flow",
-        "payload": {
-          "back": 1
-        }
+        "storage": {}
       },
       "expected": {
         "effect": {
           "type": "query",
-          "id": "review",
+          "id": "finance-detail",
           "query": {
-            "type": "review-summary",
+            "type": "review-finance-detail",
             "selection": {
               "period": "month",
               "back": 1,
               "currency": "CNY"
+            },
+            "kind": "spending-categories",
+            "page": {
+              "offset": 0,
+              "limit": 8
             }
           }
         },
         "state": {
-          "period-selection": "month-1",
-          "currency": "CNY"
+          "offset": 0
+        }
+      }
+    },
+    {
+      "slot": "extension-page",
+      "inputs": {
+        "today": "2026-12-05",
+        "scope": {
+          "type": "feature",
+          "route": "finance-breakdown",
+          "params": {
+            "period": "month",
+            "back": 1,
+            "currency": "CNY",
+            "kind": "spending-categories"
+          }
+        },
+        "storage": {},
+        "state": {
+          "offset": 0
+        }
+      },
+      "event": {
+        "type": "query-result",
+        "id": "finance-detail",
+        "query": "review-finance-detail",
+        "value": {
+          "selection": {
+            "period": "month",
+            "back": 1,
+            "currency": "CNY"
+          },
+          "current": {
+            "from": "2026-11-01",
+            "to": "2026-11-30"
+          },
+          "previous": {
+            "from": "2026-10-01",
+            "to": "2026-10-31"
+          },
+          "previous_full": {
+            "from": "2026-10-01",
+            "to": "2026-10-31"
+          },
+          "kind": "spending-categories",
+          "status": "complete",
+          "page": {
+            "offset": 0,
+            "limit": 8,
+            "total": 9,
+            "items": [
+              {
+                "type": "category",
+                "account": "支出:抵消记录",
+                "name": "抵消记录",
+                "current_minor": "0",
+                "previous_minor": "0",
+                "current_present": true,
+                "previous_present": false
+              },
+              {
+                "type": "category",
+                "account": "支出:仅前期",
+                "name": "仅前期",
+                "current_minor": "0",
+                "previous_minor": "199",
+                "current_present": false,
+                "previous_present": true
+              },
+              {
+                "type": "category",
+                "account": "支出:分类1",
+                "name": "分类1",
+                "current_minor": "1000",
+                "previous_minor": "0",
+                "current_present": true,
+                "previous_present": false
+              },
+              {
+                "type": "category",
+                "account": "支出:分类2",
+                "name": "分类2",
+                "current_minor": "1010",
+                "previous_minor": "0",
+                "current_present": true,
+                "previous_present": false
+              },
+              {
+                "type": "category",
+                "account": "支出:分类3",
+                "name": "分类3",
+                "current_minor": "1020",
+                "previous_minor": "0",
+                "current_present": true,
+                "previous_present": false
+              },
+              {
+                "type": "category",
+                "account": "支出:分类4",
+                "name": "分类4",
+                "current_minor": "1030",
+                "previous_minor": "0",
+                "current_present": true,
+                "previous_present": false
+              },
+              {
+                "type": "category",
+                "account": "支出:分类5",
+                "name": "分类5",
+                "current_minor": "1040",
+                "previous_minor": "0",
+                "current_present": true,
+                "previous_present": false
+              },
+              {
+                "type": "category",
+                "account": "支出:分类6",
+                "name": "分类6",
+                "current_minor": "1050",
+                "previous_minor": "0",
+                "current_present": true,
+                "previous_present": false
+              }
+            ]
+          }
+        }
+      },
+      "expected": {
+        "views": [
+          {
+            "slot": "extension-page",
+            "view": {
+              "type": "stack",
+              "children": [
+                {
+                  "title": "支出分类",
+                  "type": "card",
+                  "children": [
+                    {
+                      "text": "上月 · 2026-11-01 — 2026-11-30",
+                      "type": "text"
+                    },
+                    {
+                      "type": "stack",
+                      "children": [
+                        {
+                          "text": "金额币种 CNY · 对比期间 2026-10-01 — 2026-10-31",
+                          "type": "text"
+                        },
+                        {
+                          "text": "— 表示该期没有记录；0.00 是实际记录净额为零。",
+                          "type": "text"
+                        }
+                      ]
+                    },
+                    {
+                      "text": "第 1–8 / 共 9 项",
+                      "type": "text"
+                    },
+                    {
+                      "type": "stack",
+                      "children": [
+                        {
+                          "items": [
+                            {
+                              "title": "抵消记录",
+                              "value": "CNY 0.00",
+                              "sub": "前期 —"
+                            },
+                            {
+                              "title": "仅前期",
+                              "value": "—",
+                              "sub": "前期 CNY 1.99"
+                            },
+                            {
+                              "title": "分类1",
+                              "value": "CNY 10.00",
+                              "sub": "前期 —"
+                            },
+                            {
+                              "title": "分类2",
+                              "value": "CNY 10.10",
+                              "sub": "前期 —"
+                            },
+                            {
+                              "title": "分类3",
+                              "value": "CNY 10.20",
+                              "sub": "前期 —"
+                            },
+                            {
+                              "title": "分类4",
+                              "value": "CNY 10.30",
+                              "sub": "前期 —"
+                            },
+                            {
+                              "title": "分类5",
+                              "value": "CNY 10.40",
+                              "sub": "前期 —"
+                            },
+                            {
+                              "title": "分类6",
+                              "value": "CNY 10.50",
+                              "sub": "前期 —"
+                            }
+                          ],
+                          "type": "list"
+                        },
+                        {
+                          "label": "查看分类 · 抵消记录",
+                          "action": "category-spend-0",
+                          "payload": {
+                            "account": "支出:抵消记录"
+                          },
+                          "type": "button"
+                        },
+                        {
+                          "label": "查看分类 · 分类1",
+                          "action": "category-spend-2",
+                          "payload": {
+                            "account": "支出:分类1"
+                          },
+                          "type": "button"
+                        },
+                        {
+                          "label": "查看分类 · 分类2",
+                          "action": "category-spend-3",
+                          "payload": {
+                            "account": "支出:分类2"
+                          },
+                          "type": "button"
+                        },
+                        {
+                          "label": "查看分类 · 分类3",
+                          "action": "category-spend-4",
+                          "payload": {
+                            "account": "支出:分类3"
+                          },
+                          "type": "button"
+                        },
+                        {
+                          "label": "查看分类 · 分类4",
+                          "action": "category-spend-5",
+                          "payload": {
+                            "account": "支出:分类4"
+                          },
+                          "type": "button"
+                        },
+                        {
+                          "label": "查看分类 · 分类5",
+                          "action": "category-spend-6",
+                          "payload": {
+                            "account": "支出:分类5"
+                          },
+                          "type": "button"
+                        },
+                        {
+                          "label": "查看分类 · 分类6",
+                          "action": "category-spend-7",
+                          "payload": {
+                            "account": "支出:分类6"
+                          },
+                          "type": "button"
+                        },
+                        {
+                          "label": "下一页",
+                          "action": "finance-next",
+                          "payload": {
+                            "offset": 8
+                          },
+                          "type": "button"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "slot": "extension-page",
+      "inputs": {
+        "today": "2026-12-05",
+        "scope": {
+          "type": "feature",
+          "route": "finance-breakdown",
+          "params": {
+            "period": "month",
+            "back": 1,
+            "currency": "CNY",
+            "kind": "income-records"
+          }
+        },
+        "storage": {},
+        "state": {
+          "offset": 0
+        }
+      },
+      "event": {
+        "type": "action",
+        "id": "open-transaction-0",
+        "payload": {
+          "id": "salary-fixture",
+          "day": "2026-11-24",
+          "currency": "USD"
+        }
+      },
+      "expected": {
+        "effect": {
+          "type": "command",
+          "command": {
+            "type": "open-review-finance",
+            "selection": {
+              "period": "month",
+              "back": 1,
+              "currency": "CNY"
+            },
+            "target": {
+              "type": "transaction",
+              "kind": "income-records",
+              "id": "salary-fixture",
+              "day": "2026-11-24",
+              "currency": "USD"
+            }
+          }
         }
       }
     }

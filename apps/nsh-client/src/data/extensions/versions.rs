@@ -89,6 +89,7 @@ fn retains_grant(old: &Manifest, new: &Manifest, permission: Permission) -> bool
         Permission::ReadReview => match (&old.inputs.review, &new.inputs.review) {
             (Some(old), Some(new)) => {
                 new.max_back <= old.max_back
+                    && (!new.finance_details || old.finance_details)
                     && new
                         .sections
                         .iter()
@@ -595,7 +596,7 @@ mod tests {
     use navi_extensions::DraftKind;
 
     #[test]
-    fn wider_review_periods_or_sections_require_fresh_authorization() {
+    fn wider_review_periods_sections_or_finance_detail_require_fresh_authorization() {
         let original = Manifest::parse(r#"{"id":"review-reader","name":"Review reader","version":"1","api":"2","slots":["extension-page"],"permissions":["read-review"],"inputs":{"review":{"max_back":12,"sections":["finance"]}}}"#).unwrap();
         assert!(!super::super::default_install_grant(Permission::ReadReview));
         assert!(retains_grant(&original, &original, Permission::ReadReview));
@@ -612,6 +613,11 @@ mod tests {
             .push(navi_extensions::ReviewSection::Health);
         assert!(!retains_grant(&original, &more, Permission::ReadReview));
         assert!(retains_grant(&more, &original, Permission::ReadReview));
+        let mut detail = original.clone();
+        detail.inputs.review.as_mut().unwrap().finance_details = true;
+        assert!(!retains_grant(&original, &detail, Permission::ReadReview));
+        assert!(retains_grant(&detail, &original, Permission::ReadReview));
+        assert!(retains_grant(&detail, &detail, Permission::ReadReview));
     }
 
     #[test]

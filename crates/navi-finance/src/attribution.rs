@@ -244,6 +244,9 @@ pub fn attribute(
     let change = i128::from(closing.snapshot.net) - i128::from(opening.snapshot.net);
     let exchange = change - income - spending - investment - openings - adjustments;
     let minor = |v: i128| Minor::try_from(v).map_err(|_| Error::Overflow);
+    // Attribution::change is a native Minor too. Never publish a complete
+    // attribution whose endpoint difference would overflow.
+    minor(change)?;
     holdings.sort_by(|a, b| b.1.abs().cmp(&a.1.abs()).then(a.0.cmp(&b.0)));
     Ok(Outcome::Complete(Attribution {
         start: opening.snapshot.net,

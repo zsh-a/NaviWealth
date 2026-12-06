@@ -161,10 +161,13 @@ page selects calendar weeks/months and currency, displays complete
 domain-calculated summaries and same-package Finance, Body and Events
 detail pages, with exact monthly cash flow, category comparisons, marked
 health calendar and daily event charts. Expense categories and measured
-calendar days open native confirmed record detail workflows. Advanced
-native Finance, Body, Events, notes and AI reading remain available at the
-same period. Notes and model generation remain owner actions; existing
-fact citation, consent and editing paths are preserved. Native Review can be restored from the tab. No scripts
+calendar days open native confirmed record detail workflows. The expanded
+finance detail declaration enables complete paged category and attribution
+breakdowns and native budget, trend, rate, holding and transaction actions
+at the selected period. Advanced Body, Events, notes and AI reading remain
+available at the same period. Notes and model generation remain owner actions;
+existing fact citation, consent and editing paths are preserved. Native Review
+can be restored from the tab. No scripts
 recalculate accounting truth, invent missing measurements or call a
 model while rendering the overview.
 

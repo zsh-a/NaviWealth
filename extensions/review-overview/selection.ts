@@ -9,17 +9,37 @@ export function periodKey(selection: Selection): string {
 
 export const DEFAULT_SELECTION: Selection = { period: "week", back: 1, currency: "CNY" };
 export type DetailRoute = "finance" | "body" | "events";
+export type FinanceKind = NaviExtension.ReviewFinanceDetailKind;
+export type Feature =
+  | { route: DetailRoute; selection: Selection }
+  | { route: "finance-breakdown"; selection: Selection; kind: FinanceKind };
 
-export function detail(
-  scope: NaviExtension.Scope,
-): { route: DetailRoute; selection: Selection } | null {
+export function financeKind(value: NaviExtension.Json | undefined): FinanceKind | null {
+  switch (value) {
+    case "spending-categories":
+    case "income-categories":
+    case "investment":
+    case "openings":
+    case "adjustments":
+    case "income-records":
+    case "spending-records":
+      return value;
+    default:
+      return null;
+  }
+}
+
+export function detail(scope: NaviExtension.Scope): Feature | null {
   if (scope.type !== "feature") {
     return null;
   }
   const { route, params } = scope;
   const { period, back, currency } = params;
   if (
-    (route !== "finance" && route !== "body" && route !== "events") ||
+    (route !== "finance" &&
+      route !== "body" &&
+      route !== "events" &&
+      route !== "finance-breakdown") ||
     (period !== "week" && period !== "month") ||
     typeof back !== "number" ||
     !Number.isInteger(back) ||
@@ -29,7 +49,15 @@ export function detail(
   ) {
     throw new Error("Invalid Review feature selection");
   }
-  return { route, selection: { period, back, currency } };
+  const selection: Selection = { period, back, currency };
+  if (route === "finance-breakdown") {
+    const kind = financeKind(params.kind);
+    if (!kind) {
+      throw new Error("Unknown Finance breakdown");
+    }
+    return { route, kind, selection };
+  }
+  return { route, selection };
 }
 
 export function selected(

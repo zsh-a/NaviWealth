@@ -6,7 +6,10 @@ use crate::{
     nav::{self, Route},
 };
 use jiff::civil::Date;
-use navi_extensions::{AssetTool, Command, Inputs, Manifest, PrivateDatabase, Query, ServiceCall};
+use navi_extensions::{
+    AssetTool, Command, Inputs, Manifest, PrivateDatabase, Query, RecordAction, RecordRef,
+    RecordType, ReviewFinanceTarget, ServiceCall,
+};
 use navi_finance::{account::Account, review};
 use serde_json::{Value, json};
 
@@ -138,6 +141,16 @@ pub(super) async fn query(
                 .summary(*selection),
         )
         .map_err(|error| error.to_string()),
+        Query::ReviewFinanceDetail {
+            selection,
+            kind,
+            page,
+        } => serde_json::to_value(
+            review_data
+                .ok_or("review snapshot not available")?
+                .finance_detail(*selection, *kind, page)?,
+        )
+        .map_err(|error| error.to_string()),
         Query::Records {
             from,
             to,
@@ -237,6 +250,43 @@ pub(super) fn command(
                 return Err("no measured records on that day in the selected period".into());
             }
             nav::push(Route::ReviewRecordsDay(parsed));
+            Ok(())
+        }
+        Command::OpenReviewFinance { selection, target } => {
+            let owner = super::get(extension).ok_or("review extension no longer available")?;
+            review_summary::finance_target(owner.manifest(), *selection, target)?;
+            match target {
+                ReviewFinanceTarget::Budget => nav::push(Route::EditBudget),
+                ReviewFinanceTarget::Spending => {
+                    let days = review_summary::selected_days(*selection);
+                    nav::push(Route::Spending {
+                        from: days[0],
+                        to: days[days.len() - 1],
+                        category: None,
+                        currency: review_summary::currency(selection.currency),
+                    });
+                }
+                ReviewFinanceTarget::Trend => {
+                    let days = review_summary::selected_days(*selection);
+                    nav::push(Route::AssetHistory {
+                        comparison: Some((days[0].plus_days(-1), days[days.len() - 1])),
+                    });
+                }
+                ReviewFinanceTarget::ExchangeRate { currency } => {
+                    nav::push(Route::ExchangeRate(review_summary::currency(*currency)));
+                }
+                ReviewFinanceTarget::Holding { id } => nav::push(Route::Holding(id.clone())),
+                ReviewFinanceTarget::Transaction { id, day, .. } => {
+                    crate::pages::record_actions::perform(
+                        &RecordRef {
+                            kind: RecordType::Transaction,
+                            id: id.clone(),
+                            day: day.clone(),
+                        },
+                        RecordAction::Open,
+                    )?;
+                }
+            }
             Ok(())
         }
         Command::OpenPage { route, params } => nav::open_extension_page(extension, route, params),

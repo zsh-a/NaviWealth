@@ -188,6 +188,8 @@ const MIGRATIONS: &[&str] = &[
     "SELECT 1;",
     // 41: Review detail projections and owner-action chart/record commands.
     "SELECT 1;",
+    // 42: explicitly authorized paged Review finance details and object actions.
+    "SELECT 1;",
 ];
 
 #[derive(Clone, Default)]
@@ -1527,6 +1529,15 @@ mod tests {
             "../../../../crates/navi-extensions/examples/review-overview.nwx"
         ))
         .unwrap();
+        assert!(
+            package
+                .manifest
+                .inputs
+                .review
+                .as_ref()
+                .unwrap()
+                .finance_details
+        );
         let encoded = package.encode().unwrap();
         source
             .execute(
@@ -1563,6 +1574,17 @@ mod tests {
         damaged.execute("UPDATE ext_packages SET body=json_set(body,'$.manifest.inputs.review.max_back',121)", []).unwrap();
         assert_eq!(restore_file(&target, &path), Err(RestoreError::Unreadable));
         assert_eq!(restored(), encoded);
+        // A detailed finance declaration cannot be restored under a
+        // different section, even when runtime execution is disabled.
+        damaged.execute(
+            "UPDATE ext_packages SET body=json_set(?1,'$.manifest.inputs.review.sections',json('[\"health\"]'))",
+            [&encoded],
+        ).unwrap();
+        assert_eq!(restore_file(&target, &path), Err(RestoreError::Unreadable));
+        assert_eq!(restored(), encoded);
+        assert!(target.query_row(
+            "SELECT granted FROM ext_grants WHERE ext='review-overview' AND permission='read-review'", [], |r|r.get::<_, bool>(0)
+        ).unwrap());
     }
 
     #[test]

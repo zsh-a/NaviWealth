@@ -95,9 +95,10 @@ pub use reply::Reply;
 pub use review::{
     MAX_REVIEW_RESULT_BYTES, ReviewArea, ReviewCashBucket, ReviewCashFlow, ReviewCategory,
     ReviewContributions, ReviewCurrency, ReviewDay, ReviewEvent, ReviewEvents, ReviewFinance,
-    ReviewFlow, ReviewHealth, ReviewHealthStats, ReviewNetWorth, ReviewNote, ReviewNotes,
-    ReviewNutrition, ReviewPeriod, ReviewRecovery, ReviewSection, ReviewSelection, ReviewSpan,
-    ReviewSpec, ReviewSummary,
+    ReviewFinanceDetail, ReviewFinanceDetailKind, ReviewFinanceDetailStatus, ReviewFinanceRow,
+    ReviewFinanceTarget, ReviewFlow, ReviewHealth, ReviewHealthStats, ReviewNetWorth, ReviewNote,
+    ReviewNotes, ReviewNutrition, ReviewPeriod, ReviewRecovery, ReviewSection, ReviewSelection,
+    ReviewSpan, ReviewSpec, ReviewSummary,
 };
 pub use service::{
     MAX_SERVICE_FIELDS, MAX_SERVICE_OBJECT_BYTES, MAX_SERVICE_SAMPLES, MAX_SERVICES, ServiceCall,
@@ -109,5 +110,5 @@ pub use source_task::{
 };
 pub use view::{
     BarItem, CalendarDayAction, Control, ControlBinding, ControlOption, ControlSpec, ControlValue,
-    FlowLink, FlowNode, Item, Slot, SparkPoint, View,
+    FlowLink, FlowNode, Item, ProgressMarker, Slot, SparkPoint, View,
 };

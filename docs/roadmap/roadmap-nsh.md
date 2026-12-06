@@ -915,13 +915,13 @@ contract previews and encrypted backup/restore remain part of the baseline.
 | Capability family | Implemented on API 2 | Remaining to satisfy the target |
 |---|---|---|
 | UI, navigation and state | Typed native view tree and TSX components, controls, accepted action IDs/payloads, tab providers, current object navigation, scoped transient state, declared typed same-package page routes, bounded query continuation | Reusable feature layouts, sheet routes and complete multi-step feature workflows |
-| Query and Command | Grant-filtered snapshots; spending/health effects, typed paged portfolio with valuation provenance and separately granted history; cross-domain paged record/detail queries with scope and search; native record open/edit/delete/review, asset maintenance commands, generic scoped record-draft batches, exact calendar Review summaries and native period workflow commands | Broader exact domain queries/computations, remaining domain detail presentations and navigation commands |
+| Query and Command | Grant-filtered snapshots; spending/health effects, typed paged portfolio with valuation provenance and separately granted history; cross-domain paged record/detail queries with scope and search; native record open/edit/delete/review, asset maintenance commands, generic scoped record-draft batches, exact calendar Review summaries, paged finance breakdown and native object actions | Broader exact domain queries/computations, remaining domain detail presentations and navigation commands |
 | Private data | Namespaced JSON, typed event records, declared private tables with logical composite indexes, typed bounded queries, atomic batches and non-destructive schema migration, compatible rollback, backup/export/restore | Evaluate physical-index storage if device measurements require larger namespaces; general structured shared-record composition |
 | Events | UI/action/query-result, specialized import hook, six typed foreground subscriptions with independent grants and receipt-bound private-data suggestion review | General business-draft suggestion actions, further consumers of the unified registry |
 | AI and external effects | AI package proposals, read-only extension assistant tools, event reviews, typed model tasks with native consent and local receipts, owner-picked text-file effects, consented public-source search, statement readers | Additional bounded source adapters as concrete feature consumers need them |
 | Services | Pair-granted published facts and selected record kinds; exact versioned service contracts, typed callers, read-only pure/private-table projections and freshness checks | Broader scoped service sources and deeper composition when justified by feature consumers |
 | Package management | Manifest/sample checks, modular TypeScript authoring with locked formatter/linter/compiler/linker checks, install, grants, update, rollback, disable, uninstall, audit and encrypted backup | Integrated visual preview/reload diagnostics and service contracts |
-| Feature migration | Selectable Assets, Records and Review providers (including dedicated Review overview and finance/body/event detail routes), existing contribution packages | Remaining advanced Review presentation and default provider acceptance; complete first-party implementations for Assets, Today, Records and remaining in-scope workflows |
+| Feature migration | Selectable Assets, Records and Review providers (including dedicated Review overview and finance/body/event detail routes), existing contribution packages | Remaining Body/Events, notes and AI reading presentation and default provider acceptance; complete first-party implementations for Assets, Today, Records and remaining in-scope workflows |
 
 API 2 development evidence: extension contracts passed 44 tests with runtime
 and 23 without it; the client library passed 215 tests with extensions and
@@ -1127,6 +1127,33 @@ GTK capture in this environment did not produce a realized app window, so
 rendered-device layout and resource acceptance remain open. Native Review
 remains the default and recovery provider.
 
+Review Overview 1.2.0 (schema 42) completes the extension's Finance chapter
+presentation. Opt-in `finance_details` widens Review access to paged full
+category comparisons, holding contributions, and selected-period ordinary
+income/spending and bookkeeping record projections; package updates require
+fresh authorization. Shared native flow calculations retain wide exact amounts;
+category rows distinguish net zero from absence. The checked CNY attribution
+never returns partial rows with missing rates. The extension owns economic
+and bookkeeping breakdown routes, exact budget progress and calendar-paced
+reference marks; native budget, rate, holding, spending, dated asset trend and
+record actions validate the current selected period and target. Native Finance
+remains the recovery implementation, not a required provider page.
+
+Two generated-provider headless flows passed, including 11 categories across
+two pages, zero-net and prior-only records, exact CNY contributions, native
+holding/correction details, original-currency income/spending, editing and
+refreshing attribution, missing-rate repair navigation, over-budget and pacing
+markers, budget edit, grant revocation and native fallback. Narrow 360×640 at
+1.3 font scale passed; the generic progress marker also passed native layout
+geometry/accessibility checks at 320 px with 1.8 font scale. Kernel tests passed
+116 runtime and 81 no-runtime cases; all nineteen installers passed final
+validation. Finance passed 104 tests. Client feature library and five affected
+regression suites passed 282 (three ignored), three view tests and two generated
+provider flows additionally passed. Default library passed 215 (three ignored);
+strict Clippy, TypeScript quality, installer freshness and docs checks passed.
+Physical-device acceptance and advanced Body/Events/notes/AI reading migration
+remain open.
+
 The first native R4 slice (2026-12-05) ran on the QuickJS already embedded in
 NSH's hosts (`quickjs-jit` 0.14.2), so the app links one engine. Emulator
 (Android 16, x86_64) evidence for that slice: crate tests on device, sandbox
@@ -1192,9 +1219,10 @@ AI authoring description, permissions and integration tests.
    Review provider owns calendar period and currency navigation, finance,
    health, events and note summaries plus finance, body and event detail
    routes, cash-flow/category charts and interactive marked health calendar.
-   Native record drill-down, advanced workflows and fact-filled AI reading
-   use the exact same period. Complete remaining advanced presentation and
-   default-provider acceptance while preserving in-scope behavior. Exit: composed figures match complete domain periods, missing
+   Finance now owns complete paged category and attribution breakdowns,
+   budget progress and scoped native object/utility actions. Complete
+   advanced Body/Events, notes and AI reading presentation and default
+   provider acceptance while preserving in-scope behavior. Exit: composed figures match complete domain periods, missing
    dependencies suspend only dependents, and AI/network consent, exact facts,
    cancellation and data-access limits hold throughout the chain.
 6. **Developer experience and default provider adoption.** Complete extension

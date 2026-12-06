@@ -179,6 +179,9 @@ fn generated_review_provider_keeps_periods_currency_and_native_workflows() -> Re
     app.wait_for("text:请在扩展权限中允许读取回顾汇总，才能查看所选期间的记录。")?;
     assert!(!app.shows("text:CNY 120.55"));
     app.press("label:Back")?;
+    app.wait_for(
+        "text:/holding contributions, income, spending and bookkeeping transaction details/",
+    )?;
     app.press(GRANT)?;
     app.press("Use as main page · Review")?;
     app.press("label:Back")?;
@@ -264,6 +267,12 @@ fn generated_review_provider_keeps_periods_currency_and_native_workflows() -> Re
     app.wait_for(MONTH)?;
     app.wait_for("id:extension-sankey")?;
     app.wait_for("label:留存, USD 56.79")?;
+    assert!(!app.shows("id:extension-action-open-native"));
+    assert!(!app.shows("id:extension-action-open-trend"));
+    ready(&mut app, "id:extension-action-open-spending-categories")?;
+    app.wait_for("text:财务分解")?;
+    app.wait_for("text:支出分类")?;
+    app.wait_for("text:第 1–1 / 共 1 项")?;
     ready(&mut app, "id:extension-action-category-spend-0")?;
     app.wait_for("text:Dining")?;
     app.wait_for("label:/^Fixture dining, −USD 43.21/")?;
@@ -275,14 +284,25 @@ fn generated_review_provider_keeps_periods_currency_and_native_workflows() -> Re
     app.wait_for_gone("Save transaction", GONE)?;
     app.wait_for("label:/^Fixture dining, −USD 44.21/")?;
     app.press("label:Back")?;
+    app.wait_for("text:财务分解")?;
+    app.wait_for("text:USD 44.21")?;
+    app.press("label:Back")?;
     app.wait_for("text:财务详情")?;
     app.wait_for(MONTH)?;
     app.wait_for("text:USD 44.21")?;
     app.wait_for("label:留存, USD 55.79")?;
-    ready(&mut app, "id:extension-action-open-native")?;
-    app.wait_for("text:Finance")?;
-    app.wait_for("text:Nov 1 – 30")?;
+    ready(&mut app, "id:extension-action-open-spending")?;
+    app.wait_for("text:Recorded spending")?;
     app.wait_for("text:USD 44.21")?;
+    app.press("label:Back")?;
+    app.wait_for("text:财务详情")?;
+    ready(&mut app, "id:extension-action-open-income-records")?;
+    app.wait_for("text:各原币种普通收入记录（不含投资）；不是折算为 CNY 的净资产贡献。")?;
+    app.wait_for("text:USD +100.00")?;
+    app.press("label:Back")?;
+    app.wait_for("text:财务详情")?;
+    ready(&mut app, "id:extension-action-open-fx-usd")?;
+    app.wait_for("text:USD → CNY")?;
     app.press("label:Back")?;
     app.wait_for("text:财务详情")?;
     app.press("label:Back")?;
@@ -364,5 +384,331 @@ fn generated_review_provider_keeps_periods_currency_and_native_workflows() -> Re
     app.press("label:Review")?;
     app.wait_for("id:period-strip")?;
     assert!(!app.shows(DEFAULT_WEEK));
+    Ok(())
+}
+
+fn advanced_seed(dir: &Path) -> rusqlite::Connection {
+    use navi_finance::{
+        currency::{self, FxRate},
+        holdings::{self, Kind, Quote, Security, Trade, store},
+    };
+    let db = prepared_db(dir);
+    let cash = Account::new(AccountKind::Assets, "Cash").unwrap();
+    let other = Account::new(AccountKind::Assets, "New cash").unwrap();
+    let usd = Account::new_in(AccountKind::Assets, "USD cash", Currency::USD).unwrap();
+    for account in [&cash, &other, &usd] {
+        repository::create_account(&db, account).unwrap();
+    }
+    let entry = |id: &str, when: Day, source: Source| Entry {
+        id: id.into(),
+        at: when.0.at(12, 0, 0, 0),
+        payee: id.into(),
+        note: String::new(),
+        source,
+    };
+    let baseline = day(2026, 10, 1);
+    let current = day(2026, 11, 24);
+    for transaction in [
+        journal::opening(entry("Baseline", baseline, Source::Manual), &cash, 100_000),
+        journal::opening(
+            entry("USD baseline", baseline, Source::Manual),
+            &usd,
+            10_000,
+        ),
+        journal::spend(
+            entry("Prior purchase", day(2026, 11, 17), Source::Manual),
+            &cash,
+            &Account::new(AccountKind::Expenses, "Prior only").unwrap(),
+            1000,
+        ),
+        journal::receive(
+            entry("CNY Salary", current, Source::Manual),
+            &cash,
+            &defaults::income("工资"),
+            500_000,
+        ),
+        journal::receive(
+            entry("USD Salary", day(2026, 11, 28), Source::Manual),
+            &usd,
+            &defaults::income("工资").in_currency(Currency::USD),
+            1000,
+        ),
+        journal::spend(
+            entry("USD purchase", day(2026, 11, 28), Source::Manual),
+            &usd,
+            &defaults::expense("餐饮").in_currency(Currency::USD),
+            500,
+        ),
+        journal::opening(
+            entry("Period opening", current, Source::Manual),
+            &other,
+            20_000,
+        ),
+        journal::adjustment(
+            entry("Period correction", day(2026, 11, 25), Source::BalanceCheck),
+            &cash,
+            -2000,
+        ),
+        journal::spend(
+            entry("December purchase", day(2026, 12, 2), Source::Manual),
+            &cash,
+            &defaults::expense("餐饮"),
+            10_000,
+        ),
+    ] {
+        repository::save(&db, &transaction.unwrap()).unwrap();
+    }
+    for i in 1..=9 {
+        let category = Account::new(AccountKind::Expenses, &format!("Category {i}")).unwrap();
+        repository::save(
+            &db,
+            &journal::spend(
+                entry(&format!("Purchase {i}"), current, Source::Manual),
+                &cash,
+                &category,
+                (10 - i) * 100,
+            )
+            .unwrap(),
+        )
+        .unwrap();
+    }
+    let zero = Account::new(AccountKind::Expenses, "Zero net").unwrap();
+    repository::save(
+        &db,
+        &journal::spend(
+            entry("Zero spend", current, Source::Manual),
+            &cash,
+            &zero,
+            1000,
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    let mut refund = journal::spend(
+        entry("Zero refund", current, Source::Manual),
+        &cash,
+        &zero,
+        1000,
+    )
+    .unwrap();
+    for posting in &mut refund.postings {
+        posting.amount = -posting.amount;
+    }
+    repository::save(&db, &refund).unwrap();
+    currency::save_rates(
+        &db,
+        &[FxRate {
+            currency: Currency::USD,
+            day: baseline.0,
+            rate: 7_000_000,
+            source: "manual".into(),
+        }],
+    )
+    .unwrap();
+    let security = Security::new("fixture-etf", "Fixture ETF").unwrap();
+    store::add_trade(
+        &db,
+        Some(&security),
+        &Trade {
+            id: "holding-open".into(),
+            security: security.id.clone(),
+            at: baseline.0.at(10, 0, 0, 0),
+            kind: Kind::Opening,
+            quantity: 100 * holdings::SCALE,
+            price: 10 * holdings::SCALE,
+            amount: 0,
+            fee: 0,
+            cash: None,
+        },
+        day(2026, 12, 5).0,
+    )
+    .unwrap();
+    for (when, price) in [(baseline, 10), (day(2026, 11, 29), 12)] {
+        store::set_quote(
+            &db,
+            &Quote {
+                security: security.id.clone(),
+                day: when.0,
+                price: price * holdings::SCALE,
+            },
+            day(2026, 12, 5).0,
+        )
+        .unwrap();
+    }
+    db
+}
+
+#[test]
+fn generated_advanced_finance_paginates_exact_details_and_opens_native_objects()
+-> Result<(), String> {
+    let dir = tempfile::tempdir().unwrap();
+    let db = advanced_seed(dir.path());
+    let fixed = TimeZone::UTC
+        .to_timestamp(day(2026, 12, 5).0.at(12, 0, 0, 0))
+        .unwrap();
+    let now = std::time::SystemTime::UNIX_EPOCH + Duration::from_secs(fixed.as_second() as u64);
+    let settings = vec![(
+        "settings.v1".into(),
+        json!({"monthly_budget_minor":5000}).to_string(),
+    )];
+    let (mut app, _) = start_in_with_clock(
+        Some(dir.path()),
+        settings,
+        None,
+        nsh_core::time::Clock::manual(now),
+    );
+    let locale = Locale::parse("en-GB").unwrap();
+    app.set_environment("Monday-first locale", |e| {
+        e.locale = locale;
+        e.locale_settings = LocaleSettings::of(locale);
+    })?;
+    app.on_pick(move |_| {
+        vec![PickedFile::new(
+            "review-overview.nwx",
+            "application/json",
+            ImageData::new(navi_extensions::examples::REVIEW_OVERVIEW.to_vec()),
+        )]
+    });
+    manager(&mut app)?;
+    app.press("Import from file")?;
+    app.wait_for("text:Review extension")?;
+    app.press("Install and enable")?;
+    app.wait_for("id:extension-review-overview")?;
+    app.press("text:回顾总览")?;
+    app.press(GRANT)?;
+    app.press("Use as main page · Review")?;
+    for _ in 0..3 {
+        app.press("label:Back")?;
+    }
+    app.press("label:Review")?;
+    app.wait_for(DEFAULT_WEEK)?;
+    ready(&mut app, "id:extension-action-open-finance")?;
+    app.wait_for("text:财务详情")?;
+    app.wait_for("text:净资产变化（CNY）")?;
+    app.wait_for("text:CNY +5,370.00")?;
+    app.wait_for("text:经济变化 CNY +5,190.00")?;
+    app.wait_for("text:账务调整 CNY +180.00")?;
+    assert!(!app.shows("id:extension-action-open-native"));
+    ready(&mut app, "id:extension-action-open-spending-categories")?;
+    app.wait_for("text:第 1–8 / 共 11 项")?;
+    app.wait_for("text:Category 1")?;
+    use nsh_core::geometry::{Points, Size};
+    app.set_viewport(Size::new(Points(360.0), Points(640.0)))?;
+    app.set_environment("large breakdown text", |e| e.font_scale = 1.3)?;
+    app.wait_for("text:第 1–8 / 共 11 项")?;
+    for selector in ["text:第 1–8 / 共 11 项", "text:Category 1", "text:CNY 9.00"] {
+        let layout = app.screen().layout(selector)?.unwrap();
+        assert!(!layout.hidden && !layout.clipped, "{selector}: {layout:?}");
+        assert!(
+            layout.bounds.origin.x.0 >= 0.0
+                && layout.bounds.origin.x.0 + layout.bounds.size.width.0 <= 360.1
+        );
+    }
+    app.set_environment("normal breakdown text", |e| e.font_scale = 1.0)?;
+    app.set_viewport(Size::new(Points(390.0), Points(844.0)))?;
+    assert!(!app.shows("text:Prior only"));
+    ready(&mut app, "id:extension-action-finance-next")?;
+    app.wait_for("text:第 9–11 / 共 11 项")?;
+    app.wait_for("text:Zero net")?;
+    app.wait_for("text:CNY 0.00")?;
+    app.wait_for("text:Prior only")?;
+    assert!(!app.shows("查看分类 · Prior only"));
+    ready(&mut app, "查看分类 · Zero net")?;
+    app.wait_for("text:Zero net")?;
+    app.wait_for("label:/^Zero spend, /")?;
+    app.wait_for("label:/^Zero refund, /")?;
+    app.press("label:Back")?;
+    app.wait_for("text:第 9–11 / 共 11 项")?;
+    ready(&mut app, "id:extension-action-finance-prev")?;
+    app.wait_for("text:第 1–8 / 共 11 项")?;
+    app.press("label:Back")?;
+    app.wait_for("text:财务详情")?;
+
+    ready(&mut app, "id:extension-action-open-investment")?;
+    app.wait_for("text:投资收益明细")?;
+    app.wait_for("text:Fixture ETF")?;
+    app.wait_for("text:CNY +200.00")?;
+    ready(&mut app, "id:extension-action-open-holding-0")?;
+    app.wait_for_gone("text:投资收益明细", GONE)?;
+    app.wait_for("text:Fixture ETF")?;
+    app.press("label:Back")?;
+    app.wait_for("text:投资收益明细")?;
+    app.press("label:Back")?;
+    app.wait_for("text:财务详情")?;
+    ready(&mut app, "id:extension-action-open-openings")?;
+    app.wait_for("text:期初录入明细")?;
+    app.wait_for("text:Period opening")?;
+    app.wait_for("text:CNY +200.00")?;
+    ready(&mut app, "id:extension-action-open-transaction-0")?;
+    app.wait_for("text:Opening balance")?;
+    app.press("Close")?;
+    app.wait_for_gone("task-sheet", GONE)?;
+    app.press("label:Back")?;
+    app.wait_for("text:财务详情")?;
+    ready(&mut app, "id:extension-action-open-adjustments")?;
+    app.wait_for("text:余额调整明细")?;
+    app.wait_for("text:Period correction")?;
+    app.wait_for("text:CNY −20.00")?;
+    ready(&mut app, "id:extension-action-open-transaction-0")?;
+    app.wait_for("text:Balance adjustment")?;
+    app.press("Close")?;
+    app.wait_for_gone("task-sheet", GONE)?;
+    app.press("label:Back")?;
+    app.wait_for("text:财务详情")?;
+
+    ready(&mut app, "id:extension-action-open-spending-records")?;
+    app.wait_for("text:各原币种普通支出记录（不含投资）；不是折算为 CNY 的净资产贡献。")?;
+    app.wait_for("text:USD purchase")?;
+    app.wait_for("text:USD +5.00")?;
+    app.press("label:Back")?;
+    app.wait_for("text:财务详情")?;
+    ready(&mut app, "id:extension-action-net-income-records")?;
+    app.wait_for("text:各原币种普通收入记录（不含投资）；不是折算为 CNY 的净资产贡献。")?;
+    app.wait_for("text:USD +10.00")?;
+    app.wait_for("text:CNY +5,000.00")?;
+    ready(&mut app, "查看记录 · CNY Salary")?;
+    app.wait_for("task-sheet")?;
+    app.press("text:Edit")?;
+    app.clear("label:Amount")?;
+    app.type_text("label:Amount", "5100")?;
+    app.press("Save transaction")?;
+    app.wait_for_gone("Save transaction", GONE)?;
+    app.wait_for_gone("task-sheet", GONE)?;
+    app.wait_for("text:CNY +5,100.00")?;
+    app.press("label:Back")?;
+    app.wait_for("text:财务详情")?;
+    app.wait_for("text:CNY +5,470.00")?;
+    ready(&mut app, "id:extension-action-open-trend")?;
+    app.wait_for("text:Asset changes")?;
+    app.press("label:Back")?;
+    app.wait_for("text:财务详情")?;
+    app.press("label:Back")?;
+    app.wait_for(DEFAULT_WEEK)?;
+
+    ready(&mut app, "label:期间: 上月")?;
+    app.wait_for(MONTH)?;
+    ready(&mut app, "id:extension-action-newer")?;
+    app.wait_for("text:本月 · 2026-12-01 — 2026-12-05 · 进行中")?;
+    ready(&mut app, "id:extension-action-open-finance")?;
+    app.wait_for("text:财务详情")?;
+    app.wait_for("text:已超预算 CNY 50.00")?;
+    app.wait_for("text:200%")?;
+    app.wait_for("text:第 5/31 天 · 日历节奏参考 CNY 8.06")?;
+    ready(&mut app, "id:extension-action-open-budget")?;
+    app.wait_for("text:Monthly budget")?;
+    app.clear("label:Monthly budget")?;
+    app.type_text("label:Monthly budget", "120")?;
+    app.press("Save")?;
+    app.wait_for("text:财务详情")?;
+    app.wait_for("text:预算剩余 CNY 20.00")?;
+    app.wait_for("text:83%")?;
+    app.wait_for("text:第 5/31 天 · 日历节奏参考 CNY 19.35")?;
+    app.press("label:Back")?;
+    manager(&mut app)?;
+    app.press("text:回顾总览")?;
+    app.press(GRANT)?;
+    assert!(!db.query_row("SELECT granted FROM ext_grants WHERE ext='review-overview' AND permission='read-review'", [], |row| row.get::<_,bool>(0)).unwrap());
+    app.press("Open extension page")?;
+    app.wait_for("text:请在扩展权限中允许读取回顾汇总，才能查看所选期间的记录。")?;
     Ok(())
 }

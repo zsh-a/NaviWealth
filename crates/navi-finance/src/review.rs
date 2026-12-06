@@ -27,7 +27,33 @@ pub struct Income {
     pub categories: Vec<(String, Minor)>,
 }
 
-pub fn income_in(entries: &[Transaction], from: Date, to: Date, currency: Currency) -> Income {
+/// One shared category calculation for native figures and exact paged
+/// projections. Keep wide sums until the caller applies its numeric contract.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FlowKind {
+    Spending,
+    Income,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FlowTotals {
+    pub total: i128,
+    pub records: usize,
+    /// All observed categories, including net-zero, largest first.
+    pub categories: Vec<(String, i128)>,
+}
+
+pub fn flow_in(
+    entries: &[Transaction],
+    from: Date,
+    to: Date,
+    currency: Currency,
+    kind: FlowKind,
+) -> FlowTotals {
+    let (account_kind, sign) = match kind {
+        FlowKind::Spending => (AccountKind::Expenses, 1),
+        FlowKind::Income => (AccountKind::Income, -1),
+    };
     let mut categories = BTreeMap::<String, i128>::new();
     let mut records = 0;
     for entry in entries
@@ -36,23 +62,42 @@ pub fn income_in(entries: &[Transaction], from: Date, to: Date, currency: Curren
     {
         let mut present = false;
         for posting in &entry.postings {
-            if posting.account.kind() == AccountKind::Income
-                && posting.account.currency() == currency
-            {
-                // Income is credited in the journal; report received income as positive.
-                *categories.entry(posting.account.to_string()).or_default() -=
-                    i128::from(posting.amount);
+            if posting.account.kind() == account_kind && posting.account.currency() == currency {
+                // Income is credited; expense is debited.
+                *categories.entry(posting.account.to_string()).or_default() +=
+                    sign * i128::from(posting.amount);
                 present = true;
             }
         }
         records += usize::from(present);
     }
-    let total = money::saturate(categories.values().copied().sum());
-    let mut categories: Vec<_> = categories
-        .into_iter()
-        .map(|(a, v)| (a, money::saturate(v)))
-        .collect();
+    let total = categories.values().copied().sum();
+    let mut categories: Vec<_> = categories.into_iter().collect();
     categories.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
+    FlowTotals {
+        total,
+        records,
+        categories,
+    }
+}
+
+impl FlowTotals {
+    fn saturated(self) -> (Minor, usize, Vec<(String, Minor)>) {
+        let mut categories: Vec<_> = self
+            .categories
+            .into_iter()
+            .map(|(name, value)| (name, money::saturate(value)))
+            .collect();
+        // Existing native totals use minor-unit saturation; retain their
+        // alphabetical tie ordering after projection.
+        categories.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
+        (money::saturate(self.total), self.records, categories)
+    }
+}
+
+pub fn income_in(entries: &[Transaction], from: Date, to: Date, currency: Currency) -> Income {
+    let (total, records, categories) =
+        flow_in(entries, from, to, currency, FlowKind::Income).saturated();
     Income {
         total,
         records,
@@ -65,24 +110,11 @@ pub fn spending(entries: &[Transaction], from: Date, to: Date) -> Spending {
 }
 
 pub fn spending_in(entries: &[Transaction], from: Date, to: Date, currency: Currency) -> Spending {
-    let rows = transactions_in(entries, from, to, None, currency);
-    let mut categories = BTreeMap::<String, i128>::new();
-    for t in &rows {
-        for p in &t.postings {
-            if p.account.kind() == AccountKind::Expenses && p.account.currency() == currency {
-                *categories.entry(p.account.to_string()).or_default() += i128::from(p.amount);
-            }
-        }
-    }
-    let total = money::saturate(categories.values().copied().sum());
-    let mut categories: Vec<_> = categories
-        .into_iter()
-        .map(|(a, v)| (a, money::saturate(v)))
-        .collect();
-    categories.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
+    let (total, records, categories) =
+        flow_in(entries, from, to, currency, FlowKind::Spending).saturated();
     Spending {
         total,
-        records: rows.len(),
+        records,
         categories,
     }
 }

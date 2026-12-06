@@ -207,6 +207,7 @@ declare namespace NaviExtension {
     "private-rows": PrivateRowsResult;
     "service-call": ServiceCallResult;
     "review-summary": ReviewSummary;
+    "review-finance-detail": ReviewFinanceDetail;
   };
   type QueryKind = keyof QueryResults;
   type QueryResult = {
@@ -249,6 +250,12 @@ declare namespace NaviExtension {
     | { type: "portfolio-history"; from: string; to: string }
     | { type: "health"; from: string; to: string }
     | { type: "review-summary"; selection: ReviewSelection }
+    | {
+        type: "review-finance-detail";
+        selection: ReviewSelection;
+        kind: ReviewFinanceDetailKind;
+        page: PageRequest;
+      }
     | {
         type: "records";
         from: string;
@@ -347,6 +354,7 @@ declare namespace NaviExtension {
     | { type: "open-review"; selection: ReviewSelection; area: ReviewArea }
     | { type: "open-review-category"; selection: ReviewSelection; category: string }
     | { type: "open-review-day"; selection: ReviewSelection; day: string }
+    | { type: "open-review-finance"; selection: ReviewSelection; target: ReviewFinanceTarget }
     | { type: "record-action"; record: RecordRef; action: RecordAction }
     | { type: "private-transaction"; operations: PrivateOperation[] };
   type AssetTool =
@@ -368,7 +376,7 @@ declare namespace NaviExtension {
   type ReviewSelection = { period: "week" | "month"; back: number; currency: CurrencyCode };
   type ReviewArea = "finance" | "body" | "events" | "notes" | "reading";
   type ReviewSection = "finance" | "health" | "events" | "notes";
-  type ReviewReadSpec = { max_back: number; sections: ReviewSection[] };
+  type ReviewReadSpec = { max_back: number; sections: ReviewSection[]; finance_details?: boolean };
   type ReviewSpan = { from: string; to: string };
   type ReviewCategory = {
     account: string;
@@ -415,6 +423,51 @@ declare namespace NaviExtension {
         use_count: number;
         sources: ReviewCashFlowBucket[];
         uses: ReviewCashFlowBucket[];
+      };
+  type ReviewFinanceDetailKind =
+    | "spending-categories"
+    | "income-categories"
+    | "investment"
+    | "openings"
+    | "adjustments"
+    | "income-records"
+    | "spending-records";
+  type ReviewFinanceTransactionKind =
+    | "income-records"
+    | "spending-records"
+    | "openings"
+    | "adjustments";
+  type ReviewFinanceDetailStatus = "complete" | "no-records" | "missing-rates" | "unavailable";
+  type ReviewFinanceDetailRow =
+    | ({ type: "category"; current_present: boolean; previous_present: boolean } & ReviewCategory)
+    | { type: "holding"; id: string | null; name: string; minor: string }
+    | {
+        type: "transaction";
+        id: string;
+        day: string;
+        title: string;
+        minor: string;
+        currency: CurrencyCode;
+      };
+  type ReviewFinanceDetail = {
+    selection: ReviewSelection;
+    current: ReviewSpan;
+    previous: ReviewSpan;
+    previous_full: ReviewSpan;
+    kind: ReviewFinanceDetailKind;
+    status: ReviewFinanceDetailStatus;
+    page: Page<ReviewFinanceDetailRow>;
+  };
+  type ReviewFinanceTarget =
+    | { type: "budget" | "spending" | "trend" }
+    | { type: "exchange-rate"; currency: "HKD" | "USD" }
+    | { type: "holding"; id: string }
+    | {
+        type: "transaction";
+        kind: ReviewFinanceTransactionKind;
+        id: string;
+        day: string;
+        currency: CurrencyCode;
       };
   type ReviewFinance = {
     spending: ReviewFlow;
@@ -755,6 +808,9 @@ declare namespace NaviExtension {
         value: number;
         max: number;
         over?: boolean;
+        /** Exact visible label for a normalized geometry. */
+        display?: string;
+        marker?: { value: number; label: string };
       }
     | { type: "dots-head"; days: string[] }
     | {

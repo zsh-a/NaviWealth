@@ -319,6 +319,10 @@ mod enabled {
                 .sections
                 .iter()
                 .map(|section| match section {
+                    navi_extensions::ReviewSection::Finance if spec.finance_details => copy(
+                        "Finance summaries, all categories, holding contributions, income, spending and bookkeeping transaction details (including names, amounts, dates and identities)",
+                        "财务汇总、全部分类、持仓归因、收支及账务调整交易明细（含名称、金额、日期与标识）",
+                    ),
                     navi_extensions::ReviewSection::Finance => copy(
                         "Finance summaries, cash flow and net-worth attribution",
                         "财务汇总、现金流与净资产归因",

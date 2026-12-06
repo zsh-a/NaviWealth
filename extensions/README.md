@@ -566,7 +566,8 @@ summary sections and historical range it needs:
 "permissions": ["read-review"],
 "inputs": { "review": {
   "max_back": 120,
-  "sections": ["finance", "health", "events", "notes"]
+  "sections": ["finance", "health", "events", "notes"],
+  "finance_details": true
 } }
 ```
 
@@ -601,32 +602,71 @@ pages using the same typed selection. Their independently mounted state
 retains period and currency. Finance renders comparison bars and a monthly
 Sankey from exact native minor units only within the supported chart range;
 large amounts remain exact in tables. A week can open the month containing
-its end date. Body renders a month calendar with null observation gaps and
-weight marks. Calendar `day_actions` bind an owner tap on an exact day;
+its end date. The monthly CNY budget compares exact minor units using BigInt.
+Only the chart geometry is normalized, and the `progress` node accepts an
+exact display string and an optional pacing marker. For example, an
+overspent budget displays its true percentage while the bar fills to its end:
+
+```tsx
+<progress label="Budget used" value={10001} max={10000} over={true}
+  display="123%" marker={{ value: 1600, label: "Day 5 of 31" }} />
+```
+
+`value: 10001` is the bounded over-budget indicator, not the raw money or
+actual ratio; the host validates that `over` agrees with `value > max`.
+The marker value shares the normalized scale and stays within `0..max`.
+
+Body renders a month calendar with null observation gaps and weight marks.
+Calendar `day_actions` bind an owner tap on an exact day;
 `marks` and `mark_label` describe a second observation type. Events display
 one selected event's daily chart at a time.
 
-A direct owner button may request `open-review` with the same `selection`
-and a native area (`finance`, `body`, `events`, `notes`, `reading`) for the
-remaining advanced workflows:
+To render all financial categories or exact attribution details, declare
+`finance_details: true` under `inputs.review` and obtain the expanded
+`read-review` consent. Adding the flag in a package update does not silently
+retain an older summary-only grant. Use a separate page for each detail kind:
 
 ```ts
-return { effect: { type: "command", command: {
-  type: "open-review", area: "finance", selection: currentSelection,
+return { effect: { type: "query", id: "finance-detail", query: {
+  type: "review-finance-detail", selection: currentSelection,
+  kind: "spending-categories", page: { offset: 0, limit: 8 },
 } } };
 ```
 
-This opens the existing native workflow for that exact period and currency,
-including advanced charts and categories, editable notes, or the native
-consented fact-filled reading and contextual assistant. Dedicated
-`open-review-category` and `open-review-day` commands take the selection
-and the canonical category account or measured civil day from the accepted
-view, respectively. They open native record detail/editing without changing
-the selected tab providers. The extension does not write business records
-or run a model itself. Back returns to the same mounted detail selection;
-Back again returns to the original overview. Install and explicitly select
-the optional Review provider; use Restore default page to return to the
-existing native Review tab.
+Kinds include `spending-categories`, `income-categories`, `investment`,
+`openings`, `adjustments`, `income-records` and `spending-records`. A result
+returns the chosen calendar spans, exact status, requested page and complete
+row count. Category rows distinguish *no record* from an actual zero net
+amount via `current_present` and `previous_present`. Investment rows carry
+exact CNY contribution and optional holding identity; opening and adjustment
+rows carry exact CNY contribution and transaction identity. Ordinary income
+and spending records exclude investment activity and use the original
+currency of each row, independent of the CNY attribution total. Incomplete
+valuation is explicit; it does not invent partial attribution or zeroes.
+
+The full Finance workflow is now the extension's own pages; native commands
+perform only the corresponding object or utility action. Direct owner actions
+may request `open-review-finance` for `budget`, `spending`, `trend`,
+`exchange-rate`, `holding` or a transaction target belonging to the exact
+current period. For example, an accepted holding row can open its native
+holding detail:
+
+```ts
+return { effect: { type: "command", command: {
+  type: "open-review-finance", selection: currentSelection,
+  target: { type: "holding", id: selectedHoldingId },
+} } };
+```
+
+`open-review-category` and `open-review-day` open native record detail/editing
+using the accepted category account or measured civil day. `open-review`
+continues to support the native Body, Events, editable notes and consented
+fact-filled reading and contextual assistant workflows. All are scoped to the
+exact selection, do not themselves write business records or run a model, and
+preserve the selected tab providers. Back returns to the mounted detail and
+its page offset; Back again returns to the original overview. Install and
+explicitly select the optional Review provider; use Restore default page to
+return to the existing native Review tab.
 
 ### Host query and command examples
 
