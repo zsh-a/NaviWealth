@@ -77,10 +77,7 @@ pub async fn export(with_photos: bool) -> Result<Export, Failure> {
     let previous = backup::claim().ok_or(Failure::Busy)?;
     let result = async {
         let folder = export_dir().await?;
-        let database = db::snapshot().map_err(|error| {
-            log::error!("backup file: no snapshot: {error}");
-            Failure::Storage
-        })?;
+        let database = backup::export_snapshot()?;
         let photos = if with_photos {
             photos::read_for_backup().await
         } else {

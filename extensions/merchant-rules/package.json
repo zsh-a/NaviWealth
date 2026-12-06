@@ -1,6 +1,5 @@
 {
   "name": "@naviwealth/extension-merchant-rules",
-  "version": "1.0.1",
   "private": true,
   "scripts": {
     "check": "nsh check",

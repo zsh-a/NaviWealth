@@ -270,10 +270,10 @@ fn proposal_details(draft: &ExtensionDraft) -> impl IntoElement {
         .child(
             (draft.preview.is_some()
                 || draft.suggestion_preview.is_some()
-                || !draft.package.import_samples.is_empty()
-                || !draft.package.tool_samples.is_empty()
-                || !draft.package.hook_samples.is_empty()
-                || !draft.package.enrichment_samples.is_empty())
+                || draft.package.import_contracts().next().is_some()
+                || draft.package.tool_contracts().next().is_some()
+                || draft.package.hook_contracts().next().is_some()
+                || draft.package.enrichment_contracts().next().is_some())
             .then(|| {
                 view()
                     .gap_2()
@@ -301,7 +301,7 @@ fn proposal_details(draft: &ExtensionDraft) -> impl IntoElement {
                                     .text_color(color::MUTED),
                             )
                     }))
-                    .child(draft.package.tool_samples.first().map(|sample| {
+                    .child(draft.package.tool_contracts().next().map(|(_, sample)| {
                         card().p_3().gap_1()
                             .child(text(copy("Assistant tool sample", "助手工具样例")).typo(Type::Headline).text_color(color::INK))
                             .child(text(sample.expected.text.clone()).typo(Type::Subhead).text_color(color::MUTED))
@@ -315,7 +315,7 @@ fn proposal_details(draft: &ExtensionDraft) -> impl IntoElement {
                                 text(format!("{} · {}", fact.label, value)).typo(Type::Body).text_color(color::BODY)
                             }))
                     }))
-                    .child(draft.package.hook_samples.first().map(|sample| {
+                    .child(draft.package.hook_contracts().next().map(|(_, sample)| {
                         card().p_3().gap_2()
                             .child(text(copy("After-import suggestion sample", "导入后建议样例")).typo(Type::Headline).text_color(color::INK))
                             .children(sample.expected.suggestions.is_empty().then(||text(copy("No suggestions in this sample", "此样例没有建议")).typo(Type::Subhead).text_color(color::MUTED)))
@@ -326,7 +326,7 @@ fn proposal_details(draft: &ExtensionDraft) -> impl IntoElement {
                                     .child(text(format!("{} · {}", copy("Own storage changes require Update", "自有数据变更须确认更新"), suggestion.patch.len())).typo(Type::Caption).text_color(color::MUTED))
                             }))
                     }))
-                    .child(draft.package.enrichment_samples.first().map(|sample| {
+                    .child(draft.package.enrichment_contracts().next().map(|(_, sample)| {
                         card().p_3().gap_2()
                             .child(text(copy("Statement suggestion sample", "账单建议样例")).typo(Type::Headline).text_color(color::INK))
                             .children(sample.expected.suggestions.is_empty().then(||text(copy("No suggestions in this sample", "此样例没有建议")).typo(Type::Subhead).text_color(color::MUTED)))
@@ -337,7 +337,7 @@ fn proposal_details(draft: &ExtensionDraft) -> impl IntoElement {
                                     .child(text(suggestion.reason.clone()).typo(Type::Subhead).text_color(color::MUTED))
                             }))
                     }))
-                    .child(draft.package.import_samples.first().map(|sample| {
+                    .child(draft.package.import_contracts().next().map(|(_, sample)| {
                         let rows = sample.expected.rows.len();
                         let issues = sample.expected.issues.len();
                         card().p_3().child(

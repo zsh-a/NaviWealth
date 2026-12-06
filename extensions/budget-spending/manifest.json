@@ -1,0 +1,20 @@
+{
+  "id": "budget-spending",
+  "name": "消费与预算",
+  "version": "1.1.1",
+  "api": "2",
+  "slots": [
+    "extension-page"
+  ],
+  "page_tab": "review",
+  "permissions": [
+    "read-finance",
+    "propose-records"
+  ],
+  "inputs": {
+    "transactions_days": 31
+  },
+  "draft_kinds": [
+    "budget"
+  ]
+}

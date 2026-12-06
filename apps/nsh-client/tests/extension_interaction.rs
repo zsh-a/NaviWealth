@@ -10,11 +10,11 @@ fn buttons_in_sample_previews_are_inert_and_live_actions_update_their_view() -> 
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
     let script = "function handle({api}) { const previous=api.storage.get('count')||0; const count=api.event?.type==='action' && api.event.id==='add' ? previous+api.event.payload.delta : previous; return {views:[{slot:'settings',view:{type:'text',text:'Action count '+count}},{slot:'settings',view:{type:'button',label:'Increment count',action:'add',payload:{delta:2}}}],storage:{count}}; }";
     let package = json!({
+        "format":1,
         "manifest":{"id":"fixture-action","name":"Action fixture","version":"1","api":"2","slots":["settings"]},
         "script":script,
-        "samples":[{"slot":"settings","inputs":{"today":"2026-12-05","scope":{"type":"settings"},"storage":{}},
-            "expected":{"views":[{"slot":"settings","view":{"type":"text","text":"Action count 0"}},{"slot":"settings","view":{"type":"button","label":"Increment count","action":"add","payload":{"delta":2}}}],"storage":{"count":0}}}]
-    }).to_string().into_bytes();
+        "contracts":[{"id":"view-1","type":"view","case":{"slot":"settings","inputs":{"today":"2026-12-05","scope":{"type":"settings"},"storage":{}},
+            "expected":{"views":[{"slot":"settings","view":{"type":"text","text":"Action count 0"}},{"slot":"settings","view":{"type":"button","label":"Increment count","action":"add","payload":{"delta":2}}}],"storage":{"count":0}}}}]}).to_string().into_bytes();
     app.on_pick(move |_| {
         vec![PickedFile::new(
             "extension.nwx",

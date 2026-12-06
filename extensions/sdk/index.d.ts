@@ -1730,24 +1730,4 @@ declare namespace NaviExtension {
     storage: Storage;
     state?: State;
   }
-  type Sample = { slot: Slot; inputs: Inputs; event?: Interaction; expected: Output };
-  interface PackageData {
-    manifest: Manifest;
-    samples?: Sample[];
-    import_samples?: { file: ImportFile; expected: ImportReport }[];
-    hook_samples?: { input: HookInput; expected: HookOutput }[];
-    enrichment_samples?: {
-      input: EnrichmentInput;
-      expected: EnrichmentOutput;
-    }[];
-    tool_samples?: { tool_id: string; inputs: Inputs; expected: ToolOutput }[];
-    event_samples?: { event: ForegroundEvent; expected: ForegroundEventOutput }[];
-    service_samples?: {
-      id: string;
-      version: string;
-      input: ServiceValues;
-      source?: ServiceSourceData | null;
-      expected: ServiceValues;
-    }[];
-  }
 }

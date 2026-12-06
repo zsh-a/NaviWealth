@@ -1,0 +1,16 @@
+{
+  "extends": [
+    "./.nsh/tsconfig.json",
+    "../../tsconfig.jsx.json"
+  ],
+  "compilerOptions": {
+    "outDir": "../.nsh/extension-build"
+  },
+  "files": [
+    "../../sdk/index.d.ts",
+    "index.tsx"
+  ],
+  "include": [
+    "../contracts/*.contract.ts"
+  ]
+}

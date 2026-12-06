@@ -5,15 +5,15 @@ mod common;
 use common::*;
 
 fn v1() -> Value {
-    json!({"manifest":{"id":"versioned","name":"Versioned","version":"1.0.0","api":"2",
+    json!({"format":1,"manifest":{"id":"versioned","name":"Versioned","version":"1.0.0","api":"2",
         "slots":["today-cards"],"permissions":["read-finance","publish-facts"]},
-        "script":"function handle() { return { views:[{slot:'today-cards',view:{type:'text',text:'Version one'}}], storage:{kept:7} }; }"})
+        "script":"function handle() { return { views:[{slot:'today-cards',view:{type:'text',text:'Version one'}}], storage:{kept:7} }; }","contracts":[]})
 }
 fn v2() -> Value {
-    json!({"manifest":{"id":"versioned","name":"Versioned","version":"2.0.0","api":"2",
+    json!({"format":1,"manifest":{"id":"versioned","name":"Versioned","version":"2.0.0","api":"2",
         "slots":["today-cards"],"permissions":["read-finance","write-events"],
         "record_kinds":[{"id":"marker","name":"Version marker","value":{"type":"occurrence"},"pinned":true}]},
-        "script":"function handle({api}) { return { views:[{slot:'today-cards',view:{type:'text',text:'Version two '+(api.storage.get('kept')||0)}}] }; }"})
+        "script":"function handle({api}) { return { views:[{slot:'today-cards',view:{type:'text',text:'Version two '+(api.storage.get('kept')||0)}}] }; }","contracts":[]})
 }
 fn pick(app: &mut Headless, package: Value) {
     let body = package.to_string().into_bytes();
@@ -349,6 +349,24 @@ fn typed_schema_migration_is_atomic_with_package_update_and_kept_on_uninstall() 
         [serde_json::to_string(&initial).unwrap()],
     )
     .unwrap();
+    // Reinstalling an obsolete envelope keeps the typed rows and requires
+    // fresh permission decisions, just like a first installation.
+    drop(app);
+    db.execute(
+        "UPDATE ext_packages SET body=json_remove(body,'$.format') WHERE ext='versioned'",
+        [],
+    )
+    .unwrap();
+    let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
+    manager(&mut app)?;
+    pick(&mut app, first.clone());
+    app.press("Import replacement")?;
+    app.wait_for("text:Review extension")?;
+    assert_eq!(read(), initial);
+    app.press("Install and enable")?;
+    app.wait_for("text:Versioned")?;
+    assert_eq!(read(), initial);
+    assert_eq!(granted(&db, "versioned", "read-finance"), Some(false));
     app.press("text:Versioned")?;
     let mut second = first.clone();
     second["manifest"]["version"] = json!("2.0.0");
@@ -420,12 +438,12 @@ fn exact_service_pair_remains_dormant_across_incompatible_provider_revision() ->
     let contract = |version: &str| json!({"id":"count","version":version,"label":"Count","input":[],"output":[{"name":"count","type":"integer"}]});
     let package = |version: &str, count: i64| {
         json!({
+            "format":1,
             "manifest":{"id":"service-versioned","name":"Versioned service","version":version,"api":"2","slots":[],"permissions":["publish-services"],"services":[contract(version)]},
             "script":format!("function handle() {{ return {{count:{count}}}; }}"),
-            "service_samples":[{"id":"count","version":version,"input":{},"source":null,"expected":{"count":count}}]
-        })
+            "contracts":[{"id":"service-1","type":"service","case":{"id":"count","version":version,"input":{},"source":null,"expected":{"count":count}}}]})
     };
-    let reader = json!({"manifest":{"id":"service-reader","name":"Service reader","version":"1","api":"2","slots":["extension-page"],"dependencies":[{"provider":"service-versioned","services":[contract("1.0.0")]}]},"script":"function handle({slot,api}) { if(api.event?.type==='query-result') return {views:[{slot,view:{type:'text',text:'Service count '+api.event.value.value.count}}]}; return {effect:{type:'query',id:'count',query:{type:'service-call',provider:'service-versioned',service:'count',version:'1.0.0',input:{}}}}; }"});
+    let reader = json!({"format":1,"manifest":{"id":"service-reader","name":"Service reader","version":"1","api":"2","slots":["extension-page"],"dependencies":[{"provider":"service-versioned","services":[contract("1.0.0")]}]},"script":"function handle({slot,api}) { if(api.event?.type==='query-result') return {views:[{slot,view:{type:'text',text:'Service count '+api.event.value.value.count}}]}; return {effect:{type:'query',id:'count',query:{type:'service-call',provider:'service-versioned',service:'count',version:'1.0.0',input:{}}}}; }","contracts":[]});
     const PUBLISH: &str = "text:/^Publish declared read-only services/";
     manager(&mut app)?;
     pick(&mut app, package("1.0.0", 1));
@@ -494,5 +512,115 @@ fn exact_service_pair_remains_dormant_across_incompatible_provider_revision() ->
     app.press("text:Service reader")?;
     app.press("Open extension page")?;
     app.wait_for("text:Service count 1")?;
+    Ok(())
+}
+
+#[test]
+fn incompatible_builtin_requires_reviewed_replacement_and_fresh_grants() -> Result<(), String> {
+    let dir = tempfile::tempdir().unwrap();
+    let (app, _) = start_in(Some(dir.path()), Vec::new(), None);
+    drop(app);
+    let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
+    let original: String = db
+        .query_row("SELECT body FROM ext_packages WHERE ext='subs'", [], |r| {
+            r.get(0)
+        })
+        .unwrap();
+    let mut obsolete: Value = serde_json::from_str(&original).unwrap();
+    obsolete.as_object_mut().unwrap().remove("format");
+    obsolete.as_object_mut().unwrap().remove("contracts");
+    obsolete["samples"] = json!([]);
+    let obsolete = obsolete.to_string();
+    db.execute(
+        "UPDATE ext_packages SET body=?1 WHERE ext='subs'",
+        [&obsolete],
+    )
+    .unwrap();
+    db.execute(
+        "INSERT INTO ext_versions VALUES('subs','0.1',?1,1)",
+        [&obsolete],
+    )
+    .unwrap();
+    db.execute(
+        r#"INSERT OR REPLACE INTO ext_storage VALUES('subs','{"keep":7}')"#,
+        [],
+    )
+    .unwrap();
+    assert_eq!(granted(&db, "subs", "read-finance"), Some(true));
+    let dep = json!({"provider":"subs","facts":["total"]});
+    let reader = json!({"format":1,"manifest":{"id":"old-reader","name":"Reader","version":"1","api":"2","slots":["today-cards"],"dependencies":[dep.clone()]},"script":"function handle(){return {}}","contracts":[]});
+    db.execute(
+        "INSERT INTO ext_packages VALUES('old-reader',?1)",
+        [reader.to_string()],
+    )
+    .unwrap();
+    db.execute("INSERT INTO ext_state VALUES('old-reader',1)", [])
+        .unwrap();
+    let dep: navi_extensions::Dependency = serde_json::from_value(dep).unwrap();
+    db.execute(
+        "INSERT INTO ext_pair_grants VALUES('old-reader','subs',?1,1)",
+        [serde_json::to_string(&dep).unwrap()],
+    )
+    .unwrap();
+    let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
+    manager(&mut app)?;
+    app.press("text:Review replacement")?;
+    app.wait_for("text:Review extension")?;
+    assert_eq!(
+        db.query_row("SELECT body FROM ext_packages WHERE ext='subs'", [], |r| {
+            r.get::<_, String>(0)
+        })
+        .unwrap(),
+        obsolete
+    );
+    app.press("text:Cancel")?;
+    app.wait_for("text:Review replacement")?;
+    assert_eq!(
+        db.query_row(
+            "SELECT count(*) FROM ext_versions WHERE ext='subs'",
+            [],
+            |r| r.get::<_, i64>(0)
+        )
+        .unwrap(),
+        1
+    );
+    app.press("text:Review replacement")?;
+    app.wait_for("text:Review extension")?;
+    app.press("text:Install and enable")?;
+    app.wait_for_gone("text:Review replacement", GONE)?;
+    let replaced: String = db
+        .query_row("SELECT body FROM ext_packages WHERE ext='subs'", [], |r| {
+            r.get(0)
+        })
+        .unwrap();
+    assert_eq!(
+        navi_extensions::Package::parse(replaced.as_bytes())?,
+        navi_extensions::Package::parse(original.as_bytes())?
+    );
+    assert_eq!(granted(&db, "subs", "read-finance"), Some(false));
+    assert!(
+        !db.query_row(
+            "SELECT granted FROM ext_pair_grants WHERE reader='old-reader' AND provider='subs'",
+            [],
+            |r| r.get::<_, bool>(0)
+        )
+        .unwrap()
+    );
+    assert_eq!(
+        db.query_row(
+            "SELECT count(*) FROM ext_versions WHERE ext='subs'",
+            [],
+            |r| r.get::<_, i64>(0)
+        )
+        .unwrap(),
+        0
+    );
+    assert_eq!(
+        db.query_row("SELECT body FROM ext_storage WHERE ext='subs'", [], |r| {
+            r.get::<_, String>(0)
+        })
+        .unwrap(),
+        r#"{"keep":7}"#
+    );
     Ok(())
 }

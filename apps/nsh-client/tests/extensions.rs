@@ -166,7 +166,7 @@ fn multi_slot_passive_runs_serialize_private_storage_and_review_uses_selected_pe
     seed_subscriptions(dir.path());
     let reply = json!({"model":"test-model","stop_reason":"tool_use","content":[{"type":"tool_use","id":"scoped-reading","name":"emit_result","input":{"reading":[{"text":"Scoped count: ","fact":null},{"text":null,"fact":"ext:scoped-test.selected"}],"highlights":[],"questions":[]}}]});
     let (mut app, _) = start_in(Some(dir.path()), account(true), Some(network(200, reply)));
-    let package = json!({"manifest":{"id":"scoped-test","name":"Scoped test","version":"1","api":"2","slots":["today-cards","today-suggestions","review-sections"],"permissions":["read-finance","publish-facts"],"inputs":{"transactions_days":90}},"script":"function handle({slot,api}) { function today(api){return {views:[{slot:'today-cards',view:{type:'text',text:'Scoped card'}}],storage:{a:7}}} function suggestions(api){return {suggestions:[{key:'one',title:'Scoped suggestion',subtitle:'Based on sample'}],storage:{a:api.storage.get('a'),b:9}}} function review(api){if(!api.can('read-finance'))return {};return {views:[{slot:'review-sections',view:{type:'text',text:'Scoped period '+api.scope.from+' '+api.scope.to}}],facts:api.can('publish-facts')?[{id:'selected',label:'Scoped rows',value:api.query.transactions().length}]:[]}} return slot==='today-cards' ? today(api) : slot==='today-suggestions' ? suggestions(api) : review(api); }"});
+    let package = json!({"format":1,"manifest":{"id":"scoped-test","name":"Scoped test","version":"1","api":"2","slots":["today-cards","today-suggestions","review-sections"],"permissions":["read-finance","publish-facts"],"inputs":{"transactions_days":90}},"script":"function handle({slot,api}) { function today(api){return {views:[{slot:'today-cards',view:{type:'text',text:'Scoped card'}}],storage:{a:7}}} function suggestions(api){return {suggestions:[{key:'one',title:'Scoped suggestion',subtitle:'Based on sample'}],storage:{a:api.storage.get('a'),b:9}}} function review(api){if(!api.can('read-finance'))return {};return {views:[{slot:'review-sections',view:{type:'text',text:'Scoped period '+api.scope.from+' '+api.scope.to}}],facts:api.can('publish-facts')?[{id:'selected',label:'Scoped rows',value:api.query.transactions().length}]:[]}} return slot==='today-cards' ? today(api) : slot==='today-suggestions' ? suggestions(api) : review(api); }","contracts":[]});
     app.on_pick(move |_| {
         vec![PickedFile::new(
             "scoped.nwx",
@@ -489,8 +489,8 @@ fn create_with_ai_opens_unsent_composer_and_keeps_the_owners_existing_text() -> 
 fn picked_package_requires_review_and_contract_pass_then_runs_and_persists() -> Result<(), String> {
     let dir = tempfile::tempdir().unwrap();
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
-    let package = json!({"manifest":{"id":"local-test","name":"Local example","version":"1.0.0","api":"2","slots":["today-cards"]},
-        "script":"function handle({api}) { return { views: [{slot:'today-cards',view:{type:'text',text:'Example extension output'}}],storage:{n:1} }; }"});
+    let package = json!({"format":1,"manifest":{"id":"local-test","name":"Local example","version":"1.0.0","api":"2","slots":["today-cards"]},
+        "script":"function handle({api}) { return { views: [{slot:'today-cards',view:{type:'text',text:'Example extension output'}}],storage:{n:1} }; }","contracts":[]});
     let bytes = package.to_string().into_bytes();
     app.on_pick(move |_| {
         vec![PickedFile::new(
@@ -565,8 +565,10 @@ fn encrypted_restore_reloads_packages_history_and_grants_against_the_restored_le
     drop(app);
     let db = rusqlite::Connection::open(database_in(source.path())).unwrap();
     let body = json!({
+        "format":1,
         "manifest":{"id":"recovered","name":"Recovered package","version":"2.0.0","api":"2","slots":["today-cards"]},
-        "script":"function handle({api}) { return { views:[{slot:'today-cards',view:{type:'text',text:'Recovered counter '+(api.storage.get('n') || 0)}}] }; }"
+        "script":"function handle({api}) { return { views:[{slot:'today-cards',view:{type:'text',text:'Recovered counter '+(api.storage.get('n') || 0)}}] }; }",
+        "contracts":[]
     }).to_string();
     db.execute("INSERT INTO ext_packages VALUES('recovered',?1)", [&body])
         .unwrap();
@@ -654,9 +656,11 @@ fn imported_record_kind_grants_and_retained_data_keep_their_type() -> Result<(),
     let dir = tempfile::tempdir().unwrap();
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
     let package = json!({
+        "format":1,
         "manifest": {"id":"water","name":"Water logging","version":"1","api":"2","slots":[],"permissions":["write-events","publish-facts"],
             "record_kinds":[{"id":"glass","name":"Water glass","value":{"type":"quantity","unit":"glasses","step":2},"pinned":true}]},
-        "script":""
+        "script":"",
+        "contracts":[]
     });
     let pick = |app: &mut Headless, package: Value| {
         let bytes = package.to_string().into_bytes();

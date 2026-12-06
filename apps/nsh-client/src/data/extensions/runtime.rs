@@ -1722,7 +1722,7 @@ mod tests {
     fn ReadingFactActivationProbe() -> impl IntoElement {
         super::super::db::open().unwrap();
         reset();
-        let package = Package::parse(br#"{"manifest":{"id":"event-facts","name":"Event facts","version":"1","api":"2","slots":[],"permissions":["write-events","publish-facts"],"record_kinds":[{"id":"walk","name":"Walk","value":{"type":"occurrence"}}]},"script":""}"#).unwrap();
+        let package = Package::parse(br#"{"format":1,"manifest":{"id":"event-facts","name":"Event facts","version":"1","api":"2","slots":[],"permissions":["write-events","publish-facts"],"record_kinds":[{"id":"walk","name":"Walk","value":{"type":"occurrence"}}]},"script":"","contracts":[]}"#).unwrap();
         super::super::registry().set(super::super::Registry(vec![super::super::Extension {
             granted: package.manifest.permissions.clone(),
             package: Rc::new(package),
@@ -1750,8 +1750,8 @@ mod tests {
     fn GuardProbe() -> impl IntoElement {
         super::super::db::open().unwrap();
         reset();
-        let provider=Package::parse(br#"{"manifest":{"id":"provider","name":"Provider","version":"1","api":"2","slots":[],"permissions":["write-events"],"record_kinds":[{"id":"water","name":"Water","value":{"type":"occurrence"}}]},"script":""}"#).unwrap();
-        let reader=Package::parse(br#"{"manifest":{"id":"reader","name":"Reader","version":"1","api":"2","slots":["today-cards"],"dependencies":[{"provider":"provider","record_kinds":["water"],"events_days":1}]},"script":"function handle(){return {}}"}"#).unwrap();
+        let provider=Package::parse(br#"{"format":1,"manifest":{"id":"provider","name":"Provider","version":"1","api":"2","slots":[],"permissions":["write-events"],"record_kinds":[{"id":"water","name":"Water","value":{"type":"occurrence"}}]},"script":"","contracts":[]}"#).unwrap();
+        let reader=Package::parse(br#"{"format":1,"manifest":{"id":"reader","name":"Reader","version":"1","api":"2","slots":["today-cards"],"dependencies":[{"provider":"provider","record_kinds":["water"],"events_days":1}]},"script":"function handle(){return {}}","contracts":[]}"#).unwrap();
         let dep = reader.manifest.dependencies[0].clone();
         let extension = |package: Package| super::super::Extension {
             granted: package.manifest.permissions.clone(),
@@ -1828,7 +1828,7 @@ mod tests {
     fn ReviewFreshnessProbe() -> impl IntoElement {
         use crate::data::{notes, settings, weights};
         super::super::db::open().unwrap();
-        let package = Package::parse(br#"{"manifest":{"id":"review-freshness","name":"Review freshness","version":"1","api":"2","slots":["extension-page"],"permissions":["read-review"],"inputs":{"review":{"max_back":1,"sections":["finance","health","events","notes"]}}},"script":"function handle(){return {}}"}"#).unwrap();
+        let package = Package::parse(br#"{"format":1,"manifest":{"id":"review-freshness","name":"Review freshness","version":"1","api":"2","slots":["extension-page"],"permissions":["read-review"],"inputs":{"review":{"max_back":1,"sections":["finance","health","events","notes"]}}},"script":"function handle(){return {}}","contracts":[]}"#).unwrap();
         let mut extension = super::super::Extension {
             granted: Vec::new(),
             package: Rc::new(package),
@@ -1865,7 +1865,7 @@ mod tests {
         let active = signal(true);
         let scope = signal(Scope::Settings);
         spawn(async move {
-            let package = Package::parse(br#"{"manifest":{"id":"mount-probe","name":"Mount probe","version":"1","api":"2","slots":["settings"]},"script":"function handle(){return {views:[{slot:'settings',view:{type:'text',text:'Accepted result'}}],storage:{kept:true}};}"}"#).unwrap();
+            let package = Package::parse(br#"{"format":1,"manifest":{"id":"mount-probe","name":"Mount probe","version":"1","api":"2","slots":["settings"]},"script":"function handle(){return {views:[{slot:'settings',view:{type:'text',text:'Accepted result'}}],storage:{kept:true}};}","contracts":[]}"#).unwrap();
             super::super::activate(package.clone()).await.unwrap();
             super::super::registry().set(super::super::Registry(vec![super::super::Extension {
                 package: Rc::new(package),
@@ -1927,8 +1927,10 @@ mod tests {
         let visible = signal(true);
         spawn(async move {
             let package = Package::parse(br#"{
+                "format":1,
                 "manifest":{"id":"action-probe","name":"Action probe","version":"1","api":"2","slots":["today-cards","settings"],"permissions":["read-finance"],"inputs":{"transactions_days":7}},
-                "script":"function handle({slot,api}) { function today(api) { const event=api.event; const button={slot:'today-cards',view:{type:'button',label:'Increment',action:'increment',payload:{amount:1}}}; const loop={slot:'today-cards',view:{type:'button',label:'Loop',action:'loop'}}; const sum={slot:'today-cards',view:{type:'button',label:'Sum',action:'sum'}}; const count=api.storage.get('count')||0; if (event?.type==='action' && event.id==='increment') return {views:[button,loop,sum],storage:{count:count+event.payload.amount}}; if (event?.type==='action' && ['sum','loop'].includes(event.id)) return {storage:{count:count+1},effect:{type:'query',id:event.id,query:{type:'spending',from:api.today,to:api.today}}}; if (event?.type==='query-result' && event.query==='spending' && event.id==='loop') return {storage:{count:count+1},effect:{type:'query',id:'loop',query:{type:'spending',from:api.today,to:api.today}}}; if (event?.type==='query-result' && event.query==='spending' && event.id==='sum') return {views:[button,loop,sum,{slot:'today-cards',view:{type:'text',text:'Sum '+event.value.total_minor}}]}; return {views:[button,loop,sum]}; } function settings(api) { return {storage:{count:99},effect:{type:'query',id:'loop',query:{type:'spending',from:api.today,to:api.today}}}; } return slot==='today-cards' ? today(api) : settings(api); }"}
+                "script":"function handle({slot,api}) { function today(api) { const event=api.event; const button={slot:'today-cards',view:{type:'button',label:'Increment',action:'increment',payload:{amount:1}}}; const loop={slot:'today-cards',view:{type:'button',label:'Loop',action:'loop'}}; const sum={slot:'today-cards',view:{type:'button',label:'Sum',action:'sum'}}; const count=api.storage.get('count')||0; if (event?.type==='action' && event.id==='increment') return {views:[button,loop,sum],storage:{count:count+event.payload.amount}}; if (event?.type==='action' && ['sum','loop'].includes(event.id)) return {storage:{count:count+1},effect:{type:'query',id:event.id,query:{type:'spending',from:api.today,to:api.today}}}; if (event?.type==='query-result' && event.query==='spending' && event.id==='loop') return {storage:{count:count+1},effect:{type:'query',id:'loop',query:{type:'spending',from:api.today,to:api.today}}}; if (event?.type==='query-result' && event.query==='spending' && event.id==='sum') return {views:[button,loop,sum,{slot:'today-cards',view:{type:'text',text:'Sum '+event.value.total_minor}}]}; return {views:[button,loop,sum]}; } function settings(api) { return {storage:{count:99},effect:{type:'query',id:'loop',query:{type:'spending',from:api.today,to:api.today}}}; } return slot==='today-cards' ? today(api) : settings(api); }",
+                "contracts":[]}
             "#).unwrap();
             super::super::activate(package.clone()).await.unwrap();
             super::super::registry().set(super::super::Registry(vec![super::super::Extension {
@@ -2064,7 +2066,7 @@ mod tests {
         super::super::db::open().unwrap();
         reset();
         finance::load().unwrap();
-        let package = Package::parse(br#"{"manifest":{"id":"native-freshness","name":"Native freshness","version":"1","api":"2","slots":["extension-page"],"permissions":["read-finance","read-portfolio"],"inputs":{"transactions_days":7}},"script":"function handle(){return {}}"}"#).unwrap();
+        let package = Package::parse(br#"{"format":1,"manifest":{"id":"native-freshness","name":"Native freshness","version":"1","api":"2","slots":["extension-page"],"permissions":["read-finance","read-portfolio"],"inputs":{"transactions_days":7}},"script":"function handle(){return {}}","contracts":[]}"#).unwrap();
         let ext = super::super::Extension {
             granted: package.manifest.permissions.clone(),
             package: Rc::new(package),
@@ -2163,6 +2165,7 @@ mod tests {
                     "fields":["amount"],"limit":1,"descending":false,"day_field":"day"}
             });
             let provider = Package::parse(json!({
+                "format":1,
                 "manifest":{"id":"service-provider","name":"Service provider","version":"1","api":"2",
                     "slots":[],"permissions":["publish-services"],"services":[spec.clone()],
                     "private_data":{"version":1,"tables":[{
@@ -2174,10 +2177,10 @@ mod tests {
                     if (request.source.items.some(row => Object.keys(row).join(',') !== 'amount')) throw new Error('hidden private data');
                     return {count:request.source.total};
                 }"#,
-                "service_samples":[{"id":"count-by-day","version":"1.0.0","input":{"day":"2026-12-06"},
-                    "source":{"total":1,"items":[{"amount":1}]},"expected":{"count":1}}]
-            }).to_string().as_bytes()).unwrap();
+                "contracts":[{"id":"service-1","type":"service","case":{"id":"count-by-day","version":"1.0.0","input":{"day":"2026-12-06"},
+                    "source":{"total":1,"items":[{"amount":1}]},"expected":{"count":1}}}]}).to_string().as_bytes()).unwrap();
             let reader = Package::parse(json!({
+                "format":1,
                 "manifest":{"id":"service-reader","name":"Service reader","version":"1","api":"2",
                     "slots":["today-cards","review-sections"],"permissions":["publish-facts"],
                     "dependencies":[{"provider":"service-provider","services":[spec]}]},
@@ -2192,7 +2195,8 @@ mod tests {
                     }
                     return {effect:{type:'query',id:'count',query:{type:'service-call',
                         provider:'service-provider',service:'count-by-day',version:'1.0.0',input:{day}}}};
-                }"#
+                }"#,
+                "contracts":[]
             }).to_string().as_bytes()).unwrap();
             let schema = provider.manifest.private_data.clone().unwrap();
             super::super::activate(provider.clone()).await.unwrap();

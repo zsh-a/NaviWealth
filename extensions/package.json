@@ -6,9 +6,11 @@
     "format": "biome format --write .",
     "lint": "biome lint --error-on-warnings .",
     "fix": "biome check --write .",
-    "check": "biome check --error-on-warnings . && node ../tool/build-extensions.mjs --check",
+    "check": "biome check --error-on-warnings . && npm run test:tooling && node ../tool/build-extensions.mjs --check",
     "build": "node ../tool/build-extensions.mjs",
-    "build:check": "node ../tool/build-extensions.mjs --check"
+    "build:check": "node ../tool/build-extensions.mjs --check",
+    "test:tooling": "node --test ../tool/tests/build-extensions.test.mjs",
+    "test": "npm run build:check && cargo test --manifest-path ../crates/navi-extensions/Cargo.toml --locked --features runtime generated_installers_match_the_package_contract"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.10",

@@ -861,6 +861,86 @@ fn decode_session(id: String, updated_at_ms: i64, body: String) -> Result<Sessio
     Ok(session)
 }
 
+/// Discard obsolete NWX proposal cards without converting their package bodies.
+/// Only sessions with an obsolete pending envelope are selected. The local
+/// transcript and unsent composer stay intact; backup validation stays strict.
+pub(super) fn discard_incompatible_extension_proposals(
+    connection: &Connection,
+) -> Result<(), String> {
+    let tx = connection
+        .unchecked_transaction()
+        .map_err(|e| e.to_string())?;
+    let rows = {
+        let mut query = tx
+            .prepare(
+                "SELECT id,updated_at_ms,body FROM assistant_sessions
+                 WHERE EXISTS(
+                    SELECT 1 FROM json_each(CASE WHEN json_valid(body) THEN body ELSE '{}' END,'$.pending') AS action
+                    WHERE json_extract(CASE WHEN action.type='object' THEN action.value ELSE '{}' END,'$.kind.kind')='extension'
+                     AND json_extract(CASE WHEN action.type='object' THEN action.value ELSE '{}' END,'$.kind.proposal.package.format') IS NOT ?1
+                 ) LIMIT ?2",
+            )
+            .map_err(|e| e.to_string())?;
+        query
+            .query_map(
+                [i64::from(navi_extensions::PACKAGE_FORMAT), MAX_SESSIONS + 1],
+                |r| {
+                    Ok((
+                        r.get::<_, String>(0)?,
+                        r.get::<_, i64>(1)?,
+                        r.get::<_, String>(2)?,
+                    ))
+                },
+            )
+            .map_err(|e| e.to_string())?
+            .collect::<rusqlite::Result<Vec<_>>>()
+            .map_err(|e| e.to_string())?
+    };
+    for (id, updated, body) in rows {
+        if body.len() > MAX_SESSION_BYTES {
+            return Err("Assistant session is too large".into());
+        }
+        let mut value: Value =
+            serde_json::from_str(&body).map_err(|_| "Invalid assistant session")?;
+        let Some(pending) = value.get_mut("pending").and_then(Value::as_array_mut) else {
+            continue;
+        };
+        let mut discarded = HashSet::new();
+        pending.retain(|action| {
+            let kind = &action["kind"];
+            if kind["kind"] == "extension"
+                && kind["proposal"].get("package").is_some_and(|package| {
+                    package["format"].as_u64() != Some(u64::from(navi_extensions::PACKAGE_FORMAT))
+                })
+                && let Some(id) = action["id"].as_str()
+            {
+                discarded.insert(id.to_owned());
+                false
+            } else {
+                true
+            }
+        });
+        if discarded.is_empty() {
+            continue;
+        }
+        if value["editing_extension"]
+            .as_str()
+            .is_some_and(|id| discarded.contains(id))
+        {
+            value.as_object_mut().unwrap().remove("editing_extension");
+        }
+        let encoded = value.to_string();
+        decode_session(id.clone(), updated, encoded.clone())?;
+        tx.execute(
+            "UPDATE assistant_sessions SET body=?1 WHERE id=?2",
+            rusqlite::params![encoded, id],
+        )
+        .map_err(|e| e.to_string())?;
+        log::warn!("assistant: discarded incompatible pending extension package");
+    }
+    tx.commit().map_err(|e| e.to_string())
+}
+
 fn decode_memory(id: String, updated_at_ms: i64, body: String) -> Result<Memory, String> {
     if body.len() > MAX_MEMORY_BYTES {
         return Err("Assistant memory is too large".into());
@@ -1589,12 +1669,13 @@ mod tests {
             "../../../../crates/navi-extensions/examples/supplement-tracker.nwx"
         ))
         .unwrap();
+        let preview = package.view_contracts().next().unwrap().1.expected.views[0].clone();
         original.pending.push(PendingAction {
             id: "extension-proposal".into(),
             kind: PendingKind::Extension {
                 proposal: Box::new(ExtensionDraft {
                     summary: "Track supplements".into(),
-                    preview: Some(package.samples[0].expected.views[0].clone()),
+                    preview: Some(preview),
                     suggestion_preview: None,
                     package,
                 }),
@@ -1631,6 +1712,34 @@ mod tests {
             )
             .unwrap();
         assert!(validate(&connection).is_err());
+
+        let mut obsolete = serde_json::to_value(&kept).unwrap();
+        obsolete["pending"][0]["kind"]["proposal"]["package"]
+            .as_object_mut()
+            .unwrap()
+            .remove("format");
+        obsolete["pending"]
+            .as_array_mut()
+            .unwrap()
+            .push(serde_json::json!({
+                "id":"memo","kind":{"kind":"memory","text":"Keep me"}
+            }));
+        obsolete["editing_extension"] = serde_json::json!("extension-proposal");
+        obsolete["composer"] = serde_json::json!("Unsent revision text");
+        connection
+            .execute(
+                "UPDATE assistant_sessions SET body=?1",
+                [obsolete.to_string()],
+            )
+            .unwrap();
+        assert!(validate(&connection).is_err(), "backup gate is strict");
+        discard_incompatible_extension_proposals(&connection).unwrap();
+        let recovered = session(&connection, &kept.id).unwrap().unwrap();
+        assert_eq!(recovered.messages, kept.messages);
+        assert_eq!(recovered.pending.len(), 1);
+        assert_eq!(recovered.pending[0].id, "memo");
+        assert!(recovered.editing_extension.is_none());
+        assert_eq!(recovered.composer, "Unsent revision text");
     }
 
     #[test]

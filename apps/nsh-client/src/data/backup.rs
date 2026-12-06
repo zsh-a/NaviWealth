@@ -39,6 +39,7 @@ pub enum Failure {
     NotABackup,
     Newer,
     Storage,
+    IncompatibleExtensions,
     /// A backup file needs a passphrase of at least 8 characters, typed or kept.
     NoPassphrase,
     PassphraseMismatch,
@@ -303,6 +304,18 @@ fn finish(result: Result<(), Failure>) -> Result<(), Failure> {
     result
 }
 
+/// Both ordinary export paths validate the same captured package bytes before
+/// encryption. The private safety copy has a separate raw snapshot path.
+pub(super) fn export_snapshot() -> Result<Vec<u8>, Failure> {
+    db::export_snapshot().map_err(|error| match error {
+        db::SnapshotError::IncompatibleExtensions => Failure::IncompatibleExtensions,
+        db::SnapshotError::Storage(error) => {
+            log::error!("backup: no snapshot: {error}");
+            Failure::Storage
+        }
+    })
+}
+
 /// Backs up when configured: always when `force`, else once a day.
 pub async fn backup_now(force: bool) -> Result<(), Failure> {
     if !force && !untracked(automatic_enabled) {
@@ -317,10 +330,7 @@ pub async fn backup_now(force: bool) -> Result<(), Failure> {
     let (folder, passphrase) = begin()?;
     state().update(|s| s.status = Status::Running);
     let result = async {
-        let database = db::snapshot().map_err(|error| {
-            log::error!("backup: no snapshot: {error}");
-            Failure::Storage
-        })?;
+        let database = export_snapshot()?;
         let photos = if force {
             photos::read_for_backup().await
         } else {

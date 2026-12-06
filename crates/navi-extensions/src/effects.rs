@@ -2423,20 +2423,22 @@ mod tests {
     #[test]
     fn healthy_query_result_samples_satisfy_declared_series_contract() {
         let mut source = json!({
-            "manifest":{"id":"health","name":"Health","version":"1","api":"2",
+            "format":1,"manifest":{"id":"health","name":"Health","version":"1","api":"2",
                 "slots":["extension-page"],"permissions":["read-health-series"],
                 "inputs":{"health":{"days":31,"series":["weight"]}}},
             "script":"function handle(){return {}}",
-            "samples":[{"slot":"extension-page","inputs":{"today":"2026-12-06","scope":{"type":"page"},"storage":{}},
-                "event":{"type":"query-result","id":"health","query":"health","value":{
+            "contracts":[
+                {"id":"effects-view-1","type":"view","case":{"slot":"extension-page","inputs":{"today":"2026-12-06","scope":{"type":"page"},"storage":{}},
+                    "event":{"type":"query-result","id":"health","query":"health","value":{
                     "from":"2026-12-01","to":"2026-12-06","series":{"weight":[{"day":"2026-12-06","kg":72.0}]}}},
-                "expected":{}}]
+                    "expected":{}}}
+            ]
         });
         let parse = |value: &Value| crate::Package::parse(value.to_string().as_bytes());
         assert!(parse(&source).is_ok());
-        source["samples"][0]["event"]["value"]["series"] = json!({});
+        source["contracts"][0]["case"]["event"]["value"]["series"] = json!({});
         assert!(parse(&source).is_err());
-        source["samples"][0]["event"]["value"]["series"] =
+        source["contracts"][0]["case"]["event"]["value"]["series"] =
             json!({"weight":[{"day":"2026-11-30","kg":72.0}]});
         assert!(parse(&source).is_err());
     }
@@ -3266,8 +3268,8 @@ mod tests {
     #[test]
     fn sample_tab_claim_must_match_manifest() {
         let manifest = manifest();
-        let mut source = json!({"manifest":manifest,"script":"function handle(){return {}}","samples":[
-            {"slot":"extension-page","inputs":{"today":"2026-12-06","scope":{"type":"tab","tab":"assets"},"storage":{}},"expected":{}}
+        let mut source = json!({"format":1,"manifest":manifest,"script":"function handle(){return {}}","contracts":[
+            {"id":"effects-view-1","type":"view","case":{"slot":"extension-page","inputs":{"today":"2026-12-06","scope":{"type":"tab","tab":"assets"},"storage":{}},"expected":{}}}
         ]});
         let parse = |value: &Value| crate::Package::parse(value.to_string().as_bytes());
         assert!(parse(&source).is_err());

@@ -214,6 +214,8 @@ const MIGRATIONS: &[&str] = &[
     "SELECT 1;",
     // 54: full asset-history provider and archive feature routes.
     "SELECT 1;",
+    // 55: strict format-1 extension package bodies and proposal contracts.
+    "SELECT 1;",
 ];
 
 #[derive(Clone, Default)]
@@ -249,6 +251,7 @@ pub fn open() -> Result<(), String> {
         log::error!("db: cannot open {FILE}: {error}");
         error.to_string()
     })?;
+    super::assistant_store::discard_incompatible_extension_proposals(&connection)?;
     db().set(Db(Some(Rc::new(connection))));
     Ok(())
 }
@@ -408,7 +411,56 @@ pub fn snapshot() -> Result<Vec<u8>, String> {
     with(|c| snapshot_file(c, &temp.path)).ok_or("the database is not open")?
 }
 
+/// Normal exports must be accepted by the current package gate. The raw
+/// pre-restore safety copy deliberately keeps even incompatible package bytes.
+#[derive(Debug)]
+pub(super) enum SnapshotError {
+    Storage(String),
+    IncompatibleExtensions,
+}
+
+pub(super) fn export_snapshot() -> Result<Vec<u8>, SnapshotError> {
+    let temp = scratch("snapshot").map_err(|error| SnapshotError::Storage(error.to_string()))?;
+    let copy = with(|c| snapshot_copy(c, &temp.path))
+        .ok_or_else(|| SnapshotError::Storage("the database is not open".into()))?
+        .map_err(SnapshotError::Storage)?;
+    if !valid_package_bodies(&copy).map_err(|error| SnapshotError::Storage(error.to_string()))? {
+        return Err(SnapshotError::IncompatibleExtensions);
+    }
+    drop(copy);
+    std::fs::read(&temp.path).map_err(|error| SnapshotError::Storage(error.to_string()))
+}
+
+fn valid_package_bodies(connection: &Connection) -> rusqlite::Result<bool> {
+    let mut query = connection.prepare(
+        "SELECT ext,body,NULL FROM ext_packages WHERE body IS NOT NULL
+         UNION ALL SELECT ext,body,version FROM ext_versions",
+    )?;
+    let rows = query.query_map([], |r| {
+        Ok((
+            r.get::<_, String>(0)?,
+            r.get::<_, String>(1)?,
+            r.get::<_, Option<String>>(2)?,
+        ))
+    })?;
+    for row in rows {
+        let (id, body, version) = row?;
+        if !navi_extensions::Package::parse(body.as_bytes()).is_ok_and(|package| {
+            package.manifest.id == id
+                && version.is_none_or(|version| package.manifest.version == version)
+        }) {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
 fn snapshot_file(connection: &Connection, path: &Path) -> Result<Vec<u8>, String> {
+    drop(snapshot_copy(connection, path)?);
+    std::fs::read(path).map_err(|error| error.to_string())
+}
+
+fn snapshot_copy(connection: &Connection, path: &Path) -> Result<Connection, String> {
     navi_storage::snapshot(connection, path).map_err(|error| error.to_string())?;
     let copy = Connection::open(path).map_err(|error| error.to_string())?;
     for table in PUBLIC_CACHES.iter().chain(PRIVATE_TABLES) {
@@ -419,8 +471,7 @@ fn snapshot_file(connection: &Connection, path: &Path) -> Result<Vec<u8>, String
     super::assistant_store::validate_conversation_drafts(&copy)?;
     copy.execute("VACUUM", [])
         .map_err(|error| error.to_string())?;
-    drop(copy);
-    std::fs::read(path).map_err(|error| error.to_string())
+    Ok(copy)
 }
 
 /// Health-only backups (schema 1–6) replace Health records and preserve the
@@ -1406,7 +1457,7 @@ mod tests {
     #[test]
     fn typed_extension_namespaces_restore_atomically_and_survive_older_backups() {
         use navi_extensions::{Package, PrivateDatabase, PrivateOperation};
-        let package = Package::parse(br#"{"manifest":{"id":"typed-data","name":"Typed data","version":"1","api":"2","slots":["extension-page"],"private_data":{"version":1,"tables":[{"name":"items","fields":[{"name":"title","type":"text"}],"indexes":[]}]}},"script":"function handle(){return {}}"}"#).unwrap();
+        let package = Package::parse(br#"{"format":1,"manifest":{"id":"typed-data","name":"Typed data","version":"1","api":"2","slots":["extension-page"],"private_data":{"version":1,"tables":[{"name":"items","fields":[{"name":"title","type":"text"}],"indexes":[]}]}},"script":"function handle(){return {}}","contracts":[]}"#).unwrap();
         let data = PrivateDatabase::new(package.manifest.private_data.clone().unwrap()).unwrap()
             .transact(&[serde_json::from_value::<PrivateOperation>(serde_json::json!({"type":"insert","table":"items","row":{"id":"one","values":{"title":"Kept item"}}})).unwrap()]).unwrap();
         let source = navi_storage::memory(MIGRATIONS).unwrap();
@@ -1467,7 +1518,7 @@ mod tests {
         drop(corrupt);
 
         let old = navi_storage::memory(&MIGRATIONS[..33]).unwrap();
-        let legacy = r#"{"manifest":{"id":"typed-data","name":"Old package","version":"0","api":"2","slots":["extension-page"]},"script":"function handle(){return {}}"}"#;
+        let legacy = r#"{"format":1,"manifest":{"id":"typed-data","name":"Old package","version":"0","api":"2","slots":["extension-page"]},"script":"function handle(){return {}}","contracts":[]}"#;
         old.execute("INSERT INTO ext_packages VALUES('typed-data',?1)", [legacy])
             .unwrap();
         old.execute("INSERT INTO ext_state VALUES('typed-data',1)", [])
@@ -2029,7 +2080,7 @@ mod tests {
     #[test]
     fn extension_backup_roundtrip_and_invalid_storage_are_atomic() {
         let source = navi_storage::memory(MIGRATIONS).unwrap();
-        let body = r#"{"manifest":{"id":"plugin","name":"Example","version":"1.0.0","api":"2","slots":["today-cards"]},"script":"function handle() { return {}; }"}"#;
+        let body = r#"{"format":1,"manifest":{"id":"plugin","name":"Example","version":"1.0.0","api":"2","slots":["today-cards"]},"script":"function handle() { return {}; }","contracts":[]}"#;
         source
             .execute("INSERT INTO ext_packages VALUES('plugin',?1)", [body])
             .unwrap();
@@ -2078,6 +2129,20 @@ mod tests {
         corrupt
             .execute("UPDATE ext_packages SET body=?1", [body])
             .unwrap();
+        // Both obsolete and unknown NWX versions fail atomically, even if the
+        // manifest and SQLite schema itself are otherwise readable.
+        for damage in [
+            "UPDATE ext_packages SET body=json_remove(body,'$.format','$.contracts')",
+            "UPDATE ext_packages SET body=json_set(body,'$.format',2)",
+            "UPDATE ext_packages SET body=json_set(body,'$.samples',json('[]'))",
+        ] {
+            corrupt.execute_batch(damage).unwrap();
+            assert_eq!(restore_file(&current, &path), Err(RestoreError::Unreadable));
+            assert_eq!(storage(&current), r#"{"counter":4}"#);
+            corrupt
+                .execute("UPDATE ext_packages SET body=?1", [body])
+                .unwrap();
+        }
         for (damage, repair) in [
             (
                 "UPDATE ext_grants SET ext='../bad'",
@@ -2179,13 +2244,8 @@ mod tests {
         let package = navi_extensions::Package {
             manifest,
             script: String::new(),
-            samples: vec![],
-            import_samples: vec![],
-            hook_samples: vec![],
-            enrichment_samples: vec![],
-            tool_samples: vec![],
-            event_samples: vec![],
-            service_samples: vec![],
+            format: 1,
+            contracts: vec![],
         }
         .encode()
         .unwrap();
@@ -2234,7 +2294,7 @@ mod tests {
             .unwrap();
 
         let old = navi_storage::memory(&MIGRATIONS[..28]).unwrap();
-        let old_package = r#"{"manifest":{"id":"other","name":"Old extension","version":"1","api":"2","slots":["today-cards"]},"script":"function handle() { return {}; }"}"#;
+        let old_package = r#"{"format":1,"manifest":{"id":"other","name":"Old extension","version":"1","api":"2","slots":["today-cards"]},"script":"function handle() { return {}; }","contracts":[]}"#;
         old.execute("INSERT INTO ext_packages VALUES('other',?1)", [old_package])
             .unwrap();
         old.execute("INSERT INTO ext_state VALUES('other',1)", [])
@@ -2310,7 +2370,7 @@ mod tests {
     #[test]
     fn extension_version_backup_roundtrip_and_older_restore_keep_revision_history() {
         let current = navi_storage::memory(MIGRATIONS).unwrap();
-        let v1 = r#"{"manifest":{"id":"plugin","name":"Example","version":"1","api":"2","slots":["today-cards"]},"script":"function handle() { return {}; }"}"#;
+        let v1 = r#"{"format":1,"manifest":{"id":"plugin","name":"Example","version":"1","api":"2","slots":["today-cards"]},"script":"function handle() { return {}; }","contracts":[]}"#;
         let v2 = v1.replace("\"version\":\"1\"", "\"version\":\"2\"");
         current
             .execute("INSERT INTO ext_packages VALUES('plugin',?1)", [&v2])
@@ -2518,9 +2578,9 @@ mod tests {
     fn service_pair_backup_carries_exact_contract_and_refuses_tampered_scope() {
         use serde_json::json;
         let contract = json!({"id":"count","version":"1.0.0","label":"Count","input":[],"output":[{"name":"count","type":"integer"}]});
-        let provider = json!({"manifest":{"id":"provider","name":"Provider","version":"1","api":"2","slots":[],"permissions":["publish-services"],"services":[contract.clone()]},"script":"function handle(){return {count:1}}","service_samples":[{"id":"count","version":"1.0.0","input":{},"source":null,"expected":{"count":1}}]});
+        let provider = json!({"format":1,"manifest":{"id":"provider","name":"Provider","version":"1","api":"2","slots":[],"permissions":["publish-services"],"services":[contract.clone()]},"script":"function handle(){return {count:1}}","contracts":[{"id":"service-1","type":"service","case":{"id":"count","version":"1.0.0","input":{},"source":null,"expected":{"count":1}}}]});
         let dep = json!({"provider":"provider","services":[contract.clone()]});
-        let reader = json!({"manifest":{"id":"reader","name":"Reader","version":"1","api":"2","slots":["extension-page"],"dependencies":[dep.clone()]},"script":"function handle(){return {}}"});
+        let reader = json!({"format":1,"manifest":{"id":"reader","name":"Reader","version":"1","api":"2","slots":["extension-page"],"dependencies":[dep.clone()]},"script":"function handle(){return {}}","contracts":[]});
         let source = navi_storage::memory(MIGRATIONS).unwrap();
         source
             .execute(
@@ -2565,8 +2625,8 @@ mod tests {
     #[test]
     fn pair_backups_validate_exact_declarations_and_keep_new_namespaces_on_old_restore() {
         let current = navi_storage::memory(MIGRATIONS).unwrap();
-        let provider = r#"{"manifest":{"id":"provider","name":"Provider","version":"1","api":"2","slots":["today-cards"],"permissions":["publish-facts"]},"script":"function handle(){return {}}"}"#;
-        let reader = r#"{"manifest":{"id":"reader","name":"Reader","version":"2","api":"2","slots":["today-cards"],"dependencies":[{"provider":"provider","facts":["total"]}]},"script":"function handle(){return {}}"}"#;
+        let provider = r#"{"format":1,"manifest":{"id":"provider","name":"Provider","version":"1","api":"2","slots":["today-cards"],"permissions":["publish-facts"]},"script":"function handle(){return {}}","contracts":[]}"#;
+        let reader = r#"{"format":1,"manifest":{"id":"reader","name":"Reader","version":"2","api":"2","slots":["today-cards"],"dependencies":[{"provider":"provider","facts":["total"]}]},"script":"function handle(){return {}}","contracts":[]}"#;
         current
             .execute(
                 "INSERT INTO ext_packages VALUES('provider',?1),('reader',?2)",
@@ -2671,7 +2731,7 @@ mod tests {
         repository::save(&source, &transaction).unwrap();
         let row = super::super::ext_hook_contract::exact_row(&transaction).unwrap();
         let receipt = "a".repeat(32);
-        let package=serde_json::json!({"manifest":{"id":"hook","name":"Hook","version":"1","api":"2","slots":[],"permissions":["read-finance","import-hook"],"inputs":{"transactions_days":90},"import_committed":true},"script":"function handle({input}){return {}}","hook_samples":[{"input":{"today":"2026-12-05","receipt_id":receipt,"rows":[row],"transactions":[],"storage":{}},"expected":{}}]}).to_string();
+        let package=serde_json::json!({"format":1,"manifest":{"id":"hook","name":"Hook","version":"1","api":"2","slots":[],"permissions":["read-finance","import-hook"],"inputs":{"transactions_days":90},"import_committed":true},"script":"function handle({input}){return {}}","contracts":[{"id":"hook-1","type":"hook","case":{"input":{"today":"2026-12-05","receipt_id":receipt,"rows":[row],"transactions":[],"storage":{}},"expected":{}}}]}).to_string();
         source
             .execute("INSERT INTO ext_packages VALUES('hook',?1)", [package])
             .unwrap();

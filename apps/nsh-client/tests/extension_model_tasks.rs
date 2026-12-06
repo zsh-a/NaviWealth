@@ -144,6 +144,7 @@ fn valid_model_receipt_survives_a_rejected_extension_continuation() -> Result<()
     let model = network(200, model_response(r#"{"summary":"Keep this receipt"}"#));
     let (mut app, _) = start_in(Some(dir.path()), account(true), Some(model.clone()));
     let package=json!({
+        "format":1,
         "manifest":{
             "id":"model-receipt-fixture","name":"Model receipt fixture","version":"1","api":"2",
             "slots":["extension-page"],"permissions":["model-tasks"],
@@ -160,15 +161,13 @@ fn valid_model_receipt_survives_a_rejected_extension_continuation() -> Result<()
             if(event?.type==='action') return {effect:{type:'model',id:'request',task:'summarize',input:{text:'Exact reviewed input'}}};
             return {views:[{slot,view:{type:'button',label:'Request fixture model',action:'request'}}]};
         }"#,
-        "samples":[
-            {"slot":"extension-page","inputs":{"today":"2026-12-06","scope":{"type":"page"},"storage":{}},
+        "contracts":[
+            {"id":"view-1","type":"view","case":{"slot":"extension-page","inputs":{"today":"2026-12-06","scope":{"type":"page"},"storage":{}},
                 "event":{"type":"action","id":"request"},
-                "expected":{"effect":{"type":"model","id":"request","task":"summarize","input":{"text":"Exact reviewed input"}}}},
-            {"slot":"extension-page","inputs":{"today":"2026-12-06","scope":{"type":"page"},"storage":{}},
+                "expected":{"effect":{"type":"model","id":"request","task":"summarize","input":{"text":"Exact reviewed input"}}}}},
+            {"id":"view-2","type":"view","case":{"slot":"extension-page","inputs":{"today":"2026-12-06","scope":{"type":"page"},"storage":{}},
                 "event":{"type":"model-result","id":"request","task":"summarize","value":{"summary":"Sample"}},
-                "expected":{"views":[{"slot":"extension-page","view":{"type":"text","text":"Sample"}}]}}
-        ]
-    }).to_string().into_bytes();
+                "expected":{"views":[{"slot":"extension-page","view":{"type":"text","text":"Sample"}}]}}}]}).to_string().into_bytes();
     app.on_pick(move |_| {
         vec![PickedFile::new(
             "model.nwx",

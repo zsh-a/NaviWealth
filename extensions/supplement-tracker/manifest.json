@@ -1,0 +1,33 @@
+{
+  "id": "supplement-tracker",
+  "name": "Supplements",
+  "version": "1.0.1",
+  "api": "2",
+  "slots": [
+    "today-cards"
+  ],
+  "permissions": [
+    "write-events"
+  ],
+  "inputs": {
+    "events_days": 1
+  },
+  "record_kinds": [
+    {
+      "id": "vitd",
+      "name": "Vitamin D",
+      "value": {
+        "type": "occurrence"
+      },
+      "pinned": true
+    },
+    {
+      "id": "fishoil",
+      "name": "Fish oil",
+      "value": {
+        "type": "occurrence"
+      },
+      "pinned": true
+    }
+  ]
+}

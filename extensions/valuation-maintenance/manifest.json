@@ -1,0 +1,42 @@
+{
+  "id": "valuation-maintenance",
+  "name": "估值维护",
+  "version": "1.1.0",
+  "api": "2",
+  "slots": [
+    "extension-page"
+  ],
+  "permissions": [
+    "read-valuation-records"
+  ],
+  "entry_points": [
+    {
+      "kind": "valuation-maintenance",
+      "route": "valuation"
+    },
+    {
+      "kind": "historical-rate",
+      "route": "historical-rate"
+    }
+  ],
+  "routes": [
+    {
+      "id": "valuation",
+      "title": "价格与汇率",
+      "params": {
+        "security": "text",
+        "currency": "text",
+        "section": "text"
+      }
+    },
+    {
+      "id": "historical-rate",
+      "title": "历史汇率",
+      "params": {
+        "currency": "text",
+        "from": "day",
+        "to": "day"
+      }
+    }
+  ]
+}

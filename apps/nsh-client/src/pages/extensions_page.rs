@@ -1023,8 +1023,9 @@ mod enabled {
             match result {
                 Ok(review) => {
                     self.selected_pairs.try_set(Vec::new());
-                    self.selected
-                        .try_set(if review.mode() == ReviewMode::Install {
+                    self.selected.try_set(
+                        if review.mode() == ReviewMode::Install && !review.replacing_incompatible()
+                        {
                             review
                                 .added_permissions()
                                 .into_iter()
@@ -1032,7 +1033,8 @@ mod enabled {
                                 .collect()
                         } else {
                             Vec::new()
-                        });
+                        },
+                    );
                     self.prepared.try_set(Some(review));
                 }
                 Err(error) => {
@@ -1088,6 +1090,13 @@ mod enabled {
                 });
             }
         }
+        fn bundled_recovery(self, id: String) {
+            if self.begin() {
+                spawn(async move {
+                    self.checked(extensions::prepare_bundled_recovery(&id).await);
+                });
+            }
+        }
         fn rollback(self, id: String, version: String) {
             if self.begin() {
                 spawn(async move {
@@ -1129,6 +1138,18 @@ mod enabled {
                 view().gap_4()
                     .child(note(copy("Extensions run in a sandbox on this phone. They only get the data you grant and cannot change core records directly.", "扩展在本机沙箱中运行，只能获取你授权的数据，不能直接修改核心记录。")))
                     .child(management(ui.busy, ui.error))
+                    .child(view().gap_2().child(each(
+                        extensions::recoverable_packages,
+                        |(id, _)| id.clone(),
+                        move |entry, _| {
+                            let (id, name) = entry.get_untracked();
+                            let bundled = name.is_some();
+                            card().p_3().gap_2()
+                                .child(text(name.unwrap_or_else(|| id.clone())).typo(Type::Body).text_color(color::INK))
+                                .child(note(copy("Outdated package format. Review a replacement before enabling it.", "扩展包格式已过期。请审查替换版本后再启用。")))
+                                .child(Btn::tonal().label(move || if bundled {copy("Review replacement", "审查替换版本")} else {copy("Import replacement", "导入替换版本")}.into()).busy(move || ui.busy.get()).on_press(move || if bundled {ui.bundled_recovery(id.clone())} else {ui.pick(Some(id.clone()))}))
+                        },
+                    )))
                     .child(Btn::primary().icon(Icon::Conversation).label(||copy("Create with AI","用 AI 制作").into()).disabled(move||ui.busy.get()).on_press(||crate::pages::assistant::ask(copy("Create an extension that ","制作一个扩展，用来"))))
                     .child(Btn::secondary().icon(Icon::Archive).label(|| copy("Import from file", "从文件导入").into()).busy(move || ui.busy.get()).on_press(move || ui.pick(None))).into_element()
             })))
@@ -1400,9 +1421,8 @@ mod enabled {
             .flat_map(|out| out.suggestions.iter().cloned())
             .collect();
         let import_samples = package
-            .import_samples
-            .iter()
-            .map(|sample| {
+            .import_contracts()
+            .map(|(_, sample)| {
                 format!(
                     "{} · {} {} · {} {}",
                     sample.file.name,
@@ -1414,9 +1434,8 @@ mod enabled {
             })
             .collect::<Vec<_>>();
         let action_samples = package
-            .hook_samples
-            .iter()
-            .flat_map(|sample| {
+            .hook_contracts()
+            .flat_map(|(_, sample)| {
                 sample.expected.suggestions.iter().map(|suggestion| {
                     format!(
                         "{} · {} · {}",
@@ -1426,7 +1445,7 @@ mod enabled {
                     )
                 })
             })
-            .chain(package.service_samples.iter().map(|sample| {
+            .chain(package.service_contracts().map(|(_, sample)| {
                 format!(
                     "{} · {} v{} · {}",
                     copy("Service sample", "服务样例"),
@@ -1435,7 +1454,7 @@ mod enabled {
                     serde_json::to_string(&sample.expected).unwrap_or_default()
                 )
             }))
-            .chain(package.event_samples.iter().flat_map(|sample| {
+            .chain(package.event_contracts().flat_map(|(_, sample)| {
                 sample.expected.suggestions.iter().map(|suggestion| {
                     format!(
                         "{} · {} · {}",
@@ -1445,7 +1464,7 @@ mod enabled {
                     )
                 })
             }))
-            .chain(package.enrichment_samples.iter().flat_map(|sample| {
+            .chain(package.enrichment_contracts().flat_map(|(_, sample)| {
                 sample.expected.suggestions.iter().map(|suggestion| {
                     format!(
                         "{} · {}",
@@ -1462,7 +1481,7 @@ mod enabled {
                     )
                 })
             }))
-            .chain(package.tool_samples.iter().map(|sample| {
+            .chain(package.tool_contracts().map(|(_, sample)| {
                 let figures = sample
                     .expected
                     .facts
@@ -1519,6 +1538,7 @@ mod enabled {
             } else {
                 copy("The candidate was checked only on sample data. Your current version, storage and records stay unchanged until you confirm. Revoked permissions stay off; new ones are optional.", "候选版本只使用示例数据检查。确认前当前版本、存储和记录不会更改。已撤销的权限继续关闭；新权限由你选择。")
             }))
+            .child(p.replacing_incompatible().then(|| note(copy("This replaces unreadable package code and incompatible archived revisions. Your retained extension data stays. Choose access again; previous grants are not reused.", "这会替换无法读取的扩展代码，并移除不兼容的历史版本。保留扩展数据，请重新选择权限；不会沿用以前的授权。"))))
             .child(detail_kit::facts(copy("Mounts", "挂载位置"), mounts(manifest, None)))
             .children((!manifest.record_kinds.is_empty()).then(|| detail_kit::facts(copy("Record kinds", "记录类型"), kind_rows(manifest))))
             .children(manifest.private_data.as_ref().map(|schema| {

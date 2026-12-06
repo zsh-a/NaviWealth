@@ -350,7 +350,10 @@ mod tests {
             1119672
         );
         assert_eq!(report.rows[0].reference.as_deref(), Some("b1"));
-        assert_ne!(report, package.import_samples[0].expected);
+        assert_ne!(
+            report,
+            package.import_contracts().next().unwrap().1.expected
+        );
         let unknown = ImportFile {
             name: "other.csv".into(),
             text: "other,columns\n1,2".into(),

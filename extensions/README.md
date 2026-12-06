@@ -3,10 +3,23 @@
 Extensions are independent TypeScript packages. The
 [Extension-first Architecture](../docs/architecture/extension-first.md) defines
 the target platform and feature ownership; this guide covers the SDK that is
-implemented today. Write `index.ts` or `index.tsx`, declare the
-identity, permissions, contributions and sample cases in `extension.json`, and
-build the portable `.nwx` installer. The sample inputs and expected outputs are
-ordinary JSON data, not strings embedded in source code.
+implemented today. Each extension has three distinct parts:
+
+```text
+my-extension/
+  manifest.json             # identity, version, permissions and contributions
+  src/
+    index.ts                # runtime entry (or index.tsx)
+    tsconfig.json           # extends shared TypeScript configuration
+  contracts/page.contract.ts # independently authored input/output examples
+  nsh.json
+  package.json
+```
+
+The manifest is the only source of the extension version. Runtime modules
+belong under `src/`; contracts are checked TypeScript data bundled separately
+and never linked into the runtime script. Build the portable `.nwx` installer
+from these sources rather than editing generated packages.
 
 Use the same NSH CLI pinned for the Android client (currently 0.8.0). Install
 the locked, development-only tools once, from the repository root:
@@ -17,7 +30,8 @@ npm --prefix extensions run format          # format all TS/TSX sources
 npm --prefix extensions run lint            # static analysis only
 npm --prefix extensions run fix             # apply safe fixes and organize imports
 npm --prefix extensions run build           # type-check, bundle, regenerate installers
-npm --prefix extensions run check           # CI: style, types and installer freshness
+npm --prefix extensions run check           # CI: style, types, tooling tests and freshness
+npm --prefix extensions test                # execute packaged contracts in the host
 node tool/build-extensions.mjs caffeine     # rebuild just one extension
 ```
 
@@ -25,22 +39,21 @@ Biome enforces the shared format and lint rules from [`biome.json`](biome.json).
 NSH's pinned TypeScript compiler checks and emits ES modules independently for
 each package. The pinned esbuild linker bundles that emitted JavaScript; it
 is not a second TypeScript compiler or an app runtime. A build rejects imports
-outside the current package and shared SDK. Only the bundled `handle(request)`
-entry is exposed to the sandbox; `.nwx` remains ordinary JavaScript with no
-module loader or runtime dependency. Rust builds and the phone do not require
+outside the allowed runtime source and shared SDK. Only the bundled
+`handle(request)` entry is exposed to the sandbox; its script has no module
+loader or runtime dependency. Rust builds and the phone do not require
 these development tools.
 
 ## Source conventions
 
-Use `index.ts` or `index.tsx` for the exported handler. Keep the handler focused
+Use `src/index.ts` or `src/index.tsx` for the exported handler. Keep the handler focused
 on dispatching typed requests and delegating to the feature's logic. Use named
 exports and relative imports for normal internal modules. For a larger feature,
 separate data/model functions, workflows and view components where the boundaries
 are meaningful; small contributions can stay in one file. Shared stateless
 helpers belong in `sdk/` only when more than one feature actually uses them.
-For example, the Assets package separates current portfolio and history views
-from its action/query workflow, and the subscription package separates detection,
-views and import-hook proposals.
+For example, Asset Overview and Asset History are separate providers, and the
+subscription package separates detection, views and import-hook proposals.
 
 Use strict TypeScript, explicit control-flow blocks and readable names. The
 formatter sets two-space indentation, double quotes and a 100-column line
@@ -72,20 +85,63 @@ There are no NSH app globals, DOM, imports of host modules or Node APIs in the
 extension sandbox. The phone runs the generated JavaScript with NaviWealth's
 bounded QuickJS host, which filters the snapshot by grants and validates the
 returned data. Install the generated file from Settings → AI & extensions →
-Extensions; sample checks precede explicit permission review.
+Extensions; contract checks precede explicit permission review.
+
+## Write installation contracts
+
+Use a named `.contract.ts` file for related cases with the build-only
+[`defineContracts`](sdk/contracts.ts) helper. Each contract has a stable,
+package-wide unique ID, a type discriminator and a type-specific `case`:
+
+```ts
+import { defineContracts } from "../../sdk/contracts";
+
+export default defineContracts([
+  {
+    id: "view-today-card",
+    type: "view",
+    case: {
+      slot: "today-cards",
+      inputs: { today: "2026-12-05", storage: {} },
+      expected: {
+        views: [{ slot: "today-cards", view: { type: "text", text: "2026-12-05" } }],
+      },
+    },
+  },
+]);
+```
+
+The types are `view`, `import`, `hook`, `enrichment`, `tool`, `event` and
+`service`. IDs start with a lowercase letter, use lowercase letters, digits
+and single hyphens, and are at most 64 characters. Files are collected in
+lexical order. Keep expectations independent of the runtime implementation;
+do not call the handler to produce them. Include synthetic cases for declared
+contributions and meaningful interaction paths. Ordinary development tests
+can exercise implementation details separately; only the installation
+contracts ship in the package.
+
+The generated installer is compact UTF-8 JSON with the envelope
+`{ "format": 1, "manifest": ..., "script": ..., "contracts": [...] }`.
+`format` versions the installer structure independently of `manifest.api`
+(currently `"2"`) and the extension's own `manifest.version`. It contains one
+linked JavaScript script, no TypeScript sources or development dependencies.
+The installer is limited to 256 KiB, of which the script may use at most
+128 KiB; the existing per-contribution contract limits also apply. The host
+executes the contracts in its bounded sandbox using only packaged synthetic
+inputs and checks exact typed results before installation and activation.
 
 ## Author views with TSX
 
-A TSX package uses `index.tsx` and the shared
+A TSX package uses `src/index.tsx` and the shared
 [`tsconfig.jsx.json`](tsconfig.jsx.json). See the working
-[`health-overview`](health-overview/index.tsx) package for its `nsh.json` and
-`tsconfig.json`. The TSX compiler uses the local [`NaviUI.h`](sdk/ui.ts)
+[`health-overview`](health-overview/src/index.tsx) package for its `nsh.json` and
+`src/tsconfig.json`. The TSX compiler uses the local [`NaviUI.h`](sdk/ui.ts)
 factory rather than React or NSH app elements. All existing view types are
 intrinsics with the same properties as their JSON nodes:
 
 ```tsx
 // biome-ignore lint/correctness/noUnusedImports: NSH classic JSX uses NaviUI.h
-import * as NaviUI from "../sdk/ui";
+import * as NaviUI from "../../sdk/ui";
 
 export function handle(request: NaviExtension.Invocation): NaviExtension.InvocationResult {
   if (request.type !== "view" || request.slot !== "extension-page") {
@@ -307,7 +363,7 @@ if (request.type === "foreground-event") {
 The host shows a current receipt-bound suggestion. Operations, if any, are
 only applied when the owner reviews and confirms them; stale receipts are
 not executed. The callback itself cannot write tables or make queries.
-Declare an `event_samples` case for every subscribed type; the event and
+Declare a named `event` contract for every subscribed type; its `case.event` and
 expected suggestions are ordinary JSON, checked before installation. Nothing
 is replayed on restart or restore.
 
@@ -381,9 +437,10 @@ return { effect: { type: "query", id: "pending", query: {
 ```
 
 The `service-call` query result echoes provider, service, version and input
-with the validated output under `value`. Declare `service_samples` for each
-published service with `id`, `version`, `input`, optional `source` and
-`expected` output. The generated installer checks these before use.
+with the validated output under `value`. Declare a named `service` contract for
+each published service. Its `case` contains the service `id`, `version`, `input`,
+optional `source` and `expected` output. The outer contract ID identifies the
+test case. The generated installer checks these before use.
 
 Install `daily-checklist` and `checklist-review` to try a composed feature.
 On the checklist detail, grant publication; on the progress detail, grant

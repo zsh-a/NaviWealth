@@ -9,22 +9,71 @@ pub const MAX_PACKAGE_BYTES: usize = 256 * 1024;
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Package {
+    pub format: u8,
     pub manifest: Manifest,
     pub script: String,
-    #[serde(default)]
-    pub samples: Vec<Sample>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub import_samples: Vec<crate::ImportSample>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub hook_samples: Vec<crate::HookSample>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub enrichment_samples: Vec<crate::EnrichmentSample>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub tool_samples: Vec<crate::ToolSample>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub event_samples: Vec<crate::ForegroundSample>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub service_samples: Vec<crate::ServiceSample>,
+    pub contracts: Vec<Contract>,
+}
+
+pub const PACKAGE_FORMAT: u8 = 1;
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "kebab-case", deny_unknown_fields)]
+pub enum Contract {
+    View {
+        id: String,
+        case: Box<Sample>,
+    },
+    Import {
+        id: String,
+        case: Box<crate::ImportSample>,
+    },
+    Hook {
+        id: String,
+        case: Box<crate::HookSample>,
+    },
+    Enrichment {
+        id: String,
+        case: Box<crate::EnrichmentSample>,
+    },
+    Tool {
+        id: String,
+        case: Box<crate::ToolSample>,
+    },
+    Event {
+        id: String,
+        case: Box<crate::ForegroundSample>,
+    },
+    Service {
+        id: String,
+        case: Box<crate::ServiceSample>,
+    },
+}
+
+impl Contract {
+    pub fn id(&self) -> &str {
+        match self {
+            Self::View { id, .. }
+            | Self::Import { id, .. }
+            | Self::Hook { id, .. }
+            | Self::Enrichment { id, .. }
+            | Self::Tool { id, .. }
+            | Self::Event { id, .. }
+            | Self::Service { id, .. } => id,
+        }
+    }
+}
+
+fn valid_contract_id(id: &str) -> bool {
+    !id.is_empty()
+        && id.len() <= 64
+        && id.as_bytes()[0].is_ascii_lowercase()
+        && id.split('-').all(|part| {
+            !part.is_empty()
+                && part
+                    .bytes()
+                    .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit())
+        })
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -38,6 +87,55 @@ pub struct Sample {
 }
 
 impl Package {
+    pub fn view_contracts(&self) -> impl Iterator<Item = (&str, &Sample)> {
+        self.contracts.iter().filter_map(|contract| match contract {
+            Contract::View { id, case } => Some((id.as_str(), case.as_ref())),
+            _ => None,
+        })
+    }
+
+    pub fn import_contracts(&self) -> impl Iterator<Item = (&str, &crate::ImportSample)> {
+        self.contracts.iter().filter_map(|contract| match contract {
+            Contract::Import { id, case } => Some((id.as_str(), case.as_ref())),
+            _ => None,
+        })
+    }
+
+    pub fn hook_contracts(&self) -> impl Iterator<Item = (&str, &crate::HookSample)> {
+        self.contracts.iter().filter_map(|contract| match contract {
+            Contract::Hook { id, case } => Some((id.as_str(), case.as_ref())),
+            _ => None,
+        })
+    }
+
+    pub fn enrichment_contracts(&self) -> impl Iterator<Item = (&str, &crate::EnrichmentSample)> {
+        self.contracts.iter().filter_map(|contract| match contract {
+            Contract::Enrichment { id, case } => Some((id.as_str(), case.as_ref())),
+            _ => None,
+        })
+    }
+
+    pub fn tool_contracts(&self) -> impl Iterator<Item = (&str, &crate::ToolSample)> {
+        self.contracts.iter().filter_map(|contract| match contract {
+            Contract::Tool { id, case } => Some((id.as_str(), case.as_ref())),
+            _ => None,
+        })
+    }
+
+    pub fn event_contracts(&self) -> impl Iterator<Item = (&str, &crate::ForegroundSample)> {
+        self.contracts.iter().filter_map(|contract| match contract {
+            Contract::Event { id, case } => Some((id.as_str(), case.as_ref())),
+            _ => None,
+        })
+    }
+
+    pub fn service_contracts(&self) -> impl Iterator<Item = (&str, &crate::ServiceSample)> {
+        self.contracts.iter().filter_map(|contract| match contract {
+            Contract::Service { id, case } => Some((id.as_str(), case.as_ref())),
+            _ => None,
+        })
+    }
+
     pub fn parse(bytes: &[u8]) -> Result<Self, String> {
         if bytes.len() > MAX_PACKAGE_BYTES {
             return Err("package over 256 KB".into());
@@ -57,6 +155,19 @@ impl Package {
     }
 
     fn validate(&self) -> Result<(), String> {
+        if self.format != PACKAGE_FORMAT {
+            return Err(format!("unsupported NWX format {}", self.format));
+        }
+        let mut ids = std::collections::HashSet::new();
+        for contract in &self.contracts {
+            let id = contract.id();
+            if !valid_contract_id(id) {
+                return Err(format!("invalid contract ID {id:?}"));
+            }
+            if !ids.insert(id) {
+                return Err(format!("duplicate contract ID {id:?}"));
+            }
+        }
         self.manifest.check().map_err(|e| e.to_string())?;
         if self.script.len() > 128 * 1024 {
             return Err("script over 128 KB".into());
@@ -73,104 +184,133 @@ impl Package {
             return Err("script is required for declared script slots only".into());
         }
         if let Some(importer) = &self.manifest.importer {
-            if self.import_samples.is_empty() || self.import_samples.len() > 4 {
+            if self.import_contracts().next().is_none() || self.import_contracts().count() > 4 {
                 return Err("an importer requires one to four sample contracts".into());
             }
-            for sample in &self.import_samples {
-                sample.file.check(importer)?;
-                sample.expected.check_file(&sample.file)?;
+            for (id, sample) in self.import_contracts() {
+                check_case(id, || {
+                    sample.file.check(importer)?;
+                    sample.expected.check_file(&sample.file)?;
+                    Ok(())
+                })?;
             }
-        } else if !self.import_samples.is_empty() {
-            return Err("import sample requires an importer".into());
+        } else if let Some((id, _)) = self.import_contracts().next() {
+            return Err(format!("contract {id}: import sample requires an importer"));
         }
-        if self.manifest.import_committed == self.hook_samples.is_empty()
-            || self.hook_samples.len() > 4
+        if !self.manifest.import_committed
+            && let Some((id, _)) = self.hook_contracts().next()
+        {
+            return Err(format!(
+                "contract {id}: hook contract not declared in manifest"
+            ));
+        }
+        if self.manifest.import_committed == self.hook_contracts().next().is_none()
+            || self.hook_contracts().count() > 4
         {
             return Err("an import hook requires one to four sample contracts".into());
         }
-        for sample in &self.hook_samples {
-            sample.input.check()?;
-            sample.expected.check(&sample.input.storage)?;
+        for (id, sample) in self.hook_contracts() {
+            check_case(id, || {
+                sample.input.check()?;
+                sample.expected.check(&sample.input.storage)?;
+                Ok(())
+            })?;
         }
-        if self.manifest.statement_enricher == self.enrichment_samples.is_empty()
-            || self.enrichment_samples.len() > 4
+        if !self.manifest.statement_enricher
+            && let Some((id, _)) = self.enrichment_contracts().next()
+        {
+            return Err(format!(
+                "contract {id}: enrichment contract not declared in manifest"
+            ));
+        }
+        if self.manifest.statement_enricher == self.enrichment_contracts().next().is_none()
+            || self.enrichment_contracts().count() > 4
         {
             return Err("a statement enricher requires one to four sample contracts".into());
         }
-        for sample in &self.enrichment_samples {
-            sample.input.check()?;
-            sample.expected.check()?;
+        for (id, sample) in self.enrichment_contracts() {
+            check_case(id, || {
+                sample.input.check()?;
+                sample.expected.check()?;
+                Ok(())
+            })?;
         }
-        if self.tool_samples.len() > 8
+        if self.tool_contracts().count() > 8
             || self.manifest.tools.iter().any(|tool| {
                 !self
-                    .tool_samples
-                    .iter()
-                    .any(|sample| sample.tool_id == tool.id)
+                    .tool_contracts()
+                    .any(|(_, sample)| sample.tool_id == tool.id)
             })
         {
             return Err(
                 "each assistant tool requires a sample contract, at most eight total".into(),
             );
         }
-        for sample in &self.tool_samples {
-            if !self
-                .manifest
-                .tools
-                .iter()
-                .any(|tool| tool.id == sample.tool_id)
-                || sample.inputs.scope != crate::Scope::Today
-            {
-                return Err("sample for undeclared tool or non-Today scope".into());
-            }
-            sample.inputs.check_state(None)?;
-            validate_inputs(&self.manifest, &sample.inputs)?;
-            sample.expected.check()?;
+        for (id, sample) in self.tool_contracts() {
+            check_case(id, || {
+                if !self
+                    .manifest
+                    .tools
+                    .iter()
+                    .any(|tool| tool.id == sample.tool_id)
+                    || sample.inputs.scope != crate::Scope::Today
+                {
+                    return Err("sample for undeclared tool or non-Today scope".into());
+                }
+                sample.inputs.check_state(None)?;
+                validate_inputs(&self.manifest, &sample.inputs)?;
+                sample.expected.check()?;
+                Ok(())
+            })?;
         }
-        if self.event_samples.len() > crate::MAX_FOREGROUND_SAMPLES
+        if self.event_contracts().count() > crate::MAX_FOREGROUND_SAMPLES
             || self.manifest.subscriptions.iter().any(|kind| {
                 !self
-                    .event_samples
-                    .iter()
-                    .any(|sample| sample.event.kind() == *kind)
+                    .event_contracts()
+                    .any(|(_, sample)| sample.event.kind() == *kind)
             })
         {
             return Err(
                 "each foreground subscription needs a sample contract, at most twelve total".into(),
             );
         }
-        for sample in &self.event_samples {
-            if !self.manifest.subscriptions.contains(&sample.event.kind()) {
-                return Err("foreground sample for an undeclared subscription".into());
-            }
-            sample.event.check()?;
-            sample.expected.check(&self.manifest)?;
+        for (id, sample) in self.event_contracts() {
+            check_case(id, || {
+                if !self.manifest.subscriptions.contains(&sample.event.kind()) {
+                    return Err("foreground sample for an undeclared subscription".into());
+                }
+                sample.event.check()?;
+                sample.expected.check(&self.manifest)?;
+                Ok(())
+            })?;
         }
-        if self.service_samples.len() > crate::MAX_SERVICE_SAMPLES
+        if self.service_contracts().count() > crate::MAX_SERVICE_SAMPLES
             || self.manifest.services.iter().any(|service| {
                 !self
-                    .service_samples
-                    .iter()
-                    .any(|sample| sample.id == service.id && sample.version == service.version)
+                    .service_contracts()
+                    .any(|(_, sample)| sample.id == service.id && sample.version == service.version)
             })
         {
             return Err(
                 "each published service needs a sample contract, at most sixteen total".into(),
             );
         }
-        for sample in &self.service_samples {
-            let service = self
-                .manifest
-                .services
-                .iter()
-                .find(|spec| spec.id == sample.id && spec.version == sample.version)
-                .ok_or("sample for undeclared service contract")?;
-            service.check_source_data(
-                self.manifest.private_data.as_ref(),
-                &sample.input,
-                sample.source.as_ref(),
-            )?;
-            service.check_output(&sample.expected)?;
+        for (id, sample) in self.service_contracts() {
+            check_case(id, || {
+                let service = self
+                    .manifest
+                    .services
+                    .iter()
+                    .find(|spec| spec.id == sample.id && spec.version == sample.version)
+                    .ok_or("sample for undeclared service contract")?;
+                service.check_source_data(
+                    self.manifest.private_data.as_ref(),
+                    &sample.input,
+                    sample.source.as_ref(),
+                )?;
+                service.check_output(&sample.expected)?;
+                Ok(())
+            })?;
         }
         use crate::effects::OneShotKind;
         let families = [
@@ -195,13 +335,13 @@ impl Package {
                     .collect()
             })
             .unwrap_or_default();
-        let semantic_samples = self.samples.iter().filter(|sample| {
+        let semantic_samples = self.view_contracts().filter(|(_, sample)| {
             sample.slot == Slot::ExtensionPage && matches!(&sample.inputs.scope, crate::Scope::Feature { route, params }
                 if supplemental_routes.contains(&route.as_str()) && self.manifest.route(route, params).is_ok())
         }).count().min(8);
         let sample_limit =
             8 + 8 * families.iter().filter(|present| **present).count() + semantic_samples;
-        if self.samples.len() > sample_limit {
+        if self.view_contracts().count() > sample_limit {
             return Err(format!("at most {sample_limit} sample contracts"));
         }
         let tasks = self
@@ -222,7 +362,7 @@ impl Package {
                     .map(|task| (OneShotKind::Source, task.id.as_str())),
             );
         for (kind, task) in tasks {
-            if !self.samples.iter().any(|sample| {
+            if !self.view_contracts().any(|(_, sample)| {
                 if !matches!(sample.event, Some(crate::Interaction::Action { .. })) {
                     return false;
                 }
@@ -234,67 +374,72 @@ impl Package {
                 };
                 family == kind
                     && task_id == task
-                    && self.samples.iter().any(|response| {
-                        response
-                            .event
-                            .as_ref()
-                            .is_some_and(|event| effect.matches_one_shot_result(event))
-                    })
+                    && self
+                        .view_contracts()
+                        .map(|(_, sample)| sample)
+                        .any(|response| {
+                            response
+                                .event
+                                .as_ref()
+                                .is_some_and(|event| effect.matches_one_shot_result(event))
+                        })
             }) {
                 return Err("each one-shot task needs an action request and matching synthetic result sample".into());
             }
         }
-        for sample in &self.samples {
-            if !self.manifest.slots.contains(&sample.slot) {
-                return Err("sample for undeclared slot".into());
-            }
-            if !sample.inputs.scope.allowed_for(&self.manifest, sample.slot) {
-                return Err("sample scope must match its slot".into());
-            }
-            sample.inputs.check_state(Some(sample.slot))?;
-            validate_inputs(&self.manifest, &sample.inputs)?;
-            Outputs::parse(
-                &serde_json::to_string(&sample.expected).map_err(|e| e.to_string())?,
-                &self.manifest,
-                &self.manifest.permissions,
-                sample.slot,
-            )?;
-            sample.expected.check_interaction(sample.event.as_ref())?;
-            sample
-                .expected
-                .check_view_context(&self.manifest, &sample.inputs)?;
-            sample.expected.check_control_bindings(&sample.inputs)?;
-            if let Some(event) = &sample.event {
-                event.check(
+        for (id, sample) in self.view_contracts() {
+            check_case(id, || {
+                if !self.manifest.slots.contains(&sample.slot) {
+                    return Err("sample for undeclared slot".into());
+                }
+                if !sample.inputs.scope.allowed_for(&self.manifest, sample.slot) {
+                    return Err("sample scope must match its slot".into());
+                }
+                sample.inputs.check_state(Some(sample.slot))?;
+                validate_inputs(&self.manifest, &sample.inputs)?;
+                Outputs::parse(
+                    &serde_json::to_string(&sample.expected).map_err(|e| e.to_string())?,
                     &self.manifest,
                     &self.manifest.permissions,
-                    &sample.inputs,
                     sample.slot,
                 )?;
-            }
-            if let Some(effect) = &sample.expected.effect {
-                effect.check_context(
-                    &self.manifest,
-                    &self.manifest.permissions,
-                    &sample.inputs,
-                    sample.event.as_ref(),
-                )?;
-            }
+                sample.expected.check_interaction(sample.event.as_ref())?;
+                sample
+                    .expected
+                    .check_view_context(&self.manifest, &sample.inputs)?;
+                sample.expected.check_control_bindings(&sample.inputs)?;
+                if let Some(event) = &sample.event {
+                    event.check(
+                        &self.manifest,
+                        &self.manifest.permissions,
+                        &sample.inputs,
+                        sample.slot,
+                    )?;
+                }
+                if let Some(effect) = &sample.expected.effect {
+                    effect.check_context(
+                        &self.manifest,
+                        &self.manifest.permissions,
+                        &sample.inputs,
+                        sample.event.as_ref(),
+                    )?;
+                }
+                Ok(())
+            })?;
         }
         if let Some(spec) = &self.manifest.inputs.health {
             for kind in &spec.series {
                 if !self
-                    .samples
-                    .iter()
-                    .map(|sample| &sample.inputs)
-                    .chain(self.tool_samples.iter().map(|sample| &sample.inputs))
+                    .view_contracts()
+                    .map(|(_, sample)| &sample.inputs)
+                    .chain(self.tool_contracts().map(|(_, sample)| &sample.inputs))
                     .any(|input| {
                         input
                             .health
                             .as_ref()
                             .is_some_and(|health| health.includes(*kind))
                     })
-                    && !self.samples.iter().any(|sample| {
+                    && !self.view_contracts().any(|(_, sample)| {
                         sample
                             .event
                             .as_ref()
@@ -308,7 +453,7 @@ impl Package {
         }
         if let Some(spec) = &self.manifest.inputs.health_records {
             for kind in &spec.kinds {
-                if !self.samples.iter().any(|sample| {
+                if !self.view_contracts().any(|(_, sample)| {
                     sample.slot == Slot::RecordDetails
                         && sample
                             .inputs
@@ -326,6 +471,10 @@ impl Package {
         }
         Ok(())
     }
+}
+
+fn check_case(id: &str, check: impl FnOnce() -> Result<(), String>) -> Result<(), String> {
+    check().map_err(|error| format!("contract {id}: {error}"))
 }
 
 fn validate_inputs(manifest: &Manifest, inputs: &Inputs) -> Result<(), String> {
@@ -377,6 +526,37 @@ fn validate_inputs(manifest: &Manifest, inputs: &Inputs) -> Result<(), String> {
 }
 
 #[cfg(test)]
+impl Package {
+    pub(crate) fn view_case(&self, index: usize) -> &Sample {
+        self.view_contracts().nth(index).unwrap().1
+    }
+
+    pub(crate) fn view_case_mut(&mut self, index: usize) -> &mut Sample {
+        self.contracts
+            .iter_mut()
+            .filter_map(|contract| match contract {
+                Contract::View { case, .. } => Some(case.as_mut()),
+                _ => None,
+            })
+            .nth(index)
+            .unwrap()
+    }
+
+    pub(crate) fn push_view_case(&mut self, case: Sample) {
+        self.contracts.push(Contract::View {
+            id: format!("extra-view-{}", self.contracts.len()),
+            case: Box::new(case),
+        });
+    }
+
+    pub(crate) fn resize_view_cases(&mut self, size: usize) {
+        while self.contracts.len() < size {
+            self.push_view_case(self.view_case(0).clone());
+        }
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;
@@ -384,9 +564,11 @@ mod tests {
     #[test]
     fn package_format_roundtrips_and_rejects_unknown_fields_or_permissions() {
         let bundle = br#"{
-            "manifest":{"id":"hello","name":"Hello","version":"1.0.0","api":"2","slots":["today-cards"]},
+            "format":1,"manifest":{"id":"hello","name":"Hello","version":"1.0.0","api":"2","slots":["today-cards"]},
             "script":"function handle() { return {}; }",
-            "samples":[{"slot":"today-cards","inputs":{"today":"2026-12-05","storage":{}},"expected":{}}]
+            "contracts":[
+                {"id":"package-view-1","type":"view","case":{"slot":"today-cards","inputs":{"today":"2026-12-05","storage":{}},"expected":{}}}
+            ]
         }"#;
         let package = Package::parse(bundle).unwrap();
         assert_eq!(
@@ -397,9 +579,92 @@ mod tests {
         json["manifest"]["permissions"] = serde_json::json!(["network"]);
         assert!(Package::parse(json.to_string().as_bytes()).is_err());
         let mut json: serde_json::Value = serde_json::from_slice(bundle).unwrap();
-        json["samples"][0]["expected"]["facts"] =
+        json["contracts"][0]["case"]["expected"]["facts"] =
             serde_json::json!([{"id":"x","label":"Count","value":1}]);
         assert!(Package::parse(json.to_string().as_bytes()).is_err());
+    }
+
+    #[test]
+    fn rejects_legacy_envelopes_unknown_fields_versions_and_bad_contract_ids() {
+        let original = json!({
+            "format": 1,
+            "manifest": {"id":"hello","name":"Hello","version":"1.0.0","api":"2","slots":["today-cards"]},
+            "script":"function handle() { return {}; }",
+            "contracts":[{"id":"today-default","type":"view","case":{
+                "slot":"today-cards","inputs":{"today":"2026-12-05","storage":{}},"expected":{}}}]
+        });
+        let parse = |value: &serde_json::Value| Package::parse(value.to_string().as_bytes());
+        assert!(parse(&original).is_ok());
+        for field in ["format", "contracts"] {
+            let mut missing = original.clone();
+            missing.as_object_mut().unwrap().remove(field);
+            assert!(parse(&missing).is_err(), "missing {field}");
+        }
+        let mut legacy = original.clone();
+        legacy["samples"] = json!([]);
+        assert!(parse(&legacy).is_err());
+        let mut unknown_format = original.clone();
+        unknown_format["format"] = json!(2);
+        assert_eq!(
+            parse(&unknown_format).unwrap_err(),
+            "unsupported NWX format 2"
+        );
+        let mut unknown_kind = original.clone();
+        unknown_kind["contracts"][0]["type"] = json!("unknown");
+        assert!(parse(&unknown_kind).is_err());
+        let mut unknown_field = original.clone();
+        unknown_field["contracts"][0]["note"] = json!("extra");
+        assert!(parse(&unknown_field).is_err());
+        let mut unknown_case_field = original.clone();
+        unknown_case_field["contracts"][0]["case"]["note"] = json!("extra");
+        assert!(parse(&unknown_case_field).is_err());
+        for id in [
+            "",
+            "a-",
+            "-a",
+            "1-a",
+            "a--b",
+            "a_b",
+            "A",
+            "中文",
+            &"a".repeat(65),
+        ] {
+            let mut bad = original.clone();
+            bad["contracts"][0]["id"] = json!(id);
+            assert!(
+                parse(&bad).unwrap_err().contains("invalid contract ID"),
+                "{id}"
+            );
+        }
+        let mut repeat = original.clone();
+        repeat["contracts"]
+            .as_array_mut()
+            .unwrap()
+            .push(original["contracts"][0].clone());
+        assert!(
+            parse(&repeat)
+                .unwrap_err()
+                .contains("duplicate contract ID \"today-default\"")
+        );
+        let mut invalid = original;
+        invalid["contracts"][0]["case"]["slot"] = json!("extension-page");
+        assert!(
+            parse(&invalid)
+                .unwrap_err()
+                .contains("contract today-default:")
+        );
+    }
+
+    fn view_contracts(samples: Vec<serde_json::Value>) -> serde_json::Value {
+        json!(
+            samples
+                .into_iter()
+                .enumerate()
+                .map(|(index, case)| {
+                    json!({"id":format!("view-{index}"),"type":"view","case":case})
+                })
+                .collect::<Vec<_>>()
+        )
     }
 
     #[test]
@@ -408,7 +673,7 @@ mod tests {
         let additional = json!({"slot":"extension-page","inputs":{"today":"2026-12-05","scope":{"type":"feature","route":"historical-rate","params":{"currency":"USD","from":"2026-11-01","to":"2026-12-05"}},"storage":{}},"expected":{}});
         let own_page = json!({"slot":"extension-page","inputs":{"today":"2026-12-05","scope":{"type":"feature","route":"other","params":{}},"storage":{}},"expected":{}});
         let mut package = json!({
-            "manifest":{"id":"valuation","name":"Valuation","version":"1","api":"2","slots":["extension-page"],"permissions":["read-valuation-records"],"routes":[
+            "format":1,"manifest":{"id":"valuation","name":"Valuation","version":"1","api":"2","slots":["extension-page"],"permissions":["read-valuation-records"],"routes":[
                 {"id":"valuation","title":"Valuation","params":{"security":"text","currency":"text","section":"text"}},
                 {"id":"historical-rate","title":"Historical rate","params":{"currency":"text","from":"day","to":"day"}},
                 {"id":"other","title":"Other","params":{}}
@@ -428,21 +693,21 @@ mod tests {
                 .chain(std::iter::repeat_n(additional.clone(), scoped))
                 .chain(std::iter::repeat_n(own_page.clone(), extra))
                 .collect();
-            package["samples"] = json!(samples);
+            package["contracts"] = view_contracts(samples);
             assert_eq!(
                 Package::parse(package.to_string().as_bytes()).is_ok(),
                 accepted,
                 "base {base}, supplemental {scoped}, own page {extra}"
             );
         }
-        package["samples"] = json!(
+        package["contracts"] = view_contracts(
             std::iter::repeat_n(primary, 8)
                 .chain([{
                     let mut wrong = additional;
                     wrong["inputs"]["scope"]["params"]["currency"] = json!("CNY");
                     wrong
                 }])
-                .collect::<Vec<_>>()
+                .collect::<Vec<_>>(),
         );
         assert!(Package::parse(package.to_string().as_bytes()).is_err());
     }

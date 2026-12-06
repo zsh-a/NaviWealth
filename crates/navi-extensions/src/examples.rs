@@ -89,8 +89,20 @@ mod tests {
 
     #[test]
     fn generated_installers_match_the_package_contract() {
+        #[cfg(feature = "runtime")]
+        let host = crate::Host::start(crate::Limits::default());
         for bytes in GENERATED {
-            crate::Package::parse(bytes).unwrap();
+            let package = crate::Package::parse(bytes).unwrap();
+            #[cfg(feature = "runtime")]
+            {
+                let id = package.manifest.id.clone();
+                host.check(package)
+                    .wait()
+                    .unwrap()
+                    .unwrap_or_else(|error| panic!("{id}: {error}"));
+            }
+            #[cfg(not(feature = "runtime"))]
+            assert_eq!(package.format, crate::PACKAGE_FORMAT);
         }
     }
 
@@ -104,8 +116,8 @@ mod tests {
         let host = Host::start(Limits::default());
         let package = Package::parse(super::TODAY_OVERVIEW).unwrap();
         let staged = package
-            .samples
-            .iter()
+            .view_contracts()
+            .map(|(_, sample)| sample)
             .find(|sample| {
                 matches!(
                     (&sample.event, &sample.expected.effect),
@@ -282,8 +294,8 @@ mod tests {
                 .all(|v| v.view.button_actions().is_empty())
         );
         let reply = package
-            .samples
-            .into_iter()
+            .view_contracts()
+            .map(|(_, sample)| sample)
             .find(|sample| {
                 matches!(
                     &sample.event,
@@ -298,10 +310,10 @@ mod tests {
             .run_interaction(
                 "health-overview",
                 Slot::ExtensionPage,
-                reply.inputs,
+                reply.inputs.clone(),
                 &[Permission::ReadHealthSeries],
                 &[],
-                reply.event.unwrap(),
+                reply.event.clone().unwrap(),
             )
             .wait()
             .unwrap()

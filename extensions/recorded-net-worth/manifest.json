@@ -1,0 +1,25 @@
+{
+  "id": "recorded-net-worth",
+  "name": "净值快照",
+  "version": "1.0.0",
+  "api": "2",
+  "slots": [
+    "extension-page"
+  ],
+  "permissions": [
+    "read-valuation-snapshots"
+  ],
+  "entry_points": [
+    {
+      "kind": "net-worth-snapshots",
+      "route": "snapshots"
+    }
+  ],
+  "routes": [
+    {
+      "id": "snapshots",
+      "title": "净值快照",
+      "params": {}
+    }
+  ]
+}

@@ -710,13 +710,8 @@ fn seed_extension_upgrade() {
     let old = Package {
         manifest,
         script: String::new(),
-        samples: Vec::new(),
-        import_samples: Vec::new(),
-        hook_samples: vec![],
-        enrichment_samples: vec![],
-        tool_samples: vec![],
-        event_samples: vec![],
-        service_samples: vec![],
+        format: 1,
+        contracts: vec![],
     }
     .encode()
     .unwrap();

@@ -1,0 +1,64 @@
+{
+  "id": "asset-overview",
+  "name": "资产概览",
+  "version": "2.3.0",
+  "api": "2",
+  "slots": [
+    "extension-page"
+  ],
+  "page_tab": "assets",
+  "permissions": [
+    "read-portfolio",
+    "read-account-details",
+    "read-holding-details"
+  ],
+  "routes": [
+    {
+      "id": "allocation",
+      "title": "资产分布",
+      "params": {}
+    },
+    {
+      "id": "account",
+      "title": "账户详情",
+      "params": {
+        "id": "text"
+      }
+    },
+    {
+      "id": "holding",
+      "title": "持仓详情",
+      "params": {
+        "id": "text"
+      }
+    },
+    {
+      "id": "archived-accounts",
+      "title": "已停用账户",
+      "params": {}
+    },
+    {
+      "id": "closed-holdings",
+      "title": "清仓持仓",
+      "params": {}
+    }
+  ],
+  "entry_points": [
+    {
+      "kind": "account-detail",
+      "route": "account"
+    },
+    {
+      "kind": "holding-detail",
+      "route": "holding"
+    },
+    {
+      "kind": "archived-accounts",
+      "route": "archived-accounts"
+    },
+    {
+      "kind": "closed-holdings",
+      "route": "closed-holdings"
+    }
+  ]
+}

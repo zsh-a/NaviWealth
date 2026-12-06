@@ -1237,8 +1237,8 @@ mod tests {
         let provider_version = provider.manifest.version.clone();
         host.activate(provider).wait().unwrap().unwrap();
         let mut input = package
-            .samples
-            .iter()
+            .view_contracts()
+            .map(|(_, sample)| sample)
             .find(|s| s.slot == Slot::TodayCards)
             .unwrap()
             .inputs

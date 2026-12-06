@@ -395,10 +395,12 @@ mod tests {
     fn event_only_packages_require_exact_permission_and_each_subscription_sample() {
         let occurrence = event("2026-12-06", json!({"type":"app-foreground"}));
         let bundle = json!({
-            "manifest":{"id":"observer","name":"Observer","version":"1","api":"2","slots":[],
+            "format":1,"manifest":{"id":"observer","name":"Observer","version":"1","api":"2","slots":[],
                 "permissions":["observe-events"],"subscriptions":["app-foreground"]},
             "script":"function handle(){return {}}",
-            "event_samples":[{"event":occurrence,"expected":{}}]
+            "contracts":[
+                {"id":"foreground-event-1","type":"event","case":{"event":occurrence,"expected":{}}}
+            ]
         });
         let parse = |value: &Value| crate::Package::parse(value.to_string().as_bytes());
         let package = parse(&bundle).unwrap();
@@ -419,17 +421,25 @@ mod tests {
         changed["manifest"]["subscriptions"] = json!(["app-foreground", "page-opened"]);
         assert!(parse(&changed).is_err());
         let mut changed = bundle.clone();
-        changed["event_samples"][0]["event"]["payload"] =
+        changed["contracts"][0]["case"]["event"]["payload"] =
             json!({"type":"page-opened","page":"today"});
         assert!(parse(&changed).is_err());
         let mut changed = bundle.clone();
         changed["script"] = json!("");
         assert!(parse(&changed).is_err());
         let mut changed = bundle.clone();
-        changed["event_samples"] = json!(vec![bundle["event_samples"][0].clone(); 13]);
+        changed["contracts"] = json!(
+            (0..13)
+                .map(|i| {
+                    let mut contract = bundle["contracts"][0].clone();
+                    contract["id"] = json!(format!("event-{i}"));
+                    contract
+                })
+                .collect::<Vec<_>>()
+        );
         assert!(parse(&changed).is_err());
         let mut changed = bundle;
-        changed["event_samples"][0]["expected"] = json!({"storage":{}});
+        changed["contracts"][0]["case"]["expected"] = json!({"storage":{}});
         assert!(parse(&changed).is_err());
     }
 }

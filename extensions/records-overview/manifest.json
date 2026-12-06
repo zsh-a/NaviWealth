@@ -1,0 +1,59 @@
+{
+  "id": "records-overview",
+  "name": "记录总览",
+  "version": "1.1.0",
+  "api": "2",
+  "slots": [
+    "extension-page"
+  ],
+  "page_tab": "records",
+  "permissions": [
+    "read-records"
+  ],
+  "inputs": {
+    "records": {
+      "days": 3660,
+      "kinds": [
+        "transaction",
+        "meal",
+        "weight",
+        "garmin",
+        "event",
+        "draft"
+      ],
+      "day_index": true
+    }
+  },
+  "routes": [
+    {
+      "id": "record-detail",
+      "title": "记录详情",
+      "params": {
+        "kind": "text",
+        "id": "text",
+        "day": "day"
+      }
+    },
+    {
+      "id": "record-day",
+      "title": "记录日期",
+      "params": {
+        "day": "day",
+        "filter": "text"
+      }
+    },
+    {
+      "id": "record-calendar",
+      "title": "记录日历",
+      "params": {
+        "day": "day"
+      }
+    }
+  ],
+  "entry_points": [
+    {
+      "kind": "records-day",
+      "route": "record-day"
+    }
+  ]
+}

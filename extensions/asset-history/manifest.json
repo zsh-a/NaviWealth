@@ -1,0 +1,28 @@
+{
+  "id": "asset-history",
+  "name": "资产估算历史",
+  "version": "1.0.0",
+  "api": "2",
+  "slots": [
+    "extension-page"
+  ],
+  "permissions": [
+    "read-asset-history"
+  ],
+  "entry_points": [
+    {
+      "kind": "asset-history",
+      "route": "history"
+    }
+  ],
+  "routes": [
+    {
+      "id": "history",
+      "title": "资产估算历史",
+      "params": {
+        "from": "text",
+        "to": "text"
+      }
+    }
+  ]
+}

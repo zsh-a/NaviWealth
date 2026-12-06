@@ -1,7 +1,9 @@
 # Generated extension examples
 
-These `.nwx` files are installation artifacts. The editable TypeScript source
-packages, API types and NSH build commands are in the
+These `.nwx` files are generated, compact JSON installation artifacts with
+`format: 1`, a manifest, one runtime script and named typed contracts. The
+editable manifests, runtime sources, independent TypeScript contracts,
+API types and NSH build commands are in the
 [extension development guide](../../../extensions/README.md).
 
 ## Statement importer example

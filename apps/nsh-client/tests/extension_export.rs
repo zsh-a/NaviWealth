@@ -13,13 +13,15 @@ static SHARE_BACKEND: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 fn package(version: &str) -> Value {
     json!({
+        "format":1,
         "manifest": {
             "id": ID, "name": "Export test", "version": version, "api": "2",
             "slots": ["today-cards"], "permissions": ["write-events"], "owner_defined_kinds": true,
             "record_kinds": [{"id":"coffee","name":"Coffee marker","value":{"type":"occurrence"},"pinned":true}],
             "private_data": {"version":1,"tables":[{"name":"items","fields":[{"name":"title","type":"text"}],"indexes":[]}]}
         },
-        "script": "function handle() { return {views:[{slot:'today-cards',view:{type:'text',text:'Export test contribution'}}],storage:{memo:'OWN-PRIVATE-DATA'}}; }"
+        "script": "function handle() { return {views:[{slot:'today-cards',view:{type:'text',text:'Export test contribution'}}],storage:{memo:'OWN-PRIVATE-DATA'}}; }",
+        "contracts":[]
     })
 }
 
@@ -112,6 +114,10 @@ fn package_export_saves_a_reviewable_file_without_private_data_or_grants() -> Re
     app.press("Export extension & data")?;
     app.wait_for("text:Extension package exported")?;
     let bytes = std::fs::read(&target).unwrap();
+    let wire: Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(wire["format"], 1);
+    assert!(wire["contracts"].is_array());
+    assert!(wire.get("samples").is_none());
     let exported = Package::parse(&bytes).unwrap();
     assert_eq!(
         exported,
@@ -136,6 +142,12 @@ fn package_export_saves_a_reviewable_file_without_private_data_or_grants() -> Re
     let fresh = tempfile::tempdir().unwrap();
     let (mut app, _) = start_in(Some(fresh.path()), Vec::new(), None);
     manager(&mut app)?;
+    let mut obsolete = wire;
+    obsolete.as_object_mut().unwrap().remove("format");
+    pick(&mut app, obsolete.to_string().into_bytes());
+    app.press("Import from file")?;
+    app.wait_for("text:/missing field .format./")?;
+    assert!(!app.shows("text:Install and enable"));
     pick(&mut app, bytes);
     app.press("Import from file")?;
     app.wait_for("text:Review extension")?;

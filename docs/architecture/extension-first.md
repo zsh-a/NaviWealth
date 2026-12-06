@@ -481,15 +481,23 @@ resource and lifecycle acceptance is recorded.
 
 ## Authoring And Packaging
 
-The package identity, host API, version, declarations, permissions, dependencies,
-source-compiled script and synthetic contract samples form the portable `.nwx`
-installer. Author regular TypeScript modules with an exported handler, validate
-style with Biome, and compile with the pinned NSH compiler. A pinned esbuild
-linker bundles the emitted JS into one private script exposing the handler.
+Each independently authored package separates static identity, version,
+permissions, dependencies and contribution declarations in `manifest.json`,
+the runtime handler and modules in `src/`, and named typed fixtures in
+`contracts/*.contract.ts`. The manifest owns the extension version. Validate
+style with Biome and compile with the pinned NSH compiler. A pinned esbuild
+linker bundles the emitted JS into one private script exposing the handler;
+the separately bundled fixtures supply synthetic inputs and independent
+expected results, with no dependency on the runtime implementation.
+The portable `.nwx` installer is compact JSON with required fields
+`format: 1`, `manifest`, `script` and `contracts`. The format version is
+separate from the host API version. Every contract has a unique ID and a
+discriminated type-specific case; the host uses the same checked contracts
+for previews, installation and activation.
 The same checked output is used
 by built-in packaging, file installation and AI proposals; do not maintain
-hand-edited generated installers or hidden first-party APIs. API compatibility
-is checked before runtime dispatch. New capabilities must be reflected in the
+hand-edited generated installers or hidden first-party APIs. Package format and
+host API are checked before runtime dispatch. New capabilities must be reflected in the
 SDK types, validation and AI authoring contract together.
 
 The intended developer workflow is one independent source package per feature,

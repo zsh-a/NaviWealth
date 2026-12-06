@@ -1,0 +1,11 @@
+{
+  "id": "merchant-rules",
+  "name": "Merchant rules",
+  "version": "1.0.1",
+  "api": "2",
+  "slots": [],
+  "permissions": [
+    "enrich-statement"
+  ],
+  "statement_enricher": true
+}

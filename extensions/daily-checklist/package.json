@@ -1,6 +1,5 @@
 {
   "name": "@naviwealth/extension-daily-checklist",
-  "version": "1.1.0",
   "private": true,
   "scripts": {
     "check": "nsh check",

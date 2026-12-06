@@ -92,7 +92,7 @@ pub use model_task::{
     MAX_MODEL_FIELDS, MAX_MODEL_OBJECT_BYTES, MAX_MODEL_SAMPLES, MAX_MODEL_TASKS, ModelField,
     ModelTask,
 };
-pub use package::{MAX_PACKAGE_BYTES, Package, Sample};
+pub use package::{Contract, MAX_PACKAGE_BYTES, PACKAGE_FORMAT, Package, Sample};
 pub use portfolio::{
     MAX_PORTFOLIO_RESULT_BYTES, Page, PageRequest, PortfolioAccount, PortfolioAllocationMember,
     PortfolioAllocationResult, PortfolioAllocationSlice, PortfolioAllocationSummary,

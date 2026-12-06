@@ -10,26 +10,16 @@ import { createContext, Script } from "node:vm";
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const source = join(repo, "extensions");
 const destination = join(repo, "crates/navi-extensions/examples");
-const args = process.argv.slice(2);
-const check = args.includes("--check");
-const requested = args.filter((arg) => arg !== "--check");
-
-// TypeScript is checked and emitted by the pinned NSH compiler. Bundle only
-// the emitted JavaScript modules into a private lexical scope; the phone
-// still sees exactly one ordinary global handler, never a module loader.
 const require = createRequire(join(source, "package.json"));
 const { buildSync } = require("esbuild");
-function bundleScript(name, output) {
+
+function bundle(name, output, contents, globalName, allowsInput) {
   const result = buildSync({
     absWorkingDir: output,
-    stdin: {
-      contents: `export { handle } from "./${name}/index.js";`,
-      resolveDir: output,
-      sourcefile: "extension-entry.js",
-    },
+    stdin: { contents, resolveDir: output, sourcefile: "extension-entry.js" },
     bundle: true,
     format: "iife",
-    globalName: "extensionModule",
+    globalName,
     platform: "neutral",
     target: "es2023",
     legalComments: "none",
@@ -37,12 +27,8 @@ function bundleScript(name, output) {
     metafile: true,
   });
   for (const input of Object.keys(result.metafile.inputs)) {
-    if (
-      input !== "extension-entry.js" &&
-      !input.startsWith(`${name}/`) &&
-      !input.startsWith("sdk/")
-    ) {
-      throw new Error(`${name}: only package-local and SDK modules may be bundled (${input})`);
+    if (input !== "extension-entry.js" && !allowsInput(input)) {
+      throw new Error(`${name}: prohibited import in ${globalName} (${input})`);
     }
   }
   if (
@@ -51,71 +37,180 @@ function bundleScript(name, output) {
   ) {
     throw new Error(`${name}: bundle must not require a runtime module loader`);
   }
-  return [
+  return result.outputFiles[0].text;
+}
+
+// The phone sees exactly one ordinary global handler, not a module loader or
+// the build-time fixtures. Only production modules and the runtime SDK enter it.
+export function bundleScript(name, output) {
+  const module = bundle(
+    name,
+    output,
+    `export { handle } from "./${name}/src/index.js";`,
+    "extensionModule",
+    (input) => input.startsWith(`${name}/src/`) ||
+      (input.startsWith("sdk/") && input !== "sdk/contracts.js"),
+  );
+  const script = [
     '"use strict";',
     "function handle(request) {",
-    result.outputFiles[0].text,
+    module,
     "  return extensionModule.handle(request);",
     "}",
     "",
   ].join("\n");
+  const context = createContext({});
+  new Script(script, { filename: `${name}/src/index.js` }).runInContext(context);
+  if (Object.keys(context).length !== 1 || typeof context.handle !== "function") {
+    throw new Error(`${name}: generated script must expose only handle(request)`);
+  }
+  return script;
 }
-const packages = readdirSync(source, { withFileTypes: true })
-  .filter((entry) => entry.isDirectory() && existsSync(join(source, entry.name, "extension.json")))
-  .map((entry) => entry.name)
-  .sort();
 
-for (const name of requested.length ? requested : packages) {
-  if (!packages.includes(name)) throw new Error(`Unknown extension source package: ${name}`);
-  const cwd = join(source, name);
-  const data = JSON.parse(readFileSync(join(cwd, "extension.json"), "utf8"));
-  if ("script" in data)
-    throw new Error(`${name}: write code in index.ts or index.tsx, not extension.json`);
-  const manifest = data.manifest;
-  const hasScript =
-    manifest.slots.length ||
-    manifest.importer ||
-    manifest.import_committed ||
-    manifest.statement_enricher ||
-    manifest.tools?.length ||
-    manifest.subscriptions?.length ||
-    manifest.services?.length;
-  const ts = existsSync(join(cwd, "index.ts"));
-  const tsx = existsSync(join(cwd, "index.tsx"));
-  let script = "";
-  if (hasScript) {
-    if (ts === tsx) {
-      throw new Error(`${name}: declare exactly one index.ts or index.tsx`);
+const contractFields = {
+  view: { required: ["slot", "inputs", "expected"], optional: ["event"] },
+  import: { required: ["file", "expected"], optional: [] },
+  hook: { required: ["input", "expected"], optional: [] },
+  enrichment: { required: ["input", "expected"], optional: [] },
+  tool: { required: ["tool_id", "inputs", "expected"], optional: [] },
+  event: { required: ["event", "expected"], optional: [] },
+  service: { required: ["id", "version", "input", "expected"], optional: ["source"] },
+};
+
+function exactFields(value, required, optional = []) {
+  return value !== null && typeof value === "object" && !Array.isArray(value) &&
+    required.every((key) => Object.hasOwn(value, key)) &&
+    Object.keys(value).every((key) => required.includes(key) || optional.includes(key));
+}
+
+// A contract is build-time data, not an executable part of an installer.
+// Its expected result cannot be generated by calling production modules.
+export function bundleContracts(name, output, files) {
+  if (!files.length) return [];
+  const entry = files.map((file, index) =>
+    `export { default as cases${index} } from ${JSON.stringify(`./${name}/contracts/${file.replace(/\.ts$/, ".js")}`)};`,
+  ).join("\n");
+  const module = bundle(
+    name,
+    output,
+    entry,
+    "contractModule",
+    (input) => input.startsWith(`${name}/contracts/`) || input === "sdk/contracts.js",
+  );
+  const context = createContext({});
+  new Script(module, { filename: `${name}/contracts` }).runInContext(context, { timeout: 1000 });
+  const ids = new Set();
+  const contracts = [];
+  for (const [index, file] of files.entries()) {
+    const cases = context.contractModule[`cases${index}`];
+    if (!Array.isArray(cases) || cases.length === 0) {
+      throw new Error(`${name}/contracts/${file}: expected nonempty contract array`);
     }
-    const output = join(cwd, ".nsh/extension-build");
-    // Do not accidentally bundle stale JS left after a module was removed.
-    rmSync(output, { recursive: true, force: true });
-    execFileSync("nsh", ["check", "--", "--noEmit", "false"], {
-      cwd,
-      stdio: "inherit",
-    });
-    script = bundleScript(name, output);
-    // Loading the generated declaration must expose only the host entry. The
-    // module body runs inside handle; this check does not invoke package code.
-    const context = createContext({});
-    new Script(script, { filename: `${name}/index.js` }).runInContext(context);
-    if (Object.keys(context).length !== 1 || typeof context.handle !== "function") {
-      throw new Error(`${name}: generated script must expose only handle(request)`);
+    for (const contract of cases) {
+      if (!exactFields(contract, ["id", "type", "case"]) ||
+        typeof contract.id !== "string" || contract.id.length > 64 ||
+        !/^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/.test(contract.id) || ids.has(contract.id) ||
+        !Object.hasOwn(contractFields, contract.type)) {
+        throw new Error(`${name}/contracts/${file}: invalid or duplicate contract ID/type`);
+      }
+      const { required, optional } = contractFields[contract.type];
+      if (!exactFields(contract.case, required, optional)) {
+        throw new Error(`${name}/contracts/${file}: invalid case ${contract.id}`);
+      }
+      ids.add(contract.id);
+      contracts.push(contract);
     }
-  } else if (ts || tsx) {
-    throw new Error(`${name}: manifest-only package must not declare executable code`);
   }
-  const { manifest: declared, ...samples } = data;
-  const expected = `${JSON.stringify({ manifest: declared, script, ...samples }, null, 2)}\n`;
-  const filename = join(destination, `${name}.nwx`);
-  if (check) {
-    if (!existsSync(filename) || readFileSync(filename, "utf8") !== expected) {
-      throw new Error(
-        `${name}: generated .nwx is stale; run node tool/build-extensions.mjs ${name}`,
-      );
+  return contracts;
+}
+
+export function stringifyPackage(value) {
+  // JSON cannot preserve undefined, functions, BigInt, NaN or Infinity.
+  // Detect those rather than silently changing independently authored data.
+  return JSON.stringify(value, (_, field) => {
+    if (
+      ["undefined", "function", "symbol", "bigint"].includes(typeof field) ||
+      (typeof field === "number" && !Number.isFinite(field))
+    ) {
+      throw new Error("installer data must be representable as JSON");
     }
-  } else {
-    writeFileSync(filename, expected);
+    return field;
+  });
+}
+
+function main(args) {
+  const check = args.includes("--check");
+  const requested = args.filter((arg) => arg !== "--check");
+  const packages = readdirSync(source, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory() && existsSync(join(source, entry.name, "manifest.json")))
+    .map((entry) => entry.name)
+    .sort();
+
+  for (const name of requested.length ? requested : packages) {
+    if (!packages.includes(name)) throw new Error(`Unknown extension source package: ${name}`);
+    const cwd = join(source, name);
+    const manifest = JSON.parse(readFileSync(join(cwd, "manifest.json"), "utf8"));
+    const hasScript =
+      manifest.slots.length ||
+      manifest.importer ||
+      manifest.import_committed ||
+      manifest.statement_enricher ||
+      manifest.tools?.length ||
+      manifest.subscriptions?.length ||
+      manifest.services?.length;
+    const ts = existsSync(join(cwd, "src/index.ts"));
+    const tsx = existsSync(join(cwd, "src/index.tsx"));
+    const contractDir = join(cwd, "contracts");
+    const files = existsSync(contractDir)
+      ? readdirSync(contractDir).filter((file) => file.endsWith(".contract.ts")).sort()
+      : [];
+    let script = "";
+    let contracts = [];
+    if (hasScript) {
+      if (ts === tsx) {
+        throw new Error(`${name}: declare exactly one src/index.ts or src/index.tsx`);
+      }
+      const output = join(cwd, ".nsh/extension-build");
+      // Do not accidentally bundle stale JS left after a module was removed.
+      rmSync(output, { recursive: true, force: true });
+      execFileSync("nsh", ["check", "--", "--noEmit", "false"], {
+        cwd,
+        stdio: "inherit",
+      });
+      script = bundleScript(name, output);
+      contracts = bundleContracts(name, output, files);
+    } else if (ts || tsx || files.length) {
+      throw new Error(`${name}: manifest-only package must not declare code or contracts`);
+    }
+    if (Buffer.byteLength(script) > 128 * 1024) {
+      throw new Error(`${name}: script over 128 KB`);
+    }
+    const expected = `${stringifyPackage({ format: 1, manifest, script, contracts })}\n`;
+    if (Buffer.byteLength(expected) > 256 * 1024) {
+      throw new Error(`${name}: package over 256 KB`);
+    }
+    const filename = join(destination, `${name}.nwx`);
+    if (check) {
+      if (!existsSync(filename) || readFileSync(filename, "utf8") !== expected) {
+        throw new Error(
+          `${name}: generated .nwx is stale; run node tool/build-extensions.mjs ${name}`,
+        );
+      }
+    } else {
+      writeFileSync(filename, expected);
+    }
+    console.log(`${check ? "Checked" : "Built"} ${name} → ${filename.slice(repo.length + 1)}`);
   }
-  console.log(`${check ? "Checked" : "Built"} ${name} → ${filename.slice(repo.length + 1)}`);
+
+  if (check && requested.length === 0) {
+    for (const file of readdirSync(destination).filter((file) => file.endsWith(".nwx"))) {
+      if (!packages.includes(file.slice(0, -4))) {
+        throw new Error(`Installer has no source package: ${file}`);
+      }
+    }
+  }
+}
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  main(process.argv.slice(2));
 }

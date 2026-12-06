@@ -31,9 +31,8 @@ impl ExtensionDraft {
         if self.package.manifest.slots.iter().any(|slot| {
             !self
                 .package
-                .samples
-                .iter()
-                .any(|sample| sample.slot == *slot)
+                .view_contracts()
+                .any(|(_, sample)| sample.slot == *slot)
         }) {
             return Err("extension_sample_required".into());
         }
@@ -41,9 +40,8 @@ impl ExtensionDraft {
             if !self.package.manifest.slots.contains(&preview.slot)
                 || !self
                     .package
-                    .samples
-                    .iter()
-                    .any(|sample| sample.expected.views.contains(preview))
+                    .view_contracts()
+                    .any(|(_, sample)| sample.expected.views.contains(preview))
             {
                 return Err("invalid_extension_preview".into());
             }
@@ -55,9 +53,8 @@ impl ExtensionDraft {
         if let Some(suggestion) = &self.suggestion_preview
             && !self
                 .package
-                .samples
-                .iter()
-                .any(|sample| sample.expected.suggestions.contains(suggestion))
+                .view_contracts()
+                .any(|(_, sample)| sample.expected.suggestions.contains(suggestion))
         {
             return Err("invalid_extension_preview".into());
         }
@@ -100,7 +97,7 @@ mod tests {
             "../../../../crates/navi-extensions/examples/supplement-tracker.nwx"
         ))
         .unwrap();
-        let preview = package.samples[0].expected.views[0].clone();
+        let preview = package.view_contracts().next().unwrap().1.expected.views[0].clone();
         let mut draft = ExtensionDraft {
             summary: "Track supplements".into(),
             package,
@@ -118,7 +115,10 @@ mod tests {
         };
         assert!(draft.check().is_err());
         draft.preview = None;
-        draft.package.samples.clear();
+        draft
+            .package
+            .contracts
+            .retain(|contract| !matches!(contract, navi_extensions::Contract::View { .. }));
         assert_eq!(draft.check(), Err("extension_sample_required".into()));
     }
 }

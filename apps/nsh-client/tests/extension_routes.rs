@@ -25,14 +25,13 @@ function handle(request) {
 }
 "#;
     let params = json!({"label":"Project: Alpha","depth":1,"pinned":true,"day":"2026-12-05"});
-    json!({"manifest":{
+    json!({"format":1,"manifest":{
         "id":"route-fixture","name":"Route fixture","version":"1","api":"2",
         "slots":["extension-page"],"page_tab":"review",
         "routes":[{"id":"detail","title":"Declared detail","params":{"label":"text","depth":"integer","pinned":"boolean","day":"day"}}]
-    },"script":script,"samples":[
-        {"slot":"extension-page","inputs":{"today":"2026-12-05","scope":{"type":"page"},"storage":{}},"expected":{"views":[{"slot":"extension-page","view":{"type":"stack","children":[{"type":"text","text":"Package root"},{"type":"text","text":"Local count 0"},{"type":"button","label":"Remember","action":"remember"},{"type":"button","label":"Open detail","action":"next"}]}}]}},
-        {"slot":"extension-page","inputs":{"today":"2026-12-05","scope":{"type":"feature","route":"detail","params":params},"storage":{}},"expected":{"views":[{"slot":"extension-page","view":{"type":"stack","children":[{"type":"text","text":"Feature 1 · Project: Alpha · true · 2026-12-05"},{"type":"text","text":"Local count 0"},{"type":"button","label":"Remember","action":"remember"},{"type":"button","label":"Open next","action":"next"},{"type":"button","label":"Open duplicate","action":"duplicate"}]}}]}}
-    ]}).to_string().into_bytes()
+    },"script":script,"contracts":[
+        {"id":"view-1","type":"view","case":{"slot":"extension-page","inputs":{"today":"2026-12-05","scope":{"type":"page"},"storage":{}},"expected":{"views":[{"slot":"extension-page","view":{"type":"stack","children":[{"type":"text","text":"Package root"},{"type":"text","text":"Local count 0"},{"type":"button","label":"Remember","action":"remember"},{"type":"button","label":"Open detail","action":"next"}]}}]}}},
+        {"id":"view-2","type":"view","case":{"slot":"extension-page","inputs":{"today":"2026-12-05","scope":{"type":"feature","route":"detail","params":params},"storage":{}},"expected":{"views":[{"slot":"extension-page","view":{"type":"stack","children":[{"type":"text","text":"Feature 1 · Project: Alpha · true · 2026-12-05"},{"type":"text","text":"Local count 0"},{"type":"button","label":"Remember","action":"remember"},{"type":"button","label":"Open next","action":"next"},{"type":"button","label":"Open duplicate","action":"duplicate"}]}}]}}}]}).to_string().into_bytes()
 }
 
 fn install(app: &mut Headless) -> Result<(), String> {

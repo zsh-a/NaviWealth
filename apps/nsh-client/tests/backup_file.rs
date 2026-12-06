@@ -273,3 +273,52 @@ fn a_dismissed_share_sheet_is_not_an_export() -> Result<(), String> {
     assert_eq!(last_export(&storage), None);
     Ok(())
 }
+
+#[test]
+fn ordinary_backup_rejects_obsolete_package_bodies_until_replaced() -> Result<(), String> {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut app, storage) = start_backup(dir.path(), kept(PASSPHRASE));
+    let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
+    let package = json!({"format":1,"manifest":{"id":"export-gate","name":"Backup gate","version":"1","api":"2","slots":["today-cards"]},"script":"function handle(){return {}}","contracts":[]});
+    let mut obsolete = package.clone();
+    obsolete.as_object_mut().unwrap().remove("format");
+    db.execute(
+        "INSERT INTO ext_packages VALUES('export-gate',?1)",
+        [obsolete.to_string()],
+    )
+    .unwrap();
+    open_backup(&mut app)?;
+    app.press("Export backup file")?;
+    app.wait_for("text:Replace incompatible extension packages before exporting a backup.")?;
+    assert!(exports(dir.path()).is_empty());
+    assert!(last_export(&storage).is_none());
+
+    db.execute(
+        "UPDATE ext_packages SET body=?1 WHERE ext='export-gate'",
+        [package.to_string()],
+    )
+    .unwrap();
+    db.execute(
+        "INSERT INTO ext_versions VALUES('export-gate','0',?1,1)",
+        [obsolete.to_string()],
+    )
+    .unwrap();
+    app.press("Export backup file")?;
+    app.wait_for("text:Replace incompatible extension packages before exporting a backup.")?;
+    assert!(exports(dir.path()).is_empty());
+
+    db.execute("DELETE FROM ext_versions WHERE ext='export-gate'", [])
+        .unwrap();
+    app.call_fake(
+        SHARE,
+        "answer",
+        &[json!({"action":"shared","target":"Files"})],
+    )?;
+    app.press("Export backup file")?;
+    app.wait_for("text:Backup file exported")?;
+    let files = exports(dir.path());
+    assert_eq!(files.len(), 1);
+    backup::open(&std::fs::read(&files[0]).unwrap(), PASSPHRASE).unwrap();
+    assert!(last_export(&storage).is_some());
+    Ok(())
+}

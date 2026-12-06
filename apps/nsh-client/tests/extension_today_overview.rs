@@ -293,10 +293,10 @@ fn generated_today_exact_totals_paged_records_contributions_and_native_commands(
     })?;
     manager(&mut app)?;
     let foreign = json!({
+        "format":1,
         "manifest":{"id":"today-fixture-card","name":"Foreign Today","version":"1.0.0","api":"2","slots":["today-cards"],"permissions":["read-finance"],"inputs":{"transactions_days":1}},
         "script":"function handle({slot,api}){return {views:[{slot,view:{type:'text',text:'Foreign Today · '+api.today+' · '+(api.can('read-finance')?'allowed':'denied')}}]}}",
-        "samples":[{"slot":"today-cards","inputs":{"today":"2026-12-05","scope":{"type":"today"},"storage":{}},"expected":{"views":[{"slot":"today-cards","view":{"type":"text","text":"Foreign Today · 2026-12-05 · allowed"}}]}}]
-    });
+        "contracts":[{"id":"view-1","type":"view","case":{"slot":"today-cards","inputs":{"today":"2026-12-05","scope":{"type":"today"},"storage":{}},"expected":{"views":[{"slot":"today-cards","view":{"type":"text","text":"Foreign Today · 2026-12-05 · allowed"}}]}}}]});
     import(
         &mut app,
         "today-fixture-card",

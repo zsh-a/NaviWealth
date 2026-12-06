@@ -1488,6 +1488,25 @@ Strict Clippy passes in both builds. Kernel passes 182 runtime and 135 no-runtim
 twenty-three installers (eight history and fourteen Asset Overview samples)
 and TypeScript checks across 106 files pass.
 
+Packaging and authoring (schema 55) now use independent extension manifests, runtime
+source modules and named TypeScript installation contracts. The strict
+format-1 NWX envelope contains a manifest, one bundled script and a unified
+typed contract list; the host API remains version 2. The builder links the
+contract and runtime graphs separately, rejects cross-boundary imports and
+checks deterministic installer freshness. All twenty-three original manifests
+and 138 original input/expected-output cases retain their data and order.
+Compact JSON reduces the committed installers from 1,252,614 to 740,003 bytes
+(40.9%); the largest package is now 150,607 bytes, below the unchanged 256 KiB
+limit. The previous unversioned format is no longer accepted. Package review,
+activation, grants, data export and backup use the current envelope.
+The host checks all twenty-three installers in QuickJS. Kernel tests pass
+in both runtime (183) and no-runtime (136) builds; the client passes 367
+extension-enabled library and integration tests (three ignored), including
+reviewed package replacement, fresh grants, retained private data, AI
+proposal isolation and strict backup export/restore. Strict Clippy passes
+in both configurations for the kernel and client. Biome checks 157 TypeScript
+files; three tooling tests and all installer freshness checks pass.
+
 The first native R4 slice (2026-12-05) ran on the QuickJS already embedded in
 NSH's hosts (`quickjs-jit` 0.14.2), so the app links one engine. Emulator
 (Android 16, x86_64) evidence for that slice: crate tests on device, sandbox

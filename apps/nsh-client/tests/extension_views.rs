@@ -15,7 +15,7 @@ fn pick_package(app: &mut Headless, id: &str, name: &str, views: Vec<Value>) -> 
         "function handle({{api}}) {{ return {{views:{views}}}; }}",
         views = serde_json::to_string(&views).unwrap()
     );
-    let package = json!({"manifest":{"id":id,"name":name,"version":"1.0.0","api":"2","slots":["today-cards"]},"script":script});
+    let package = json!({"format":1,"manifest":{"id":id,"name":name,"version":"1.0.0","api":"2","slots":["today-cards"]},"script":script,"contracts":[]});
     pick_bytes(app, package.to_string().into_bytes())
 }
 
@@ -49,6 +49,7 @@ fn review_composition_preview_is_inert_and_live_contributions_own_their_actions(
     let (mut app, _) = start_in_with_clock(Some(dir.path()), Vec::new(), None, clock);
     open_extensions(&mut app)?;
     let child = json!({
+        "format":1,
         "manifest":{"id":"review-contributor","name":"Review contributor","version":"1","api":"2","slots":["review-sections"]},
         "script":r#"function handle({slot,api}) {
             const count = (api.storage.get('count') || 0) + (api.event?.id === 'increment' ? 1 : 0);
@@ -56,7 +57,8 @@ fn review_composition_preview_is_inert_and_live_contributions_own_their_actions(
                 {type:'text',text:'Contribution '+api.scope.from+' — '+api.scope.to+' · '+count},
                 {type:'button',label:'Increment contribution',action:'increment'}
             ]}}],...(api.event?.id === 'increment' ? {storage:{count}} : {})};
-        }"#
+        }"#,
+        "contracts":[]
     });
     pick_bytes(&mut app, child.to_string().into_bytes())?;
     app.wait_for("text:Review extension")?;
@@ -64,13 +66,13 @@ fn review_composition_preview_is_inert_and_live_contributions_own_their_actions(
     app.wait_for("id:extension-review-contributor")?;
     let selection = json!({"period":"month","back":1,"currency":"CNY"});
     let parent = json!({
+        "format":1,
         "manifest":{"id":"review-composer","name":"Review composer","version":"1","api":"2","slots":["extension-page"],"permissions":["read-review"],"inputs":{"review":{"max_back":1,"sections":["events"],"event_details":true}}},
         "script":r#"function handle({slot,api}) {
             const mount = api.can('read-review') ? {type:'review-contributions',selection:{period:'month',back:1,currency:'CNY'}} : {type:'text',text:'Grant required'};
             return {views:[{slot,view:mount}]};
         }"#,
-        "samples":[{"slot":"extension-page","inputs":{"today":"2026-12-05","scope":{"type":"page"},"storage":{}},"expected":{"views":[{"slot":"extension-page","view":{"type":"review-contributions","selection":selection}}]}}]
-    });
+        "contracts":[{"id":"view-1","type":"view","case":{"slot":"extension-page","inputs":{"today":"2026-12-05","scope":{"type":"page"},"storage":{}},"expected":{"views":[{"slot":"extension-page","view":{"type":"review-contributions","selection":selection}}]}}}]});
     pick_bytes(&mut app, parent.to_string().into_bytes())?;
     app.wait_for("text:Enabled Review contributions appear here for the selected period.")?;
     assert!(!app.shows("text:Contribution 2026-11-01 — 2026-11-30 · 0"));
@@ -116,6 +118,7 @@ fn today_composition_preview_is_inert_and_live_child_keeps_own_storage() -> Resu
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
     open_extensions(&mut app)?;
     let child = json!({
+        "format":1,
         "manifest":{"id":"today-contributor","name":"Today contributor","version":"1","api":"2","slots":["today-cards"]},
         "script":r#"function handle({slot,api}) {
             const count = (api.storage.get('count') || 0) + (api.event?.id === 'increment' ? 1 : 0);
@@ -123,20 +126,21 @@ fn today_composition_preview_is_inert_and_live_child_keeps_own_storage() -> Resu
                 {type:'text',text:'Today contribution '+count},
                 {type:'button',label:'Increment Today contribution',action:'increment'}
             ]}}],...(api.event?.id === 'increment' ? {storage:{count}} : {})};
-        }"#
+        }"#,
+        "contracts":[]
     });
     pick_bytes(&mut app, child.to_string().into_bytes())?;
     app.wait_for("text:Review extension")?;
     app.press("Install and enable")?;
     app.wait_for("id:extension-today-contributor")?;
     let parent = json!({
+        "format":1,
         "manifest":{"id":"today-composer","name":"Today composer","version":"1","api":"2","slots":["extension-page"],"permissions":["read-today"]},
         "script":r#"function handle({slot,api}) {
             const mount = api.can('read-today') ? {type:'today-contributions'} : {type:'text',text:'Today grant required'};
             return {views:[{slot,view:mount}]};
         }"#,
-        "samples":[{"slot":"extension-page","inputs":{"today":"2026-12-05","scope":{"type":"page"},"storage":{}},"expected":{"views":[{"slot":"extension-page","view":{"type":"today-contributions"}}]}}]
-    });
+        "contracts":[{"id":"view-1","type":"view","case":{"slot":"extension-page","inputs":{"today":"2026-12-05","scope":{"type":"page"},"storage":{}},"expected":{"views":[{"slot":"extension-page","view":{"type":"today-contributions"}}]}}}]});
     pick_bytes(&mut app, parent.to_string().into_bytes())?;
     app.wait_for("text:Enabled Today cards, suggestions and event shortcuts appear here.")?;
     assert!(!app.shows("id:extension-action-increment"));

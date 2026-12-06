@@ -47,7 +47,7 @@ fn one_record_command_prepares_and_confirms_a_cross_domain_batch_with_provenance
       }
       return {views:[{slot:request.slot,view:{type:'button',label:'Prepare lunch batch',action:'prepare'}},{slot:request.slot,view:{type:'button',label:'Invalid batch',action:'invalid'}}]};
     }"#;
-    let bytes=json!({"manifest":{"id":"batch-proposer","name":"Batch proposer","version":"2.1","api":"2","slots":["extension-page"],"permissions":["propose-records"],"draft_kinds":["money","meal","weight"]},"script":script}).to_string();
+    let bytes=json!({"format":1,"manifest":{"id":"batch-proposer","name":"Batch proposer","version":"2.1","api":"2","slots":["extension-page"],"permissions":["propose-records"],"draft_kinds":["money","meal","weight"]},"script":script,"contracts":[]}).to_string();
     install(
         &mut app,
         "batch-proposer",
@@ -211,7 +211,7 @@ fn transient_state_is_staged_and_scoped_to_the_mounted_page() -> Result<(), Stri
         {slot:request.slot,view:{type:'button',label:'Fail state',action:'fail'}}
       ]};
     }"#;
-    let bytes = json!({"manifest":{"id":"state-probe","name":"State probe","version":"2.1","api":"2","slots":["extension-page"],"permissions":["read-portfolio"]},"script":script}).to_string();
+    let bytes = json!({"format":1,"manifest":{"id":"state-probe","name":"State probe","version":"2.1","api":"2","slots":["extension-page"],"permissions":["read-portfolio"]},"script":script,"contracts":[]}).to_string();
     install(&mut app, "state-probe", "State probe", bytes.as_bytes())?;
     app.press("text:Read current portfolio (account balances and holdings)")?;
     app.press("Open extension page")?;

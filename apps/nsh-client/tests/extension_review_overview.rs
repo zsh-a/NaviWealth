@@ -1129,14 +1129,14 @@ fn generated_body_detail_syncs_only_on_owner_action_and_keeps_sparse_latest() ->
 fn event_provider(owner: &str, name: &str, prefix: &str, contributes: bool) -> Vec<u8> {
     let kinds:Vec<_>=(1..=12).map(|i|json!({"id":format!("habit-{i:02}"),"name":format!("{prefix}{i:02}"),"value":{"type":"quantity","unit":"ml","step":1},"pinned":true})).collect();
     let mut manifest = json!({"id":owner,"name":name,"version":"1.0.0","api":"2","slots":[],"permissions":["write-events"],"record_kinds":kinds});
-    let mut package = json!({"manifest":manifest.clone(),"script":"","samples":[]});
+    let mut package = json!({"format":1,"manifest":manifest.clone(),"script":"","contracts":[]});
     if contributes {
         manifest["slots"] = json!(["review-sections"]);
         manifest["permissions"] = json!(["write-events", "read-finance"]);
         manifest["inputs"] = json!({"transactions_days":30});
-        package = json!({"manifest":manifest,
+        package = json!({"format":1,"manifest":manifest,
           "script":"function handle({slot,api}){return {views:[{slot,view:{type:'text',text:'Foreign period '+api.scope.from+' — '+api.scope.to+' · own '+(api.can('read-finance')?'allowed':'denied')}}]}}",
-          "samples":[{"slot":"review-sections","inputs":{"today":"2026-12-05","scope":{"type":"review","from":"2026-11-23","to":"2026-11-29"},"storage":{}},"expected":{"views":[{"slot":"review-sections","view":{"type":"text","text":"Foreign period 2026-11-23 — 2026-11-29 · own allowed"}}]}}]});
+          "contracts":[{"id":"view-1","type":"view","case":{"slot":"review-sections","inputs":{"today":"2026-12-05","scope":{"type":"review","from":"2026-11-23","to":"2026-11-29"},"storage":{}},"expected":{"views":[{"slot":"review-sections","view":{"type":"text","text":"Foreign period 2026-11-23 — 2026-11-29 · own allowed"}}]}}}]});
     }
     package.to_string().into_bytes()
 }

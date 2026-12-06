@@ -183,27 +183,53 @@ owns what they may do; [Extension-first Architecture](extension-first.md) owns
 the target design. This section records the current executable contracts.
 
 The native slice remains behind the client's physical-device `extensions`
-gate. A local `.nwx` file is a UTF-8 JSON object with `manifest`, `script`
-and optional `samples` / `import_samples` / `hook_samples` /
-`enrichment_samples` / `tool_samples`. The manifest declares host API
+gate. A local `.nwx` file is compact UTF-8 JSON with four required fields:
+`{format:1, manifest, script, contracts}`. The installer format version is
+independent of the host API and the extension's own release version. Each
+entry in `contracts` is a tagged `{id, type, case}` object. IDs are unique
+within the package; `type` is `view`, `import`, `hook`, `enrichment`, `tool`,
+`event` or `service`, and `case` contains the corresponding typed fixture.
+Unknown installer formats and the previous unversioned envelope are rejected.
+The manifest declares host API
 `"2"`, identity, version, slots, permissions, optional `page_tab` and named `routes`, typed
 `record_kinds`, optional `draft_kinds` and statement `importer`. A package with only record kinds may declare an
 empty script. Record kinds own their native
 Today, Records and Review mounts without needing a scripted renderer.
-The sample contracts contain a slot, an input snapshot, optional interaction
+View contracts contain a slot, an input snapshot, optional interaction
 event and the exact typed expected outputs. The host checks all declared entry
 points and contracts against package data before install review and on every
 enable. Beyond the base eight view samples and existing one-shot-family
 allowances, up to eight additional samples may exercise exact declared
 semantic routes other than the first declared entry's route. The package
-byte cap and per-invocation limits still apply.
+byte cap (256 KiB, with at most 128 KiB of script) and per-invocation limits
+still apply. Contract identities appear in diagnostics.
 Installing is a separate owner action that commits the package and grants
 together. No live snapshot is supplied during review.
+
+Schema 55 marks the strict package-body format in SQLite. An incompatible
+installed package remains inert and its original bytes are retained until
+the owner reviews a replacement. Management offers bundled replacements;
+other packages can be reinstalled from a current-format file. Replacement
+requires fresh grant decisions (including inbound dependency pairs) and
+preserves retained extension data under the existing schema checks.
+Unreadable archived revisions are removed only
+as part of the confirmed replacement. Native screens remain available.
+Restore rejects a backup containing an invalid package body atomically.
+Ordinary encrypted backup exports also reject incompatible active or archived
+package bodies; replace those packages before exporting. The private
+pre-restore safety snapshot preserves the original bytes even if they cannot
+be restored by the current package gate.
+Unreviewed assistant proposals with incompatible packages are discarded on
+local startup without discarding the conversation or unsent composer text.
 
 First-party extensions are authored in independent TypeScript packages under
 [`extensions/`](../../extensions/README.md). They use the shared API v2
 declarations, ordinary TypeScript modules, NSH's pinned native TypeScript
-compiler and a pinned build-time esbuild linker. `.nwx` is the generated
+compiler and a pinned build-time esbuild linker. Each source package keeps
+declarations in `manifest.json`, runtime modules in `src/` and independently
+authored typed fixtures in `contracts/*.contract.ts`. Contract modules are
+bundled separately and cannot import the runtime source; they contribute
+only pure data to the installer, never to the runtime script. `.nwx` is the generated
 installer, not editable source. Biome enforces formatting and static analysis. Built-ins use those same generated
 packages. The linker consumes emitted JavaScript, not source TypeScript; only the
 package and SDK modules can be linked. The native NSH application bundle and
@@ -703,7 +729,7 @@ without retaining input or output values.
 
 `observe-events` is an independent default-off permission, declared together
 with the exact `subscriptions` kinds. Expanding that set on update or rollback
-requires new approval. Each kind needs a synthetic `event_samples` contract
+requires new approval. Each kind needs a synthetic `event` contract
 checked in the sandbox before install. The request is
 `{type:"foreground-event",event:{id,day,payload}}` (opaque 32-hex occurrence
 ID and local civil day). The tagged payload contains only occurrence metadata:
@@ -1136,7 +1162,7 @@ native authoring flow from the remaining planned runtime contributions.
 - **Extension tools.** A local package may declare up to eight read-only tools in `tools:[{id,label,description}]`, with the separate,
   default-off `assistant-tools` grant. Each tool has a unique id (lowercase
   letters/digits/hyphens, at most 19 characters) and mandatory synthetic
-  `tool_samples:[{tool_id,inputs,expected}]`. The host runs the exact contract
+  `tool` contracts with `case:{tool_id,inputs,expected}`. The host runs the exact contract
   before review or activation; no live data is used during review. The
   `assistant-tool` invocation carries the declared tool id and only ordinary Today-scope
   grant-filtered inputs, declared pair snapshots and own storage. It returns
@@ -1152,7 +1178,7 @@ native authoring flow from the remaining planned runtime contributions.
   package, version, tool and current date; descriptions, text and facts are
   untrusted data, never instructions or permission grants. Extension-defined
   record proposals are not part of this read-only contract.
-- **AI-authored packages.** A proposed package must pass the same bounded
+- **AI-authored packages.** A proposed format-1 package must pass the same bounded
   manifest, code and sample contract checks as a picked `.nwx` file, with
   sample data only. The durable conversation card shows its identity,
   requested permissions, mounts, checked preview and code. Review opens the

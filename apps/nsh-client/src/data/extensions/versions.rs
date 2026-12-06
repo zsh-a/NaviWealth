@@ -44,6 +44,45 @@ pub struct Prepared {
     mode: ReviewMode,
     previous: Option<Baseline>,
     token: (u64, u64),
+    recovery: Option<IncompatibleRevisions>,
+}
+
+/// Invalid bodies remain inert in SQLite. A reviewed reinstall can replace
+/// them, but must not infer any authorization from an unreadable manifest.
+#[derive(Clone, PartialEq)]
+struct IncompatibleRevisions {
+    active: Option<String>,
+    archived: Vec<(String, String)>,
+}
+
+fn incompatible_revisions(
+    c: &rusqlite::Connection,
+    id: &str,
+) -> rusqlite::Result<Option<IncompatibleRevisions>> {
+    let active: Option<String> = c
+        .query_row("SELECT body FROM ext_packages WHERE ext=?1", [id], |r| {
+            r.get(0)
+        })
+        .optional()?
+        .flatten();
+    let active = active.filter(|body| {
+        !Package::parse(body.as_bytes()).is_ok_and(|package| package.manifest.id == id)
+    });
+    let mut q = c.prepare("SELECT version,body FROM ext_versions WHERE ext=?1 ORDER BY version")?;
+    let archived = q
+        .query_map([id], |r| {
+            Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?
+        .into_iter()
+        .filter(|(version, body)| {
+            !Package::parse(body.as_bytes()).is_ok_and(|package| {
+                package.manifest.id == id && package.manifest.version == *version
+            })
+        })
+        .collect::<Vec<_>>();
+    Ok((active.is_some() || !archived.is_empty())
+        .then_some(IncompatibleRevisions { active, archived }))
 }
 
 /// Increasing the window or adding a data category is a new authorization,
@@ -133,6 +172,9 @@ impl Prepared {
     }
     pub fn previews(&self) -> &[Outputs] {
         self.checked.previews()
+    }
+    pub fn replacing_incompatible(&self) -> bool {
+        self.recovery.is_some()
     }
     pub fn mode(&self) -> ReviewMode {
         self.mode
@@ -264,12 +306,17 @@ fn candidate_allowed(
     package: &Package,
     mode: ReviewMode,
     previous: Option<&Baseline>,
+    recovery: Option<&IncompatibleRevisions>,
 ) -> Result<(), String> {
     let version = &package.manifest.version;
     if previous.is_some_and(|old| old.package.manifest.version == *version) {
         return Err("This version is already active".into());
     }
-    let saved = archived(&package.manifest.id, version)?;
+    let saved = if recovery.is_some_and(|old| old.archived.iter().any(|(v, _)| v == version)) {
+        None
+    } else {
+        archived(&package.manifest.id, version)?
+    };
     match mode {
         ReviewMode::Update if saved.is_some() => {
             Err("This version is already in history; use rollback".into())
@@ -298,9 +345,14 @@ async fn review(package: Package, rollback: bool) -> Result<Prepared, String> {
         ReviewMode::Install
     };
     let token = revision(id);
+    let recovery = if mode == ReviewMode::Install {
+        with_db(|c| incompatible_revisions(c, id))?
+    } else {
+        None
+    };
     events::compatible(&package.manifest)?;
     pairs::check_candidate(&package.manifest)?;
-    candidate_allowed(&package, mode, previous.as_ref())?;
+    candidate_allowed(&package, mode, previous.as_ref(), recovery.as_ref())?;
     super::private_data::compatible(
         id,
         previous.as_ref().map(|old| &old.package.manifest),
@@ -316,6 +368,7 @@ async fn review(package: Package, rollback: bool) -> Result<Prepared, String> {
         mode,
         previous,
         token,
+        recovery,
     };
     if !prepared.still_current() {
         return Err("Extension changed; review again".into());
@@ -348,6 +401,61 @@ pub fn bundled_update(id: &str) -> Option<String> {
     global::<Activity>().with(|_| ());
     bundled_candidate(id).map(|p| p.manifest.version)
 }
+/// Incompatible installed IDs stay visible in management. Bundled IDs have
+/// an offered replacement; other IDs require a new package from the owner.
+pub fn recoverable_packages() -> Vec<(String, Option<String>)> {
+    global::<Activity>().with(|_| ());
+    let ids = with_db(|c| {
+        let mut q = c.prepare(
+            "SELECT ext,body,NULL FROM ext_packages WHERE body IS NOT NULL
+             UNION ALL SELECT ext,body,version FROM ext_versions AS archived
+             WHERE NOT EXISTS (SELECT 1 FROM ext_packages AS active WHERE active.ext=archived.ext AND active.body IS NOT NULL)"
+        )?;
+        let rows = q.query_map([], |r| {
+            Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, Option<String>>(2)?))
+        })?;
+        let mut ids = std::collections::BTreeSet::new();
+        for row in rows {
+            let (id, body, version) = row?;
+            if !Package::parse(body.as_bytes()).is_ok_and(|package| {
+                package.manifest.id == id && version.is_none_or(|version| package.manifest.version == version)
+            }) {
+                ids.insert(id);
+            }
+        }
+        Ok(ids)
+    })
+    .unwrap_or_default();
+    if ids.is_empty() {
+        return vec![];
+    }
+    let bundled = examples::BUILT_INS
+        .into_iter()
+        .map(|bytes| Package::parse(bytes).expect("built-in package").manifest)
+        .map(|m| (m.id, m.name))
+        .collect::<std::collections::HashMap<_, _>>();
+    ids.into_iter()
+        .map(|id| {
+            let name = bundled.get(&id).cloned();
+            (id, name)
+        })
+        .collect()
+}
+pub async fn prepare_bundled_recovery(id: &str) -> Result<Prepared, String> {
+    if !recoverable_packages()
+        .iter()
+        .any(|(candidate, name)| candidate == id && name.is_some())
+    {
+        return Err("No incompatible built-in package".into());
+    }
+    let package = examples::BUILT_INS
+        .into_iter()
+        .map(|bytes| Package::parse(bytes).expect("built-in package"))
+        .find(|p| p.manifest.id == id)
+        .ok_or("Built-in package unavailable")?;
+    review(package, false).await
+}
+
 pub async fn prepare_bundled(id: &str) -> Result<Prepared, String> {
     let package = bundled_candidate(id).ok_or("No newer built-in version")?;
     review(package, false).await
@@ -411,7 +519,12 @@ pub async fn commit_with_pairs<T>(
     }
     events::compatible(&package.manifest)?;
     pairs::check_candidate(&package.manifest)?;
-    candidate_allowed(&package, prepared.mode, prepared.previous.as_ref())?;
+    candidate_allowed(
+        &package,
+        prepared.mode,
+        prepared.previous.as_ref(),
+        prepared.recovery.as_ref(),
+    )?;
     let allowed = prepared.added_permissions();
     if added_grants
         .iter()
@@ -463,13 +576,19 @@ pub async fn commit_with_pairs<T>(
     };
     let written = super::db::with(|c| -> rusqlite::Result<T> {
         let tx = c.unchecked_transaction()?;
-        let actual = sql_package(
-            tx.query_row("SELECT body FROM ext_packages WHERE ext=?1", [&id], |r| {
-                r.get::<_, Option<String>>(0)
-            })
-            .optional()?
-            .flatten(),
-        )?;
+        if prepared.mode == ReviewMode::Install && incompatible_revisions(&tx, &id)? != prepared.recovery {
+            return Err(rusqlite::Error::InvalidQuery);
+        }
+        let active = tx.query_row("SELECT body FROM ext_packages WHERE ext=?1", [&id], |r| {
+            r.get::<_, Option<String>>(0)
+        })
+        .optional()?
+        .flatten();
+        let actual = if prepared.recovery.as_ref().is_some_and(|old| old.active.is_some() && old.active == active) {
+            None
+        } else {
+            sql_package(active)?
+        };
         if actual.as_ref() != prepared.previous.as_ref().map(|old| old.package.as_ref()) {
             return Err(rusqlite::Error::InvalidQuery);
         }
@@ -496,6 +615,13 @@ pub async fn commit_with_pairs<T>(
                 return Err(rusqlite::Error::InvalidQuery);
             }
             if pairs::decisions_in(&tx,&old.package.manifest)?!=old.pair_choices{return Err(rusqlite::Error::InvalidQuery);}
+        }
+        // The owner reviewed the replacement and its loss of incompatible
+        // revision history. Keep all valid archived packages and owned data.
+        if let Some(recovery) = &prepared.recovery {
+            for (version, _) in &recovery.archived {
+                tx.execute("DELETE FROM ext_versions WHERE ext=?1 AND version=?2", params![id, version])?;
+            }
         }
         let target = sql_package(
             tx.query_row(
@@ -537,6 +663,11 @@ pub async fn commit_with_pairs<T>(
             )?;
         }
         pairs::store_decisions(&tx,&id,&pair_choices)?;
+        if prepared.recovery.is_some() {
+            // A replacement cannot prove continuity with the unreadable
+            // provider. Readers must explicitly grant their pairs again.
+            tx.execute("UPDATE ext_pair_grants SET granted=0 WHERE provider=?1", [&id])?;
+        }
         append_audit(
             &tx,
             &id,

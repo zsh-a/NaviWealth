@@ -1,0 +1,118 @@
+{
+  "id": "review-overview",
+  "name": "回顾总览",
+  "version": "1.5.0",
+  "api": "2",
+  "slots": [
+    "extension-page"
+  ],
+  "page_tab": "review",
+  "permissions": [
+    "read-review"
+  ],
+  "inputs": {
+    "review": {
+      "max_back": 120,
+      "sections": [
+        "finance",
+        "health",
+        "events",
+        "notes"
+      ],
+      "finance_details": true,
+      "health_details": true,
+      "event_details": true,
+      "event_associations": true,
+      "reading_details": true
+    }
+  },
+  "routes": [
+    {
+      "id": "finance",
+      "title": "财务详情",
+      "params": {
+        "period": "text",
+        "back": "integer",
+        "currency": "text"
+      }
+    },
+    {
+      "id": "body",
+      "title": "身体详情",
+      "params": {
+        "period": "text",
+        "back": "integer",
+        "currency": "text"
+      }
+    },
+    {
+      "id": "events",
+      "title": "事件详情",
+      "params": {
+        "period": "text",
+        "back": "integer",
+        "currency": "text"
+      }
+    },
+    {
+      "id": "finance-breakdown",
+      "title": "财务分解",
+      "params": {
+        "period": "text",
+        "back": "integer",
+        "currency": "text",
+        "kind": "text"
+      }
+    },
+    {
+      "id": "body-trends",
+      "title": "体重与体脂趋势",
+      "params": {
+        "period": "text",
+        "back": "integer",
+        "currency": "text"
+      }
+    },
+    {
+      "id": "event-records",
+      "title": "事件记录",
+      "params": {
+        "period": "text",
+        "back": "integer",
+        "currency": "text",
+        "owner": "text",
+        "kind": "text",
+        "day": "text"
+      }
+    },
+    {
+      "id": "event-association",
+      "title": "事件与睡眠",
+      "params": {
+        "period": "text",
+        "back": "integer",
+        "currency": "text",
+        "owner": "text",
+        "kind": "text"
+      }
+    },
+    {
+      "id": "notes",
+      "title": "复盘笔记",
+      "params": {
+        "period": "text",
+        "back": "integer",
+        "currency": "text"
+      }
+    },
+    {
+      "id": "reading",
+      "title": "AI 回顾",
+      "params": {
+        "period": "text",
+        "back": "integer",
+        "currency": "text"
+      }
+    }
+  ]
+}

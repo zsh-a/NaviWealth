@@ -1,0 +1,15 @@
+{
+  "id": "ccb",
+  "name": "建设银行导入",
+  "version": "1.0.1",
+  "api": "2",
+  "slots": [],
+  "permissions": [
+    "import-file"
+  ],
+  "importer": {
+    "extensions": [
+      "csv"
+    ]
+  }
+}

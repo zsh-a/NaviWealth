@@ -6,8 +6,8 @@ use common::provider::*;
 use common::*;
 
 fn supplement_package(version: &str) -> Value {
-    json!({"manifest":{"id":"supplements","name":"Supplements","version":version,"api":"2","slots":[],"permissions":["write-events"],
-        "record_kinds":[{"id":"vitd","name":"Vitamin D","value":{"type":"occurrence"},"pinned":true},{"id":"fishoil","name":"Fish oil","value":{"type":"occurrence"},"pinned":true}]},"script":""})
+    json!({"format":1,"manifest":{"id":"supplements","name":"Supplements","version":version,"api":"2","slots":[],"permissions":["write-events"],
+        "record_kinds":[{"id":"vitd","name":"Vitamin D","value":{"type":"occurrence"},"pinned":true},{"id":"fishoil","name":"Fish oil","value":{"type":"occurrence"},"pinned":true}]},"script":"","contracts":[]})
 }
 
 fn proposal(call_id: &'static str, package: Value) -> Reply {
@@ -181,15 +181,18 @@ fn ai_proposal_restarts_then_confirms_package_and_receipt_in_one_transaction() -
 }
 
 fn chart_package(expected_count: &str) -> Value {
-    json!({"manifest":{"id":"transaction-count","name":"Transaction count","version":"1.0.0","api":"2","slots":["today-cards"],"permissions":["read-finance"],"inputs":{"transactions_days":7}},
+    json!({"format":1,"manifest":{"id":"transaction-count","name":"Transaction count","version":"1.0.0","api":"2","slots":["today-cards"],"permissions":["read-finance"],"inputs":{"transactions_days":7}},
         "script":"function handle({api}) { return {views:[{slot:'today-cards',view:{type:'metric',value:String(api.query.transactions().length),caption:'Transaction sample count'}}]}; }",
-        "samples":[{"slot":"today-cards","inputs":{"today":"2026-12-01","storage":{},"transactions":[{"day":"2026-12-01","payee":"Synthetic fixture","minor":-200}]},"expected":{"views":[{"slot":"today-cards","view":{"type":"metric","value":expected_count,"caption":"Transaction sample count"}}]}}]})
+        "contracts":[{"id":"view-1","type":"view","case":{"slot":"today-cards","inputs":{"today":"2026-12-01","storage":{},"transactions":[{"day":"2026-12-01","payee":"Synthetic fixture","minor":-200}]},"expected":{"views":[{"slot":"today-cards","view":{"type":"metric","value":expected_count,"caption":"Transaction sample count"}}]}}}]})
 }
 
 #[test]
 fn checked_sample_preview_is_inert_until_owner_installs_and_bad_samples_are_rejected()
 -> Result<(), String> {
+    let mut obsolete = chart_package("1");
+    obsolete.as_object_mut().unwrap().remove("format");
     let model = Provider::new(vec![
+        proposal("call-old-format", obsolete),
         proposal("call-bad-sample", chart_package("2")),
         proposal("call-corrected-sample", chart_package("1")),
     ]);
@@ -202,8 +205,8 @@ fn checked_sample_preview_is_inert_until_owner_installs_and_bad_samples_are_reje
     app.wait_for_gone("text:Stop", GONE)?;
     assert_eq!(
         model.requests().len(),
-        2,
-        "failed sample cannot yield a successful proposal"
+        3,
+        "obsolete format and failed contract cannot yield a successful proposal"
     );
     let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
     assert!(!installed(&db, "transaction-count"));
@@ -230,7 +233,7 @@ fn checked_sample_preview_is_inert_until_owner_installs_and_bad_samples_are_reje
 }
 
 #[test]
-fn inspector_exposes_manifest_and_code_not_storage_or_samples() -> Result<(), String> {
+fn inspector_exposes_manifest_and_code_not_storage_or_contracts() -> Result<(), String> {
     let model = Provider::new(vec![
         Reply::Tool("inspect", "inspect_extensions", json!({"id":"subs"})),
         Reply::Text("I inspected the installed extension code."),
@@ -266,7 +269,7 @@ fn inspector_exposes_manifest_and_code_not_storage_or_samples() -> Result<(), St
     let output: Value = serde_json::from_str(result["content"].as_str().unwrap()).unwrap();
     assert_eq!(output["manifest"]["id"], "subs");
     assert!(output["script"].is_string());
-    assert!(output.get("samples").is_none() && output.get("storage").is_none());
+    assert!(output.get("contracts").is_none() && output.get("storage").is_none());
     assert!(!result.to_string().contains("NEVER_SHARE_EXTENSION_STORAGE"));
     Ok(())
 }

@@ -63,6 +63,7 @@ fn private_crud_is_atomic_indexed_and_refreshes_each_mounted_view() -> Result<()
         return {views,...(!api.storage.get('legacy')?{storage:{legacy:'kept'}}:{})};
     }"#;
     let package = json!({
+        "format":1,
         "manifest":{
             "id":"private-fixture","name":"Private fixture","version":"1","api":"2",
             "slots":["today-cards","extension-page"],
@@ -73,7 +74,8 @@ fn private_crud_is_atomic_indexed_and_refreshes_each_mounted_view() -> Result<()
                 "indexes":[{"name":"by-day","fields":["day"]}]
             }]}
         },
-        "script":script
+        "script":script,
+        "contracts":[]
     }).to_string().into_bytes();
     app.on_pick(move |_| {
         vec![PickedFile::new(

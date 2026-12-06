@@ -1,0 +1,24 @@
+{
+  "id": "today-overview",
+  "name": "今日总览",
+  "version": "1.0.0",
+  "api": "2",
+  "slots": [
+    "extension-page"
+  ],
+  "page_tab": "today",
+  "permissions": [
+    "read-today",
+    "read-records"
+  ],
+  "inputs": {
+    "records": {
+      "days": 1,
+      "kinds": [
+        "transaction",
+        "meal",
+        "event"
+      ]
+    }
+  }
+}

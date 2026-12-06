@@ -81,7 +81,7 @@ pub(crate) mod tests {
 
     pub(crate) fn package() -> Package {
         let source = json!({
-            "manifest":{
+            "format":1,"manifest":{
                 "id":"file-test","name":"File","version":"1","api":"2",
                 "slots":["extension-page"],"permissions":["file-tasks"],
                 "file_tasks":[{"id":"inspect","label":"Inspect","extensions":["csv","txt"],"max_bytes":65536}]
@@ -99,13 +99,13 @@ pub(crate) mod tests {
                         return {effect:{type:'file',id:'read',task:'inspect'}};
                     return {views:[{slot,view:{type:'button',label:'Read',action:'start'}}]};
                 }"#,
-            "samples":[
-                {"slot":"extension-page","inputs":{"today":"2026-12-06","scope":{"type":"page"},"storage":{}},
+            "contracts":[
+                {"id":"file-task-view-1","type":"view","case":{"slot":"extension-page","inputs":{"today":"2026-12-06","scope":{"type":"page"},"storage":{}},
                     "event":{"type":"action","id":"start"},
-                    "expected":{"effect":{"type":"file","id":"read","task":"inspect"}}},
-                {"slot":"extension-page","inputs":{"today":"2026-12-06","scope":{"type":"page"},"storage":{}},
+                    "expected":{"effect":{"type":"file","id":"read","task":"inspect"}}}},
+                {"id":"file-task-view-2","type":"view","case":{"slot":"extension-page","inputs":{"today":"2026-12-06","scope":{"type":"page"},"storage":{}},
                     "event":{"type":"file-result","id":"read","task":"inspect","file":{"name":"Example.CSV","text":"a,b\r\n1,2"}},
-                    "expected":{"views":[{"slot":"extension-page","view":{"type":"text","text":"Example.CSV:true"}}],"state":{"text":"a,b\r\n1,2"}}}
+                    "expected":{"views":[{"slot":"extension-page","view":{"type":"text","text":"Example.CSV:true"}}],"state":{"text":"a,b\r\n1,2"}}}}
             ]
         });
         Package::parse(source.to_string().as_bytes()).unwrap()
@@ -180,31 +180,31 @@ pub(crate) mod tests {
             .push(pkg.manifest.file_tasks[0].clone());
         assert!(pkg.manifest.check().is_err());
         let mut pkg = package();
-        pkg.samples.pop();
+        pkg.contracts.pop();
         assert!(pkg.encode().is_err());
         let mut pkg = package();
-        if let Some(Interaction::FileResult { id, .. }) = &mut pkg.samples[1].event {
+        if let Some(Interaction::FileResult { id, .. }) = &mut pkg.view_case_mut(1).event {
             *id = "other".into();
         }
         assert!(pkg.encode().is_err());
         let mut pkg = crate::model_task::tests::package();
-        if let Some(Interaction::ModelResult { id, .. }) = &mut pkg.samples[1].event {
+        if let Some(Interaction::ModelResult { id, .. }) = &mut pkg.view_case_mut(1).event {
             *id = "other".into();
         }
         assert!(pkg.encode().is_err());
         let mut pkg = package();
-        pkg.samples.resize(16, pkg.samples[0].clone());
+        pkg.resize_view_cases(16);
         assert!(pkg.encode().is_ok());
-        pkg.samples.push(pkg.samples[0].clone());
+        pkg.push_view_case(pkg.view_case(0).clone());
         assert!(pkg.encode().is_err());
         let mut pkg = package();
         let model = crate::model_task::tests::package();
         pkg.manifest.permissions.push(Permission::ModelTasks);
         pkg.manifest.model_tasks = model.manifest.model_tasks;
-        pkg.samples.extend(model.samples);
-        pkg.samples.resize(24, pkg.samples[0].clone());
+        pkg.contracts.extend(model.contracts);
+        pkg.resize_view_cases(24);
         assert!(pkg.encode().is_ok());
-        pkg.samples.push(pkg.samples[0].clone());
+        pkg.push_view_case(pkg.view_case(0).clone());
         assert!(pkg.encode().is_err());
     }
 
@@ -212,8 +212,8 @@ pub(crate) mod tests {
     fn one_shot_file_grant_scope_and_terminal_output_are_enforced() {
         let pkg = package();
         let manifest = &pkg.manifest;
-        let request = &pkg.samples[0];
-        let result = &pkg.samples[1];
+        let request = pkg.view_case(0);
+        let result = pkg.view_case(1);
         let effect = request.expected.effect.as_ref().unwrap();
         let event = result.event.as_ref().unwrap();
         let grants = [Permission::FileTasks];
@@ -287,13 +287,13 @@ pub(crate) mod tests {
                 .is_err()
         );
         let mut invalid = pkg.clone();
-        invalid.samples[1].expected.effect = Some(bad);
+        invalid.view_case_mut(1).expected.effect = Some(bad);
         assert!(invalid.encode().is_err());
         let mut invalid = pkg.clone();
-        invalid.samples[1].expected.storage = Some(Default::default());
+        invalid.view_case_mut(1).expected.storage = Some(Default::default());
         assert!(invalid.encode().is_err());
         let mut invalid = pkg;
-        if let Some(Interaction::FileResult { file, .. }) = &mut invalid.samples[1].event {
+        if let Some(Interaction::FileResult { file, .. }) = &mut invalid.view_case_mut(1).event {
             file.name = "../secret.csv".into();
         }
         assert!(invalid.encode().is_err());

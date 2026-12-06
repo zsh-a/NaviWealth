@@ -727,11 +727,13 @@ mod tests {
     fn service_only_package_requires_publish_grant_and_samples_for_every_exact_contract() {
         let spec = spec();
         let bundle = json!({
-            "manifest":{"id":"tasks","name":"Tasks","version":"1","api":"2","slots":[],
+            "format":1,"manifest":{"id":"tasks","name":"Tasks","version":"1","api":"2","slots":[],
                 "permissions":["publish-services"],"services":[spec],"private_data":schema()},
             "script":"function handle(){return {count:0}}",
-            "service_samples":[{"id":"count","version":"1.0.0","input":call().input,
-                "source":{"total":0,"items":[]},"expected":{"count":0}}]
+            "contracts":[
+                {"id":"service-service-1","type":"service","case":{"id":"count","version":"1.0.0","input":call().input,
+                    "source":{"total":0,"items":[]},"expected":{"count":0}}}
+            ]
         });
         let parse = |value: &Value| crate::Package::parse(value.to_string().as_bytes());
         let package = parse(&bundle).unwrap();
@@ -743,19 +745,19 @@ mod tests {
         bad["manifest"]["permissions"] = json!([]);
         assert!(parse(&bad).is_err());
         let mut bad = bundle.clone();
-        bad["service_samples"] = json!([]);
+        bad["contracts"] = json!([]);
         assert!(parse(&bad).is_err());
         let mut bad = bundle.clone();
-        bad["service_samples"][0]["version"] = json!("1.0.1");
+        bad["contracts"][0]["case"]["version"] = json!("1.0.1");
         assert!(parse(&bad).is_err());
         let mut bad = bundle.clone();
         bad["script"] = json!("");
         assert!(parse(&bad).is_err());
         let mut bad = bundle.clone();
-        bad["service_samples"][0]["source"] = json!(null);
+        bad["contracts"][0]["case"]["source"] = json!(null);
         assert!(parse(&bad).is_err());
         let mut bad = bundle;
-        bad["service_samples"][0]["expected"] = json!({"count":0,"effect":{}});
+        bad["contracts"][0]["case"]["expected"] = json!({"count":0,"effect":{}});
         assert!(parse(&bad).is_err());
     }
 }

@@ -64,7 +64,7 @@ pub(crate) use runtime::{ReadingFactState, reading_fact_state};
 use runtime::{clear, forget_inputs};
 pub use versions::{
     Prepared, ReviewMode, bundled_update, commit, commit_pairs, commit_with_pairs, history,
-    prepare, prepare_bundled, prepare_rollback,
+    prepare, prepare_bundled, prepare_bundled_recovery, prepare_rollback, recoverable_packages,
 };
 
 #[derive(Clone, PartialEq)]

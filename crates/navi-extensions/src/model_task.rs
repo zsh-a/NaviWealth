@@ -178,7 +178,7 @@ pub(crate) mod tests {
 
     pub(crate) fn package() -> Package {
         let source = json!({
-            "manifest":{
+            "format":1,"manifest":{
                 "id":"model-test","name":"Model","version":"1","api":"2",
                 "slots":["extension-page"],"permissions":["model-tasks"],
                 "model_tasks":[{
@@ -202,13 +202,13 @@ pub(crate) mod tests {
                         return {effect:{type:'model',id:'review',task:'summarize',input:{text:'Hello'}}};
                     return {views:[{slot,view:{type:'button',label:'Summarize',action:'start'}}]};
                 }"#,
-            "samples":[
-                {"slot":"extension-page","inputs":{"today":"2026-12-06","scope":{"type":"page"},"storage":{}},
+            "contracts":[
+                {"id":"model-task-view-1","type":"view","case":{"slot":"extension-page","inputs":{"today":"2026-12-06","scope":{"type":"page"},"storage":{}},
                     "event":{"type":"action","id":"start"},
-                    "expected":{"effect":{"type":"model","id":"review","task":"summarize","input":{"text":"Hello"}}}},
-                {"slot":"extension-page","inputs":{"today":"2026-12-06","scope":{"type":"page"},"storage":{}},
+                    "expected":{"effect":{"type":"model","id":"review","task":"summarize","input":{"text":"Hello"}}}}},
+                {"id":"model-task-view-2","type":"view","case":{"slot":"extension-page","inputs":{"today":"2026-12-06","scope":{"type":"page"},"storage":{}},
                     "event":{"type":"model-result","id":"review","task":"summarize","value":{"summary":"Short","count":1}},
-                    "expected":{"views":[{"slot":"extension-page","view":{"type":"text","text":"Short:true"}}],"state":{"result":"Short"}}}
+                    "expected":{"views":[{"slot":"extension-page","view":{"type":"text","text":"Short:true"}}],"state":{"result":"Short"}}}}
             ]
         });
         Package::parse(source.to_string().as_bytes()).unwrap()
@@ -333,22 +333,22 @@ pub(crate) mod tests {
         pkg.manifest.model_tasks[0].instructions = "界".repeat(2001);
         assert!(pkg.manifest.check().is_err());
         let mut pkg = package();
-        pkg.samples.pop();
+        pkg.contracts.pop();
         assert!(pkg.encode().is_err());
         let mut pkg = package();
-        pkg.samples.remove(0);
+        pkg.contracts.remove(0);
         assert!(pkg.encode().is_err());
         let mut pkg = package();
-        pkg.samples[0].event = None;
+        pkg.view_case_mut(0).event = None;
         assert!(pkg.encode().is_err());
         let mut pkg = package();
-        pkg.samples[1].expected.effect = pkg.samples[0].expected.effect.clone();
+        pkg.view_case_mut(1).expected.effect = pkg.view_case(0).expected.effect.clone();
         assert!(pkg.encode().is_err());
         let mut pkg = package();
-        pkg.samples[1].expected.storage = Some(Map::new());
+        pkg.view_case_mut(1).expected.storage = Some(Map::new());
         assert!(pkg.encode().is_err());
         let mut pkg = package();
-        pkg.samples[0].expected.state = Some(Map::new());
+        pkg.view_case_mut(0).expected.state = Some(Map::new());
         assert!(pkg.encode().is_err());
     }
 
@@ -356,8 +356,8 @@ pub(crate) mod tests {
     fn permission_action_scope_and_terminal_model_channels_are_checked() {
         let pkg = package();
         let manifest = &pkg.manifest;
-        let request = &pkg.samples[0];
-        let result = &pkg.samples[1];
+        let request = pkg.view_case(0);
+        let result = pkg.view_case(1);
         let grants = [Permission::ModelTasks];
         let effect = request.expected.effect.as_ref().unwrap();
         let event = result.event.as_ref().unwrap();

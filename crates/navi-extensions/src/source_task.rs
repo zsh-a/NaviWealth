@@ -108,7 +108,7 @@ pub(crate) mod tests {
 
     pub(crate) fn package() -> Package {
         let source = json!({
-            "manifest":{
+            "format":1,"manifest":{
                 "id":"source-test","name":"Source","version":"1","api":"2",
                 "slots":["extension-page"],"permissions":["source-tasks"],
                 "source_tasks":[{"id":"search","label":"Search","source":"public-search"}]
@@ -126,14 +126,14 @@ pub(crate) mod tests {
                         return {effect:{type:'source',id:'lookup',task:'search',input:{query:'local history'}}};
                     return {views:[{slot,view:{type:'button',label:'Search',action:'start'}}]};
                 }"#,
-            "samples":[
-                {"slot":"extension-page","inputs":{"today":"2026-12-06","scope":{"type":"page"},"storage":{}},
+            "contracts":[
+                {"id":"source-task-view-1","type":"view","case":{"slot":"extension-page","inputs":{"today":"2026-12-06","scope":{"type":"page"},"storage":{}},
                     "event":{"type":"action","id":"start"},
-                    "expected":{"effect":{"type":"source","id":"lookup","task":"search","input":{"query":"local history"}}}},
-                {"slot":"extension-page","inputs":{"today":"2026-12-06","scope":{"type":"page"},"storage":{}},
+                    "expected":{"effect":{"type":"source","id":"lookup","task":"search","input":{"query":"local history"}}}}},
+                {"id":"source-task-view-2","type":"view","case":{"slot":"extension-page","inputs":{"today":"2026-12-06","scope":{"type":"page"},"storage":{}},
                     "event":{"type":"source-result","id":"lookup","task":"search","value":{
-                        "query":"local history","results":[{"url":"https://example.com","title":"History","snippet":""}],"truncated":false}},
-                    "expected":{"views":[{"slot":"extension-page","view":{"type":"text","text":"local history:true"}}],"state":{"count":1}}}
+                    "query":"local history","results":[{"url":"https://example.com","title":"History","snippet":""}],"truncated":false}},
+                    "expected":{"views":[{"slot":"extension-page","view":{"type":"text","text":"local history:true"}}],"state":{"count":1}}}}
             ]
         });
         Package::parse(source.to_string().as_bytes()).unwrap()
@@ -221,22 +221,22 @@ pub(crate) mod tests {
         pkg.manifest.source_tasks[0].label.clear();
         assert!(pkg.manifest.check().is_err());
         let mut pkg = package();
-        pkg.samples.pop();
+        pkg.contracts.pop();
         assert!(pkg.encode().is_err());
         let mut pkg = package();
-        if let Some(Interaction::SourceResult { value, .. }) = &mut pkg.samples[1].event {
+        if let Some(Interaction::SourceResult { value, .. }) = &mut pkg.view_case_mut(1).event {
             value.query = "another valid query".into();
         }
         assert!(pkg.encode().is_err());
         let mut pkg = package();
-        if let Some(Interaction::SourceResult { id, .. }) = &mut pkg.samples[1].event {
+        if let Some(Interaction::SourceResult { id, .. }) = &mut pkg.view_case_mut(1).event {
             *id = "other".into();
         }
         assert!(pkg.encode().is_err());
         let mut pkg = package();
-        pkg.samples.resize(16, pkg.samples[0].clone());
+        pkg.resize_view_cases(16);
         assert!(pkg.encode().is_ok());
-        pkg.samples.push(pkg.samples[0].clone());
+        pkg.push_view_case(pkg.view_case(0).clone());
         assert!(pkg.encode().is_err());
         let mut pkg = package();
         let model = crate::model_task::tests::package();
@@ -246,11 +246,11 @@ pub(crate) mod tests {
             .extend([Permission::ModelTasks, Permission::FileTasks]);
         pkg.manifest.model_tasks = model.manifest.model_tasks;
         pkg.manifest.file_tasks = file.manifest.file_tasks;
-        pkg.samples.extend(model.samples);
-        pkg.samples.extend(file.samples);
-        pkg.samples.resize(32, pkg.samples[0].clone());
+        pkg.contracts.extend(model.contracts);
+        pkg.contracts.extend(file.contracts);
+        pkg.resize_view_cases(32);
         assert!(pkg.encode().is_ok());
-        pkg.samples.push(pkg.samples[0].clone());
+        pkg.push_view_case(pkg.view_case(0).clone());
         assert!(pkg.encode().is_err());
     }
 
@@ -258,8 +258,8 @@ pub(crate) mod tests {
     fn source_grant_scope_and_terminal_output_are_enforced() {
         let pkg = package();
         let manifest = &pkg.manifest;
-        let request = &pkg.samples[0];
-        let result = &pkg.samples[1];
+        let request = pkg.view_case(0);
+        let result = pkg.view_case(1);
         let effect = request.expected.effect.as_ref().unwrap();
         let event = result.event.as_ref().unwrap();
         let grants = [Permission::SourceTasks];
@@ -334,10 +334,10 @@ pub(crate) mod tests {
                 .is_err()
         );
         let mut invalid = pkg.clone();
-        invalid.samples[1].expected.storage = Some(Default::default());
+        invalid.view_case_mut(1).expected.storage = Some(Default::default());
         assert!(invalid.encode().is_err());
         let mut invalid = pkg;
-        invalid.samples[1].expected.effect = Some(bad);
+        invalid.view_case_mut(1).expected.effect = Some(bad);
         assert!(invalid.encode().is_err());
     }
 }

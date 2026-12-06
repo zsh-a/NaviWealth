@@ -120,6 +120,7 @@ fn generated_holding_detail_keeps_price_history_and_native_tasks() -> Result<(),
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
     manager(&mut app)?;
     let child = json!({
+        "format":1,
         "manifest":{"id":"holding-contributor","name":"Holding contributor","version":"1","api":"2","slots":["holding-details"],"permissions":["read-portfolio","read-holding-details"]},
         "script":r#"function handle({slot,api}) {
             if (!api.can('read-portfolio') || !api.can('read-holding-details')) {
@@ -131,8 +132,7 @@ fn generated_holding_detail_keeps_price_history_and_native_tasks() -> Result<(),
             return {effect:{type:'query',id:'holding',query:{type:'holding-detail',id:api.scope.id,period:'month',
                 trades:{offset:0,limit:1},prices:{offset:0,limit:1}}}};
         }"#,
-        "samples":[{"slot":"holding-details","inputs":{"today":"2026-12-06","scope":{"type":"holding","id":"sample"},"storage":{}},"expected":{"effect":{"type":"query","id":"holding","query":{"type":"holding-detail","id":"sample","period":"month","trades":{"offset":0,"limit":1},"prices":{"offset":0,"limit":1}}}}}]
-    }).to_string().into_bytes();
+        "contracts":[{"id":"view-1","type":"view","case":{"slot":"holding-details","inputs":{"today":"2026-12-06","scope":{"type":"holding","id":"sample"},"storage":{}},"expected":{"effect":{"type":"query","id":"holding","query":{"type":"holding-detail","id":"sample","period":"month","trades":{"offset":0,"limit":1},"prices":{"offset":0,"limit":1}}}}}}]}).to_string().into_bytes();
     app.on_pick(move |_| {
         vec![PickedFile::new(
             "holding.nwx",

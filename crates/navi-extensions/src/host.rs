@@ -1144,8 +1144,11 @@ fn check(package: &Package, limits: Limits) -> Result<Vec<Outputs>, ExtError> {
     let mut previews = Vec::new();
     let manifest = &package.manifest;
     for &slot in &manifest.slots {
-        let samples: Vec<_> = package.samples.iter().filter(|s| s.slot == slot).collect();
-        if !samples.iter().any(|sample| {
+        let samples: Vec<_> = package
+            .view_contracts()
+            .filter(|(_, s)| s.slot == slot)
+            .collect();
+        if !samples.iter().any(|(_, sample)| {
             sample.event.is_none() && !matches!(sample.inputs.scope, Scope::Feature { .. })
         }) {
             previews.push(run(
@@ -1169,7 +1172,7 @@ fn check(package: &Package, limits: Limits) -> Result<Vec<Outputs>, ExtError> {
                 limits,
             )?);
         }
-        for sample in samples {
+        for (id, sample) in samples {
             let outputs = run(
                 manifest,
                 &package.script,
@@ -1181,58 +1184,65 @@ fn check(package: &Package, limits: Limits) -> Result<Vec<Outputs>, ExtError> {
                 &manifest.permissions,
                 None,
                 limits,
-            )?;
+            )
+            .map_err(|error| contract_error(id, error))?;
             if outputs != sample.expected {
-                return Err(ExtError::InvalidOutput(
-                    "sample contract did not match".into(),
-                ));
+                return Err(ExtError::InvalidOutput(format!(
+                    "contract {id}: sample contract did not match"
+                )));
             }
             previews.push(outputs);
         }
     }
-    for sample in &package.import_samples {
+    for (id, sample) in package.import_contracts() {
         if parse_statement(
             manifest,
             &package.script,
             sample.file.clone(),
             &manifest.permissions,
             limits,
-        )? != sample.expected
+        )
+        .map_err(|error| contract_error(id, error))?
+            != sample.expected
         {
-            return Err(ExtError::InvalidOutput(
-                "import sample contract did not match".into(),
-            ));
+            return Err(ExtError::InvalidOutput(format!(
+                "contract {id}: import sample contract did not match"
+            )));
         }
     }
-    for sample in &package.hook_samples {
+    for (id, sample) in package.hook_contracts() {
         if run_hook(
             manifest,
             &package.script,
             sample.input.clone(),
             &manifest.permissions,
             limits,
-        )? != sample.expected
+        )
+        .map_err(|error| contract_error(id, error))?
+            != sample.expected
         {
-            return Err(ExtError::InvalidOutput(
-                "import hook sample contract did not match".into(),
-            ));
+            return Err(ExtError::InvalidOutput(format!(
+                "contract {id}: import hook sample contract did not match"
+            )));
         }
     }
-    for sample in &package.enrichment_samples {
+    for (id, sample) in package.enrichment_contracts() {
         if run_enricher(
             manifest,
             &package.script,
             sample.input.clone(),
             &manifest.permissions,
             limits,
-        )? != sample.expected
+        )
+        .map_err(|error| contract_error(id, error))?
+            != sample.expected
         {
-            return Err(ExtError::InvalidOutput(
-                "statement enrichment sample contract did not match".into(),
-            ));
+            return Err(ExtError::InvalidOutput(format!(
+                "contract {id}: statement enrichment sample contract did not match"
+            )));
         }
     }
-    for sample in &package.tool_samples {
+    for (id, sample) in package.tool_contracts() {
         if run_tool(
             manifest,
             &package.script,
@@ -1241,28 +1251,32 @@ fn check(package: &Package, limits: Limits) -> Result<Vec<Outputs>, ExtError> {
             &manifest.permissions,
             None,
             limits,
-        )? != sample.expected
+        )
+        .map_err(|error| contract_error(id, error))?
+            != sample.expected
         {
-            return Err(ExtError::InvalidOutput(
-                "assistant tool sample contract did not match".into(),
-            ));
+            return Err(ExtError::InvalidOutput(format!(
+                "contract {id}: assistant tool sample contract did not match"
+            )));
         }
     }
-    for sample in &package.event_samples {
+    for (id, sample) in package.event_contracts() {
         if run_foreground_event(
             manifest,
             &package.script,
             &sample.event,
             &manifest.permissions,
             limits,
-        )? != sample.expected
+        )
+        .map_err(|error| contract_error(id, error))?
+            != sample.expected
         {
-            return Err(ExtError::InvalidOutput(
-                "foreground event sample contract did not match".into(),
-            ));
+            return Err(ExtError::InvalidOutput(format!(
+                "contract {id}: foreground event sample contract did not match"
+            )));
         }
     }
-    for sample in &package.service_samples {
+    for (id, sample) in package.service_contracts() {
         let spec = manifest
             .services
             .iter()
@@ -1275,14 +1289,20 @@ fn check(package: &Package, limits: Limits) -> Result<Vec<Outputs>, ExtError> {
             &sample.input,
             sample.source.as_ref(),
             limits,
-        )? != sample.expected
+        )
+        .map_err(|error| contract_error(id, error))?
+            != sample.expected
         {
-            return Err(ExtError::InvalidOutput(
-                "service sample contract did not match".into(),
-            ));
+            return Err(ExtError::InvalidOutput(format!(
+                "contract {id}: service sample contract did not match"
+            )));
         }
     }
     Ok(previews)
+}
+
+fn contract_error(id: &str, error: ExtError) -> ExtError {
+    ExtError::InvalidOutput(format!("contract {id}: {error}"))
 }
 
 #[cfg(test)]
@@ -1363,14 +1383,16 @@ mod tests {
     #[test]
     fn holding_detail_reader_reveals_only_granted_identity_and_no_legacy_snapshot() {
         let wire = serde_json::json!({
-            "manifest":{"id":"holding-reader","name":"Holding","version":"1","api":"2","slots":["holding-details"],"permissions":["read-portfolio","read-holding-details"]},
+            "format":1,"manifest":{"id":"holding-reader","name":"Holding","version":"1","api":"2","slots":["holding-details"],"permissions":["read-portfolio","read-holding-details"]},
             "script":r#"function handle({slot,api}) {
                 let raw=false; try { api.query.holding(); raw=true; } catch {}
                 if(raw) throw new Error("legacy holding snapshot leaked");
                 if(api.can('read-portfolio')&&api.can('read-holding-details')) return {effect:{type:'query',id:'holding',query:{type:'holding-detail',id:api.scope.id,period:'month',trades:{offset:0,limit:1},prices:{offset:0,limit:1}}}};
                 return {views:[{slot,view:{type:'text',text:api.scope.id||'hidden'}}]};
             }"#,
-            "samples":[{"slot":"holding-details","inputs":{"today":"2026-12-06","scope":{"type":"holding","id":"stock-1"},"storage":{}},"expected":{"effect":{"type":"query","id":"holding","query":{"type":"holding-detail","id":"stock-1","period":"month","trades":{"offset":0,"limit":1},"prices":{"offset":0,"limit":1}}}}}]
+            "contracts":[
+                {"id":"host-view-1","type":"view","case":{"slot":"holding-details","inputs":{"today":"2026-12-06","scope":{"type":"holding","id":"stock-1"},"storage":{}},"expected":{"effect":{"type":"query","id":"holding","query":{"type":"holding-detail","id":"stock-1","period":"month","trades":{"offset":0,"limit":1},"prices":{"offset":0,"limit":1}}}}}}
+            ]
         });
         let package = Package::parse(wire.to_string().as_bytes()).unwrap();
         let manifest = package.manifest.clone();
@@ -1444,19 +1466,21 @@ mod tests {
     #[test]
     fn holding_contribution_mount_previews_inert_and_rejects_wrong_feature() {
         let wire = serde_json::json!({
-            "manifest":crate::holding_detail::tests::manifest(),
+            "format":1,"manifest":crate::holding_detail::tests::manifest(),
             "script":"function handle({slot,api}) { if(api.scope.type==='feature'||api.state.force)return {views:[{slot,view:{type:'holding-contributions'}}]};return {};}",
-            "samples":[{"slot":"extension-page","inputs":{"today":"2026-12-06","scope":{"type":"feature","route":"holding","params":{"id":"stock-1"}},"storage":{}},"expected":{"views":[{"slot":"extension-page","view":{"type":"holding-contributions"}}]}}]
+            "contracts":[
+                {"id":"host-view-1","type":"view","case":{"slot":"extension-page","inputs":{"today":"2026-12-06","scope":{"type":"feature","route":"holding","params":{"id":"stock-1"}},"storage":{}},"expected":{"views":[{"slot":"extension-page","view":{"type":"holding-contributions"}}]}}}
+            ]
         });
         let pkg = Package::parse(wire.to_string().as_bytes()).unwrap();
         let mut invalid = wire.clone();
-        invalid["samples"][0]["inputs"]["scope"] =
+        invalid["contracts"][0]["case"]["inputs"]["scope"] =
             serde_json::json!({"type":"feature","route":"other","params":{"id":"stock-1"}});
         assert!(Package::parse(invalid.to_string().as_bytes()).is_err());
         let host = Host::start(Limits::default());
         let preview = host.check(pkg.clone()).wait().unwrap().unwrap();
-        assert!(preview.previews().contains(&pkg.samples[0].expected));
-        let input = pkg.samples[0].inputs.clone();
+        assert!(preview.previews().contains(&pkg.view_case(0).expected));
+        let input = pkg.view_case(0).inputs.clone();
         host.activate(pkg).wait().unwrap().unwrap();
         let grants = [Permission::ReadPortfolio, Permission::ReadHoldingDetails];
         let output = host
@@ -1489,7 +1513,7 @@ mod tests {
     fn account_detail_reader_gets_only_granted_scope_identity_and_exact_query() {
         use serde_json::json;
         let wire = json!({
-            "manifest":{"id":"account-reader","name":"Account reader","version":"1","api":"2","slots":["account-details"],"permissions":["read-portfolio","read-account-details"]},
+            "format":1,"manifest":{"id":"account-reader","name":"Account reader","version":"1","api":"2","slots":["account-details"],"permissions":["read-portfolio","read-account-details"]},
             "script":r#"
                 function handle({slot,api}) {
                     let raw=false;
@@ -1499,7 +1523,9 @@ mod tests {
                         return {effect:{type:'query',id:'account',query:{type:'account-detail',id:api.scope.id,transactions:{offset:0,limit:1},checks:{offset:0,limit:1}}}};
                     return {views:[{slot,view:{type:'text',text:api.scope.id||'hidden'}}]};
                 }"#,
-            "samples":[{"slot":"account-details","inputs":{"today":"2026-12-06","scope":{"type":"account","id":"资产:银行卡"},"storage":{}},"expected":{"effect":{"type":"query","id":"account","query":{"type":"account-detail","id":"资产:银行卡","transactions":{"offset":0,"limit":1},"checks":{"offset":0,"limit":1}}}}}]
+            "contracts":[
+                {"id":"host-view-1","type":"view","case":{"slot":"account-details","inputs":{"today":"2026-12-06","scope":{"type":"account","id":"资产:银行卡"},"storage":{}},"expected":{"effect":{"type":"query","id":"account","query":{"type":"account-detail","id":"资产:银行卡","transactions":{"offset":0,"limit":1},"checks":{"offset":0,"limit":1}}}}}}
+            ]
         });
         let package = Package::parse(wire.to_string().as_bytes()).unwrap();
         let host = Host::start(Limits::default());
@@ -1570,19 +1596,21 @@ mod tests {
     #[test]
     fn account_contributions_preview_and_runtime_keep_exact_feature_scope() {
         let wire = serde_json::json!({
-            "manifest":crate::account_detail::tests::manifest(),
+            "format":1,"manifest":crate::account_detail::tests::manifest(),
             "script":"function handle({slot,api}) {if(api.scope.type==='feature'||api.state.force)return {views:[{slot,view:{type:'account-contributions'}}]};return {};}",
-            "samples":[{"slot":"extension-page","inputs":{"today":"2026-12-06","scope":{"type":"feature","route":"account","params":{"id":"资产:银行卡"}},"storage":{}},"expected":{"views":[{"slot":"extension-page","view":{"type":"account-contributions"}}]}}]
+            "contracts":[
+                {"id":"host-view-1","type":"view","case":{"slot":"extension-page","inputs":{"today":"2026-12-06","scope":{"type":"feature","route":"account","params":{"id":"资产:银行卡"}},"storage":{}},"expected":{"views":[{"slot":"extension-page","view":{"type":"account-contributions"}}]}}}
+            ]
         });
         let pkg = Package::parse(wire.to_string().as_bytes()).unwrap();
         let mut invalid = wire.clone();
-        invalid["samples"][0]["inputs"]["scope"] =
+        invalid["contracts"][0]["case"]["inputs"]["scope"] =
             serde_json::json!({"type":"feature","route":"other","params":{"id":"资产:银行卡"}});
         assert!(Package::parse(invalid.to_string().as_bytes()).is_err());
         let host = Host::start(Limits::default());
         let preview = host.check(pkg.clone()).wait().unwrap().unwrap();
-        assert!(preview.previews().contains(&pkg.samples[0].expected));
-        let input = pkg.samples[0].inputs.clone();
+        assert!(preview.previews().contains(&pkg.view_case(0).expected));
+        let input = pkg.view_case(0).inputs.clone();
         host.activate(pkg).wait().unwrap().unwrap();
         let grants = [Permission::ReadPortfolio, Permission::ReadAccountDetails];
         let output = host
@@ -1614,17 +1642,20 @@ mod tests {
     #[test]
     fn today_contributions_preview_is_inert_and_runtime_rejects_other_tab() {
         let wire = serde_json::json!({
-            "manifest":{"id":"mount-today","name":"Mount","version":"1","api":"2","slots":["extension-page"],"page_tab":"assets","permissions":["read-today"]},
+            "format":1,"manifest":{"id":"mount-today","name":"Mount","version":"1","api":"2","slots":["extension-page"],"page_tab":"assets","permissions":["read-today"]},
             "script":"function handle({slot}) {return {views:[{slot,view:{type:'today-contributions'}}]};}",
-            "samples":[{"slot":"extension-page","inputs":{"today":"2026-12-06","scope":{"type":"page"},"storage":{}},"expected":{"views":[{"slot":"extension-page","view":{"type":"today-contributions"}}]}}]
+            "contracts":[
+                {"id":"host-view-1","type":"view","case":{"slot":"extension-page","inputs":{"today":"2026-12-06","scope":{"type":"page"},"storage":{}},"expected":{"views":[{"slot":"extension-page","view":{"type":"today-contributions"}}]}}}
+            ]
         });
         let pkg = Package::parse(wire.to_string().as_bytes()).unwrap();
         let mut invalid = wire.clone();
-        invalid["samples"][0]["inputs"]["scope"] = serde_json::json!({"type":"tab","tab":"assets"});
+        invalid["contracts"][0]["case"]["inputs"]["scope"] =
+            serde_json::json!({"type":"tab","tab":"assets"});
         assert!(Package::parse(invalid.to_string().as_bytes()).is_err());
         let host = Host::start(Limits::default());
         let preview = host.check(pkg.clone()).wait().unwrap().unwrap();
-        assert_eq!(preview.previews(), &[pkg.samples[0].expected.clone()]);
+        assert_eq!(preview.previews(), &[pkg.view_case(0).expected.clone()]);
         host.activate(pkg).wait().unwrap().unwrap();
         let grants = [Permission::ReadToday];
         let inputs = Inputs {
@@ -1661,17 +1692,20 @@ mod tests {
     #[test]
     fn review_contributions_mount_samples_are_inert_and_runtime_scope_checked() {
         let wire = serde_json::json!({
-            "manifest":{"id":"mount","name":"Mount","version":"1","api":"2","slots":["extension-page"],"page_tab":"assets","permissions":["read-review"],"inputs":{"review":{"sections":["events"],"max_back":4,"event_details":true}}},
+            "format":1,"manifest":{"id":"mount","name":"Mount","version":"1","api":"2","slots":["extension-page"],"page_tab":"assets","permissions":["read-review"],"inputs":{"review":{"sections":["events"],"max_back":4,"event_details":true}}},
             "script":"function handle({slot}) {return {views:[{slot,view:{type:'review-contributions',selection:{period:'week',back:0,currency:'CNY'}}}]};}",
-            "samples":[{"slot":"extension-page","inputs":{"today":"2026-12-05","scope":{"type":"page"},"storage":{}},"expected":{"views":[{"slot":"extension-page","view":{"type":"review-contributions","selection":{"period":"week","back":0,"currency":"CNY"}}}]}}]
+            "contracts":[
+                {"id":"host-view-1","type":"view","case":{"slot":"extension-page","inputs":{"today":"2026-12-05","scope":{"type":"page"},"storage":{}},"expected":{"views":[{"slot":"extension-page","view":{"type":"review-contributions","selection":{"period":"week","back":0,"currency":"CNY"}}}]}}}
+            ]
         });
         let pkg = Package::parse(wire.to_string().as_bytes()).unwrap();
         let mut invalid = wire.clone();
-        invalid["samples"][0]["inputs"]["scope"] = serde_json::json!({"type":"tab","tab":"assets"});
+        invalid["contracts"][0]["case"]["inputs"]["scope"] =
+            serde_json::json!({"type":"tab","tab":"assets"});
         assert!(Package::parse(invalid.to_string().as_bytes()).is_err());
         let host = Host::start(Limits::default());
         let preview = host.check(pkg.clone()).wait().unwrap().unwrap();
-        assert_eq!(preview.previews(), &[pkg.samples[0].expected.clone()]);
+        assert_eq!(preview.previews(), &[pkg.view_case(0).expected.clone()]);
         host.activate(pkg).wait().unwrap().unwrap();
         let grants = [Permission::ReadReview];
         let inputs = Inputs {
@@ -1779,8 +1813,8 @@ mod tests {
         let host = Host::start(Limits::default());
         let package = crate::source_task::tests::package();
         let grants = [Permission::SourceTasks];
-        let request = &package.samples[0];
-        let result = &package.samples[1];
+        let request = package.view_case(0);
+        let result = package.view_case(1);
 
         assert!(
             host.check(package.clone())
@@ -1791,7 +1825,7 @@ mod tests {
                 .contains(&result.expected)
         );
         host.activate(package.clone()).wait().unwrap().unwrap();
-        for sample in &package.samples {
+        for (_, sample) in package.view_contracts() {
             let output = host
                 .run_interaction(
                     "source-test",
@@ -1860,8 +1894,8 @@ mod tests {
         let host = Host::start(Limits::default());
         let package = crate::file_task::tests::package();
         let grants = [Permission::FileTasks];
-        let request = &package.samples[0];
-        let result = &package.samples[1];
+        let request = package.view_case(0);
+        let result = package.view_case(1);
 
         assert!(
             host.check(package.clone())
@@ -1872,7 +1906,7 @@ mod tests {
                 .contains(&result.expected)
         );
         host.activate(package.clone()).wait().unwrap().unwrap();
-        for sample in &package.samples {
+        for (_, sample) in package.view_contracts() {
             let output = host
                 .run_interaction(
                     "file-test",
@@ -1944,8 +1978,8 @@ mod tests {
         let host = Host::start(Limits::default());
         let package = crate::model_task::tests::package();
         let grants = [Permission::ModelTasks];
-        let request = &package.samples[0];
-        let result = &package.samples[1];
+        let request = package.view_case(0);
+        let result = package.view_case(1);
 
         let checked = host.check(package.clone()).wait().unwrap().unwrap();
         assert!(checked.previews().contains(&request.expected));
@@ -2021,7 +2055,7 @@ mod tests {
         use serde_json::json;
 
         let source = json!({
-            "manifest":{
+            "format":1,"manifest":{
                 "id":"feature-test","name":"Features","version":"1","api":"2",
                 "slots":["today-cards","extension-page"],
                 "permissions":["read-finance","assistant-tools"],
@@ -2046,17 +2080,17 @@ mod tests {
                         return {views:[{slot:request.slot,view:{type:'text',text:api.scope.route+':'+api.scope.params.day+':'+(api.state.count||0)+':'+Object.isFrozen(api.scope.params)+':'+Object.isFrozen(api.state)}}]};
                     return {views:[{slot:request.slot,view:{type:'text',text:'root:'+ (api.state.count||0)}}]};
                 }"#,
-            "samples":[
-                {"slot":"extension-page","inputs":{"today":"2026-12-06","scope":{"type":"feature","route":"detail","params":{"day":"2026-12-06"}},"state":{"count":4},"storage":{"count":99}},
-                    "expected":{"views":[{"slot":"extension-page","view":{"type":"text","text":"detail:2026-12-06:4:true:true"}}]}},
-                {"slot":"extension-page","inputs":{"today":"2026-12-06","scope":{"type":"page"},"state":{"count":1},"storage":{}},
+            "contracts":[
+                {"id":"host-view-1","type":"view","case":{"slot":"extension-page","inputs":{"today":"2026-12-06","scope":{"type":"feature","route":"detail","params":{"day":"2026-12-06"}},"state":{"count":4},"storage":{"count":99}},
+                    "expected":{"views":[{"slot":"extension-page","view":{"type":"text","text":"detail:2026-12-06:4:true:true"}}]}}},
+                {"id":"host-view-2","type":"view","case":{"slot":"extension-page","inputs":{"today":"2026-12-06","scope":{"type":"page"},"state":{"count":1},"storage":{}},
                     "event":{"type":"action","id":"refresh"},
-                    "expected":{"state":{"count":2},"effect":{"type":"query","id":"period","query":{"type":"spending","from":"2026-12-06","to":"2026-12-06"}}}},
-                {"slot":"extension-page","inputs":{"today":"2026-12-06","scope":{"type":"page"},"storage":{}},
+                    "expected":{"state":{"count":2},"effect":{"type":"query","id":"period","query":{"type":"spending","from":"2026-12-06","to":"2026-12-06"}}}}},
+                {"id":"host-view-3","type":"view","case":{"slot":"extension-page","inputs":{"today":"2026-12-06","scope":{"type":"page"},"storage":{}},
                     "event":{"type":"action","id":"open","payload":{"day":"2026-12-06"}},
-                    "expected":{"effect":{"type":"command","command":{"type":"open-page","route":"detail","params":{"day":"2026-12-06"}}}}}
-            ],
-            "tool_samples":[{"tool_id":"state","inputs":{"today":"2026-12-06","storage":{}},"expected":{"text":"state exposed: false"}}]
+                    "expected":{"effect":{"type":"command","command":{"type":"open-page","route":"detail","params":{"day":"2026-12-06"}}}}}},
+                {"id":"host-tool-4","type":"tool","case":{"tool_id":"state","inputs":{"today":"2026-12-06","storage":{}},"expected":{"text":"state exposed: false"}}}
+            ]
         });
         let package = Package::parse(source.to_string().as_bytes()).unwrap();
         let host = Host::start(Limits::default());
@@ -2195,8 +2229,8 @@ mod tests {
             ("detail", json!({"day":false})),
         ] {
             let mut malformed = source.clone();
-            malformed["samples"][0]["inputs"]["scope"]["route"] = json!(path);
-            malformed["samples"][0]["inputs"]["scope"]["params"] = params;
+            malformed["contracts"][0]["case"]["inputs"]["scope"]["route"] = json!(path);
+            malformed["contracts"][0]["case"]["inputs"]["scope"]["params"] = params;
             assert!(Package::parse(malformed.to_string().as_bytes()).is_err());
         }
     }
@@ -2214,7 +2248,7 @@ mod tests {
             },
         };
         let bundle = json!({
-            "manifest":{"id":"observer","name":"Observer","version":"1","api":"2","slots":[],
+            "format":1,"manifest":{"id":"observer","name":"Observer","version":"1","api":"2","slots":[],
                 "permissions":["observe-events"],"subscriptions":["record-confirmed"],
                 "private_data":{"version":1,"tables":[{"name":"journal","fields":[{"name":"count","type":"integer"}],"indexes":[]}]}},
             "script":r#"
@@ -2228,19 +2262,24 @@ mod tests {
                     return {suggestions:[{key:'activity',title:'Record confirmed',subtitle:String(request.event.payload.count),
                         operations:[{type:'insert',table:'journal',row:{id:request.event.id,values:{count:request.event.payload.count}}}]}]};
                 }"#,
-            "event_samples":[{"event":occurrence,"expected":{"suggestions":[{"key":"activity",
-                "title":"Record confirmed","subtitle":"1","operations":[{"type":"insert","table":"journal",
-                    "row":{"id":occurrence.id,"values":{"count":1}}}]}]}}]
+            "contracts":[
+                {"id":"host-event-1","type":"event","case":{"event":occurrence,"expected":{"suggestions":[{"key":"activity",
+                    "title":"Record confirmed","subtitle":"1","operations":[{"type":"insert","table":"journal",
+                    "row":{"id":occurrence.id,"values":{"count":1}}}]}]}}}
+            ]
         });
         let package = Package::parse(bundle.to_string().as_bytes()).unwrap();
         let host = Host::start(Limits::default());
         let checked = host.check(package.clone()).wait().unwrap().unwrap();
         assert!(checked.previews().is_empty());
         let mut mismatch = package.clone();
-        mismatch.event_samples[0].expected.suggestions[0].title = "Wrong".into();
+        let crate::Contract::Event { case, .. } = &mut mismatch.contracts[0] else {
+            panic!("event contract")
+        };
+        case.expected.suggestions[0].title = "Wrong".into();
         assert!(matches!(
             host.check(mismatch).wait().unwrap(),
-            Err(ExtError::InvalidOutput(_))
+            Err(ExtError::InvalidOutput(message)) if message.contains("contract host-event-1:")
         ));
         host.activate(package.clone()).wait().unwrap().unwrap();
         let granted = [Permission::ObserveEvents];
@@ -2275,7 +2314,10 @@ mod tests {
             .wait()
             .unwrap()
             .unwrap();
-        assert_eq!(accepted, package.event_samples[0].expected);
+        assert_eq!(
+            accepted,
+            package.event_contracts().next().unwrap().1.expected
+        );
         // An event only returns the proposed operation; its private namespace
         // is not an input or an executable write and is not touched by Host.
         let db =
@@ -2311,7 +2353,7 @@ mod tests {
         let spec = json!({"id":"calculate","version":"1.0.0","label":"Calculate",
             "input":[{"name":"n","type":"integer"}],"output":[{"name":"value","type":"integer"}]});
         let provider_bundle = json!({
-            "manifest":{"id":"provider","name":"Provider","version":"1","api":"2","slots":[],
+            "format":1,"manifest":{"id":"provider","name":"Provider","version":"1","api":"2","slots":[],
                 "permissions":["publish-services"],"services":[spec]},
             "script":r#"
                 function handle(request) {
@@ -2321,10 +2363,12 @@ mod tests {
                     if (request.input.n === -1) return {value:0,effect:{type:'command'}};
                     return {value:request.input.n+1};
                 }"#,
-            "service_samples":[{"id":"calculate","version":"1.0.0","input":{"n":3},"expected":{"value":4}}]
+            "contracts":[
+                {"id":"host-service-1","type":"service","case":{"id":"calculate","version":"1.0.0","input":{"n":3},"expected":{"value":4}}}
+            ]
         });
         let reader_bundle = json!({
-            "manifest":{"id":"reader","name":"Reader","version":"1","api":"2","slots":["extension-page"],
+            "format":1,"manifest":{"id":"reader","name":"Reader","version":"1","api":"2","slots":["extension-page"],
                 "dependencies":[{"provider":"provider","services":[spec]}]},
             "script":r#"
                 function handle(request) {
@@ -2334,9 +2378,11 @@ mod tests {
                     return {effect:{type:'query',id:'service',query:{type:'service-call',provider:'provider',
                         service:'calculate',version:'1.0.0',input:{n:3}}}};
                 }"#,
-            "samples":[{"slot":"extension-page","inputs":{"today":"2026-12-06","scope":{"type":"page"},"storage":{}},
-                "expected":{"effect":{"type":"query","id":"service","query":{"type":"service-call",
-                    "provider":"provider","service":"calculate","version":"1.0.0","input":{"n":3}}}}}]
+            "contracts":[
+                {"id":"host-view-1","type":"view","case":{"slot":"extension-page","inputs":{"today":"2026-12-06","scope":{"type":"page"},"storage":{}},
+                    "expected":{"effect":{"type":"query","id":"service","query":{"type":"service-call",
+                    "provider":"provider","service":"calculate","version":"1.0.0","input":{"n":3}}}}}}
+            ]
         });
         let provider = Package::parse(provider_bundle.to_string().as_bytes()).unwrap();
         let reader = Package::parse(reader_bundle.to_string().as_bytes()).unwrap();
@@ -2368,12 +2414,13 @@ mod tests {
             Err(ExtError::DependencyUnavailable)
         );
         let mut mismatch = provider.clone();
-        mismatch.service_samples[0]
-            .expected
-            .insert("value".into(), json!(10));
+        let crate::Contract::Service { case, .. } = &mut mismatch.contracts[0] else {
+            panic!("service contract")
+        };
+        case.expected.insert("value".into(), json!(10));
         assert!(matches!(
             host.check(mismatch).wait().unwrap(),
-            Err(ExtError::InvalidOutput(_))
+            Err(ExtError::InvalidOutput(message)) if message.contains("contract host-service-1:")
         ));
         host.activate(provider.clone()).wait().unwrap().unwrap();
         for _ in 0..4 {
@@ -2486,22 +2533,22 @@ mod tests {
     fn interactive_package() -> Package {
         Package::parse(
             br#"{
-              "manifest":{
+              "format":1,"manifest":{
                 "id":"interaction-test","name":"Interactive","version":"1","api":"2",
                 "slots":["extension-page"],"page_tab":"review",
                 "permissions":["read-finance","propose-records"],"draft_kinds":["budget"],
                 "inputs":{"transactions_days":7}
               },
               "script":"function handle({api}) { if (api.event?.type==='action' && Object.isFrozen(api.event.payload)) return {effect:{type:'command',command:{type:'propose-records',records:[{kind:'budget',day:api.today,budget:{monthly:api.event.payload.monthly}}]}}}; if (api.event?.type==='query-result') return {views:[{slot:'extension-page',view:{type:'stack',children:[{type:'text',text:api.version+':'+api.event.value.total_minor+':'+Object.isFrozen(api.event.value)},{type:'button',label:'Set budget',action:'set-budget',payload:{monthly:'123.45'}}]}}]}; return api.can('read-finance')?{effect:{type:'query',id:'period',query:{type:'spending',from:api.today,to:api.today}}}:{}; }",
-              "samples":[
-                {"slot":"extension-page","inputs":{"today":"2026-12-06","scope":{"type":"tab","tab":"review"},"storage":{}},
-                 "expected":{"effect":{"type":"query","id":"period","query":{"type":"spending","from":"2026-12-06","to":"2026-12-06"}}}},
-                {"slot":"extension-page","inputs":{"today":"2026-12-06","scope":{"type":"page"},"storage":{}},
-                 "event":{"type":"query-result","id":"period","query":"spending","value":{"total_minor":"799"}},
-                 "expected":{"views":[{"slot":"extension-page","view":{"type":"stack","children":[{"type":"text","text":"2:799:true"},{"type":"button","label":"Set budget","action":"set-budget","payload":{"monthly":"123.45"}}]}}]}},
-                {"slot":"extension-page","inputs":{"today":"2026-12-06","scope":{"type":"page"},"storage":{}},
-                 "event":{"type":"action","id":"set-budget","payload":{"monthly":"123.45"}},
-                 "expected":{"effect":{"type":"command","command":{"type":"propose-records","records":[{"kind":"budget","day":"2026-12-06","budget":{"monthly":"123.45"}}]}}}}
+              "contracts":[
+                  {"id":"host-view-1","type":"view","case":{"slot":"extension-page","inputs":{"today":"2026-12-06","scope":{"type":"tab","tab":"review"},"storage":{}},
+                      "expected":{"effect":{"type":"query","id":"period","query":{"type":"spending","from":"2026-12-06","to":"2026-12-06"}}}}},
+                  {"id":"host-view-2","type":"view","case":{"slot":"extension-page","inputs":{"today":"2026-12-06","scope":{"type":"page"},"storage":{}},
+                      "event":{"type":"query-result","id":"period","query":"spending","value":{"total_minor":"799"}},
+                      "expected":{"views":[{"slot":"extension-page","view":{"type":"stack","children":[{"type":"text","text":"2:799:true"},{"type":"button","label":"Set budget","action":"set-budget","payload":{"monthly":"123.45"}}]}}]}}},
+                  {"id":"host-view-3","type":"view","case":{"slot":"extension-page","inputs":{"today":"2026-12-06","scope":{"type":"page"},"storage":{}},
+                      "event":{"type":"action","id":"set-budget","payload":{"monthly":"123.45"}},
+                      "expected":{"effect":{"type":"command","command":{"type":"propose-records","records":[{"kind":"budget","day":"2026-12-06","budget":{"monthly":"123.45"}}]}}}}}
               ]
             }"#,
         )
@@ -2515,14 +2562,17 @@ mod tests {
         let host = Host::start(Limits::default());
         let package = interactive_package();
         let mut wrong = package.clone();
-        wrong.samples[2].expected.effect = Some(Effect::Command {
+        wrong.view_case_mut(2).expected.effect = Some(Effect::Command {
             command: Command::ProposeRecords {
                 records: vec![
                     serde_json::json!({"kind":"budget","day":"2026-12-06","budget":{"monthly":"1"}}),
                 ],
             },
         });
-        assert!(host.check(wrong).wait().unwrap().is_err());
+        assert!(matches!(
+            host.check(wrong).wait().unwrap(),
+            Err(ExtError::InvalidOutput(message)) if message.contains("contract host-view-3:")
+        ));
         let grants = package.manifest.permissions.clone();
         host.activate(package).wait().unwrap().unwrap();
         let inputs = Inputs {
@@ -2700,8 +2750,7 @@ mod tests {
             .permissions
             .retain(|p| *p != Permission::ImportHook);
         package.script = script.into();
-        package.samples.clear();
-        package.hook_samples.clear();
+        package.contracts.clear();
         package
     }
 
@@ -2810,7 +2859,7 @@ mod tests {
                 .unwrap(),
             Err(ExtError::NotInstalled)
         );
-        package.samples.push(crate::Sample {
+        package.push_view_case(crate::Sample {
             event: None,
             slot: Slot::TodayCards,
             inputs: inputs(Some(charges())),
@@ -2857,13 +2906,8 @@ mod tests {
         host.activate(Package {
             manifest: manifest.clone(),
             script: script.into(),
-            samples: vec![],
-            import_samples: vec![],
-            hook_samples: vec![],
-            enrichment_samples: vec![],
-            tool_samples: vec![],
-            event_samples: vec![],
-            service_samples: vec![],
+            format: crate::PACKAGE_FORMAT,
+            contracts: vec![],
         })
         .wait()
         .unwrap()
@@ -2899,13 +2943,8 @@ mod tests {
         let invalid = Package {
             manifest,
             script: "function handle() { return {events:[]}; }".into(),
-            samples: vec![],
-            import_samples: vec![],
-            hook_samples: vec![],
-            enrichment_samples: vec![],
-            tool_samples: vec![],
-            event_samples: vec![],
-            service_samples: vec![],
+            format: crate::PACKAGE_FORMAT,
+            contracts: vec![],
         };
         assert!(host.check(invalid).wait().unwrap().is_err());
     }
@@ -2928,13 +2967,8 @@ mod tests {
             host.activate(Package {
                 manifest: manifest.clone(),
                 script: script.into(),
-                samples: vec![],
-                import_samples: vec![],
-                hook_samples: vec![],
-                enrichment_samples: vec![],
-                tool_samples: vec![],
-                event_samples: vec![],
-                service_samples: vec![],
+                format: crate::PACKAGE_FORMAT,
+                contracts: vec![],
             })
             .wait()
             .unwrap()
@@ -2964,7 +2998,7 @@ mod tests {
     #[test]
     fn scoped_entries_check_the_same_slot_and_only_receive_granted_object_rows() {
         let host = Host::start(Limits::default());
-        let package=Package::parse(br#"{"manifest":{"id":"scoped","name":"Scoped","version":"1","api":"2","slots":["review-sections","account-details","record-details","holding-details"],"permissions":["read-finance"],"inputs":{"transactions_days":90}},"script":"function make(api,slot){ let n=0;try{n=api.query.transactions().length}catch{}return {views:[{slot,view:{type:'text',text:n+':'+(api.scope.id||'-')}}]}; } function handle({api,slot}){return slot==='account-details'?make(api,'account-details'):make(api,slot);}"}"#).unwrap();
+        let package=Package::parse(br#"{"format":1,"manifest":{"id":"scoped","name":"Scoped","version":"1","api":"2","slots":["review-sections","account-details","record-details","holding-details"],"permissions":["read-finance"],"inputs":{"transactions_days":90}},"script":"function make(api,slot){ let n=0;try{n=api.query.transactions().length}catch{}return {views:[{slot,view:{type:'text',text:n+':'+(api.scope.id||'-')}}]}; } function handle({api,slot}){return slot==='account-details'?make(api,'account-details'):make(api,slot);}","contracts":[]} "#).unwrap();
         host.activate(package.clone()).wait().unwrap().unwrap();
         let txn = |day: &str, id: &str, account: &str| Txn {
             day: day.into(),
@@ -3063,7 +3097,7 @@ mod tests {
     #[test]
     fn selected_holding_values_remain_exact_and_never_cross_scope_or_grant() {
         let host = Host::start(Limits::default());
-        let package=Package::parse(br#"{"manifest":{"id":"position","name":"Position","version":"1","api":"2","slots":["today-cards","holding-details"],"permissions":["read-holdings"]},"script":"function handle({api,slot}){return show(api,slot)} function show(api,slot){let v='hidden';try{v=api.query.holding().quantity_scaled}catch{}return {views:[{slot,view:{type:'text',text:v+':'+(api.scope.id||'-')}}]}}"}"#).unwrap();
+        let package=Package::parse(br#"{"format":1,"manifest":{"id":"position","name":"Position","version":"1","api":"2","slots":["today-cards","holding-details"],"permissions":["read-holdings"]},"script":"function handle({api,slot}){return show(api,slot)} function show(api,slot){let v='hidden';try{v=api.query.holding().quantity_scaled}catch{}return {views:[{slot,view:{type:'text',text:v+':'+(api.scope.id||'-')}}]}}","contracts":[]} "#).unwrap();
         host.activate(package).wait().unwrap().unwrap();
         let input = crate::HoldingInput {
             id: "a".into(),
@@ -3123,8 +3157,8 @@ mod tests {
     #[test]
     fn shared_reads_require_exact_grant_provider_version_kind_and_date_without_failure_budget() {
         let host = Host::start(Limits::default());
-        let provider=Package::parse(br#"{"manifest":{"id":"provider","name":"Provider","version":"1","api":"2","slots":["today-cards"],"permissions":["write-events","publish-facts"],"record_kinds":[{"id":"coffee","name":"Coffee","value":{"type":"quantity","unit":"cups","step":1}},{"id":"private","name":"Private","value":{"type":"occurrence"}}]},"script":"function handle(){return {facts:[{id:'total',label:'Total',value:7}]}}"}"#).unwrap();
-        let mut reader=Package::parse(br#"{"manifest":{"id":"reader","name":"Reader","version":"1","api":"2","slots":["today-cards"],"dependencies":[{"provider":"provider","facts":["total"],"record_kinds":["coffee"],"events_days":1}]},"script":"function handle({api}){try{const events=api.query.sharedEvents('provider','coffee');const f=api.query.sharedFacts('provider');let hidden=false;try{api.query.sharedEvents('provider','private')}catch{hidden=true}return {views:[{slot:'today-cards',view:{type:'text',text:events.length+':'+f[0].value+':'+hidden+':'+api.query.sharedSource('provider').version}}]}}catch{return {}}}"}"#).unwrap();
+        let provider=Package::parse(br#"{"format":1,"manifest":{"id":"provider","name":"Provider","version":"1","api":"2","slots":["today-cards"],"permissions":["write-events","publish-facts"],"record_kinds":[{"id":"coffee","name":"Coffee","value":{"type":"quantity","unit":"cups","step":1}},{"id":"private","name":"Private","value":{"type":"occurrence"}}]},"script":"function handle(){return {facts:[{id:'total',label:'Total',value:7}]}}","contracts":[]} "#).unwrap();
+        let mut reader=Package::parse(br#"{"format":1,"manifest":{"id":"reader","name":"Reader","version":"1","api":"2","slots":["today-cards"],"dependencies":[{"provider":"provider","facts":["total"],"record_kinds":["coffee"],"events_days":1}]},"script":"function handle({api}){try{const events=api.query.sharedEvents('provider','coffee');const f=api.query.sharedFacts('provider');let hidden=false;try{api.query.sharedEvents('provider','private')}catch{hidden=true}return {views:[{slot:'today-cards',view:{type:'text',text:events.length+':'+f[0].value+':'+hidden+':'+api.query.sharedSource('provider').version}}]}}catch{return {}}}","contracts":[]} "#).unwrap();
         let row = |day: &str| crate::EventInput {
             extension_id: "provider".into(),
             kind_id: "coffee".into(),
@@ -3151,7 +3185,7 @@ mod tests {
             ..Default::default()
         };
         let expected:Outputs=serde_json::from_value(serde_json::json!({"views":[{"slot":"today-cards","view":{"type":"text","text":"1:7:true:1"}}]})).unwrap();
-        reader.samples.push(crate::Sample {
+        reader.push_view_case(crate::Sample {
             event: None,
             slot: Slot::TodayCards,
             inputs: inputs.clone(),
@@ -3197,7 +3231,11 @@ mod tests {
         let hook_expected = serde_json::json!({"suggestions":[{"key":"account","title":"Account changed?","subtitle":"1 committed row","patch":[{"key":"account","value":"资产:Card"}]}]});
         let enrich_expected = serde_json::json!({"suggestions":[{"payee":"Shop normalized","category_hint":"Food","reason":"Selected merchant"}]});
         let tool_expected = serde_json::json!({"text":"Read-only count","facts":[{"id":"rows","label":"Rows","value":0}]});
-        let source = serde_json::json!({"manifest":{"id":"actions","name":"Actions","version":"1","api":"2","slots":[],"inputs":{"transactions_days":30},"permissions":["read-finance","import-hook","enrich-statement","assistant-tools"],"import_committed":true,"statement_enricher":true,"tools":[{"id":"count","label":"Count","description":"Read recent transaction count"}]},"script":"function handle(request){switch(request.type){case 'import-committed': { const input=request.input;return {suggestions:[{key:'account',title:'Account changed?',subtitle:input.rows.length+' committed row',patch:[{key:'account',value:input.rows[0].account}]}]}} case 'statement-enrichment': { const input=request.input;return {suggestions:[{payee:input.row.payee+' normalized',category_hint:'Food',reason:'Selected merchant'}]}} case 'assistant-tool': { const api=request.api;return {text:'Read-only count',facts:[{id:'rows',label:'Rows',value:api.can('read-finance')?api.query.transactions().length:0}]}}}}", "hook_samples":[{"input":input,"expected":hook_expected}],"enrichment_samples":[{"input":selected,"expected":enrich_expected}],"tool_samples":[{"tool_id":"count","inputs":{"today":"2026-12-05","transactions":[],"storage":{}},"expected":tool_expected}]});
+        let source = serde_json::json!({"format":1,"manifest":{"id":"actions","name":"Actions","version":"1","api":"2","slots":[],"inputs":{"transactions_days":30},"permissions":["read-finance","import-hook","enrich-statement","assistant-tools"],"import_committed":true,"statement_enricher":true,"tools":[{"id":"count","label":"Count","description":"Read recent transaction count"}]},"script":"function handle(request){switch(request.type){case 'import-committed': { const input=request.input;return {suggestions:[{key:'account',title:'Account changed?',subtitle:input.rows.length+' committed row',patch:[{key:'account',value:input.rows[0].account}]}]}} case 'statement-enrichment': { const input=request.input;return {suggestions:[{payee:input.row.payee+' normalized',category_hint:'Food',reason:'Selected merchant'}]}} case 'assistant-tool': { const api=request.api;return {text:'Read-only count',facts:[{id:'rows',label:'Rows',value:api.can('read-finance')?api.query.transactions().length:0}]}}}}", "contracts":[
+            {"id":"host-hook-1","type":"hook","case":{"input":input,"expected":hook_expected}},
+            {"id":"host-enrichment-2","type":"enrichment","case":{"input":selected,"expected":enrich_expected}},
+            {"id":"host-tool-3","type":"tool","case":{"tool_id":"count","inputs":{"today":"2026-12-05","transactions":[],"storage":{}},"expected":tool_expected}}
+        ]});
         let package = Package::parse(source.to_string().as_bytes()).unwrap();
         assert!(host.check(package.clone()).wait().unwrap().is_ok());
         let input: crate::HookInput = serde_json::from_value(input).unwrap();
@@ -3308,7 +3346,9 @@ mod tests {
         );
         assert!(host.check(write).wait().unwrap().is_err());
         let mut missing = package;
-        missing.tool_samples.clear();
+        missing
+            .contracts
+            .retain(|contract| !matches!(contract, crate::Contract::Tool { .. }));
         assert!(missing.encode().is_err());
     }
 

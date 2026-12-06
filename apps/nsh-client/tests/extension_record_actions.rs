@@ -63,12 +63,14 @@ fn pushed_extension_page_uses_native_health_and_meal_actions() -> Result<(), Str
         meal_id = serde_json::to_string(&meal.id).unwrap()
     );
     let bytes = json!({
+        "format":1,
         "manifest":{
             "id":"native-record-fixture","name":"Record actions fixture","version":"2.1","api":"2",
             "slots":["extension-page"],"permissions":["read-records"],
             "inputs":{"records":{"days":7,"kinds":["meal","weight","garmin"]}}
         },
-        "script":script
+        "script":script,
+        "contracts":[]
     })
     .to_string()
     .into_bytes();

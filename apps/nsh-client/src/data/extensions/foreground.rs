@@ -541,13 +541,13 @@ mod tests {
         let status = signal("Waiting");
         spawn(async move {
             let package = Package::parse(br#"{
+              "format":1,
               "manifest":{"id":"foreground-probe","name":"Foreground probe","version":"1","api":"2","slots":[],
                 "permissions":["observe-events"],"subscriptions":["record-confirmed"],
                 "private_data":{"version":1,"tables":[{"name":"receipts","fields":[{"name":"day","type":"day"}],"indexes":[]}]}},
               "script":"function handle({type,event}) { if(type !== 'foreground-event') return {}; return {suggestions:[{key:'remember',title:'Keep receipt',subtitle:'A local receipt',operations:[{type:'insert',table:'receipts',row:{id:event.id,values:{day:event.day}}}]}]}; }",
-              "event_samples":[{"event":{"id":"0123456789abcdef0123456789abcdef","day":"2026-12-06","payload":{"type":"record-confirmed","kinds":["weight"],"count":1}},
-                "expected":{"suggestions":[{"key":"remember","title":"Keep receipt","subtitle":"A local receipt","operations":[{"type":"insert","table":"receipts","row":{"id":"0123456789abcdef0123456789abcdef","values":{"day":"2026-12-06"}}}]}]}}]
-            }"#).unwrap();
+              "contracts":[{"id":"event-1","type":"event","case":{"event":{"id":"0123456789abcdef0123456789abcdef","day":"2026-12-06","payload":{"type":"record-confirmed","kinds":["weight"],"count":1}},
+                "expected":{"suggestions":[{"key":"remember","title":"Keep receipt","subtitle":"A local receipt","operations":[{"type":"insert","table":"receipts","row":{"id":"0123456789abcdef0123456789abcdef","values":{"day":"2026-12-06"}}}]}]}}}]}"#).unwrap();
             super::super::activate(package.clone()).await.unwrap();
             let schema = package.manifest.private_data.clone().unwrap();
             super::super::db::with(|db| {

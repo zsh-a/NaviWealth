@@ -47,6 +47,11 @@ pub fn failure_copy(failure: Failure) -> String {
         Failure::NotABackup => s().backup_not_backup.to_owned(),
         Failure::Newer => s().backup_newer.to_owned(),
         Failure::Storage => s().backup_storage.to_owned(),
+        Failure::IncompatibleExtensions => copy(
+            "Replace incompatible extension packages before exporting a backup.",
+            "请先替换不兼容的扩展包，再导出备份。",
+        )
+        .to_owned(),
         Failure::NoPassphrase => s().backup_no_passphrase().to_owned(),
         Failure::PassphraseMismatch => {
             copy("The passphrases do not match.", "两次输入的口令不一致。").to_owned()
