@@ -198,6 +198,7 @@ declare namespace NaviExtension {
     health: HealthSummary;
     records: RecordsResult;
     record: RecordRow;
+    "private-rows": PrivateRowsResult;
   };
   type QueryKind = keyof QueryResults;
   type QueryResult = {
@@ -224,7 +225,15 @@ declare namespace NaviExtension {
         search?: string | null;
         page: PageRequest;
       }
-    | { type: "record"; record: RecordRef };
+    | { type: "record"; record: RecordRef }
+    | {
+        type: "private-rows";
+        table: string;
+        index: string | null;
+        equals: Record<string, Json>;
+        page: PageRequest;
+        descending: boolean;
+      };
   // Record proposals use the native capture editor's wire contract.
   /** Amounts are exact major-currency decimal strings; quantities and prices
    * are unscaled decimal strings, never read API's scaled integer values. */
@@ -296,7 +305,8 @@ declare namespace NaviExtension {
     | { type: "open-holding"; id: string }
     | { type: "open-page"; route: string; params: RouteParams }
     | { type: "open-asset-tool"; tool: AssetTool }
-    | { type: "record-action"; record: RecordRef; action: RecordAction };
+    | { type: "record-action"; record: RecordRef; action: RecordAction }
+    | { type: "private-transaction"; operations: PrivateOperation[] };
   type AssetTool =
     | "statement-import"
     | "archived-accounts"
@@ -418,6 +428,34 @@ declare namespace NaviExtension {
   type RecordsResult = { from: string; to: string; kinds: RecordType[]; page: Page<RecordRow> };
   /** Inclusive manifest window ending today, kinds explicitly granted to the package. */
   type RecordReadSpec = { days: number; kinds: RecordType[] };
+  // Versioned, extension-owned local tables. No extra user-data grant is needed.
+  type PrivateFieldType = "text" | "integer" | "boolean" | "day" | "decimal";
+  type PrivateField = { name: string; type: PrivateFieldType; optional?: boolean };
+  type PrivateIndex = { name: string; fields: string[] };
+  type PrivateTable = { name: string; fields: PrivateField[]; indexes: PrivateIndex[] };
+  type PrivateMigrationStep =
+    | { type: "rename-table"; from: string; to: string }
+    | { type: "rename-field"; table: string; from: string; to: string }
+    | { type: "add-field"; table: string; field: string; value: Json };
+  type PrivateMigration = { from: number; steps: PrivateMigrationStep[] };
+  type PrivateSchema = {
+    version: number;
+    tables: PrivateTable[];
+    migrations?: PrivateMigration[];
+  };
+  /** Optional values may be null or absent; required fields are nonnull. Decimal values are exact strings. */
+  type PrivateRow = { id: string; values: Record<string, Json> };
+  type PrivateRowsResult = {
+    table: string;
+    index: string | null;
+    equals: Record<string, Json>;
+    descending: boolean;
+    page: Page<PrivateRow>;
+  };
+  /** Owner-tapped atomic insert/update/delete batch; update replaces a whole row. */
+  type PrivateOperation =
+    | { type: "insert" | "update"; table: string; row: PrivateRow }
+    | { type: "delete"; table: string; id: string };
   /**
    * The API reads the grant-filtered snapshot. To request additional host
    * computations or submit reviewed operations, return an Effect.
@@ -643,6 +681,7 @@ declare namespace NaviExtension {
     page_tab?: PageTab;
     /** Feature pages use extension-page views and typed route parameters. */
     routes?: FeatureRoute[];
+    private_data?: PrivateSchema;
     inputs?: {
       transactions_days?: number;
       /** Inclusive authorized history window, at most 366 days. Each query is <=90. */

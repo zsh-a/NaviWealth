@@ -292,6 +292,9 @@ pub struct Manifest {
     /// Additional full pages that owner actions in this extension can open.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub routes: Vec<RouteSpec>,
+    /// Versioned, isolated structured private tables owned by this extension.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub private_data: Option<crate::PrivateSchema>,
     #[serde(default)]
     pub inputs: InputSpec,
     #[serde(default)]
@@ -566,6 +569,9 @@ impl Manifest {
             return Err(ManifestError::Invalid(
                 "events_days requires own record kinds and 1–366 days".into(),
             ));
+        }
+        if let Some(schema) = &m.private_data {
+            schema.check().map_err(ManifestError::Invalid)?;
         }
         if m.routes.len() > 16
             || (!m.routes.is_empty() && !m.slots.contains(&Slot::ExtensionPage))

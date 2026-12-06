@@ -308,6 +308,45 @@ events support open/delete, drafts review, and investment entries open their
 native trade workflow. Native record overlays revoke the covered extension's
 interaction lease without discarding its mount state.
 
+The `private_data` manifest declares a positive schema version, up to 16
+named tables, 32 typed fields per table and up to eight composite logical
+indexes per table (each with at most four distinct fields). Field types are
+text, safe integer, boolean, civil day and exact decimal string. Optional
+fields may be absent or null. Each row is `{id,values}` and each value is
+checked against its declared field. An entire row is limited to 3 KiB; a
+namespace to 2048 rows and 1 MiB including its schema. This is distinct from
+64 KiB JSON preferences and from typed shared events.
+
+`private-rows` queries only the calling package's declared table, with a
+named index (or null for row identity order), exact equality on a prefix of
+its indexed fields, ascending/descending typed ordering and a standard page
+of at most 16 rows. The reply echoes the request, complete filtered count and
+bounded rows. The host validates each invocation against one immutable
+namespace snapshot; changing it makes older actions and results stale. Reads
+are available to declared view scopes, including record/account/holding
+details. No raw SQL, database handle or other namespace enters the sandbox.
+
+`private-transaction` accepts one to 32 insert, full-row update or delete
+operations on a current owner action. Insert requires an absent identity;
+update and delete require an existing one. The entire candidate is checked
+before a compare-and-write SQLite transaction publishes it with its action
+receipt. Failed or superseded operations commit nothing. A successful commit
+refreshes the package's mounted views while preserving transient filters and
+form state. A render or query reply cannot commit a private transaction.
+
+Schema 34 persists one `ext_private_data(ext,body)` value per namespace,
+including the normalized effective schema and all typed tables. Indexes are
+logical declarations evaluated on the bounded snapshot, not package-controlled
+DDL. Updates validate non-destructive schema evolution, including explicit
+rename/default operations from a declared older version. Install, grants,
+version archive and migration commit in the same SQLite transaction. A
+rollback cannot downgrade a namespace or change its definition at the same
+schema version; a code-only rollback retains data. Disable preserves data,
+uninstall can keep a reviewed namespace for reinstall or explicitly delete it.
+Backups validate schema/rows and active or retained package references before
+atomic replacement. Pre-schema-34 extension backups preserve current typed
+namespaces rather than reverting their package to incompatible older code.
+
 The `propose-records` command requires the default-off `propose-records`
 permission and an explicit manifest `draft_kinds` list (money, meal, weight,
 trade, balance, price, note, account, budget). Adding a kind on update or
@@ -473,7 +512,8 @@ contain author-supplied information.
 
 The separate `.nwx-data.json` format is a readable JSON file with
 `format: "naviwealth-extension-data"`, `version: 1`, the current package,
-its private storage, own event records and owner-kind definitions, archived
+its private storage, typed private tables with their schema, own event
+records and owner-kind definitions, archived
 packages with archival times, and dismissed suggestion keys with timestamps.
 It does not include runtime grants, host credentials, pair permissions,
 host audit logs, derived facts or other storage namespaces. Package code

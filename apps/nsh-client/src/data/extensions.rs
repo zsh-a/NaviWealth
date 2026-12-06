@@ -30,6 +30,7 @@ pub use hooks::{hook_suggestions, resolve_hook};
 mod export;
 pub use export::{Delivered, ExportMode, export};
 mod pairs;
+mod private_data;
 mod runtime;
 pub mod tab_provider;
 mod versions;
@@ -157,6 +158,8 @@ fn stored() -> Result<Vec<Extension>, String> {
                 params![id, encoded],
             )? > 0
             {
+                private_data::install(&tx, id, None, package.manifest.private_data.as_ref())
+                    .map_err(|_| rusqlite::Error::InvalidQuery)?;
                 for p in &package.manifest.permissions {
                     tx.execute(
                         "INSERT OR IGNORE INTO ext_grants VALUES(?1,?2,?3)",
@@ -471,6 +474,7 @@ pub fn uninstall(id: &str, keep_data: bool) -> Result<(), String> {
         )?;
         if !keep_data {
             tx.execute("DELETE FROM ext_storage WHERE ext=?1", [id])?;
+            tx.execute("DELETE FROM ext_private_data WHERE ext=?1", [id])?;
             tx.execute("DELETE FROM ext_audit WHERE ext=?1", [id])?;
             tx.execute("DELETE FROM ext_events WHERE ext=?1", [id])?;
             tx.execute("DELETE FROM ext_event_kinds WHERE ext=?1", [id])?;
@@ -518,6 +522,12 @@ pub fn storage_bytes(id: &str) -> usize {
         .and_then(|s| serde_json::to_vec(&s).ok())
         .map_or(0, |s| s.len())
         + events::storage_bytes(id)
+        + private_data::bytes(id)
+}
+
+pub fn private_table_counts(id: &str) -> Vec<(String, usize)> {
+    global::<Activity>().with(|_| ());
+    private_data::counts(id)
 }
 
 fn append_audit(c: &rusqlite::Connection, id: &str, event: &'static str) -> rusqlite::Result<()> {

@@ -280,8 +280,8 @@ connectivity, credentials, storage, model transport and backup.
 - **Host API.** Extensions use the versioned, grant-checked API rather than
   core internals. API 2 is a breaking package contract; API 1 packages are not
   accepted. Current support includes scoped read snapshots, interactive typed
-  Query/Command effects and private JSON storage, through one typed
-  `handle(request)` entry for executable contributions. Current effects query
+  Query/Command effects, private JSON preferences and declared typed private
+  tables, through one typed `handle(request)` entry for executable contributions. Current effects query
   exact CNY spending, paged current portfolio valuation, separately granted
   dated portfolio estimates, scoped health series, and a separately granted
   paged cross-domain Records timeline (including pending draft metadata), open
@@ -291,10 +291,11 @@ connectivity, credentials, storage, model transport and backup.
   review; they do not commit on execution. A `read-records` event-kind grant
   explicitly includes visible native timeline events; pair-granted publication
   and direct shared-kind APIs remain separately authorized. The target platform
-  also permits broader domain queries and draft commands, structured private
-  tables and migrations, general foreground events, service composition,
-  model effects and allowlisted network effects. These are capability goals,
-  not claims of current runtime support.
+  also permits broader domain queries and draft commands, general foreground
+  events, service composition, model effects and allowlisted network effects. These are capability goals,
+  not claims of current runtime support. Private table changes are
+  owner-initiated atomic batches; schema upgrades preserve retained data and
+  are committed with reviewed package updates. Incompatible downgrades fail.
 - **Contribution types.** Importers parse a file the owner picked into the
   existing statement review, labelled with the parsing extension. Fact
   providers publish named facts with provenance; the Review reading and the

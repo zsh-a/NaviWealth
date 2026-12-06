@@ -18,6 +18,9 @@ pub const HEALTH_OVERVIEW: &[u8] = include_bytes!("../examples/health-overview.n
 /// 记录总览: installable timeline query and native record actions, not bundled.
 pub const RECORDS_OVERVIEW: &[u8] = include_bytes!("../examples/records-overview.nwx");
 
+/// 每日清单: installable typed private tables, indexed queries and owner CRUD.
+pub const DAILY_CHECKLIST: &[u8] = include_bytes!("../examples/daily-checklist.nwx");
+
 pub const BUILT_INS: [&[u8]; 4] = [
     SUBSCRIPTIONS,
     GENERAL_EVENTS,
@@ -27,13 +30,14 @@ pub const BUILT_INS: [&[u8]; 4] = [
 
 #[cfg(test)]
 mod tests {
-    const GENERATED: [&[u8]; 12] = [
+    const GENERATED: [&[u8]; 13] = [
         super::SUBSCRIPTIONS,
         super::GENERAL_EVENTS,
         super::BUDGET_SPENDING,
         super::ASSET_OVERVIEW,
         super::HEALTH_OVERVIEW,
         super::RECORDS_OVERVIEW,
+        super::DAILY_CHECKLIST,
         include_bytes!("../examples/caffeine.nwx"),
         include_bytes!("../examples/ccb-import.nwx"),
         include_bytes!("../examples/typed-charts.nwx"),

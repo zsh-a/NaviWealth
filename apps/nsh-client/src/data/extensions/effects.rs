@@ -6,7 +6,7 @@ use crate::{
     nav::{self, Route},
 };
 use jiff::civil::Date;
-use navi_extensions::{AssetTool, Command, Inputs, Manifest, Query};
+use navi_extensions::{AssetTool, Command, Inputs, Manifest, PrivateDatabase, Query};
 use navi_finance::{account::Account, review};
 use serde_json::{Value, json};
 
@@ -74,8 +74,30 @@ fn propose_records(extension: &str, records: &[Value]) -> Result<(), String> {
 
 /// Domain-neutral dispatch boundary for the interaction loop. Adding a
 /// capability does not add a new scheduling, lifetime or UI action path.
-pub(super) fn query(query: &Query, manifest: &Manifest, inputs: &Inputs) -> Result<Value, String> {
+pub(super) fn query(
+    query: &Query,
+    manifest: &Manifest,
+    inputs: &Inputs,
+    private: Option<&PrivateDatabase>,
+) -> Result<Value, String> {
     match query {
+        Query::PrivateRows {
+            table,
+            index,
+            equals,
+            page,
+            descending,
+        } => {
+            let database = private.ok_or("private database is not declared")?;
+            serde_json::to_value(database.query(
+                table,
+                index.as_deref(),
+                equals,
+                page,
+                *descending,
+            )?)
+            .map_err(|error| error.to_string())
+        }
         Query::Spending { from, to } => spending(from, to),
         Query::Portfolio { accounts, holdings } => {
             serde_json::to_value(portfolio::current(accounts, holdings)?)
@@ -108,8 +130,23 @@ pub(super) fn query(query: &Query, manifest: &Manifest, inputs: &Inputs) -> Resu
     }
 }
 
-pub(super) fn command(extension: &str, command: &Command) -> Result<(), String> {
-    match command {
+pub(super) enum CommandOutcome {
+    Native,
+    PrivateChanged,
+}
+
+pub(super) fn command(
+    extension: &str,
+    command: &Command,
+    private: Option<&PrivateDatabase>,
+) -> Result<CommandOutcome, String> {
+    let result = match command {
+        Command::PrivateTransaction { operations } => {
+            let database = private.ok_or("private database is not declared")?;
+            let next = database.transact(operations)?;
+            super::private_data::commit(extension, database, &next)?;
+            return Ok(CommandOutcome::PrivateChanged);
+        }
         Command::ProposeRecords { records } => propose_records(extension, records),
         Command::RecordAction { record, action } => {
             crate::pages::record_actions::perform(record, *action)
@@ -147,5 +184,6 @@ pub(super) fn command(extension: &str, command: &Command) -> Result<(), String> 
             nav::push(Route::Holding(id.clone()));
             Ok(())
         }
-    }
+    };
+    result.map(|()| CommandOutcome::Native)
 }

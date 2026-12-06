@@ -171,6 +171,8 @@ const MIGRATIONS: &[&str] = &[
      CREATE TRIGGER ext_hook_posting_edited AFTER UPDATE ON finance_postings BEGIN
        DELETE FROM ext_import_hook_batches WHERE EXISTS(SELECT 1 FROM json_each(CASE WHEN json_valid(body) THEN body ELSE '{}' END,'$.rows') AS item WHERE json_extract(CASE WHEN item.type='object' THEN item.value ELSE '{}' END,'$.id')=OLD.transaction_id);
      END;",
+    // 34: typed extension-private namespaces and their effective schema.
+    "CREATE TABLE ext_private_data (ext TEXT PRIMARY KEY NOT NULL, body TEXT NOT NULL);",
 ];
 
 #[derive(Clone, Default)]
@@ -252,6 +254,7 @@ const OWNER_KIND_TABLE: (&str, &str) = ("ext_event_kinds", "ext, id, body");
 const DISMISSAL_TABLE: (&str, &str) = ("ext_dismissals", "ext, key, at");
 const PAIR_TABLE: (&str, &str) = ("ext_pair_grants", "reader, provider, body, granted");
 const HOOK_TABLE: (&str, &str) = ("ext_import_hook_batches", "ext, receipt, body");
+const PRIVATE_DATA_TABLE: (&str, &str) = ("ext_private_data", "ext, body");
 
 /// Why a restore was refused; nothing changed.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -507,7 +510,8 @@ fn restore_file_with_photos(
     if (28..30).contains(&version) {
         preserve_extension_versions(connection, &restored).map_err(|_| RestoreError::Unreadable)?;
     }
-    if (28..32).contains(&version) {
+    if (28..34).contains(&version) {
+        preserve_private_namespaces(connection, &restored).map_err(|_| RestoreError::Unreadable)?;
         validate_extensions(&restored).map_err(|_| RestoreError::Unreadable)?;
     }
     remap_photos(&restored, photos).map_err(|_| RestoreError::Unreadable)?;
@@ -536,6 +540,7 @@ fn restore_file_with_photos(
         tables.extend_from_slice(EXTENSION_TABLES);
         tables.push(VERSION_TABLE);
         tables.push(PAIR_TABLE);
+        tables.push(PRIVATE_DATA_TABLE);
     }
     if version >= 29 {
         tables.push(EVENT_TABLE);
@@ -678,6 +683,54 @@ fn preserve_pair_namespaces(
             rusqlite::params![row.0, row.1, row.2, row.3],
         )?;
     }
+    tx.commit()
+}
+
+/// A pre-private-data backup cannot describe newer typed namespaces. Retain
+/// those packages and their complete data/history, rather than restoring code
+/// that would no longer understand the live schema. Inbound choices in the
+/// backup remain valid only when the provider still exists.
+fn preserve_private_namespaces(
+    current: &Connection,
+    restored: &Connection,
+) -> rusqlite::Result<()> {
+    let mut q = current.prepare("SELECT ext FROM ext_private_data")?;
+    let ids = q
+        .query_map([], |r| r.get::<_, String>(0))?
+        .collect::<rusqlite::Result<std::collections::BTreeSet<_>>>()?;
+    let tx = restored.unchecked_transaction()?;
+    let mut tables = EXTENSION_TABLES.to_vec();
+    tables.extend([
+        EVENT_TABLE,
+        OWNER_KIND_TABLE,
+        VERSION_TABLE,
+        DISMISSAL_TABLE,
+        PRIVATE_DATA_TABLE,
+    ]);
+    copy_extension_namespaces(current, &tx, &ids, &tables)?;
+    for id in &ids {
+        tx.execute("DELETE FROM ext_pair_grants WHERE reader=?1", [id])?;
+        let mut q =
+            current.prepare("SELECT provider,body,granted FROM ext_pair_grants WHERE reader=?1")?;
+        for row in q.query_map([id], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, bool>(2)?,
+            ))
+        })? {
+            let (provider, body, granted) = row?;
+            tx.execute(
+                "INSERT INTO ext_pair_grants VALUES(?1,?2,?3,?4)",
+                rusqlite::params![id, provider, body, granted],
+            )?;
+        }
+        // Old receipt-bound effects cannot be replayed with a retained package.
+        tx.execute("DELETE FROM ext_import_hook_batches WHERE ext=?1", [id])?;
+    }
+    // A retained tombstone or a dependency absent from the old backup must
+    // suspend the grant just as normal uninstall does. Never grant anew.
+    tx.execute("UPDATE ext_pair_grants SET granted=0 WHERE granted=1 AND NOT EXISTS(SELECT 1 FROM ext_packages WHERE ext=provider AND body IS NOT NULL)", [])?;
     tx.commit()
 }
 
@@ -826,12 +879,13 @@ fn validate_extensions(connection: &Connection) -> Result<(), String> {
             MAX_STORAGE, OwnerKind, Package, StoredEvent, is_owner_kind_id, valid_extension_id,
         };
         let mut manifests = std::collections::HashMap::new();
+        let mut namespace_ids = std::collections::HashSet::new();
         let mut q = connection.prepare("SELECT ext, body FROM ext_packages")?;
         for row in q.query_map([], |r| {
             Ok((r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?))
         })? {
             let (id, body) = row?;
-            if !valid_extension_id(&id) {
+            if !valid_extension_id(&id) || !namespace_ids.insert(id.clone()) {
                 return Err(rusqlite::Error::InvalidQuery);
             }
             if let Some(body) = body {
@@ -845,6 +899,33 @@ fn validate_extensions(connection: &Connection) -> Result<(), String> {
         }
         navi_extensions::check_dependency_graph(manifests.values())
             .map_err(|_| rusqlite::Error::InvalidQuery)?;
+        let mut private_schemas = std::collections::HashMap::new();
+        let mut private = connection.prepare("SELECT ext,body FROM ext_private_data")?;
+        for row in
+            private.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?
+        {
+            let (id, body) = row?;
+            if !namespace_ids.contains(&id) || body.len() > navi_extensions::MAX_PRIVATE_BYTES {
+                return Err(rusqlite::Error::InvalidQuery);
+            }
+            let data: navi_extensions::PrivateDatabase =
+                serde_json::from_str(&body).map_err(|_| rusqlite::Error::InvalidQuery)?;
+            data.check().map_err(|_| rusqlite::Error::InvalidQuery)?;
+            if manifests.get(&id).is_some_and(|manifest| {
+                manifest
+                    .private_data
+                    .as_ref()
+                    .is_none_or(|schema| !data.schema.definition_eq(schema))
+            }) || private_schemas.insert(id, data.schema).is_some()
+            {
+                return Err(rusqlite::Error::InvalidQuery);
+            }
+        }
+        if manifests.iter().any(|(id, manifest)| {
+            manifest.private_data.is_some() != private_schemas.contains_key(id)
+        }) {
+            return Err(rusqlite::Error::InvalidQuery);
+        }
         let mut pairs =
             connection.prepare("SELECT reader,provider,body,granted FROM ext_pair_grants")?;
         let mut pair_count = 0usize;
@@ -971,7 +1052,11 @@ fn validate_extensions(connection: &Connection) -> Result<(), String> {
                     "contract-passed"
                         | "contract-failed"
                         | "ran"
+                        | "action-ran"
+                        | "effect-failed"
+                        | "effect-limit"
                         | "storage-failed"
+                        | "private-data-failed"
                         | "runtime-disabled"
                         | "run-failed"
                         | "enabled"
@@ -1040,6 +1125,7 @@ fn validate_extensions(connection: &Connection) -> Result<(), String> {
                 return Err(rusqlite::Error::InvalidQuery);
             }
         }
+        let mut retained_private = std::collections::HashSet::new();
         let mut versions =
             connection.prepare("SELECT ext,version,body,archived_at_ms FROM ext_versions")?;
         let mut seen = std::collections::HashSet::new();
@@ -1054,6 +1140,17 @@ fn validate_extensions(connection: &Connection) -> Result<(), String> {
             let (ext, version, body, at) = row?;
             let package =
                 Package::parse(body.as_bytes()).map_err(|_| rusqlite::Error::InvalidQuery)?;
+            if !manifests.contains_key(&ext)
+                && private_schemas.get(&ext).is_some_and(|schema| {
+                    package
+                        .manifest
+                        .private_data
+                        .as_ref()
+                        .is_some_and(|candidate| schema.definition_eq(candidate))
+                })
+            {
+                retained_private.insert(ext.clone());
+            }
             if package.manifest.id != ext
                 || package.manifest.version != version
                 || at < 0
@@ -1063,6 +1160,12 @@ fn validate_extensions(connection: &Connection) -> Result<(), String> {
             {
                 return Err(rusqlite::Error::InvalidQuery);
             }
+        }
+        if private_schemas
+            .keys()
+            .any(|id| !manifests.contains_key(id) && !retained_private.contains(id))
+        {
+            return Err(rusqlite::Error::InvalidQuery);
         }
         let mut kinds = connection.prepare("SELECT ext,id,body FROM ext_event_kinds")?;
         let mut owner_kinds = std::collections::HashMap::new();
@@ -1237,6 +1340,136 @@ pub fn with<R>(f: impl FnOnce(&Connection) -> R) -> Option<R> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn typed_extension_namespaces_restore_atomically_and_survive_older_backups() {
+        use navi_extensions::{Package, PrivateDatabase, PrivateOperation};
+        let package = Package::parse(br#"{"manifest":{"id":"typed-data","name":"Typed data","version":"1","api":"2","slots":["extension-page"],"private_data":{"version":1,"tables":[{"name":"items","fields":[{"name":"title","type":"text"}],"indexes":[]}]}},"script":"function handle(){return {}}"}"#).unwrap();
+        let data = PrivateDatabase::new(package.manifest.private_data.clone().unwrap()).unwrap()
+            .transact(&[serde_json::from_value::<PrivateOperation>(serde_json::json!({"type":"insert","table":"items","row":{"id":"one","values":{"title":"Kept item"}}})).unwrap()]).unwrap();
+        let source = navi_storage::memory(MIGRATIONS).unwrap();
+        source
+            .execute(
+                "INSERT INTO ext_packages VALUES('typed-data',?1)",
+                [package.encode().unwrap()],
+            )
+            .unwrap();
+        source
+            .execute("INSERT INTO ext_state VALUES('typed-data',0)", [])
+            .unwrap();
+        source.execute_batch("INSERT INTO ext_audit VALUES('typed-data',1,'action-ran'); INSERT INTO ext_audit VALUES('typed-data',2,'effect-failed'); INSERT INTO ext_audit VALUES('typed-data',3,'private-data-failed');").unwrap();
+        source
+            .execute(
+                "INSERT INTO ext_private_data VALUES('typed-data',?1)",
+                [serde_json::to_string(&data).unwrap()],
+            )
+            .unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("private.sqlite");
+        snapshot_file(&source, &path).unwrap();
+        let target = navi_storage::memory(MIGRATIONS).unwrap();
+        restore_file(&target, &path).unwrap();
+        let kept = |c: &Connection| -> PrivateDatabase {
+            let body: String = c
+                .query_row(
+                    "SELECT body FROM ext_private_data WHERE ext='typed-data'",
+                    [],
+                    |r| r.get(0),
+                )
+                .unwrap();
+            serde_json::from_str(&body).unwrap()
+        };
+        assert_eq!(kept(&target), data);
+        let corrupt = Connection::open(&path).unwrap();
+        // A valid JSON value is not a valid typed namespace.
+        corrupt
+            .execute("UPDATE ext_private_data SET body='{}'", [])
+            .unwrap();
+        assert_eq!(restore_file(&target, &path), Err(RestoreError::Unreadable));
+        assert_eq!(kept(&target), data);
+        corrupt.execute("DELETE FROM ext_private_data", []).unwrap();
+        assert_eq!(restore_file(&target, &path), Err(RestoreError::Unreadable));
+        assert_eq!(kept(&target), data);
+        drop(corrupt);
+
+        let old = navi_storage::memory(&MIGRATIONS[..33]).unwrap();
+        let legacy = r#"{"manifest":{"id":"typed-data","name":"Old package","version":"0","api":"2","slots":["extension-page"]},"script":"function handle(){return {}}"}"#;
+        old.execute("INSERT INTO ext_packages VALUES('typed-data',?1)", [legacy])
+            .unwrap();
+        old.execute("INSERT INTO ext_state VALUES('typed-data',1)", [])
+            .unwrap();
+        old.execute(
+            r#"INSERT INTO ext_storage VALUES('unrelated','{"kept":1}')"#,
+            [],
+        )
+        .unwrap();
+        let older = dir.path().join("old.sqlite");
+        snapshot_file(&old, &older).unwrap();
+        restore_file(&target, &older).unwrap();
+        assert_eq!(kept(&target), data);
+        assert_eq!(
+            target
+                .query_row(
+                    "SELECT body FROM ext_packages WHERE ext='typed-data'",
+                    [],
+                    |r| r.get::<_, String>(0)
+                )
+                .unwrap(),
+            package.encode().unwrap()
+        );
+        assert!(
+            !target
+                .query_row(
+                    "SELECT enabled FROM ext_state WHERE ext='typed-data'",
+                    [],
+                    |r| r.get::<_, bool>(0)
+                )
+                .unwrap()
+        );
+        assert_eq!(
+            target
+                .query_row(
+                    "SELECT body FROM ext_storage WHERE ext='unrelated'",
+                    [],
+                    |r| r.get::<_, String>(0)
+                )
+                .unwrap(),
+            r#"{"kept":1}"#
+        );
+
+        // The owner may keep an uninstalled namespace. Its archived reviewed
+        // package must still describe the retained schema in a backup.
+        target
+            .execute(
+                "INSERT INTO ext_versions VALUES('typed-data','1',?1,4)",
+                [package.encode().unwrap()],
+            )
+            .unwrap();
+        target.execute_batch("UPDATE ext_packages SET body=NULL WHERE ext='typed-data'; DELETE FROM ext_state WHERE ext='typed-data';").unwrap();
+        let retained = dir.path().join("retained.sqlite");
+        snapshot_file(&target, &retained).unwrap();
+        let reloaded = navi_storage::memory(MIGRATIONS).unwrap();
+        restore_file(&reloaded, &retained).unwrap();
+        assert_eq!(kept(&reloaded), data);
+        assert!(
+            reloaded
+                .query_row(
+                    "SELECT body IS NULL FROM ext_packages WHERE ext='typed-data'",
+                    [],
+                    |r| r.get::<_, bool>(0)
+                )
+                .unwrap()
+        );
+        Connection::open(&retained)
+            .unwrap()
+            .execute("DELETE FROM ext_versions WHERE ext='typed-data'", [])
+            .unwrap();
+        assert_eq!(
+            restore_file(&reloaded, &retained),
+            Err(RestoreError::Unreadable)
+        );
+        assert_eq!(kept(&reloaded), data);
+    }
 
     #[test]
     fn extension_backup_roundtrip_and_invalid_storage_are_atomic() {

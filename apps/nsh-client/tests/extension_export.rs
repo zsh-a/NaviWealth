@@ -16,7 +16,8 @@ fn package(version: &str) -> Value {
         "manifest": {
             "id": ID, "name": "Export test", "version": version, "api": "2",
             "slots": ["today-cards"], "permissions": ["write-events"], "owner_defined_kinds": true,
-            "record_kinds": [{"id":"coffee","name":"Coffee marker","value":{"type":"occurrence"},"pinned":true}]
+            "record_kinds": [{"id":"coffee","name":"Coffee marker","value":{"type":"occurrence"},"pinned":true}],
+            "private_data": {"version":1,"tables":[{"name":"items","fields":[{"name":"title","type":"text"}],"indexes":[]}]}
         },
         "script": "function handle() { return {views:[{slot:'today-cards',view:{type:'text',text:'Export test contribution'}}],storage:{memo:'OWN-PRIVATE-DATA'}}; }"
     })
@@ -186,6 +187,19 @@ fn scoped_data_requires_consent_and_export_first_never_uninstalls() -> Result<()
         [ID],
     )
     .unwrap();
+    let schema = Package::parse(package("2.0.0").to_string().as_bytes())
+        .unwrap()
+        .manifest
+        .private_data
+        .unwrap();
+    let database = navi_extensions::PrivateDatabase::new(schema).unwrap().transact(&[
+        serde_json::from_value(json!({"type":"insert","table":"items","row":{"id":"one","values":{"title":"OWN-TYPED-DATA"}}})).unwrap()
+    ]).unwrap();
+    db.execute(
+        "UPDATE ext_private_data SET body=?1 WHERE ext=?2",
+        rusqlite::params![serde_json::to_string(&database).unwrap(), ID],
+    )
+    .unwrap();
     db.execute("INSERT OR REPLACE INTO ext_storage(ext,body) VALUES('subs','{\"note\":\"UNRELATED-STORAGE\"}')", []).unwrap();
     db.execute(
         "INSERT OR IGNORE INTO ext_dismissals(ext,key,at) VALUES('events','UNRELATED-DISMISSAL',1)",
@@ -224,6 +238,10 @@ fn scoped_data_requires_consent_and_export_first_never_uninstalls() -> Result<()
     assert_eq!(data["version"], 1);
     assert_eq!(data["package"]["manifest"]["version"], "2.0.0");
     assert_eq!(data["private_storage"]["memo"], "OWN-PRIVATE-DATA");
+    assert_eq!(
+        data["private_tables"]["tables"]["items"][0]["values"]["title"],
+        "OWN-TYPED-DATA"
+    );
     assert_eq!(data["event_records"][0]["id"], event["id"]);
     assert_eq!(data["event_records"][0]["kind"]["id"], kind["id"]);
     // The typed export preserves the default false pin explicitly.

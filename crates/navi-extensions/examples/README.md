@@ -78,6 +78,19 @@ detail, editor or deletion confirmation according to the host's supported
 actions; the package does not write business data. Native Records remains
 available without this package.
 
+## Daily checklist example
+
+`daily-checklist.nwx` is an installable **每日清单** extension with its own
+versioned `tasks` table. It demonstrates the private data contract without
+reading finance or health records: date and completion filters use a declared
+composite index, results carry complete counts and pages, and a selected
+item has a same-package detail route. Adding, toggling, renaming and deleting
+items use explicit owner actions and atomic typed transactions. A duplicate
+same-day title cannot overwrite an existing item; renaming changes the key
+atomically. The local form, date and pagination state are transient. Typed
+rows are retained on disable, included in encrypted backup and readable data
+export, and kept or removed according to the owner's uninstall choice.
+
 ## Native controls and state
 
 A package declares a control in a `settings` or `extension-page` view, for example:

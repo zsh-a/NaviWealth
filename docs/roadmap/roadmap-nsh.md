@@ -916,7 +916,7 @@ contract previews and encrypted backup/restore remain part of the baseline.
 |---|---|---|
 | UI, navigation and state | Typed native view tree and TSX components, controls, accepted action IDs/payloads, tab providers, current object navigation, scoped transient state, declared typed same-package page routes, bounded query continuation | Reusable feature layouts, sheet routes and complete multi-step feature workflows |
 | Query and Command | Grant-filtered snapshots; spending/health effects, typed paged portfolio with valuation provenance and separately granted history; cross-domain paged record/detail queries with scope and search; native record open/edit/delete/review, asset maintenance commands, generic scoped record-draft batches | Broader exact domain queries/computations, remaining domain detail presentations and navigation commands |
-| Private data | Namespaced JSON, typed event records, versions, backup/export/restore | Arbitrary declared private tables and indexes, bounded queries, atomic schema migration and rollback |
+| Private data | Namespaced JSON, typed event records, declared private tables with logical composite indexes, typed bounded queries, atomic batches and non-destructive schema migration, compatible rollback, backup/export/restore | Evaluate physical-index storage if device measurements require larger namespaces; general structured shared-record and foreground event composition |
 | Events | Current UI/action/query-result events and import-committed hook | General scoped foreground subscriptions and receipt-bound acceptance |
 | AI and external effects | AI package proposals, read-only extension assistant tools, specific event model review and picked-file readers | General model effects and allowed foreground network/file capability contracts |
 | Services | Pair-granted published facts and selected record kinds | Callable typed, versioned services with dependency resolution |
@@ -981,6 +981,22 @@ pushed-page health/meal actions. All twelve generated installers
 passed the locked TypeScript checks. Records is a selectable provider; native
 calendar presentation and the remaining Today migration are still pending.
 
+The typed private-data increment introduces versioned schemas, exact typed
+fields, composite logical indexes and bounded pages, with atomic owner-action
+CRUD batches. Schema 34 stores one validated namespace per package; package
+updates migrate it in the same transaction as grants and archive changes.
+The installable Daily Checklist proves a feature using only its own tables.
+The kernel passed 76 runtime and 48 no-runtime tests. The client library
+passed 226 tests (three ignored), the default configuration's database suite
+passed 30 tests, and nine lifecycle/export/private-data integration cases
+passed, including the actual generated checklist add, complete, rename,
+and confirm/cancel-delete flow. Seven existing domain/route/control regression
+cases also passed. These cover query ordering, stale actions, rollback of a failed batch,
+reviewed schema upgrades and rejected downgrades, uninstall/reinstall,
+readable export, and atomic backup restoration including retained namespaces.
+Both configurations passed strict Clippy; all thirteen installers passed
+TypeScript quality and freshness checks.
+
 The first native R4 slice (2026-12-05) ran on the QuickJS already embedded in
 NSH's hosts (`quickjs-jit` 0.14.2), so the app links one engine. Emulator
 (Android 16, x86_64) evidence for that slice: crate tests on device, sandbox
@@ -1016,9 +1032,9 @@ AI authoring description, permissions and integration tests.
    be authored on the SDK and used as the normal tab provider without losing
    in-scope behavior; permission, stale-result, missing-data and cancellation
    contracts pass. Native recovery remains available.
-3. **Complete private data and foreground events.** Add extension-owned
+3. **Complete private data and foreground events.** Extension-owned
    typed tables, schema versions, atomic migration and bounded storage/query
-   semantics. Generalize foreground event subscriptions and receipt-bound
+   semantics are implemented. Generalize foreground event subscriptions and receipt-bound
    suggestion handling. Use General events and importers as consumers;
    preserve own namespaces, history, retained units, duplicate handling,
    disable/uninstall/export, backup/restore and rollback semantics. Exit:

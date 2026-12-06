@@ -194,6 +194,85 @@ The same `handle` renders the `extension-page` slot with
 The destination has its own transient state and can issue its own queries.
 `health-overview` opens the latest recorded weight or meal day this way.
 
+### Keep typed private records
+
+Declare `private_data` for an extension's own structured records. These
+records belong only to that extension's namespace; no business database
+handle or additional user-data grant is exposed. A schema declares a version,
+field types and indexes. For example, a daily checklist can declare:
+
+```json
+"private_data": {
+  "version": 1,
+  "tables": [{
+    "name": "tasks",
+    "fields": [
+      { "name": "day", "type": "day" },
+      { "name": "title", "type": "text" },
+      { "name": "done", "type": "boolean" }
+    ],
+    "indexes": [{ "name": "by-day", "fields": ["day", "done"] }]
+  }]
+}
+```
+
+The field vocabulary is text, safe integer, boolean, civil day and exact
+string decimal (`decimal`, up to 38 digits with at most 18 fractional digits).
+An optional field may be absent or null; required fields must have values.
+Table, field and index names use lowercase letters, digits and hyphens
+(up to 40 characters); row IDs are nonempty, trimmed text up to 180 UTF-8 bytes.
+Use a `private-rows` query to read a bounded page of one table. Equality filters match a contiguous prefix of the selected
+index, and a query with no index uses an empty equality map. This example
+selects today's incomplete tasks:
+
+```ts
+return { effect: { type: "query", id: "tasks", query: {
+  type: "private-rows", table: "tasks", index: "by-day",
+  equals: { day: api.today, done: false },
+  page: { offset: 0, limit: 8 }, descending: false,
+} } };
+```
+
+Results include the full matching count and the requested page. The host
+sorts by all index fields, then by row identity; `descending` reverses that
+order. Optional missing and null values compare equal. Indexes are logical
+query contracts over a bounded namespace snapshot. Create, replace or delete
+rows only in a `private-transaction` command triggered by an accepted owner button. For example:
+
+```ts
+return { effect: { type: "command", command: {
+  type: "private-transaction", operations: [
+    { type: "insert", table: "tasks", row: {
+      id: `${api.today}:read`, values: { day: api.today, title: "Read", done: false },
+    } },
+  ],
+} } };
+```
+
+The entire batch (up to 32 operations) commits or fails together. An insert
+requires an unused identity; an update replaces the complete existing row,
+not an upsert, and a delete requires a current row. The total private
+namespace is bounded by 2,048 rows and 1 MiB, with each row at most 3 KiB.
+Text fields are limited to 256 characters.
+
+A later private schema version declares migrations from supported prior
+versions. For an added field, the new table definition owns its type and the
+migration names the field and supplies the initial value. For example, a
+version adding the `done` field can include:
+
+```json
+"migrations": [{ "from": 1, "steps": [
+  { "type": "add-field", "table": "tasks", "field": "done", "value": false }
+] }]
+```
+
+The `daily-checklist` installable extension demonstrates indexed date and
+status filtering, pagination and exact row lookup. It stores one named task
+per day in its typed table; completing, renaming and deleting tasks use owner
+buttons. Renaming atomically replaces the same day's title-derived row key,
+so a conflicting name cannot lose the old task. It keeps form text and page
+selection in transient state and never writes core records.
+
 ### Host query and command examples
 
 `asset-overview` requests the current `portfolio` under the `read-portfolio`
@@ -286,6 +365,7 @@ use the ordinary capture editor and never commit without confirmation.
 | `budget-spending` | Built-in spending page, live ledger query and budget proposal; optional Review tab provider |
 | `caffeine` | Coffee event estimate, private settings, assistant tool |
 | `ccb-import` | Exact CCB CSV statement reader |
+| `daily-checklist` | Installable daily checklist with typed private tables, indexed queries and atomic owner CRUD |
 | `subs` | Built-in subscription tracker, settings, post-import account-change proposal |
 | `events` | Built-in declarative event kinds and owner-authorized review (no executable script) |
 | `health-overview` | Installable health observation and owner-confirmed weight draft |

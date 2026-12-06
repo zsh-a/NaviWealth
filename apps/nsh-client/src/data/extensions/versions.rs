@@ -263,6 +263,11 @@ async fn review(package: Package, rollback: bool) -> Result<Prepared, String> {
     events::compatible(&package.manifest)?;
     pairs::check_candidate(&package.manifest)?;
     candidate_allowed(&package, mode, previous.as_ref())?;
+    super::private_data::compatible(
+        id,
+        previous.as_ref().map(|old| &old.package.manifest),
+        package.manifest.private_data.as_ref(),
+    )?;
     let checked = host()
         .check(package)
         .await
@@ -472,6 +477,8 @@ pub async fn commit_with_pairs<T>(
             }
             _ => {}
         }
+        super::private_data::install(&tx, &id, actual.as_ref().map(|old| &old.manifest), package.manifest.private_data.as_ref())
+            .map_err(|message| rusqlite::Error::ToSqlConversionFailure(Box::new(std::io::Error::other(message))))?;
         if let Some(old) = &prepared.previous {
             archive(&tx, &old.package)?;
         }

@@ -8,8 +8,8 @@ use super::{
 };
 use crate::{data::ext_inputs, domain::meal::Day};
 use navi_extensions::{
-    Control, ControlValue, Effect, ExtError, Fact, Inputs, Interaction, Outputs, Permission, Scope,
-    SharedInput, Slot, Suggestion, View,
+    Control, ControlValue, Effect, ExtError, Fact, Inputs, Interaction, Outputs, Permission,
+    PrivateDatabase, Scope, SharedInput, Slot, Suggestion, View,
 };
 use nsh_core::prelude::*;
 use serde_json::{Map, Value};
@@ -24,6 +24,7 @@ struct RunKey {
     inputs: Inputs,
     grants: Vec<Permission>,
     native: NativeInputs,
+    private: Result<Option<Rc<PrivateDatabase>>, String>,
 }
 /// Native query dependencies are independent of the projected JS input.
 /// Retaining Rc snapshots is cheap and catches category-only edits, net-zero
@@ -339,6 +340,17 @@ fn native_inputs(ext: &super::Extension, scope: &Scope) -> NativeInputs {
     }
 }
 
+/// A declared database participates in the exact same accepted-result identity
+/// as native inputs. Read once per invocation and retain its immutable copy
+/// across all query rounds; revalidation detects edits before publishing.
+fn private_snapshot(ext: &super::Extension) -> Result<Option<Rc<PrivateDatabase>>, String> {
+    ext.manifest()
+        .private_data
+        .as_ref()
+        .map(|schema| super::private_data::load(&ext.manifest().id, schema).map(Rc::new))
+        .transpose()
+}
+
 fn next_ticket() -> u64 {
     TICKET.with(|t| {
         let next = t.get() + 1;
@@ -394,6 +406,7 @@ fn request(slot: Slot, scope: Scope, only: Option<&str>, mount: Option<MountedSl
         let key = RunKey {
             inputs,
             native: native_inputs(&ext, &scope),
+            private: private_snapshot(&ext),
             grants: ext.granted,
         };
         untracked(|| enqueue(id, slot, key, mount.clone()));
@@ -464,6 +477,7 @@ fn valid(work: &Work) -> bool {
 fn matches_current(ext: &super::Extension, work: &Work) -> bool {
     if ext.granted != work.key.grants
         || native_inputs(ext, &work.key.inputs.scope) != work.key.native
+        || private_snapshot(ext) != work.key.private
     {
         return false;
     }
@@ -630,6 +644,12 @@ fn dispatch(id: &str) {
         finish(&work);
         return;
     }
+    let Ok(database) = work.key.private.clone() else {
+        audit(id, "private-data-failed");
+        restore_action_view(&work);
+        finish(&work);
+        return;
+    };
     let Ok(private) = storage(id) else {
         audit(id, "storage-failed");
         restore_action_view(&work);
@@ -723,7 +743,7 @@ fn dispatch(id: &str) {
                                 break;
                             }
                             reads += 1;
-                            match effects::query(&query, &manifest, &inputs) {
+                            match effects::query(&query, &manifest, &inputs, database.as_deref()) {
                                 Ok(value) => {
                                     event = Some(Interaction::QueryResult {
                                         id,
@@ -742,8 +762,16 @@ fn dispatch(id: &str) {
                                 failure = Some("effect-failed");
                                 break;
                             }
-                            match effects::command(&work.id, &command) {
-                                Ok(()) => {
+                            match effects::command(&work.id, &command, database.as_deref()) {
+                                Ok(effects::CommandOutcome::PrivateChanged) => {
+                                    // A committed private transaction invalidates every view of
+                                    // the old database, including the action's own view. Keep
+                                    // the mount state but execute a fresh foreground request.
+                                    storage_changed(&work.id);
+                                    audited = true;
+                                    applied = true;
+                                }
+                                Ok(effects::CommandOutcome::Native) => {
                                     // A command can navigate to another native
                                     // page. Keep the previous UI on a command-only result.
                                     if outputs.views.is_empty() {
@@ -1023,6 +1051,8 @@ pub(super) fn set_state_control(
     Ok(())
 }
 
+/// Invalidate every accepted view for a package after a durable JSON or typed
+/// private data change, without disposing its current UI mount.
 pub fn storage_changed(id: &str) {
     let mut contexts = QUEUE.with(|q| {
         q.borrow()
@@ -1073,6 +1103,7 @@ pub(super) fn published_facts_checked(
             || work.key.grants != ext.granted
             || revision(id) != work.lifecycle
             || work.key.native != native_inputs(&ext, scope)
+            || work.key.private != private_snapshot(&ext)
     }) {
         return None;
     }
@@ -1293,6 +1324,7 @@ mod tests {
                 inputs,
                 grants: Vec::new(),
                 native: NativeInputs::default(),
+                private: Ok(None),
             },
             lifecycle: revision("reader"),
             ticket: next_ticket(),
@@ -1575,6 +1607,7 @@ mod tests {
                 inputs: ext_inputs::build(ext.manifest(), &ext.granted, scope.clone()),
                 grants: ext.granted.clone(),
                 native: native_inputs(&ext, &scope),
+                private: private_snapshot(&ext),
             };
             let work = Work {
                 id: "native-freshness".into(),

@@ -245,22 +245,28 @@ resident JS object with stale capabilities. Settings and extension pages now
 receive host-owned `api.state` (16 KiB), including transient control bindings.
 A query chain stages state changes until its accepted terminal view; changing
 mount scope or revision discards accepted state. Transient state never enters
-backup. The current JSON private storage has a 64 KiB bound; the
-planned API adds package-declared typed tables, schemas, bounded queries and
-indexes, atomic transactions, versioned migrations and per-package resource
-quotas. Scripts can read or modify tables only in their own package namespace;
-no arbitrary SQL, storage path or other package namespace is exposed. A named
+backup. JSON private storage has a 64 KiB bound. Separately, `private_data`
+declares versioned typed tables with bounded fields and composite indexes;
+`private-rows` queries return exact paged results by a declared index prefix,
+and `private-transaction` commits an owner-initiated batch atomically. The
+current implementation stores each namespace as one bounded SQLite value
+(1 MiB, 2048 rows) and evaluates the declared logical indexes over that
+snapshot, rather than creating package-controlled physical SQLite indexes.
+No arbitrary SQL, storage path or other package namespace is exposed. A named
 custom record kind has stable identity, typed fields, date/unit semantics and
 explicit owner actions; shared timeline/filter/detail contributions reference
 the same persisted record rather than keeping duplicates. Keep current General
 events behavior, including preserved historical units and archive semantics.
 
-Storage migration is a deterministic, bounded, local operation validated on
-sample data, then staged against the real namespace. Install/update accepts
-only a validated revision and migration. Commit the revision, grants and
-private-data migration atomically; failure leaves the installed version and
-its data intact. Rollback must be compatible with the data schema or require an
-explicit reviewed resolution; it must not silently overwrite newer user data.
+Storage migration is declarative, deterministic and bounded. A candidate may
+add tables or optional fields, rename tables/fields or add required fields with
+a typed default, while preserving existing rows and field types. Sample view
+contracts are checked independently; the host checks compatibility against the
+retained namespace without passing live data into the candidate script. On
+confirmation it recomputes the migration and commits revision, grants and
+private data atomically. Failure leaves the installed version and its data
+intact. Rollback requires the same schema version and definition; incompatible
+downgrades are refused. It must not silently overwrite newer user data.
 An API version break is separate from the duty to protect persisted data.
 
 Installed packages, grants, versions and private data/records are covered by

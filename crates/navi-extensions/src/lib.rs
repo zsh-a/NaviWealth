@@ -21,6 +21,7 @@ mod io;
 mod manifest;
 mod package;
 mod portfolio;
+mod private_data;
 mod record_query;
 mod records;
 #[cfg(feature = "runtime")]
@@ -59,6 +60,12 @@ pub use package::{MAX_PACKAGE_BYTES, Package, Sample};
 pub use portfolio::{
     Page, PageRequest, PortfolioAccount, PortfolioHistoryPoint, PortfolioHistoryResult,
     PortfolioHolding, PortfolioResult,
+};
+pub use private_data::{
+    MAX_PRIVATE_BYTES, MAX_PRIVATE_OPERATIONS, MAX_PRIVATE_ROW_BYTES, MAX_PRIVATE_ROWS,
+    PrivateDatabase, PrivateField, PrivateFieldType, PrivateIndex, PrivateMigration,
+    PrivateMigrationStep, PrivateOperation, PrivateRow, PrivateRowsResult, PrivateSchema,
+    PrivateTable,
 };
 pub use record_query::{
     RecordAction, RecordOrigin, RecordPosting, RecordReadSpec, RecordRef, RecordRow, RecordSummary,

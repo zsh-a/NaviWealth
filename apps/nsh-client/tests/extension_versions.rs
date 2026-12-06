@@ -309,3 +309,105 @@ fn newer_bundled_events_requires_review_and_does_not_grant_health_implicitly() -
     );
     Ok(())
 }
+
+#[test]
+fn typed_schema_migration_is_atomic_with_package_update_and_kept_on_uninstall() -> Result<(), String>
+{
+    use navi_extensions::{PrivateDatabase, PrivateOperation};
+    let dir = tempfile::tempdir().unwrap();
+    let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
+    let mut first = v1();
+    first["manifest"]["private_data"] = json!({"version":1,"tables":[{
+        "name":"items","fields":[{"name":"title","type":"text"}],"indexes":[]
+    }]});
+    manager(&mut app)?;
+    pick(&mut app, first.clone());
+    app.press("Import from file")?;
+    app.wait_for("text:Review extension")?;
+    app.wait_for("text:Private tables")?;
+    app.press("Install and enable")?;
+    app.wait_for("text:Versioned")?;
+    let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
+    let read = || -> PrivateDatabase {
+        let body: String = db
+            .query_row(
+                "SELECT body FROM ext_private_data WHERE ext='versioned'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        serde_json::from_str(&body).unwrap()
+    };
+    let initial = read()
+        .transact(&[serde_json::from_value::<PrivateOperation>(json!({
+            "type":"insert","table":"items","row":{"id":"one","values":{"title":"Keep this"}}
+        }))
+        .unwrap()])
+        .unwrap();
+    db.execute(
+        "UPDATE ext_private_data SET body=?1 WHERE ext='versioned'",
+        [serde_json::to_string(&initial).unwrap()],
+    )
+    .unwrap();
+    app.press("text:Versioned")?;
+    let mut second = first.clone();
+    second["manifest"]["version"] = json!("2.0.0");
+    second["manifest"]["private_data"] = json!({"version":2,"tables":[{
+        "name":"items","fields":[{"name":"label","type":"text"},{"name":"done","type":"boolean"}],"indexes":[{"name":"by-done","fields":["done"]}]
+    }],"migrations":[{"from":1,"steps":[{"type":"rename-field","table":"items","from":"title","to":"label"},{"type":"add-field","table":"items","field":"done","value":false}]}]});
+    let target: navi_extensions::PrivateSchema =
+        serde_json::from_value(second["manifest"]["private_data"].clone()).unwrap();
+    let migrated = initial.migrate(&target).unwrap();
+    update_review(&mut app, second.clone())?;
+    assert_eq!(read(), initial);
+    db.execute_batch("CREATE TRIGGER reject_typed_archive BEFORE INSERT ON ext_versions WHEN NEW.ext='versioned' BEGIN SELECT RAISE(ABORT,'typed archive denied'); END;").unwrap();
+    app.press("Apply update")?;
+    app.wait_for("text:/typed archive denied/")?;
+    assert_eq!(read(), initial);
+    assert_eq!(version(&db, "versioned"), "1.0.0");
+    app.press("Cancel")?;
+    db.execute_batch("DROP TRIGGER reject_typed_archive")
+        .unwrap();
+    update_review(&mut app, second.clone())?;
+    app.press("Apply update")?;
+    app.wait_for("text:v2.0.0 · Local package")?;
+    assert_eq!(read(), migrated);
+    assert_eq!(archive(&db), ["1.0.0"]);
+    app.press("Rollback to v1.0.0")?;
+    // Schema downgrade is refused before an actionable rollback review.
+    app.wait_for("text:private schema downgrade is not supported")?;
+    assert_eq!(read(), migrated);
+    assert_eq!(version(&db, "versioned"), "2.0.0");
+    app.scroll(
+        "text:Compatibility and tests",
+        nsh_core::geometry::Points(1000.0),
+    )?;
+    app.on_dialog(|_| nsh_testing::DialogAnswer::Press("Uninstall and keep data".into()));
+    app.press("Uninstall extension")?;
+    app.wait_for("Import from file")?;
+    assert_eq!(read(), migrated);
+    pick(&mut app, second);
+    app.press("Import from file")?;
+    app.wait_for("text:Review extension")?;
+    app.press("Install and enable")?;
+    app.wait_for("text:Versioned")?;
+    assert_eq!(read(), migrated);
+    app.press("text:Versioned")?;
+    app.scroll(
+        "text:Compatibility and tests",
+        nsh_core::geometry::Points(1000.0),
+    )?;
+    app.on_dialog(|_| nsh_testing::DialogAnswer::Press("Uninstall and delete data".into()));
+    app.press("Uninstall extension")?;
+    app.wait_for("Import from file")?;
+    assert_eq!(
+        db.query_row(
+            "SELECT count(*) FROM ext_private_data WHERE ext='versioned'",
+            [],
+            |r| r.get::<_, i64>(0)
+        )
+        .unwrap(),
+        0
+    );
+    Ok(())
+}

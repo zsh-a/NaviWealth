@@ -1011,6 +1011,11 @@ mod enabled {
             }))
             .child(detail_kit::facts(copy("Mounts", "挂载位置"), mounts(manifest, None)))
             .children((!manifest.record_kinds.is_empty()).then(|| detail_kit::facts(copy("Record kinds", "记录类型"), kind_rows(manifest))))
+            .children(manifest.private_data.as_ref().map(|schema| {
+                let mut rows = vec![(copy("Schema version", "数据结构版本").into(),schema.version.to_string())];
+                rows.extend(schema.tables.iter().map(|table| (table.name.clone(),format!("{} {} · {} {}",table.fields.len(),copy("fields","字段"),table.indexes.len(),copy("indexes","索引")))));
+                detail_kit::facts(copy("Private tables", "自有数据表"),rows)
+            }))
             .child(permission_body)
             .child(pair_body)
             .child(detail_kit::facts(copy("Compatibility and tests", "兼容与测试"), vec![(copy("Host API", "宿主 API").into(), format!("v{}", manifest.api)), (copy("Contract check", "契约检查").into(), copy("Passed", "通过").into())]))
@@ -1153,6 +1158,7 @@ mod enabled {
                 if count > 0 || has_kinds {
                     rows.push((copy("Event records", "事件记录").into(), count.to_string()));
                 }
+                rows.extend(extensions::private_table_counts(&data_id).into_iter().map(|(name,count)| (name,format!("{} {}",count,copy("rows","条记录")))));
                 rows.push((copy("Encrypted backup", "加密备份").into(), copy("Included", "已包含").into()));
                 detail_kit::facts(copy("Data", "数据"), rows)
             }))
@@ -1237,6 +1243,7 @@ mod enabled {
             "action-ran" => copy("Owner action completed", "已完成你的操作"),
             "effect-failed" => copy("Host request failed", "宿主请求失败"),
             "effect-limit" => copy("Host request limit reached", "已达宿主请求上限"),
+            "private-data-failed" => copy("Private data could not be read", "无法读取自有数据"),
             "run-failed" | "storage-failed" => copy("Run failed", "运行失败"),
             "runtime-disabled" => copy("Disabled after failures", "连续失败后停用"),
             "enabled" => copy("Enabled", "已启用"),

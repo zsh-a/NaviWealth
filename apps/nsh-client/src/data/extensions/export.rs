@@ -92,6 +92,7 @@ struct DataExport {
     version: u32,
     package: Package,
     private_storage: Map<String, Value>,
+    private_tables: Option<navi_extensions::PrivateDatabase>,
     event_records: Vec<StoredEvent>,
     owner_kinds: Vec<OwnerKind>,
     archived_versions: Vec<ArchivedVersion>,
@@ -120,6 +121,34 @@ fn scoped_data(
             decode(&body)?
         }
         None => Map::new(),
+    };
+    let body: Option<String> = c
+        .query_row(
+            "SELECT body FROM ext_private_data WHERE ext=?1",
+            [id],
+            |r| r.get(0),
+        )
+        .optional()
+        .map_err(read_error)?;
+    let private_tables = match body {
+        Some(body) => {
+            budget.account(&body)?;
+            let data: navi_extensions::PrivateDatabase = decode(&body)?;
+            data.check().map_err(read_error)?;
+            if package
+                .manifest
+                .private_data
+                .as_ref()
+                .is_none_or(|schema| !data.schema.definition_eq(schema))
+            {
+                return Err(read_error("private schema"));
+            }
+            Some(data)
+        }
+        None if package.manifest.private_data.is_some() => {
+            return Err(read_error("private schema missing"));
+        }
+        None => None,
     };
     let mut event_records = Vec::new();
     let mut q = c
@@ -186,6 +215,7 @@ fn scoped_data(
         version: 1,
         package,
         private_storage,
+        private_tables,
         event_records,
         owner_kinds,
         archived_versions,

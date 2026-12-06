@@ -1,0 +1,1009 @@
+{
+  "manifest": {
+    "id": "daily-checklist",
+    "name": "每日清单",
+    "version": "1.0.0",
+    "api": "2",
+    "slots": [
+      "extension-page"
+    ],
+    "routes": [
+      {
+        "id": "create-task",
+        "title": "添加事项",
+        "params": {
+          "day": "day"
+        }
+      },
+      {
+        "id": "task-detail",
+        "title": "事项详情",
+        "params": {
+          "id": "text"
+        }
+      }
+    ],
+    "private_data": {
+      "version": 1,
+      "tables": [
+        {
+          "name": "tasks",
+          "fields": [
+            {
+              "name": "key",
+              "type": "text"
+            },
+            {
+              "name": "day",
+              "type": "day"
+            },
+            {
+              "name": "title",
+              "type": "text"
+            },
+            {
+              "name": "done",
+              "type": "boolean"
+            }
+          ],
+          "indexes": [
+            {
+              "name": "by-day",
+              "fields": [
+                "day",
+                "done"
+              ]
+            },
+            {
+              "name": "by-key",
+              "fields": [
+                "key"
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "script": "\"use strict\";\nfunction handle(request) {\nvar extensionModule = (() => {\n  var __defProp = Object.defineProperty;\n  var __getOwnPropDesc = Object.getOwnPropertyDescriptor;\n  var __getOwnPropNames = Object.getOwnPropertyNames;\n  var __hasOwnProp = Object.prototype.hasOwnProperty;\n  var __export = (target, all) => {\n    for (var name in all)\n      __defProp(target, name, { get: all[name], enumerable: true });\n  };\n  var __copyProps = (to, from, except, desc) => {\n    if (from && typeof from === \"object\" || typeof from === \"function\") {\n      for (let key of __getOwnPropNames(from))\n        if (!__hasOwnProp.call(to, key) && key !== except)\n          __defProp(to, key, { get: () => from[key], enumerable: !(desc = __getOwnPropDesc(from, key)) || desc.enumerable });\n    }\n    return to;\n  };\n  var __toCommonJS = (mod) => __copyProps(__defProp({}, \"__esModule\", { value: true }), mod);\n\n  // extension-entry.js\n  var extension_entry_exports = {};\n  __export(extension_entry_exports, {\n    handle: () => handle\n  });\n\n  // daily-checklist/tasks.js\n  var DATE_MIN = \"1900-01-01\";\n  var DATE_MAX = \"2100-12-31\";\n  var TITLE_LIMIT = 40;\n  var PAGE_SIZE = 8;\n  var TABLE = \"tasks\";\n  function titleInput(value) {\n    return typeof value === \"string\" && Array.from(value).length <= TITLE_LIMIT ? value : \"\";\n  }\n  function dayInput(value, fallback) {\n    if (typeof value !== \"string\" || value < DATE_MIN || value > DATE_MAX || !/^\\d{4}-\\d{2}-\\d{2}$/.test(value)) {\n      return fallback;\n    }\n    const date = /* @__PURE__ */ new Date(`${value}T00:00:00Z`);\n    return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value ? value : fallback;\n  }\n  function newTask(day, input, done = false) {\n    const title = input.trim();\n    if (!title || Array.from(title).length > TITLE_LIMIT || dayInput(day, \"\") !== day) {\n      return null;\n    }\n    return { id: `${day}:${title}`, day, title, done };\n  }\n  function rowFor(task) {\n    return {\n      id: task.id,\n      values: { key: task.id, day: task.day, title: task.title, done: task.done }\n    };\n  }\n  function taskFrom(row) {\n    const { key, day, title, done } = row.values;\n    if (typeof day !== \"string\" || typeof title !== \"string\" || typeof done !== \"boolean\") {\n      throw new Error(\"Invalid checklist row\");\n    }\n    const task = newTask(day, title, done);\n    if (!task || task.title !== title || task.id !== row.id || key !== row.id) {\n      throw new Error(\"Invalid checklist identity\");\n    }\n    return task;\n  }\n  function payloadRow(value) {\n    if (typeof value !== \"object\" || value === null || Array.isArray(value) || !(\"id\" in value) || !(\"values\" in value)) {\n      return null;\n    }\n    const values = value.values;\n    if (typeof value.id !== \"string\" || typeof values !== \"object\" || values === null || Array.isArray(values) || !(\"key\" in values) || !(\"day\" in values) || !(\"title\" in values) || !(\"done\" in values) || typeof values.key !== \"string\" || typeof values.day !== \"string\" || typeof values.title !== \"string\" || typeof values.done !== \"boolean\") {\n      return null;\n    }\n    const task = newTask(values.day, values.title, values.done);\n    return task && task.id === value.id && values.key === task.id && task.title === values.title ? rowFor(task) : null;\n  }\n\n  // sdk/dates.js\n  function shiftDay(day, offset2) {\n    const date = /* @__PURE__ */ new Date(`${day}T00:00:00Z`);\n    date.setUTCDate(date.getUTCDate() + offset2);\n    return date.toISOString().slice(0, 10);\n  }\n\n  // sdk/ui.js\n  function append(children, nodes) {\n    for (const child of children) {\n      if (Array.isArray(child)) {\n        append(child, nodes);\n      } else if (child) {\n        nodes.push(child);\n      }\n    }\n  }\n  function h(tag, attributes, ...children) {\n    const { children: supplied, ...props } = attributes ?? {};\n    const nodes = [];\n    append(children.length ? children : [supplied], nodes);\n    if (typeof tag === \"function\") {\n      return tag({\n        ...props,\n        ...children.length || supplied !== void 0 ? { children: nodes } : {}\n      });\n    }\n    if (tag === \"card\" || tag === \"stack\") {\n      return { ...props, type: tag, children: nodes };\n    }\n    if (nodes.length) {\n      throw new Error(\"This view node does not accept children\");\n    }\n    return { ...props, type: tag };\n  }\n\n  // daily-checklist/views.js\n  function statusText(task) {\n    return task.done ? \"\\u5DF2\\u5B8C\\u6210\" : \"\\u5F85\\u5B8C\\u6210\";\n  }\n  function ToggleTask({ task, action }) {\n    return h(\"button\", { label: task.done ? \"\\u91CD\\u65B0\\u6253\\u5F00\" : \"\\u6807\\u8BB0\\u5B8C\\u6210\", action, payload: { row: rowFor({ ...task, done: !task.done }) } });\n  }\n  function FilterPanel({ filters: filters2 }) {\n    return h(\n      \"card\",\n      { title: \"\\u6BCF\\u65E5\\u6E05\\u5355\" },\n      h(\"metric\", { value: filters2.day, caption: filters2.day === filters2.today ? \"\\u4ECA\\u5929\" : \"\\u6240\\u9009\\u65E5\\u671F\" }),\n      h(\"control\", { control: {\n        key: \"day\",\n        binding: \"state\",\n        label: \"\\u6E05\\u5355\\u65E5\\u671F\",\n        value: filters2.day,\n        spec: { type: \"date\", min: DATE_MIN, max: DATE_MAX }\n      } }),\n      filters2.day > DATE_MIN && h(\"button\", { label: \"\\u524D\\u4E00\\u5929\", action: \"day-prev\", payload: { day: shiftDay(filters2.day, -1) } }),\n      filters2.day < DATE_MAX && h(\"button\", { label: \"\\u540E\\u4E00\\u5929\", action: \"day-next\", payload: { day: shiftDay(filters2.day, 1) } }),\n      filters2.day !== filters2.today && h(\"button\", { label: \"\\u56DE\\u5230\\u4ECA\\u5929\", action: \"day-today\" }),\n      h(\"control\", { control: {\n        key: \"status\",\n        binding: \"state\",\n        label: \"\\u72B6\\u6001\\u7B5B\\u9009\",\n        value: filters2.status,\n        spec: {\n          type: \"chips\",\n          options: [\n            { value: \"all\", label: \"\\u5168\\u90E8\" },\n            { value: \"pending\", label: \"\\u5F85\\u5B8C\\u6210\" },\n            { value: \"done\", label: \"\\u5DF2\\u5B8C\\u6210\" }\n          ]\n        }\n      } }),\n      h(\"button\", { label: \"\\u6DFB\\u52A0\\u4E8B\\u9879\", action: \"open-create\", payload: { day: filters2.day } })\n    );\n  }\n  function TaskRow({ task, index }) {\n    return h(\n      \"stack\",\n      null,\n      h(\"button\", { label: task.title, action: `task-detail-${index}`, payload: { id: task.id } }),\n      h(\"text\", { text: statusText(task) }),\n      h(ToggleTask, { task, action: `task-toggle-${index}` })\n    );\n  }\n  function Checklist({ filters: filters2, page, tasks }) {\n    return h(\n      \"stack\",\n      null,\n      h(FilterPanel, { filters: filters2 }),\n      h(\n        \"card\",\n        { title: \"\\u4E8B\\u9879\" },\n        h(\"text\", { text: `\\u5171 ${page.total} \\u9879` }),\n        page.total === 0 ? h(\"text\", { text: \"\\u6240\\u9009\\u65E5\\u671F\\u548C\\u72B6\\u6001\\u4E0B\\u6CA1\\u6709\\u4E8B\\u9879\\u3002\" }) : [\n          tasks.map((task, index) => h(TaskRow, { task, index })),\n          h(\"text\", { text: `\\u7B2C ${page.offset + 1}\\u2013${page.offset + page.items.length} \\u9879 / \\u5171 ${page.total} \\u9879` }),\n          page.offset > 0 && h(\"button\", { label: \"\\u4E0A\\u4E00\\u9875\\u4E8B\\u9879\", action: \"tasks-prev\", payload: { offset: Math.max(0, page.offset - page.limit) } }),\n          page.offset + page.items.length < page.total && h(\"button\", { label: \"\\u4E0B\\u4E00\\u9875\\u4E8B\\u9879\", action: \"tasks-next\", payload: { offset: page.offset + page.limit } })\n        ]\n      )\n    );\n  }\n  function CreateTask({ day, input, candidate, existing }) {\n    return h(\n      \"card\",\n      { title: \"\\u6DFB\\u52A0\\u4E8B\\u9879\" },\n      h(\"text\", { text: day }),\n      h(\"control\", { control: {\n        key: \"new-title\",\n        binding: \"state\",\n        label: \"\\u4E8B\\u9879\\u540D\\u79F0\",\n        value: input,\n        spec: { type: \"text\", max_chars: TITLE_LIMIT, allow_empty: true }\n      } }),\n      existing ? [\n        h(\"text\", { text: \"\\u8BE5\\u4E8B\\u9879\\u5DF2\\u5728\\u5F53\\u5929\\u6E05\\u5355\\u4E2D\\u3002\" }),\n        h(\"text\", { text: `${existing.title} \\xB7 ${statusText(existing)}` })\n      ] : candidate ? h(\"button\", { label: \"\\u6DFB\\u52A0\\u5230\\u6E05\\u5355\", action: \"task-add\", payload: { row: rowFor(candidate) } }) : h(\"text\", { text: \"\\u8F93\\u5165\\u4E8B\\u9879\\u540D\\u79F0\\u5E76\\u4FDD\\u5B58\\u8F93\\u5165\\u3002\" }),\n      h(\"text\", { text: \"\\u540C\\u4E00\\u5929\\u7684\\u4E8B\\u9879\\u540D\\u79F0\\u4E0D\\u91CD\\u590D\\uFF0C\\u53EF\\u8FD4\\u56DE\\u6E05\\u5355\\u67E5\\u770B\\u3002\" })\n    );\n  }\n  function MissingTask() {\n    return h(\n      \"card\",\n      { title: \"\\u4E8B\\u9879\\u5DF2\\u4E0D\\u5B58\\u5728\" },\n      h(\"text\", { text: \"\\u4E8B\\u9879\\u53EF\\u80FD\\u5DF2\\u5220\\u9664\\u6216\\u66F4\\u540D\\uFF0C\\u8FD4\\u56DE\\u6E05\\u5355\\u67E5\\u770B\\u3002\" })\n    );\n  }\n  function TaskDetail({ task, input, renamed, confirmDelete }) {\n    return h(\n      \"stack\",\n      null,\n      h(\n        \"card\",\n        { title: \"\\u4E8B\\u9879\\u8BE6\\u60C5\" },\n        h(\"metric\", { value: task.title, caption: `${task.day} \\xB7 ${statusText(task)}` }),\n        !confirmDelete && h(ToggleTask, { task, action: \"detail-toggle\" })\n      ),\n      confirmDelete ? h(\n        \"card\",\n        { title: \"\\u786E\\u8BA4\\u5220\\u9664\" },\n        h(\"text\", { text: `\\u5220\\u9664\\u300C${task.title}\\u300D\\u5C06\\u79FB\\u9664\\u8FD9\\u9879\\u6E05\\u5355\\u8BB0\\u5F55\\u3002` }),\n        h(\"button\", { label: \"\\u786E\\u8BA4\\u5220\\u9664\\u4E8B\\u9879\", action: \"task-confirm-delete\", payload: { id: task.id } }),\n        h(\"button\", { label: \"\\u53D6\\u6D88\\u5220\\u9664\", action: \"task-cancel-delete\" })\n      ) : h(\n        \"card\",\n        { title: \"\\u4FEE\\u6539\\u4E8B\\u9879\" },\n        h(\"control\", { control: {\n          key: \"edit-title\",\n          binding: \"state\",\n          label: \"\\u4E8B\\u9879\\u540D\\u79F0\",\n          value: input,\n          spec: { type: \"text\", max_chars: TITLE_LIMIT, allow_empty: true }\n        } }),\n        renamed && renamed.id !== task.id && h(\"button\", { label: \"\\u4FDD\\u5B58\\u65B0\\u540D\\u79F0\", action: \"task-save\", payload: { previousId: task.id, row: rowFor(renamed) } }),\n        h(\"text\", { text: \"\\u540C\\u4E00\\u5929\\u540D\\u79F0\\u4E0D\\u91CD\\u590D\\uFF1B\\u91CD\\u540D\\u65F6\\u4FDD\\u7559\\u539F\\u4E8B\\u9879\\u3002\" }),\n        h(\"button\", { label: \"\\u5220\\u9664\\u4E8B\\u9879\", action: \"task-delete\" })\n      )\n    );\n  }\n\n  // daily-checklist/workflow.js\n  function offset(value) {\n    return typeof value === \"number\" && Number.isSafeInteger(value) && value >= 0 ? value : 0;\n  }\n  function signature(day, status) {\n    return `${day}/${status}`;\n  }\n  function filters(today, state) {\n    const day = dayInput(state.day, today);\n    const status = state.status === \"pending\" || state.status === \"done\" ? state.status : \"all\";\n    return {\n      day,\n      status,\n      today,\n      offset: state[\"query-key\"] === signature(day, status) ? offset(state.offset) : 0\n    };\n  }\n  function queryDay(input, state, pageOffset = input.offset) {\n    const equals = { day: input.day };\n    if (input.status !== \"all\") {\n      equals.done = input.status === \"done\";\n    }\n    return {\n      effect: {\n        type: \"query\",\n        id: \"tasks\",\n        query: {\n          type: \"private-rows\",\n          table: TABLE,\n          index: \"by-day\",\n          equals,\n          page: { offset: pageOffset, limit: PAGE_SIZE },\n          descending: false\n        }\n      },\n      state: {\n        ...state,\n        day: input.day,\n        status: input.status,\n        \"query-key\": signature(input.day, input.status),\n        offset: pageOffset\n      }\n    };\n  }\n  function queryKey(id) {\n    return {\n      type: \"query\",\n      id: \"task\",\n      query: {\n        type: \"private-rows\",\n        table: TABLE,\n        index: \"by-key\",\n        equals: { key: id },\n        page: { offset: 0, limit: 1 },\n        descending: false\n      }\n    };\n  }\n  function transaction(operations) {\n    return { effect: { type: \"command\", command: { type: \"private-transaction\", operations } } };\n  }\n  function actionFields(event) {\n    if (event?.type !== \"action\" || event.payload === null || typeof event.payload !== \"object\" || Array.isArray(event.payload)) {\n      return null;\n    }\n    return event.payload;\n  }\n  function resultRow(event) {\n    return event?.type === \"query-result\" && event.query === \"private-rows\" && event.id === \"task\" ? event.value : null;\n  }\n  function checklistOutput(api, slot) {\n    const current = filters(api.today, api.state);\n    const event = api.event;\n    if (event?.type === \"action\") {\n      const fields = actionFields(event);\n      if (event.id === \"open-create\") {\n        return {\n          effect: {\n            type: \"command\",\n            command: { type: \"open-page\", route: \"create-task\", params: { day: current.day } }\n          }\n        };\n      }\n      if (/^task-detail-\\d+$/.test(event.id) && typeof fields?.id === \"string\") {\n        return {\n          effect: {\n            type: \"command\",\n            command: { type: \"open-page\", route: \"task-detail\", params: { id: fields.id } }\n          }\n        };\n      }\n      if (/^task-toggle-\\d+$/.test(event.id)) {\n        const row = payloadRow(fields?.row);\n        if (row) {\n          return transaction([{ type: \"update\", table: TABLE, row }]);\n        }\n      }\n      if (event.id === \"day-prev\" || event.id === \"day-next\" || event.id === \"day-today\") {\n        const day = event.id === \"day-today\" ? api.today : dayInput(fields?.day, current.day);\n        const state = { ...api.state, day, offset: 0 };\n        return queryDay(filters(api.today, state), state, 0);\n      }\n      if (event.id === \"tasks-prev\" || event.id === \"tasks-next\") {\n        return queryDay(current, api.state, offset(fields?.offset));\n      }\n    }\n    if (event?.type === \"query-result\" && event.query === \"private-rows\" && event.id === \"tasks\") {\n      const page = event.value.page;\n      const last = Math.max(0, Math.floor((page.total - 1) / page.limit) * page.limit);\n      if (page.offset > last) {\n        return queryDay(current, api.state, last);\n      }\n      return {\n        views: [\n          { slot, view: Checklist({ filters: current, page, tasks: page.items.map(taskFrom) }) }\n        ]\n      };\n    }\n    return queryDay(current, api.state);\n  }\n  function createOutput(api, slot, day) {\n    if (day < DATE_MIN || day > DATE_MAX) {\n      throw new Error(\"Invalid checklist date\");\n    }\n    const input = titleInput(api.state[\"new-title\"]);\n    const candidate = newTask(day, input);\n    const event = api.event;\n    if (event?.type === \"action\" && event.id === \"task-add\" && candidate) {\n      const row = payloadRow(actionFields(event)?.row);\n      if (row?.id === candidate.id) {\n        return transaction([{ type: \"insert\", table: TABLE, row }]);\n      }\n    }\n    if (!candidate) {\n      return { views: [{ slot, view: CreateTask({ day, input, candidate: null, existing: null }) }] };\n    }\n    const result = resultRow(event);\n    if (result) {\n      const existing = result.page.items.length ? taskFrom(result.page.items[0]) : null;\n      return { views: [{ slot, view: CreateTask({ day, input, candidate, existing }) }] };\n    }\n    return { effect: queryKey(candidate.id) };\n  }\n  function detailOutput(api, slot, id) {\n    const event = api.event;\n    if (event?.type === \"action\") {\n      const fields = actionFields(event);\n      if (event.id === \"detail-toggle\") {\n        const row = payloadRow(fields?.row);\n        if (row?.id === id) {\n          return transaction([{ type: \"update\", table: TABLE, row }]);\n        }\n      }\n      if (event.id === \"task-save\") {\n        const row = payloadRow(fields?.row);\n        if (fields?.previousId === id && row && row.id !== id) {\n          return transaction([\n            { type: \"delete\", table: TABLE, id },\n            { type: \"insert\", table: TABLE, row }\n          ]);\n        }\n      }\n      if (event.id === \"task-confirm-delete\" && api.state[\"confirm-delete\"] === true && fields?.id === id) {\n        return transaction([{ type: \"delete\", table: TABLE, id }]);\n      }\n      if (event.id === \"task-delete\" || event.id === \"task-cancel-delete\") {\n        return {\n          effect: queryKey(id),\n          state: { ...api.state, \"confirm-delete\": event.id === \"task-delete\" }\n        };\n      }\n    }\n    const result = resultRow(event);\n    if (result) {\n      if (!result.page.items.length) {\n        return { views: [{ slot, view: MissingTask() }] };\n      }\n      const task = taskFrom(result.page.items[0]);\n      const input = api.state[\"edit-title\"] === void 0 ? task.title : titleInput(api.state[\"edit-title\"]);\n      const renamed = newTask(task.day, input, task.done);\n      return {\n        views: [\n          {\n            slot,\n            view: TaskDetail({\n              task,\n              input,\n              renamed,\n              confirmDelete: api.state[\"confirm-delete\"] === true\n            })\n          }\n        ]\n      };\n    }\n    return { effect: queryKey(id) };\n  }\n  function featureOutput(api, scope, slot) {\n    if (scope.route === \"create-task\" && typeof scope.params.day === \"string\") {\n      return createOutput(api, slot, scope.params.day);\n    }\n    if (scope.route === \"task-detail\" && typeof scope.params.id === \"string\") {\n      return detailOutput(api, slot, scope.params.id);\n    }\n    throw new Error(\"Unsupported checklist route\");\n  }\n\n  // daily-checklist/index.js\n  function handle(request) {\n    if (request.type !== \"view\" || request.slot !== \"extension-page\") {\n      throw new Error(\"Unsupported invocation\");\n    }\n    const { api, slot } = request;\n    return api.scope.type === \"feature\" ? featureOutput(api, api.scope, slot) : checklistOutput(api, slot);\n  }\n  return __toCommonJS(extension_entry_exports);\n})();\n\n  return extensionModule.handle(request);\n}\n",
+  "samples": [
+    {
+      "slot": "extension-page",
+      "inputs": {
+        "today": "2026-12-05",
+        "scope": {
+          "type": "page"
+        },
+        "storage": {}
+      },
+      "expected": {
+        "effect": {
+          "type": "query",
+          "id": "tasks",
+          "query": {
+            "type": "private-rows",
+            "table": "tasks",
+            "index": "by-day",
+            "equals": {
+              "day": "2026-12-05"
+            },
+            "page": {
+              "offset": 0,
+              "limit": 8
+            },
+            "descending": false
+          }
+        },
+        "state": {
+          "day": "2026-12-05",
+          "status": "all",
+          "query-key": "2026-12-05/all",
+          "offset": 0
+        }
+      }
+    },
+    {
+      "slot": "extension-page",
+      "inputs": {
+        "today": "2026-12-05",
+        "scope": {
+          "type": "page"
+        },
+        "storage": {},
+        "state": {
+          "day": "2026-12-05",
+          "status": "all",
+          "query-key": "2026-12-05/all",
+          "offset": 0
+        }
+      },
+      "event": {
+        "type": "query-result",
+        "id": "tasks",
+        "query": "private-rows",
+        "value": {
+          "table": "tasks",
+          "index": "by-day",
+          "equals": {
+            "day": "2026-12-05"
+          },
+          "descending": false,
+          "page": {
+            "offset": 0,
+            "limit": 8,
+            "total": 9,
+            "items": [
+              {
+                "id": "2026-12-05:写日记",
+                "values": {
+                  "key": "2026-12-05:写日记",
+                  "day": "2026-12-05",
+                  "title": "写日记",
+                  "done": false
+                }
+              },
+              {
+                "id": "2026-12-05:准备午餐",
+                "values": {
+                  "key": "2026-12-05:准备午餐",
+                  "day": "2026-12-05",
+                  "title": "准备午餐",
+                  "done": false
+                }
+              },
+              {
+                "id": "2026-12-05:喝水",
+                "values": {
+                  "key": "2026-12-05:喝水",
+                  "day": "2026-12-05",
+                  "title": "喝水",
+                  "done": false
+                }
+              },
+              {
+                "id": "2026-12-05:散步",
+                "values": {
+                  "key": "2026-12-05:散步",
+                  "day": "2026-12-05",
+                  "title": "散步",
+                  "done": false
+                }
+              },
+              {
+                "id": "2026-12-05:整理桌面",
+                "values": {
+                  "key": "2026-12-05:整理桌面",
+                  "day": "2026-12-05",
+                  "title": "整理桌面",
+                  "done": false
+                }
+              },
+              {
+                "id": "2026-12-05:读书",
+                "values": {
+                  "key": "2026-12-05:读书",
+                  "day": "2026-12-05",
+                  "title": "读书",
+                  "done": false
+                }
+              },
+              {
+                "id": "2026-12-05:拉伸",
+                "values": {
+                  "key": "2026-12-05:拉伸",
+                  "day": "2026-12-05",
+                  "title": "拉伸",
+                  "done": true
+                }
+              },
+              {
+                "id": "2026-12-05:洗衣",
+                "values": {
+                  "key": "2026-12-05:洗衣",
+                  "day": "2026-12-05",
+                  "title": "洗衣",
+                  "done": true
+                }
+              }
+            ]
+          }
+        }
+      },
+      "expected": {
+        "views": [
+          {
+            "slot": "extension-page",
+            "view": {
+              "type": "stack",
+              "children": [
+                {
+                  "type": "card",
+                  "title": "每日清单",
+                  "children": [
+                    {
+                      "type": "metric",
+                      "value": "2026-12-05",
+                      "caption": "今天"
+                    },
+                    {
+                      "type": "control",
+                      "control": {
+                        "key": "day",
+                        "binding": "state",
+                        "label": "清单日期",
+                        "value": "2026-12-05",
+                        "spec": {
+                          "type": "date",
+                          "min": "1900-01-01",
+                          "max": "2100-12-31"
+                        }
+                      }
+                    },
+                    {
+                      "type": "button",
+                      "label": "前一天",
+                      "action": "day-prev",
+                      "payload": {
+                        "day": "2026-12-04"
+                      }
+                    },
+                    {
+                      "type": "button",
+                      "label": "后一天",
+                      "action": "day-next",
+                      "payload": {
+                        "day": "2026-12-06"
+                      }
+                    },
+                    {
+                      "type": "control",
+                      "control": {
+                        "key": "status",
+                        "binding": "state",
+                        "label": "状态筛选",
+                        "value": "all",
+                        "spec": {
+                          "type": "chips",
+                          "options": [
+                            {
+                              "value": "all",
+                              "label": "全部"
+                            },
+                            {
+                              "value": "pending",
+                              "label": "待完成"
+                            },
+                            {
+                              "value": "done",
+                              "label": "已完成"
+                            }
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "type": "button",
+                      "label": "添加事项",
+                      "action": "open-create",
+                      "payload": {
+                        "day": "2026-12-05"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "type": "card",
+                  "title": "事项",
+                  "children": [
+                    {
+                      "type": "text",
+                      "text": "共 9 项"
+                    },
+                    {
+                      "type": "stack",
+                      "children": [
+                        {
+                          "type": "button",
+                          "label": "写日记",
+                          "action": "task-detail-0",
+                          "payload": {
+                            "id": "2026-12-05:写日记"
+                          }
+                        },
+                        {
+                          "type": "text",
+                          "text": "待完成"
+                        },
+                        {
+                          "type": "button",
+                          "label": "标记完成",
+                          "action": "task-toggle-0",
+                          "payload": {
+                            "row": {
+                              "id": "2026-12-05:写日记",
+                              "values": {
+                                "key": "2026-12-05:写日记",
+                                "day": "2026-12-05",
+                                "title": "写日记",
+                                "done": true
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "type": "stack",
+                      "children": [
+                        {
+                          "type": "button",
+                          "label": "准备午餐",
+                          "action": "task-detail-1",
+                          "payload": {
+                            "id": "2026-12-05:准备午餐"
+                          }
+                        },
+                        {
+                          "type": "text",
+                          "text": "待完成"
+                        },
+                        {
+                          "type": "button",
+                          "label": "标记完成",
+                          "action": "task-toggle-1",
+                          "payload": {
+                            "row": {
+                              "id": "2026-12-05:准备午餐",
+                              "values": {
+                                "key": "2026-12-05:准备午餐",
+                                "day": "2026-12-05",
+                                "title": "准备午餐",
+                                "done": true
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "type": "stack",
+                      "children": [
+                        {
+                          "type": "button",
+                          "label": "喝水",
+                          "action": "task-detail-2",
+                          "payload": {
+                            "id": "2026-12-05:喝水"
+                          }
+                        },
+                        {
+                          "type": "text",
+                          "text": "待完成"
+                        },
+                        {
+                          "type": "button",
+                          "label": "标记完成",
+                          "action": "task-toggle-2",
+                          "payload": {
+                            "row": {
+                              "id": "2026-12-05:喝水",
+                              "values": {
+                                "key": "2026-12-05:喝水",
+                                "day": "2026-12-05",
+                                "title": "喝水",
+                                "done": true
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "type": "stack",
+                      "children": [
+                        {
+                          "type": "button",
+                          "label": "散步",
+                          "action": "task-detail-3",
+                          "payload": {
+                            "id": "2026-12-05:散步"
+                          }
+                        },
+                        {
+                          "type": "text",
+                          "text": "待完成"
+                        },
+                        {
+                          "type": "button",
+                          "label": "标记完成",
+                          "action": "task-toggle-3",
+                          "payload": {
+                            "row": {
+                              "id": "2026-12-05:散步",
+                              "values": {
+                                "key": "2026-12-05:散步",
+                                "day": "2026-12-05",
+                                "title": "散步",
+                                "done": true
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "type": "stack",
+                      "children": [
+                        {
+                          "type": "button",
+                          "label": "整理桌面",
+                          "action": "task-detail-4",
+                          "payload": {
+                            "id": "2026-12-05:整理桌面"
+                          }
+                        },
+                        {
+                          "type": "text",
+                          "text": "待完成"
+                        },
+                        {
+                          "type": "button",
+                          "label": "标记完成",
+                          "action": "task-toggle-4",
+                          "payload": {
+                            "row": {
+                              "id": "2026-12-05:整理桌面",
+                              "values": {
+                                "key": "2026-12-05:整理桌面",
+                                "day": "2026-12-05",
+                                "title": "整理桌面",
+                                "done": true
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "type": "stack",
+                      "children": [
+                        {
+                          "type": "button",
+                          "label": "读书",
+                          "action": "task-detail-5",
+                          "payload": {
+                            "id": "2026-12-05:读书"
+                          }
+                        },
+                        {
+                          "type": "text",
+                          "text": "待完成"
+                        },
+                        {
+                          "type": "button",
+                          "label": "标记完成",
+                          "action": "task-toggle-5",
+                          "payload": {
+                            "row": {
+                              "id": "2026-12-05:读书",
+                              "values": {
+                                "key": "2026-12-05:读书",
+                                "day": "2026-12-05",
+                                "title": "读书",
+                                "done": true
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "type": "stack",
+                      "children": [
+                        {
+                          "type": "button",
+                          "label": "拉伸",
+                          "action": "task-detail-6",
+                          "payload": {
+                            "id": "2026-12-05:拉伸"
+                          }
+                        },
+                        {
+                          "type": "text",
+                          "text": "已完成"
+                        },
+                        {
+                          "type": "button",
+                          "label": "重新打开",
+                          "action": "task-toggle-6",
+                          "payload": {
+                            "row": {
+                              "id": "2026-12-05:拉伸",
+                              "values": {
+                                "key": "2026-12-05:拉伸",
+                                "day": "2026-12-05",
+                                "title": "拉伸",
+                                "done": false
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "type": "stack",
+                      "children": [
+                        {
+                          "type": "button",
+                          "label": "洗衣",
+                          "action": "task-detail-7",
+                          "payload": {
+                            "id": "2026-12-05:洗衣"
+                          }
+                        },
+                        {
+                          "type": "text",
+                          "text": "已完成"
+                        },
+                        {
+                          "type": "button",
+                          "label": "重新打开",
+                          "action": "task-toggle-7",
+                          "payload": {
+                            "row": {
+                              "id": "2026-12-05:洗衣",
+                              "values": {
+                                "key": "2026-12-05:洗衣",
+                                "day": "2026-12-05",
+                                "title": "洗衣",
+                                "done": false
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "type": "text",
+                      "text": "第 1–8 项 / 共 9 项"
+                    },
+                    {
+                      "type": "button",
+                      "label": "下一页事项",
+                      "action": "tasks-next",
+                      "payload": {
+                        "offset": 8
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "slot": "extension-page",
+      "inputs": {
+        "today": "2026-12-05",
+        "scope": {
+          "type": "page"
+        },
+        "storage": {},
+        "state": {
+          "day": "2026-12-05",
+          "status": "done",
+          "query-key": "2026-12-05/done",
+          "offset": 0
+        }
+      },
+      "event": {
+        "type": "action",
+        "id": "tasks-next",
+        "payload": {
+          "offset": 8
+        }
+      },
+      "expected": {
+        "effect": {
+          "type": "query",
+          "id": "tasks",
+          "query": {
+            "type": "private-rows",
+            "table": "tasks",
+            "index": "by-day",
+            "equals": {
+              "day": "2026-12-05",
+              "done": true
+            },
+            "page": {
+              "offset": 8,
+              "limit": 8
+            },
+            "descending": false
+          }
+        },
+        "state": {
+          "day": "2026-12-05",
+          "status": "done",
+          "query-key": "2026-12-05/done",
+          "offset": 8
+        }
+      }
+    },
+    {
+      "slot": "extension-page",
+      "inputs": {
+        "today": "2026-12-05",
+        "scope": {
+          "type": "feature",
+          "route": "create-task",
+          "params": {
+            "day": "2026-12-05"
+          }
+        },
+        "storage": {},
+        "state": {
+          "new-title": "喝水"
+        }
+      },
+      "event": {
+        "type": "query-result",
+        "id": "task",
+        "query": "private-rows",
+        "value": {
+          "table": "tasks",
+          "index": "by-key",
+          "equals": {
+            "key": "2026-12-05:喝水"
+          },
+          "descending": false,
+          "page": {
+            "offset": 0,
+            "limit": 1,
+            "total": 0,
+            "items": []
+          }
+        }
+      },
+      "expected": {
+        "views": [
+          {
+            "slot": "extension-page",
+            "view": {
+              "type": "card",
+              "title": "添加事项",
+              "children": [
+                {
+                  "type": "text",
+                  "text": "2026-12-05"
+                },
+                {
+                  "type": "control",
+                  "control": {
+                    "key": "new-title",
+                    "binding": "state",
+                    "label": "事项名称",
+                    "value": "喝水",
+                    "spec": {
+                      "type": "text",
+                      "max_chars": 40,
+                      "allow_empty": true
+                    }
+                  }
+                },
+                {
+                  "type": "button",
+                  "label": "添加到清单",
+                  "action": "task-add",
+                  "payload": {
+                    "row": {
+                      "id": "2026-12-05:喝水",
+                      "values": {
+                        "key": "2026-12-05:喝水",
+                        "day": "2026-12-05",
+                        "title": "喝水",
+                        "done": false
+                      }
+                    }
+                  }
+                },
+                {
+                  "type": "text",
+                  "text": "同一天的事项名称不重复，可返回清单查看。"
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "slot": "extension-page",
+      "inputs": {
+        "today": "2026-12-05",
+        "scope": {
+          "type": "feature",
+          "route": "create-task",
+          "params": {
+            "day": "2026-12-05"
+          }
+        },
+        "storage": {},
+        "state": {
+          "new-title": "喝水"
+        }
+      },
+      "event": {
+        "type": "action",
+        "id": "task-add",
+        "payload": {
+          "row": {
+            "id": "2026-12-05:喝水",
+            "values": {
+              "key": "2026-12-05:喝水",
+              "day": "2026-12-05",
+              "title": "喝水",
+              "done": false
+            }
+          }
+        }
+      },
+      "expected": {
+        "effect": {
+          "type": "command",
+          "command": {
+            "type": "private-transaction",
+            "operations": [
+              {
+                "type": "insert",
+                "table": "tasks",
+                "row": {
+                  "id": "2026-12-05:喝水",
+                  "values": {
+                    "key": "2026-12-05:喝水",
+                    "day": "2026-12-05",
+                    "title": "喝水",
+                    "done": false
+                  }
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "slot": "extension-page",
+      "inputs": {
+        "today": "2026-12-05",
+        "scope": {
+          "type": "feature",
+          "route": "task-detail",
+          "params": {
+            "id": "2026-12-05:喝水"
+          }
+        },
+        "storage": {},
+        "state": {
+          "edit-title": "记录饮水"
+        }
+      },
+      "event": {
+        "type": "query-result",
+        "id": "task",
+        "query": "private-rows",
+        "value": {
+          "table": "tasks",
+          "index": "by-key",
+          "equals": {
+            "key": "2026-12-05:喝水"
+          },
+          "descending": false,
+          "page": {
+            "offset": 0,
+            "limit": 1,
+            "total": 1,
+            "items": [
+              {
+                "id": "2026-12-05:喝水",
+                "values": {
+                  "key": "2026-12-05:喝水",
+                  "day": "2026-12-05",
+                  "title": "喝水",
+                  "done": false
+                }
+              }
+            ]
+          }
+        }
+      },
+      "expected": {
+        "views": [
+          {
+            "slot": "extension-page",
+            "view": {
+              "type": "stack",
+              "children": [
+                {
+                  "type": "card",
+                  "title": "事项详情",
+                  "children": [
+                    {
+                      "type": "metric",
+                      "value": "喝水",
+                      "caption": "2026-12-05 · 待完成"
+                    },
+                    {
+                      "type": "button",
+                      "label": "标记完成",
+                      "action": "detail-toggle",
+                      "payload": {
+                        "row": {
+                          "id": "2026-12-05:喝水",
+                          "values": {
+                            "key": "2026-12-05:喝水",
+                            "day": "2026-12-05",
+                            "title": "喝水",
+                            "done": true
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "type": "card",
+                  "title": "修改事项",
+                  "children": [
+                    {
+                      "type": "control",
+                      "control": {
+                        "key": "edit-title",
+                        "binding": "state",
+                        "label": "事项名称",
+                        "value": "记录饮水",
+                        "spec": {
+                          "type": "text",
+                          "max_chars": 40,
+                          "allow_empty": true
+                        }
+                      }
+                    },
+                    {
+                      "type": "button",
+                      "label": "保存新名称",
+                      "action": "task-save",
+                      "payload": {
+                        "previousId": "2026-12-05:喝水",
+                        "row": {
+                          "id": "2026-12-05:记录饮水",
+                          "values": {
+                            "key": "2026-12-05:记录饮水",
+                            "day": "2026-12-05",
+                            "title": "记录饮水",
+                            "done": false
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "type": "text",
+                      "text": "同一天名称不重复；重名时保留原事项。"
+                    },
+                    {
+                      "type": "button",
+                      "label": "删除事项",
+                      "action": "task-delete"
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "slot": "extension-page",
+      "inputs": {
+        "today": "2026-12-05",
+        "scope": {
+          "type": "feature",
+          "route": "task-detail",
+          "params": {
+            "id": "2026-12-05:喝水"
+          }
+        },
+        "storage": {},
+        "state": {
+          "edit-title": "记录饮水"
+        }
+      },
+      "event": {
+        "type": "action",
+        "id": "task-save",
+        "payload": {
+          "previousId": "2026-12-05:喝水",
+          "row": {
+            "id": "2026-12-05:记录饮水",
+            "values": {
+              "key": "2026-12-05:记录饮水",
+              "day": "2026-12-05",
+              "title": "记录饮水",
+              "done": false
+            }
+          }
+        }
+      },
+      "expected": {
+        "effect": {
+          "type": "command",
+          "command": {
+            "type": "private-transaction",
+            "operations": [
+              {
+                "type": "delete",
+                "table": "tasks",
+                "id": "2026-12-05:喝水"
+              },
+              {
+                "type": "insert",
+                "table": "tasks",
+                "row": {
+                  "id": "2026-12-05:记录饮水",
+                  "values": {
+                    "key": "2026-12-05:记录饮水",
+                    "day": "2026-12-05",
+                    "title": "记录饮水",
+                    "done": false
+                  }
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "slot": "extension-page",
+      "inputs": {
+        "today": "2026-12-05",
+        "scope": {
+          "type": "feature",
+          "route": "task-detail",
+          "params": {
+            "id": "2026-12-05:喝水"
+          }
+        },
+        "storage": {},
+        "state": {
+          "confirm-delete": true
+        }
+      },
+      "event": {
+        "type": "action",
+        "id": "task-confirm-delete",
+        "payload": {
+          "id": "2026-12-05:喝水"
+        }
+      },
+      "expected": {
+        "effect": {
+          "type": "command",
+          "command": {
+            "type": "private-transaction",
+            "operations": [
+              {
+                "type": "delete",
+                "table": "tasks",
+                "id": "2026-12-05:喝水"
+              }
+            ]
+          }
+        }
+      }
+    }
+  ]
+}

@@ -5,11 +5,12 @@ use std::collections::BTreeMap;
 
 use jiff::{Span, civil::Date};
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{Map, Value};
 
 use crate::{
     DraftKind, HealthInput, Inputs, Manifest, PageRequest, Permission, PortfolioHistoryResult,
-    PortfolioResult, RecordAction, RecordRef, RecordRow, RecordType, RecordsResult, Scope,
+    PortfolioResult, PrivateOperation, PrivateRowsResult, RecordAction, RecordRef, RecordRow,
+    RecordType, RecordsResult, Scope,
     io::{civil, recent_range},
     portfolio::valid_portfolio_id,
     record_query::{checked_interval, valid_kinds},
@@ -107,6 +108,16 @@ impl Interaction {
                         Query::Record { record: row.record }
                             .check_context(manifest, granted, inputs)
                     }
+                    QueryKind::PrivateRows => {
+                        let result: PrivateRowsResult = serde_json::from_value(value.clone())
+                            .map_err(|error| error.to_string())?;
+                        result.check(
+                            manifest
+                                .private_data
+                                .as_ref()
+                                .ok_or("private data not declared")?,
+                        )
+                    }
                     QueryKind::Spending => Ok(()),
                 }
             }
@@ -156,6 +167,13 @@ pub enum Query {
     Record {
         record: RecordRef,
     },
+    PrivateRows {
+        table: String,
+        index: Option<String>,
+        equals: Map<String, Value>,
+        page: PageRequest,
+        descending: bool,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -167,6 +185,7 @@ pub enum QueryKind {
     Health,
     Records,
     Record,
+    PrivateRows,
 }
 
 /// Owner-initiated operations. Budget changes still require native review;
@@ -193,6 +212,9 @@ pub enum Command {
     RecordAction {
         record: RecordRef,
         action: RecordAction,
+    },
+    PrivateTransaction {
+        operations: Vec<PrivateOperation>,
     },
 }
 
@@ -376,6 +398,7 @@ impl Query {
             Self::Health { .. } => QueryKind::Health,
             Self::Records { .. } => QueryKind::Records,
             Self::Record { .. } => QueryKind::Record,
+            Self::PrivateRows { .. } => QueryKind::PrivateRows,
         }
     }
 
@@ -407,6 +430,19 @@ impl Query {
                 if !declared_record_kinds(manifest, &[record.kind]) {
                     return Err("record kind was not declared by this extension".into());
                 }
+            }
+            Self::PrivateRows {
+                table,
+                index,
+                equals,
+                page,
+                ..
+            } => {
+                manifest
+                    .private_data
+                    .as_ref()
+                    .ok_or("private data not declared")?
+                    .check_query(table, index.as_deref(), equals, page)?;
             }
             _ => {}
         }
@@ -489,6 +525,7 @@ impl QueryKind {
             {
                 Ok(())
             }
+            Self::PrivateRows if manifest.private_data.is_some() => Ok(()),
             Self::Records | Self::Record
                 if has(manifest, granted, Permission::ReadRecords)
                     && manifest.inputs.records.is_some() =>
@@ -514,6 +551,7 @@ impl QueryKind {
             Self::Records | Self::Record => {
                 Err("record query needs read-records and a read spec".into())
             }
+            Self::PrivateRows => Err("private data not declared".into()),
         }
     }
 
@@ -528,6 +566,9 @@ impl QueryKind {
             Self::Spending => spending_range(manifest, inputs).map(|_| ()),
             Self::Health => health_range(manifest, inputs).map(|_| ()),
             Self::Records | Self::Record => record_range(manifest, inputs).map(|_| ()),
+            // Own private data is safe to read from every matching view
+            // mount; the host already validated Slot and Scope together.
+            Self::PrivateRows => Ok(()),
             Self::PortfolioHistory => portfolio_history_range(manifest, inputs).map(|_| ()),
             Self::Portfolio
                 if general_scope(&inputs.scope)
@@ -593,6 +634,13 @@ impl Command {
                     );
                 }
             }
+            Self::PrivateTransaction { operations } => {
+                manifest
+                    .private_data
+                    .as_ref()
+                    .ok_or("private data not declared")?
+                    .check_operations(operations)?;
+            }
         }
         Ok(())
     }
@@ -632,9 +680,15 @@ impl Effect {
                 {
                     return Err("host command needs a current owner button action".into());
                 }
-                if let Command::RecordAction { record, .. } = command {
-                    command.check_permission(manifest, granted)?;
-                    check_record_ref(manifest, inputs, record)?;
+                match command {
+                    Command::RecordAction { record, .. } => {
+                        command.check_permission(manifest, granted)?;
+                        check_record_ref(manifest, inputs, record)?;
+                    }
+                    Command::PrivateTransaction { .. } => {
+                        command.check_permission(manifest, granted)?
+                    }
+                    _ => {}
                 }
                 Ok(())
             }
@@ -685,6 +739,136 @@ mod tests {
             },
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn private_query_and_transaction_use_only_declared_namespace_and_current_owner_action() {
+        let mut manifest = manifest();
+        let query = json!({"type":"query","id":"tasks","query":{
+            "type":"private-rows","table":"tasks","index":"by-day","equals":{"day":"2026-12-06"},
+            "page":{"offset":0,"limit":16},"descending":false
+        }});
+        assert!(
+            Outputs::parse(
+                &json!({"effect":query}).to_string(),
+                &manifest,
+                &[],
+                Slot::ExtensionPage
+            )
+            .is_err()
+        );
+        manifest.slots.push(Slot::HoldingDetails);
+        manifest.private_data = Some(
+            serde_json::from_value(json!({
+                "version":1,"tables":[{"name":"tasks","fields":[
+                    {"name":"day","type":"day"},{"name":"done","type":"boolean"}
+                ],"indexes":[{"name":"by-day","fields":["day"]}]}]
+            }))
+            .unwrap(),
+        );
+        assert!(manifest.check().is_ok());
+        let parse = |effect: Value| {
+            Outputs::parse(
+                &json!({"effect":effect}).to_string(),
+                &manifest,
+                &[],
+                Slot::ExtensionPage,
+            )
+        };
+        let parsed = parse(query.clone()).unwrap().effect.unwrap();
+        let mut inputs = Inputs {
+            scope: Scope::Page,
+            ..review()
+        };
+        assert!(parsed.check_context(&manifest, &[], &inputs, None).is_ok());
+        inputs.scope = Scope::Holding {
+            id: "holding".into(),
+        };
+        assert!(inputs.scope.allowed_for(&manifest, Slot::HoldingDetails));
+        assert!(parsed.check_context(&manifest, &[], &inputs, None).is_ok());
+        inputs.scope = Scope::Page;
+        let mut bad = query;
+        bad["query"]["table"] = json!("foreign");
+        assert!(parse(bad).is_err());
+        let row = json!({"id":"task-id","values":{"day":"2026-12-06","done":false}});
+        let result = Interaction::QueryResult {
+            id: "tasks".into(),
+            query: QueryKind::PrivateRows,
+            value: json!({
+                "table":"tasks","index":"by-day","equals":{"day":"2026-12-06"},"descending":false,
+                "page":{"offset":0,"limit":16,"total":1,"items":[row]}
+            }),
+        };
+        assert!(
+            result
+                .check(&manifest, &[], &inputs, Slot::ExtensionPage)
+                .is_ok()
+        );
+        let mut detail_inputs = inputs.clone();
+        detail_inputs.scope = Scope::Holding {
+            id: "holding".into(),
+        };
+        assert!(
+            result
+                .check(&manifest, &[], &detail_inputs, Slot::HoldingDetails)
+                .is_ok()
+        );
+        let mut wrong = result.clone();
+        let Interaction::QueryResult { value, .. } = &mut wrong else {
+            panic!()
+        };
+        value["page"]["items"][0]["values"]["day"] = json!("2026-12-05");
+        assert!(
+            wrong
+                .check(&manifest, &[], &inputs, Slot::ExtensionPage)
+                .is_err()
+        );
+        let command = json!({"type":"command","command":{"type":"private-transaction","operations":[
+            {"type":"insert","table":"tasks","row":row}
+        ]}});
+        let command_effect = parse(command.clone()).unwrap().effect.unwrap();
+        assert!(
+            command_effect
+                .check_context(&manifest, &[], &inputs, None)
+                .is_err()
+        );
+        assert!(
+            command_effect
+                .check_context(&manifest, &[], &inputs, Some(&result))
+                .is_err()
+        );
+        let owner = Interaction::Action {
+            id: "insert".into(),
+            payload: None,
+        };
+        assert!(
+            command_effect
+                .check_context(&manifest, &[], &inputs, Some(&owner))
+                .is_ok()
+        );
+        assert!(
+            command_effect
+                .check_context(&manifest, &[], &detail_inputs, Some(&owner))
+                .is_err()
+        );
+        assert!(
+            Outputs::parse(
+                &json!({"effect":command,"state":{}}).to_string(),
+                &manifest,
+                &[],
+                Slot::ExtensionPage
+            )
+            .is_err()
+        );
+        let mut wrong = command;
+        wrong["command"]["operations"][0]["row"]["values"]["unknown"] = json!(true);
+        assert!(parse(wrong).is_err());
+        assert!(manifest.private_data.take().is_some());
+        assert!(
+            result
+                .check(&manifest, &[], &inputs, Slot::ExtensionPage)
+                .is_err()
+        );
     }
 
     #[test]
