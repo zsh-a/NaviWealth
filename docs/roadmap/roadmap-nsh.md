@@ -1023,8 +1023,11 @@ acceptance for this release only. The unpublished 0.31.0 tag failed CI;
 the 0.31.1 retry was canceled when a local regression exposed asynchronous
 confirmation races. The 0.31.2 retry also exposed direct presses before
 asynchronous extension views and native editors were ready. The 0.31.3
-replacement standardizes positive action readiness in the headless flows.
-The physical-device acceptance items remain open.
+replacement standardizes positive action and input readiness in the headless
+flows using NSH’s actual press-target and input selectors. The final four-core
+local run passed all 583 client tests (four ignored), and [main CI](https://github.com/zsh-a/NaviWealth/actions/runs/47676175237)
+passed formatting, strict Clippy, Rust tests, extension checks and mixed TSX
+flows. The physical-device acceptance items remain open.
 
 #### Remaining work and dependency gates
 
