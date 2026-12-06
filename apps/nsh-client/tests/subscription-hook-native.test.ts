@@ -24,8 +24,10 @@ test("V5 statement enrichment and subscription account-move proposal", async () 
     // The row editor is a task sheet. Save the current row and separately
     // confirm the statement; an extension suggestion never writes the book.
     await app.press("task-sheet >> text:Done");
+    await app.waitFor("task-sheet", { state: "gone" });
     await app.waitFor("label:Review Fresh Market");
     await app.press("id:import-summary >> text:Import 2");
+    await app.waitFor("task-sheet >> text:Confirm import");
     await app.press("task-sheet >> text:Confirm import");
     await app.waitFor("2 records saved");
     if (colorScheme === "dark") {

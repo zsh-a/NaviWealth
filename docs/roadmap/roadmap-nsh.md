@@ -772,9 +772,11 @@ readiness, scroll and backup timeout fixtures were aligned and their four
 suites rerun successfully (474 tests covered in total, 4 ignored in each
 configuration). Strict Clippy is clean in both. Finance passes 101 tests,
 assistant 46, and extension contracts now pass 36 with runtime / 16 without
-runtime. The latest focused feature run covers 25 extension integration tests,
-29 database tests, both chart tests, and the new tool/proposal and hook tests;
-default and feature-enabled strict Clippy pass.
+runtime. The current extension-enabled CI-equivalent run passes 251 tests in
+13 suites (3 ignored), including the app's library tests, extension
+integration tests, event mounts and review. The export tests explicitly
+isolate NSH's process-global share fake and exercise the no-share Save dialog
+and shared-file handoffs. Default and feature-enabled strict Clippy pass.
 
 Still open in R4: physical-device spike numbers (the exit gate that would turn
 on execution), other foreground hook types, general script-initiated model

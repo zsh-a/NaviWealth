@@ -1,6 +1,6 @@
 //! Typed charts use native plot/layout components; null observations remain distinct from zero.
 use navi_extensions::{FlowLink, FlowNode, SparkPoint};
-use nsh_base::plot::{Curve, Scale, line, plot};
+use nsh_base::plot::{Curve, Scale, dot, line, plot};
 use nsh_core::{
     element::{RowAccessor, Rows},
     prelude::*,
@@ -80,29 +80,33 @@ pub(super) fn sparkline(label: &str, unit: Option<&str>, points: &[SparkPoint]) 
         }
         segments.last_mut().unwrap().push((i, v));
     }
-    let marks = segments.into_iter().map(|segment| {
-        let rows = Rows::from_columns(
-            segment.len(),
+    let rows = |points: &[(usize, f64)]| {
+        Rows::from_columns(
+            points.len(),
             [
                 (
                     "x".into(),
-                    segment.iter().map(|(i, _)| *i as f64).collect::<Vec<_>>(),
+                    points.iter().map(|(i, _)| *i as f64).collect::<Vec<_>>(),
                 ),
                 (
                     "y".into(),
-                    segment.iter().map(|(_, v)| *v).collect::<Vec<_>>(),
+                    points.iter().map(|(_, v)| *v).collect::<Vec<_>>(),
                 ),
             ],
-        );
-        line()
-            .data(Some(rows))
-            .x(Some(RowAccessor::from("x")))
-            .y(Some(RowAccessor::from("y")))
-            .curve(Curve::Linear)
-            .dot(true)
-            .stroke_width(px(1.5))
-            .text_color(color::ACCENT)
-    });
+        )
+    };
+    let marks = segments
+        .iter()
+        .filter(|segment| segment.len() > 1)
+        .map(|segment| {
+            line()
+                .data(Some(rows(segment)))
+                .x(Some(RowAccessor::from("x")))
+                .y(Some(RowAccessor::from("y")))
+                .curve(Curve::Linear)
+                .stroke_width(px(1.5))
+                .text_color(color::ACCENT)
+        });
     let last = &points[observed.last().unwrap().0];
     let range = format!("{} – {}", points[0].day, points.last().unwrap().day);
     let latest = format!("{} {}", copy("Latest", "最近记录"), last.day);
@@ -127,6 +131,9 @@ pub(super) fn sparkline(label: &str, unit: Option<&str>, points: &[SparkPoint]) 
                 .child(
                     view().accessibility_elements_hidden(true).child(
                         plot()
+                            .data(rows(&observed))
+                            .x(Some(RowAccessor::from("x")))
+                            .y(Some(RowAccessor::from("y")))
                             .h(px(80.0))
                             .interactive(false)
                             .x_scale(Scale::Linear {
@@ -137,7 +144,12 @@ pub(super) fn sparkline(label: &str, unit: Option<&str>, points: &[SparkPoint]) 
                                 domain: Some([low - pad, high + pad]),
                                 reverse: false,
                             })
-                            .children(marks),
+                            .children(marks)
+                            .child(
+                                dot()
+                                    .r(nsh_base::plot::DotRadius::Points(px(2.0)))
+                                    .text_color(color::ACCENT),
+                            ),
                     ),
                 ),
         )

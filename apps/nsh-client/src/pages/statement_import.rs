@@ -202,7 +202,6 @@ pub fn statement_import_page() -> NavPage {
                                     receipt.set(Some(saved));
                                     error.set(None);
                                     close();
-                                    crate::ui::toast::show_toast(format!("{} {count}", tr::copy("Imported", "已导入")), None);
                                 }
                                 Ok(None) => { error.set(Some(tr::stale().into())); close(); }
                                 Err(_) => { error.set(Some(tr::failed().into())); close(); }

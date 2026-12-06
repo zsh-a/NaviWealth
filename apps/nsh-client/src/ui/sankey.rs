@@ -215,9 +215,12 @@ pub fn sankey(
     };
     let lit = Rc::new(focused_keys);
     let has_top = columns.iter().any(|c| c.side == Side::Top);
+    // A top total may wrap to two title lines plus its value. Reserve a
+    // separate, full-height label above the ribbons, including at large text.
+    let top_label_height = || (48.0 * font_scale()).ceil().max(44.0);
     let top_pad = move || {
         if has_top {
-            (30.0 * font_scale()).round()
+            top_label_height() + 6.0
         } else {
             0.0
         }
@@ -339,8 +342,8 @@ pub fn sankey(
                             align: Side::Right,
                         },
                         Side::Top => Geometry {
-                            top: (placed.y - 26.0 * font_scale()).max(0.0),
-                            height: None,
+                            top: (placed.y - top_label_height() - 6.0).max(0.0),
+                            height: Some(top_label_height()),
                             left: (x - 40.0).max(0.0),
                             width: 80.0 + NODE_W,
                             align: Side::Top,

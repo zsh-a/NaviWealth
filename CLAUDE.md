@@ -19,6 +19,7 @@ smallest authoritative context.
 | Neutral SQLite infrastructure | `crates/navi-storage/` | Rust |
 | Assistant and recognition runtime | `crates/navi-assistant/` | Rust, pi-rust |
 | App extensions (manifest, sandbox, host) | `crates/navi-extensions/` | Rust, QuickJS |
+| Extension development packages and SDK | `extensions/` | TypeScript |
 | Market data SDK | `third_party/market-data-rs/` | Rust |
 | Catalog source CSVs | `tool/asset_catalog/sources/` | CSV |
 | Catalog build/publish pipeline | `tool/asset_catalog/` | Python |
@@ -88,6 +89,15 @@ Run the three commands for `apps/nsh-client`, `crates/navi-finance`,
 `crates/navi-health`, `crates/navi-storage`, `crates/navi-assistant` and `crates/navi-extensions`; automatic CI runs fmt, clippy
 (`-D warnings`) and `--locked` tests on relevant pushes and PRs. Signed
 Android packaging remains a separate manual workflow.
+
+Author extensions as independent TypeScript source packages in `extensions/`
+using the shared API declarations and pinned NSH CLI (see
+`extensions/README.md`). Run `rtk node tool/build-extensions.mjs` after editing
+one; the committed `.nwx` installers in `crates/navi-extensions/examples/`
+are generated artifacts, including the built-ins. CI checks freshness with
+`--check` and exercises the client with `--features extensions` as well as
+the default build. Keep execution off by default until the physical-device
+gate is met.
 
 Securities catalog and docs:
 
