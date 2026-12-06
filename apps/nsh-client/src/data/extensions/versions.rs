@@ -54,6 +54,10 @@ fn retains_grant(old: &Manifest, new: &Manifest, permission: Permission) -> bool
         return false;
     }
     match permission {
+        Permission::PublishServices => new
+            .services
+            .iter()
+            .all(|service| old.services.contains(service)),
         Permission::ObserveEvents => new
             .subscriptions
             .iter()
@@ -566,6 +570,28 @@ pub async fn commit_with_pairs<T>(
 mod tests {
     use super::*;
     use navi_extensions::DraftKind;
+
+    #[test]
+    fn service_contract_changes_require_fresh_publishing_authorization() {
+        let narrow = Manifest::parse(r#"{"id":"provider","name":"Provider","version":"1","api":"2","slots":[],"permissions":["publish-services"],"services":[{"id":"count","version":"1.0.0","label":"Count","input":[],"output":[{"name":"count","type":"integer"}]}]}"#).unwrap();
+        let mut changed = narrow.clone();
+        changed.services[0].version = "2.0.0".into();
+        assert!(!super::super::default_install_grant(
+            Permission::PublishServices
+        ));
+        assert!(retains_grant(&narrow, &narrow, Permission::PublishServices));
+        assert!(!retains_grant(
+            &narrow,
+            &changed,
+            Permission::PublishServices
+        ));
+        let mut wide = narrow.clone();
+        let mut extra = narrow.services[0].clone();
+        extra.id = "other".into();
+        wide.services.push(extra);
+        assert!(!retains_grant(&narrow, &wide, Permission::PublishServices));
+        assert!(retains_grant(&wide, &narrow, Permission::PublishServices));
+    }
 
     #[test]
     fn growing_foreground_subscriptions_requires_a_fresh_off_by_default_grant() {

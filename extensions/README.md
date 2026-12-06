@@ -317,6 +317,83 @@ activity dates, types and counts in a private table. The page shows indexed
 history and allows confirmed deletion of summaries. Revoking observation
 stops future notifications without hiding already saved private data.
 
+### Compose read-only extension services
+
+An extension can declare a versioned read-only service that another owner-
+authorized extension calls. For example, `daily-checklist` publishes a count
+of matching tasks for a given date and completion status. Its declared
+`services` entry is:
+
+```json
+{
+  "id": "daily-status",
+  "version": "1.0.0",
+  "label": "每日事项数量",
+  "input": [
+    { "name": "day", "type": "day" },
+    { "name": "done", "type": "boolean" }
+  ],
+  "output": [{ "name": "count", "type": "integer" }],
+  "source": {
+    "table": "tasks", "index": "by-day",
+    "bind": { "day": "day", "done": "done" },
+    "fields": ["done"], "limit": 1, "descending": false,
+    "day_field": "day"
+  }
+}
+```
+
+Input and output use the same scalar field types as private table schemas;
+each object is limited to 16 fields and 4 KiB.
+The optional source selects **only** a declared table and field projection
+with typed index filters, at most 16 rows and a complete matching count.
+The service handler receives the projected field maps, not row IDs or the
+provider's other data. A pure calculation omits `source`. A dated source
+requires a `day_field` bound to a required day input; service calls from the
+Review scope cannot request dates outside the selected period.
+
+The unified dispatcher processes a separate `service` invocation with no
+view API, storage, queries, commands or other side effects. For a counting
+service, use the complete matching count rather than the number of projected
+rows:
+
+```ts
+if (request.type === "service" && request.id === "daily-status" &&
+    request.version === "1.0.0" && request.source !== null) {
+  return { count: request.source.total };
+}
+```
+
+Declare `publish-services` on the provider. A consumer declares the named
+provider and the **full exact service contract** in `dependencies[].services`.
+Both publication and the specific consumer/provider access grant default off;
+revoking either or changing the exact contract/version suspends the calls.
+A service-enabled provider upgrade need not change its private schema.
+
+From a view, the consumer issues a `service-call` query:
+
+```ts
+return { effect: { type: "query", id: "pending", query: {
+  type: "service-call", provider: "daily-checklist",
+  service: "daily-status", version: "1.0.0",
+  input: { day: api.today, done: false },
+} } };
+```
+
+The `service-call` query result echoes provider, service, version and input
+with the validated output under `value`. Declare `service_samples` for each
+published service with `id`, `version`, `input`, optional `source` and
+`expected` output. The generated installer checks these before use.
+
+Install `daily-checklist` and `checklist-review` to try a composed feature.
+On the checklist detail, grant publication; on the progress detail, grant
+access to the checklist. Add or complete a daily task, then open the progress
+page. Its two queries obtain the exact pending and completed counts for the
+selected date; the task title stays entirely within the checklist package.
+The progress page stages the first count for its second query, retains only
+the selected date after rendering, and requests current counts each time it
+opens. Private checklist rows stay available to their owner even if service publication is revoked.
+
 ### Host query and command examples
 
 `asset-overview` requests the current `portfolio` under the `read-portfolio`
@@ -410,7 +487,8 @@ use the ordinary capture editor and never commit without confirmation.
 | `budget-spending` | Built-in spending page, live ledger query and budget proposal; optional Review tab provider |
 | `caffeine` | Coffee event estimate, private settings, assistant tool |
 | `ccb-import` | Exact CCB CSV statement reader |
-| `daily-checklist` | Installable daily checklist with typed private tables, indexed queries and atomic owner CRUD |
+| `checklist-review` | Installable daily progress page reading only the granted checklist count service |
+| `daily-checklist` | Installable daily checklist with typed private tables, atomic owner CRUD and a read-only count service |
 | `subs` | Built-in subscription tracker, settings, post-import account-change proposal |
 | `events` | Built-in declarative event kinds and owner-authorized review (no executable script) |
 | `health-overview` | Installable health observation and owner-confirmed weight draft |

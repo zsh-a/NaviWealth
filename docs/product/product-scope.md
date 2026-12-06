@@ -291,7 +291,7 @@ connectivity, credentials, storage, model transport and backup.
   review; they do not commit on execution. A `read-records` event-kind grant
   explicitly includes visible native timeline events; pair-granted publication
   and direct shared-kind APIs remain separately authorized. The target platform
-  also permits broader domain queries and draft commands, service composition,
+  also permits broader domain queries and draft commands,
   model effects and allowlisted network effects. These are capability goals,
   not claims of current runtime support. Private table changes are
   owner-initiated atomic batches; schema upgrades preserve retained data and
@@ -299,6 +299,9 @@ connectivity, credentials, storage, model transport and backup.
   Explicitly granted foreground event subscriptions receive activity metadata
   and may propose native-reviewed changes to their own typed data; neither
   background execution nor automatic business writes is permitted.
+  Versioned read-only service calls require exact provider publication and
+  reader/provider pair grants; service handlers receive typed parameters and
+  optionally a declared private-table projection, not raw host storage.
 - **Contribution types.** Importers parse a file the owner picked into the
   existing statement review, labelled with the parsing extension. Fact
   providers publish named facts with provenance; the Review reading and the
@@ -308,8 +311,9 @@ connectivity, credentials, storage, model transport and backup.
   account and holding pages. Hooks only suggest, or change the extension's own
   data after the owner confirms.
 - **Composition.** An extension may read another extension's published facts
-  and record kinds after the owner grants that pair; the grant is listed on
-  both extensions' pages and can be revoked. Private storage is never shared.
+  and record kinds or call exact declared read-only services after the owner
+  grants that pair; the grant is listed on both extensions' pages and can be
+  revoked. Raw private storage is never shared.
   Dependencies are declared; when a provider is disabled or revokes
   publishing, dependent contributions disappear without failing their
   extension.

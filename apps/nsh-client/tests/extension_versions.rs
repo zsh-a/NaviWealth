@@ -411,3 +411,88 @@ fn typed_schema_migration_is_atomic_with_package_update_and_kept_on_uninstall() 
     );
     Ok(())
 }
+
+#[test]
+fn exact_service_pair_remains_dormant_across_incompatible_provider_revision() -> Result<(), String>
+{
+    let dir = tempfile::tempdir().unwrap();
+    let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
+    let contract = |version: &str| json!({"id":"count","version":version,"label":"Count","input":[],"output":[{"name":"count","type":"integer"}]});
+    let package = |version: &str, count: i64| {
+        json!({
+            "manifest":{"id":"service-versioned","name":"Versioned service","version":version,"api":"2","slots":[],"permissions":["publish-services"],"services":[contract(version)]},
+            "script":format!("function handle() {{ return {{count:{count}}}; }}"),
+            "service_samples":[{"id":"count","version":version,"input":{},"source":null,"expected":{"count":count}}]
+        })
+    };
+    let reader = json!({"manifest":{"id":"service-reader","name":"Service reader","version":"1","api":"2","slots":["extension-page"],"dependencies":[{"provider":"service-versioned","services":[contract("1.0.0")]}]},"script":"function handle({slot,api}) { if(api.event?.type==='query-result') return {views:[{slot,view:{type:'text',text:'Service count '+api.event.value.value.count}}]}; return {effect:{type:'query',id:'count',query:{type:'service-call',provider:'service-versioned',service:'count',version:'1.0.0',input:{}}}}; }"});
+    const PUBLISH: &str = "text:/^Publish declared read-only services/";
+    manager(&mut app)?;
+    pick(&mut app, package("1.0.0", 1));
+    app.press("Import from file")?;
+    app.wait_for("text:Review extension")?;
+    app.press(PUBLISH)?;
+    app.press("Install and enable")?;
+    app.wait_for("id:extension-service-versioned")?;
+    let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
+    assert_eq!(
+        granted(&db, "service-versioned", "publish-services"),
+        Some(true)
+    );
+    pick(&mut app, reader);
+    app.press("Import from file")?;
+    app.wait_for("text:Review extension")?;
+    app.press("text:Read from Versioned service")?;
+    app.press("Install and enable")?;
+    app.wait_for("id:extension-service-reader")?;
+    let pair = || -> bool {
+        db.query_row("SELECT granted FROM ext_pair_grants WHERE reader='service-reader' AND provider='service-versioned'",[],|r|r.get(0)).unwrap()
+    };
+    assert!(pair());
+    app.press("text:Service reader")?;
+    app.press("Open extension page")?;
+    app.wait_for("text:Service count 1")?;
+    app.press("label:Back")?;
+    app.press("label:Back")?;
+    app.press("text:Versioned service")?;
+    update_review(&mut app, package("2.0.0", 2))?;
+    app.wait_for("text:New permissions")?;
+    app.press("Apply update")?;
+    app.wait_for("text:v2.0.0 · Local package")?;
+    assert_eq!(
+        granted(&db, "service-versioned", "publish-services"),
+        Some(false)
+    );
+    assert!(pair());
+    app.press(PUBLISH)?;
+    assert_eq!(
+        granted(&db, "service-versioned", "publish-services"),
+        Some(true)
+    );
+    app.press("label:Back")?;
+    app.press("text:Service reader")?;
+    app.wait_for("text:Service contract or version unavailable")?;
+    assert!(!app.shows("Open extension page"));
+    app.press("label:Back")?;
+    app.press("text:Versioned service")?;
+    app.scroll(
+        "text:Compatibility and tests",
+        nsh_core::geometry::Points(600.0),
+    )?;
+    app.press("Rollback to v1.0.0")?;
+    app.wait_for("text:Review rollback")?;
+    app.wait_for("text:New permissions")?;
+    app.press(PUBLISH)?;
+    app.press("Apply rollback")?;
+    app.wait_for("text:v1.0.0 · Local package")?;
+    assert!(pair());
+    assert_eq!(
+        granted(&db, "service-versioned", "publish-services"),
+        Some(true)
+    );
+    app.press("label:Back")?;
+    app.press("text:Service reader")?;
+    app.press("Open extension page")?;
+    app.wait_for("text:Service count 1")?;
+    Ok(())
+}

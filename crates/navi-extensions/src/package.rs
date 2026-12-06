@@ -23,6 +23,8 @@ pub struct Package {
     pub tool_samples: Vec<crate::ToolSample>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub event_samples: Vec<crate::ForegroundSample>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub service_samples: Vec<crate::ServiceSample>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -64,7 +66,8 @@ impl Package {
             && !self.manifest.import_committed
             && !self.manifest.statement_enricher
             && self.manifest.tools.is_empty()
-            && self.manifest.subscriptions.is_empty())
+            && self.manifest.subscriptions.is_empty()
+            && self.manifest.services.is_empty())
             != self.script.trim().is_empty()
         {
             return Err("script is required for declared script slots only".into());
@@ -142,6 +145,32 @@ impl Package {
             }
             sample.event.check()?;
             sample.expected.check(&self.manifest)?;
+        }
+        if self.service_samples.len() > crate::MAX_SERVICE_SAMPLES
+            || self.manifest.services.iter().any(|service| {
+                !self
+                    .service_samples
+                    .iter()
+                    .any(|sample| sample.id == service.id && sample.version == service.version)
+            })
+        {
+            return Err(
+                "each published service needs a sample contract, at most sixteen total".into(),
+            );
+        }
+        for sample in &self.service_samples {
+            let service = self
+                .manifest
+                .services
+                .iter()
+                .find(|spec| spec.id == sample.id && spec.version == sample.version)
+                .ok_or("sample for undeclared service contract")?;
+            service.check_source_data(
+                self.manifest.private_data.as_ref(),
+                &sample.input,
+                sample.source.as_ref(),
+            )?;
+            service.check_output(&sample.expected)?;
         }
         if self.samples.len() > 8 {
             return Err("at most eight sample contracts".into());

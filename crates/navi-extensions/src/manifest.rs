@@ -35,6 +35,8 @@ pub enum Permission {
     ReadRecords,
     /// Publish facts the Review reading may cite.
     PublishFacts,
+    /// Publish explicitly declared, read-only extension services.
+    PublishServices,
     /// Add a record declared by this extension, only on the owner's action.
     WriteEvents,
     /// Read the locally stored, date-bounded sleep summary for event observations.
@@ -68,6 +70,7 @@ impl Permission {
             Self::ReadPortfolioHistory => "read-portfolio-history",
             Self::ReadRecords => "read-records",
             Self::PublishFacts => "publish-facts",
+            Self::PublishServices => "publish-services",
             Self::WriteEvents => "write-events",
             Self::ReadHealth => "read-health",
             Self::ReadHealthSeries => "read-health-series",
@@ -132,6 +135,9 @@ pub struct Dependency {
     pub record_kinds: Vec<String>,
     #[serde(default)]
     pub events_days: Option<u16>,
+    /// Exact expected service contracts, independently reviewed with this pair.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub services: Vec<crate::ServiceSpec>,
 }
 /// Validate the installed graph without requiring missing providers to be
 /// installed. Missing providers suspend the reader; cycles are not valid.
@@ -181,7 +187,7 @@ impl Dependency {
         };
         if !valid_extension_id(&self.provider)
             || self.provider == reader
-            || (self.facts.is_empty() && self.record_kinds.is_empty())
+            || (self.facts.is_empty() && self.record_kinds.is_empty() && self.services.is_empty())
             || self.facts.len() > 24
             || self.record_kinds.len() > 12
             || !unique(&self.facts, 40)
@@ -193,6 +199,7 @@ impl Dependency {
         {
             return Err("invalid extension dependency scope".into());
         }
+        crate::service::check_services(&self.services)?;
         Ok(())
     }
 }
@@ -301,6 +308,9 @@ pub struct Manifest {
     /// Exact foreground event kinds this package asks the owner to observe.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub subscriptions: Vec<crate::ForegroundEventKind>,
+    /// Versioned, strictly read-only capability contracts this package publishes.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub services: Vec<crate::ServiceSpec>,
     #[serde(default)]
     pub inputs: InputSpec,
     #[serde(default)]
@@ -398,6 +408,7 @@ impl Manifest {
             && !m.statement_enricher
             && m.tools.is_empty()
             && m.subscriptions.is_empty()
+            && m.services.is_empty()
         {
             return Err(ManifestError::Invalid(
                 "an extension contributes to at least one slot".into(),
@@ -576,6 +587,16 @@ impl Manifest {
             return Err(ManifestError::Invalid(
                 "events_days requires own record kinds and 1–366 days".into(),
             ));
+        }
+        if m.services.is_empty() == m.permissions.contains(&Permission::PublishServices) {
+            return Err(ManifestError::Invalid(
+                "publish-services requires declared services and vice versa".into(),
+            ));
+        }
+        crate::service::check_services(&m.services).map_err(ManifestError::Invalid)?;
+        for spec in &m.services {
+            spec.check_source(m.private_data.as_ref())
+                .map_err(ManifestError::Invalid)?;
         }
         if m.subscriptions.is_empty() == m.permissions.contains(&Permission::ObserveEvents)
             || m.subscriptions.len() > 6

@@ -2,7 +2,7 @@
   "manifest": {
     "id": "daily-checklist",
     "name": "每日清单",
-    "version": "1.0.0",
+    "version": "1.1.0",
     "api": "2",
     "slots": [
       "extension-page"
@@ -63,7 +63,47 @@
           ]
         }
       ]
-    }
+    },
+    "permissions": [
+      "publish-services"
+    ],
+    "services": [
+      {
+        "id": "daily-status",
+        "version": "1.0.0",
+        "label": "每日事项数量",
+        "input": [
+          {
+            "name": "day",
+            "type": "day"
+          },
+          {
+            "name": "done",
+            "type": "boolean"
+          }
+        ],
+        "output": [
+          {
+            "name": "count",
+            "type": "integer"
+          }
+        ],
+        "source": {
+          "table": "tasks",
+          "index": "by-day",
+          "bind": {
+            "day": "day",
+            "done": "done"
+          },
+          "fields": [
+            "done"
+          ],
+          "limit": 1,
+          "descending": false,
+          "day_field": "day"
+        }
+      }
+    ]
   },
   "samples": [
     {
@@ -1002,6 +1042,42 @@
             ]
           }
         }
+      }
+    }
+  ],
+  "service_samples": [
+    {
+      "id": "daily-status",
+      "version": "1.0.0",
+      "input": {
+        "day": "2026-12-05",
+        "done": false
+      },
+      "source": {
+        "total": 9,
+        "items": [
+          {
+            "done": false
+          }
+        ]
+      },
+      "expected": {
+        "count": 9
+      }
+    },
+    {
+      "id": "daily-status",
+      "version": "1.0.0",
+      "input": {
+        "day": "2026-12-05",
+        "done": true
+      },
+      "source": {
+        "total": 0,
+        "items": []
+      },
+      "expected": {
+        "count": 0
       }
     }
   ]

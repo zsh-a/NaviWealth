@@ -338,25 +338,43 @@ importers remain useful; general scripted model/network effects are pending.
 
 ### Services And Composition
 
-Extensions may publish versioned, schema-defined services and facts, with a
-manifest declaration of provider identity, contract identity/version, required
-capabilities and dependencies. The target service registry provides typed,
-bounded read-only service calls and named facts/record kinds, rather than direct
-calls into another script or access to its storage. Example: a weekly review
-extension consumes finance summaries and a nutrition-analysis extension's
-published summary without depending on either implementation's tables.
+Extensions publish versioned, schema-defined read-only services in
+`manifest.services`, with the default-off `publish-services` permission.
+The consumer declares the exact expected contracts (including their source
+projection) in its provider dependency; the existing explicit owner pair
+grant records that complete dependency. A matching identifier alone is not
+enough: service version, input/output fields and data source must all match.
+Adding or changing published contracts requires fresh publishing approval, and
+changing a consumer dependency requires a fresh pair grant.
 
-Both sides of a dependency expose the exact owner-approved pair access and
-scope. A service call is evaluated through the kernel; grants, data scope,
-provider version, output schema and resource budgets remain in force, including
-when a result is forwarded to a caller. The released data must satisfy the
-provider's own grants, the exact authorized service/pair contract and caller
-scope; a provider cannot become a proxy for ungranted data. Resolve dependencies before dispatch;
-cycles, unsupported versions and excessive call depth fail safely. Disable,
-revoke, missing data or provider failure suspends only the dependent feature,
-with an actionable reason. Keep private data isolated. Existing paired grants
-for published facts and selected event kinds form the current basis; callable
-service contracts and dependency-version resolution still need implementation.
+A `service-call` query uses the same bounded Query continuation as native
+queries. The handler receives typed caller parameters and, if declared, a
+bounded host projection of the provider's own private table. It sees only
+selected fields and matching count, not row IDs, ambient API, full tables,
+other storage, domain credentials or native business data. Pure services
+receive parameters only; a consumer can supply inputs from its separately
+granted native queries. Both sides validate the scalar input/output contract;
+private-source filters use a declared index prefix. A dated source binds its
+chosen date field to a required day parameter, constrained by a Review
+caller's selected dates. No provider can become a proxy for ungranted domain
+data. The service response is typed data, not an effect or command.
+
+Provider lifecycle, grants, dependency versions and private source snapshots
+participate in the reader's invocation freshness. After an asynchronous
+service evaluation the host revalidates the exact reader lease and pair before
+returning the checked result. Disable, revoke, provider failure, absent or
+mismatched contracts suspend dependent contributions and retain the native
+recovery path. Services cannot themselves make further queries or service
+calls; the installed dependency graph rejects cycles, while the invocation
+query-round budget bounds composition. The older named fact and event-kind
+pair grants remain independent parts of the same dependency contract.
+
+The current first-party proof is a checklist provider exposing an exact
+per-day, per-status count with only a projected completion flag, and a
+separate progress consumer reading that count through its reviewed pair.
+Private item titles and identities remain in the owning extension. Broader
+native service-source capabilities and nested service composition can be added
+only with explicit scope and resource contracts.
 
 ## Execution, Trust And Lifecycle
 

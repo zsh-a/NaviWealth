@@ -32,7 +32,8 @@ declare namespace NaviExtension {
     | "read-portfolio"
     | "read-portfolio-history"
     | "read-records"
-    | "observe-events";
+    | "observe-events"
+    | "publish-services";
   type Slot =
     | "today-cards"
     | "today-suggestions"
@@ -200,6 +201,7 @@ declare namespace NaviExtension {
     records: RecordsResult;
     record: RecordRow;
     "private-rows": PrivateRowsResult;
+    "service-call": ServiceCallResult;
   };
   type QueryKind = keyof QueryResults;
   type QueryResult = {
@@ -234,6 +236,13 @@ declare namespace NaviExtension {
         equals: Record<string, Json>;
         page: PageRequest;
         descending: boolean;
+      }
+    | {
+        type: "service-call";
+        provider: string;
+        service: string;
+        version: string;
+        input: ServiceValues;
       };
   // Record proposals use the native capture editor's wire contract.
   /** Amounts are exact major-currency decimal strings; quantities and prices
@@ -457,6 +466,36 @@ declare namespace NaviExtension {
   type PrivateOperation =
     | { type: "insert" | "update"; table: string; row: PrivateRow }
     | { type: "delete"; table: string; id: string };
+  // Explicit, versioned read-only services shared under a per-pair grant.
+  /** Exact scalar maps; optional fields may be omitted or null. */
+  type ServiceValues = Record<string, string | number | boolean | null>;
+  type ServiceSourceSpec = {
+    table: string;
+    index: string | null;
+    /** Private table equality field -> exact input field. */
+    bind: Record<string, string>;
+    /** Only these fields are projected; source rows have no IDs. */
+    fields: string[];
+    limit: number;
+    descending: boolean;
+    day_field?: string;
+  };
+  type ServiceSpec = {
+    id: string;
+    version: string;
+    label: string;
+    input: PrivateField[];
+    output: PrivateField[];
+    source?: ServiceSourceSpec;
+  };
+  type ServiceSourceData = { total: number; items: ServiceValues[] };
+  type ServiceCallResult = {
+    provider: string;
+    service: string;
+    version: string;
+    input: ServiceValues;
+    value: ServiceValues;
+  };
   /**
    * The API reads the grant-filtered snapshot. To request additional host
    * computations or submit reviewed operations, return an Effect.
@@ -706,14 +745,22 @@ declare namespace NaviExtension {
     | { type: "import-committed"; input: HookInput }
     | { type: "statement-enrichment"; input: EnrichmentInput }
     | { type: "assistant-tool"; id: string; api: AssistantAPI }
-    | { type: "foreground-event"; event: ForegroundEvent };
+    | { type: "foreground-event"; event: ForegroundEvent }
+    | {
+        type: "service";
+        id: string;
+        version: string;
+        input: ServiceValues;
+        source: ServiceSourceData | null;
+      };
   type InvocationResult =
     | Output
     | ImportReport
     | HookOutput
     | EnrichmentOutput
     | ToolOutput
-    | ForegroundEventOutput;
+    | ForegroundEventOutput
+    | ServiceValues;
   interface Manifest {
     id: string;
     name: string;
@@ -727,6 +774,8 @@ declare namespace NaviExtension {
     private_data?: PrivateSchema;
     /** Exact event kinds tied to the separate observe-events grant. */
     subscriptions?: ForegroundEventKind[];
+    /** Exact public contracts. The separate publish-services grant controls use. */
+    services?: ServiceSpec[];
     inputs?: {
       transactions_days?: number;
       /** Inclusive authorized history window, at most 366 days. Each query is <=90. */
@@ -744,6 +793,7 @@ declare namespace NaviExtension {
     importer?: { extensions: ("csv" | "txt")[] };
     dependencies?: {
       provider: string;
+      services?: ServiceSpec[];
       facts?: string[];
       record_kinds?: string[];
       events_days?: number;
@@ -786,5 +836,12 @@ declare namespace NaviExtension {
     }[];
     tool_samples?: { tool_id: string; inputs: Inputs; expected: ToolOutput }[];
     event_samples?: { event: ForegroundEvent; expected: ForegroundEventOutput }[];
+    service_samples?: {
+      id: string;
+      version: string;
+      input: ServiceValues;
+      source?: ServiceSourceData | null;
+      expected: ServiceValues;
+    }[];
   }
 }

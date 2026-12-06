@@ -91,6 +91,19 @@ atomically. The local form, date and pagination state are transient. Typed
 rows are retained on disable, included in encrypted backup and readable data
 export, and kept or removed according to the owner's uninstall choice.
 
+## Checklist service composition
+
+`daily-checklist.nwx` revision 1.1.0 keeps its existing private task schema and
+can optionally publish `daily-status` v1.0.0. The service accepts a day and a
+completion flag. The host queries the declared date/status index, projects
+only that flag, and provides the complete matching count; task titles and
+identities remain private. Its `publish-services` grant is off by default.
+`checklist-review.nwx` is a separate installable **清单进度** consumer. Grant
+its exact reader/provider pair as well, then open its page to compare pending
+and completed counts for a selected date. Revoking either grant suspends the
+consumer without deleting the checklist or creating duplicate data. The
+consumer calls the versioned contract through the standard typed Query bus.
+
 ## Activity journal example
 
 `activity-journal.nwx` is an installable **记录活动** extension. It asks for

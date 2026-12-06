@@ -46,6 +46,16 @@ fn mount_labels(manifest: &navi_extensions::Manifest) -> Vec<&'static str> {
     if manifest.importer.is_some() {
         labels.push(copy("Statement importer", "账单解析器"));
     }
+    if manifest
+        .dependencies
+        .iter()
+        .any(|dependency| !dependency.services.is_empty())
+    {
+        labels.push(copy("Shared services", "共享服务"));
+    }
+    if !manifest.services.is_empty() {
+        labels.push(copy("Read-only services", "只读服务"));
+    }
     if !manifest.subscriptions.is_empty() {
         labels.push(copy("Foreground events", "前台事件"));
     }
@@ -61,6 +71,17 @@ fn proposal_details(draft: &ExtensionDraft) -> impl IntoElement {
     let uses = std::iter::once(copy("Its own private storage", "扩展自有数据空间").to_owned())
         .chain(manifest.permissions.iter().map(|permission| {
             crate::pages::extensions_page::permission_description(manifest, *permission)
+        }))
+        .chain(manifest.dependencies.iter().flat_map(|dependency| {
+            dependency.services.iter().map(move |service| {
+                format!(
+                    "{} {} · {} v{}",
+                    copy("Shared service from", "共享服务来自"),
+                    dependency.provider,
+                    service.label,
+                    service.version
+                )
+            })
         }))
         .collect::<Vec<_>>();
     let matches = |key: &str| manifest.permissions.iter().any(|p| p.key() == key);

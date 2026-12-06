@@ -54,7 +54,8 @@ mod enabled {
     };
     use navi_extensions::{
         Dependency, DraftKind, ForegroundEventKind, HealthRecordKind, HealthSeriesKind, Limits,
-        Manifest, Permission, RecordType, Slot, ValueSpec,
+        Manifest, Permission, PrivateField, PrivateFieldType, RecordType, ServiceSpec, Slot,
+        ValueSpec,
     };
 
     pub(crate) fn permission_label(p: Permission) -> &'static str {
@@ -66,6 +67,10 @@ mod enabled {
             Permission::ReadPortfolioHistory => {
                 copy("Read estimated portfolio history", "读取历史资产估值")
             }
+            Permission::PublishServices => copy(
+                "Publish declared read-only services",
+                "发布已声明的只读服务",
+            ),
             Permission::ObserveEvents => copy(
                 "Receive foreground activity notifications",
                 "接收前台活动通知",
@@ -146,8 +151,154 @@ mod enabled {
             }
         }
     }
+    fn service_fields(fields: &[PrivateField]) -> String {
+        if fields.is_empty() {
+            return copy("None", "无").into();
+        }
+        fields
+            .iter()
+            .map(|field| {
+                let kind = match field.kind {
+                    PrivateFieldType::Text => copy("text", "文本"),
+                    PrivateFieldType::Integer => copy("integer", "整数"),
+                    PrivateFieldType::Boolean => copy("boolean", "布尔值"),
+                    PrivateFieldType::Day => copy("day", "日期"),
+                    PrivateFieldType::Decimal => copy("decimal", "精确小数"),
+                };
+                format!(
+                    "{}: {kind}{}",
+                    field.name,
+                    if field.optional { "?" } else { "" }
+                )
+            })
+            .collect::<Vec<_>>()
+            .join(", ")
+    }
+    fn service_description(service: &ServiceSpec) -> String {
+        let mut lines = vec![
+            format!("{} · {} v{}", service.label, service.id, service.version),
+            format!(
+                "{}: {}",
+                copy("Input", "输入"),
+                service_fields(&service.input)
+            ),
+            format!(
+                "{}: {}",
+                copy("Output", "输出"),
+                service_fields(&service.output)
+            ),
+        ];
+        if let Some(source) = &service.source {
+            let filters = source
+                .bind
+                .iter()
+                .map(|(field, param)| format!("{field} ← {param}"))
+                .collect::<Vec<_>>()
+                .join(", ");
+            lines.push(format!(
+                "{}: {} · {}: {}",
+                copy("Private table projection", "私有表投影"),
+                source.table,
+                copy("Fields", "字段"),
+                if source.fields.is_empty() {
+                    copy("Matching count only", "仅匹配数").to_owned()
+                } else {
+                    source.fields.join(", ")
+                }
+            ));
+            lines.push(format!(
+                "{}: {} · {}: {}",
+                copy("Filters", "筛选"),
+                if filters.is_empty() {
+                    copy("None", "无").to_owned()
+                } else {
+                    filters
+                },
+                copy("Index", "索引"),
+                source
+                    .index
+                    .as_deref()
+                    .unwrap_or(copy("Row identity", "记录标识"))
+            ));
+            lines.push(format!(
+                "{}: {} · {}",
+                copy(
+                    "Rows per call (plus matching count)",
+                    "单次行数及完整匹配数"
+                ),
+                source.limit,
+                if source.descending {
+                    copy("Descending", "降序")
+                } else {
+                    copy("Ascending", "升序")
+                }
+            ));
+            if let Some(day) = &source.day_field {
+                lines.push(format!(
+                    "{}: {day}",
+                    copy("Review date field", "回顾日期字段")
+                ));
+            }
+        } else {
+            lines.push(
+                copy(
+                    "Only supplied parameters; no private rows",
+                    "仅使用调用参数，不读取私有记录",
+                )
+                .into(),
+            );
+        }
+        lines.join("\n")
+    }
+    fn service_dependency_issue(dep: &Dependency) -> Option<&'static str> {
+        if dep.services.is_empty() {
+            return None;
+        }
+        let Some(provider) = extensions::get(&dep.provider) else {
+            return Some(copy("Provider not installed", "未安装提供方"));
+        };
+        if !dep
+            .services
+            .iter()
+            .all(|service| provider.manifest().services.contains(service))
+        {
+            return Some(copy(
+                "Service contract or version unavailable",
+                "服务契约或版本不匹配",
+            ));
+        }
+        if !provider.granted.contains(&Permission::PublishServices) {
+            return Some(copy(
+                "Provider service publishing is not authorized",
+                "提供方尚未授权发布服务",
+            ));
+        }
+        if !provider.enabled || !provider.ready {
+            return Some(copy(
+                "Provider is disabled or checking",
+                "提供方已停用或正在检查",
+            ));
+        }
+        None
+    }
     /// Disclose the actual requested window and categories, not just the grant name.
     pub(crate) fn permission_description(manifest: &Manifest, p: Permission) -> String {
+        if p == Permission::PublishServices {
+            return format!(
+                "{}\n{}\n{}",
+                permission_label(p),
+                copy(
+                    "Only owner-approved extension pairs may call these contracts.",
+                    "仅已获你授权的扩展对可以调用这些契约。"
+                ),
+                manifest
+                    .services
+                    .iter()
+                    .map(service_description)
+                    .collect::<Vec<_>>()
+                    .join("\n\n")
+            );
+        }
         if p == Permission::ObserveEvents {
             return format!(
                 "{}\n{}\n{}",
@@ -322,6 +473,12 @@ mod enabled {
             rows.push((
                 copy("Statement importer", "账单导入器").into(),
                 importer.extensions.join(", "),
+            ));
+        }
+        for service in &manifest.services {
+            rows.push((
+                copy("Read-only service", "只读服务").into(),
+                format!("{} · v{}", service.label, service.version),
             ));
         }
         if !manifest.subscriptions.is_empty() {
@@ -841,7 +998,12 @@ mod enabled {
                 }
             ));
         }
-        labels.join(" · ")
+        labels.extend(dep.services.iter().map(service_description));
+        labels.join(if dep.services.is_empty() {
+            " · "
+        } else {
+            "\n\n"
+        })
     }
     fn pair_review(p: &Prepared, selected: Signal<Vec<String>>) -> AnyElement {
         let kept = p.retained_pairs();
@@ -851,10 +1013,10 @@ mod enabled {
             .children((!kept.is_empty()).then(||detail_kit::facts(copy("Existing shared access","已有共享授权"),kept.into_iter().map(|(dep,on)|(format!("{} · {}",read_label(&dep),pair_scope(&dep)),if on{copy("Keep allowed","继续允许").into()}else{copy("Keep revoked","继续撤销").into()})).collect())))
             .children((!removed.is_empty()).then(||detail_kit::facts(copy("Removed shared access","移除共享授权"),removed.into_iter().map(|dep|(format!("{} · {}",read_label(&dep),pair_scope(&dep)),copy("No access","不再访问").into())).collect())))
             .children((!added.is_empty()).then(||detail_kit::group(copy("New shared access","新增共享授权"),view().gap_2()
-                .child(text(copy("Only explicitly selected extension pairs can share these named data. Disabled by default.","仅你明确选择的扩展对可共享这些指定数据，默认关闭。")).typo(Type::Subhead).text_color(color::MUTED))
+                .child(text(copy("Only explicitly selected extension pairs can share these declared data and services. Disabled by default.","仅你明确选择的扩展对可共享这些指定数据和服务，默认关闭。")).typo(Type::Subhead).text_color(color::MUTED))
                 .children(added.into_iter().map(move|dep|{
                     let provider=dep.provider.clone();let read=provider.clone();let write=provider.clone();let label=read_label(&dep);
-                    view().gap_1().child(hairline(0.0)).child(if extensions::get(&provider).is_some(){bound_switch(move||selected.with(|values|values.contains(&read)),move|on|selected.update(|values|{values.retain(|old|old!=&write);if on{values.push(write.clone());}}),move||label.clone().into()).into_element()}else{text(format!("{label} · {}",copy("Provider not installed","未安装提供方"))).typo(Type::Body).text_color(color::MUTED).into_element()}).child(text(pair_scope(&dep)).typo(Type::Subhead).text_color(color::MUTED))
+                    view().gap_1().child(hairline(0.0)).child(if extensions::get(&provider).is_some(){bound_switch(move||selected.with(|values|values.contains(&read)),move|on|selected.update(|values|{values.retain(|old|old!=&write);if on{values.push(write.clone());}}),move||label.clone().into()).into_element()}else{text(format!("{label} · {}",copy("Provider not installed","未安装提供方"))).typo(Type::Body).text_color(color::MUTED).into_element()}).child(text(pair_scope(&dep)).typo(Type::Subhead).text_color(color::MUTED)).children(service_dependency_issue(&dep).map(|reason| text(reason).typo(Type::Subhead).text_color(color::MUTED)))
                 })))))
             .into_element()
     }
@@ -931,6 +1093,9 @@ mod enabled {
                                     .typo(Type::Subhead)
                                     .text_color(color::MUTED),
                             )
+                            .children(service_dependency_issue(&dep).map(|reason| {
+                                text(reason).typo(Type::Subhead).text_color(color::MUTED)
+                            }))
                     },
                 )),
             )
@@ -984,6 +1149,15 @@ mod enabled {
                     )
                 })
             })
+            .chain(package.service_samples.iter().map(|sample| {
+                format!(
+                    "{} · {} v{} · {}",
+                    copy("Service sample", "服务样例"),
+                    sample.id,
+                    sample.version,
+                    serde_json::to_string(&sample.expected).unwrap_or_default()
+                )
+            }))
             .chain(package.event_samples.iter().flat_map(|sample| {
                 sample.expected.suggestions.iter().map(|suggestion| {
                     format!(
@@ -1202,7 +1376,7 @@ mod enabled {
                 view().children((!rows.is_empty()).then(|| detail_kit::facts(copy("Published facts", "公开的事实"), rows)))
             }))
             .child(detail_kit::facts(copy("Compatibility and tests", "兼容与测试"), vec![(copy("Host API", "宿主 API").into(), format!("v{}", manifest.api)), (copy("Contract check", "契约检查").into(), if ext.check_failed { copy("Failed", "未通过").into() } else if ext.ready { copy("Passed", "通过").into() } else { copy("Checked on enabling", "启用时检查").into() })]))
-            .children((!manifest.slots.is_empty() || manifest.importer.is_some() || manifest.import_committed || !manifest.subscriptions.is_empty() || manifest.statement_enricher || !manifest.tools.is_empty()).then(|| detail_kit::facts(copy("Budget", "预算"), vec![(copy("Time per call", "单次运行时间").into(), format!("{} ms", limits.run_budget.as_millis())), (copy("Memory", "内存").into(), format!("{} MB", limits.memory_bytes / (1024 * 1024)))])))
+            .children((!manifest.slots.is_empty() || manifest.importer.is_some() || manifest.import_committed || !manifest.subscriptions.is_empty() || !manifest.services.is_empty() || manifest.statement_enricher || !manifest.tools.is_empty()).then(|| detail_kit::facts(copy("Budget", "预算"), vec![(copy("Time per call", "单次运行时间").into(), format!("{} ms", limits.run_budget.as_millis())), (copy("Memory", "内存").into(), format!("{} MB", limits.memory_bytes / (1024 * 1024)))])))
             .children(manifest.slots.contains(&Slot::Settings).then(||crate::ui::ext_view::mounted_slot(Slot::Settings,||navi_extensions::Scope::Settings,Some(id.clone()))))
             .child(dynamic(move || version_history(version_id.clone(), ui)))
             .child(dynamic(move || {
@@ -1328,6 +1502,8 @@ mod enabled {
             "model-review-discarded" => copy("Event review discarded", "丢弃事件解读"),
             "model-review-failed" => copy("Event review failed", "事件解读失败"),
             "model-review-completed" => copy("Event review completed", "事件解读完成"),
+            "service-ran" => copy("Read-only service evaluated", "已执行只读服务"),
+            "service-failed" => copy("Read-only service failed", "只读服务执行失败"),
             "foreground-ran" => copy("Foreground event checked", "已检查前台事件"),
             "foreground-failed" => copy("Foreground event failed", "前台事件处理失败"),
             "foreground-dismissed" => copy("Event suggestion dismissed", "已关闭事件建议"),

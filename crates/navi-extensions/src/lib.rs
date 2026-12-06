@@ -27,6 +27,7 @@ mod record_query;
 mod records;
 #[cfg(feature = "runtime")]
 mod reply;
+mod service;
 mod view;
 
 pub use actions::{
@@ -82,6 +83,10 @@ pub use records::{
 };
 #[cfg(feature = "runtime")]
 pub use reply::Reply;
+pub use service::{
+    MAX_SERVICE_FIELDS, MAX_SERVICE_OBJECT_BYTES, MAX_SERVICE_SAMPLES, MAX_SERVICES, ServiceCall,
+    ServiceCallResult, ServiceSample, ServiceSource, ServiceSourceData, ServiceSpec,
+};
 pub use view::{
     BarItem, Control, ControlBinding, ControlOption, ControlSpec, ControlValue, FlowLink, FlowNode,
     Item, Slot, SparkPoint, View,

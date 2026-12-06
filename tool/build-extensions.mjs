@@ -78,7 +78,8 @@ for (const name of requested.length ? requested : packages) {
     manifest.import_committed ||
     manifest.statement_enricher ||
     manifest.tools?.length ||
-    manifest.subscriptions?.length;
+    manifest.subscriptions?.length ||
+    manifest.services?.length;
   const ts = existsSync(join(cwd, "index.ts"));
   const tsx = existsSync(join(cwd, "index.tsx"));
   let script = "";

@@ -428,6 +428,7 @@ fn extension_flow() -> Option<AnyElement> {
                                 Permission::ReadPortfolioHistory
                                 | Permission::ReadRecords
                                 | Permission::ObserveEvents
+                                | Permission::PublishServices
                                 | Permission::ProposeRecords => {
                                     return crate::pages::extensions_page::permission_description(
                                         e.manifest(),
@@ -483,7 +484,21 @@ fn extension_flow() -> Option<AnyElement> {
                         let name = crate::data::extensions::get(&pair.dependency.provider)
                             .map(|ext| ext.manifest().name.clone())
                             .unwrap_or(pair.dependency.provider);
-                        grants.push(format!("{} {name}", copy("Shared read from", "共享读取自")));
+                        let services = pair
+                            .dependency
+                            .services
+                            .iter()
+                            .map(|service| format!("{} v{}", service.id, service.version))
+                            .collect::<Vec<_>>();
+                        grants.push(if services.is_empty() {
+                            format!("{} {name}", copy("Shared read from", "共享读取自"))
+                        } else {
+                            format!(
+                                "{} {name} · {}",
+                                copy("Shared service from", "共享服务来自"),
+                                services.join(", ")
+                            )
+                        });
                     }
                     (
                         e.manifest().name.clone(),

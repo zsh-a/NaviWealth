@@ -6,7 +6,7 @@ use crate::{
     nav::{self, Route},
 };
 use jiff::civil::Date;
-use navi_extensions::{AssetTool, Command, Inputs, Manifest, PrivateDatabase, Query};
+use navi_extensions::{AssetTool, Command, Inputs, Manifest, PrivateDatabase, Query, ServiceCall};
 use navi_finance::{account::Account, review};
 use serde_json::{Value, json};
 
@@ -74,13 +74,35 @@ fn propose_records(extension: &str, records: &[Value]) -> Result<(), String> {
 
 /// Domain-neutral dispatch boundary for the interaction loop. Adding a
 /// capability does not add a new scheduling, lifetime or UI action path.
-pub(super) fn query(
+pub(super) async fn query(
     query: &Query,
     manifest: &Manifest,
     inputs: &Inputs,
     private: Option<&PrivateDatabase>,
+    providers: &[super::services::ProviderSnapshot],
+    shared_grants: &[String],
 ) -> Result<Value, String> {
     match query {
+        Query::ServiceCall {
+            provider,
+            service,
+            version,
+            input,
+        } => {
+            super::services::run(
+                ServiceCall {
+                    provider: provider.clone(),
+                    service: service.clone(),
+                    version: version.clone(),
+                    input: input.clone(),
+                },
+                manifest,
+                &inputs.scope,
+                providers,
+                shared_grants,
+            )
+            .await
+        }
         Query::PrivateRows {
             table,
             index,

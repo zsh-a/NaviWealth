@@ -394,6 +394,8 @@ handler fallback:
 | `{type:"import-committed",input}` | Receipt-bound suggestions |
 | `{type:"statement-enrichment",input}` | Checked row enrichment |
 | `{type:"assistant-tool",id,api}` | Read-only text and facts |
+| `{type:"foreground-event",event}` | Inert receipt-bound suggestions |
+| `{type:"service",id,version,input,source}` | Checked read-only scalar object |
 
 The host requires the scope to match the declared slot and accepts views only
 for that slot. The native Review mount supplies the selected date range, the account and money
@@ -501,6 +503,52 @@ stale review leaves the current revision untouched. Only after commit is
 the staged host revision activated; previous run results are invalidated.
 An update preserves the current enabled/disabled state. Reusing a current
 version label or importing an archived version cannot replace that revision.
+
+### Versioned extension services
+
+`publish-services` (default-off) accompanies `manifest.services`. Each
+`ServiceSpec` identifies a service (`id`, exact semantic `version`, `label`)
+with at most 16 typed scalar fields per input/output object (text, safe
+integer, boolean, civil day, exact decimal string; optional fields may be
+null/absent) and a 4 KiB limit on each object. The consumer's
+`dependencies[].services` repeats the full expected declarations; one explicit
+reader/provider pair decision covers those exact contracts and existing named
+facts/record kinds. Changing a declaration or its projection requires review
+of the changed grant. Missing, revoked, disabled or incompatible providers
+suspend the reader. The package sample check exercises each service separately.
+
+A service query is `{type:"service-call",provider,service,version,input}`
+and its matching query result is `{provider,service,version,input,value}`.
+Caller parameters and output fields are bounded to the declared scalar shape;
+the result echoes the exact request. `handle({type:"service",id,version,input,
+source})` on the provider receives a frozen request, no `api`, no raw native
+data and no ambient storage. Its return is exactly the output object; it
+cannot return views, write data or dispatch effects.
+
+An optional `source` declares a specific own private `table`, `index`,
+parameter bindings (table field to input field), projected `fields`, page
+`limit` (1–16) and `descending`. The host queries that index prefix on an
+immutable validated private namespace and passes `{total,items}`; `items`
+contains only the selected field maps without row IDs. A pure service receives
+null source. Dated tables also declare `day_field` bound to a required day
+input; Review calls constrain day parameters to the selected interval. The
+returned count is complete even when the projection is bounded. A caller
+never receives the source rows directly. The current service capability is
+pure calculation and private-table projection; native reads still occur
+through the reader's own scoped grants, not a provider's ambient API.
+
+The service request consumes one of the four Query rounds. The provider's
+package revision, publishing grant, exact contract, private namespace and
+reader's pair and mount lease are checked before dispatch and before the
+reply can continue the caller. Provider data changes invalidate old reader
+results and trigger current mounted refreshes. No nested service calls;
+provider failure remains isolated and evaluated through the existing limits.
+Schema 36 marks the new persisted service/pair wire contract; the existing
+`ext_pair_grants` stores the exact dependency declaration. Backups validate
+that the saved pair equals the reader's declaration and preserve revoked
+publishing decisions. Incompatible provider versions remain dormant rather
+than authorizing another contract. Service evaluation activity is audited
+without retaining input or output values.
 
 ### Foreground event subscriptions
 
@@ -686,17 +734,20 @@ the sleep summaries.
 ### Pair-granted composition
 
 A reader declares `dependencies` by provider id, exact fact ids, exact
-record-kind ids and, for records, a required `events_days` from 1 to 366.
+record-kind ids and/or exact service contracts. For records a required
+`events_days` from 1 to 366 applies.
 This range includes today (1 means today only) and intersects the selected
 Review period. There are no wildcards or global cross-extension grants.
 Each declared reader/provider pair has a separate owner switch, off by
 default, shown on the reader and provider detail pages. Updates retain a
-decision only for an identical declaration; a changed list or date range
-requires a fresh explicit choice. Missing providers are allowed as suspended
+decision only for an identical declaration; a changed list, date range or
+service contract requires a fresh explicit choice. Missing providers are allowed as suspended
 dependencies; cyclic installed graphs are rejected.
 
 The snapshot contains only the provider identity/version, requested
 published facts and requested record definitions with typed dated values.
+Service-only dependencies retain the provider identity/version but expose no
+source rows through this snapshot; typed `service-call` is the separate query.
 `api.query.sharedFacts(provider)`, `sharedEvents(provider, kindId)`,
 `sharedKind(provider, kindId)` and `sharedSource(provider)` expose that
 read-only snapshot. Provider publication must be granted and the exact fact
@@ -707,8 +758,8 @@ kind, raw ledger row or model credential enters the snapshot. Package sample
 contracts use only declared, typed `inputs.shared` sample rows.
 
 Dependencies are required for script contributions. Missing access, a
-disabled/uninstalled provider, unpublished fact or incompatible kind
-suspends the dependent slot without counting as a script failure. The host
+disabled/uninstalled provider, unpublished fact, incompatible kind or
+unavailable exact service contract suspends the dependent slot without counting as a script failure. The host
 verifies the provider's installed revision and exact kind shape again.
 The app checks the dependency snapshot before dispatch, result acceptance
 and rendering, including transitively dependent providers, so revoked or

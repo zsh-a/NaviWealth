@@ -919,7 +919,7 @@ contract previews and encrypted backup/restore remain part of the baseline.
 | Private data | Namespaced JSON, typed event records, declared private tables with logical composite indexes, typed bounded queries, atomic batches and non-destructive schema migration, compatible rollback, backup/export/restore | Evaluate physical-index storage if device measurements require larger namespaces; general structured shared-record composition |
 | Events | UI/action/query-result, specialized import hook, six typed foreground subscriptions with independent grants and receipt-bound private-data suggestion review | General business-draft suggestion actions, further consumers of the unified registry |
 | AI and external effects | AI package proposals, read-only extension assistant tools, specific event model review and picked-file readers | General model effects and allowed foreground network/file capability contracts |
-| Services | Pair-granted published facts and selected record kinds | Callable typed, versioned services with dependency resolution |
+| Services | Pair-granted published facts and selected record kinds; exact versioned service contracts, typed callers, read-only pure/private-table projections and freshness checks | Broader scoped service sources and deeper composition when justified by feature consumers |
 | Package management | Manifest/sample checks, modular TypeScript authoring with locked formatter/linter/compiler/linker checks, install, grants, update, rollback, disable, uninstall, audit and encrypted backup | Integrated visual preview/reload diagnostics and service contracts |
 | Feature migration | Three selectable first-party tab providers and existing contribution packages | Complete default first-party implementations for Assets, Review, Today, Records and existing in-scope feature workflows |
 
@@ -1012,6 +1012,21 @@ cursor persistence and restore protection. Both client configurations passed
 strict Clippy. All fourteen generated installers passed TypeScript quality and
 freshness checks.
 
+The service-composition increment adds exact versioned input/output/source
+contracts, the default-off `publish-services` grant and the existing exact
+reader/provider pair decision. A typed service query runs a read-only handler
+on caller parameters and an optional bounded private-table projection. Schema
+36 marks the persisted contract changes. Checklist 1.1.0 publishes exact
+per-day/status counts from its unchanged private schema; the separate
+Checklist Review consumes them without receiving item identities or titles.
+The kernel passed 87 runtime and 57 no-runtime tests, and the client library
+plus eight affected integration suites passed 250 tests (three ignored).
+The default database suite passed 31 tests. The flows cover both grants,
+private projection, selected Review dates, reactive provider freshness,
+version mismatch and rollback/reapproval, and tampered backup pair rejection.
+Strict Clippy passed in both configurations; all fifteen installers passed
+the TypeScript quality and freshness checks.
+
 The first native R4 slice (2026-12-05) ran on the QuickJS already embedded in
 NSH's hosts (`quickjs-jit` 0.14.2), so the app links one engine. Emulator
 (Android 16, x86_64) evidence for that slice: crate tests on device, sandbox
@@ -1068,9 +1083,9 @@ AI authoring description, permissions and integration tests.
    measurement and missing-data semantics, hardware connections and Undo.
    Exit: Today and Records can use accepted extension providers for their full
    product questions; no record kind or pending draft disappears or duplicates.
-5. **Complete composition, AI and Review.** Build versioned typed service
-   declarations and read-only service calls over the existing pair-grant
-   model; add consent-bound, cancellable general AI effects and the allowed
+5. **Complete composition, AI and Review.** Versioned typed declarations and
+   read-only service calls over the existing pair-grant model are implemented.
+   Add consent-bound, cancellable general AI effects and the allowed
    foreground network/file capabilities through native transport. Complete the
    first-party Review provider for finance, health, events, notes, charts and
    AI reading. Exit: composed figures match complete domain periods, missing

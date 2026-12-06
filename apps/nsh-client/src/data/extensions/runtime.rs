@@ -4,7 +4,7 @@
 //! result before it becomes visible.
 use super::{
     activity_changed, audit, clock, disable, effects, get, host, installed, pairs, revision,
-    save_storage, storage, tasks, with_db,
+    save_storage, services, storage, tasks, with_db,
 };
 use crate::{data::ext_inputs, domain::meal::Day};
 use navi_extensions::{
@@ -25,6 +25,7 @@ struct RunKey {
     grants: Vec<Permission>,
     native: NativeInputs,
     private: Result<Option<Rc<PrivateDatabase>>, String>,
+    services: Result<Vec<services::ProviderSnapshot>, String>,
 }
 /// Native query dependencies are independent of the projected JS input.
 /// Retaining Rc snapshots is cheap and catches category-only edits, net-zero
@@ -407,6 +408,7 @@ fn request(slot: Slot, scope: Scope, only: Option<&str>, mount: Option<MountedSl
             inputs,
             native: native_inputs(&ext, &scope),
             private: private_snapshot(&ext),
+            services: services::snapshot(ext.manifest()),
             grants: ext.granted,
         };
         untracked(|| enqueue(id, slot, key, mount.clone()));
@@ -478,6 +480,7 @@ fn matches_current(ext: &super::Extension, work: &Work) -> bool {
     if ext.granted != work.key.grants
         || native_inputs(ext, &work.key.inputs.scope) != work.key.native
         || private_snapshot(ext) != work.key.private
+        || services::snapshot(ext.manifest()) != work.key.services
     {
         return false;
     }
@@ -644,6 +647,12 @@ fn dispatch(id: &str) {
         finish(&work);
         return;
     }
+    let Ok(providers) = work.key.services.clone() else {
+        audit(id, "effect-failed");
+        restore_action_view(&work);
+        finish(&work);
+        return;
+    };
     let Ok(database) = work.key.private.clone() else {
         audit(id, "private-data-failed");
         restore_action_view(&work);
@@ -743,7 +752,23 @@ fn dispatch(id: &str) {
                                 break;
                             }
                             reads += 1;
-                            match effects::query(&query, &manifest, &inputs, database.as_deref()) {
+                            let result = effects::query(
+                                &query,
+                                &manifest,
+                                &inputs,
+                                database.as_deref(),
+                                &providers,
+                                &shared_grants,
+                            )
+                            .await;
+                            // A service query crosses a worker await. The
+                            // reader lease, exact source snapshot and all
+                            // pair/provider revisions must still authorize it
+                            // before any result reaches the next sandbox.
+                            if !valid(&work) {
+                                break;
+                            }
+                            match result {
                                 Ok(value) => {
                                     event = Some(Interaction::QueryResult {
                                         id,
@@ -1104,6 +1129,7 @@ pub(super) fn published_facts_checked(
             || revision(id) != work.lifecycle
             || work.key.native != native_inputs(&ext, scope)
             || work.key.private != private_snapshot(&ext)
+            || work.key.services != services::snapshot(ext.manifest())
     }) {
         return None;
     }
@@ -1325,6 +1351,7 @@ mod tests {
                 grants: Vec::new(),
                 native: NativeInputs::default(),
                 private: Ok(None),
+                services: Ok(Vec::new()),
             },
             lifecycle: revision("reader"),
             ticket: next_ticket(),
@@ -1608,6 +1635,7 @@ mod tests {
                 grants: ext.granted.clone(),
                 native: native_inputs(&ext, &scope),
                 private: private_snapshot(&ext),
+                services: services::snapshot(ext.manifest()),
             };
             let work = Work {
                 id: "native-freshness".into(),
@@ -1660,6 +1688,186 @@ mod tests {
             "source publication invalidates an equal-valued result"
         );
         text("Native effect snapshots invalidate stale results")
+    }
+
+    #[component]
+    fn ServiceProbe() -> impl IntoElement {
+        use navi_extensions::{PrivateOperation, PrivateRow};
+        use serde_json::json;
+        super::super::db::open().unwrap();
+        reset();
+        tasks::mark_root();
+        let status = signal("Waiting");
+        spawn(async move {
+            let spec = json!({
+                "id":"count-by-day","version":"1.0.0","label":"Count by day",
+                "input":[{"name":"day","type":"day"}],
+                "output":[{"name":"count","type":"integer"}],
+                "source":{"table":"entries","index":"by-day","bind":{"day":"day"},
+                    "fields":["amount"],"limit":1,"descending":false,"day_field":"day"}
+            });
+            let provider = Package::parse(json!({
+                "manifest":{"id":"service-provider","name":"Service provider","version":"1","api":"2",
+                    "slots":[],"permissions":["publish-services"],"services":[spec.clone()],
+                    "private_data":{"version":1,"tables":[{
+                        "name":"entries","fields":[{"name":"day","type":"day"},{"name":"amount","type":"integer"},{"name":"secret","type":"text"}],
+                        "indexes":[{"name":"by-day","fields":["day"]}]
+                    }]}},
+                "script":r#"function handle(request) {
+                    if (request.type !== 'service' || Object.keys(request).sort().join(',') !== 'id,input,source,type,version') throw new Error('ambient request');
+                    if (request.source.items.some(row => Object.keys(row).join(',') !== 'amount')) throw new Error('hidden private data');
+                    return {count:request.source.total};
+                }"#,
+                "service_samples":[{"id":"count-by-day","version":"1.0.0","input":{"day":"2026-12-06"},
+                    "source":{"total":1,"items":[{"amount":1}]},"expected":{"count":1}}]
+            }).to_string().as_bytes()).unwrap();
+            let reader = Package::parse(json!({
+                "manifest":{"id":"service-reader","name":"Service reader","version":"1","api":"2",
+                    "slots":["today-cards","review-sections"],"permissions":["publish-facts"],
+                    "dependencies":[{"provider":"service-provider","services":[spec]}]},
+                "script":r#"function handle({slot,api}) {
+                    const day = api.scope.type==='review' ? api.scope.to : api.today;
+                    if (api.event?.type==='query-result') {
+                        const reply=api.event.value;
+                        if (reply.provider!=='service-provider' || reply.service!=='count-by-day' ||
+                            reply.version!=='1.0.0'||reply.input.day!==day) throw new Error('wrong echo');
+                        return {views:[{slot,view:{type:'text',text:'Count '+reply.value.count}}],
+                            facts:[{id:'count',label:'Count',value:reply.value.count}]};
+                    }
+                    return {effect:{type:'query',id:'count',query:{type:'service-call',
+                        provider:'service-provider',service:'count-by-day',version:'1.0.0',input:{day}}}};
+                }"#
+            }).to_string().as_bytes()).unwrap();
+            let schema = provider.manifest.private_data.clone().unwrap();
+            super::super::activate(provider.clone()).await.unwrap();
+            super::super::activate(reader.clone()).await.unwrap();
+            let extension = |package: Package, granted: Vec<Permission>| super::super::Extension {
+                package: Rc::new(package),
+                enabled: true,
+                ready: true,
+                granted,
+                check_failed: false,
+            };
+            super::super::registry().set(super::super::Registry(vec![
+                extension(provider.clone(), Vec::new()),
+                extension(reader.clone(), vec![Permission::PublishFacts]),
+            ]));
+            let dependency = reader.manifest.dependencies[0].clone();
+            with_db(|db| {
+                super::super::private_data::install(db, "service-provider", None, Some(&schema))
+                    .unwrap();
+                pairs::store_decisions(db, "service-reader", &[(dependency.clone(), true)])
+            })
+            .unwrap();
+            let today = clock::today();
+            let yesterday = today.plus_days(-1);
+            let load = || super::super::private_data::load("service-provider", &schema).unwrap();
+            let insert = |id: &str, day: Day| PrivateOperation::Insert {
+                table: "entries".into(),
+                row: PrivateRow {
+                    id: id.into(),
+                    values: json!({"day":day.to_string(),"amount":1,"secret":"not granted"})
+                        .as_object()
+                        .unwrap()
+                        .clone(),
+                },
+            };
+            let save = |ops: &[PrivateOperation]| {
+                let before = load();
+                let next = before.transact(ops).unwrap();
+                super::super::private_data::commit("service-provider", &before, &next).unwrap();
+            };
+            save(&[
+                insert("one", today),
+                insert("two", today),
+                insert("older", yesterday),
+            ]);
+            assert!(
+                pairs::snapshot(&reader.manifest, &Scope::Today).is_none(),
+                "pair approval alone does not enable publication"
+            );
+            super::super::set_granted("service-provider", Permission::PublishServices, true)
+                .unwrap();
+            let shared = pairs::snapshot(&reader.manifest, &Scope::Today).unwrap();
+            assert_eq!(shared.len(), 1);
+            assert!(shared[0].facts.is_empty() && shared[0].records.is_empty());
+            let mounted = MountedSlot::new(|| Scope::Today, || true);
+            let watch = mounted.clone();
+            effect(move || watch.refresh(Slot::TodayCards, Some("service-reader")));
+            let text_is = |slot, scope: &Scope, expected: &str| {
+                scoped_views(slot, scope, Some("service-reader"))
+                    .iter()
+                    .any(|(_, _, view)| matches!(view,View::Text{text,..} if text==expected))
+            };
+            let wait_count = |count: i64| async move {
+                let expected = format!("Count {count}");
+                for _ in 0..100 {
+                    if text_is(Slot::TodayCards, &Scope::Today, &expected) {
+                        return;
+                    }
+                    timer(std::time::Duration::from_millis(10)).await;
+                }
+                panic!("service view did not settle at count {count}");
+            };
+            wait_count(2).await;
+            let old = QUEUE.with(|q| {
+                q.borrow()
+                    .latest
+                    .get(&("service-reader".into(), Slot::TodayCards))
+                    .unwrap()
+                    .clone()
+            });
+            assert!(valid(&old));
+            assert_eq!(
+                published_facts("service-reader", &Scope::Today, &shared)[0].value,
+                2
+            );
+            save(&[insert("three", today)]);
+            // No reactive publication yet. Both accepted output and facts
+            // must already be invalid when the durable provider data changes.
+            assert!(!valid(&old));
+            assert!(published_facts_checked("service-reader", &Scope::Today, &shared).is_none());
+            storage_changed("service-provider");
+            wait_count(3).await;
+            let review = Scope::Review {
+                from: yesterday.to_string(),
+                to: yesterday.to_string(),
+            };
+            request_slot(Slot::ReviewSections, review.clone(), Some("service-reader"));
+            settled("service-reader").await;
+            assert!(text_is(Slot::ReviewSections, &review, "Count 1"));
+
+            let mut wrong = provider.clone();
+            wrong.manifest.services[0].label = "Changed contract".into();
+            super::super::registry().update(|r| r.0[0].package = Rc::new(wrong));
+            assert!(pairs::snapshot(&reader.manifest, &Scope::Today).is_none());
+            assert!(
+                scoped_views(Slot::TodayCards, &Scope::Today, Some("service-reader")).is_empty()
+            );
+            super::super::registry().update(|r| r.0[0].package = Rc::new(provider));
+            pairs::set_pair_granted("service-reader", &dependency, false).unwrap();
+            assert!(pairs::snapshot(&reader.manifest, &Scope::Today).is_none());
+            assert!(
+                scoped_views(Slot::TodayCards, &Scope::Today, Some("service-reader")).is_empty()
+            );
+            pairs::set_pair_granted("service-reader", &dependency, true).unwrap();
+            wait_count(3).await;
+            super::super::set_granted("service-provider", Permission::PublishServices, false)
+                .unwrap();
+            assert!(pairs::snapshot(&reader.manifest, &Scope::Today).is_none());
+            assert!(
+                scoped_views(Slot::TodayCards, &Scope::Today, Some("service-reader")).is_empty()
+            );
+            mounted.dispose();
+            status.set("Service query snapshots checked");
+        });
+        text(move || status.get())
+    }
+
+    #[test]
+    fn service_queries_require_exact_pairs_and_refresh_current_provider_snapshots() {
+        let mut app = Headless::start(EngineConfig::new(Root::of::<ServiceProbe>())).unwrap();
+        app.wait_for("Service query snapshots checked").unwrap();
     }
 
     #[test]

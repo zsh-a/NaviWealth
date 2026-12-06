@@ -5,7 +5,8 @@
 use std::{collections::HashMap, sync::mpsc, thread, time::Instant};
 
 use crate::{
-    ForegroundEvent, ForegroundOutput, Interaction, Slot,
+    ForegroundEvent, ForegroundOutput, Interaction, ServiceCall, ServiceCallResult,
+    ServiceSourceData, ServiceSpec, Slot,
     engine::{Limits, Sandbox},
     error::ExtError,
     io::{Inputs, Outputs, Scope},
@@ -57,6 +58,15 @@ enum Job {
         event: ForegroundEvent,
         granted: Vec<Permission>,
         reply: Sender<Result<ForegroundOutput, ExtError>>,
+    },
+    RunService {
+        reader: String,
+        call: ServiceCall,
+        scope: Scope,
+        source: Option<ServiceSourceData>,
+        provider_grants: Vec<Permission>,
+        shared_grants: Vec<String>,
+        reply: Sender<Result<ServiceCallResult, ExtError>>,
     },
     EnrichStatement {
         id: String,
@@ -280,6 +290,30 @@ impl Host {
         rx
     }
 
+    /// Execute one declared provider service under the current owner-approved
+    /// pair. Only validated input and source projections enter the sandbox.
+    pub fn run_service(
+        &self,
+        reader: &str,
+        call: ServiceCall,
+        scope: Scope,
+        source: Option<ServiceSourceData>,
+        provider_grants: &[Permission],
+        shared_grants: &[String],
+    ) -> Reply<Result<ServiceCallResult, ExtError>> {
+        let (reply, rx) = reply::channel();
+        let _ = self.jobs.send(Job::RunService {
+            reader: reader.into(),
+            call,
+            scope,
+            source,
+            provider_grants: provider_grants.to_vec(),
+            shared_grants: shared_grants.to_vec(),
+            reply,
+        });
+        rx
+    }
+
     pub fn enrich_statement(
         &self,
         id: &str,
@@ -327,6 +361,15 @@ fn dependencies_available(
             shared_grants.contains(&dep.provider)
                 && installed.get(&dep.provider).is_some_and(|provider| {
                     provider.failures < DISABLE_AFTER
+                        && (dep.services.is_empty()
+                            || (provider
+                                .manifest
+                                .permissions
+                                .contains(&Permission::PublishServices)
+                                && dep
+                                    .services
+                                    .iter()
+                                    .all(|spec| provider.manifest.services.contains(spec))))
                         && inputs.shared.iter().any(|input| {
                             input.provider == dep.provider
                                 && input.version == provider.manifest.version
@@ -503,6 +546,68 @@ fn serve(inbox: mpsc::Receiver<Job>, limits: Limits) {
                 let result =
                     run_foreground_event(&ext.manifest, &ext.script, &event, &granted, limits);
                 reply.send(action_result(ext, result));
+            }
+            Job::RunService {
+                reader,
+                call,
+                scope,
+                source,
+                provider_grants,
+                shared_grants,
+                reply,
+            } => {
+                let Some(reader) = installed.get(&reader) else {
+                    reply.send(Err(ExtError::NotInstalled));
+                    continue;
+                };
+                if reader.failures >= DISABLE_AFTER || !shared_grants.contains(&call.provider) {
+                    reply.send(Err(ExtError::DependencyUnavailable));
+                    continue;
+                }
+                let expected = match call.check(&reader.manifest, &scope) {
+                    Ok(spec) => spec.clone(),
+                    Err(error) => {
+                        reply.send(Err(ExtError::InvalidInput(error)));
+                        continue;
+                    }
+                };
+                let Some(provider) = installed.get_mut(&call.provider) else {
+                    reply.send(Err(ExtError::DependencyUnavailable));
+                    continue;
+                };
+                if provider.failures >= DISABLE_AFTER {
+                    reply.send(Err(ExtError::Disabled));
+                    continue;
+                }
+                if !provider.manifest.services.contains(&expected) {
+                    reply.send(Err(ExtError::DependencyUnavailable));
+                    continue;
+                }
+                if !provider
+                    .manifest
+                    .permissions
+                    .contains(&Permission::PublishServices)
+                    || !provider_grants.contains(&Permission::PublishServices)
+                {
+                    reply.send(Err(ExtError::CapabilityUnavailable));
+                    continue;
+                }
+                let result = execute_service(
+                    &provider.manifest,
+                    &provider.script,
+                    &expected,
+                    &call.input,
+                    source.as_ref(),
+                    limits,
+                )
+                .map(|value| ServiceCallResult {
+                    provider: call.provider,
+                    service: call.service,
+                    version: call.version,
+                    input: call.input,
+                    value,
+                });
+                reply.send(action_result(provider, result));
             }
             Job::EnrichStatement {
                 id,
@@ -810,6 +915,12 @@ enum ScriptRequest<'a> {
     ForegroundEvent {
         event: &'a ForegroundEvent,
     },
+    Service {
+        id: &'a str,
+        version: &'a str,
+        input: &'a serde_json::Map<String, serde_json::Value>,
+        source: Option<&'a ServiceSourceData>,
+    },
     StatementEnrichment {
         input: &'a crate::EnrichmentInput,
     },
@@ -918,6 +1029,31 @@ fn run_foreground_event(
         serde_json::from_str(&out).map_err(|error| ExtError::InvalidOutput(error.to_string()))?;
     output.check(manifest).map_err(ExtError::InvalidOutput)?;
     Ok(output)
+}
+fn execute_service(
+    manifest: &Manifest,
+    script: &str,
+    spec: &ServiceSpec,
+    input: &serde_json::Map<String, serde_json::Value>,
+    source: Option<&ServiceSourceData>,
+    limits: Limits,
+) -> Result<serde_json::Map<String, serde_json::Value>, ExtError> {
+    spec.check_source_data(manifest.private_data.as_ref(), input, source)
+        .map_err(ExtError::InvalidInput)?;
+    let out = invoke(
+        script,
+        ScriptRequest::Service {
+            id: &spec.id,
+            version: &spec.version,
+            input,
+            source,
+        },
+        limits,
+    )?;
+    let value: serde_json::Map<String, serde_json::Value> =
+        serde_json::from_str(&out).map_err(|error| ExtError::InvalidOutput(error.to_string()))?;
+    spec.check_output(&value).map_err(ExtError::InvalidOutput)?;
+    Ok(value)
 }
 fn run_enricher(
     manifest: &Manifest,
@@ -1108,6 +1244,26 @@ fn check(package: &Package, limits: Limits) -> Result<Vec<Outputs>, ExtError> {
         {
             return Err(ExtError::InvalidOutput(
                 "foreground event sample contract did not match".into(),
+            ));
+        }
+    }
+    for sample in &package.service_samples {
+        let spec = manifest
+            .services
+            .iter()
+            .find(|spec| spec.id == sample.id && spec.version == sample.version)
+            .ok_or_else(|| ExtError::InvalidInput("sample for undeclared service".into()))?;
+        if execute_service(
+            manifest,
+            &package.script,
+            spec,
+            &sample.input,
+            sample.source.as_ref(),
+            limits,
+        )? != sample.expected
+        {
+            return Err(ExtError::InvalidOutput(
+                "service sample contract did not match".into(),
             ));
         }
     }
@@ -1412,6 +1568,184 @@ mod tests {
                 .unwrap(),
             Err(ExtError::Disabled)
         );
+    }
+
+    #[test]
+    fn service_only_dependencies_execute_exact_approved_contract_in_provider_sandbox() {
+        use serde_json::json;
+        let spec = json!({"id":"calculate","version":"1.0.0","label":"Calculate",
+            "input":[{"name":"n","type":"integer"}],"output":[{"name":"value","type":"integer"}]});
+        let provider_bundle = json!({
+            "manifest":{"id":"provider","name":"Provider","version":"1","api":"2","slots":[],
+                "permissions":["publish-services"],"services":[spec]},
+            "script":r#"
+                function handle(request) {
+                    if (request.type !== 'service' || Object.keys(request).sort().join(',') !== 'id,input,source,type,version'
+                        || request.source !== null || !Object.isFrozen(request.input) || request.id !== 'calculate'
+                        || request.version !== '1.0.0') throw new Error('wrong service envelope');
+                    if (request.input.n === -1) return {value:0,effect:{type:'command'}};
+                    return {value:request.input.n+1};
+                }"#,
+            "service_samples":[{"id":"calculate","version":"1.0.0","input":{"n":3},"expected":{"value":4}}]
+        });
+        let reader_bundle = json!({
+            "manifest":{"id":"reader","name":"Reader","version":"1","api":"2","slots":["extension-page"],
+                "dependencies":[{"provider":"provider","services":[spec]}]},
+            "script":r#"
+                function handle(request) {
+                    if (request.api.event?.type === 'query-result') {
+                        return {views:[{slot:request.slot,view:{type:'text',text:String(request.api.event.value.value.value)}}]};
+                    }
+                    return {effect:{type:'query',id:'service',query:{type:'service-call',provider:'provider',
+                        service:'calculate',version:'1.0.0',input:{n:3}}}};
+                }"#,
+            "samples":[{"slot":"extension-page","inputs":{"today":"2026-12-06","scope":{"type":"page"},"storage":{}},
+                "expected":{"effect":{"type":"query","id":"service","query":{"type":"service-call",
+                    "provider":"provider","service":"calculate","version":"1.0.0","input":{"n":3}}}}}]
+        });
+        let provider = Package::parse(provider_bundle.to_string().as_bytes()).unwrap();
+        let reader = Package::parse(reader_bundle.to_string().as_bytes()).unwrap();
+        let host = Host::start(Limits::default());
+        let call: ServiceCall =
+            serde_json::from_value(json!({"provider":"provider","service":"calculate",
+            "version":"1.0.0","input":{"n":3}}))
+            .unwrap();
+        let grants = [Permission::PublishServices];
+        let shared = ["provider".to_owned()];
+        let run = |call: ServiceCall,
+                   source: Option<ServiceSourceData>,
+                   provider_grants: &[Permission],
+                   shared_grants: &[String]| {
+            host.run_service(
+                "reader",
+                call,
+                Scope::Page,
+                source,
+                provider_grants,
+                shared_grants,
+            )
+            .wait()
+            .unwrap()
+        };
+        host.activate(reader).wait().unwrap().unwrap();
+        assert_eq!(
+            run(call.clone(), None, &grants, &shared),
+            Err(ExtError::DependencyUnavailable)
+        );
+        let mut mismatch = provider.clone();
+        mismatch.service_samples[0]
+            .expected
+            .insert("value".into(), json!(10));
+        assert!(matches!(
+            host.check(mismatch).wait().unwrap(),
+            Err(ExtError::InvalidOutput(_))
+        ));
+        host.activate(provider.clone()).wait().unwrap().unwrap();
+        for _ in 0..4 {
+            assert_eq!(
+                run(call.clone(), None, &grants, &[]),
+                Err(ExtError::DependencyUnavailable)
+            );
+            assert_eq!(
+                run(call.clone(), None, &[], &shared),
+                Err(ExtError::CapabilityUnavailable)
+            );
+        }
+        let mut wrong = call.clone();
+        wrong.version = "1.0.1".into();
+        assert!(matches!(
+            run(wrong, None, &grants, &shared),
+            Err(ExtError::InvalidInput(_))
+        ));
+        assert!(matches!(
+            run(
+                call.clone(),
+                Some(ServiceSourceData {
+                    total: 0,
+                    items: vec![]
+                }),
+                &grants,
+                &shared
+            ),
+            Err(ExtError::InvalidInput(_))
+        ));
+        let inputs = Inputs {
+            today: "2026-12-06".into(),
+            scope: Scope::Page,
+            shared: vec![crate::SharedInput {
+                provider: "provider".into(),
+                version: "1".into(),
+                facts: vec![],
+                records: vec![],
+            }],
+            ..Default::default()
+        };
+        let view = host
+            .run_scoped("reader", Slot::ExtensionPage, inputs.clone(), &[], &shared)
+            .wait()
+            .unwrap()
+            .unwrap();
+        assert!(matches!(
+            view.effect,
+            Some(crate::Effect::Query {
+                query: crate::Query::ServiceCall { .. },
+                ..
+            })
+        ));
+        let result = run(call.clone(), None, &grants, &shared).unwrap();
+        assert_eq!(result.provider, call.provider);
+        assert_eq!(result.service, call.service);
+        assert_eq!(result.version, call.version);
+        assert_eq!(result.input, call.input);
+        assert_eq!(result.value.get("value"), Some(&json!(4)));
+        let event = Interaction::QueryResult {
+            id: "service".into(),
+            query: crate::QueryKind::ServiceCall,
+            value: serde_json::to_value(&result).unwrap(),
+        };
+        let rendered = host
+            .run_interaction(
+                "reader",
+                Slot::ExtensionPage,
+                inputs.clone(),
+                &[],
+                &shared,
+                event,
+            )
+            .wait()
+            .unwrap()
+            .unwrap();
+        assert!(matches!(&rendered.views[0].view,View::Text{text} if text=="4"));
+
+        // An installed provider revision changing any contract field no
+        // longer satisfies the old exact reader pair, even with same ID/version.
+        let mut changed = provider.clone();
+        changed.manifest.services[0].label = "Different".into();
+        host.activate(changed).wait().unwrap().unwrap();
+        assert_eq!(
+            run(call.clone(), None, &grants, &shared),
+            Err(ExtError::DependencyUnavailable)
+        );
+        assert_eq!(
+            host.run_scoped("reader", Slot::ExtensionPage, inputs.clone(), &[], &shared)
+                .wait()
+                .unwrap(),
+            Err(ExtError::DependencyUnavailable)
+        );
+        host.activate(provider).wait().unwrap().unwrap();
+        let mut malformed = call.clone();
+        malformed.input.insert("n".into(), json!(-1));
+        for _ in 0..2 {
+            assert!(matches!(
+                run(malformed.clone(), None, &grants, &shared),
+                Err(ExtError::InvalidOutput(_))
+            ));
+        }
+        assert_eq!(
+            run(malformed, None, &grants, &shared),
+            Err(ExtError::Disabled)
+        );
+        assert_eq!(run(call, None, &grants, &shared), Err(ExtError::Disabled));
     }
 
     fn interactive_package() -> Package {
@@ -1794,6 +2128,7 @@ mod tests {
             enrichment_samples: vec![],
             tool_samples: vec![],
             event_samples: vec![],
+            service_samples: vec![],
         })
         .wait()
         .unwrap()
@@ -1835,6 +2170,7 @@ mod tests {
             enrichment_samples: vec![],
             tool_samples: vec![],
             event_samples: vec![],
+            service_samples: vec![],
         };
         assert!(host.check(invalid).wait().unwrap().is_err());
     }
@@ -1863,6 +2199,7 @@ mod tests {
                 enrichment_samples: vec![],
                 tool_samples: vec![],
                 event_samples: vec![],
+                service_samples: vec![],
             })
             .wait()
             .unwrap()

@@ -175,6 +175,9 @@ const MIGRATIONS: &[&str] = &[
     "CREATE TABLE ext_private_data (ext TEXT PRIMARY KEY NOT NULL, body TEXT NOT NULL);",
     // 35: device-local foreground period cursor; never replayed by restore.
     "CREATE TABLE ext_event_clock (id INTEGER PRIMARY KEY CHECK(id=1), day TEXT NOT NULL);",
+    // 36: service declarations, exact contract pair grants and sample-checked
+    // provider packages are new persisted wire contracts (no new tables).
+    "SELECT 1;",
 ];
 
 #[derive(Clone, Default)]
@@ -1084,6 +1087,8 @@ fn validate_extensions(connection: &Connection) -> Result<(), String> {
                         | "model-review-discarded"
                         | "model-review-failed"
                         | "model-review-completed"
+                        | "service-ran"
+                        | "service-failed"
                         | "foreground-ran"
                         | "foreground-failed"
                         | "foreground-dismissed"
@@ -1648,6 +1653,7 @@ mod tests {
             enrichment_samples: vec![],
             tool_samples: vec![],
             event_samples: vec![],
+            service_samples: vec![],
         }
         .encode()
         .unwrap();
@@ -1974,6 +1980,54 @@ mod tests {
         snapshot_file(&old, &old_path).unwrap();
         restore_file(&current, &old_path).unwrap();
         assert_eq!(dismissal(), "renewal:2026-12-05");
+    }
+
+    #[test]
+    fn service_pair_backup_carries_exact_contract_and_refuses_tampered_scope() {
+        use serde_json::json;
+        let contract = json!({"id":"count","version":"1.0.0","label":"Count","input":[],"output":[{"name":"count","type":"integer"}]});
+        let provider = json!({"manifest":{"id":"provider","name":"Provider","version":"1","api":"2","slots":[],"permissions":["publish-services"],"services":[contract.clone()]},"script":"function handle(){return {count:1}}","service_samples":[{"id":"count","version":"1.0.0","input":{},"source":null,"expected":{"count":1}}]});
+        let dep = json!({"provider":"provider","services":[contract.clone()]});
+        let reader = json!({"manifest":{"id":"reader","name":"Reader","version":"1","api":"2","slots":["extension-page"],"dependencies":[dep.clone()]},"script":"function handle(){return {}}"});
+        let source = navi_storage::memory(MIGRATIONS).unwrap();
+        source
+            .execute(
+                "INSERT INTO ext_packages VALUES('provider',?1),('reader',?2)",
+                rusqlite::params![provider.to_string(), reader.to_string()],
+            )
+            .unwrap();
+        source
+            .execute(
+                "INSERT INTO ext_pair_grants VALUES('reader','provider',?1,1)",
+                [dep.to_string()],
+            )
+            .unwrap();
+        source.execute_batch("INSERT INTO ext_state VALUES('provider',1),('reader',1); INSERT INTO ext_grants VALUES('provider','publish-services',0); INSERT INTO ext_audit VALUES('provider',1,'service-ran'); INSERT INTO ext_audit VALUES('provider',2,'service-failed');").unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("services.sqlite");
+        snapshot_file(&source, &path).unwrap();
+        let target = navi_storage::memory(MIGRATIONS).unwrap();
+        restore_file(&target, &path).unwrap();
+        let pair = |c: &Connection| -> (String, bool, bool) {
+            c.query_row("SELECT body, granted, (SELECT granted FROM ext_grants WHERE ext='provider' AND permission='publish-services') FROM ext_pair_grants WHERE reader='reader' AND provider='provider'",[],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?))).unwrap()
+        };
+        let original = pair(&target);
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(&original.0).unwrap(),
+            dep
+        );
+        assert!(original.1);
+        assert!(!original.2);
+        // A dormant exact pair remains harmless while the provider's publish
+        // permission is revoked; a changed contract cannot silently widen it.
+        let mut changed = dep.clone();
+        changed["services"][0]["version"] = json!("2.0.0");
+        Connection::open(&path)
+            .unwrap()
+            .execute("UPDATE ext_pair_grants SET body=?1", [changed.to_string()])
+            .unwrap();
+        assert_eq!(restore_file(&target, &path), Err(RestoreError::Unreadable));
+        assert_eq!(pair(&target), original);
     }
 
     #[test]

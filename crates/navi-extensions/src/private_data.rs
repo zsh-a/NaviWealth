@@ -194,7 +194,7 @@ fn decimal_cmp(left: &str, right: &str) -> Ordering {
 }
 
 impl PrivateField {
-    fn accepts(&self, value: Option<&Value>) -> bool {
+    pub(crate) fn accepts(&self, value: Option<&Value>) -> bool {
         let Some(value) = value.filter(|v| !v.is_null()) else {
             return self.optional;
         };
@@ -211,7 +211,7 @@ impl PrivateField {
         }
     }
 
-    fn compare(&self, left: Option<&Value>, right: Option<&Value>) -> Ordering {
+    pub(crate) fn compare(&self, left: Option<&Value>, right: Option<&Value>) -> Ordering {
         match (
             left.filter(|v| !v.is_null()),
             right.filter(|v| !v.is_null()),
@@ -235,11 +235,11 @@ impl PrivateField {
 }
 
 impl PrivateTable {
-    fn field(&self, name: &str) -> Option<&PrivateField> {
+    pub(crate) fn field(&self, name: &str) -> Option<&PrivateField> {
         self.fields.iter().find(|field| field.name == name)
     }
 
-    fn index(&self, name: &str) -> Option<&PrivateIndex> {
+    pub(crate) fn index(&self, name: &str) -> Option<&PrivateIndex> {
         self.indexes.iter().find(|index| index.name == name)
     }
 

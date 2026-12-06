@@ -10,7 +10,7 @@ use serde_json::{Map, Value};
 use crate::{
     DraftKind, HealthInput, Inputs, Manifest, PageRequest, Permission, PortfolioHistoryResult,
     PortfolioResult, PrivateOperation, PrivateRowsResult, RecordAction, RecordRef, RecordRow,
-    RecordType, RecordsResult, Scope,
+    RecordType, RecordsResult, Scope, ServiceCall, ServiceCallResult,
     io::{civil, recent_range},
     portfolio::valid_portfolio_id,
     record_query::{checked_interval, valid_kinds},
@@ -118,6 +118,11 @@ impl Interaction {
                                 .ok_or("private data not declared")?,
                         )
                     }
+                    QueryKind::ServiceCall => {
+                        let result: ServiceCallResult = serde_json::from_value(value.clone())
+                            .map_err(|error| error.to_string())?;
+                        result.check(manifest, &inputs.scope)
+                    }
                     QueryKind::Spending => Ok(()),
                 }
             }
@@ -174,6 +179,12 @@ pub enum Query {
         page: PageRequest,
         descending: bool,
     },
+    ServiceCall {
+        provider: String,
+        service: String,
+        version: String,
+        input: Map<String, Value>,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -186,6 +197,7 @@ pub enum QueryKind {
     Records,
     Record,
     PrivateRows,
+    ServiceCall,
 }
 
 /// Owner-initiated operations. Budget changes still require native review;
@@ -399,6 +411,24 @@ impl Query {
             Self::Records { .. } => QueryKind::Records,
             Self::Record { .. } => QueryKind::Record,
             Self::PrivateRows { .. } => QueryKind::PrivateRows,
+            Self::ServiceCall { .. } => QueryKind::ServiceCall,
+        }
+    }
+
+    fn service_call(&self) -> Option<ServiceCall> {
+        match self {
+            Self::ServiceCall {
+                provider,
+                service,
+                version,
+                input,
+            } => Some(ServiceCall {
+                provider: provider.clone(),
+                service: service.clone(),
+                version: version.clone(),
+                input: input.clone(),
+            }),
+            _ => None,
         }
     }
 
@@ -443,6 +473,11 @@ impl Query {
                     .as_ref()
                     .ok_or("private data not declared")?
                     .check_query(table, index.as_deref(), equals, page)?;
+            }
+            Self::ServiceCall { .. } => {
+                self.service_call()
+                    .expect("service variant")
+                    .check_contract(manifest)?;
             }
             _ => {}
         }
@@ -505,6 +540,9 @@ impl Query {
         if let Self::Record { record } = self {
             check_record_ref(manifest, inputs, record)?;
         }
+        if let Some(call) = self.service_call() {
+            call.check(manifest, &inputs.scope)?;
+        }
         Ok(())
     }
 }
@@ -526,6 +564,14 @@ impl QueryKind {
                 Ok(())
             }
             Self::PrivateRows if manifest.private_data.is_some() => Ok(()),
+            Self::ServiceCall
+                if manifest
+                    .dependencies
+                    .iter()
+                    .any(|dep| !dep.services.is_empty()) =>
+            {
+                Ok(())
+            }
             Self::Records | Self::Record
                 if has(manifest, granted, Permission::ReadRecords)
                     && manifest.inputs.records.is_some() =>
@@ -552,6 +598,7 @@ impl QueryKind {
                 Err("record query needs read-records and a read spec".into())
             }
             Self::PrivateRows => Err("private data not declared".into()),
+            Self::ServiceCall => Err("no service dependency declared".into()),
         }
     }
 
@@ -568,7 +615,7 @@ impl QueryKind {
             Self::Records | Self::Record => record_range(manifest, inputs).map(|_| ()),
             // Own private data is safe to read from every matching view
             // mount; the host already validated Slot and Scope together.
-            Self::PrivateRows => Ok(()),
+            Self::PrivateRows | Self::ServiceCall => Ok(()),
             Self::PortfolioHistory => portfolio_history_range(manifest, inputs).map(|_| ()),
             Self::Portfolio
                 if general_scope(&inputs.scope)

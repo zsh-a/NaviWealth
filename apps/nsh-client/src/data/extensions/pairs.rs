@@ -170,6 +170,9 @@ fn collect(
                 return None;
             }
             let provider = get(&dep.provider).filter(|ext| ext.enabled && ext.ready)?;
+            if !super::services::available(&dep, &provider) {
+                return None;
+            }
             let provider_shared = collect(provider.manifest(), scope, visiting)?;
             let facts = if dep.facts.is_empty() {
                 Vec::new()

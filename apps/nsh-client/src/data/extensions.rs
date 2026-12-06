@@ -34,6 +34,7 @@ pub use export::{Delivered, ExportMode, export};
 mod pairs;
 mod private_data;
 mod runtime;
+mod services;
 pub mod tab_provider;
 mod versions;
 pub use controls::{ControlTarget, set_control};
@@ -138,6 +139,7 @@ pub fn default_install_grant(permission: Permission) -> bool {
             | Permission::ReadPortfolioHistory
             | Permission::ReadRecords
             | Permission::ObserveEvents
+            | Permission::PublishServices
     )
 }
 

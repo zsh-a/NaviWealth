@@ -24,6 +24,9 @@ pub const DAILY_CHECKLIST: &[u8] = include_bytes!("../examples/daily-checklist.n
 /// 记录活动: installable foreground metadata proposals and local activity journal.
 pub const ACTIVITY_JOURNAL: &[u8] = include_bytes!("../examples/activity-journal.nwx");
 
+/// 清单进度: installable reader of the daily-checklist exact count service.
+pub const CHECKLIST_REVIEW: &[u8] = include_bytes!("../examples/checklist-review.nwx");
+
 pub const BUILT_INS: [&[u8]; 4] = [
     SUBSCRIPTIONS,
     GENERAL_EVENTS,
@@ -33,7 +36,7 @@ pub const BUILT_INS: [&[u8]; 4] = [
 
 #[cfg(test)]
 mod tests {
-    const GENERATED: [&[u8]; 14] = [
+    const GENERATED: [&[u8]; 15] = [
         super::SUBSCRIPTIONS,
         super::GENERAL_EVENTS,
         super::BUDGET_SPENDING,
@@ -42,6 +45,7 @@ mod tests {
         super::RECORDS_OVERVIEW,
         super::DAILY_CHECKLIST,
         super::ACTIVITY_JOURNAL,
+        super::CHECKLIST_REVIEW,
         include_bytes!("../examples/caffeine.nwx"),
         include_bytes!("../examples/ccb-import.nwx"),
         include_bytes!("../examples/typed-charts.nwx"),
