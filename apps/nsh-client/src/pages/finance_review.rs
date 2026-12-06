@@ -503,6 +503,7 @@ pub fn spending_page(from: Day, to: Day, category: Option<String>, currency: Cur
             view()
                 .flex_1()
                 .bg(color::CANVAS)
+                .child(crate::ui::surface::light_field())
                 .child(super::parts::top_bar(
                     move || title.clone().into(),
                     nav::pop,

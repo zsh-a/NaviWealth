@@ -34,6 +34,7 @@ fn page(
             view()
                 .flex_1()
                 .bg(color::CANVAS)
+                .child(crate::ui::surface::light_field())
                 .child(top_bar(move || title.into(), nav::pop, None))
                 .child(
                     view()

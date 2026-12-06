@@ -470,6 +470,7 @@ pub(crate) fn historical_rate(
             view()
                 .flex_1()
                 .bg(color::CANVAS)
+                .child(crate::ui::surface::light_field())
                 .child(super::super::parts::top_bar(
                     move || format!("{currency} → CNY").into(),
                     nav::pop,

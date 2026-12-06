@@ -123,6 +123,7 @@ pub fn closed_page() -> NavPage {
             view()
                 .flex_1()
                 .bg(color::CANVAS)
+                .child(crate::ui::surface::light_field())
                 .child(crate::pages::parts::top_bar(
                     || s().closed_holdings.into(),
                     nav::pop,

@@ -278,6 +278,7 @@ pub fn model_page() -> NavPage {
             view()
                 .flex_1()
                 .bg(color::CANVAS)
+                .child(crate::ui::surface::light_field())
                 .child(top_bar(|| s().vision_model.into(), nav::pop, None))
                 .child(
                     scroll()

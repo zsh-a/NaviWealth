@@ -36,7 +36,7 @@ use crate::{
         icon,
         segmented::{Segment, segmented},
         space,
-        toolbar::{cluster_action, cluster_icon, toolbar_cluster},
+        toolbar::{cluster_icon, toolbar_cluster},
     },
 };
 
@@ -289,12 +289,9 @@ pub fn records_tab() -> impl IntoElement {
                                         || s().go_to_day.into(),
                                         move || sheets.jump.set(true),
                                     ),
-                                    // The primary way money is recorded keeps explicit words
-                                    // inside the shared top-right action capsule.
-                                    cluster_action(
-                                        None,
+                                    cluster_icon(
+                                        Icon::Receipt,
                                         || crate::i18n::statement_import::title().into(),
-                                        None,
                                         || crate::nav::push(crate::nav::Route::StatementImport),
                                     ),
                                 ])),
@@ -627,49 +624,55 @@ fn day_header(records: &DayHeader) -> impl IntoElement + use<> {
             crate::ui::currency::format(*amount, *currency)
         ));
     }
-    view()
-        .gap_1()
-        .child(
-            view()
-                .flex_row()
-                .flex_wrap()
-                .items_center()
-                .gap_2()
-                .min_h(px(30.0))
-                .child(
-                    text(title)
-                        .typo(Type::Headline)
-                        .text_color(color::INK)
-                        .number_of_lines(1)
-                        .flex_1()
-                        .role(AccessibilityRole::Header),
-                )
-                .child(garmin_pill)
-                .child(weight),
-        )
-        .child((!parts.is_empty()).then(|| {
-            view()
-                .flex_row()
-                .flex_wrap()
-                .items_center()
-                .gap_2()
-                .children(parts.into_iter().enumerate().map(|(idx, part)| {
-                    view()
-                        .flex_row()
-                        .items_center()
-                        .gap_2()
-                        .child((idx > 0).then(|| {
-                            text("·")
-                                .typo(Type::Subhead)
-                                .text_color(color::FAINT)
-                                .accessibility_elements_hidden(true)
-                        }))
-                        .child(
-                            text(part)
-                                .typo(Type::Subhead)
-                                .tabular_nums()
-                                .text_color(color::MUTED),
-                        )
-                }))
-        }))
+    // V5: each day heads its records with a glass band.
+    crate::ui::material::glass_card(
+        view()
+            .rounded(px(crate::ui::radius::FIELD + 4.0))
+            .px(px(crate::ui::space::CARD))
+            .py_2(),
+    )
+    .gap_1()
+    .child(
+        view()
+            .flex_row()
+            .flex_wrap()
+            .items_center()
+            .gap_2()
+            .min_h(px(30.0))
+            .child(
+                text(title)
+                    .typo(Type::Headline)
+                    .text_color(color::INK)
+                    .number_of_lines(1)
+                    .flex_1()
+                    .role(AccessibilityRole::Header),
+            )
+            .child(garmin_pill)
+            .child(weight),
+    )
+    .child((!parts.is_empty()).then(|| {
+        view()
+            .flex_row()
+            .flex_wrap()
+            .items_center()
+            .gap_2()
+            .children(parts.into_iter().enumerate().map(|(idx, part)| {
+                view()
+                    .flex_row()
+                    .items_center()
+                    .gap_2()
+                    .child((idx > 0).then(|| {
+                        text("·")
+                            .typo(Type::Subhead)
+                            .text_color(color::FAINT)
+                            .accessibility_elements_hidden(true)
+                    }))
+                    .child(
+                        text(part)
+                            .typo(Type::Subhead)
+                            .tabular_nums()
+                            .text_color(color::MUTED),
+                    )
+            }))
+    }))
 }

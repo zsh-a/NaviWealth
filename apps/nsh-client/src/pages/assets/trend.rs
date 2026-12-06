@@ -59,6 +59,7 @@ pub fn history_page(comparison: Option<(Day, Day)>) -> nsh_core::element::NavPag
             view()
                 .flex_1()
                 .bg(color::CANVAS)
+                .child(crate::ui::surface::light_field())
                 .child(super::super::parts::top_bar(
                     || s().asset_history.into(),
                     nav::pop,
@@ -140,6 +141,7 @@ pub fn snapshots_page() -> nsh_core::element::NavPage {
             view()
                 .flex_1()
                 .bg(color::CANVAS)
+                .child(crate::ui::surface::light_field())
                 .child(super::super::parts::top_bar(
                     || copy("Net worth snapshots", "净值快照").into(),
                     nav::pop,

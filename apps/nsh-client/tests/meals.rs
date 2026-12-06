@@ -45,7 +45,8 @@ fn a_meal_added_by_hand_counts_toward_today() -> Result<(), String> {
     app.wait_for("text:1 meal")?;
     app.wait_for("text:325")?;
     assert!(app.shows("Rice"));
-    app.wait_for("text:/^Breakfast ·/")?;
+    // The time sits in the timeline column; the subtitle names the slot.
+    app.wait_for("text:Breakfast")?;
     let kept = stored_meals(dir.path());
     assert_eq!(kept.len(), 1);
     assert_eq!(
@@ -61,7 +62,7 @@ fn a_meal_added_by_hand_counts_toward_today() -> Result<(), String> {
     app.press("text:Dinner")?;
     app.press("text:/^Save meal/")?;
     app.conversation_home()?;
-    app.wait_for("text:/^Dinner ·/")?;
+    app.wait_for("text:Dinner")?;
     assert_eq!(stored_meals(dir.path())[0]["slot"], "dinner");
     Ok(())
 }

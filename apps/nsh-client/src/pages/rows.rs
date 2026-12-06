@@ -32,8 +32,13 @@ pub fn text_inset(leading: f32) -> f32 {
 
 pub const ICON_COLUMN: f32 = 28.0;
 
+/// What precedes a row's title: the time column, then the photo when there is one.
 pub fn leading_width(has_photo: bool) -> f32 {
-    if has_photo { THUMB } else { ICON_COLUMN }
+    if has_photo {
+        TIME_COLUMN + 14.0 + THUMB
+    } else {
+        TIME_COLUMN
+    }
 }
 
 /// The leading footprint of a row without a photo: its semantic icon, small
@@ -48,13 +53,54 @@ pub fn glyph(icon: Icon, width: f32, height: f32) -> View {
         .child(crate::ui::icon(icon, 20.0, color::MUTED))
 }
 
+/// V5 timeline marker: the record's time, then a dot on the day's line.
+pub const TIME_COLUMN: f32 = 64.0;
+
+pub fn time_marker(time: String) -> View {
+    view()
+        .w(px(TIME_COLUMN))
+        .flex_shrink_0()
+        .flex_row()
+        .self_stretch()
+        .child(
+            text(time)
+                .typo(Type::Caption)
+                .tabular_nums()
+                .text_color(color::MUTED)
+                .w(px(48.0))
+                .mt(px(3.0))
+                .number_of_lines(1),
+        )
+        .child(
+            view()
+                .w(px(12.0))
+                .items_center()
+                .child(
+                    view()
+                        .absolute()
+                        .top_0()
+                        .bottom_0()
+                        .w(px(1.0))
+                        .bg(color::LINE),
+                )
+                .child(
+                    view()
+                        .mt(px(7.0))
+                        .w(px(7.0))
+                        .h(px(7.0))
+                        .rounded_full()
+                        .bg(color::INK),
+                ),
+        )
+}
+
 /// The divider begins at the title of the following row.
 pub fn divider(leading: f32) -> View {
     hairline(0.0).ml(px(leading))
 }
 
 /// A saved meal; pressing it opens it.
-pub fn meal_row(meal: Meal, leading: f32) -> impl IntoElement {
+pub fn meal_row(meal: Meal, _leading: f32) -> impl IntoElement {
     let id = meal.id.clone();
     let total = meal.total();
     let label = format!(
@@ -71,10 +117,8 @@ pub fn meal_row(meal: Meal, leading: f32) -> impl IntoElement {
         .rounded(px(radius::FIELD))
         .gap(px(14.0))
         .accessibility_label(move || Some(label.clone().into()))
-        .child(match photo {
-            Some(photo) => thumbnail(photo).into_element(),
-            None => glyph(Icon::Utensils, leading, THUMB).into_element(),
-        })
+        .child(time_marker(clock::time_label(meal.logged_at_ms)))
+        .children(photo.map(|photo| thumbnail(photo).into_element()))
         .child(
             view()
                 .flex_1()
@@ -87,15 +131,11 @@ pub fn meal_row(meal: Meal, leading: f32) -> impl IntoElement {
                         .number_of_lines(1),
                 )
                 .child(
-                    text(format!(
-                        "{} · {}",
-                        slot_name(s(), meal.slot),
-                        clock::time_label(meal.logged_at_ms)
-                    ))
-                    .typo(Type::Subhead)
-                    .tabular_nums()
-                    .text_color(color::MUTED)
-                    .number_of_lines(1),
+                    text(slot_name(s(), meal.slot).to_owned())
+                        .typo(Type::Subhead)
+                        .tabular_nums()
+                        .text_color(color::MUTED)
+                        .number_of_lines(1),
                 )
                 .child(when(
                     || font_scale() > 1.2,
@@ -237,7 +277,7 @@ fn figure(value: String, unit: &'static str) -> impl IntoElement {
         .gap(px(4.0))
         .child(
             text(value)
-                .typo(Type::Figure)
+                .typo(Type::Headline)
                 .tabular_nums()
                 .text_color(color::INK),
         )

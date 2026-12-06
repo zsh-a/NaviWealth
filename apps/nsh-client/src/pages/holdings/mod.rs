@@ -182,6 +182,7 @@ pub(crate) fn holding_page_with_receipt(id: &str, initial_trade: Option<String>)
             view()
                 .flex_1()
                 .bg(color::CANVAS)
+                .child(crate::ui::surface::light_field())
                 .child(super::parts::top_bar(
                     move || title().into(),
                     nav::pop,

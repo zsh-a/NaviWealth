@@ -60,6 +60,7 @@ pub fn archived_accounts_page() -> NavPage {
             view()
                 .flex_1()
                 .bg(color::CANVAS)
+                .child(crate::ui::surface::light_field())
                 .child(crate::pages::parts::top_bar(
                     || archived_title().into(),
                     nav::pop,

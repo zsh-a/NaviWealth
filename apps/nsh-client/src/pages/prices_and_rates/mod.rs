@@ -76,6 +76,7 @@ pub fn page(security: Option<String>, initial_rate: Option<Currency>) -> NavPage
             view()
                 .flex_1()
                 .bg(color::CANVAS)
+                .child(crate::ui::surface::light_field())
                 .child(super::parts::top_bar(
                     move || if scoped { s().price_history } else { title() }.into(),
                     nav::pop,

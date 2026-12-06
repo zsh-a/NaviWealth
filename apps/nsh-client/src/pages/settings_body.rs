@@ -91,6 +91,7 @@ pub(crate) fn body_profile_page() -> NavPage {
             view()
                 .flex_1()
                 .bg(color::CANVAS)
+                .child(crate::ui::surface::light_field())
                 .child(top_bar(|| s().body_profile.into(), nav::pop, None))
                 .child(
                     scroll()

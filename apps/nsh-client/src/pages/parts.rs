@@ -17,10 +17,6 @@ pub const BOTTOM_BAR: f32 = 56.0 + 14.0;
 /// The fade over the content just above a [`bottom_bar`]'s controls.
 const FADE: f32 = 40.0;
 
-/// The fade under a [`top_bar`]: content scrolling up dissolves into the
-/// canvas instead of being cut by a hard edge.
-const TOP_FADE: f32 = 12.0;
-
 /// A pushed page's top bar: a circular light-surface Back button, the title
 /// centered, and an optional trailing control (or a matching spacer so the
 /// title stays balanced). The page's system header is hidden, so this is what
@@ -37,22 +33,9 @@ pub fn top_bar(
         .pt_safe_area_plus(px(10.0))
         .pb(px(10.0))
         .px(px(space::GUTTER))
-        .bg(color::CANVAS)
-        // Above the page's scroll view, so the fade lies over its content.
+        // V5: the page's light field shows through; content scrolling under the bar blurs.
+        .style_with(crate::ui::material::page_header)
         .z_index(1)
-        .child(
-            view()
-                .absolute()
-                .left_0()
-                .right_0()
-                .bottom(px(-TOP_FADE))
-                .h(px(TOP_FADE))
-                .pointer_events(PointerEvents::None)
-                .accessibility_elements_hidden(true)
-                .bg_linear_to_b()
-                .gradient_from(color::CANVAS)
-                .gradient_to(color::CANVAS.opacity(0.0)),
-        )
         .child(ToolbarIcon::new(Icon::ChevronLeft, || s().back.into()).on_press(back))
         .child(
             text(title)

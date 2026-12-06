@@ -48,6 +48,18 @@ pub fn glass_float<E: Styled>(element: E) -> E {
     element.border(px(0.5)).border_color(color::GLASS_RIM)
 }
 
+/// A pushed page's top bar: the field shows through and what scrolls beneath it blurs; an
+/// opaque canvas where the platform cannot blur.
+pub fn page_header<E: Styled>(element: E) -> E {
+    if backdrop_available() {
+        element
+            .bg(color::GLASS_1_BOTTOM.opacity(0.5))
+            .backdrop_blur(px(material::DOCK_BLUR))
+    } else {
+        element.bg(color::CANVAS).backdrop_filter_none()
+    }
+}
+
 /// Android reports its API level; backdrop rendering starts at API 31.
 /// The GTK preview uses a solid dock, as do older Android versions.
 fn backdrop_available() -> bool {

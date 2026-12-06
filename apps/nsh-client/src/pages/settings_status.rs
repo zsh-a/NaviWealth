@@ -237,6 +237,7 @@ pub fn data_flow_page() -> NavPage {
             view()
                 .flex_1()
                 .bg(color::CANVAS)
+                .child(crate::ui::surface::light_field())
                 .child(top_bar(|| copy("Data flow", "数据流向").into(), nav::pop, None))
                 .child(
                     scroll().flex_1().child(

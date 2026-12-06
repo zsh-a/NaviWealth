@@ -274,9 +274,10 @@ pub(crate) fn page() -> NavPage {
                 .on_layout(move |bounds: &Bounds<Points>| root_height.set(Some(bounds.size.height.0)))
                 .pb(move || px(keyboard_padding()))
                 .bg(color::CANVAS)
+                // V5: the conversation sits on the same light field as the tabs.
+                .child(crate::ui::surface::light_field())
                 .child(dynamic(move || match panel.get() {
                     Panel::Chat => view()
-                        .bg(color::CANVAS)
                         .z_index(1)
                         .child(
                             view()
@@ -995,7 +996,6 @@ fn composer(
     view()
         .test_id("conversation-composer")
         .on_layout(move |bounds: &Bounds<Points>| composer_height.set(bounds.size.height.0))
-        .bg(color::CANVAS)
         .px(px(space::GUTTER))
         .pt_2()
         .pb(move || {

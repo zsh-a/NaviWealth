@@ -929,6 +929,7 @@ pub fn allocation_page() -> NavPage {
             view()
                 .flex_1()
                 .bg(color::CANVAS)
+                .child(crate::ui::surface::light_field())
                 .child(super::super::parts::top_bar(|| title().into(), nav::pop, None))
                 .child(
                     scroll().flex_1().child(

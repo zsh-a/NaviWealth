@@ -128,7 +128,7 @@ pub(crate) fn transaction_title(t: &Transaction) -> String {
 /// never acquire a spending sign merely because money leaves one own account.
 pub fn transaction_row(
     t: Transaction,
-    leading: f32,
+    _leading: f32,
     on_press: impl Fn() + 'static,
 ) -> impl IntoElement {
     let investment = matches!(t.source, Source::Investment { .. });
@@ -214,12 +214,16 @@ pub fn transaction_row(
     } else if expense {
         (
             transaction_title(&t),
-            format!("{accounts} · {time}"),
+            accounts.clone(),
             format!("{kind} · {accounts} · {time}"),
         )
     } else {
-        let sub = format!("{kind} · {accounts} · {time}");
-        (transaction_title(&t), sub.clone(), sub)
+        let sub = format!("{kind} · {accounts}");
+        (
+            transaction_title(&t),
+            sub,
+            format!("{kind} · {accounts} · {time}"),
+        )
     };
     let currency = parsed
         .as_ref()
@@ -239,7 +243,7 @@ pub fn transaction_row(
     let amount_style = if system_record {
         Type::Body
     } else {
-        Type::Figure
+        Type::Headline
     };
     let title_style = if system_record {
         Type::Callout
@@ -251,14 +255,6 @@ pub fn transaction_row(
     } else {
         color::INK
     };
-    // A balance check, not a setting: Sliders already names Settings.
-    let glyph = if system_record {
-        crate::ui::Icon::Check
-    } else if investment {
-        crate::ui::Icon::Chart
-    } else {
-        crate::ui::Icon::Wallet
-    };
     row_button(on_press)
         .mx(px(-crate::pages::rows::PRESS_BLEED))
         .px(px(
@@ -269,15 +265,7 @@ pub fn transaction_row(
         .min_h(px(if system_record { 60.0 } else { 72.0 }))
         .gap(px(14.0))
         .accessibility_label(move || Some(accessibility.clone().into()))
-        .child(crate::pages::rows::glyph(
-            glyph,
-            leading,
-            if system_record {
-                36.0
-            } else {
-                crate::pages::rows::THUMB
-            },
-        ))
+        .child(crate::pages::rows::time_marker(time.clone()))
         .child(
             view()
                 .flex_1()

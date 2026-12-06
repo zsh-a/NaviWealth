@@ -347,6 +347,7 @@ pub fn account_page(name: &str, check_on_open: bool) -> NavPage {
             view()
                 .flex_1()
                 .bg(color::CANVAS)
+                .child(crate::ui::surface::light_field())
                 .child(super::parts::top_bar(
                     move || own.with(|a| a.name().to_owned().into()),
                     nav::pop,

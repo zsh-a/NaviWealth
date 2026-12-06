@@ -103,6 +103,7 @@ pub fn extensions_page() -> NavPage {
             view()
                 .flex_1()
                 .bg(color::CANVAS)
+                .child(crate::ui::surface::light_field())
                 .child(top_bar(|| copy("Extensions", "扩展").into(), nav::pop, None))
                 .child(
                     scroll().flex_1().child(
