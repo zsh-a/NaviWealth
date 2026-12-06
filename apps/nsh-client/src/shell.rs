@@ -145,6 +145,7 @@ pub fn shell() -> impl IntoElement {
     #[cfg(feature = "extensions")]
     let root = root
         .child(crate::ui::ext_view::event_host())
-        .child(crate::pages::model_task_review::host());
+        .child(crate::pages::model_task_review::host())
+        .child(crate::pages::file_task_review::host());
     root
 }

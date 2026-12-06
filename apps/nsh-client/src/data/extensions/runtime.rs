@@ -3,8 +3,8 @@
 //! replace private storage. A later snapshot or lifecycle invalidates the old
 //! result before it becomes visible.
 use super::{
-    activity_changed, audit, clock, disable, effects, get, host, installed, model_tasks, pairs,
-    revision, save_storage, services, storage, tasks, with_db,
+    activity_changed, audit, clock, disable, effects, file_tasks, get, host, installed,
+    model_tasks, pairs, revision, save_storage, services, storage, tasks, with_db,
 };
 use crate::{data::ext_inputs, domain::meal::Day};
 use navi_extensions::{
@@ -491,10 +491,10 @@ fn matches_current(ext: &super::Extension, work: &Work) -> bool {
     inputs.shared = shared;
     inputs == work.key.inputs
 }
-/// The native model review keeps the original action lease. Its watcher
+/// The native external review keeps the original action lease. Its watcher
 /// subscribes to these dependencies, while ordinary valid() remains a
 /// synchronous immediate check before crossing a sandbox or durable write.
-fn model_work_current(work: &Work, expected_storage: &Map<String, Value>) -> bool {
+fn external_work_current(work: &Work, expected_storage: &Map<String, Value>) -> bool {
     global::<QueueState>().with(|_| ());
     global::<super::Activity>().with(|_| ());
     valid(work)
@@ -502,7 +502,7 @@ fn model_work_current(work: &Work, expected_storage: &Map<String, Value>) -> boo
         && storage(&work.id).is_ok_and(|current| &current == expected_storage)
 }
 
-fn audit_model(work: &Work, event: &'static str) {
+fn audit_external(work: &Work, event: &'static str) {
     // Never re-create audit data from an invocation predating restore or
     // uninstall. A still-installed package may retain its discarded receipt.
     if work.lifecycle.0 == revision(&work.id).0 && get(&work.id).is_some() {
@@ -514,10 +514,10 @@ fn audit_model(work: &Work, event: &'static str) {
 /// owner, not a caller-supplied script/entry. A second tap cannot replay it.
 pub fn run_action(target: &ActionTarget) -> Result<(), String> {
     untracked(|| {
-        if model_tasks::busy() {
+        if super::external_busy() {
             return Err(crate::i18n::catalog::copy(
-                "A model task is already running.",
-                "已有模型任务正在运行。",
+                "An extension task is already running.",
+                "已有扩展任务正在运行。",
             )
             .into());
         }
@@ -728,14 +728,16 @@ fn dispatch(id: &str) {
             payload: action.payload.clone(),
         });
         let mut reads = 0;
-        let mut model_used = false;
+        let mut external_used = false;
         let mut failure = None;
         let mut applied = false;
         let mut audited = false;
         // Every step is freshly sandboxed. Query storage and mount state are
         // staged only in memory; a cancelled, failed or superseded chain commits nothing.
         loop {
-            if !valid(&work) {
+            if !valid(&work)
+                || (external_used && lifecycle() != nsh_core::platform::Lifecycle::Active)
+            {
                 break;
             }
             let reply = if let Some(event) = event.take() {
@@ -757,7 +759,9 @@ fn dispatch(id: &str) {
                 )
             }
             .await;
-            if !valid(&work) {
+            if !valid(&work)
+                || (external_used && lifecycle() != nsh_core::platform::Lifecycle::Active)
+            {
                 break;
             }
             if !storage(&work.id).is_ok_and(|current| current == private) {
@@ -774,7 +778,7 @@ fn dispatch(id: &str) {
                     }
                     match outputs.effect.take() {
                         Some(Effect::Query { id, query }) => {
-                            if model_used || reads >= MAX_QUERY_ROUNDS {
+                            if external_used || reads >= MAX_QUERY_ROUNDS {
                                 failure = Some("effect-limit");
                                 break;
                             }
@@ -814,7 +818,7 @@ fn dispatch(id: &str) {
                             // owner button, never a query continuation.
                             if work.action.is_none()
                                 || reads != 0
-                                || model_used
+                                || external_used
                                 || inputs.storage != private
                                 || !work.key.grants.contains(&Permission::ModelTasks)
                             {
@@ -825,7 +829,7 @@ fn dispatch(id: &str) {
                                 failure = Some("model-task-failed");
                                 break;
                             };
-                            model_used = true;
+                            external_used = true;
                             let source = crate::domain::extension_proposal::ExtensionReceipt {
                                 id: manifest.id.clone(),
                                 name: manifest.name.clone(),
@@ -837,7 +841,7 @@ fn dispatch(id: &str) {
                                 source.clone(),
                                 &declared,
                                 &input,
-                                move || model_work_current(&guard_work, &guard_storage),
+                                move || external_work_current(&guard_work, &guard_storage),
                             )
                             .await;
                             match reply {
@@ -849,7 +853,7 @@ fn dispatch(id: &str) {
                                             |account| account.fingerprint() != reply.target,
                                         )
                                     {
-                                        audit_model(&work, "model-task-discarded");
+                                        audit_external(&work, "model-task-discarded");
                                         break;
                                     }
                                     let receipt =
@@ -869,7 +873,7 @@ fn dispatch(id: &str) {
                                         failure = Some("model-task-failed");
                                         break;
                                     }
-                                    audit_model(&work, "model-task-completed");
+                                    audit_external(&work, "model-task-completed");
                                     // The checked local receipt is durable
                                     // before the extension sees the value.
                                     event = Some(Interaction::ModelResult {
@@ -879,11 +883,11 @@ fn dispatch(id: &str) {
                                     });
                                 }
                                 Err(model_tasks::Failure::Cancelled) => {
-                                    audit_model(&work, "model-task-cancelled");
+                                    audit_external(&work, "model-task-cancelled");
                                     break;
                                 }
                                 Err(model_tasks::Failure::Discarded) => {
-                                    audit_model(&work, "model-task-discarded");
+                                    audit_external(&work, "model-task-discarded");
                                     break;
                                 }
                                 Err(model_tasks::Failure::Failed(message)) => {
@@ -891,14 +895,72 @@ fn dispatch(id: &str) {
                                         crate::ui::toast::show_toast(message, None);
                                         failure = Some("model-task-failed");
                                     } else {
-                                        audit_model(&work, "model-task-discarded");
+                                        audit_external(&work, "model-task-discarded");
+                                    }
+                                    break;
+                                }
+                            }
+                        }
+                        Some(Effect::File { id, task }) => {
+                            if work.action.is_none()
+                                || reads != 0
+                                || external_used
+                                || inputs.storage != private
+                                || !work.key.grants.contains(&Permission::FileTasks)
+                            {
+                                failure = Some("file-task-failed");
+                                break;
+                            }
+                            let Some(declared) = manifest.file_task(&task).cloned() else {
+                                failure = Some("file-task-failed");
+                                break;
+                            };
+                            external_used = true;
+                            let source = crate::domain::extension_proposal::ExtensionReceipt {
+                                id: manifest.id.clone(),
+                                name: manifest.name.clone(),
+                                version: manifest.version.clone(),
+                            };
+                            let guard_work = work.clone();
+                            let guard_storage = private.clone();
+                            let result = file_tasks::request(source, &declared, move || {
+                                external_work_current(&guard_work, &guard_storage)
+                            })
+                            .await;
+                            match result {
+                                Ok(file) => {
+                                    if lifecycle() != nsh_core::platform::Lifecycle::Active
+                                        || !valid(&work)
+                                        || !storage(&work.id)
+                                            .is_ok_and(|current| current == private)
+                                    {
+                                        audit_external(&work, "file-task-discarded");
+                                        break;
+                                    }
+                                    audit_external(&work, "file-task-completed");
+                                    event = Some(Interaction::FileResult { id, task, file });
+                                }
+                                Err(file_tasks::Failure::Cancelled) => {
+                                    audit_external(&work, "file-task-cancelled");
+                                    break;
+                                }
+                                Err(file_tasks::Failure::Discarded) => {
+                                    audit_external(&work, "file-task-discarded");
+                                    break;
+                                }
+                                Err(file_tasks::Failure::Failed(message)) => {
+                                    if valid(&work) {
+                                        crate::ui::toast::show_toast(message, None);
+                                        failure = Some("file-task-failed");
+                                    } else {
+                                        audit_external(&work, "file-task-discarded");
                                     }
                                     break;
                                 }
                             }
                         }
                         Some(Effect::Command { command }) => {
-                            if model_used
+                            if external_used
                                 || work.action.is_none()
                                 || reads != 0
                                 || inputs.storage != private

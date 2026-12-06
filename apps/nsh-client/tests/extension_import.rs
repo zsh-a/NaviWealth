@@ -16,7 +16,21 @@ const CSV: &[u8] = include_bytes!("../../../crates/navi-extensions/examples/ccb-
 fn pick(app: &mut Headless, name: &str, bytes: &[u8]) {
     let name = name.to_owned();
     let bytes = bytes.to_vec();
-    app.on_pick(move |_| {
+    app.on_pick(move |request| {
+        let nsh_core::picker::Pick::Files(request) = request else {
+            panic!("expected file picker");
+        };
+        if name.ends_with(".nwx") {
+            assert_eq!(
+                request.size_limit(),
+                navi_extensions::MAX_PACKAGE_BYTES as u64
+            );
+        } else if name == "ccb-statement.csv" {
+            assert_eq!(
+                request.size_limit(),
+                (navi_extensions::importer::MAX_IMPORT_FILE_BYTES + 3) as u64
+            );
+        }
         vec![PickedFile::new(
             name.clone(),
             "application/octet-stream",
@@ -99,6 +113,15 @@ fn ccb_parser_requires_owner_grant_and_picked_file_then_draft_survives_uninstall
     // Merely entering the import page does not pick or parse anything.
     assert!(store::active(&db).unwrap().is_none());
     assert_eq!(parse_count(), 0);
+    pick(
+        &mut app,
+        "ccb-statement.csv",
+        &vec![b'a'; navi_extensions::importer::MAX_IMPORT_FILE_BYTES + 4],
+    );
+    app.press("label:Choose 建设银行导入")?;
+    app.wait_for("text:The statement file exceeds the reader's size limit.")?;
+    assert_eq!(parse_count(), 0);
+    assert!(store::active(&db).unwrap().is_none());
     pick(&mut app, "ccb-statement.csv", CSV);
     app.press("label:Choose 建设银行导入")?;
     app.wait_for(&provenance)?;

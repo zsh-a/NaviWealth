@@ -34,7 +34,8 @@ declare namespace NaviExtension {
     | "read-records"
     | "observe-events"
     | "publish-services"
-    | "model-tasks";
+    | "model-tasks"
+    | "file-tasks";
   type Slot =
     | "today-cards"
     | "today-suggestions"
@@ -219,7 +220,17 @@ declare namespace NaviExtension {
     task: string;
     value: ModelValues;
   };
-  type Interaction = { type: "action"; id: string; payload?: Json } | QueryResult | ModelResult;
+  type FileResult = {
+    type: "file-result";
+    id: string;
+    task: string;
+    file: PickedTextFile;
+  };
+  type Interaction =
+    | { type: "action"; id: string; payload?: Json }
+    | QueryResult
+    | ModelResult
+    | FileResult;
   type PageRequest = { offset: number; limit: number };
   type Page<T> = PageRequest & { total: number; items: T[] };
   type Query =
@@ -337,7 +348,8 @@ declare namespace NaviExtension {
   type Effect =
     | { type: "query"; id: string; query: Query }
     | { type: "command"; command: Command }
-    | { type: "model"; id: string; task: string; input: ModelValues };
+    | { type: "model"; id: string; task: string; input: ModelValues }
+    | { type: "file"; id: string; task: string };
   // Read-only query results, produced by the owning native domain.
   /** Exact ledger-derived CNY net expense totals, including signed refunds.
    * from/to are inclusive civil dates. The total and category_count include all
@@ -512,6 +524,14 @@ declare namespace NaviExtension {
     input: ModelField[];
     output: ModelField[];
     max_output_tokens: number;
+  };
+  /** One owner-picked UTF-8 text file; no path or device handle. */
+  type PickedTextFile = { name: string; text: string };
+  type FileTask = {
+    id: string;
+    label: string;
+    extensions: ("txt" | "md" | "csv" | "tsv" | "json")[];
+    max_bytes: number;
   };
   type ServiceCallResult = {
     provider: string;
@@ -802,6 +822,8 @@ declare namespace NaviExtension {
     services?: ServiceSpec[];
     /** Native consent is required for each owner-triggered task. */
     model_tasks?: ModelTask[];
+    /** Native confirmation and system picker are required for every file task. */
+    file_tasks?: FileTask[];
     inputs?: {
       transactions_days?: number;
       /** Inclusive authorized history window, at most 366 days. Each query is <=90. */

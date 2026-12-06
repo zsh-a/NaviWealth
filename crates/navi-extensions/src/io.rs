@@ -470,7 +470,7 @@ impl Outputs {
         }
         if let Some(effect) = &out.effect {
             effect.check_permission(manifest, granted)?;
-            if matches!(effect, crate::Effect::Model { .. })
+            if effect.one_shot().is_some()
                 && (!slot.allows_actions()
                     || !out.views.is_empty()
                     || !out.facts.is_empty()
@@ -479,7 +479,7 @@ impl Outputs {
                     || out.state.is_some())
             {
                 return Err(
-                    "a model request needs an interactive slot and cannot return other outputs"
+                    "a one-shot request needs an interactive slot and cannot return other outputs"
                         .into(),
                 );
             }
@@ -495,13 +495,15 @@ impl Outputs {
         &self,
         event: Option<&crate::Interaction>,
     ) -> Result<(), String> {
-        if matches!(event, Some(crate::Interaction::ModelResult { .. }))
+        if event
+            .and_then(crate::Interaction::one_shot_result)
+            .is_some()
             && (!self.facts.is_empty()
                 || !self.suggestions.is_empty()
                 || self.storage.is_some()
                 || self.effect.is_some())
         {
-            return Err("a model result may only return views and transient state".into());
+            return Err("a one-shot result may only return views and transient state".into());
         }
         Ok(())
     }

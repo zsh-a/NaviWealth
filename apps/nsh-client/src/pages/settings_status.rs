@@ -431,6 +431,7 @@ fn extension_flow() -> Option<AnyElement> {
                                 | Permission::ObserveEvents
                                 | Permission::PublishServices
                                 | Permission::ModelTasks
+                                | Permission::FileTasks
                                 | Permission::ProposeRecords => {
                                     return crate::pages::extensions_page::permission_description(
                                         e.manifest(),

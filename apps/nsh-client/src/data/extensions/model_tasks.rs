@@ -185,7 +185,7 @@ pub(super) async fn request(
     input: &Map<String, Value>,
     guard: impl Fn() -> bool + 'static,
 ) -> Result<Reply, Failure> {
-    if busy() || assistant::busy() {
+    if super::external_busy() || assistant::busy() {
         return Err(Failure::Failed(
             copy("A model task is already running.", "已有模型任务正在运行。").into(),
         ));

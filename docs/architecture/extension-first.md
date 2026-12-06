@@ -337,10 +337,21 @@ External network effects, where authorized by Product Scope, are explicit,
 allowlisted, consent-bound and foreground-only. They use native transport with
 bounded destinations, duration, response size and request counts. Scripts have
 no ambient `fetch`, sockets, credential access, filesystem or device shell.
-File reads use the owner-picked file boundary; no package may inspect arbitrary
-user files. Device connections stay native and are exposed only as scoped
-capabilities. Current host-mediated event AI reviews, assistant tools and file
-importers remain useful; general scripted network/file effects are pending.
+Generic file tasks implement the owner-picked boundary. An extension declares
+up to four `file_tasks` and needs the separate default-off `file-tasks`
+grant. A direct current button may request one task; native review names
+the extension, file type and size limit before opening the system picker.
+The host reads one selected UTF-8 text document, validates its basename,
+suffix, byte limit and content, and delivers only `{name,text}` in a
+`file-result` interaction. No path, persistent handle, URI, permission to
+enumerate files or network access is exposed. The result can render views
+or replace transient page state; a later separate owner action is needed
+for a proposal or approved private write. Cancelled, revoked, stale and
+malformed results are discarded. No live file content enters package
+samples, audit or backup simply because it was read. Installation checks
+synthetic request/result pairs without opening a picker. Device connections
+stay native. Host-mediated event AI reviews, assistant tools and statement
+importers remain useful; allowlisted network effects are still pending.
 
 ### Services And Composition
 

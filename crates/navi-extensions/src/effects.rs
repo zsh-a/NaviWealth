@@ -10,7 +10,7 @@ use serde_json::{Map, Value};
 use crate::{
     DraftKind, HealthInput, Inputs, Manifest, PageRequest, Permission, PortfolioHistoryResult,
     PortfolioResult, PrivateOperation, PrivateRowsResult, RecordAction, RecordRef, RecordRow,
-    RecordType, RecordsResult, Scope, ServiceCall, ServiceCallResult,
+    RecordType, RecordsResult, Scope, ServiceCall, ServiceCallResult, TextFile,
     io::{civil, recent_range},
     portfolio::valid_portfolio_id,
     record_query::{checked_interval, valid_kinds},
@@ -37,9 +37,29 @@ pub enum Interaction {
         task: String,
         value: Map<String, Value>,
     },
+    FileResult {
+        id: String,
+        task: String,
+        file: TextFile,
+    },
+}
+
+/// A one-shot host interaction cannot combine outputs or trigger follow-up
+/// effects. Sample pairing uses the same request and result identity.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum OneShotKind {
+    Model,
+    File,
 }
 
 impl Interaction {
+    pub(crate) fn one_shot_result(&self) -> Option<(OneShotKind, &str, &str)> {
+        match self {
+            Self::ModelResult { id, task, .. } => Some((OneShotKind::Model, id, task)),
+            Self::FileResult { id, task, .. } => Some((OneShotKind::File, id, task)),
+            _ => None,
+        }
+    }
     /// A health query result also supplies the declared series sample contract.
     pub(crate) fn health_sample(&self) -> Option<HealthInput> {
         match self {
@@ -66,6 +86,17 @@ impl Interaction {
                     && valid_action_payload(payload.as_ref()) =>
             {
                 Ok(())
+            }
+            Self::FileResult { id, task, file }
+                if valid_extension_id(id)
+                    && slot.allows_actions()
+                    && general_scope(&inputs.scope)
+                    && has(manifest, granted, Permission::FileTasks) =>
+            {
+                manifest
+                    .file_task(task)
+                    .ok_or("undeclared file task")?
+                    .check_file(file)
             }
             Self::ModelResult { id, task, value }
                 if valid_extension_id(id)
@@ -163,6 +194,10 @@ pub enum Effect {
         id: String,
         task: String,
         input: Map<String, Value>,
+    },
+    File {
+        id: String,
+        task: String,
     },
 }
 
@@ -720,6 +755,13 @@ impl Command {
 }
 
 impl Effect {
+    pub(crate) fn one_shot(&self) -> Option<(OneShotKind, &str, &str)> {
+        match self {
+            Self::Model { id, task, .. } => Some((OneShotKind::Model, id, task)),
+            Self::File { id, task } => Some((OneShotKind::File, id, task)),
+            _ => None,
+        }
+    }
     /// Validate declarative output even before applying the invocation context.
     pub(crate) fn check_permission(
         &self,
@@ -735,6 +777,13 @@ impl Effect {
                 query.check_shape(manifest)
             }
             Self::Command { command } => command.check_permission(manifest, granted),
+            Self::File { id, task } => {
+                if !valid_extension_id(id) || !has(manifest, granted, Permission::FileTasks) {
+                    return Err("file task requires valid identity and file-tasks grant".into());
+                }
+                manifest.file_task(task).ok_or("undeclared file task")?;
+                Ok(())
+            }
             Self::Model { id, task, input } => {
                 if !valid_extension_id(id) || !has(manifest, granted, Permission::ModelTasks) {
                     return Err("model task requires valid identity and model-tasks grant".into());
@@ -756,12 +805,12 @@ impl Effect {
     ) -> Result<(), String> {
         match self {
             Self::Query { query, .. } => query.check_context(manifest, granted, inputs),
-            Self::Model { .. } => {
+            Self::Model { .. } | Self::File { .. } => {
                 self.check_permission(manifest, granted)?;
                 if !matches!(event, Some(Interaction::Action { .. }))
                     || !general_scope(&inputs.scope)
                 {
-                    return Err("model task requires a current owner button action".into());
+                    return Err("one-shot task requires a current owner button action".into());
                 }
                 Ok(())
             }

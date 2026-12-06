@@ -39,6 +39,15 @@ impl Reader {
         native.iter().map(|suffix| (*suffix).to_owned()).collect()
     }
 
+    /// Apply the reader's actual parser limit before the native picker reads bytes.
+    pub fn max_file_bytes(&self) -> usize {
+        match self {
+            #[cfg(feature = "extensions")]
+            Self::Extension { .. } => navi_extensions::importer::MAX_IMPORT_FILE_BYTES + 3,
+            _ => navi_finance::statement::MAX_FILE_BYTES,
+        }
+    }
+
     fn expected_provider(&self) -> Option<Provider> {
         match self {
             Self::Automatic => None,
@@ -185,6 +194,9 @@ pub async fn open_reader(reader: Reader, name: String, bytes: Vec<u8>) -> Result
     if untracked(has_draft) {
         return Err(OpenFailure::Busy);
     }
+    if bytes.len() > reader.max_file_bytes() {
+        return Err(OpenFailure::Unreadable);
+    }
     let (rules, journal) = db::with(|c| -> Result<_, repository::Error> {
         Ok((repository::rules(c)?, repository::transactions(c)?))
     })
@@ -198,12 +210,9 @@ pub async fn open_reader(reader: Reader, name: String, bytes: Vec<u8>) -> Result
             version,
             suffixes,
         } => {
-            use navi_extensions::{ImportFile, ImporterSpec, importer::MAX_IMPORT_FILE_BYTES};
+            use navi_extensions::{ImportFile, ImporterSpec};
             // A bounded UTF-8 text file, without its filesystem path. The
             // selected version and grant are checked again by the host.
-            if bytes.len() > MAX_IMPORT_FILE_BYTES + 3 {
-                return Err(OpenFailure::Unreadable);
-            }
             let text = String::from_utf8(
                 bytes
                     .strip_prefix(b"\xef\xbb\xbf")

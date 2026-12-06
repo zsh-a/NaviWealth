@@ -172,22 +172,53 @@ impl Package {
             )?;
             service.check_output(&sample.expected)?;
         }
-        let sample_limit = if self.manifest.model_tasks.is_empty() {
-            8
-        } else {
-            crate::MAX_MODEL_SAMPLES
+        use crate::effects::OneShotKind;
+        let sample_limit = match (
+            self.manifest.model_tasks.is_empty(),
+            self.manifest.file_tasks.is_empty(),
+        ) {
+            (true, true) => 8,
+            (false, false) => 24,
+            _ => 16,
         };
         if self.samples.len() > sample_limit {
             return Err(format!("at most {sample_limit} sample contracts"));
         }
-        for task in &self.manifest.model_tasks {
-            if !self.samples.iter().any(|sample| matches!(
-                (&sample.event, &sample.expected.effect),
-                (Some(crate::Interaction::Action { .. }), Some(crate::Effect::Model { task: id, .. })) if id == &task.id
-            )) || !self.samples.iter().any(|sample| matches!(
-                &sample.event, Some(crate::Interaction::ModelResult { task: id, .. }) if id == &task.id
-            )) {
-                return Err("each model task needs an action request and synthetic result sample".into());
+        let tasks = self
+            .manifest
+            .model_tasks
+            .iter()
+            .map(|task| (OneShotKind::Model, task.id.as_str()))
+            .chain(
+                self.manifest
+                    .file_tasks
+                    .iter()
+                    .map(|task| (OneShotKind::File, task.id.as_str())),
+            );
+        for (kind, task) in tasks {
+            if !self.samples.iter().any(|sample| {
+                if !matches!(sample.event, Some(crate::Interaction::Action { .. })) {
+                    return false;
+                }
+                let Some((family, id, task_id)) = sample
+                    .expected
+                    .effect
+                    .as_ref()
+                    .and_then(crate::Effect::one_shot)
+                else {
+                    return false;
+                };
+                family == kind
+                    && task_id == task
+                    && self.samples.iter().any(|response| {
+                        response
+                            .event
+                            .as_ref()
+                            .and_then(crate::Interaction::one_shot_result)
+                            == Some((kind, id, task))
+                    })
+            }) {
+                return Err("each one-shot task needs an action request and matching synthetic result sample".into());
             }
         }
         for sample in &self.samples {

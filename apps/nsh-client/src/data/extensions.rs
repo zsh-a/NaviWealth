@@ -26,6 +26,7 @@ mod event_review;
 pub(crate) mod foreground;
 pub use enrich::{EnrichmentCard, apply_enrichment, enrich_available, enrich_row};
 mod events;
+pub(crate) mod file_tasks;
 mod hooks;
 pub(crate) mod model_tasks;
 pub(crate) use hooks::{after_commit, cancel_undo};
@@ -125,6 +126,11 @@ fn with_db<T>(f: impl FnOnce(&rusqlite::Connection) -> rusqlite::Result<T>) -> R
         .map_err(|e| e.to_string())
 }
 
+/// Native external tasks share the same exclusive owner-interaction gate.
+pub(crate) fn external_busy() -> bool {
+    model_tasks::busy() || file_tasks::busy()
+}
+
 /// These capabilities reach a new owner-selected boundary, so even a fresh
 /// package review requires an individual switch before granting access.
 pub fn default_install_grant(permission: Permission) -> bool {
@@ -142,6 +148,7 @@ pub fn default_install_grant(permission: Permission) -> bool {
             | Permission::ObserveEvents
             | Permission::PublishServices
             | Permission::ModelTasks
+            | Permission::FileTasks
             | Permission::ModelCalls
     )
 }
@@ -241,6 +248,7 @@ async fn activate(package: Package) -> Result<(), String> {
 /// published to its tracked views. A failed post-restore UI load leaves them off.
 pub fn suspend_for_restore() {
     model_tasks::discard();
+    file_tasks::discard();
     EPOCH.with(|epoch| epoch.set(epoch.get() + 1));
     runtime::reset();
     foreground::reset();

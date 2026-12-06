@@ -876,11 +876,8 @@ pub fn retry() -> Result<(), String> {
 
 fn send_turn(text: String, retry: bool) -> Result<(), String> {
     #[cfg(feature = "extensions")]
-    if super::extensions::model_tasks::busy() {
-        return Err(copy(
-            "Finish the extension AI task first",
-            "请先完成扩展 AI 任务",
-        ));
+    if super::extensions::external_busy() {
+        return Err(copy("Finish the extension task first", "请先完成扩展任务"));
     }
     let text = text.trim().to_owned();
     if (text.is_empty()

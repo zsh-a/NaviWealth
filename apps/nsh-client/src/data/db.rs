@@ -180,6 +180,8 @@ const MIGRATIONS: &[&str] = &[
     "SELECT 1;",
     // 37: declared AI tasks and typed model receipts in conversations.
     "SELECT 1;",
+    // 38: declared owner-picked file tasks and metadata-only audit events.
+    "SELECT 1;",
 ];
 
 #[derive(Clone, Default)]
@@ -1085,6 +1087,11 @@ fn validate_extensions(connection: &Connection) -> Result<(), String> {
                         | "pair-granted"
                         | "pair-revoked"
                         | "control-changed"
+                        | "file-task-requested"
+                        | "file-task-cancelled"
+                        | "file-task-discarded"
+                        | "file-task-failed"
+                        | "file-task-completed"
                         | "model-task-requested"
                         | "model-task-cancelled"
                         | "model-task-discarded"
@@ -1499,6 +1506,71 @@ mod tests {
             Err(RestoreError::Unreadable)
         );
         assert_eq!(kept(&reloaded), data);
+    }
+
+    #[test]
+    fn file_task_contract_and_metadata_restore_without_runtime() {
+        let source = navi_storage::memory(MIGRATIONS).unwrap();
+        let target = navi_storage::memory(MIGRATIONS).unwrap();
+        let package = navi_extensions::Package::parse(include_bytes!(
+            "../../../../crates/navi-extensions/examples/file-note-import.nwx"
+        ))
+        .unwrap();
+        let encoded = package.encode().unwrap();
+        source
+            .execute(
+                "INSERT INTO ext_packages VALUES('file-note-import',?1)",
+                [&encoded],
+            )
+            .unwrap();
+        source
+            .execute_batch(
+                "INSERT INTO ext_state VALUES('file-note-import',1);
+             INSERT INTO ext_grants VALUES('file-note-import','file-tasks',1);
+             INSERT INTO ext_audit VALUES('file-note-import',1,'file-task-requested');
+             INSERT INTO ext_audit VALUES('file-note-import',2,'file-task-completed');",
+            )
+            .unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("file-task.sqlite");
+        snapshot_file(&source, &path).unwrap();
+        restore_file(&target, &path).unwrap();
+
+        let restored_package = || {
+            target
+                .query_row(
+                    "SELECT body FROM ext_packages WHERE ext='file-note-import'",
+                    [],
+                    |r| r.get::<_, String>(0),
+                )
+                .unwrap()
+        };
+        assert_eq!(restored_package(), encoded);
+        let granted: bool = target.query_row(
+            "SELECT granted FROM ext_grants WHERE ext='file-note-import' AND permission='file-tasks'", [], |r|r.get(0)
+        ).unwrap();
+        assert!(granted);
+        let audit: i64 = target
+            .query_row(
+                "SELECT count(*) FROM ext_audit WHERE ext='file-note-import'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(audit, 2);
+        let storage: i64 = target
+            .query_row(
+                "SELECT count(*) FROM ext_storage WHERE ext='file-note-import'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(storage, 0);
+
+        let damaged = Connection::open(&path).unwrap();
+        damaged.execute("UPDATE ext_packages SET body=json_set(body,'$.manifest.file_tasks[0].max_bytes',65537)", []).unwrap();
+        assert_eq!(restore_file(&target, &path), Err(RestoreError::Unreadable));
+        assert_eq!(restored_package(), encoded);
     }
 
     #[test]

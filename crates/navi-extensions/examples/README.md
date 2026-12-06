@@ -127,6 +127,19 @@ appear on the extension page and in saved conversation history. Grant
 tap. The draft still needs explicit save, and Undo uses the normal record
 path. Install previews use synthetic data and never contact the model.
 
+## Picked text note example
+
+`file-note-import.nwx` is an installable **文件笔记导入** extension.
+Grant `file-tasks` to choose one TXT or Markdown document up to 8 KiB.
+Native review identifies the extension and file boundary before opening the
+system picker. The file name and preview appear in the current page after
+validation; no note is saved by selecting it. A short single-line note that
+satisfies the native note limits can be proposed under a separate
+`propose-records` grant. Only ordinary Confirm and save commits the note,
+and Undo works through the normal record path. The extension retains the
+selection temporarily; preview samples contain synthetic text, and no
+arbitrary filesystem access is granted.
+
 ## Native controls and state
 
 A package declares a control in a `settings` or `extension-page` view, for example:

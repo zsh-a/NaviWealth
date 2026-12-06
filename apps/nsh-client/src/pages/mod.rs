@@ -12,6 +12,8 @@ mod drafts;
 mod extension_export;
 #[cfg(feature = "extensions")]
 pub(crate) mod extensions_page;
+#[cfg(feature = "extensions")]
+pub(crate) mod file_task_review;
 pub(crate) mod finance;
 pub(crate) mod finance_review;
 pub(crate) mod holdings;

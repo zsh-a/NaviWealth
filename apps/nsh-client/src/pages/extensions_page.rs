@@ -108,6 +108,10 @@ mod enabled {
                 "Allow assistant to call read-only tools",
                 "允许对话调用只读工具",
             ),
+            Permission::FileTasks => copy(
+                "Read text files you pick (confirmation required)",
+                "读取你选择的文本文件（须逐次确认）",
+            ),
             Permission::ModelTasks => copy(
                 "Run declared AI tasks (confirmation required)",
                 "运行已声明的 AI 任务（须逐次确认）",
@@ -285,8 +289,34 @@ mod enabled {
         }
         None
     }
+    fn file_task_description(task: &navi_extensions::FileTask) -> String {
+        format!(
+            "{} · {} · {} {} B",
+            task.label,
+            task.extensions
+                .iter()
+                .map(|ext| format!(".{ext}"))
+                .collect::<Vec<_>>()
+                .join(", "),
+            copy("at most", "至多"),
+            task.max_bytes
+        )
+    }
+
     /// Disclose the actual requested window and categories, not just the grant name.
     pub(crate) fn permission_description(manifest: &Manifest, p: Permission) -> String {
+        if p == Permission::FileTasks {
+            return format!(
+                "{}\n{}",
+                permission_label(p),
+                manifest
+                    .file_tasks
+                    .iter()
+                    .map(file_task_description)
+                    .collect::<Vec<_>>()
+                    .join("\n")
+            );
+        }
         if p == Permission::ModelTasks {
             return format!(
                 "{}\n{}\n{}",
@@ -493,6 +523,12 @@ mod enabled {
             rows.push((
                 copy("Statement importer", "账单导入器").into(),
                 importer.extensions.join(", "),
+            ));
+        }
+        for task in &manifest.file_tasks {
+            rows.push((
+                copy("File task", "文件任务").into(),
+                file_task_description(task),
             ));
         }
         for task in &manifest.model_tasks {
@@ -803,13 +839,24 @@ mod enabled {
                 return;
             }
             spawn(async move {
-                let request = nsh_core::picker::FilePickRequest::default().filter(
-                    nsh_core::file_dialog::FileFilter::new("NaviWealth extension", ["nwx"]),
-                );
+                let request = nsh_core::picker::FilePickRequest::default()
+                    .max_size(navi_extensions::MAX_PACKAGE_BYTES as u64)
+                    .filter(nsh_core::file_dialog::FileFilter::new(
+                        "NaviWealth extension",
+                        ["nwx"],
+                    ));
                 let Some(file) = pick_files(request).await.into_iter().next() else {
                     self.busy.try_set(false);
                     return;
                 };
+                if file.status != nsh_core::picker::PickedStatus::Read {
+                    self.checked(Err(copy(
+                        "The extension package exceeds 256 KiB.",
+                        "扩展安装包超过 256 KiB。",
+                    )
+                    .into()));
+                    return;
+                }
                 let result = extensions::prepare(file.data.bytes()).await.and_then(|p| {
                     if expected
                         .as_ref()
@@ -1525,6 +1572,11 @@ mod enabled {
             "model-review-discarded" => copy("Event review discarded", "丢弃事件解读"),
             "model-review-failed" => copy("Event review failed", "事件解读失败"),
             "model-review-completed" => copy("Event review completed", "事件解读完成"),
+            "file-task-requested" => copy("File selection opened", "已打开文件选择"),
+            "file-task-cancelled" => copy("File selection cancelled", "已取消文件选择"),
+            "file-task-discarded" => copy("File selection discarded", "已丢弃文件选择"),
+            "file-task-failed" => copy("File read failed", "文件读取失败"),
+            "file-task-completed" => copy("Selected file read", "已读取所选文件"),
             "model-task-requested" => copy("AI task sent", "已发送 AI 任务"),
             "model-task-cancelled" => copy("AI task cancelled", "已取消 AI 任务"),
             "model-task-discarded" => copy("AI task result discarded", "已丢弃 AI 任务结果"),

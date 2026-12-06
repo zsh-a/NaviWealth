@@ -918,7 +918,7 @@ contract previews and encrypted backup/restore remain part of the baseline.
 | Query and Command | Grant-filtered snapshots; spending/health effects, typed paged portfolio with valuation provenance and separately granted history; cross-domain paged record/detail queries with scope and search; native record open/edit/delete/review, asset maintenance commands, generic scoped record-draft batches | Broader exact domain queries/computations, remaining domain detail presentations and navigation commands |
 | Private data | Namespaced JSON, typed event records, declared private tables with logical composite indexes, typed bounded queries, atomic batches and non-destructive schema migration, compatible rollback, backup/export/restore | Evaluate physical-index storage if device measurements require larger namespaces; general structured shared-record composition |
 | Events | UI/action/query-result, specialized import hook, six typed foreground subscriptions with independent grants and receipt-bound private-data suggestion review | General business-draft suggestion actions, further consumers of the unified registry |
-| AI and external effects | AI package proposals, read-only extension assistant tools, event reviews, typed model tasks with per-call native consent and local receipts, picked-file readers | Allowed foreground network/file capability contracts |
+| AI and external effects | AI package proposals, read-only extension assistant tools, event reviews, typed model tasks with per-call native consent and local receipts, consented generic text-file effects, picked-file statement readers | Allowed foreground network capability contracts |
 | Services | Pair-granted published facts and selected record kinds; exact versioned service contracts, typed callers, read-only pure/private-table projections and freshness checks | Broader scoped service sources and deeper composition when justified by feature consumers |
 | Package management | Manifest/sample checks, modular TypeScript authoring with locked formatter/linter/compiler/linker checks, install, grants, update, rollback, disable, uninstall, audit and encrypted backup | Integrated visual preview/reload diagnostics and service contracts |
 | Feature migration | Three selectable first-party tab providers and existing contribution packages | Complete default first-party implementations for Assets, Review, Today, Records and existing in-scope feature workflows |
@@ -1046,6 +1046,25 @@ rejection of malformed results. Strict Clippy passed in both client and
 kernel configurations. All sixteen
 installers pass TypeScript quality and artifact freshness checks.
 
+The generic file increment adds declared owner-picked text tasks, using
+the same single-shot action and terminal-result constraints as AI tasks.
+Schema 38 persists the declaration/grant and metadata-only audit, not
+selected file contents. The File Note Import package previews a TXT or
+Markdown file and opens an ordinary note review only after a distinct
+owner action with a separate grant. Native package and statement pickers
+also enforce their established parser byte caps before reading. Kernel
+checks passed 96 runtime and 64 no-runtime tests including all 17
+installers. The feature client library and four file/model integration
+suites passed 242 tests (three ignored); six affected regression suites
+passed 14. The default library passed 213 (three ignored), including
+atomic rejection of a malformed file contract during backup restore; five
+native statement-import tests also passed. Strict Clippy passed for both
+client and kernel configurations. File tests cover both consent and picker cancellation, size/suffix/UTF-8
+rejection, stale data, callback-before-resume ordering, exact draft text,
+confirmation and Undo. TypeScript quality and generated artifact checks
+pass for all seventeen installers. Physical picker lifecycle and resource
+measurements remain part of the device gate.
+
 The first native R4 slice (2026-12-05) ran on the QuickJS already embedded in
 NSH's hosts (`quickjs-jit` 0.14.2), so the app links one engine. Emulator
 (Android 16, x86_64) evidence for that slice: crate tests on device, sandbox
@@ -1105,8 +1124,8 @@ AI authoring description, permissions and integration tests.
 5. **Complete composition, AI and Review.** Versioned typed declarations and
    read-only service calls over the existing pair-grant model are implemented.
    Consent-bound, cancellable typed AI tasks and durable assistant receipts
-   are implemented. Add allowed foreground network/file capabilities through
-   native transport. Complete the
+   and generic owner-picked text-file effects are implemented. Add allowed
+   foreground network capabilities through native transport. Complete the
    first-party Review provider for finance, health, events, notes, charts and
    AI reading. Exit: composed figures match complete domain periods, missing
    dependencies suspend only dependents, and AI/network consent, exact facts,

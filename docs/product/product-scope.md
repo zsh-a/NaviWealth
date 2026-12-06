@@ -296,7 +296,10 @@ connectivity, credentials, storage, model transport and backup.
   require a separate default-off grant and native per-call review of the
   exact data, prompt and destination. Checked results return only to views
   and transient state and are saved as local conversation receipts; any
-  later record proposal follows ordinary review. Private table changes are
+  later record proposal follows ordinary review. Declared generic file tasks
+  use a separate default-off grant, native review and owner-picked bounded
+  UTF-8 text. The result updates only views and transient state; no path,
+  persistent handle or automatic file import is exposed. Private table changes are
   owner-initiated atomic batches; schema upgrades preserve retained data and
   are committed with reviewed package updates. Incompatible downgrades fail.
   Explicitly granted foreground event subscriptions receive activity metadata
@@ -336,10 +339,10 @@ connectivity, credentials, storage, model transport and backup.
 - **Permissions.** Each capability is granted per extension and can be revoked:
   namespaced storage; scoped, date-bounded local reads; drafts that pass
   existing domain validation and the ordinary Confirm and save; and files
-  only when the owner picks them. Current model review uses a specific
-  host-mediated action. Future general model and network effects require the
-  configured profile or allowlisted destination, explicit consent and bounded
-  foreground execution. Extensions cannot run in the background or on a
+  only when the owner picks them. Model tasks require the configured profile
+  and explicit per-call consent. Future network effects must use a declared
+  allowlisted destination, explicit consent and bounded foreground execution.
+  Extensions cannot run in the background or on a
   schedule, read another extension's private data or ungranted facts, or write
   core business data directly. The platform requires time, memory and step
   limits, with per-extension budgets for execution, model requests and drafts;

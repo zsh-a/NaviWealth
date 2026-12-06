@@ -458,6 +458,59 @@ store the original reflection or AI output in persistent extension data. The
 native assistant history retains the checked result and exact sent fields as
 a readable receipt, without replaying the task.
 
+### Read a text file that the owner chooses
+
+An extension can declare up to four `file_tasks` and request the separate,
+default-off `file-tasks` grant. A task has a stable ID and label, an exact
+list of supported extensions (`txt`, `md`, `csv`, `tsv`, `json`) and a byte
+limit from 1 to 65,536. For example, a small personal note reader declares:
+
+```json
+"file_tasks": [{
+  "id": "read-note", "label": "Choose review note text",
+  "extensions": ["txt", "md"], "max_bytes": 8192
+}]
+```
+
+Only an accepted owner button can request a file task. Return a file effect
+alone; the extension cannot specify a path or open a file itself:
+
+```ts
+return { effect: { type: "file", id: "note-file", task: "read-note" } };
+```
+
+The native disclosure sheet shows the task, permitted extensions and byte
+limit. The owner's **Choose file** action opens the single-file system
+picker. Cancelling sends no file to the extension. The host rejects an
+unsupported suffix, oversized content or invalid UTF-8; the result contains
+only a validated basename and the selected text, never its path or MIME
+information.
+
+```ts
+if (api.event?.type === "file-result" &&
+    api.event.id === "note-file" && api.event.task === "read-note") {
+  const { name, text } = api.event.file;
+  return { views: [{ slot, view: { type: "text", text: name } }],
+    state: { name, preview: [...text].slice(0, 140).join("") } };
+}
+```
+
+A file-result interaction can return views and transient state only. It
+cannot write storage or core data, issue another effect, publish a fact or
+call a model automatically. Include an owner-action sample returning the
+file effect and a synthetic file-result sample with the same ID and task
+for every declaration; sample checks never open the system picker.
+
+`file-note-import` is an installable example. It previews a TXT or Markdown
+file of up to 8 KiB, and accepts only a nonempty single-line note of at most
+280 characters without leading or trailing whitespace. An invalid note
+gets a specific explanation and no draft button. The preview may be shorter
+than the original, but a valid draft uses the full unchanged text. With the
+separate `propose-records` grant for `note`, tap **预览原文笔记草稿** to open
+the ordinary native editor and explicitly confirm the draft. A later file
+selection replaces the preview; no file content is stored persistently by
+the extension.
+
 ### Host query and command examples
 
 `asset-overview` requests the current `portfolio` under the `read-portfolio`
@@ -555,6 +608,7 @@ use the ordinary capture editor and never commit without confirmation.
 | `daily-checklist` | Installable daily checklist with typed private tables, atomic owner CRUD and a read-only count service |
 | `subs` | Built-in subscription tracker, settings, post-import account-change proposal |
 | `events` | Built-in declarative event kinds and owner-authorized review (no executable script) |
+| `file-note-import` | Installable owner-picked text-file preview and unchanged, independently confirmed note draft |
 | `health-overview` | Installable health observation and owner-confirmed weight draft |
 | `merchant-rules` | Selected statement-row enrichment with an explicit merchant rule |
 | `records-overview` | Installable Records tab provider with date/kind/search filters, exact detail and native actions |

@@ -13,6 +13,7 @@ mod engine;
 #[cfg(feature = "runtime")]
 mod error;
 pub mod examples;
+mod file_task;
 mod foreground;
 mod health;
 #[cfg(feature = "runtime")]
@@ -41,6 +42,7 @@ pub use effects::{AssetTool, Command, Effect, Interaction, Query, QueryKind};
 pub use engine::Limits;
 #[cfg(feature = "runtime")]
 pub use error::ExtError;
+pub use file_task::{FileTask, MAX_FILE_TASKS, MAX_TEXT_FILE_BYTES, TextFile};
 pub use foreground::{
     ClosedPeriod, ConfirmedRecordKind, ForegroundEvent, ForegroundEventKind,
     ForegroundEventPayload, ForegroundOutput, ForegroundPage, ForegroundSample,

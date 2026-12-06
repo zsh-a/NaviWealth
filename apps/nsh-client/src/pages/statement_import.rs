@@ -94,15 +94,27 @@ pub fn statement_import_page() -> NavPage {
         busy.set(true);
         error.set(None);
         tasks::spawn_app(async move {
-            let request = nsh_core::picker::FilePickRequest::default().filter(
-                nsh_core::file_dialog::FileFilter::new("Statement", reader.suffixes()),
-            );
+            let request = nsh_core::picker::FilePickRequest::default()
+                .max_size(reader.max_file_bytes() as u64)
+                .filter(nsh_core::file_dialog::FileFilter::new(
+                    "Statement",
+                    reader.suffixes(),
+                ));
             let files = pick_files(request).await;
-            if let Some(file) = files.first()
-                && let Err(failure) =
+            if let Some(file) = files.first() {
+                if file.status != nsh_core::picker::PickedStatus::Read {
+                    error.try_set(Some(
+                        tr::copy(
+                            "The statement file exceeds the reader's size limit.",
+                            "账单文件超出解析器允许的大小。",
+                        )
+                        .into(),
+                    ));
+                } else if let Err(failure) =
                     data::open_reader(reader, file.name.clone(), file.data.bytes().to_vec()).await
-            {
-                error.try_set(Some(open_error(failure).into()));
+                {
+                    error.try_set(Some(open_error(failure).into()));
+                }
             }
             busy.try_set(false);
         });

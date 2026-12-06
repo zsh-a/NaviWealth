@@ -836,6 +836,27 @@ native authoring flow from the remaining planned runtime contributions.
   historical input/result as data, never the original prompt as instructions.
   Widening or changing a task requires a fresh grant. A separate owner tap
   may prepare a normal record draft.
+- **Generic file tasks.** Declare up to four `file_tasks` with the
+  separate default-off `file-tasks` permission. Each has an id, label,
+  declared suffixes from txt/md/csv/tsv/json and a 1–65536 byte limit.
+  A current owner action returns only `effect:{type:"file",id,task}`;
+  no preceding query, command or write. Native review names the package,
+  task, types and byte cap, then the owner explicitly opens the system
+  single-file picker. The picker applies the byte cap before reading.
+  The host rechecks basename, suffix, UTF-8, byte count, control characters
+  and invocation lease before sending `file-result` with `{name,text}`.
+  The Android picker may temporarily cover/background the app; delivery
+  waits for the original current foreground owner, never restarts a pick
+  or replays a result. Cancellation, invalid content and stale work do
+  not produce a result. The continuation permits only views and transient
+  state, exactly like a model result. Neither URI nor persistent file handle
+  is available and live selection content is not stored by the host.
+  Audit is metadata-only (schema 38); a changed declaration needs a
+  fresh grant. Install and revision checks use synthetic effect/result
+  samples paired by id and task. Later owner actions can prepare a normal
+  note draft or typed private transaction under their existing grants.
+  Package and statement selection also enforce their existing parser byte
+  limits in the native picker, before reading the selected file.
 - **Extension facts.** Facts published by an enabled fact provider join the
   ledger facts the Review reading may cite. The model references fact ids;
   the host fills every figure. The assistant's read-only

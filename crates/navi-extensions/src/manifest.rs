@@ -53,6 +53,8 @@ pub enum Permission {
     ModelCalls,
     /// Run a declared structured model task after direct owner consent.
     ModelTasks,
+    /// Read a bounded UTF-8 file explicitly picked by the owner.
+    FileTasks,
     /// Observe just-confirmed statement rows within the granted finance window.
     ImportHook,
     /// Observe declared foreground occurrence metadata and offer inert suggestions.
@@ -81,6 +83,7 @@ impl Permission {
             Self::ReadHoldings => "read-holdings",
             Self::ModelCalls => "model-calls",
             Self::ModelTasks => "model-tasks",
+            Self::FileTasks => "file-tasks",
             Self::ImportHook => "import-hook",
             Self::ObserveEvents => "observe-events",
             Self::EnrichStatement => "enrich-statement",
@@ -316,6 +319,8 @@ pub struct Manifest {
     pub services: Vec<crate::ServiceSpec>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub model_tasks: Vec<crate::ModelTask>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub file_tasks: Vec<crate::FileTask>,
     #[serde(default)]
     pub inputs: InputSpec,
     #[serde(default)]
@@ -351,6 +356,9 @@ pub enum ManifestError {
 }
 
 impl Manifest {
+    pub fn file_task(&self, id: &str) -> Option<&crate::FileTask> {
+        self.file_tasks.iter().find(|task| task.id == id)
+    }
     pub fn model_task(&self, id: &str) -> Option<&crate::ModelTask> {
         self.model_tasks.iter().find(|task| task.id == id)
     }
@@ -610,6 +618,21 @@ impl Manifest {
             ));
         }
         for task in &m.model_tasks {
+            task.check().map_err(ManifestError::Invalid)?;
+        }
+        if m.file_tasks.is_empty() == m.permissions.contains(&Permission::FileTasks)
+            || m.file_tasks.len() > crate::MAX_FILE_TASKS
+            || (!m.file_tasks.is_empty() && !m.slots.iter().any(|slot| slot.allows_actions()))
+            || m.file_tasks
+                .iter()
+                .enumerate()
+                .any(|(i, task)| m.file_tasks[..i].iter().any(|old| old.id == task.id))
+        {
+            return Err(ManifestError::Invalid(
+                "file-tasks requires up to four unique tasks and an interactive slot".into(),
+            ));
+        }
+        for task in &m.file_tasks {
             task.check().map_err(ManifestError::Invalid)?;
         }
         if m.services.is_empty() == m.permissions.contains(&Permission::PublishServices) {

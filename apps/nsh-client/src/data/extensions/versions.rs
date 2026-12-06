@@ -58,6 +58,10 @@ fn retains_grant(old: &Manifest, new: &Manifest, permission: Permission) -> bool
             .model_tasks
             .iter()
             .all(|task| old.model_tasks.contains(task)),
+        Permission::FileTasks => new
+            .file_tasks
+            .iter()
+            .all(|task| old.file_tasks.contains(task)),
         Permission::ModelCalls => old.event_review == new.event_review,
         Permission::PublishServices => new
             .services
@@ -575,6 +579,27 @@ pub async fn commit_with_pairs<T>(
 mod tests {
     use super::*;
     use navi_extensions::DraftKind;
+
+    #[test]
+    fn file_task_changes_require_fresh_authorization() {
+        let original = Manifest::parse(r#"{"id":"file-example","name":"File example","version":"1","api":"2","slots":["extension-page"],"permissions":["file-tasks"],"file_tasks":[{"id":"note","label":"Read note","extensions":["txt"],"max_bytes":8192}]}"#).unwrap();
+        assert!(!super::super::default_install_grant(Permission::FileTasks));
+        assert!(retains_grant(&original, &original, Permission::FileTasks));
+
+        let mut changed = original.clone();
+        changed.file_tasks[0].extensions.push("md".into());
+        assert!(!retains_grant(&original, &changed, Permission::FileTasks));
+        changed = original.clone();
+        changed.file_tasks[0].max_bytes *= 2;
+        assert!(!retains_grant(&original, &changed, Permission::FileTasks));
+
+        let mut added = original.clone();
+        let mut task = original.file_tasks[0].clone();
+        task.id = "other".into();
+        added.file_tasks.push(task);
+        assert!(!retains_grant(&original, &added, Permission::FileTasks));
+        assert!(retains_grant(&added, &original, Permission::FileTasks));
+    }
 
     #[test]
     fn model_task_changes_require_fresh_authorization() {
