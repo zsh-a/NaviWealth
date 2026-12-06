@@ -83,7 +83,7 @@ mod tests {
         let inputs = Inputs {
             today: "2026-12-05".into(),
             scope: Scope::Page,
-            storage: serde_json::from_value(serde_json::json!({"weight-entry":"71.2"})).unwrap(),
+            state: serde_json::from_value(serde_json::json!({"weight-entry":"71.2"})).unwrap(),
             ..Default::default()
         };
         let ungranted = host
@@ -109,7 +109,7 @@ mod tests {
                         query: crate::QueryKind::Health,
                         ..
                     })
-                ) && sample.inputs.storage.contains_key("weight-entry")
+                ) && sample.inputs.state.contains_key("weight-entry")
             })
             .unwrap();
         let observed = host

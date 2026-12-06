@@ -914,7 +914,7 @@ contract previews and encrypted backup/restore remain part of the baseline.
 
 | Capability family | Implemented on API 2 | Remaining to satisfy the target |
 |---|---|---|
-| UI, navigation and state | Typed native view tree, controls, accepted action IDs/payloads, tab providers, current object navigation, bounded query continuation | TSX authoring, reusable feature layouts, transient state, declared feature routes and multi-step navigation |
+| UI, navigation and state | Typed native view tree and TSX components, controls, accepted action IDs/payloads, tab providers, current object navigation, scoped transient state, declared typed same-package page routes, bounded query continuation | Reusable feature layouts, sheet routes and complete multi-step feature workflows |
 | Query and Command | Grant-filtered snapshots; spending/portfolio/health effects; native detail commands and generic scoped record-draft batches | Broader exact domain queries/computations, paging and provenance, remaining record edit/delete and navigation commands |
 | Private data | Namespaced JSON, typed event records, versions, backup/export/restore | Arbitrary declared private tables and indexes, bounded queries, atomic schema migration and rollback |
 | Events | Current UI/action/query-result events and import-committed hook | General scoped foreground subscriptions and receipt-bound acceptance |
@@ -939,6 +939,18 @@ and health query scope and missing-day behavior. Finance and health domain
 checks passed, including preservation of extension estimates when a meal is
 saved as a favorite and logged again. All eleven generated installers match
 their TypeScript packages.
+
+The next interaction increment on main adds host-owned 16 KiB mount state,
+state-bound native controls, declared own-package page routes and TSX
+components compiled into the same view tree. The health and budget packages
+use transient form/period state; the health package also opens a typed date
+detail page and requests fresh data. Both packages are revision 1.1.0.
+The extension kernel passed 56 runtime and 29 no-runtime tests, and the
+extension-enabled client library plus ten integration suites passed 243 tests
+(three ignored). The flows cover staged query state, failure without state
+replacement, persisted preferences, disposal/restart, independent page state,
+Back restoration, duplicate/depth limits and ordinary draft confirmation.
+All eleven generated installers and the documentation checks passed.
 
 The first native R4 slice (2026-12-05) ran on the QuickJS already embedded in
 NSH's hosts (`quickjs-jit` 0.14.2), so the app links one engine. Emulator
@@ -965,8 +977,9 @@ AI authoring description, permissions and integration tests.
    until these and signed-upgrade and data-retention checks pass. Repeat the
    affected checks when later capabilities materially change resource cost.
 2. **Complete the feature interaction and domain-capability foundation.** The
-   existing typed view/effect contract gains composable TSX authoring, page and
-   workflow state, bounded navigation and reusable UI primitives. Complete
+   existing typed view/effect contract now supports TSX authoring, page
+   state and bounded declared page navigation. Expand reusable feature layouts
+   and complete multi-step workflows. Complete
    query and command families over the existing finance and health contracts.
    Expand the two first-party proofs to exercise exact full-period and
    portfolio data, paging/provenance, multi-step interaction, typed domain

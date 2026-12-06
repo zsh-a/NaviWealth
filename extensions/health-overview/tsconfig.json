@@ -1,9 +1,8 @@
 {
-  "extends": ["./.nsh/tsconfig.json", "../tsconfig.base.json"],
+  "extends": ["./.nsh/tsconfig.json", "../tsconfig.jsx.json"],
   "compilerOptions": {
-    "rootDir": ".",
     "outDir": ".nsh/extension-build"
   },
-  "files": ["../sdk/index.d.ts", "index.ts"],
+  "files": ["../sdk/index.d.ts", "../sdk/ui.ts", "index.tsx"],
   "include": []
 }

@@ -24,13 +24,14 @@ The package's contract samples use two synthetic cups, giving 190 mg; no install
 requests net CNY expense postings for the current month or last seven
 calendar days, then displays the exact host total
 and the largest ten categories with the full category count. Period taps
-retain the selection, while every opening requests fresh ledger data.
+retain the selection within the current mount, while every opening requests
+fresh ledger data.
 Refunds retain their signed values; currency strings never pass through a
 floating-point conversion. The extension is also a selectable Review provider.
 
 After granting `propose-records` for the declared `budget` kind, the owner sets a proposed amount with a native
 stepper and taps 预览月预算草稿. The host prepares an ordinary budget draft;
-this private amount is not the current ledger budget. The business change
+this transient proposed amount is not the current ledger budget. The business change
 still depends on explicit confirmation. Initial request, button and response
 sample contracts exercise the interactive protocol without live device data.
 
@@ -54,9 +55,11 @@ never zero values for missing days. The owner may separately grant
 `propose-records` for the declared `weight` kind. Enter and save a measured
 weight (in kilograms), then tap 预览体重草稿; the ordinary capture editor
 owns the final confirmation. Granting health reads alone does not enable any
-record proposal.
+record proposal. Tapping a recent observation opens the declared day
+detail page with a fresh scoped query; Back returns to the selected period.
+The period and unsaved weight input are transient state, not private storage.
 
-## Native private settings
+## Native controls and state
 
 A package declares a control in a `settings` or `extension-page` view, for example:
 
@@ -72,7 +75,13 @@ A package declares a control in a `settings` or `extension-page` view, for examp
 }
 ```
 
-The native host owns the interaction. A control edits one unique, safe private storage key; its displayed primitive value must match that storage key if already present. An absent key can offer its declared initial value. The script reads the result on the next run through `api.storage.get(key)` and need not return any storage write. Install and update previews show values without active controls.
+The native host owns the interaction. A control edits one unique, safe key in
+its binding; its displayed primitive value must match that key if present. An
+absent key can offer its declared initial value. The default `storage` binding
+is a persisted preference, read using `api.storage.get(key)`. Set
+`binding: "state"` for a temporary page input, read using `api.state[key]`.
+The script need not return any write. Install and update previews show values
+without active controls.
 
 | `spec.type` | `value` | Additional fields |
 |---|---|---|

@@ -1,6 +1,8 @@
 //! The extension manifest: identity, the host API version it targets, the slots it contributes
 //! to, the inputs it needs and the permissions those inputs require.
 
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
 
 use crate::{RecordKind, view::Slot};
@@ -190,6 +192,80 @@ pub enum PageTab {
     Review,
 }
 
+/// A declared primitive parameter of an extension-owned page.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum RouteParamKind {
+    Text,
+    Integer,
+    Boolean,
+    Day,
+}
+
+/// Route arguments are bounded primitives, never arbitrary app handles.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum RouteParam {
+    Text(String),
+    Integer(i64),
+    Boolean(bool),
+}
+
+impl RouteParamKind {
+    fn accepts(self, value: &RouteParam) -> bool {
+        match (self, value) {
+            (Self::Text, RouteParam::Text(text)) => {
+                text.chars().count() <= 256 && !text.chars().any(char::is_control)
+            }
+            (Self::Integer, RouteParam::Integer(n)) => {
+                (-9_007_199_254_740_991..=9_007_199_254_740_991).contains(n)
+            }
+            (Self::Boolean, RouteParam::Boolean(_)) => true,
+            (Self::Day, RouteParam::Text(day)) => day
+                .parse::<jiff::civil::Date>()
+                .is_ok_and(|parsed| parsed.to_string() == *day),
+            _ => false,
+        }
+    }
+}
+
+/// Stable identity, native header title, and exact argument contract for
+/// one page of this extension. A route cannot target a different package.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RouteSpec {
+    pub id: String,
+    pub title: String,
+    pub params: BTreeMap<String, RouteParamKind>,
+}
+
+impl RouteSpec {
+    fn check(&self) -> Result<(), String> {
+        if !valid_extension_id(&self.id)
+            || self.title.trim().is_empty()
+            || self.title.chars().count() > 80
+            || self.title.chars().any(char::is_control)
+            || self.params.len() > 8
+            || !self.params.keys().all(|key| valid_extension_id(key))
+        {
+            return Err("invalid extension route declaration".into());
+        }
+        Ok(())
+    }
+
+    fn check_params(&self, params: &BTreeMap<String, RouteParam>) -> Result<(), String> {
+        if params.len() != self.params.len()
+            || self
+                .params
+                .iter()
+                .any(|(key, kind)| params.get(key).is_none_or(|param| !kind.accepts(param)))
+        {
+            return Err("extension route arguments do not match the declared parameters".into());
+        }
+        Ok(())
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Manifest {
@@ -201,6 +277,9 @@ pub struct Manifest {
     /// Optional claim to own this tab when explicitly selected by the owner.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub page_tab: Option<PageTab>,
+    /// Additional full pages that owner actions in this extension can open.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub routes: Vec<RouteSpec>,
     #[serde(default)]
     pub inputs: InputSpec,
     #[serde(default)]
@@ -236,6 +315,23 @@ pub enum ManifestError {
 }
 
 impl Manifest {
+    /// Resolves an extension-owned page only when its complete parameter
+    /// map exactly satisfies the declared contract.
+    pub fn route(
+        &self,
+        route: &str,
+        params: &BTreeMap<String, RouteParam>,
+    ) -> Result<&RouteSpec, String> {
+        let spec = self
+            .routes
+            .iter()
+            .find(|spec| spec.id == route)
+            .filter(|_| self.slots.contains(&Slot::ExtensionPage))
+            .ok_or("unknown extension route")?;
+        spec.check_params(params)?;
+        Ok(spec)
+    }
+
     /// Parses and validates a manifest.
     pub fn parse(json: &str) -> Result<Self, ManifestError> {
         let m: Manifest =
@@ -440,6 +536,20 @@ impl Manifest {
                 "events_days requires own record kinds and 1–366 days".into(),
             ));
         }
+        if m.routes.len() > 16
+            || (!m.routes.is_empty() && !m.slots.contains(&Slot::ExtensionPage))
+            || m.routes
+                .iter()
+                .enumerate()
+                .any(|(i, route)| m.routes[..i].iter().any(|previous| previous.id == route.id))
+        {
+            return Err(ManifestError::Invalid(
+                "routes require extension-page and at most sixteen unique IDs".into(),
+            ));
+        }
+        for route in &m.routes {
+            route.check().map_err(ManifestError::Invalid)?;
+        }
         if m.permissions.contains(&Permission::ProposeRecords) == m.draft_kinds.is_empty()
             || m.draft_kinds
                 .iter()
@@ -474,6 +584,78 @@ mod tests {
 
     const OK: &str = r#"{"id":"subs","name":"订阅追踪","version":"1.0.0","api":"2","slots":["today-cards"],
         "inputs":{"transactions_days":90},"permissions":["read-finance","publish-facts"]}"#;
+
+    #[test]
+    fn route_declarations_and_values_are_bounded_and_exact() {
+        use serde_json::json;
+        let source = json!({
+            "api":"2","id":"route-test","name":"Routes","version":"1","slots":["extension-page"],
+            "routes":[{"id":"detail","title":"Details","params":{
+                "label":"text","count":"integer","active":"boolean","day":"day"
+            }},{"id":"empty","title":"Empty","params":{}}]
+        });
+        let parse = |value: &serde_json::Value| Manifest::parse(&value.to_string());
+        let manifest = parse(&source).unwrap();
+        let params = |value: serde_json::Value| {
+            serde_json::from_value::<BTreeMap<String, RouteParam>>(value).unwrap()
+        };
+        let valid = json!({"label":"字".repeat(256),"count":9_007_199_254_740_991i64,"active":true,"day":"2026-02-28"});
+        let spec = manifest.route("detail", &params(valid.clone())).unwrap();
+        assert_eq!(spec.title, "Details");
+        assert!(manifest.route("empty", &BTreeMap::new()).is_ok());
+        assert!(
+            manifest
+                .route("foreign:detail", &params(valid.clone()))
+                .is_err()
+        );
+        for (key, bad) in [
+            ("label", json!("字".repeat(257))),
+            ("label", json!("x\n")),
+            ("count", json!(9_007_199_254_740_992i64)),
+            ("count", json!("1")),
+            ("active", json!(0)),
+            ("day", json!("2026-02-29")),
+            ("day", json!("2026-2-28")),
+        ] {
+            let mut value = valid.clone();
+            value[key] = bad;
+            assert!(manifest.route("detail", &params(value)).is_err());
+        }
+        let mut missing = valid.clone();
+        missing.as_object_mut().unwrap().remove("day");
+        assert!(manifest.route("detail", &params(missing)).is_err());
+        let mut extra = valid;
+        extra["admin"] = json!(true);
+        assert!(manifest.route("detail", &params(extra)).is_err());
+        assert!(serde_json::from_value::<RouteParam>(json!(1.5)).is_err());
+        assert!(serde_json::from_value::<RouteParam>(json!(null)).is_err());
+        let mut invalid = source.clone();
+        invalid["slots"] = json!(["settings"]);
+        assert!(parse(&invalid).is_err());
+        invalid = source.clone();
+        invalid["routes"][0]["id"] = json!("empty");
+        assert!(parse(&invalid).is_err());
+        invalid = source.clone();
+        invalid["routes"][0]["title"] = json!(" ");
+        assert!(parse(&invalid).is_err());
+        invalid = source.clone();
+        invalid["routes"][0]["id"] = json!("other/detail");
+        assert!(parse(&invalid).is_err());
+        invalid = source.clone();
+        invalid["routes"][0]["params"] = json!(
+            (0..9)
+                .map(|n| (format!("p{n}"), "text"))
+                .collect::<BTreeMap<_, _>>()
+        );
+        assert!(parse(&invalid).is_err());
+        invalid = source;
+        invalid["routes"] = json!(
+            (0..17)
+                .map(|n| json!({"id":format!("page-{n}"),"title":"Page","params":{}}))
+                .collect::<Vec<_>>()
+        );
+        assert!(parse(&invalid).is_err());
+    }
 
     #[test]
     fn parses_a_valid_manifest() {

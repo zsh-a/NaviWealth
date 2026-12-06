@@ -117,6 +117,7 @@ impl Package {
             {
                 return Err("sample for undeclared tool or non-Today scope".into());
             }
+            sample.inputs.check_state(None)?;
             validate_inputs(&self.manifest, &sample.inputs)?;
             sample.expected.check()?;
         }
@@ -130,6 +131,7 @@ impl Package {
             if !sample.inputs.scope.allowed_for(&self.manifest, sample.slot) {
                 return Err("sample scope must match its slot".into());
             }
+            sample.inputs.check_state(Some(sample.slot))?;
             validate_inputs(&self.manifest, &sample.inputs)?;
             Outputs::parse(
                 &serde_json::to_string(&sample.expected).map_err(|e| e.to_string())?,
@@ -137,9 +139,7 @@ impl Package {
                 &self.manifest.permissions,
                 sample.slot,
             )?;
-            sample
-                .expected
-                .check_control_storage(&sample.inputs.storage)?;
+            sample.expected.check_control_bindings(&sample.inputs)?;
             if let Some(event) = &sample.event {
                 event.check(
                     &self.manifest,

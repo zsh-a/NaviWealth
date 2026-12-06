@@ -56,6 +56,12 @@ pub enum Route {
     #[cfg(feature = "extensions")]
     ExtensionPage(String),
     #[cfg(feature = "extensions")]
+    ExtensionFeature {
+        extension: String,
+        route: String,
+        params: std::collections::BTreeMap<String, navi_extensions::RouteParam>,
+    },
+    #[cfg(feature = "extensions")]
     ExtensionProposal {
         session_id: String,
         proposal_id: String,
@@ -176,6 +182,95 @@ pub fn push(route: Route) {
             routes.0.push(route);
         }
     });
+}
+
+#[cfg(feature = "extensions")]
+const MAX_EXTENSION_PAGE_FRAMES: usize = 8;
+
+#[cfg(feature = "extensions")]
+fn ready_extension(id: &str) -> Result<crate::data::extensions::Extension, String> {
+    use crate::{data::extensions, i18n::catalog::copy};
+    extensions::get(id)
+        .filter(|ext| {
+            ext.enabled
+                && ext.ready
+                && ext
+                    .manifest()
+                    .slots
+                    .contains(&navi_extensions::Slot::ExtensionPage)
+                && extensions::dependencies_available(id)
+        })
+        .ok_or_else(|| {
+            copy(
+                "This extension page is no longer available.",
+                "此扩展页面已不可用。",
+            )
+            .into()
+        })
+}
+
+/// A route is available only while its current package still declares this
+/// exact parameter contract. Used by mounted feature pages after updates too.
+#[cfg(feature = "extensions")]
+pub fn extension_feature_available(
+    extension: &str,
+    route: &str,
+    params: &std::collections::BTreeMap<String, navi_extensions::RouteParam>,
+) -> bool {
+    ready_extension(extension).is_ok_and(|ext| ext.manifest().route(route, params).is_ok())
+}
+
+#[cfg(feature = "extensions")]
+fn push_extension_page(route: Route) -> Result<(), String> {
+    use crate::i18n::catalog::copy;
+    let stack = open();
+    if stack.contains(&route) {
+        return Err(copy("This extension page is already open.", "此扩展页面已打开。").into());
+    }
+    if stack
+        .iter()
+        .filter(|frame| {
+            matches!(
+                frame,
+                Route::ExtensionPage(_) | Route::ExtensionFeature { .. }
+            )
+        })
+        .count()
+        >= MAX_EXTENSION_PAGE_FRAMES
+    {
+        return Err(copy(
+            "Too many extension pages are open. Go back before opening another.",
+            "已打开太多扩展页面，请返回后再打开。",
+        )
+        .into());
+    }
+    push(route);
+    Ok(())
+}
+
+/// Opens the package's root page from a native UI link. Root and declared
+/// feature pages share one stack bound and native Back behavior.
+#[cfg(feature = "extensions")]
+pub fn open_extension_root(id: &str) -> Result<(), String> {
+    ready_extension(id)?;
+    push_extension_page(Route::ExtensionPage(id.into()))
+}
+
+/// A script can only name one of its own package's declared pages. Validate
+/// the live declaration again before pushing the exact data-only route.
+#[cfg(feature = "extensions")]
+pub fn open_extension_page(
+    extension: &str,
+    route: &str,
+    params: &std::collections::BTreeMap<String, navi_extensions::RouteParam>,
+) -> Result<(), String> {
+    let ext = ready_extension(extension)?;
+    ext.manifest().route(route, params)?;
+    push_extension_page(Route::ExtensionFeature {
+        extension: extension.into(),
+        route: route.into(),
+        params: params.clone(),
+    })
 }
 
 /// Closes the top page.

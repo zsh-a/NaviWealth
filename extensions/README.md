@@ -3,7 +3,7 @@
 Extensions are independent TypeScript packages. The
 [Extension-first Architecture](../docs/architecture/extension-first.md) defines
 the target platform and feature ownership; this guide covers the SDK that is
-implemented today. Edit `index.ts`, declare the
+implemented today. Write `index.ts` or `index.tsx`, declare the
 identity, permissions, contributions and sample cases in `extension.json`, and
 build the portable `.nwx` installer. The sample inputs and expected outputs are
 ordinary JSON data, not strings embedded in source code.
@@ -42,6 +42,33 @@ APIs in the extension sandbox. The phone runs the generated JavaScript with
 NaviWealth's bounded QuickJS host, which filters the snapshot by grants and
 validates the returned data. Install the generated file from Settings →
 AI & extensions → Extensions; sample checks precede explicit permission review.
+
+## Author views with TSX
+
+A TSX package uses `index.tsx` and the shared
+[`tsconfig.jsx.json`](tsconfig.jsx.json). See the working
+[`health-overview`](health-overview/index.tsx) package for its `nsh.json` and
+`tsconfig.json`. The TSX compiler uses the local [`NaviUI.h`](sdk/ui.ts)
+factory rather than React or NSH app elements. All existing view types are
+intrinsics with the same properties as their JSON nodes:
+
+```tsx
+function handle(request: NaviExtension.Invocation): NaviExtension.InvocationResult {
+  if (request.type !== "view" || request.slot !== "extension-page")
+    throw new Error("Unsupported invocation");
+  return { views: [{ slot: request.slot, view: <card title="Today">
+    <metric value={request.api.today} />
+    <text text="Rendered using the native view vocabulary." />
+  </card> }] };
+}
+```
+
+Cards and stacks accept nested nodes, arrays and conditional children; leaf
+nodes take their declared properties directly. Function components return the
+same view type and can be composed inside JSX. This is only compile-time
+syntax and a JSON factory: the host still validates every returned node and
+renders it with its native components. The build encloses the compiled
+factory and author code in one ordinary script exposing only `handle`.
 
 ## Interactive views and host requests
 
@@ -82,6 +109,37 @@ including a `command` effect of type `propose-records` that requires the
 and the existing confirmation screen before any budget changes.
 It also declares `page_tab: "review"`; the owner may select it as the provider
 of the Review tab.
+
+### Keep workflow state scoped to a view
+
+A Settings or full-page view receives `api.state`, initially empty. An output
+may replace it with up to 16 KiB of JSON state; a query can stage that state
+until its final response is accepted. Unlike `storage`, state belongs to the
+current mount and is not backed up. Do not return a state update with a
+command. A control with `binding: "state"` edits the same scoped value through
+the native host; omitting the binding still edits durable storage. This keeps
+an in-progress form separate from settings and business records.
+
+`budget-spending` and `health-overview` use state for their chosen period and
+unconfirmed form values. `caffeine` continues to use storage for its personal
+estimate and limit settings.
+
+### Open feature pages
+
+Declare a feature route and its exact parameter types in the manifest:
+
+```json
+"routes": [ { "id": "observation", "title": "当日健康记录", "params": { "day": "day" } } ]
+```
+
+The accepted button can request an `open-page` command with a declared route
+and its parameters, e.g. `{"type":"open-page","route":"observation","params":{"day":"2026-12-05"}}`.
+The same `handle` renders the `extension-page` slot with
+`api.scope.type === "feature"`, its route identity and validated parameters.
+The destination has its own transient state and can issue its own queries.
+`health-overview` opens the latest recorded weight or meal day this way.
+
+### Host query and command examples
 
 `asset-overview` uses the same query/command bus: it requests a `portfolio`
 query under the separate `read-portfolio` grant, and its account and holding

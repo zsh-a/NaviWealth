@@ -541,6 +541,9 @@ fn run(
             "scope does not match view slot".into(),
         ));
     }
+    inputs
+        .check_state(Some(slot))
+        .map_err(ExtError::InvalidInput)?;
     let (mut json, granted) = filtered_inputs(manifest, &mut inputs, granted, shared_grants)?;
     if let Some(event) = event {
         event
@@ -553,7 +556,7 @@ fn run(
     let outputs =
         Outputs::parse(&out, manifest, &granted, slot).map_err(ExtError::InvalidOutput)?;
     outputs
-        .check_control_storage(&inputs.storage)
+        .check_control_bindings(&inputs)
         .map_err(ExtError::InvalidOutput)?;
     if let Some(effect) = &outputs.effect {
         effect
@@ -895,6 +898,7 @@ fn run_tool(
             "assistant tool scope must be Today".into(),
         ));
     }
+    input.check_state(None).map_err(ExtError::InvalidInput)?;
     let (json, _) = filtered_inputs(manifest, &mut input, granted, shared_grants)?;
     let out = invoke(
         script,
@@ -925,7 +929,9 @@ fn check(package: &Package, limits: Limits) -> Result<Vec<Outputs>, ExtError> {
     let manifest = &package.manifest;
     for &slot in &manifest.slots {
         let samples: Vec<_> = package.samples.iter().filter(|s| s.slot == slot).collect();
-        if !samples.iter().any(|sample| sample.event.is_none()) {
+        if !samples.iter().any(|sample| {
+            sample.event.is_none() && !matches!(sample.inputs.scope, Scope::Feature { .. })
+        }) {
             previews.push(run(
                 manifest,
                 &package.script,
@@ -940,6 +946,7 @@ fn check(package: &Package, limits: Limits) -> Result<Vec<Outputs>, ExtError> {
                     record: None,
                     shared: Vec::new(),
                     storage: Default::default(),
+                    state: Default::default(),
                 },
                 &manifest.permissions,
                 None,
@@ -1037,6 +1044,192 @@ mod tests {
         io::Txn,
         view::{Slot, View},
     };
+
+    #[test]
+    fn feature_routes_and_transient_state_are_checked_on_each_invocation() {
+        use crate::{Command, Effect, QueryKind, RouteParam, View};
+        use serde_json::json;
+
+        let source = json!({
+            "manifest":{
+                "id":"feature-test","name":"Features","version":"1","api":"2",
+                "slots":["today-cards","extension-page"],
+                "permissions":["read-finance","assistant-tools"],
+                "inputs":{"transactions_days":7},
+                "tools":[{"id":"state","label":"State isolation","description":"State must not leak"}],
+                "routes":[{"id":"detail","title":"Detail","params":{"day":"day"}}]
+            },
+            "script":r#"
+                function handle(request) {
+                    const api = request.api;
+                    if (request.type === 'assistant-tool')
+                        return {text:'state exposed: '+('state' in api)};
+                    const event = api.event;
+                    if (event?.type === 'action' && event.id === 'open') {
+                        return {effect:{type:'command',command:{type:'open-page',route:'detail',params:{day:event.payload.day}}}};
+                    }
+                    if (event?.type === 'action' && event.id === 'refresh') {
+                        return {state:{count:(api.state.count||0)+1},effect:{type:'query',id:'period',query:{type:'spending',from:api.today,to:api.today}}};
+                    }
+                    if (request.slot === 'today-cards') return {views:[{slot:request.slot,view:{type:'text',text:'today:'+Object.keys(api.state).length}}]};
+                    if (api.scope.type === 'feature')
+                        return {views:[{slot:request.slot,view:{type:'text',text:api.scope.route+':'+api.scope.params.day+':'+(api.state.count||0)+':'+Object.isFrozen(api.scope.params)+':'+Object.isFrozen(api.state)}}]};
+                    return {views:[{slot:request.slot,view:{type:'text',text:'root:'+ (api.state.count||0)}}]};
+                }"#,
+            "samples":[
+                {"slot":"extension-page","inputs":{"today":"2026-12-06","scope":{"type":"feature","route":"detail","params":{"day":"2026-12-06"}},"state":{"count":4},"storage":{"count":99}},
+                    "expected":{"views":[{"slot":"extension-page","view":{"type":"text","text":"detail:2026-12-06:4:true:true"}}]}},
+                {"slot":"extension-page","inputs":{"today":"2026-12-06","scope":{"type":"page"},"state":{"count":1},"storage":{}},
+                    "event":{"type":"action","id":"refresh"},
+                    "expected":{"state":{"count":2},"effect":{"type":"query","id":"period","query":{"type":"spending","from":"2026-12-06","to":"2026-12-06"}}}},
+                {"slot":"extension-page","inputs":{"today":"2026-12-06","scope":{"type":"page"},"storage":{}},
+                    "event":{"type":"action","id":"open","payload":{"day":"2026-12-06"}},
+                    "expected":{"effect":{"type":"command","command":{"type":"open-page","route":"detail","params":{"day":"2026-12-06"}}}}}
+            ],
+            "tool_samples":[{"tool_id":"state","inputs":{"today":"2026-12-06","storage":{}},"expected":{"text":"state exposed: false"}}]
+        });
+        let package = Package::parse(source.to_string().as_bytes()).unwrap();
+        let host = Host::start(Limits::default());
+        let grants = package.manifest.permissions.clone();
+        let checked = host.check(package.clone()).wait().unwrap().unwrap();
+        // A Feature sample must not accidentally replace the root page's
+        // default render check in the install preview.
+        assert!(checked.previews().iter().any(|output| {
+            output
+                .views
+                .iter()
+                .any(|view| matches!(&view.view, View::Text { text } if text == "root:0"))
+        }));
+        host.activate(package).wait().unwrap().unwrap();
+        let make_inputs = |scope| Inputs {
+            today: "2026-12-06".into(),
+            scope,
+            ..Default::default()
+        };
+        let mut inputs = make_inputs(Scope::Page);
+        inputs.state.insert("count".into(), json!(1));
+        let action = |id: &str, payload| Interaction::Action {
+            id: id.into(),
+            payload,
+        };
+        let refresh = host
+            .run_interaction(
+                "feature-test",
+                Slot::ExtensionPage,
+                inputs.clone(),
+                &grants,
+                &[],
+                action("refresh", None),
+            )
+            .wait()
+            .unwrap()
+            .unwrap();
+        assert!(refresh.storage.is_none());
+        assert_eq!(
+            refresh.state.as_ref().unwrap().get("count"),
+            Some(&json!(2))
+        );
+        inputs.state = refresh.state.unwrap();
+        let response = Interaction::QueryResult {
+            id: "period".into(),
+            query: QueryKind::Spending,
+            value: json!({"total_minor":"20"}),
+        };
+        let rendered = host
+            .run_interaction(
+                "feature-test",
+                Slot::ExtensionPage,
+                inputs.clone(),
+                &grants,
+                &[],
+                response,
+            )
+            .wait()
+            .unwrap()
+            .unwrap();
+        assert!(matches!(&rendered.views[0].view,View::Text{text} if text=="root:2"));
+        let opened = host
+            .run_interaction(
+                "feature-test",
+                Slot::ExtensionPage,
+                inputs,
+                &grants,
+                &[],
+                action("open", Some(json!({"day":"2026-12-06"}))),
+            )
+            .wait()
+            .unwrap()
+            .unwrap();
+        let Some(Effect::Command {
+            command: Command::OpenPage { route, params },
+        }) = opened.effect
+        else {
+            panic!("expected own route command")
+        };
+        assert_eq!(route, "detail");
+        let feature = make_inputs(Scope::Feature {
+            route: route.clone(),
+            params: params.clone(),
+        });
+        let rendered = host
+            .run("feature-test", Slot::ExtensionPage, feature, &grants)
+            .wait()
+            .unwrap()
+            .unwrap();
+        // A new route starts from the supplied state (empty here); no state
+        // from the previous mount lives in QuickJS or in the storage map.
+        assert!(
+            matches!(&rendered.views[0].view,View::Text{text} if text=="detail:2026-12-06:0:true:true")
+        );
+        let bad = make_inputs(Scope::Feature {
+            route,
+            params: [("day".into(), RouteParam::Boolean(true))].into(),
+        });
+        assert!(
+            host.run("feature-test", Slot::ExtensionPage, bad, &grants)
+                .wait()
+                .unwrap()
+                .is_err()
+        );
+
+        let mut today = make_inputs(Scope::Today);
+        today.state.insert("count".into(), json!(1));
+        assert!(matches!(
+            host.run("feature-test", Slot::TodayCards, today.clone(), &grants)
+                .wait()
+                .unwrap(),
+            Err(ExtError::InvalidInput(_))
+        ));
+        assert!(matches!(
+            host.call_tool("feature-test", "state", today.clone(), &grants, &[])
+                .wait()
+                .unwrap(),
+            Err(ExtError::InvalidInput(_))
+        ));
+        today.state.clear();
+        let rendered = host
+            .run("feature-test", Slot::TodayCards, today.clone(), &grants)
+            .wait()
+            .unwrap()
+            .unwrap();
+        assert!(matches!(&rendered.views[0].view,View::Text{text} if text=="today:0"));
+        let tool = host
+            .call_tool("feature-test", "state", today, &grants, &[])
+            .wait()
+            .unwrap()
+            .unwrap();
+        assert_eq!(tool.text, "state exposed: false");
+
+        for (path, params) in [
+            ("foreign", json!({"day":"2026-12-06"})),
+            ("detail", json!({"day":false})),
+        ] {
+            let mut malformed = source.clone();
+            malformed["samples"][0]["inputs"]["scope"]["route"] = json!(path);
+            malformed["samples"][0]["inputs"]["scope"]["params"] = params;
+            assert!(Package::parse(malformed.to_string().as_bytes()).is_err());
+        }
+    }
 
     fn interactive_package() -> Package {
         Package::parse(
@@ -1241,6 +1434,7 @@ mod tests {
             record: None,
             shared: Vec::new(),
             storage: Default::default(),
+            state: Default::default(),
         }
     }
     const GRANTED: &[Permission] = &[Permission::ReadFinance, Permission::PublishFacts];

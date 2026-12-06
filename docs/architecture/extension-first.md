@@ -119,8 +119,9 @@ existing complete native pages until their functionality has been accepted in
 the extension-owned replacement; after acceptance, keep a reliable recovery
 surface rather than developing duplicate feature implementations.
 
-Within an extension, the target navigation interface supports declared page and
-sheet routes, typed route parameters, and bounded workflows or drill-downs.
+Within an extension, API 2 supports declared page routes with typed parameters
+and a bounded native stack for workflows or drill-downs. Declared sheet routes
+remain a target.
 Navigation is an owner-initiated host effect and the shell validates the target
 and owns the back stack, safe areas and lifecycle. This does not introduce a
 second tab bar, nested navigation system or arbitrary native route access.
@@ -142,8 +143,9 @@ in this target document.
 
 Authors should be able to build a whole native-feeling feature from reusable
 layout, text, list, form, search/filter, chart, button and feedback primitives.
-The target authoring experience is declarative TypeScript/JSX (TSX), compiled
-into the validated view tree. JSX is authoring syntax; it does not add a native
+The SDK supports declarative TypeScript/JSX (TSX), compiled
+into the validated view tree using the pinned NSH compiler and pure JSON
+component factory. JSX is authoring syntax; it does not add a native
 component handle, arbitrary HTML, WebView, injected application runtime or an
 unbounded renderer to the sandbox. The current JSON view vocabulary is the wire
 foundation for this tree, not a second rendering system.
@@ -232,9 +234,12 @@ Keep three distinct lifetimes:
 | Extension private data | Package identity namespace; explicit persisted configuration, typed records and private tables |
 | Core business data | Owning Rust domain; committed only through host validation and confirmation |
 
-The target state model is pure rendering plus event handling, not a permanently
-resident JS object with stale capabilities. Transient state is conveyed between
-turns by the host. The current JSON private storage has a 64 KiB bound; the
+The state model is pure rendering plus event handling, not a permanently
+resident JS object with stale capabilities. Settings and extension pages now
+receive host-owned `api.state` (16 KiB), including transient control bindings.
+A query chain stages state changes until its accepted terminal view; changing
+mount scope or revision discards accepted state. Transient state never enters
+backup. The current JSON private storage has a 64 KiB bound; the
 planned API adds package-declared typed tables, schemas, bounded queries and
 indexes, atomic transactions, versioned migrations and per-package resource
 quotas. Scripts can read or modify tables only in their own package namespace;

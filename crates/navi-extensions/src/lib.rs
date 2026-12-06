@@ -3,7 +3,7 @@
 //! An extension is a pure function over a snapshot: the app builds [`Inputs`] containing only
 //! what the extension's grants allow, the runtime's `Host` runs the extension's script on its own thread
 //! in a sandbox with time, memory and stack limits, and the result comes back as typed
-//! [`Outputs`] (views for declared slots, facts, storage) that the app applies. Extensions never
+//! [`Outputs`] (views, facts, persistent storage and transient page state) that the app applies. Extensions never
 //! receive a handle to app data and never write business data.
 
 mod actions;
@@ -46,12 +46,12 @@ pub use importer::{
     ImporterSpec,
 };
 pub use io::{
-    EventInput, Fact, FactUnit, HoldingInput, Inputs, MAX_STORAGE, Outputs, Scope, SharedInput,
-    SharedKind, SlotView, Suggestion, Txn,
+    EventInput, Fact, FactUnit, HoldingInput, Inputs, MAX_STATE, MAX_STORAGE, Outputs, Scope,
+    SharedInput, SharedKind, SlotView, Suggestion, Txn,
 };
 pub use manifest::{
     API_VERSION, Dependency, DraftKind, InputSpec, Manifest, ManifestError, PageTab, Permission,
-    check_dependency_graph, valid_extension_id,
+    RouteParam, RouteParamKind, RouteSpec, check_dependency_graph, valid_extension_id,
 };
 pub use package::{MAX_PACKAGE_BYTES, Package, Sample};
 pub use records::{
@@ -60,6 +60,6 @@ pub use records::{
 #[cfg(feature = "runtime")]
 pub use reply::Reply;
 pub use view::{
-    BarItem, Control, ControlOption, ControlSpec, ControlValue, FlowLink, FlowNode, Item, Slot,
-    SparkPoint, View,
+    BarItem, Control, ControlBinding, ControlOption, ControlSpec, ControlValue, FlowLink, FlowNode,
+    Item, Slot, SparkPoint, View,
 };

@@ -61,7 +61,8 @@ pub fn mounted_slot(
     }
     let active_scope = scope.clone();
     let only_id = only.clone();
-    let active = move || match active_scope() {
+    let active = move || {
+        match active_scope() {
         Scope::Account { id } => {
             matches!(crate::nav::open().last(),Some(crate::nav::Route::Account(active)|crate::nav::Route::AccountCheck(active)) if active==&id)
         }
@@ -74,10 +75,15 @@ pub fn mounted_slot(
         Scope::Page => {
             matches!(crate::nav::open().last(),Some(crate::nav::Route::ExtensionPage(active)) if only_id.as_ref()==Some(active))
         }
+        Scope::Feature { route, params } => only_id.as_ref().is_some_and(|id| {
+            matches!(crate::nav::open().last(),Some(crate::nav::Route::ExtensionFeature { extension, route: active_route, params: active_params }) if extension == id && active_route == &route && active_params == &params)
+                && crate::nav::extension_feature_available(id, &route, &params)
+        }),
         Scope::Tab { tab } => only_id
             .as_ref()
             .is_some_and(|id| extensions::tab_provider::active(tab, id)),
         _ => false,
+    }
     };
     tracked_slot(slot, scope, only, active)
 }
@@ -279,7 +285,9 @@ pub fn suggestions() -> AnyElement {
                                     .into()
                             })
                             .on_press(move || {
-                                crate::nav::push(crate::nav::Route::ExtensionPage(id.clone()))
+                                if let Err(error) = crate::nav::open_extension_root(&id) {
+                                    crate::ui::toast::show_toast(error, None);
+                                }
                             })
                     }))
                     .into_element()
@@ -302,7 +310,11 @@ fn frame(
         .children(page.map(|id| {
             crate::ui::Btn::tonal()
                 .label(|| crate::i18n::catalog::copy("Open extension page", "打开扩展页面").into())
-                .on_press(move || crate::nav::push(crate::nav::Route::ExtensionPage(id.clone())))
+                .on_press(move || {
+                    if let Err(error) = crate::nav::open_extension_root(&id) {
+                        crate::ui::toast::show_toast(error, None);
+                    }
+                })
         }))
         .child(
             text(format!("由扩展「{name}」提供"))

@@ -43,11 +43,12 @@ Object.defineProperty(globalThis, "__invoke", { writable: false, configurable: f
   };
   const fn = globalThis.handle;
   if (typeof fn !== "function") throw new Error("missing entry: handle");
-  const makeApi = input => Object.freeze({
+  const makeApi = (input, view) => Object.freeze({
     version: "2",
     event: deepFreeze(input.event || null),
     today: input.today,
-    scope: Object.freeze(input.scope || {type:"today"}),
+    scope: deepFreeze(input.scope || {type:"today"}),
+    ...(view ? {state: deepFreeze(input.state || {})} : {}),
     can: (permission) => (input.permissions || []).includes(permission),
     query: Object.freeze({
       sharedSource: provider => {
@@ -96,9 +97,9 @@ Object.defineProperty(globalThis, "__invoke", { writable: false, configurable: f
     storage: Object.freeze({ get: (key) => (key in input.storage ? input.storage[key] : null) }),
   });
   const prepared = request.type === "view"
-    ? Object.freeze({type: "view", slot: request.slot, api: makeApi(request.api)})
+    ? Object.freeze({type: "view", slot: request.slot, api: makeApi(request.api, true)})
     : request.type === "assistant-tool"
-      ? Object.freeze({type: "assistant-tool", id: request.id, api: makeApi(request.api)})
+      ? Object.freeze({type: "assistant-tool", id: request.id, api: makeApi(request.api, false)})
       : deepFreeze(request);
   const out = fn(prepared);
   return JSON.stringify(out === undefined ? {} : out);

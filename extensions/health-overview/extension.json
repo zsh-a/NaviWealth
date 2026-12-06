@@ -2,7 +2,7 @@
   "manifest": {
     "id": "health-overview",
     "name": "健康记录",
-    "version": "1.0.0",
+    "version": "1.1.0",
     "api": "2",
     "slots": [
       "extension-page"
@@ -22,7 +22,16 @@
           "nutrition"
         ]
       }
-    }
+    },
+    "routes": [
+      {
+        "id": "observation",
+        "title": "当日健康记录",
+        "params": {
+          "day": "day"
+        }
+      }
+    ]
   },
   "samples": [
     {
@@ -53,7 +62,8 @@
         "scope": {
           "type": "page"
         },
-        "storage": {
+        "storage": {},
+        "state": {
           "period": "week",
           "weight-entry": "71.2"
         }
@@ -72,7 +82,7 @@
             "to": "2026-12-05"
           }
         },
-        "storage": {
+        "state": {
           "period": "month",
           "weight-entry": "71.2"
         }
@@ -85,7 +95,8 @@
         "scope": {
           "type": "page"
         },
-        "storage": {
+        "storage": {},
+        "state": {
           "period": "week",
           "weight-entry": "71.2"
         }
@@ -207,6 +218,14 @@
                     {
                       "type": "text",
                       "text": "共记录 3 天；缺测日不插值。"
+                    },
+                    {
+                      "type": "button",
+                      "label": "查看最近实测详情",
+                      "action": "observe-weight",
+                      "payload": {
+                        "day": "2026-12-05"
+                      }
                     }
                   ]
                 },
@@ -232,6 +251,14 @@
                     {
                       "type": "text",
                       "text": "共 2 个记录日；未记录日不计为零摄入。"
+                    },
+                    {
+                      "type": "button",
+                      "label": "查看最近饮食详情",
+                      "action": "observe-nutrition",
+                      "payload": {
+                        "day": "2026-12-04"
+                      }
                     }
                   ]
                 },
@@ -249,7 +276,8 @@
                           "type": "text",
                           "max_chars": 6,
                           "allow_empty": true
-                        }
+                        },
+                        "binding": "state"
                       }
                     },
                     {
@@ -276,7 +304,8 @@
         "scope": {
           "type": "page"
         },
-        "storage": {
+        "storage": {},
+        "state": {
           "period": "week",
           "weight-entry": "71.2"
         }
@@ -308,8 +337,10 @@
         "scope": {
           "type": "page"
         },
-        "storage": {
-          "period": "month"
+        "storage": {},
+        "state": {
+          "period": "month",
+          "weight-entry": "3000"
         }
       },
       "event": {
@@ -381,12 +412,13 @@
                       "control": {
                         "key": "weight-entry",
                         "label": "实测体重（kg）",
-                        "value": "",
+                        "value": "3000",
                         "spec": {
                           "type": "text",
                           "max_chars": 6,
                           "allow_empty": true
-                        }
+                        },
+                        "binding": "state"
                       }
                     },
                     {
@@ -408,18 +440,52 @@
         "scope": {
           "type": "page"
         },
-        "storage": {
-          "period": "month",
+        "storage": {},
+        "state": {
+          "period": "week",
           "weight-entry": "71.2"
+        }
+      },
+      "event": {
+        "type": "action",
+        "id": "observe-weight",
+        "payload": {
+          "day": "2026-12-05"
         }
       },
       "expected": {
         "effect": {
+          "type": "command",
+          "command": {
+            "type": "open-page",
+            "route": "observation",
+            "params": {
+              "day": "2026-12-05"
+            }
+          }
+        }
+      }
+    },
+    {
+      "slot": "extension-page",
+      "inputs": {
+        "today": "2026-12-05",
+        "scope": {
+          "type": "feature",
+          "route": "observation",
+          "params": {
+            "day": "2026-12-05"
+          }
+        },
+        "storage": {}
+      },
+      "expected": {
+        "effect": {
           "type": "query",
-          "id": "month",
+          "id": "observation",
           "query": {
             "type": "health",
-            "from": "2026-11-06",
+            "from": "2026-12-05",
             "to": "2026-12-05"
           }
         }
@@ -430,52 +496,29 @@
       "inputs": {
         "today": "2026-12-05",
         "scope": {
-          "type": "page"
+          "type": "feature",
+          "route": "observation",
+          "params": {
+            "day": "2026-12-05"
+          }
         },
-        "storage": {
-          "weight-entry": "3000"
-        }
+        "storage": {}
       },
       "event": {
         "type": "query-result",
-        "id": "week",
+        "id": "observation",
         "query": "health",
         "value": {
-          "from": "2026-11-29",
+          "from": "2026-12-05",
           "to": "2026-12-05",
           "series": {
             "weight": [
-              {
-                "day": "2026-11-29",
-                "kg": 72.3
-              },
-              {
-                "day": "2026-12-02",
-                "kg": 71.9
-              },
               {
                 "day": "2026-12-05",
                 "kg": 71.6
               }
             ],
-            "nutrition": [
-              {
-                "day": "2026-11-29",
-                "meals": 2,
-                "kcal": 1342.5,
-                "protein_g": 50.5,
-                "carbs_g": 180.0,
-                "fat_g": 44.1
-              },
-              {
-                "day": "2026-12-04",
-                "meals": 3,
-                "kcal": 1822.0,
-                "protein_g": 85.0,
-                "carbs_g": 215.0,
-                "fat_g": 72.0
-              }
-            ]
+            "nutrition": []
           }
         }
       },
@@ -488,71 +531,16 @@
               "children": [
                 {
                   "type": "card",
-                  "title": "观察区间",
+                  "title": "当日健康记录",
                   "children": [
                     {
                       "type": "text",
-                      "text": "2026-11-29 — 2026-12-05"
+                      "text": "2026-12-05"
                     },
-                    {
-                      "type": "button",
-                      "label": "近 7 天",
-                      "action": "week"
-                    },
-                    {
-                      "type": "button",
-                      "label": "近 30 天",
-                      "action": "month"
-                    }
-                  ]
-                },
-                {
-                  "type": "card",
-                  "title": "体重变化",
-                  "children": [
                     {
                       "type": "metric",
                       "value": "71.6 kg",
-                      "caption": "最近实测 · 2026-12-05"
-                    },
-                    {
-                      "type": "sparkline",
-                      "label": "区间体重",
-                      "unit": "kg",
-                      "points": [
-                        {
-                          "day": "2026-11-29",
-                          "value": 72.3
-                        },
-                        {
-                          "day": "2026-11-30",
-                          "value": null
-                        },
-                        {
-                          "day": "2026-12-01",
-                          "value": null
-                        },
-                        {
-                          "day": "2026-12-02",
-                          "value": 71.9
-                        },
-                        {
-                          "day": "2026-12-03",
-                          "value": null
-                        },
-                        {
-                          "day": "2026-12-04",
-                          "value": null
-                        },
-                        {
-                          "day": "2026-12-05",
-                          "value": 71.6
-                        }
-                      ]
-                    },
-                    {
-                      "type": "text",
-                      "text": "共记录 3 天；缺测日不插值。"
+                      "caption": "实测体重"
                     }
                   ]
                 },
@@ -561,46 +549,8 @@
                   "title": "饮食记录",
                   "children": [
                     {
-                      "type": "list",
-                      "items": [
-                        {
-                          "title": "2026-12-04",
-                          "value": "1822.0 kcal",
-                          "sub": "记录 3 餐 · 蛋白质 85.0 g"
-                        },
-                        {
-                          "title": "2026-11-29",
-                          "value": "1342.5 kcal",
-                          "sub": "记录 2 餐 · 蛋白质 50.5 g"
-                        }
-                      ]
-                    },
-                    {
                       "type": "text",
-                      "text": "共 2 个记录日；未记录日不计为零摄入。"
-                    }
-                  ]
-                },
-                {
-                  "type": "card",
-                  "title": "记录体重",
-                  "children": [
-                    {
-                      "type": "control",
-                      "control": {
-                        "key": "weight-entry",
-                        "label": "实测体重（kg）",
-                        "value": "3000",
-                        "spec": {
-                          "type": "text",
-                          "max_chars": 6,
-                          "allow_empty": true
-                        }
-                      }
-                    },
-                    {
-                      "type": "text",
-                      "text": "输入本次实测值（20–400 kg）并保存输入，再预览草稿。健康记录仅在宿主确认后才会保存。"
+                      "text": "当日没有饮食记录。"
                     }
                   ]
                 }

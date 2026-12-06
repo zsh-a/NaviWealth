@@ -186,7 +186,7 @@ The native slice remains behind the client's physical-device `extensions`
 gate. A local `.nwx` file is a UTF-8 JSON object with `manifest`, `script`
 and optional `samples` / `import_samples` / `hook_samples` /
 `enrichment_samples` / `tool_samples`. The manifest declares host API
-`"2"`, identity, version, slots, permissions, optional `page_tab`, typed
+`"2"`, identity, version, slots, permissions, optional `page_tab` and named `routes`, typed
 `record_kinds`, optional `draft_kinds` and statement `importer`. A package with only record kinds may declare an
 empty script. Record kinds own their native
 Today, Records and Review mounts without needing a scripted renderer.
@@ -203,7 +203,11 @@ declarations and NSH's pinned native TypeScript compiler; `.nwx` is the
 generated installer, not editable source. Built-ins use those same generated
 packages. The native NSH application bundle and its runtime globals are not
 part of the extension sandbox. CI checks that every committed installer is
-current; Rust builds do not require TypeScript tooling.
+current; Rust builds do not require TypeScript tooling. TSX packages compile
+through the same NSH compiler, with the shared pure-data JSX factory in
+[`sdk/ui.ts`](../../extensions/sdk/ui.ts). Function components and conditional
+children produce the existing typed view nodes; no React or DOM runtime is
+loaded and only `handle(request)` is global.
 
 ### Extension-first page and interaction contract (API 2)
 
@@ -211,11 +215,12 @@ The shell retains Today, Records, Assets, Review, Settings, the conversation
 and recovery. A bundled or installed package declares `page_tab` for one of
 those four tabs together with `extension-page`. Selecting it is a device-local
 presentation preference, changed only through the owner's extension management
-or the default-page action on the tab. The same `page` entry receives
-`Scope::Tab { tab }` instead of `Scope::Page`. The kernel checks the declaration
+or the default-page action on the tab. The same `handle(request)` receives `Scope::Tab { tab }` instead of
+`Scope::Page`. The kernel checks the declaration
 against the exact scope. A provider that becomes disabled, uninstalled or
 unavailable cannot block the native page. A covering page or hidden tab ends
-the current mount lease.
+the current execution lease, but a retained mount can keep its transient state
+for Back.
 
 In API 2 script handlers receive `api.event`: null for rendering,
 `{type:"action",id,payload?}` for an actual accepted button, or
@@ -266,7 +271,10 @@ period changes and budget proposals on an extension page or selected Review tab;
 `asset-overview` demonstrates native portfolio valuation and payload-bound detail
 navigation on the selected Assets tab. Both native pages remain available.
 The installable `health-overview` package exercises date-scoped health queries
-and a user-entered weight proposal; it does not replace Today.
+a user-entered weight proposal, and a declared day detail page using a fresh
+query. It uses TSX components and transient period/form state; it does not
+replace Today. The budget package also keeps its proposed amount and period
+in the mount rather than private storage.
 The two packages are partial alternative providers, not yet full replacements.
 Further feature migrations and missing capabilities follow the
 [Extension-first Architecture](extension-first.md); delivery is tracked in
@@ -281,7 +289,7 @@ handler fallback:
 
 | Request | Result contract |
 |---|---|
-| `{type:"view",slot,api}` | Scoped views, facts, suggestions, storage or a typed effect |
+| `{type:"view",slot,api}` | Scoped views, facts, suggestions, transient state, storage or a typed effect |
 | `{type:"statement-import",file}` | Checked statement report |
 | `{type:"import-committed",input}` | Receipt-bound suggestions |
 | `{type:"statement-enrichment",input}` | Checked row enrichment |
@@ -309,7 +317,14 @@ write it. Outputs never replace business records. A Review fact is scoped to
 its selected period; existing Today facts remain valid general facts. Each
 mounted view names its provider. When an extension declares a full page, a
 host navigation action opens it from a contribution, with Back returning.
-The current full-page navigation opens one extension page at a time. Today suggestions use a
+A manifest may also declare up to 16 named `routes` on `extension-page`,
+each with a native title and up to eight required parameters of kind `text`,
+`integer`, `boolean` or `day`. A current action may request `open-page` with
+its declared `route` and exact `params`. The host opens only a page of the
+same available package, with `Scope::Feature { route, params }`, no duplicate
+route instance in the stack, and at most eight extension page frames. Native
+Back and recovery remain available; the route does not grant new data access.
+Today suggestions use a
 typed `key`, `title` and `subtitle` result, independent of view nodes. The
 host dismisses an exact result key on the owner's action rather than letting
 scripts write dismissal state. Subscription tracker v1.2 identifies repeated
@@ -451,22 +466,31 @@ ordinary string, 16 per dot column label, and 192 combined nodes and entries
 across all output views bound rendering cost. Unknown node types or fields,
 inconsistent ranges and counts fail contract review and runtime validation.
 No node has executable callbacks, markup, links, arbitrary colors or native
-element code. A button carries a stable action ID handled by the kernel. Settings and the one-level extension page additionally accept a
-`control` node with a unique bounded storage key, label, primitive current
+element code. A button carries a stable action ID handled by the kernel. Settings and extension pages additionally accept a
+`control` node with a unique bounded key, label, primitive current
 value and typed specification: chips with one to eight choices, an integer
 stepper, toggle, civil date with minimum/maximum, or bounded single-line text.
 Sample and install previews are read-only. A live owner action verifies the
 current mount, accepted invocation ticket, exact descriptor, allowed value
-and unchanged stored key, then atomically changes only that extension's
-private storage and audit entry. Superseded runs cannot overwrite the edit.
-All affected scopes rerun with the saved setting; business data is never
-reachable through a control.
+and unchanged bound key. `binding: "storage"` (default) writes only the
+extension’s persisted preference and audit entry; affected scopes rerun.
+`binding: "state"` edits only the current mount and reruns that scope. Both
+use the same native controls and accepted ticket. Superseded runs cannot
+overwrite the edit; business data is never reachable through a control.
 
-The host creates a fresh bounded QuickJS sandbox per invocation. Only the
-extension's explicitly returned, namespaced storage survives it; a revoked
-grant cannot leave live data in JavaScript globals. Runtime results, including
-storage, are discarded if a later grant, disable or restore superseded the
-run. The host disables an extension after three consecutive failures.
+The host creates a fresh bounded QuickJS sandbox per invocation. Settings
+and extension pages receive `api.state`, a plain read-only object initially
+empty. A response may replace it with `state` (at most 16 KiB). Query chains
+stage the replacement and pass it to the following invocation; failed or
+superseded chains leave accepted state unchanged. State is attached to the
+exact mount and scope, retained across ordinary rerenders and when a retained
+page is temporarily covered, and cleared on disposal, scope or package
+revision/grant or dependency version change. Unavailable dependencies discard
+active scoped state. It never enters SQLite, export or backup. Other view
+slots receive empty state; non-view invocations receive none. Commands cannot
+return state or storage. Explicit namespaced storage is the only script data
+that survives disposal or restart. Runtime results are discarded if a later
+grant, disable or restore superseded the run. The host disables an extension after three consecutive failures.
 Schema 28 stores installed packages, permissions, enable state, private
 storage and bounded audit events in SQLite; they travel in encrypted backups.
 Schema 29 adds extension-owned event records. Each row preserves its local

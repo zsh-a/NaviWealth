@@ -5,6 +5,11 @@ declare namespace NaviExtension {
   type Json =
     null | boolean | number | string | Json[] | { [key: string]: Json };
   type Storage = Record<string, Json>;
+  /** Bounded transient state, owned by the current view mount. */
+  type State = Record<string, Json>;
+  type RouteParams = Record<string, string | number | boolean>;
+  type RouteParamKind = "text" | "integer" | "boolean" | "day";
+  type FeatureRoute = { id: string; title: string; params: Record<string, RouteParamKind> };
   type Permission =
     | "read-finance"
     | "publish-facts"
@@ -33,6 +38,7 @@ declare namespace NaviExtension {
   type Scope =
     | { type: "today" | "settings" | "page" }
     | { type: "tab"; tab: PageTab }
+    | { type: "feature"; route: string; params: RouteParams }
     | { type: "review"; from: string; to: string }
     | { type: "account" | "record" | "holding" | "meal"; id?: string }
     | { type: "body" | "garmin"; day?: string }
@@ -41,6 +47,7 @@ declare namespace NaviExtension {
   type InputScope =
     | { type: "today" | "settings" | "page" }
     | { type: "tab"; tab: PageTab }
+    | { type: "feature"; route: string; params: RouteParams }
     | { type: "review"; from: string; to: string }
     | { type: "account" | "record" | "holding" | "meal"; id: string }
     | { type: "body" | "garmin"; day: string }
@@ -211,7 +218,8 @@ declare namespace NaviExtension {
   type Command =
     | { type: "propose-records"; records: RecordProposal[] }
     | { type: "open-account"; id: string }
-    | { type: "open-holding"; id: string };
+    | { type: "open-holding"; id: string }
+    | { type: "open-page"; route: string; params: RouteParams };
   /** Requests executed by the host after permission and scope validation.
    * A record draft requires a declared kind, a direct owner action and ordinary confirmation.
    */
@@ -268,6 +276,7 @@ declare namespace NaviExtension {
     readonly today: string;
     readonly scope: Readonly<Scope>;
     readonly event: Readonly<Interaction> | null;
+    readonly state: Readonly<State>;
     can(permission: Permission): boolean;
     readonly query: {
       transactions(): Readonly<Txn>[];
@@ -286,8 +295,10 @@ declare namespace NaviExtension {
     };
     readonly storage: { get(key: string): Json };
   }
+  /** Assistant tools have read capabilities but no transient view state. */
+  type AssistantAPI = Omit<API, "state">;
   type Scalar = boolean | number | string;
-  type Control = { key: string; label: string } & (
+  type Control = { key: string; label: string; binding?: "storage" | "state" } & (
     | {
         value: number;
         spec: {
@@ -379,6 +390,8 @@ declare namespace NaviExtension {
     views?: { slot: Slot; view: View }[];
     facts?: Fact[];
     storage?: Storage;
+    /** Replace transient state at the end of the accepted view/query turn. */
+    state?: State;
     suggestions?: Suggestion[];
     effect?: Effect;
   }
@@ -463,7 +476,7 @@ declare namespace NaviExtension {
     | { type: "statement-import"; file: ImportFile }
     | { type: "import-committed"; input: HookInput }
     | { type: "statement-enrichment"; input: EnrichmentInput }
-    | { type: "assistant-tool"; id: string; api: API };
+    | { type: "assistant-tool"; id: string; api: AssistantAPI };
   type InvocationResult = Output | ImportReport | HookOutput | EnrichmentOutput | ToolOutput;
   interface Manifest {
     id: string;
@@ -473,6 +486,8 @@ declare namespace NaviExtension {
     slots: Slot[];
     /** Optional full tab page provider. The owner selects it explicitly. */
     page_tab?: PageTab;
+    /** Feature pages use extension-page views and typed route parameters. */
+    routes?: FeatureRoute[];
     inputs?: {
       transactions_days?: number;
       events_days?: number;
@@ -515,6 +530,7 @@ declare namespace NaviExtension {
       records?: { kind: RecordKind; events: Event[] }[];
     }[];
     storage: Storage;
+    state?: State;
   }
   type Sample = { slot: Slot; inputs: Inputs; event?: Interaction; expected: Output };
   interface PackageData {

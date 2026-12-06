@@ -283,8 +283,8 @@ connectivity, credentials, storage, model transport and backup.
   Query/Command effects and private JSON storage, through one typed
   `handle(request)` entry for executable contributions. Current effects query
   exact CNY spending, current portfolio valuation and scoped health series,
-  open native account or holding details, and prepare ordinary record review
-  batches of declared kinds. The target platform also
+  open native account or holding details and declared same-package pages, and
+  prepare ordinary record review batches of declared kinds. The target platform also
   permits broader domain queries and draft commands, structured private
   tables and migrations, general foreground events, service composition,
   model effects and allowlisted network effects. These are capability goals,
@@ -308,8 +308,8 @@ connectivity, credentials, storage, model transport and backup.
   Sankey), controls (chips, stepper, toggle, date, single-line text) and
   action buttons. A current owner action invokes the extension handler with
   an event; typed effects request host queries or invoke scoped commands.
-  Controls write the extension's own private storage. Business data still
-  changes only through drafts and Confirm and save.
+  Controls can write persisted private preferences or temporary page state.
+  Business data still changes only through drafts and Confirm and save.
 - **Package.** A manifest (identity, version, permissions, contributions),
   JavaScript run by an interpreter embedded in the app, and declarative views.
   The host renders views with its own components, so extensions inherit both

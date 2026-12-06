@@ -138,6 +138,7 @@ pub fn build(manifest: &Manifest, granted: &[Permission], scope: Scope) -> Input
                     .collect()
             }),
         storage: Default::default(),
+        state: Default::default(),
         holding,
         shared: Vec::new(),
         health: health::series(manifest, granted, &scope, today),

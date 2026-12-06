@@ -240,6 +240,9 @@ mod enabled {
                 tab_label(tab).into(),
             ));
         }
+        for route in &manifest.routes {
+            rows.push((copy("Feature page", "功能页面").into(), route.title.clone()));
+        }
         if let Some(importer) = &manifest.importer {
             rows.push((
                 copy("Statement importer", "账单导入器").into(),
@@ -1071,7 +1074,7 @@ mod enabled {
                 .child(Btn::secondary().icon(if enabled { Icon::Close } else { Icon::Check }).label(move || if enabled { copy("Disable", "停用").into() } else { copy("Enable", "启用").into() }).busy(move || busy.get()).on_press(move || set_enabled(toggle_id.clone(), !enabled, busy, error)))
                 .child(Btn::secondary().icon(Icon::Archive).label(|| copy("Update from file", "从文件更新").into()).disabled(move || busy.get()).on_press(move || ui.pick(Some(update_id.clone())))))
             .child(Btn::tonal().icon(Icon::Conversation).label(||copy("Edit with AI","用 AI 修改").into()).on_press(move||crate::pages::assistant::ask(&format!("{} {ai_id} v{ai_version}. ",copy("Revise extension", "修改扩展")))))
-            .child(dynamic(move || view().children((can_open_page && extensions::dependencies_available(&open_id)).then(|| { let page_id=open_id.clone(); Btn::tonal().label(||copy("Open extension page","打开扩展页面").into()).on_press(move||nav::push(Route::ExtensionPage(page_id.clone()))) }))))
+            .child(dynamic(move || view().children((can_open_page && extensions::dependencies_available(&open_id)).then(|| { let page_id=open_id.clone(); Btn::tonal().label(||copy("Open extension page","打开扩展页面").into()).on_press(move||if let Err(error) = nav::open_extension_root(&page_id) { crate::ui::toast::show_toast(error, None); }) }))))
             .children(manifest.page_tab.map(|tab| tab_choice(tab, id.clone(), error)))
             .child(dynamic(move || view().children(extensions::bundled_update(&bundled_id).map(|version| {
                 let bundled_id = bundled_id.clone();
@@ -1283,12 +1286,34 @@ mod enabled {
         )
     }
     pub fn content_page(id: String) -> NavPage {
+        content_page_for(id, navi_extensions::Scope::Page)
+    }
+
+    pub fn feature_page(
+        id: String,
+        route: String,
+        params: std::collections::BTreeMap<String, navi_extensions::RouteParam>,
+    ) -> NavPage {
+        content_page_for(id, navi_extensions::Scope::Feature { route, params })
+    }
+
+    fn content_page_for(id: String, scope: navi_extensions::Scope) -> NavPage {
+        use navi_extensions::Scope;
         let title_id = id.clone();
+        let title_scope = scope.clone();
         let status_id = id.clone();
+        let status_scope = scope.clone();
         let title = move || {
             extensions::get(&title_id)
-                .map(|e| e.manifest().name.clone())
-                .unwrap_or_else(|| copy("Extension", "扩展").into())
+                .and_then(|ext| match &title_scope {
+                    Scope::Feature { route, params } => ext
+                        .manifest()
+                        .route(route, params)
+                        .ok()
+                        .map(|spec| spec.title.clone()),
+                    _ => Some(ext.manifest().name.clone()),
+                })
+                .unwrap_or_else(|| copy("Extension page", "扩展页面").into())
                 .into()
         };
         page(
@@ -1310,6 +1335,9 @@ mod enabled {
                         {
                             Some(status(&ext))
                         }
+                        Some(ext) if matches!(&status_scope, Scope::Feature { route, params } if ext.manifest().route(route, params).is_err()) => {
+                            Some(copy("This feature page is no longer available.", "此功能页面已不可用。"))
+                        }
                         _ => None,
                     };
                     problem
@@ -1319,7 +1347,7 @@ mod enabled {
                 }))
                 .child(crate::ui::ext_view::mounted_slot(
                     Slot::ExtensionPage,
-                    || navi_extensions::Scope::Page,
+                    move || scope.clone(),
                     Some(id),
                 )),
         )
@@ -1365,6 +1393,7 @@ mod enabled {
 
 pub use enabled::{
     content_page as extension_content_page, detail_page as extension_detail_page,
-    management_page as extensions_page, proposal_page as extension_proposal_page,
+    feature_page as extension_feature_page, management_page as extensions_page,
+    proposal_page as extension_proposal_page,
 };
 pub(crate) use enabled::{permission_description, slot_label, tab_label};

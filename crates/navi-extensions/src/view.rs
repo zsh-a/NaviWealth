@@ -22,6 +22,10 @@ pub enum Slot {
 }
 
 impl Slot {
+    pub(crate) const fn allows_state(self) -> bool {
+        matches!(self, Self::Settings | Self::ExtensionPage)
+    }
+
     pub(crate) const fn allows_actions(self) -> bool {
         matches!(
             self,
@@ -170,9 +174,27 @@ pub struct FlowLink {
 #[serde(deny_unknown_fields)]
 pub struct Control {
     pub key: String,
+    /// Storage is the default preference binding; State is mount-local.
+    #[serde(default, skip_serializing_if = "ControlBinding::is_storage")]
+    pub binding: ControlBinding,
     pub label: String,
     pub value: ControlValue,
     pub spec: ControlSpec,
+}
+
+/// The map a control edits on an accepted owner action.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ControlBinding {
+    #[default]
+    Storage,
+    State,
+}
+
+impl ControlBinding {
+    fn is_storage(&self) -> bool {
+        *self == Self::Storage
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -585,11 +607,11 @@ impl View {
         keys: &mut BTreeSet<String>,
     ) -> Result<(), String> {
         for control in self.control_descriptors() {
-            if !matches!(slot, Slot::Settings | Slot::ExtensionPage) {
+            if !slot.allows_state() {
                 return Err("controls require Settings or ExtensionPage".into());
             }
             if !keys.insert(control.key.clone()) {
-                return Err("duplicate control storage key".into());
+                return Err("duplicate control key".into());
             }
         }
         Ok(())

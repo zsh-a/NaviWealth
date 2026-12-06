@@ -8,8 +8,8 @@ use super::{
 };
 use crate::{data::ext_inputs, domain::meal::Day};
 use navi_extensions::{
-    Effect, ExtError, Fact, Inputs, Interaction, Outputs, Permission, Scope, SharedInput, Slot,
-    Suggestion, View,
+    Control, ControlValue, Effect, ExtError, Fact, Inputs, Interaction, Outputs, Permission, Scope,
+    SharedInput, Slot, Suggestion, View,
 };
 use nsh_core::prelude::*;
 use serde_json::{Map, Value};
@@ -95,6 +95,15 @@ struct MountState {
     active: Rc<dyn Fn() -> bool>,
     live: Cell<bool>,
     results: Signal<Results>,
+    // A covered page keeps its own state for Back, but not its execution lease.
+    // A changed scope or disposed/replaced mount never inherits this data.
+    observed_scope: RefCell<Option<Scope>>,
+    state: RefCell<HashMap<(String, Slot), MountData>>,
+}
+struct MountData {
+    lifecycle: (u64, u64),
+    dependencies: Vec<(String, String)>,
+    value: Map<String, Value>,
 }
 
 impl MountedSlot {
@@ -105,6 +114,8 @@ impl MountedSlot {
             active: Rc::new(active),
             live: Cell::new(true),
             results: results(),
+            observed_scope: RefCell::new(None),
+            state: RefCell::new(HashMap::new()),
         }))
     }
 
@@ -131,8 +142,13 @@ impl MountedSlot {
     }
 
     pub fn refresh(&self, slot: Slot, only: Option<&str>) {
+        let scope = (self.0.scope)();
+        if self.0.observed_scope.borrow().as_ref() != Some(&scope) {
+            self.0.state.borrow_mut().clear();
+            self.0.observed_scope.replace(Some(scope.clone()));
+        }
         if self.active() {
-            request(slot, (self.0.scope)(), only, Some(self.clone()));
+            request(slot, scope, only, Some(self.clone()));
         } else {
             self.release();
         }
@@ -140,7 +156,54 @@ impl MountedSlot {
 
     pub fn dispose(&self) {
         self.0.live.set(false);
+        self.0.state.borrow_mut().clear();
         self.release();
+    }
+
+    fn state(&self, work: &Work) -> Map<String, Value> {
+        if !matches!(work.slot, Slot::Settings | Slot::ExtensionPage) {
+            return Map::new();
+        }
+        self.0
+            .state
+            .borrow()
+            .get(&(work.id.clone(), work.slot))
+            .filter(|data| {
+                data.lifecycle == work.lifecycle
+                    && data
+                        .dependencies
+                        .iter()
+                        .map(|(id, version)| (id, version))
+                        .eq(work
+                            .key
+                            .inputs
+                            .shared
+                            .iter()
+                            .map(|input| (&input.provider, &input.version)))
+            })
+            .map(|data| data.value.clone())
+            .unwrap_or_default()
+    }
+
+    fn remember(&self, work: &Work, state: Map<String, Value>) {
+        if matches!(work.slot, Slot::Settings | Slot::ExtensionPage)
+            && self.matches(&work.key.inputs.scope)
+        {
+            self.0.state.borrow_mut().insert(
+                (work.id.clone(), work.slot),
+                MountData {
+                    lifecycle: work.lifecycle,
+                    dependencies: work
+                        .key
+                        .inputs
+                        .shared
+                        .iter()
+                        .map(|input| (input.provider.clone(), input.version.clone()))
+                        .collect(),
+                    value: state,
+                },
+            );
+        }
     }
 
     fn release(&self) {
@@ -241,7 +304,12 @@ fn native_inputs(ext: &super::Extension, scope: &Scope) -> NativeInputs {
     use crate::data::finance;
     let general = matches!(
         scope,
-        Scope::Today | Scope::Review { .. } | Scope::Settings | Scope::Page | Scope::Tab { .. }
+        Scope::Today
+            | Scope::Review { .. }
+            | Scope::Settings
+            | Scope::Page
+            | Scope::Tab { .. }
+            | Scope::Feature { .. }
     );
     let portfolio = general && ext.granted.contains(&Permission::ReadPortfolio);
     let spending = general
@@ -297,6 +365,9 @@ fn request(slot: Slot, scope: Scope, only: Option<&str>, mount: Option<MountedSl
         }
         let id = ext.manifest().id.clone();
         let Some(shared) = pairs::snapshot(ext.manifest(), &scope) else {
+            if let Some(mount) = &mount {
+                mount.0.state.borrow_mut().remove(&(id.clone(), slot));
+            }
             suspend_slot(&id, slot);
             continue;
         };
@@ -565,6 +636,11 @@ fn dispatch(id: &str) {
     }
     let mut inputs = work.key.inputs.clone();
     inputs.storage = private.clone();
+    inputs.state = work
+        .mount
+        .as_ref()
+        .map(|mount| mount.state(&work))
+        .unwrap_or_default();
     let Some((manifest, shared_grants)) = untracked(|| {
         get(id).map(|ext| {
             let manifest = ext.manifest().clone();
@@ -589,8 +665,8 @@ fn dispatch(id: &str) {
         let mut failure = None;
         let mut applied = false;
         let mut audited = false;
-        // Every step is freshly sandboxed. Query storage is staged only in
-        // memory; a cancelled, failed or superseded chain commits nothing.
+        // Every step is freshly sandboxed. Query storage and mount state are
+        // staged only in memory; a cancelled, failed or superseded chain commits nothing.
         loop {
             if !valid(&work) {
                 break;
@@ -625,6 +701,9 @@ fn dispatch(id: &str) {
                 Some(Ok(mut outputs)) => {
                     if let Some(storage) = outputs.storage.take() {
                         inputs.storage = storage;
+                    }
+                    if let Some(state) = outputs.state.take() {
+                        inputs.state = state;
                     }
                     match outputs.effect.take() {
                         Some(Effect::Query { id, query }) => {
@@ -688,6 +767,9 @@ fn dispatch(id: &str) {
                                 Ok(())
                             };
                             if saved.is_ok() {
+                                if let Some(mount) = &work.mount {
+                                    mount.remember(&work, inputs.state.clone());
+                                }
                                 accept(&work, outputs, inputs.storage.clone());
                                 if changed && work.action.is_some() {
                                     for slot in [
@@ -903,6 +985,33 @@ pub fn retry_page(id: &str, slot: Slot, scope: &Scope) -> Result<(), String> {
         Ok(())
     })
 }
+/// A transient control uses the same accepted ticket and descriptor as a
+/// preference control, but the owner edit lives only in the current UI mount.
+pub(super) fn set_state_control(
+    id: &str,
+    slot: Slot,
+    scope: &Scope,
+    ticket: u64,
+    control: &Control,
+    value: &ControlValue,
+) -> Result<(), String> {
+    let work = QUEUE.with(|q| q.borrow().latest.get(&(id.to_owned(), slot)).cloned());
+    let work = work
+        .filter(|w| w.ticket == ticket && &w.key.inputs.scope == scope && valid(w))
+        .ok_or("extension view changed")?;
+    let mount = work.mount.as_ref().ok_or("extension view is not mounted")?;
+    let state = super::controls::patch_map(
+        mount.state(&work),
+        control,
+        value,
+        navi_extensions::MAX_STATE,
+    )
+    .map_err(super::controls::PatchError::message)?;
+    mount.remember(&work, state);
+    refresh_scope(id, slot);
+    Ok(())
+}
+
 pub fn storage_changed(id: &str) {
     let mut contexts = QUEUE.with(|q| {
         q.borrow()

@@ -55,8 +55,8 @@ function handle(request: NaviExtension.Invocation): NaviExtension.InvocationResu
   }
 
   function proposedBudgetYuan(api: NaviExtension.API): number | null {
-    const saved = api.storage.get("budget-yuan");
-    if (saved === null) return 3000;
+    const saved = api.state["budget-yuan"];
+    if (saved === undefined) return 3000;
     return typeof saved === "number" && Number.isSafeInteger(saved)
       && saved >= 100 && saved <= 100000 && saved % 100 === 0 ? saved : null;
   }
@@ -71,7 +71,7 @@ function handle(request: NaviExtension.Invocation): NaviExtension.InvocationResu
     } else {
       children = [
         { type: "control", control: {
-            key: "budget-yuan", label: "拟设月预算", value: yuan,
+            key: "budget-yuan", binding: "state", label: "拟设月预算", value: yuan,
             spec: { type: "stepper", min: 100, max: 100000, step: 100, unit: "元" },
           } },
         { type: "button", label: "预览月预算草稿", action: "propose-budget" },
@@ -101,16 +101,13 @@ function handle(request: NaviExtension.Invocation): NaviExtension.InvocationResu
     if (!data) {
       const selected = event?.type === "action" && (event.id === "week" || event.id === "month")
         ? event.id : null;
-      const period = selected ?? (api.storage.get("period") === "week" ? "week" : "month");
+      const period = selected ?? (api.state.period === "week" ? "week" : "month");
       const effect = requestSpending(api, period);
       if (selected === null) return { effect };
 
-      // A period tap stages just the owner's preference; the host commits it
-      // only after the fresh query completes. Preserve the other private setting.
-      const storage: NaviExtension.Storage = { period };
-      const yuan = api.storage.get("budget-yuan");
-      if (yuan !== null) storage["budget-yuan"] = yuan;
-      return { effect, storage };
+      // Stage the owner's transient selection after a fresh query completes.
+      // The proposed budget amount remains in this view's private state.
+      return { effect, state: { ...api.state, period } };
     }
     return {
       views: [{ slot, view: { type: "stack", children: [

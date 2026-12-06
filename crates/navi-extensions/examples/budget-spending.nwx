@@ -2,7 +2,7 @@
   "manifest": {
     "id": "budget-spending",
     "name": "消费与预算",
-    "version": "1.0.0",
+    "version": "1.1.0",
     "api": "2",
     "slots": [
       "extension-page"
@@ -19,7 +19,7 @@
       "budget"
     ]
   },
-  "script": "\"use strict\";\nfunction handle(request) {\n    function currency(minor) {\n        // Keep signed integer strings exact even beyond Number.MAX_SAFE_INTEGER.\n        const negative = minor.startsWith(\"-\");\n        const digits = (negative ? minor.slice(1) : minor).padStart(3, \"0\");\n        const major = digits.slice(0, -2).replace(/\\B(?=(\\d{3})+(?!\\d))/g, \",\");\n        return `${negative ? \"−\" : \"\"}¥${major}.${digits.slice(-2)}`;\n    }\n    function requestSpending(api, period) {\n        // The host supplies a civil date. UTC arithmetic here merely shifts its\n        // calendar day, independent of the phone's time zone or DST.\n        const day = new Date(`${api.today}T00:00:00Z`);\n        day.setUTCDate(day.getUTCDate() - 6);\n        const from = period === \"month\"\n            ? `${api.today.slice(0, 7)}-01`\n            : day.toISOString().slice(0, 10);\n        return { type: \"query\", id: period, query: { type: \"spending\", from, to: api.today } };\n    }\n    function spendingReply(api) {\n        const event = api.event;\n        if (event?.type !== \"query-result\" || event.query !== \"spending\" || (event.id !== \"month\" && event.id !== \"week\"))\n            return null;\n        // The typed host query owns this response and the sample contracts exercise\n        // the same reply shape. No money is converted to a JS number.\n        return event.value;\n    }\n    function overview(data) {\n        return {\n            type: \"card\",\n            title: \"人民币净支出\",\n            children: [\n                { type: \"metric\", value: currency(data.total_minor), caption: `${data.from} — ${data.to}` },\n                { type: \"text\", text: \"已确认的人民币支出，包含退款。\" },\n            ],\n        };\n    }\n    function breakdown(data) {\n        const children = data.categories.length === 0\n            ? [{ type: \"text\", text: \"这段时间没有人民币支出记录。\" }]\n            : [{ type: \"list\", items: data.categories.slice(0, 10).map(({ name, minor }) => ({\n                        title: name, value: currency(minor),\n                    })) }];\n        if (data.category_count > 10) {\n            children.push({ type: \"text\", text: `仅显示 ${data.category_count} 个分类中金额排序前 10 项，净支出合计涵盖所有分类。` });\n        }\n        return { type: \"card\", title: \"支出分类\", children };\n    }\n    function proposedBudgetYuan(api) {\n        const saved = api.storage.get(\"budget-yuan\");\n        if (saved === null)\n            return 3000;\n        return typeof saved === \"number\" && Number.isSafeInteger(saved)\n            && saved >= 100 && saved <= 100000 && saved % 100 === 0 ? saved : null;\n    }\n    function budget(api) {\n        const yuan = proposedBudgetYuan(api);\n        let children;\n        if (!api.can(\"propose-records\")) {\n            children = [{ type: \"text\", text: \"允许此扩展提出预算草稿后，可在这里设置拟议金额；权限可在扩展详情中更改。\" }];\n        }\n        else if (yuan === null) {\n            children = [{ type: \"text\", text: \"保存的拟议金额无效，请检查扩展数据。\" }];\n        }\n        else {\n            children = [\n                { type: \"control\", control: {\n                        key: \"budget-yuan\", label: \"拟设月预算\", value: yuan,\n                        spec: { type: \"stepper\", min: 100, max: 100000, step: 100, unit: \"元\" },\n                    } },\n                { type: \"button\", label: \"预览月预算草稿\", action: \"propose-budget\" },\n                { type: \"text\", text: \"拟议金额并非当前预算，只有在宿主草稿中确认后才会生效。\" },\n            ];\n        }\n        return { type: \"card\", title: \"预算\", children };\n    }\n    function financeAccess() {\n        return { type: \"text\", text: \"允许读取财务数据后，即可查看已确认账本的消费统计。\" };\n    }\n    function page(api) {\n        const slot = \"extension-page\";\n        const event = api.event;\n        if (event?.type === \"action\" && event.id === \"propose-budget\") {\n            const yuan = proposedBudgetYuan(api);\n            if (api.can(\"propose-records\") && yuan !== null) {\n                return { effect: { type: \"command\", command: { type: \"propose-records\", records: [{ kind: \"budget\", day: api.today, budget: { monthly: `${yuan}.00` } }] } } };\n            }\n        }\n        if (!api.can(\"read-finance\")) {\n            return { views: [{ slot, view: { type: \"stack\", children: [financeAccess(), budget(api)] } }] };\n        }\n        const data = spendingReply(api);\n        if (!data) {\n            const selected = event?.type === \"action\" && (event.id === \"week\" || event.id === \"month\")\n                ? event.id : null;\n            const period = selected ?? (api.storage.get(\"period\") === \"week\" ? \"week\" : \"month\");\n            const effect = requestSpending(api, period);\n            if (selected === null)\n                return { effect };\n            // A period tap stages just the owner's preference; the host commits it\n            // only after the fresh query completes. Preserve the other private setting.\n            const storage = { period };\n            const yuan = api.storage.get(\"budget-yuan\");\n            if (yuan !== null)\n                storage[\"budget-yuan\"] = yuan;\n            return { effect, storage };\n        }\n        return {\n            views: [{ slot, view: { type: \"stack\", children: [\n                            overview(data),\n                            { type: \"button\", label: \"本月至今\", action: \"month\" },\n                            { type: \"button\", label: \"近 7 天\", action: \"week\" },\n                            breakdown(data),\n                            budget(api),\n                        ] } }],\n        };\n    }\n    switch (request.type) {\n        case \"view\":\n            switch (request.slot) {\n                case \"extension-page\": return page(request.api);\n            }\n            break;\n    }\n    throw new Error(\"Unsupported invocation\");\n}\n",
+  "script": "\"use strict\";\nfunction handle(request) {\n    function currency(minor) {\n        // Keep signed integer strings exact even beyond Number.MAX_SAFE_INTEGER.\n        const negative = minor.startsWith(\"-\");\n        const digits = (negative ? minor.slice(1) : minor).padStart(3, \"0\");\n        const major = digits.slice(0, -2).replace(/\\B(?=(\\d{3})+(?!\\d))/g, \",\");\n        return `${negative ? \"−\" : \"\"}¥${major}.${digits.slice(-2)}`;\n    }\n    function requestSpending(api, period) {\n        // The host supplies a civil date. UTC arithmetic here merely shifts its\n        // calendar day, independent of the phone's time zone or DST.\n        const day = new Date(`${api.today}T00:00:00Z`);\n        day.setUTCDate(day.getUTCDate() - 6);\n        const from = period === \"month\"\n            ? `${api.today.slice(0, 7)}-01`\n            : day.toISOString().slice(0, 10);\n        return { type: \"query\", id: period, query: { type: \"spending\", from, to: api.today } };\n    }\n    function spendingReply(api) {\n        const event = api.event;\n        if (event?.type !== \"query-result\" || event.query !== \"spending\" || (event.id !== \"month\" && event.id !== \"week\"))\n            return null;\n        // The typed host query owns this response and the sample contracts exercise\n        // the same reply shape. No money is converted to a JS number.\n        return event.value;\n    }\n    function overview(data) {\n        return {\n            type: \"card\",\n            title: \"人民币净支出\",\n            children: [\n                { type: \"metric\", value: currency(data.total_minor), caption: `${data.from} — ${data.to}` },\n                { type: \"text\", text: \"已确认的人民币支出，包含退款。\" },\n            ],\n        };\n    }\n    function breakdown(data) {\n        const children = data.categories.length === 0\n            ? [{ type: \"text\", text: \"这段时间没有人民币支出记录。\" }]\n            : [{ type: \"list\", items: data.categories.slice(0, 10).map(({ name, minor }) => ({\n                        title: name, value: currency(minor),\n                    })) }];\n        if (data.category_count > 10) {\n            children.push({ type: \"text\", text: `仅显示 ${data.category_count} 个分类中金额排序前 10 项，净支出合计涵盖所有分类。` });\n        }\n        return { type: \"card\", title: \"支出分类\", children };\n    }\n    function proposedBudgetYuan(api) {\n        const saved = api.state[\"budget-yuan\"];\n        if (saved === undefined)\n            return 3000;\n        return typeof saved === \"number\" && Number.isSafeInteger(saved)\n            && saved >= 100 && saved <= 100000 && saved % 100 === 0 ? saved : null;\n    }\n    function budget(api) {\n        const yuan = proposedBudgetYuan(api);\n        let children;\n        if (!api.can(\"propose-records\")) {\n            children = [{ type: \"text\", text: \"允许此扩展提出预算草稿后，可在这里设置拟议金额；权限可在扩展详情中更改。\" }];\n        }\n        else if (yuan === null) {\n            children = [{ type: \"text\", text: \"保存的拟议金额无效，请检查扩展数据。\" }];\n        }\n        else {\n            children = [\n                { type: \"control\", control: {\n                        key: \"budget-yuan\", binding: \"state\", label: \"拟设月预算\", value: yuan,\n                        spec: { type: \"stepper\", min: 100, max: 100000, step: 100, unit: \"元\" },\n                    } },\n                { type: \"button\", label: \"预览月预算草稿\", action: \"propose-budget\" },\n                { type: \"text\", text: \"拟议金额并非当前预算，只有在宿主草稿中确认后才会生效。\" },\n            ];\n        }\n        return { type: \"card\", title: \"预算\", children };\n    }\n    function financeAccess() {\n        return { type: \"text\", text: \"允许读取财务数据后，即可查看已确认账本的消费统计。\" };\n    }\n    function page(api) {\n        const slot = \"extension-page\";\n        const event = api.event;\n        if (event?.type === \"action\" && event.id === \"propose-budget\") {\n            const yuan = proposedBudgetYuan(api);\n            if (api.can(\"propose-records\") && yuan !== null) {\n                return { effect: { type: \"command\", command: { type: \"propose-records\", records: [{ kind: \"budget\", day: api.today, budget: { monthly: `${yuan}.00` } }] } } };\n            }\n        }\n        if (!api.can(\"read-finance\")) {\n            return { views: [{ slot, view: { type: \"stack\", children: [financeAccess(), budget(api)] } }] };\n        }\n        const data = spendingReply(api);\n        if (!data) {\n            const selected = event?.type === \"action\" && (event.id === \"week\" || event.id === \"month\")\n                ? event.id : null;\n            const period = selected ?? (api.state.period === \"week\" ? \"week\" : \"month\");\n            const effect = requestSpending(api, period);\n            if (selected === null)\n                return { effect };\n            // Stage the owner's transient selection after a fresh query completes.\n            // The proposed budget amount remains in this view's private state.\n            return { effect, state: { ...api.state, period } };\n        }\n        return {\n            views: [{ slot, view: { type: \"stack\", children: [\n                            overview(data),\n                            { type: \"button\", label: \"本月至今\", action: \"month\" },\n                            { type: \"button\", label: \"近 7 天\", action: \"week\" },\n                            breakdown(data),\n                            budget(api),\n                        ] } }],\n        };\n    }\n    switch (request.type) {\n        case \"view\":\n            switch (request.slot) {\n                case \"extension-page\": return page(request.api);\n            }\n            break;\n    }\n    throw new Error(\"Unsupported invocation\");\n}\n",
   "samples": [
     {
       "slot": "extension-page",
@@ -49,7 +49,8 @@
         "scope": {
           "type": "page"
         },
-        "storage": {
+        "storage": {},
+        "state": {
           "period": "month",
           "budget-yuan": 3500
         }
@@ -68,7 +69,7 @@
             "to": "2027-01-03"
           }
         },
-        "storage": {
+        "state": {
           "period": "week",
           "budget-yuan": 3500
         }
@@ -81,7 +82,8 @@
         "scope": {
           "type": "page"
         },
-        "storage": {
+        "storage": {},
+        "state": {
           "period": "week",
           "budget-yuan": 3500
         }
@@ -459,7 +461,8 @@
                           "max": 100000,
                           "step": 100,
                           "unit": "元"
-                        }
+                        },
+                        "binding": "state"
                       }
                     },
                     {
@@ -486,7 +489,8 @@
         "scope": {
           "type": "page"
         },
-        "storage": {
+        "storage": {},
+        "state": {
           "period": "week",
           "budget-yuan": 3500
         }
@@ -612,7 +616,8 @@
                           "max": 100000,
                           "step": 100,
                           "unit": "元"
-                        }
+                        },
+                        "binding": "state"
                       }
                     },
                     {
@@ -640,7 +645,8 @@
           "type": "tab",
           "tab": "review"
         },
-        "storage": {
+        "storage": {},
+        "state": {
           "period": "week"
         }
       },
@@ -658,7 +664,7 @@
             "to": "2026-12-05"
           }
         },
-        "storage": {
+        "state": {
           "period": "month"
         }
       }
@@ -743,7 +749,8 @@
                           "max": 100000,
                           "step": 100,
                           "unit": "元"
-                        }
+                        },
+                        "binding": "state"
                       }
                     },
                     {
@@ -770,7 +777,8 @@
         "scope": {
           "type": "page"
         },
-        "storage": {
+        "storage": {},
+        "state": {
           "period": "week",
           "budget-yuan": 3600
         }

@@ -3,7 +3,7 @@ function handle(request: NaviExtension.Invocation): NaviExtension.InvocationResu
   // The two configurable numbers are owner-selected estimates, not medical advice.
   type CaffeineSettings = { limitMg: number | null; mgPerCup: number | null };
 
-  function configuration(api: NaviExtension.API): CaffeineSettings {
+  function configuration(api: NaviExtension.AssistantAPI): CaffeineSettings {
     const value = (
       key: string,
       initial: number,
@@ -69,7 +69,7 @@ function handle(request: NaviExtension.Invocation): NaviExtension.InvocationResu
   };
 
   function readEstimate(
-    api: NaviExtension.API,
+    api: NaviExtension.AssistantAPI,
     settings: CaffeineSettings,
   ): Estimate | { error: string } {
     const unavailable = (error: string) => ({ error });
@@ -109,7 +109,7 @@ function handle(request: NaviExtension.Invocation): NaviExtension.InvocationResu
     };
   }
   function estimate(
-    api: NaviExtension.API,
+    api: NaviExtension.AssistantAPI,
     settings: CaffeineSettings,
   ): NaviExtension.View {
     const result = readEstimate(api, settings);
@@ -167,7 +167,7 @@ function handle(request: NaviExtension.Invocation): NaviExtension.InvocationResu
     };
   }
   function assistantTool(
-    api: NaviExtension.API,
+    api: NaviExtension.AssistantAPI,
     toolId: string,
   ): NaviExtension.ToolOutput {
     if (toolId !== "today-estimate") throw new Error("Unknown tool");

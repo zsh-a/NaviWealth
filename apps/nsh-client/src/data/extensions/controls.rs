@@ -1,6 +1,6 @@
 //! A host-owned setting edit, bound to the exact accepted view and mounted
 //! package. Scripts never provide a callback or a namespace selector.
-use navi_extensions::{Control, ControlValue, MAX_STORAGE, Scope, Slot};
+use navi_extensions::{Control, ControlBinding, ControlValue, MAX_STORAGE, Scope, Slot};
 use nsh_core::prelude::*;
 use rusqlite::{OptionalExtension, params};
 use serde_json::{Map, Value};
@@ -46,6 +46,15 @@ fn mounted(target: &ControlTarget) -> bool {
         | (Slot::ExtensionPage, Scope::Page, Some(Route::ExtensionPage(active))) => {
             active == &target.id
         }
+        (
+            Slot::ExtensionPage,
+            Scope::Feature { route, params },
+            Some(Route::ExtensionFeature {
+                extension,
+                route: active,
+                params: active_params,
+            }),
+        ) => extension == &target.id && active == route && active_params == params,
         (Slot::ExtensionPage, Scope::Tab { tab }, _) => {
             super::tab_provider::active(*tab, &target.id)
         }
@@ -68,6 +77,18 @@ pub fn set_control(target: &ControlTarget, value: ControlValue) -> Result<(), St
     }
     if value == target.control.value {
         return Ok(());
+    }
+    if target.control.binding == ControlBinding::State {
+        return untracked(|| {
+            runtime::set_state_control(
+                &target.id,
+                target.slot,
+                &target.scope,
+                target.ticket,
+                &target.control,
+                &value,
+            )
+        });
     }
     // The exact stored key must still agree with what the owner saw. An
     // absent key means the descriptor is offering its declared initial value.
@@ -95,13 +116,13 @@ pub fn set_control(target: &ControlTarget, value: ControlValue) -> Result<(), St
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum PatchError {
+pub(super) enum PatchError {
     Stale,
     Invalid,
     Full,
 }
 impl PatchError {
-    fn message(self) -> String {
+    pub(super) fn message(self) -> String {
         match self {
             Self::Stale => stale(),
             Self::Invalid => copy(
@@ -110,18 +131,28 @@ impl PatchError {
             )
             .into(),
             Self::Full => copy(
-                "The extension's private storage is full.",
-                "扩展自有数据空间已满。",
+                "This extension data limit has been reached.",
+                "已达到扩展数据容量上限。",
             )
             .into(),
         }
     }
 }
 fn patch(
-    mut storage: Map<String, Value>,
+    storage: Map<String, Value>,
     control: &Control,
     value: &ControlValue,
 ) -> Result<String, PatchError> {
+    serde_json::to_string(&patch_map(storage, control, value, MAX_STORAGE)?)
+        .map_err(|_| PatchError::Invalid)
+}
+
+pub(super) fn patch_map(
+    mut storage: Map<String, Value>,
+    control: &Control,
+    value: &ControlValue,
+    limit: usize,
+) -> Result<Map<String, Value>, PatchError> {
     if storage
         .get(&control.key)
         .is_some_and(|stored| stored != &control.value.json())
@@ -133,10 +164,10 @@ fn patch(
     }
     storage.insert(control.key.clone(), value.json());
     let body = serde_json::to_string(&storage).map_err(|_| PatchError::Invalid)?;
-    if body.len() > MAX_STORAGE {
+    if body.len() > limit {
         return Err(PatchError::Full);
     }
-    Ok(body)
+    Ok(storage)
 }
 
 #[cfg(test)]
@@ -147,6 +178,7 @@ mod tests {
 
     fn limit() -> Control {
         Control {
+            binding: ControlBinding::Storage,
             key: "limitMg".into(),
             label: "Daily limit".into(),
             value: ControlValue::Integer(250),

@@ -1,5 +1,7 @@
 //! What an extension receives (a snapshot filtered by its grants) and what it returns.
 
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
@@ -83,6 +85,10 @@ pub enum Scope {
     },
     Settings,
     Page,
+    Feature {
+        route: String,
+        params: BTreeMap<String, crate::RouteParam>,
+    },
     Tab {
         tab: crate::PageTab,
     },
@@ -104,13 +110,17 @@ impl Scope {
                     Slot::RecordDetails
                 )
                 | (Self::Settings, Slot::Settings)
-                | (Self::Page | Self::Tab { .. }, Slot::ExtensionPage)
+                | (
+                    Self::Page | Self::Feature { .. } | Self::Tab { .. },
+                    Slot::ExtensionPage
+                )
         )
     }
     pub(crate) fn allowed_for(&self, manifest: &Manifest, slot: Slot) -> bool {
         self.matches(slot)
             && match self {
                 Self::Tab { tab } => manifest.page_tab == Some(*tab),
+                Self::Feature { route, params } => manifest.route(route, params).is_ok(),
                 _ => true,
             }
     }
@@ -123,7 +133,12 @@ impl Scope {
     pub fn allows_health_series(&self) -> bool {
         matches!(
             self,
-            Self::Today | Self::Review { .. } | Self::Settings | Self::Page | Self::Tab { .. }
+            Self::Today
+                | Self::Review { .. }
+                | Self::Settings
+                | Self::Page
+                | Self::Feature { .. }
+                | Self::Tab { .. }
         )
     }
     #[cfg(feature = "runtime")]
@@ -169,6 +184,21 @@ pub struct Inputs {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub shared: Vec<SharedInput>,
     pub storage: Map<String, Value>,
+    /// Host-owned transient page state; never a persisted preference.
+    #[serde(default, skip_serializing_if = "Map::is_empty")]
+    pub state: Map<String, Value>,
+}
+
+impl Inputs {
+    pub(crate) fn check_state(&self, slot: Option<Slot>) -> Result<(), String> {
+        if !self.state.is_empty() && !slot.is_some_and(Slot::allows_state) {
+            return Err("transient state requires Settings or ExtensionPage".into());
+        }
+        if !state_within_limit(&self.state) {
+            return Err("transient state over 16 KiB".into());
+        }
+        Ok(())
+    }
 }
 
 /// Snapshot of explicitly granted provider contributions. No provider
@@ -278,6 +308,9 @@ pub struct Outputs {
     /// Replaces the extension's own storage when present.
     #[serde(default)]
     pub storage: Option<Map<String, Value>>,
+    /// Replaces only the current mount's transient state when present.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub state: Option<Map<String, Value>>,
     /// Dismissible Today suggestions. Keys are stable across foreground
     /// refreshes and never identify another extension's suggestion.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -296,6 +329,11 @@ pub struct Suggestion {
 }
 
 pub const MAX_STORAGE: usize = 64 * 1024;
+pub const MAX_STATE: usize = 16 * 1024;
+
+fn state_within_limit(state: &Map<String, Value>) -> bool {
+    serde_json::to_vec(state).is_ok_and(|bytes| bytes.len() <= MAX_STATE)
+}
 
 impl Outputs {
     /// Parses a run's result and checks it against the manifest and the grants.
@@ -383,28 +421,169 @@ impl Outputs {
         {
             return Err("storage over 64 KB".into());
         }
+        if let Some(state) = &out.state {
+            if !slot.allows_state() {
+                return Err("transient state requires Settings or ExtensionPage".into());
+            }
+            if !state_within_limit(state) {
+                return Err("transient state over 16 KiB".into());
+            }
+        }
         if let Some(effect) = &out.effect {
             effect.check_permission(manifest, granted)?;
-            if matches!(effect, crate::Effect::Command { .. }) && out.storage.is_some() {
-                return Err("a host command cannot also replace storage".into());
+            if matches!(effect, crate::Effect::Command { .. })
+                && (out.storage.is_some() || out.state.is_some())
+            {
+                return Err("a host command cannot also replace storage or transient state".into());
             }
         }
         Ok(out)
     }
-    pub(crate) fn check_control_storage(&self, prior: &Map<String, Value>) -> Result<(), String> {
-        let effective = self.storage.as_ref().unwrap_or(prior);
+    pub(crate) fn check_control_bindings(&self, prior: &Inputs) -> Result<(), String> {
+        let storage = self.storage.as_ref().unwrap_or(&prior.storage);
+        let state = self.state.as_ref().unwrap_or(&prior.state);
         for descriptor in self
             .views
             .iter()
             .flat_map(|view| view.view.control_descriptors())
         {
+            let effective = match descriptor.binding {
+                crate::ControlBinding::Storage => storage,
+                crate::ControlBinding::State => state,
+            };
             if effective
                 .get(&descriptor.key)
                 .is_some_and(|saved| saved != &descriptor.value.json())
             {
-                return Err("control value disagrees with extension storage".into());
+                return Err("control value disagrees with its binding".into());
             }
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ControlBinding;
+    use serde_json::json;
+
+    fn manifest() -> Manifest {
+        Manifest::parse(
+            r#"{"id":"state-test","name":"State","version":"1","api":"2","slots":["today-cards","review-sections","settings","extension-page"],"permissions":["read-finance"],"inputs":{"transactions_days":7},"routes":[{"id":"detail","title":"Detail","params":{}}]}"#,
+        ).unwrap()
+    }
+
+    #[test]
+    fn transient_state_is_bounded_and_confined_to_real_mounts() {
+        let manifest = manifest();
+        let parse = |value: Value, slot| {
+            Outputs::parse(&value.to_string(), &manifest, &manifest.permissions, slot)
+        };
+        for slot in [Slot::TodayCards, Slot::ReviewSections] {
+            let mut input = Inputs::default();
+            assert!(input.check_state(Some(slot)).is_ok());
+            input.state.insert("value".into(), json!(1));
+            assert!(input.check_state(Some(slot)).is_err());
+            assert!(input.check_state(None).is_err());
+            assert!(parse(json!({"state":{}}), slot).is_err());
+        }
+        for slot in [Slot::Settings, Slot::ExtensionPage] {
+            let limit = "x".repeat(MAX_STATE - r#"{"x":""}"#.len());
+            let mut input = Inputs::default();
+            input.state.insert("x".into(), json!(limit));
+            assert!(input.check_state(Some(slot)).is_ok());
+            assert!(parse(json!({"state":input.state}), slot).is_ok());
+            input.state.insert("extra".into(), json!(1));
+            assert!(input.check_state(Some(slot)).is_err());
+            assert!(parse(json!({"state":input.state}), slot).is_err());
+        }
+        let state = json!({"count":2});
+        assert!(
+            parse(
+                json!({"state":state,"effect":{"type":"query","id":"spend",
+            "query":{"type":"spending","from":"2026-12-06","to":"2026-12-06"}}}),
+                Slot::ExtensionPage
+            )
+            .is_ok()
+        );
+        assert!(
+            parse(
+                json!({"state":state,"effect":{"type":"command","command":{
+            "type":"open-page","route":"detail","params":{}}}}),
+                Slot::ExtensionPage
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn control_descriptor_checks_its_selected_staged_binding_only() {
+        let manifest = manifest();
+        let control = |binding: &str, value: i64| {
+            json!({"type":"control","control":{"key":"count","label":"Count","binding":binding,
+                "value":value,"spec":{"type":"stepper","min":0,"max":10,"step":1}}})
+        };
+        let parse = |view: Value, state: Option<Value>, storage: Option<Value>| {
+            let mut output = json!({"views":[{"slot":"extension-page","view":view}]});
+            if let Some(state) = state {
+                output["state"] = state;
+            }
+            if let Some(storage) = storage {
+                output["storage"] = storage;
+            }
+            Outputs::parse(
+                &output.to_string(),
+                &manifest,
+                &manifest.permissions,
+                Slot::ExtensionPage,
+            )
+            .unwrap()
+        };
+        let mut input = Inputs::default();
+        input.state.insert("count".into(), json!(1));
+        input.storage.insert("count".into(), json!(2));
+        assert!(
+            parse(control("state", 1), None, None)
+                .check_control_bindings(&input)
+                .is_ok()
+        );
+        assert!(
+            parse(control("storage", 2), None, None)
+                .check_control_bindings(&input)
+                .is_ok()
+        );
+        assert!(
+            parse(control("state", 2), None, None)
+                .check_control_bindings(&input)
+                .is_err()
+        );
+        assert!(
+            parse(control("storage", 1), None, None)
+                .check_control_bindings(&input)
+                .is_err()
+        );
+        assert!(
+            parse(control("state", 3), Some(json!({"count":3})), None)
+                .check_control_bindings(&input)
+                .is_ok()
+        );
+        assert!(
+            parse(control("storage", 3), None, Some(json!({"count":3})))
+                .check_control_bindings(&input)
+                .is_ok()
+        );
+        assert!(
+            parse(control("state", 3), None, Some(json!({"count":3})))
+                .check_control_bindings(&input)
+                .is_err()
+        );
+        let mut raw = control("storage", 2);
+        raw["control"].as_object_mut().unwrap().remove("binding");
+        let legacy: View = serde_json::from_value(raw).unwrap();
+        assert_eq!(
+            legacy.control_descriptors()[0].binding,
+            ControlBinding::Storage
+        );
     }
 }

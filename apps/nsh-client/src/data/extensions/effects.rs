@@ -84,6 +84,7 @@ pub(super) fn query(query: &Query, manifest: &Manifest, inputs: &Inputs) -> Resu
 pub(super) fn command(extension: &str, command: &Command) -> Result<(), String> {
     match command {
         Command::ProposeRecords { records } => propose_records(extension, records),
+        Command::OpenPage { route, params } => nav::open_extension_page(extension, route, params),
         Command::OpenAccount { id } => {
             let account = Account::parse(id).map_err(|_| "invalid account identity")?;
             if account.as_str() != id

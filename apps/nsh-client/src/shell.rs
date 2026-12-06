@@ -52,6 +52,14 @@ pub fn shell() -> impl IntoElement {
                                 crate::pages::extensions_page::extension_content_page(id)
                             }
                             #[cfg(feature = "extensions")]
+                            Route::ExtensionFeature {
+                                extension,
+                                route,
+                                params,
+                            } => crate::pages::extensions_page::extension_feature_page(
+                                extension, route, params,
+                            ),
+                            #[cfg(feature = "extensions")]
                             Route::ExtensionProposal {
                                 session_id,
                                 proposal_id,

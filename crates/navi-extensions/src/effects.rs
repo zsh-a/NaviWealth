@@ -1,6 +1,8 @@
 //! Interactive extensions still communicate only through typed data.
 //! Effects ask the host for a capability; no JavaScript host handle exists.
 
+use std::collections::BTreeMap;
+
 use jiff::{Span, civil::Date};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -108,9 +110,19 @@ pub enum QueryKind {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "kebab-case", deny_unknown_fields)]
 pub enum Command {
-    ProposeRecords { records: Vec<Value> },
-    OpenAccount { id: String },
-    OpenHolding { id: String },
+    ProposeRecords {
+        records: Vec<Value>,
+    },
+    OpenAccount {
+        id: String,
+    },
+    OpenHolding {
+        id: String,
+    },
+    OpenPage {
+        route: String,
+        params: BTreeMap<String, crate::RouteParam>,
+    },
 }
 
 pub(crate) fn valid_action_payload(payload: Option<&Value>) -> bool {
@@ -129,7 +141,12 @@ fn civil(value: &str) -> Option<Date> {
 fn general_scope(scope: &Scope) -> bool {
     matches!(
         scope,
-        Scope::Today | Scope::Review { .. } | Scope::Page | Scope::Settings | Scope::Tab { .. }
+        Scope::Today
+            | Scope::Review { .. }
+            | Scope::Page
+            | Scope::Feature { .. }
+            | Scope::Settings
+            | Scope::Tab { .. }
     )
 }
 
@@ -330,6 +347,9 @@ impl Command {
                         );
                     }
                 }
+            }
+            Self::OpenPage { route, params } => {
+                manifest.route(route, params)?;
             }
             Self::OpenAccount { id } | Self::OpenHolding { id } => {
                 if !has(manifest, granted, Permission::ReadPortfolio) {
@@ -681,6 +701,100 @@ mod tests {
         source["samples"][0]["event"]["value"]["series"] =
             json!({"weight":[{"day":"2026-11-30","kg":72.0}]});
         assert!(parse(&source).is_err());
+    }
+
+    #[test]
+    fn feature_scope_keeps_page_read_grants_and_own_route_actions() {
+        let mut manifest = manifest();
+        manifest.routes = vec![
+            serde_json::from_value(json!({
+                "id":"detail","title":"Detail","params":{"day":"day"}
+            }))
+            .unwrap(),
+        ];
+        manifest
+            .permissions
+            .extend([Permission::ReadPortfolio, Permission::ReadHealthSeries]);
+        manifest.inputs.health = Some(crate::HealthSpec {
+            days: 7,
+            series: vec![crate::HealthSeriesKind::Weight],
+        });
+        let params = [("day".into(), crate::RouteParam::Text("2026-12-06".into()))].into();
+        let inputs = Inputs {
+            scope: Scope::Feature {
+                route: "detail".into(),
+                params,
+            },
+            ..review()
+        };
+        assert!(inputs.scope.allowed_for(&manifest, Slot::ExtensionPage));
+        assert!(inputs.scope.allows_health_series());
+        assert!(!inputs.scope.allowed_for(&manifest, Slot::ReviewSections));
+        for query in [
+            Query::Health {
+                from: "2026-12-01".into(),
+                to: "2026-12-06".into(),
+            },
+            Query::Spending {
+                from: "2026-12-01".into(),
+                to: "2026-12-06".into(),
+            },
+            Query::Portfolio,
+        ] {
+            let effect = Effect::Query {
+                id: "query".into(),
+                query,
+            };
+            assert!(
+                effect
+                    .check_context(&manifest, &manifest.permissions, &inputs, None)
+                    .is_ok()
+            );
+            assert!(effect.check_context(&manifest, &[], &inputs, None).is_err());
+        }
+
+        let parse = |route: &str, params: Value| {
+            Outputs::parse(
+                &json!({"effect":{"type":"command","command":{
+                    "type":"open-page","route":route,"params":params
+                }}})
+                .to_string(),
+                &manifest,
+                &[],
+                Slot::ExtensionPage,
+            )
+        };
+        assert!(parse("foreign", json!({"day":"2026-12-06"})).is_err());
+        assert!(parse("detail", json!({})).is_err());
+        assert!(parse("detail", json!({"day":"2026-12-32"})).is_err());
+        let command = parse("detail", json!({"day":"2026-12-06"}))
+            .unwrap()
+            .effect
+            .unwrap();
+        let event = Interaction::Action {
+            id: "open".into(),
+            payload: None,
+        };
+        let reply = Interaction::QueryResult {
+            id: "query".into(),
+            query: QueryKind::Portfolio,
+            value: json!({}),
+        };
+        assert!(
+            command
+                .check_context(&manifest, &[], &inputs, Some(&event))
+                .is_ok()
+        );
+        assert!(
+            command
+                .check_context(&manifest, &[], &inputs, Some(&reply))
+                .is_err()
+        );
+        assert!(
+            command
+                .check_context(&manifest, &[], &inputs, None)
+                .is_err()
+        );
     }
 
     #[test]
