@@ -98,6 +98,7 @@ pub(crate) fn overlay_open() -> bool {
         || health.body.with(Option::is_some)
         || health.garmin.with(Option::is_some)
         || ext_view::event_sheet_open()
+        || ext_view::foreground_review_open()
 }
 
 pub(crate) fn perform(record: &RecordRef, action: RecordAction) -> Result<(), String> {

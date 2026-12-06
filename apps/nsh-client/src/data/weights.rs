@@ -108,6 +108,10 @@ pub fn set(day: Day, kg: f64) -> bool {
     }
     load();
     body_metrics::load();
+    #[cfg(feature = "extensions")]
+    super::extensions::emissions::record(navi_extensions::ConfirmedRecordKind::Weight, move || {
+        on(day) == Some(entry)
+    });
     true
 }
 

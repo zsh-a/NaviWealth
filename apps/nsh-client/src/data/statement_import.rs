@@ -399,6 +399,7 @@ pub fn confirm(expected: &Draft) -> Result<Option<Receipt>, String> {
         #[cfg(feature = "extensions")]
         if let Some(receipt) = result.as_ref() {
             super::extensions::after_commit(receipt, &draft.journal);
+            super::extensions::emissions::imported(receipt);
         }
     }
     Ok(result)

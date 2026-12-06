@@ -5,7 +5,7 @@
 use std::{collections::HashMap, sync::mpsc, thread, time::Instant};
 
 use crate::{
-    Interaction, Slot,
+    ForegroundEvent, ForegroundOutput, Interaction, Slot,
     engine::{Limits, Sandbox},
     error::ExtError,
     io::{Inputs, Outputs, Scope},
@@ -51,6 +51,12 @@ enum Job {
         input: crate::HookInput,
         granted: Vec<Permission>,
         reply: Sender<Result<crate::HookOutput, ExtError>>,
+    },
+    ForegroundEvent {
+        id: String,
+        event: ForegroundEvent,
+        granted: Vec<Permission>,
+        reply: Sender<Result<ForegroundOutput, ExtError>>,
     },
     EnrichStatement {
         id: String,
@@ -256,6 +262,24 @@ impl Host {
         });
         rx
     }
+    /// Observe one metadata-only foreground occurrence. The returned
+    /// suggestions are inert until the owning app presents them for review.
+    pub fn run_foreground_event(
+        &self,
+        id: &str,
+        event: ForegroundEvent,
+        granted: &[Permission],
+    ) -> Reply<Result<ForegroundOutput, ExtError>> {
+        let (reply, rx) = reply::channel();
+        let _ = self.jobs.send(Job::ForegroundEvent {
+            id: id.into(),
+            event,
+            granted: granted.to_vec(),
+            reply,
+        });
+        rx
+    }
+
     pub fn enrich_statement(
         &self,
         id: &str,
@@ -460,6 +484,24 @@ fn serve(inbox: mpsc::Receiver<Job>, limits: Limits) {
                     continue;
                 }
                 let result = run_hook(&ext.manifest, &ext.script, input, &granted, limits);
+                reply.send(action_result(ext, result));
+            }
+            Job::ForegroundEvent {
+                id,
+                event,
+                granted,
+                reply,
+            } => {
+                let Some(ext) = installed.get_mut(&id) else {
+                    reply.send(Err(ExtError::NotInstalled));
+                    continue;
+                };
+                if ext.failures >= DISABLE_AFTER {
+                    reply.send(Err(ExtError::Disabled));
+                    continue;
+                }
+                let result =
+                    run_foreground_event(&ext.manifest, &ext.script, &event, &granted, limits);
                 reply.send(action_result(ext, result));
             }
             Job::EnrichStatement {
@@ -765,6 +807,9 @@ enum ScriptRequest<'a> {
     ImportCommitted {
         input: &'a crate::HookInput,
     },
+    ForegroundEvent {
+        event: &'a ForegroundEvent,
+    },
     StatementEnrichment {
         input: &'a crate::EnrichmentInput,
     },
@@ -852,6 +897,26 @@ fn run_hook(
     output
         .check(&input.storage)
         .map_err(ExtError::InvalidOutput)?;
+    Ok(output)
+}
+fn run_foreground_event(
+    manifest: &Manifest,
+    script: &str,
+    event: &ForegroundEvent,
+    granted: &[Permission],
+    limits: Limits,
+) -> Result<ForegroundOutput, ExtError> {
+    if !manifest.subscriptions.contains(&event.kind())
+        || !manifest.permissions.contains(&Permission::ObserveEvents)
+        || !granted.contains(&Permission::ObserveEvents)
+    {
+        return Err(ExtError::CapabilityUnavailable);
+    }
+    event.check().map_err(ExtError::InvalidInput)?;
+    let out = invoke(script, ScriptRequest::ForegroundEvent { event }, limits)?;
+    let output: ForegroundOutput =
+        serde_json::from_str(&out).map_err(|error| ExtError::InvalidOutput(error.to_string()))?;
+    output.check(manifest).map_err(ExtError::InvalidOutput)?;
     Ok(output)
 }
 fn run_enricher(
@@ -1029,6 +1094,20 @@ fn check(package: &Package, limits: Limits) -> Result<Vec<Outputs>, ExtError> {
         {
             return Err(ExtError::InvalidOutput(
                 "assistant tool sample contract did not match".into(),
+            ));
+        }
+    }
+    for sample in &package.event_samples {
+        if run_foreground_event(
+            manifest,
+            &package.script,
+            &sample.event,
+            &manifest.permissions,
+            limits,
+        )? != sample.expected
+        {
+            return Err(ExtError::InvalidOutput(
+                "foreground event sample contract did not match".into(),
             ));
         }
     }
@@ -1229,6 +1308,110 @@ mod tests {
             malformed["samples"][0]["inputs"]["scope"]["params"] = params;
             assert!(Package::parse(malformed.to_string().as_bytes()).is_err());
         }
+    }
+
+    #[test]
+    fn foreground_observers_receive_only_checked_metadata_and_never_write_directly() {
+        use crate::{ConfirmedRecordKind, ForegroundEventPayload, ForegroundPage};
+        use serde_json::json;
+        let occurrence = ForegroundEvent {
+            id: "0123456789abcdef0123456789abcdef".into(),
+            day: "2026-12-06".into(),
+            payload: ForegroundEventPayload::RecordConfirmed {
+                kinds: vec![ConfirmedRecordKind::Meal],
+                count: 1,
+            },
+        };
+        let bundle = json!({
+            "manifest":{"id":"observer","name":"Observer","version":"1","api":"2","slots":[],
+                "permissions":["observe-events"],"subscriptions":["record-confirmed"],
+                "private_data":{"version":1,"tables":[{"name":"journal","fields":[{"name":"count","type":"integer"}],"indexes":[]}]}},
+            "script":r#"
+                function handle(request) {
+                    if (Object.keys(request).sort().join(',') !== 'event,type' ||
+                        request.type !== 'foreground-event' ||
+                        !Object.isFrozen(request.event) ||
+                        !Object.isFrozen(request.event.payload) ||
+                        !Object.isFrozen(request.event.payload.kinds)) throw new Error('bad envelope');
+                    if (request.event.day === '2026-12-07') return {storage:{secret:true}};
+                    return {suggestions:[{key:'activity',title:'Record confirmed',subtitle:String(request.event.payload.count),
+                        operations:[{type:'insert',table:'journal',row:{id:request.event.id,values:{count:request.event.payload.count}}}]}]};
+                }"#,
+            "event_samples":[{"event":occurrence,"expected":{"suggestions":[{"key":"activity",
+                "title":"Record confirmed","subtitle":"1","operations":[{"type":"insert","table":"journal",
+                    "row":{"id":occurrence.id,"values":{"count":1}}}]}]}}]
+        });
+        let package = Package::parse(bundle.to_string().as_bytes()).unwrap();
+        let host = Host::start(Limits::default());
+        let checked = host.check(package.clone()).wait().unwrap().unwrap();
+        assert!(checked.previews().is_empty());
+        let mut mismatch = package.clone();
+        mismatch.event_samples[0].expected.suggestions[0].title = "Wrong".into();
+        assert!(matches!(
+            host.check(mismatch).wait().unwrap(),
+            Err(ExtError::InvalidOutput(_))
+        ));
+        host.activate(package.clone()).wait().unwrap().unwrap();
+        let granted = [Permission::ObserveEvents];
+        for _ in 0..4 {
+            assert_eq!(
+                host.run_foreground_event("observer", occurrence.clone(), &[])
+                    .wait()
+                    .unwrap(),
+                Err(ExtError::CapabilityUnavailable)
+            );
+        }
+        let mut undeclared = occurrence.clone();
+        undeclared.payload = ForegroundEventPayload::PageOpened {
+            page: ForegroundPage::Today,
+        };
+        assert_eq!(
+            host.run_foreground_event("observer", undeclared, &granted)
+                .wait()
+                .unwrap(),
+            Err(ExtError::CapabilityUnavailable)
+        );
+        let mut malformed = occurrence.clone();
+        malformed.id = "bad".into();
+        assert!(matches!(
+            host.run_foreground_event("observer", malformed, &granted)
+                .wait()
+                .unwrap(),
+            Err(ExtError::InvalidInput(_))
+        ));
+        let accepted = host
+            .run_foreground_event("observer", occurrence.clone(), &granted)
+            .wait()
+            .unwrap()
+            .unwrap();
+        assert_eq!(accepted, package.event_samples[0].expected);
+        // An event only returns the proposed operation; its private namespace
+        // is not an input or an executable write and is not touched by Host.
+        let db =
+            crate::PrivateDatabase::new(package.manifest.private_data.clone().unwrap()).unwrap();
+        assert!(db.tables["journal"].is_empty());
+        let mut bad = occurrence.clone();
+        bad.day = "2026-12-07".into();
+        for _ in 0..2 {
+            assert!(matches!(
+                host.run_foreground_event("observer", bad.clone(), &granted)
+                    .wait()
+                    .unwrap(),
+                Err(ExtError::InvalidOutput(_))
+            ));
+        }
+        assert_eq!(
+            host.run_foreground_event("observer", bad, &granted)
+                .wait()
+                .unwrap(),
+            Err(ExtError::Disabled)
+        );
+        assert_eq!(
+            host.run_foreground_event("observer", occurrence, &granted)
+                .wait()
+                .unwrap(),
+            Err(ExtError::Disabled)
+        );
     }
 
     fn interactive_package() -> Package {
@@ -1610,6 +1793,7 @@ mod tests {
             hook_samples: vec![],
             enrichment_samples: vec![],
             tool_samples: vec![],
+            event_samples: vec![],
         })
         .wait()
         .unwrap()
@@ -1650,6 +1834,7 @@ mod tests {
             hook_samples: vec![],
             enrichment_samples: vec![],
             tool_samples: vec![],
+            event_samples: vec![],
         };
         assert!(host.check(invalid).wait().unwrap().is_err());
     }
@@ -1677,6 +1862,7 @@ mod tests {
                 hook_samples: vec![],
                 enrichment_samples: vec![],
                 tool_samples: vec![],
+                event_samples: vec![],
             })
             .wait()
             .unwrap()

@@ -98,6 +98,15 @@ pub(super) fn commit(
     expected: &PrivateDatabase,
     next: &PrivateDatabase,
 ) -> Result<(), String> {
+    commit_with_audit(id, expected, next, "action-ran")
+}
+
+pub(super) fn commit_with_audit(
+    id: &str,
+    expected: &PrivateDatabase,
+    next: &PrivateDatabase,
+    event: &'static str,
+) -> Result<(), String> {
     next.check()?;
     if !expected.schema.definition_eq(&next.schema) {
         return Err("Runtime transaction cannot change the private schema".into());
@@ -108,7 +117,7 @@ pub(super) fn commit(
             return Err("Private database changed; retry from the current view".into());
         }
         write(&tx, id, next).map_err(|e| e.to_string())?;
-        append_audit(&tx, id, "action-ran").map_err(|e| e.to_string())?;
+        append_audit(&tx, id, event).map_err(|e| e.to_string())?;
         tx.commit().map_err(|e| e.to_string())
     })
     .ok_or("database unavailable")?

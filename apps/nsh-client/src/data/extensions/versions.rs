@@ -54,6 +54,10 @@ fn retains_grant(old: &Manifest, new: &Manifest, permission: Permission) -> bool
         return false;
     }
     match permission {
+        Permission::ObserveEvents => new
+            .subscriptions
+            .iter()
+            .all(|kind| old.subscriptions.contains(kind)),
         Permission::ProposeRecords => new
             .draft_kinds
             .iter()
@@ -562,6 +566,19 @@ pub async fn commit_with_pairs<T>(
 mod tests {
     use super::*;
     use navi_extensions::DraftKind;
+
+    #[test]
+    fn growing_foreground_subscriptions_requires_a_fresh_off_by_default_grant() {
+        let narrow = Manifest::parse(r#"{"id":"observer","name":"Observer","version":"1","api":"2","slots":[],"permissions":["observe-events"],"subscriptions":["record-confirmed"]}"#).unwrap();
+        let mut wide = narrow.clone();
+        wide.subscriptions
+            .push(navi_extensions::ForegroundEventKind::PageOpened);
+        assert!(!super::super::default_install_grant(
+            Permission::ObserveEvents
+        ));
+        assert!(!retains_grant(&narrow, &wide, Permission::ObserveEvents));
+        assert!(retains_grant(&wide, &narrow, Permission::ObserveEvents));
+    }
 
     #[test]
     fn widening_record_categories_or_window_requires_new_grant() {

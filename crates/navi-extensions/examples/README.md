@@ -91,6 +91,18 @@ atomically. The local form, date and pagination state are transient. Typed
 rows are retained on disable, included in encrypted backup and readable data
 export, and kept or removed according to the owner's uninstall choice.
 
+## Activity journal example
+
+`activity-journal.nwx` is an installable **记录活动** extension. It asks for
+`observe-events` for record confirmation and statement import completion only.
+An actual confirmed save or import produces a metadata-only suggestion on
+Today. The owner reviews and applies one private-table insert containing the
+occurrence day, category and record/row count. No amount, meal, weight value,
+account identity or imported transaction enters this handler. History uses
+its own typed table, date index, category filter and paging; it remains
+readable when the observer grant is revoked. Pending suggestions expire on
+Undo, revocation, backgrounding or restore and are never replayed.
+
 ## Native controls and state
 
 A package declares a control in a `settings` or `extension-page` view, for example:

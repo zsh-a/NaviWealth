@@ -173,6 +173,8 @@ const MIGRATIONS: &[&str] = &[
      END;",
     // 34: typed extension-private namespaces and their effective schema.
     "CREATE TABLE ext_private_data (ext TEXT PRIMARY KEY NOT NULL, body TEXT NOT NULL);",
+    // 35: device-local foreground period cursor; never replayed by restore.
+    "CREATE TABLE ext_event_clock (id INTEGER PRIMARY KEY CHECK(id=1), day TEXT NOT NULL);",
 ];
 
 #[derive(Clone, Default)]
@@ -1082,6 +1084,10 @@ fn validate_extensions(connection: &Connection) -> Result<(), String> {
                         | "model-review-discarded"
                         | "model-review-failed"
                         | "model-review-completed"
+                        | "foreground-ran"
+                        | "foreground-failed"
+                        | "foreground-dismissed"
+                        | "foreground-applied"
                         | "import-hook-ran"
                         | "import-hook-failed"
                         | "import-hook-updated"
@@ -1357,7 +1363,7 @@ mod tests {
         source
             .execute("INSERT INTO ext_state VALUES('typed-data',0)", [])
             .unwrap();
-        source.execute_batch("INSERT INTO ext_audit VALUES('typed-data',1,'action-ran'); INSERT INTO ext_audit VALUES('typed-data',2,'effect-failed'); INSERT INTO ext_audit VALUES('typed-data',3,'private-data-failed');").unwrap();
+        source.execute_batch("INSERT INTO ext_audit VALUES('typed-data',1,'action-ran'); INSERT INTO ext_audit VALUES('typed-data',2,'effect-failed'); INSERT INTO ext_audit VALUES('typed-data',3,'private-data-failed'); INSERT INTO ext_audit VALUES('typed-data',4,'foreground-applied'); INSERT INTO ext_event_clock VALUES(1,'2026-11-30');").unwrap();
         source
             .execute(
                 "INSERT INTO ext_private_data VALUES('typed-data',?1)",
@@ -1368,7 +1374,19 @@ mod tests {
         let path = dir.path().join("private.sqlite");
         snapshot_file(&source, &path).unwrap();
         let target = navi_storage::memory(MIGRATIONS).unwrap();
+        target
+            .execute("INSERT INTO ext_event_clock VALUES(1,'2026-12-07')", [])
+            .unwrap();
         restore_file(&target, &path).unwrap();
+        assert_eq!(
+            target
+                .query_row("SELECT day FROM ext_event_clock WHERE id=1", [], |r| r
+                    .get::<_, String>(
+                    0
+                ))
+                .unwrap(),
+            "2026-12-07"
+        );
         let kept = |c: &Connection| -> PrivateDatabase {
             let body: String = c
                 .query_row(
@@ -1629,6 +1647,7 @@ mod tests {
             hook_samples: vec![],
             enrichment_samples: vec![],
             tool_samples: vec![],
+            event_samples: vec![],
         }
         .encode()
         .unwrap();

@@ -15,6 +15,8 @@ use crate::data::extensions;
 mod charts;
 mod controls;
 mod events;
+mod foreground;
+pub(crate) use foreground::review_open as foreground_review_open;
 mod hooks;
 pub(crate) use events::request_event_delete;
 pub use events::{
@@ -244,67 +246,82 @@ fn render_slot(
     })
 }
 
+pub(crate) fn foreground_cards() -> AnyElement {
+    foreground::panel()
+}
+
 pub fn suggestions() -> AnyElement {
-    dynamic(|| {
-        extensions::suggestions()
-            .into_iter()
-            .map(|(id, name, item)| {
-                let key = item.key.clone();
-                let page = (extensions::get(&id)
-                    .is_some_and(|ext| ext.manifest().slots.contains(&Slot::ExtensionPage))
-                    && extensions::dependencies_available(&id))
-                .then_some(id.clone());
-                card()
-                    .p(px(space::GUTTER))
-                    .gap_2()
-                    .child(
-                        view()
-                            .flex_row()
-                            .gap_3()
-                            .items_center()
-                            .child(crate::ui::icon(
-                                crate::ui::Icon::Calendar,
-                                18.0,
-                                color::MUTED,
-                            ))
-                            .child(
-                                view()
-                                    .flex_1()
-                                    .child(text(item.title).typo(Type::Body).text_color(color::INK))
-                                    .child(
-                                        text(item.subtitle)
-                                            .typo(Type::Subhead)
-                                            .text_color(color::MUTED),
-                                    ),
-                            )
-                            .child(text(name).typo(Type::Caption).text_color(color::MUTED)),
-                    )
-                    .child(
-                        crate::ui::Btn::ghost()
-                            .label(|| crate::i18n::catalog::copy("Dismiss", "知道了").into())
-                            .on_press(move || {
-                                if let Err(error) = extensions::dismiss_suggestion(&id, &key) {
-                                    crate::ui::toast::show_toast(error, None);
-                                }
-                            }),
-                    )
-                    .children(page.map(|id| {
-                        crate::ui::Btn::tonal()
-                            .label(|| {
-                                crate::i18n::catalog::copy("Open extension page", "打开扩展页面")
+    view()
+        .gap_3()
+        .child(foreground_cards())
+        .child(dynamic(|| {
+            extensions::suggestions()
+                .into_iter()
+                .map(|(id, name, item)| {
+                    let key = item.key.clone();
+                    let page = (extensions::get(&id)
+                        .is_some_and(|ext| ext.manifest().slots.contains(&Slot::ExtensionPage))
+                        && extensions::dependencies_available(&id))
+                    .then_some(id.clone());
+                    card()
+                        .p(px(space::GUTTER))
+                        .gap_2()
+                        .child(
+                            view()
+                                .flex_row()
+                                .gap_3()
+                                .items_center()
+                                .child(crate::ui::icon(
+                                    crate::ui::Icon::Calendar,
+                                    18.0,
+                                    color::MUTED,
+                                ))
+                                .child(
+                                    view()
+                                        .flex_1()
+                                        .child(
+                                            text(item.title)
+                                                .typo(Type::Body)
+                                                .text_color(color::INK),
+                                        )
+                                        .child(
+                                            text(item.subtitle)
+                                                .typo(Type::Subhead)
+                                                .text_color(color::MUTED),
+                                        ),
+                                )
+                                .child(text(name).typo(Type::Caption).text_color(color::MUTED)),
+                        )
+                        .child(
+                            crate::ui::Btn::ghost()
+                                .label(|| crate::i18n::catalog::copy("Dismiss", "知道了").into())
+                                .on_press(move || {
+                                    if let Err(error) = extensions::dismiss_suggestion(&id, &key) {
+                                        crate::ui::toast::show_toast(error, None);
+                                    }
+                                }),
+                        )
+                        .children(page.map(|id| {
+                            crate::ui::Btn::tonal()
+                                .label(|| {
+                                    crate::i18n::catalog::copy(
+                                        "Open extension page",
+                                        "打开扩展页面",
+                                    )
                                     .into()
-                            })
-                            .on_press(move || {
-                                if let Err(error) = crate::nav::open_extension_root(&id) {
-                                    crate::ui::toast::show_toast(error, None);
-                                }
-                            })
-                    }))
-                    .into_element()
-            })
-            .chain(hooks::cards())
-            .collect::<Vec<_>>()
-    })
+                                })
+                                .on_press(move || {
+                                    if let Err(error) = crate::nav::open_extension_root(&id) {
+                                        crate::ui::toast::show_toast(error, None);
+                                    }
+                                })
+                        }))
+                        .into_element()
+                })
+                .chain(hooks::cards())
+                .collect::<Vec<_>>()
+        }))
+        .into_element()
 }
 
 fn frame(

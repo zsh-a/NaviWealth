@@ -291,11 +291,14 @@ connectivity, credentials, storage, model transport and backup.
   review; they do not commit on execution. A `read-records` event-kind grant
   explicitly includes visible native timeline events; pair-granted publication
   and direct shared-kind APIs remain separately authorized. The target platform
-  also permits broader domain queries and draft commands, general foreground
-  events, service composition, model effects and allowlisted network effects. These are capability goals,
+  also permits broader domain queries and draft commands, service composition,
+  model effects and allowlisted network effects. These are capability goals,
   not claims of current runtime support. Private table changes are
   owner-initiated atomic batches; schema upgrades preserve retained data and
   are committed with reviewed package updates. Incompatible downgrades fail.
+  Explicitly granted foreground event subscriptions receive activity metadata
+  and may propose native-reviewed changes to their own typed data; neither
+  background execution nor automatic business writes is permitted.
 - **Contribution types.** Importers parse a file the owner picked into the
   existing statement review, labelled with the parsing extension. Fact
   providers publish named facts with provenance; the Review reading and the

@@ -20,8 +20,10 @@ mod assistant_tool;
 pub use assistant_tool::RegisteredTools;
 mod controls;
 mod effects;
+pub(crate) mod emissions;
 mod enrich;
 mod event_review;
+pub(crate) mod foreground;
 pub use enrich::{EnrichmentCard, apply_enrichment, enrich_available, enrich_row};
 mod events;
 mod hooks;
@@ -135,6 +137,7 @@ pub fn default_install_grant(permission: Permission) -> bool {
             | Permission::ReadPortfolio
             | Permission::ReadPortfolioHistory
             | Permission::ReadRecords
+            | Permission::ObserveEvents
     )
 }
 
@@ -234,6 +237,7 @@ async fn activate(package: Package) -> Result<(), String> {
 pub fn suspend_for_restore() {
     EPOCH.with(|epoch| epoch.set(epoch.get() + 1));
     runtime::reset();
+    foreground::reset();
     for ext in untracked(installed) {
         let id = &ext.manifest().id;
         invalidate(id);
@@ -293,6 +297,7 @@ pub fn reload() {
 /// The app root calls this once after the ledger is loaded.
 pub fn load() {
     reload();
+    emissions::observe();
     tasks::spawn_app(export::sweep_exports());
     effect(move || {
         request_slot(Slot::TodayCards, Scope::Today, None);

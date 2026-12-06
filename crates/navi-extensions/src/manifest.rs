@@ -51,6 +51,8 @@ pub enum Permission {
     ModelCalls,
     /// Observe just-confirmed statement rows within the granted finance window.
     ImportHook,
+    /// Observe declared foreground occurrence metadata and offer inert suggestions.
+    ObserveEvents,
     /// Suggest a merchant/category for the current statement review row.
     EnrichStatement,
     /// Expose fixed read-only tools to the owner's assistant conversation.
@@ -74,6 +76,7 @@ impl Permission {
             Self::ReadHoldings => "read-holdings",
             Self::ModelCalls => "model-calls",
             Self::ImportHook => "import-hook",
+            Self::ObserveEvents => "observe-events",
             Self::EnrichStatement => "enrich-statement",
             Self::AssistantTools => "assistant-tools",
         }
@@ -295,6 +298,9 @@ pub struct Manifest {
     /// Versioned, isolated structured private tables owned by this extension.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub private_data: Option<crate::PrivateSchema>,
+    /// Exact foreground event kinds this package asks the owner to observe.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub subscriptions: Vec<crate::ForegroundEventKind>,
     #[serde(default)]
     pub inputs: InputSpec,
     #[serde(default)]
@@ -391,6 +397,7 @@ impl Manifest {
             && !m.import_committed
             && !m.statement_enricher
             && m.tools.is_empty()
+            && m.subscriptions.is_empty()
         {
             return Err(ManifestError::Invalid(
                 "an extension contributes to at least one slot".into(),
@@ -568,6 +575,17 @@ impl Manifest {
         {
             return Err(ManifestError::Invalid(
                 "events_days requires own record kinds and 1–366 days".into(),
+            ));
+        }
+        if m.subscriptions.is_empty() == m.permissions.contains(&Permission::ObserveEvents)
+            || m.subscriptions.len() > 6
+            || m.subscriptions
+                .iter()
+                .enumerate()
+                .any(|(i, kind)| m.subscriptions[..i].contains(kind))
+        {
+            return Err(ManifestError::Invalid(
+                "observe-events requires unique declared subscriptions and vice versa".into(),
             ));
         }
         if let Some(schema) = &m.private_data {

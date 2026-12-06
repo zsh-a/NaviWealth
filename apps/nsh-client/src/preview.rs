@@ -715,6 +715,7 @@ fn seed_extension_upgrade() {
         hook_samples: vec![],
         enrichment_samples: vec![],
         tool_samples: vec![],
+        event_samples: vec![],
     }
     .encode()
     .unwrap();

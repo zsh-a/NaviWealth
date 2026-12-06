@@ -331,6 +331,7 @@ fn extension_tab(tab: Tab, page_tab: navi_extensions::PageTab, id: String) -> An
                             }
                         }),
                 )
+                .children((tab == Tab::Today).then(crate::ui::ext_view::foreground_cards))
                 .child(crate::ui::ext_view::mounted_slot(
                     navi_extensions::Slot::ExtensionPage,
                     move || navi_extensions::Scope::Tab { tab: page_tab },

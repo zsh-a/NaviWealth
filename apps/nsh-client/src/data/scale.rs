@@ -550,6 +550,15 @@ pub fn confirm(session_id: &str, token: &str, replace_existing: bool) -> Result<
     }
     weights::load();
     body_metrics::load();
+    #[cfg(feature = "extensions")]
+    if !result.already_saved
+        && let Some(entry) = weights::on(result.day)
+    {
+        super::extensions::emissions::record(
+            navi_extensions::ConfirmedRecordKind::Weight,
+            move || weights::on(entry.day) == Some(entry),
+        );
+    }
     Ok(result)
 }
 fn confirm_in(

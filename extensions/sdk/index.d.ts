@@ -31,7 +31,8 @@ declare namespace NaviExtension {
     | "propose-records"
     | "read-portfolio"
     | "read-portfolio-history"
-    | "read-records";
+    | "read-records"
+    | "observe-events";
   type Slot =
     | "today-cards"
     | "today-suggestions"
@@ -658,6 +659,41 @@ declare namespace NaviExtension {
     text: string;
     facts?: Fact[];
   }
+  // Foreground lifecycle notifications contain metadata only; no API is passed.
+  type ConfirmedRecordKind =
+    | "transaction"
+    | "meal"
+    | "weight"
+    | "event"
+    | "trade"
+    | "balance"
+    | "price"
+    | "note"
+    | "account"
+    | "budget";
+  type ForegroundPayload =
+    | { type: "app-foreground" }
+    | {
+        type: "page-opened";
+        page:
+          | "today"
+          | "records"
+          | "assets"
+          | "review"
+          | "extension"
+          | "settings"
+          | "assistant"
+          | "detail";
+      }
+    | { type: "record-confirmed"; kinds: ConfirmedRecordKind[]; count: number }
+    | { type: "import-committed"; count: number }
+    | { type: "holding-updated"; action: "add" | "edit" | "delete" }
+    | { type: "period-closed"; period: "week" | "month"; from: string; to: string };
+  type ForegroundEventKind = ForegroundPayload["type"];
+  type ForegroundEvent = { id: string; day: string; payload: ForegroundPayload };
+  /** Inert proposal, applied by an owner action only while the event receipt is current. */
+  type ForegroundSuggestion = Suggestion & { operations?: PrivateOperation[] };
+  type ForegroundEventOutput = { suggestions: ForegroundSuggestion[] };
   // Package entry, declarations, and executable sample contracts.
   /**
    * Every executable source package exports handle(request). The build exposes
@@ -669,8 +705,15 @@ declare namespace NaviExtension {
     | { type: "statement-import"; file: ImportFile }
     | { type: "import-committed"; input: HookInput }
     | { type: "statement-enrichment"; input: EnrichmentInput }
-    | { type: "assistant-tool"; id: string; api: AssistantAPI };
-  type InvocationResult = Output | ImportReport | HookOutput | EnrichmentOutput | ToolOutput;
+    | { type: "assistant-tool"; id: string; api: AssistantAPI }
+    | { type: "foreground-event"; event: ForegroundEvent };
+  type InvocationResult =
+    | Output
+    | ImportReport
+    | HookOutput
+    | EnrichmentOutput
+    | ToolOutput
+    | ForegroundEventOutput;
   interface Manifest {
     id: string;
     name: string;
@@ -682,6 +725,8 @@ declare namespace NaviExtension {
     /** Feature pages use extension-page views and typed route parameters. */
     routes?: FeatureRoute[];
     private_data?: PrivateSchema;
+    /** Exact event kinds tied to the separate observe-events grant. */
+    subscriptions?: ForegroundEventKind[];
     inputs?: {
       transactions_days?: number;
       /** Inclusive authorized history window, at most 366 days. Each query is <=90. */
@@ -740,5 +785,6 @@ declare namespace NaviExtension {
       expected: EnrichmentOutput;
     }[];
     tool_samples?: { tool_id: string; inputs: Inputs; expected: ToolOutput }[];
+    event_samples?: { event: ForegroundEvent; expected: ForegroundEventOutput }[];
   }
 }

@@ -269,6 +269,36 @@ pub fn confirm_review(draft: &Draft) -> Result<CaptureUndo, String> {
         super::settings::save_monthly_budget(budget);
     }
     refresh_records();
+    #[cfg(feature = "extensions")]
+    {
+        use navi_extensions::{ConfirmedRecordKind as Kind, HoldingChange};
+        let kinds = draft
+            .records
+            .iter()
+            .map(|record| match record {
+                Record::Money { .. } => Kind::Transaction,
+                Record::Meal { .. } => Kind::Meal,
+                Record::Weight { .. } => Kind::Weight,
+                Record::Trade { .. } => Kind::Trade,
+                Record::Balance { .. } => Kind::Balance,
+                Record::Price { .. } => Kind::Price,
+                Record::Note { .. } => Kind::Note,
+                Record::Account { .. } => Kind::Account,
+                Record::Budget { .. } => Kind::Budget,
+            })
+            .collect::<Vec<_>>();
+        let has_trade = kinds.contains(&Kind::Trade);
+        let receipt = undo.clone();
+        super::extensions::emissions::records(kinds, draft.records.len(), move || {
+            receipt.still_saved()
+        });
+        if has_trade {
+            let receipt = undo.clone();
+            super::extensions::emissions::holding(HoldingChange::Add, move || {
+                receipt.still_saved()
+            });
+        }
+    }
     Ok(undo)
 }
 

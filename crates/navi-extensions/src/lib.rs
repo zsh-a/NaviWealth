@@ -13,6 +13,7 @@ mod engine;
 #[cfg(feature = "runtime")]
 mod error;
 pub mod examples;
+mod foreground;
 mod health;
 #[cfg(feature = "runtime")]
 mod host;
@@ -38,6 +39,11 @@ pub use effects::{AssetTool, Command, Effect, Interaction, Query, QueryKind};
 pub use engine::Limits;
 #[cfg(feature = "runtime")]
 pub use error::ExtError;
+pub use foreground::{
+    ClosedPeriod, ConfirmedRecordKind, ForegroundEvent, ForegroundEventKind,
+    ForegroundEventPayload, ForegroundOutput, ForegroundPage, ForegroundSample,
+    ForegroundSuggestion, HoldingChange, MAX_FOREGROUND_SAMPLES, MAX_FOREGROUND_SUGGESTIONS,
+};
 pub use health::{
     BodyDay, GarminDayInput, HealthInput, HealthRecordKind, HealthRecordSpec, HealthSeriesKind,
     HealthSpec, MealFoodInput, NutritionDay, RecordInput, WeightDay,

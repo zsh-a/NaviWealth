@@ -273,6 +273,50 @@ buttons. Renaming atomically replaces the same day's title-derived row key,
 so a conflicting name cannot lose the old task. It keeps form text and page
 selection in transient state and never writes core records.
 
+### Observe foreground activity
+
+An extension can declare exact `subscriptions` with the separate,
+default-off `observe-events` permission. Supported notifications are
+`app-foreground`, `page-opened`, `record-confirmed`, `import-committed`,
+`holding-updated` and `period-closed`. These are foreground metadata only:
+page names, record kinds and counts, holding action, or closed period dates.
+They do not include record contents, credentials, or other extensions' data.
+
+The `foreground-event` request contains `event.id`, its civil `day` and a
+payload discriminated by `type`. It does not contain an API or storage
+snapshot. Return inert suggestions, not effects or state. For example, an
+extension with a declared `activity` private table could propose a receipt:
+
+```ts
+if (request.type === "foreground-event") {
+  const { event } = request;
+  if (event.payload.type === "import-committed") {
+    return { suggestions: [{
+      key: `save-${event.id}`,
+      title: "Save import activity",
+      subtitle: `${event.payload.count} imported records`,
+      operations: [{ type: "insert", table: "activity", row: {
+        id: event.id,
+        values: { day: event.day, kind: "import-committed", count: event.payload.count, kinds: null },
+      } }],
+    }] };
+  }
+}
+```
+
+The host shows a current receipt-bound suggestion. Operations, if any, are
+only applied when the owner reviews and confirms them; stale receipts are
+not executed. The callback itself cannot write tables or make queries.
+Declare an `event_samples` case for every subscribed type; the event and
+expected suggestions are ordinary JSON, checked before installation. Nothing
+is replayed on restart or restore.
+
+`activity-journal` is an installable example observing only native record
+confirmations and statement commits. Its suggestions let the owner save
+activity dates, types and counts in a private table. The page shows indexed
+history and allows confirmed deletion of summaries. Revoking observation
+stops future notifications without hiding already saved private data.
+
 ### Host query and command examples
 
 `asset-overview` requests the current `portfolio` under the `read-portfolio`
@@ -361,6 +405,7 @@ use the ordinary capture editor and never commit without confirmation.
 
 | Source package | Example |
 |---|---|
+| `activity-journal` | Installable foreground metadata observer with reviewed receipt summaries in private tables |
 | `asset-overview` | Built-in paginated portfolio, estimated history and native maintenance; optional Assets tab provider |
 | `budget-spending` | Built-in spending page, live ledger query and budget proposal; optional Review tab provider |
 | `caffeine` | Coffee event estimate, private settings, assistant tool |

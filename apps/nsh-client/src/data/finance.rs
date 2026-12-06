@@ -211,12 +211,29 @@ pub fn add_trade(
     })
     .ok_or(navi_finance::holdings::Error::Invalid)??;
     reflect(saved);
+    #[cfg(feature = "extensions")]
+    {
+        let expected = trade.clone();
+        super::extensions::emissions::holding(navi_extensions::HoldingChange::Add, move || {
+            holdings_snapshot().trades.contains(&expected)
+        });
+    }
     Ok(())
 }
 pub fn remove_trade(id: &str) -> Result<(), navi_finance::holdings::Error> {
     let saved = db::with(|c| navi_finance::holdings::store::remove_trade(c, id))
         .ok_or(navi_finance::holdings::Error::Invalid)??;
     reflect(saved);
+    #[cfg(feature = "extensions")]
+    {
+        let id = id.to_owned();
+        super::extensions::emissions::holding(navi_extensions::HoldingChange::Delete, move || {
+            !holdings_snapshot()
+                .trades
+                .iter()
+                .any(|trade| trade.id == id)
+        });
+    }
     Ok(())
 }
 pub fn update_trade(
@@ -227,6 +244,13 @@ pub fn update_trade(
     })
     .ok_or(navi_finance::holdings::Error::Invalid)??;
     reflect(saved);
+    #[cfg(feature = "extensions")]
+    {
+        let expected = trade.clone();
+        super::extensions::emissions::holding(navi_extensions::HoldingChange::Edit, move || {
+            holdings_snapshot().trades.contains(&expected)
+        });
+    }
     Ok(())
 }
 pub fn restore_trade(
@@ -243,6 +267,17 @@ pub fn rename_security(id: &str, name: &str) -> Result<(), navi_finance::holding
     let saved = db::with(|c| navi_finance::holdings::store::rename_security(c, id, name))
         .ok_or(navi_finance::holdings::Error::Invalid)??;
     reflect(saved);
+    #[cfg(feature = "extensions")]
+    if let Some(expected) = holdings_snapshot()
+        .securities
+        .iter()
+        .find(|s| s.id == id)
+        .cloned()
+    {
+        super::extensions::emissions::holding(navi_extensions::HoldingChange::Edit, move || {
+            holdings_snapshot().securities.contains(&expected)
+        });
+    }
     Ok(())
 }
 pub fn set_quote(
@@ -252,6 +287,14 @@ pub fn set_quote(
         db::with(|c| navi_finance::holdings::store::set_quote(c, quote, super::clock::today().0))
             .ok_or(navi_finance::holdings::Error::Invalid)??;
     reflect(saved);
+    #[cfg(feature = "extensions")]
+    {
+        let expected = quote.clone();
+        super::extensions::emissions::record(
+            navi_extensions::ConfirmedRecordKind::Price,
+            move || manual_quotes_for(&expected.security).contains(&expected),
+        );
+    }
     Ok(())
 }
 pub fn remove_quote(
@@ -307,7 +350,20 @@ pub fn confirm_opening(check: repository::BalanceCheck) -> Result<(), repository
         Ok(entry)
     })
     .ok_or(repository::Error::Invalid("database unavailable"))??;
+    #[cfg(feature = "extensions")]
+    let expected = (check.clone(), entry.clone());
     update(|s| publish_check(s, check, entry));
+    #[cfg(feature = "extensions")]
+    super::extensions::emissions::record(
+        navi_extensions::ConfirmedRecordKind::Balance,
+        move || {
+            checks_snapshot().contains(&expected.0)
+                && expected
+                    .1
+                    .as_ref()
+                    .is_none_or(|entry| transactions_snapshot().contains(entry))
+        },
+    );
     Ok(())
 }
 
@@ -317,7 +373,20 @@ pub fn confirm_balance(
 ) -> Result<(), repository::Error> {
     let entry = db::with(|c| repository::confirm_balance(c, &check, expected))
         .ok_or(repository::Error::Invalid("database unavailable"))??;
+    #[cfg(feature = "extensions")]
+    let expected = (check.clone(), entry.clone());
     update(|s| publish_check(s, check, entry));
+    #[cfg(feature = "extensions")]
+    super::extensions::emissions::record(
+        navi_extensions::ConfirmedRecordKind::Balance,
+        move || {
+            checks_snapshot().contains(&expected.0)
+                && expected
+                    .1
+                    .as_ref()
+                    .is_none_or(|entry| transactions_snapshot().contains(entry))
+        },
+    );
     Ok(())
 }
 
@@ -442,6 +511,8 @@ pub fn save(entry: Transaction) -> Result<(), String> {
             log::error!("finance: save failed: {error}");
             error.to_string()
         })?;
+    #[cfg(feature = "extensions")]
+    let expected = entry.clone();
     // Derive the mirror from the committed mutation; a second database read
     // cannot make a successful commit appear to have failed.
     update(|s| {
@@ -459,6 +530,11 @@ pub fn save(entry: Transaction) -> Result<(), String> {
         Rc::make_mut(&mut s.transactions).push(entry);
         Rc::make_mut(&mut s.transactions).sort_by(|a, b| a.at.cmp(&b.at).then(a.id.cmp(&b.id)));
     });
+    #[cfg(feature = "extensions")]
+    super::extensions::emissions::record(
+        navi_extensions::ConfirmedRecordKind::Transaction,
+        move || transactions_snapshot().contains(&expected),
+    );
     log::debug!(
         "finance save and publish: {:.2}ms",
         started.elapsed().as_secs_f64() * 1000.0

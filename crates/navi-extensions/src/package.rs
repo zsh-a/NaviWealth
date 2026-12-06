@@ -21,6 +21,8 @@ pub struct Package {
     pub enrichment_samples: Vec<crate::EnrichmentSample>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub tool_samples: Vec<crate::ToolSample>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub event_samples: Vec<crate::ForegroundSample>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -61,7 +63,8 @@ impl Package {
             && self.manifest.importer.is_none()
             && !self.manifest.import_committed
             && !self.manifest.statement_enricher
-            && self.manifest.tools.is_empty())
+            && self.manifest.tools.is_empty()
+            && self.manifest.subscriptions.is_empty())
             != self.script.trim().is_empty()
         {
             return Err("script is required for declared script slots only".into());
@@ -120,6 +123,25 @@ impl Package {
             sample.inputs.check_state(None)?;
             validate_inputs(&self.manifest, &sample.inputs)?;
             sample.expected.check()?;
+        }
+        if self.event_samples.len() > crate::MAX_FOREGROUND_SAMPLES
+            || self.manifest.subscriptions.iter().any(|kind| {
+                !self
+                    .event_samples
+                    .iter()
+                    .any(|sample| sample.event.kind() == *kind)
+            })
+        {
+            return Err(
+                "each foreground subscription needs a sample contract, at most twelve total".into(),
+            );
+        }
+        for sample in &self.event_samples {
+            if !self.manifest.subscriptions.contains(&sample.event.kind()) {
+                return Err("foreground sample for an undeclared subscription".into());
+            }
+            sample.event.check()?;
+            sample.expected.check(&self.manifest)?;
         }
         if self.samples.len() > 8 {
             return Err("at most eight sample contracts".into());

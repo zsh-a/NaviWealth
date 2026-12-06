@@ -427,6 +427,7 @@ fn extension_flow() -> Option<AnyElement> {
                                 ),
                                 Permission::ReadPortfolioHistory
                                 | Permission::ReadRecords
+                                | Permission::ObserveEvents
                                 | Permission::ProposeRecords => {
                                     return crate::pages::extensions_page::permission_description(
                                         e.manifest(),

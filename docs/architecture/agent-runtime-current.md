@@ -502,6 +502,45 @@ the staged host revision activated; previous run results are invalidated.
 An update preserves the current enabled/disabled state. Reusing a current
 version label or importing an archived version cannot replace that revision.
 
+### Foreground event subscriptions
+
+`observe-events` is an independent default-off permission, declared together
+with the exact `subscriptions` kinds. Expanding that set on update or rollback
+requires new approval. Each kind needs a synthetic `event_samples` contract
+checked in the sandbox before install. The request is
+`{type:"foreground-event",event:{id,day,payload}}` (opaque 32-hex occurrence
+ID and local civil day). The tagged payload contains only occurrence metadata:
+
+| Payload type | Fields |
+|---|---|
+| `app-foreground` | None |
+| `page-opened` | `page`: semantic category, no route parameters |
+| `record-confirmed` | Unique `kinds` and `count` of confirmed saves; mixed capture is one batch |
+| `import-committed` | Confirmed row `count` |
+| `holding-updated` | `action`: add, edit or delete |
+| `period-closed` | `period`: week/month and exact previous completed `from`, `to` |
+
+Event handlers receive no ordinary API, record contents, query/command handle
+or private rows. Their only output is up to four typed suggestions
+`{key,title,subtitle,operations?}`. Optional operations are the checked
+insert/update/delete batch over the declaring package's private schema;
+there is no automatic storage replacement or direct domain write. The native
+queue is serialized with up to 24 pending jobs, 24 visible cards and an 8 MiB
+reviewed-operation budget, with current package/revision/grant,
+dependency, foreground lease and source-receipt validation before delivery and
+acceptance. The owner sees the exact row changes in native review before
+applying. The host revalidates the reviewed changes, performs the private
+transaction and audit atomically, and consumes the receipt card. Unrelated
+private row changes do not reinterpret already reviewed operations.
+
+Import and capture receipts retain exact committed records; Undo, edits or
+revocation invalidate affected pending cards. Events are isolated from the
+source transaction, never forwarded into an arbitrary handler or replayed on
+restart or restore. A device-local `ext_event_clock` cursor (schema 35, not
+restored from backups) advances before emitting the latest crossed week/month
+boundary on foreground entry. It does not schedule historical jobs. Ordinary
+`import-committed` row/baseline hooks still use their existing separate grants.
+
 ### Owner-selected extension export
 
 An installed extension (enabled or disabled) offers **Package only (.nwx)**

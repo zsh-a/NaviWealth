@@ -279,22 +279,33 @@ as a side effect of loading a package.
 
 ### Foreground Events
 
-Use a typed host event vocabulary and manifest-declared subscriptions instead
-of new feature-specific hooks. Planned events include `page.opened`,
-`record.confirmed`, `import.committed`, `holding.updated` and `period.closed`.
-The owning service emits confirmation events after a successful durable
-transaction, with a bounded receipt identity/scope; only authorized data reaches
-the extension. The kernel isolates event handler failure from the committed
-business transaction. Outputs may invalidate derived views, offer suggestions,
-or propose reviewed private-data changes and business drafts. Duplicate
-handling is prevented by stable event identity and idempotent acceptance.
+The foreground subscription registry uses one typed host event vocabulary:
+`app-foreground`, `page-opened`, `record-confirmed`, `import-committed`,
+`holding-updated` and `period-closed`. The manifest declares an exact set and
+requires the default-off `observe-events` grant; adding a kind needs fresh
+approval. The owning native service emits only after a real occurrence, and
+keeps a local predicate for the exact committed receipt. The event includes an
+opaque occurrence ID, civil day and bounded category/count metadata; it never
+contains record contents, object identities, raw API access or another
+namespace's data.
 
-Execution remains foreground-only. Period eligibility may be evaluated from
-current committed state when the app is next opened, not by running scripts on
-a schedule. Restart/restore does not replay earlier events or effects. No
-background agent, service worker, arbitrary timer or daemon is introduced.
-The current import-committed hook, UI actions and query replies provide the
-implementation patterns, but are not a general subscription registry yet.
+A fresh bounded invocation of `handle({type:"foreground-event",event})`
+returns at most four inert suggestions. A suggestion can propose a typed
+private-data batch, but never write data itself or emit another host effect.
+The host owns the suggestion queue and reviews the exact before/after rows;
+acceptance checks the current receipt, grant, revision, dependencies and
+reviewed operation preconditions, then commits atomically. Dismissal or stale
+receipts remove the suggestion. Event faults do not affect the already
+committed native transaction; a consumed card cannot accept twice.
+
+Execution is foreground-only. The app evaluates the latest completed calendar
+week/month on a foreground entry after a boundary crosses, using a device-local
+cursor; first use has no historical backlog. Backgrounding, restart and restore
+discard queued and visible event receipts. No scripts run on arbitrary schedules
+or replay previous actions. The existing specialized import-committed hook
+remains for its separately granted exact row/baseline suggestions; new metadata
+observers use the general registry. Generic business-draft suggestions and
+broader approved service calls remain future capabilities.
 
 ### AI And External Effects
 

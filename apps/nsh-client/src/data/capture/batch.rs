@@ -443,6 +443,43 @@ impl CaptureUndo {
     pub fn budget_change(&self) -> Option<Option<i64>> {
         self.budget.map(|(_, after)| after)
     }
+
+    /// Read-only validity of the exact confirmed batch. Reactive mirrors cause
+    /// pending event cards to expire when any confirmed row is changed/undone.
+    #[cfg(feature = "extensions")]
+    pub(super) fn still_saved(&self) -> bool {
+        let entries = finance::transactions_snapshot();
+        let checks = finance::checks_snapshot();
+        let book = finance::holdings_snapshot();
+        let accounts = finance::accounts_snapshot();
+        if self
+            .budget
+            .is_some_and(|(_, after)| super::super::settings::monthly_budget() != after)
+            || self
+                .created_accounts
+                .iter()
+                .any(|account| !accounts.contains(account))
+            || self
+                .created_securities
+                .iter()
+                .any(|(security, _)| !book.securities.contains(security))
+        {
+            return false;
+        }
+        db::with(|c| self.written.iter().all(|row| match row {
+            Written::Money(entry) => entries.contains(entry),
+            Written::Balance(check,entry) => checks.contains(check) && entry.as_ref().is_none_or(|entry| entries.contains(entry)),
+            Written::Trade(trade) => book.trades.contains(trade),
+            Written::Price(quote,revision) => quote_revision(c,&quote.security,Day(quote.day)).is_ok_and(|current| current == *revision),
+            Written::Meal(meal) => super::meals::get(&meal.id).as_ref() == Some(meal),
+            Written::Weight {day,revision,..} => weights::on(*day).is_some() && weights::weight_revision(c,*day).is_ok_and(|current| current == *revision),
+            Written::Note {day,text,updated} => {
+                // Track the note mirror as well as its precise committed revision.
+                let visible = super::super::notes::between(*day,*day).iter().any(|(_,kept)| kept == text);
+                visible && c.query_row("SELECT EXISTS(SELECT 1 FROM review_notes WHERE day=?1 AND text=?2 AND updated_at_ms=?3)",params![day.to_string(),text,updated],|r|r.get::<_,bool>(0)).unwrap_or(false)
+            }
+        })).unwrap_or(false)
+    }
 }
 
 pub(super) fn commit(c: &Connection, draft: &Draft) -> Result<CaptureUndo, String> {

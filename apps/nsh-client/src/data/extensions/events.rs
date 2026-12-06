@@ -498,6 +498,10 @@ pub fn log_event(
     })?;
     rows().update(|r| r.0.insert(0, record.clone()));
     activity_changed();
+    let expected = record.clone();
+    super::emissions::record(navi_extensions::ConfirmedRecordKind::Event, move || {
+        events_on(expected.day).contains(&expected)
+    });
     Ok(record)
 }
 

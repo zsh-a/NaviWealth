@@ -916,11 +916,11 @@ contract previews and encrypted backup/restore remain part of the baseline.
 |---|---|---|
 | UI, navigation and state | Typed native view tree and TSX components, controls, accepted action IDs/payloads, tab providers, current object navigation, scoped transient state, declared typed same-package page routes, bounded query continuation | Reusable feature layouts, sheet routes and complete multi-step feature workflows |
 | Query and Command | Grant-filtered snapshots; spending/health effects, typed paged portfolio with valuation provenance and separately granted history; cross-domain paged record/detail queries with scope and search; native record open/edit/delete/review, asset maintenance commands, generic scoped record-draft batches | Broader exact domain queries/computations, remaining domain detail presentations and navigation commands |
-| Private data | Namespaced JSON, typed event records, declared private tables with logical composite indexes, typed bounded queries, atomic batches and non-destructive schema migration, compatible rollback, backup/export/restore | Evaluate physical-index storage if device measurements require larger namespaces; general structured shared-record and foreground event composition |
-| Events | Current UI/action/query-result events and import-committed hook | General scoped foreground subscriptions and receipt-bound acceptance |
+| Private data | Namespaced JSON, typed event records, declared private tables with logical composite indexes, typed bounded queries, atomic batches and non-destructive schema migration, compatible rollback, backup/export/restore | Evaluate physical-index storage if device measurements require larger namespaces; general structured shared-record composition |
+| Events | UI/action/query-result, specialized import hook, six typed foreground subscriptions with independent grants and receipt-bound private-data suggestion review | General business-draft suggestion actions, further consumers of the unified registry |
 | AI and external effects | AI package proposals, read-only extension assistant tools, specific event model review and picked-file readers | General model effects and allowed foreground network/file capability contracts |
 | Services | Pair-granted published facts and selected record kinds | Callable typed, versioned services with dependency resolution |
-| Package management | Manifest/sample checks, modular TypeScript authoring with locked formatter/linter/compiler/linker checks, install, grants, update, rollback, disable, uninstall, audit and encrypted backup | Integrated visual preview/reload diagnostics and new migration/service contracts |
+| Package management | Manifest/sample checks, modular TypeScript authoring with locked formatter/linter/compiler/linker checks, install, grants, update, rollback, disable, uninstall, audit and encrypted backup | Integrated visual preview/reload diagnostics and service contracts |
 | Feature migration | Three selectable first-party tab providers and existing contribution packages | Complete default first-party implementations for Assets, Review, Today, Records and existing in-scope feature workflows |
 
 API 2 development evidence: extension contracts passed 44 tests with runtime
@@ -997,6 +997,21 @@ readable export, and atomic backup restoration including retained namespaces.
 Both configurations passed strict Clippy; all thirteen installers passed
 TypeScript quality and freshness checks.
 
+The foreground-event increment introduces the default-off `observe-events`
+capability and six typed metadata notifications through the same sandbox entry.
+The device-local schema-35 cursor consumes new calendar boundaries before
+notification and is not replayed by restore. Current receipt-bound suggestions
+are reviewed as exact private-table changes before atomic acceptance. The
+installable Activity Journal observes record confirmations and import commits;
+its saved history contains only metadata. The kernel passed 81 runtime and 52
+no-runtime tests; the client library passed 230 tests (three ignored), plus
+16 affected integration cases. These cover native capture and import,
+import Undo and restart, navigation and new foreground entry, grant and source
+invalidation, competing private-row changes, one-shot acceptance, period
+cursor persistence and restore protection. Both client configurations passed
+strict Clippy. All fourteen generated installers passed TypeScript quality and
+freshness checks.
+
 The first native R4 slice (2026-12-05) ran on the QuickJS already embedded in
 NSH's hosts (`quickjs-jit` 0.14.2), so the app links one engine. Emulator
 (Android 16, x86_64) evidence for that slice: crate tests on device, sandbox
@@ -1034,8 +1049,9 @@ AI authoring description, permissions and integration tests.
    contracts pass. Native recovery remains available.
 3. **Complete private data and foreground events.** Extension-owned
    typed tables, schema versions, atomic migration and bounded storage/query
-   semantics are implemented. Generalize foreground event subscriptions and receipt-bound
-   suggestion handling. Use General events and importers as consumers;
+   semantics are implemented. Six foreground event subscriptions and native
+   receipt-bound private-data suggestion review are implemented. Expand the
+   unified registry to further General events and import feature consumers;
    preserve own namespaces, history, retained units, duplicate handling,
    disable/uninstall/export, backup/restore and rollback semantics. Exit:
    migration failure cannot replace current data or revision, and event

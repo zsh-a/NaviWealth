@@ -46,6 +46,9 @@ fn mount_labels(manifest: &navi_extensions::Manifest) -> Vec<&'static str> {
     if manifest.importer.is_some() {
         labels.push(copy("Statement importer", "账单解析器"));
     }
+    if !manifest.subscriptions.is_empty() {
+        labels.push(copy("Foreground events", "前台事件"));
+    }
     if manifest.event_review.is_some() {
         labels.push(copy("Event AI review", "事件 AI 复盘"));
     }
@@ -87,6 +90,9 @@ fn proposal_details(draft: &ExtensionDraft) -> impl IntoElement {
             "Full portfolio and account balances",
             "完整资产与账户余额",
         ));
+    }
+    if !matches("observe-events") {
+        excludes.push(copy("Foreground activity notifications", "前台活动通知"));
     }
     if !matches("read-records") {
         excludes.push(copy(

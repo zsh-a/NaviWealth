@@ -53,8 +53,8 @@ mod enabled {
         },
     };
     use navi_extensions::{
-        Dependency, DraftKind, HealthRecordKind, HealthSeriesKind, Limits, Manifest, Permission,
-        RecordType, Slot, ValueSpec,
+        Dependency, DraftKind, ForegroundEventKind, HealthRecordKind, HealthSeriesKind, Limits,
+        Manifest, Permission, RecordType, Slot, ValueSpec,
     };
 
     pub(crate) fn permission_label(p: Permission) -> &'static str {
@@ -66,6 +66,10 @@ mod enabled {
             Permission::ReadPortfolioHistory => {
                 copy("Read estimated portfolio history", "读取历史资产估值")
             }
+            Permission::ObserveEvents => copy(
+                "Receive foreground activity notifications",
+                "接收前台活动通知",
+            ),
             Permission::ReadRecords => copy(
                 "Read saved records and draft summaries",
                 "读取已保存记录及草稿摘要",
@@ -126,8 +130,41 @@ mod enabled {
             DraftKind::Budget => copy("Monthly budget", "月度预算"),
         }
     }
+    fn event_label(kind: ForegroundEventKind) -> &'static str {
+        match kind {
+            ForegroundEventKind::AppForeground => copy("App enters foreground", "应用进入前台"),
+            ForegroundEventKind::PageOpened => copy("Opened page category", "打开页面类别"),
+            ForegroundEventKind::RecordConfirmed => {
+                copy("Confirmed record kinds and count", "确认记录类别和数量")
+            }
+            ForegroundEventKind::ImportCommitted => {
+                copy("Confirmed import row count", "确认导入行数")
+            }
+            ForegroundEventKind::HoldingUpdated => copy("Holding change type", "持仓变更类别"),
+            ForegroundEventKind::PeriodClosed => {
+                copy("Closed calendar week or month", "已结束自然周或月")
+            }
+        }
+    }
     /// Disclose the actual requested window and categories, not just the grant name.
     pub(crate) fn permission_description(manifest: &Manifest, p: Permission) -> String {
+        if p == Permission::ObserveEvents {
+            return format!(
+                "{}\n{}\n{}",
+                permission_label(p),
+                manifest
+                    .subscriptions
+                    .iter()
+                    .copied()
+                    .map(event_label)
+                    .collect::<Vec<_>>()
+                    .join(" · "),
+                copy(
+                    "Occurrence metadata only; no record contents",
+                    "仅活动元数据，不含记录内容"
+                )
+            );
+        }
         if p == Permission::ProposeRecords {
             return format!(
                 "{}\n{}",
@@ -285,6 +322,18 @@ mod enabled {
             rows.push((
                 copy("Statement importer", "账单导入器").into(),
                 importer.extensions.join(", "),
+            ));
+        }
+        if !manifest.subscriptions.is_empty() {
+            rows.push((
+                copy("Foreground events", "前台事件").into(),
+                manifest
+                    .subscriptions
+                    .iter()
+                    .copied()
+                    .map(event_label)
+                    .collect::<Vec<_>>()
+                    .join(" · "),
             ));
         }
         if manifest.import_committed {
@@ -935,6 +984,16 @@ mod enabled {
                     )
                 })
             })
+            .chain(package.event_samples.iter().flat_map(|sample| {
+                sample.expected.suggestions.iter().map(|suggestion| {
+                    format!(
+                        "{} · {} · {}",
+                        copy("Foreground suggestion", "前台事件建议"),
+                        suggestion.title,
+                        suggestion.subtitle
+                    )
+                })
+            }))
             .chain(package.enrichment_samples.iter().flat_map(|sample| {
                 sample.expected.suggestions.iter().map(|suggestion| {
                     format!(
@@ -1143,7 +1202,7 @@ mod enabled {
                 view().children((!rows.is_empty()).then(|| detail_kit::facts(copy("Published facts", "公开的事实"), rows)))
             }))
             .child(detail_kit::facts(copy("Compatibility and tests", "兼容与测试"), vec![(copy("Host API", "宿主 API").into(), format!("v{}", manifest.api)), (copy("Contract check", "契约检查").into(), if ext.check_failed { copy("Failed", "未通过").into() } else if ext.ready { copy("Passed", "通过").into() } else { copy("Checked on enabling", "启用时检查").into() })]))
-            .children((!manifest.slots.is_empty() || manifest.importer.is_some() || manifest.import_committed || manifest.statement_enricher || !manifest.tools.is_empty()).then(|| detail_kit::facts(copy("Budget", "预算"), vec![(copy("Time per call", "单次运行时间").into(), format!("{} ms", limits.run_budget.as_millis())), (copy("Memory", "内存").into(), format!("{} MB", limits.memory_bytes / (1024 * 1024)))])))
+            .children((!manifest.slots.is_empty() || manifest.importer.is_some() || manifest.import_committed || !manifest.subscriptions.is_empty() || manifest.statement_enricher || !manifest.tools.is_empty()).then(|| detail_kit::facts(copy("Budget", "预算"), vec![(copy("Time per call", "单次运行时间").into(), format!("{} ms", limits.run_budget.as_millis())), (copy("Memory", "内存").into(), format!("{} MB", limits.memory_bytes / (1024 * 1024)))])))
             .children(manifest.slots.contains(&Slot::Settings).then(||crate::ui::ext_view::mounted_slot(Slot::Settings,||navi_extensions::Scope::Settings,Some(id.clone()))))
             .child(dynamic(move || version_history(version_id.clone(), ui)))
             .child(dynamic(move || {
@@ -1269,6 +1328,10 @@ mod enabled {
             "model-review-discarded" => copy("Event review discarded", "丢弃事件解读"),
             "model-review-failed" => copy("Event review failed", "事件解读失败"),
             "model-review-completed" => copy("Event review completed", "事件解读完成"),
+            "foreground-ran" => copy("Foreground event checked", "已检查前台事件"),
+            "foreground-failed" => copy("Foreground event failed", "前台事件处理失败"),
+            "foreground-dismissed" => copy("Event suggestion dismissed", "已关闭事件建议"),
+            "foreground-applied" => copy("Event suggestion applied", "已应用事件建议"),
             "import-hook-ran" => copy("Import checked", "账单检查完成"),
             "import-hook-failed" => copy("Import check failed", "账单检查失败"),
             "import-hook-updated" => copy("Import suggestion accepted", "接受账单建议"),
