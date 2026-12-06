@@ -1,0 +1,195 @@
+//! The portable .nwx package. Sample contracts use only the packaged example data.
+
+use serde::{Deserialize, Serialize};
+
+use crate::{Inputs, Manifest, Outputs, Slot};
+
+pub const MAX_PACKAGE_BYTES: usize = 256 * 1024;
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Package {
+    pub manifest: Manifest,
+    pub script: String,
+    #[serde(default)]
+    pub samples: Vec<Sample>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub import_samples: Vec<crate::ImportSample>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub hook_samples: Vec<crate::HookSample>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub enrichment_samples: Vec<crate::EnrichmentSample>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tool_samples: Vec<crate::ToolSample>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Sample {
+    pub slot: Slot,
+    pub inputs: Inputs,
+    pub expected: Outputs,
+}
+
+impl Package {
+    pub fn parse(bytes: &[u8]) -> Result<Self, String> {
+        if bytes.len() > MAX_PACKAGE_BYTES {
+            return Err("package over 256 KB".into());
+        }
+        let package: Self = serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
+        package.validate()?;
+        Ok(package)
+    }
+
+    pub fn encode(&self) -> Result<String, String> {
+        self.validate()?;
+        let encoded = serde_json::to_string(self).map_err(|e| e.to_string())?;
+        if encoded.len() > MAX_PACKAGE_BYTES {
+            return Err("package over 256 KB".into());
+        }
+        Ok(encoded)
+    }
+
+    fn validate(&self) -> Result<(), String> {
+        self.manifest.check().map_err(|e| e.to_string())?;
+        if self.script.len() > 128 * 1024 {
+            return Err("script over 128 KB".into());
+        }
+        if (self.manifest.slots.is_empty()
+            && self.manifest.importer.is_none()
+            && !self.manifest.import_committed
+            && !self.manifest.statement_enricher
+            && self.manifest.tools.is_empty())
+            != self.script.trim().is_empty()
+        {
+            return Err("script is required for declared script slots only".into());
+        }
+        if let Some(importer) = &self.manifest.importer {
+            if self.import_samples.is_empty() || self.import_samples.len() > 4 {
+                return Err("an importer requires one to four sample contracts".into());
+            }
+            for sample in &self.import_samples {
+                sample.file.check(importer)?;
+                sample.expected.check_file(&sample.file)?;
+            }
+        } else if !self.import_samples.is_empty() {
+            return Err("import sample requires an importer".into());
+        }
+        if self.manifest.import_committed == self.hook_samples.is_empty()
+            || self.hook_samples.len() > 4
+        {
+            return Err("an import hook requires one to four sample contracts".into());
+        }
+        for sample in &self.hook_samples {
+            sample.input.check()?;
+            sample.expected.check(&sample.input.storage)?;
+        }
+        if self.manifest.statement_enricher == self.enrichment_samples.is_empty()
+            || self.enrichment_samples.len() > 4
+        {
+            return Err("a statement enricher requires one to four sample contracts".into());
+        }
+        for sample in &self.enrichment_samples {
+            sample.input.check()?;
+            sample.expected.check()?;
+        }
+        if self.tool_samples.len() > 8
+            || self.manifest.tools.iter().any(|tool| {
+                !self
+                    .tool_samples
+                    .iter()
+                    .any(|sample| sample.tool_id == tool.id)
+            })
+        {
+            return Err(
+                "each assistant tool requires a sample contract, at most eight total".into(),
+            );
+        }
+        for sample in &self.tool_samples {
+            if !self
+                .manifest
+                .tools
+                .iter()
+                .any(|tool| tool.id == sample.tool_id)
+                || sample.inputs.scope != crate::Scope::Today
+            {
+                return Err("sample for undeclared tool or non-Today scope".into());
+            }
+            validate_inputs(&self.manifest, &sample.inputs)?;
+            sample.expected.check()?;
+        }
+        if self.samples.len() > 8 {
+            return Err("at most eight sample contracts".into());
+        }
+        for sample in &self.samples {
+            if !self.manifest.slots.contains(&sample.slot) {
+                return Err("sample for undeclared slot".into());
+            }
+            if !sample.inputs.scope.matches(sample.slot) {
+                return Err("sample scope must match its slot".into());
+            }
+            validate_inputs(&self.manifest, &sample.inputs)?;
+            Outputs::parse(
+                &serde_json::to_string(&sample.expected).map_err(|e| e.to_string())?,
+                &self.manifest,
+                &self.manifest.permissions,
+                sample.slot,
+            )?;
+            sample
+                .expected
+                .check_control_storage(&sample.inputs.storage)?;
+        }
+        Ok(())
+    }
+}
+
+fn validate_inputs(manifest: &Manifest, inputs: &Inputs) -> Result<(), String> {
+    for (i, shared) in inputs.shared.iter().enumerate() {
+        let dep = manifest
+            .dependencies
+            .iter()
+            .find(|dep| dep.provider == shared.provider)
+            .ok_or("sample for undeclared dependency")?;
+        if inputs.shared[..i]
+            .iter()
+            .any(|old| old.provider == shared.provider)
+        {
+            return Err("duplicate shared sample".into());
+        }
+        shared.check(dep)?;
+    }
+    if serde_json::to_vec(&inputs.storage)
+        .map_err(|e| e.to_string())?
+        .len()
+        > crate::MAX_STORAGE
+    {
+        return Err("sample storage over 64 KB".into());
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn package_format_roundtrips_and_rejects_unknown_fields_or_permissions() {
+        let bundle = br#"{
+            "manifest":{"id":"hello","name":"Hello","version":"1.0.0","api":"1","slots":["today-cards"]},
+            "script":"function today() { return {}; }",
+            "samples":[{"slot":"today-cards","inputs":{"today":"2026-12-05","storage":{}},"expected":{}}]
+        }"#;
+        let package = Package::parse(bundle).unwrap();
+        assert_eq!(
+            Package::parse(package.encode().unwrap().as_bytes()).unwrap(),
+            package
+        );
+        let mut json: serde_json::Value = serde_json::from_slice(bundle).unwrap();
+        json["manifest"]["permissions"] = serde_json::json!(["network"]);
+        assert!(Package::parse(json.to_string().as_bytes()).is_err());
+        let mut json: serde_json::Value = serde_json::from_slice(bundle).unwrap();
+        json["samples"][0]["expected"]["facts"] =
+            serde_json::json!([{"id":"x","label":"Count","value":1}]);
+        assert!(Package::parse(json.to_string().as_bytes()).is_err());
+    }
+}

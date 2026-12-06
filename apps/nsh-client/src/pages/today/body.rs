@@ -3,17 +3,18 @@
 use nsh_core::prelude::*;
 
 use crate::{
-    data::{body_metrics, scale, settings, weights},
+    data::{body_metrics, clock, scale, settings, weights},
     domain::{meal::Day, weight::Weight},
-    i18n::s,
-    pages::home::Sheets,
+    i18n::{catalog::copy, s},
+    pages::{detail_kit, home::Sheets},
     ui::{
-        Btn, Icon, Type, Typo, Variant, color,
+        Icon, Type, Typo, color,
         figures::{Scale, stat},
         icon,
-        sheet::{sheet_header, task_sheet},
+        sheet::{fitted_task_sheet, sheet_header},
         space,
         surface::{HAIRLINE, disclosure, row_button},
+        toast::show_toast,
     },
 };
 
@@ -30,6 +31,10 @@ struct Snapshot {
 /// height; manual weights use the current profile.
 fn snapshot(day: Day) -> Option<Snapshot> {
     let weight = weights::latest_until(day)?;
+    snapshot_for(weight)
+}
+
+fn snapshot_for(weight: Weight) -> Option<Snapshot> {
     // Read the mirror to track replacements, but trust frozen composition
     // only after its evidence validates against both persisted records.
     let legacy = body_metrics::on(weight.day).map(|entry| entry.metrics);
@@ -62,11 +67,11 @@ pub fn summary(day: impl Fn() -> Day + Copy + 'static) -> impl IntoElement {
             None => String::new(),
         })
     };
-    row_button(move || {
-        if data.with(Option::is_some) {
-            sheets.body.set(Some(day()));
+    let summary = row_button(move || {
+        if let Some(record_day) = data.with(|d| d.as_ref().map(|d| d.weight.day)) {
+            sheets.body.set(Some(record_day));
         } else {
-            sheets.weight.set(Some(day()));
+            log_weight();
         }
     })
     .flex_col()
@@ -174,7 +179,21 @@ pub fn summary(day: impl Fn() -> Day + Copy + 'static) -> impl IntoElement {
                 )
                 .child(icon(Icon::ChevronRight, 16.0, color::FAINT))
         }),
-    )
+    );
+    view()
+        .child(summary)
+        .children(crate::scale::launch_button(|| {}).map(|button| {
+            view()
+                .px(px(space::CARD))
+                .pb_2()
+                .style_when(move || data.with(Option::is_some), |s| s.hidden())
+                .accessibility_elements_hidden(move || data.with(Option::is_some))
+                .child(button)
+        }))
+}
+
+pub(super) fn log_weight() {
+    crate::pages::assistant::ask(crate::i18n::catalog::copy("My weight today: ", "今天体重 "));
 }
 
 fn fact(
@@ -195,150 +214,139 @@ fn fact(
         )
 }
 
-pub fn body_overview(day: Day) -> impl IntoElement {
-    let sheets = Sheets::get();
-    let data = computed(move || snapshot(day));
+pub fn body_overview(
+    day: Day,
+    body_open: Signal<Option<Day>>,
+    weight_open: Signal<Option<Day>>,
+) -> impl IntoElement {
+    let data = computed(move || weights::on(day).and_then(snapshot_for));
     let more = signal(false);
-    let close = move || sheets.body.set(None);
-    let header = sheet_header(
-        || s().body_metrics.into(),
-        Some(Box::new(move || {
-            data.with(|d| {
-                d.as_ref()
-                    .map(|d| s().long_date(d.weight.day))
-                    .unwrap_or_else(|| s().long_date(day))
-            })
-            .into()
-        })),
-        || s().back.into(),
-        close,
-    );
-    let body = view()
-        .gap_4()
-        .child(when(
-            move || data.with(|d| d.as_ref().and_then(|d| d.measurement.as_ref()).is_some()),
-            move || {
-                detail(
-                    || s().scale_algorithm,
-                    move || {
-                        data.with(|d| {
-                            d.as_ref()
-                                .and_then(|d| d.measurement.as_ref())
-                                .and_then(|m| m.algorithm())
-                                .map(|algorithm| {
-                                    if algorithm.experimental() {
-                                        format!(
-                                            "{} · {}",
-                                            crate::scale::algorithm_name(algorithm),
-                                            s().algorithm_experimental
-                                        )
-                                    } else {
-                                        crate::scale::algorithm_name(algorithm).to_owned()
-                                    }
-                                })
-                        })
-                    },
-                )
-            },
-        ))
-        .child(detail(
-            || s().weight,
-            move || data.with(|d| d.as_ref().map(|d| format!("{} kg", s().kg(d.weight.kg)))),
-        ))
-        .child(pair(
-            detail(
-                || s().body_fat,
-                move || {
-                    data.with(|d| {
-                        d.as_ref()
-                            .and_then(|d| d.metrics.as_ref())
-                            .map(|m| format!("{:.1}%", m.body_fat_percent))
-                    })
+    let error = signal(false);
+    let close = move || body_open.set(None);
+    let header = sheet_header(|| s().body_metrics.into(), None, || s().back.into(), close);
+    let body = dynamic(move || {
+        let Some(d) = data.get() else {
+            return view().into_element();
+        };
+        let date = if d.weight.logged_at_ms > 0 {
+            format!(
+                "{} · {}",
+                s().long_date(day),
+                clock::time_label(d.weight.logged_at_ms)
+            )
+        } else {
+            s().long_date(day)
+        };
+        let source = if d.measurement.is_some() || d.metrics.is_some() {
+            s().scale_estimate
+        } else {
+            copy("Recorded weight", "已记录体重")
+        };
+        let mut facts = vec![
+            (
+                s().body_fat.to_owned(),
+                d.metrics
+                    .as_ref()
+                    .map(|m| format!("{:.1}%", m.body_fat_percent))
+                    .unwrap_or_else(|| "—".into()),
+            ),
+            (
+                s().bmi.to_owned(),
+                d.bmi
+                    .map(|v| format!("{v:.1}"))
+                    .unwrap_or_else(|| "—".into()),
+            ),
+            (
+                s().muscle.to_owned(),
+                d.metrics
+                    .as_ref()
+                    .map(|m| format!("{:.1}%", m.muscle_percent))
+                    .unwrap_or_else(|| "—".into()),
+            ),
+            (
+                s().water.to_owned(),
+                d.metrics
+                    .as_ref()
+                    .map(|m| format!("{:.1}%", m.water_percent))
+                    .unwrap_or_else(|| "—".into()),
+            ),
+        ];
+        if let Some(algorithm) = d.measurement.as_ref().and_then(|m| m.algorithm()) {
+            let name = crate::scale::algorithm_name(algorithm);
+            facts.push((
+                s().scale_algorithm.to_owned(),
+                if algorithm.experimental() {
+                    format!("{name} · {}", s().algorithm_experimental)
+                } else {
+                    name.to_owned()
                 },
-            ),
-            detail(
-                || s().bmi,
-                move || data.with(|d| d.as_ref().and_then(|d| d.bmi).map(|v| format!("{v:.1}"))),
-            ),
-        ))
-        .child(pair(
-            detail(
-                || s().muscle,
-                move || {
-                    data.with(|d| {
-                        d.as_ref()
-                            .and_then(|d| d.metrics.as_ref())
-                            .map(|m| format!("{:.1}%", m.muscle_percent))
-                    })
-                },
-            ),
-            detail(
-                || s().water,
-                move || {
-                    data.with(|d| {
-                        d.as_ref()
-                            .and_then(|d| d.metrics.as_ref())
-                            .map(|m| format!("{:.1}%", m.water_percent))
-                    })
-                },
-            ),
-        ))
-        .child(when(
-            move || data.with(|d| d.as_ref().and_then(|d| d.metrics.as_ref()).is_none()),
-            || {
+            ));
+        }
+        if let Some(goal) = settings::goal_kg() {
+            facts.push((
+                s().goal_weight.to_owned(),
+                format!("{} kg · {}", s().kg(goal), s().to_goal(d.weight.kg - goal)),
+            ));
+        }
+        let change = weights::weekly_change(d.weight).map(|v| s().week_change(v));
+        view()
+            .gap_3()
+            .child(detail_kit::identity(
+                Icon::Scale,
+                s().weight.to_owned(),
+                date,
+            ))
+            .child(
+                view()
+                    .flex_row()
+                    .items_baseline()
+                    .gap_2()
+                    .child(
+                        text(s().kg(d.weight.kg))
+                            .typo(Type::Display)
+                            .tabular_nums()
+                            .text_color(color::INK),
+                    )
+                    .child(text("kg").typo(Type::Headline).text_color(color::MUTED)),
+            )
+            .child(
+                text(change.map_or_else(|| source.to_owned(), |c| format!("{source} · {c}")))
+                    .typo(Type::Subhead)
+                    .text_color(color::MUTED),
+            )
+            .child(
+                view()
+                    .flex_row()
+                    .gap_2()
+                    .style_when(|| font_scale() > 1.2, |s| s.flex_col())
+                    .child(detail_kit::action(
+                        Icon::Pencil,
+                        || s().edit_weight.into(),
+                        true,
+                        move || weight_open.set(Some(day)),
+                    ))
+                    .child(when(
+                        move || day < clock::today() && weights::on(clock::today()).is_none(),
+                        move || {
+                            detail_kit::action(
+                                Icon::Conversation,
+                                || s().log_weight.into(),
+                                false,
+                                move || {
+                                    close();
+                                    log_weight();
+                                },
+                            )
+                        },
+                    )),
+            )
+            .child(detail_kit::facts(copy("Details", "详情"), facts))
+            .child(d.metrics.is_none().then(|| {
                 text(|| s().body_missing)
                     .typo(Type::Subhead)
                     .text_color(color::MUTED)
-            },
-        ))
-        .child(when(
-            move || data.with(|d| d.as_ref().and_then(|d| d.metrics.as_ref()).is_some()),
-            || {
-                text(|| s().scale_estimate)
-                    .typo(Type::Caption)
-                    .text_color(color::MUTED)
-            },
-        ))
-        .child(when(
-            move || {
-                data.with(|d| {
-                    d.as_ref()
-                        .and_then(|d| weights::weekly_change(d.weight))
-                        .is_some()
-                })
-            },
-            move || {
-                text(move || {
-                    data.with(|d| {
-                        d.as_ref()
-                            .and_then(|d| weights::weekly_change(d.weight))
-                            .map(|v| s().week_change(v))
-                            .unwrap_or_default()
-                    })
-                })
-                .typo(Type::Subhead)
-                .tabular_nums()
-                .text_color(color::MUTED)
-            },
-        ))
-        .child(when(
-            move || settings::goal_kg().is_some() && data.with(Option::is_some),
-            move || {
-                detail(
-                    || s().goal_weight,
-                    move || {
-                        data.with(|d| {
-                            d.as_ref().zip(settings::goal_kg()).map(|(d, goal)| {
-                                format!("{} kg · {}", s().kg(goal), s().to_goal(d.weight.kg - goal))
-                            })
-                        })
-                    },
-                )
-            },
-        ))
-        .child(when(
-            move || data.with(|d| d.as_ref().is_some_and(|d| d.measurement.is_some())),
-            move || {
+            }))
+            .child(d.measurement.is_some().then(|| {
                 nsh_base::collapsible()
                     .open(more)
                     .gap_3()
@@ -346,38 +354,40 @@ pub fn body_overview(day: Day) -> impl IntoElement {
                     .content(provenance(move || {
                         data.with(|d| d.as_ref().and_then(|d| d.measurement.clone()))
                     }))
+            }))
+            .child(crate::scale::launch_button(close))
+            .into_element()
+    });
+    let actions = view()
+        .gap_1()
+        .child(when(
+            move || error.get(),
+            || {
+                text(|| s().error_transaction_delete)
+                    .typo(Type::Caption)
+                    .text_color(color::DANGER)
+            },
+        ))
+        .child(detail_kit::delete_action(
+            || s().delete_weight.into(),
+            || false,
+            move || {
+                if let Some(removed) = weights::remove(day) {
+                    close();
+                    show_toast(
+                        s().weight_deleted,
+                        Some((
+                            s().undo.into(),
+                            std::rc::Rc::new(move || super::weight::undo_weight(removed)),
+                        )),
+                    );
+                } else {
+                    error.set(true);
+                }
             },
         ));
-    let actions = view()
-        .gap_2()
-        .child(crate::scale::launch_button(move || {
-            sheets.weight.set(None);
-            close();
-        }))
-        .child(
-            Btn::new(Variant::Tonal)
-                .label(move || {
-                    if weights::on(day).is_some() {
-                        s().edit_weight.into()
-                    } else {
-                        s().log_weight.into()
-                    }
-                })
-                .on_press(move || {
-                    if weights::on(day).is_some() {
-                        sheets.weight.set(Some(day));
-                    } else {
-                        // New weights are spoken or photographed; the form only edits.
-                        close();
-                        crate::pages::assistant::ask(crate::i18n::catalog::copy(
-                            "My weight today: ",
-                            "今天体重 ",
-                        ));
-                    }
-                }),
-        );
-    task_sheet(
-        move || sheets.body.get().is_some(),
+    fitted_task_sheet(
+        move || body_open.get().is_some(),
         close,
         header,
         body,
@@ -445,27 +455,6 @@ fn provenance(
                 })
             },
         ))
-}
-
-fn pair(a: impl IntoElement, b: impl IntoElement) -> impl IntoElement {
-    view()
-        .flex_row()
-        .gap_4()
-        .style_when(|| font_scale() > 1.2, |s| s.flex_col())
-        .child(
-            view()
-                .flex_1()
-                .min_w(px(0.0))
-                .style_when(|| font_scale() > 1.2, |s| s.flex_grow(0.0).basis(auto()))
-                .child(a),
-        )
-        .child(
-            view()
-                .flex_1()
-                .min_w(px(0.0))
-                .style_when(|| font_scale() > 1.2, |s| s.flex_grow(0.0).basis(auto()))
-                .child(b),
-        )
 }
 
 fn detail(

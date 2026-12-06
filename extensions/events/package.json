@@ -1,0 +1,8 @@
+{
+  "name": "@naviwealth/extension-events",
+  "version": "1.2.0",
+  "private": true,
+  "scripts": {
+    "build": "node ../../tool/build-extensions.mjs events"
+  }
+}

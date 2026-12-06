@@ -11,8 +11,9 @@ use nsh_core::{
 
 use super::{
     parts::{status_bar, top_bar},
-    settings::entry_row,
+    settings::entry_list_row,
     settings_backup_file::file_group,
+    settings_restore::RestoreFlow,
 };
 use crate::{
     data::{
@@ -47,29 +48,37 @@ pub fn failure_copy(failure: Failure) -> String {
         Failure::Newer => s().backup_newer.to_owned(),
         Failure::Storage => s().backup_storage.to_owned(),
         Failure::NoPassphrase => s().backup_no_passphrase().to_owned(),
+        Failure::PassphraseMismatch => {
+            copy("The passphrases do not match.", "两次输入的口令不一致。").to_owned()
+        }
+        Failure::ChangedSinceCheck => copy(
+            "Data changed since verification. Verify the backup again before replacing.",
+            "校验后数据发生变化。请重新校验备份后再替换。",
+        )
+        .to_owned(),
         Failure::Unavailable => s().backup_unavailable().to_owned(),
     }
 }
 
 /// Shows whether automatic backups can run, followed by the latest outcome.
 fn summary() -> String {
-    let configured = backup::configured();
-    let automatic = if configured {
+    if !backup::configured() {
+        let state = s().not_set_up;
+        return match backup::last_export_ms() {
+            Some(ms) => format!(
+                "{state} · {}",
+                s().backup_last_export(&s().short_date(clock::day_of(ms)))
+            ),
+            None => state.to_owned(),
+        };
+    }
+    let automatic = if backup::automatic_enabled() {
         s().backup_auto_enabled
     } else {
         s().backup_auto_disabled
     };
     let outcome = match (backup::status(), backup::last_backup_ms()) {
         (Status::Idle, Some(ms)) => s().backup_last(&s().short_date(clock::day_of(ms))),
-        (Status::Idle, None) if !configured => {
-            return match backup::last_export_ms() {
-                Some(ms) => format!(
-                    "{automatic} · {}",
-                    s().backup_last_export(&s().short_date(clock::day_of(ms)))
-                ),
-                None => automatic.to_owned(),
-            };
-        }
         _ => status_line(),
     };
     format!("{automatic} · {outcome}")
@@ -90,7 +99,7 @@ fn tint() -> AdaptiveColor {
 
 /// Settings' backup entry: one row, one state, onto its own page.
 pub fn backup_row() -> impl IntoElement {
-    entry_row(
+    entry_list_row(
         Icon::CloudLock,
         || s().backup,
         summary,
@@ -110,7 +119,7 @@ pub(super) struct Note {
 /// its restore list. The passphrase comes first because every way of
 /// backing up uses it.
 pub fn backup_page() -> NavPage {
-    let (encryption, file, folder, actions) = form();
+    let (status, encryption, file, folder, actions, restore) = form();
     nav_page()
         .title(|| SharedString::from(s().backup))
         .header_visible(false)
@@ -131,6 +140,7 @@ pub fn backup_page() -> NavPage {
                                 .pt_2()
                                 .pb(move || px(safe_area().bottom.0 + 32.0))
                                 .gap_3()
+                                .child(status)
                                 .child(group_label(|| s().backup_group_encryption))
                                 .child(encryption)
                                 .child(
@@ -150,8 +160,8 @@ pub fn backup_page() -> NavPage {
                                         .child(
                                             text(|| {
                                                 copy(
-                                                    "Excluded: API keys, model consent & market caches. Manual backups include meal photos; daily automatic backups omit photos.",
-                                                    "不包含：API 密钥、模型授权与行情缓存。手动备份附带餐食照片，每日自动备份不含照片以保持轻量。",
+                                                    "Excluded: API keys, model consent & market caches. Manual backups can include record and conversation photos; daily automatic backups omit photos.",
+                                                    "不包含：API 密钥、模型授权与行情缓存。手动备份可包含记录及对话照片，每日自动备份不含照片以保持轻量。",
                                                 )
                                             })
                                             .typo(Type::Caption)
@@ -168,14 +178,52 @@ pub fn backup_page() -> NavPage {
                                 .child(group_label(|| s().backup_group_restore))
                                 .child(actions),
                         ),
-                ),
+                )
+                .child(restore),
         )
 }
 
-/// The page's groups, split out of one signal scope: the passphrase that
-/// encrypts, backup files, the WebDAV folder, and its actions with the
-/// restore list.
+/// Shared masked field: no secret is displayed unless the owner reveals it.
+pub(super) fn secure_field(
+    label: impl Fn() -> &'static str + Copy + 'static,
+    value: Signal<String>,
+    shown: Signal<bool>,
+    placeholder: impl Fn() -> String + 'static,
+    invalid: impl Fn() -> bool + 'static,
+) -> impl IntoElement {
+    field(
+        label,
+        view()
+            .flex_row()
+            .items_center()
+            .gap_2()
+            .child(
+                text_input(value)
+                    .label(label)
+                    .masked(move || !shown.get())
+                    .auto_capitalize(AutoCapitalize::None)
+                    .auto_correct(false)
+                    .placeholder(placeholder)
+                    .style_when(invalid, |style| style.border_color(color::DANGER))
+                    .flex_1()
+                    .min_w(px(0.0)),
+            )
+            .child(dynamic(move || {
+                let visible = shown.get();
+                untracked(|| {
+                    crate::ui::IconBtn::new(
+                        if visible { Icon::EyeOff } else { Icon::Eye },
+                        move || if visible { s().hide_key } else { s().show_key }.into(),
+                    )
+                    .on_press(move || shown.set(!visible))
+                })
+            })),
+    )
+}
+
 fn form() -> (
+    impl IntoElement,
+    impl IntoElement,
     impl IntoElement,
     impl IntoElement,
     impl IntoElement,
@@ -186,43 +234,48 @@ fn form() -> (
     let username = signal(kept.username.clone());
     let password = signal(kept.password.clone());
     let passphrase = signal(String::new());
-    // Backups in the folder, once listed for a restore.
+    let repeated = signal(String::new());
     let listed = signal(None::<Vec<String>>);
     let listing = signal(false);
     let message = signal(None::<Note>);
-    // A backup checked as a dry run, awaiting the owner's acknowledgement.
-    let staged = signal(None::<crate::data::backup::Preview>);
-    let checking = signal(false);
-
-    let save = move || {
-        let folder = Folder {
-            url: url.get_untracked().trim().to_owned(),
-            username: username.get_untracked().trim().to_owned(),
-            password: password.get_untracked(),
-        };
-        let new_passphrase = passphrase.get_untracked();
-        let new_passphrase = (!new_passphrase.is_empty()).then_some(new_passphrase);
-        if !folder.is_complete()
-            || new_passphrase
-                .as_ref()
-                .is_some_and(|p| p.chars().count() < MIN_PASSPHRASE)
-            || (new_passphrase.is_none() && !untracked(backup::has_passphrase))
-        {
-            message.set(Some(Note {
-                text: s().backup_not_configured.to_owned(),
-                ok: false,
-            }));
-            return;
-        }
-        backup::configure(folder, new_passphrase);
-        passphrase.set(String::new());
+    let restore = RestoreFlow::new(message);
+    let say = move |text: String, ok| message.set(Some(Note { text, ok }));
+    let back_up = move || {
         message.set(None);
         tasks::spawn_app(async {
             let _ = backup::backup_now(true).await;
         });
     };
-    let passphrase_short =
-        move || passphrase.with(|p| !p.is_empty() && p.chars().count() < MIN_PASSPHRASE);
+    let save_folder = move || {
+        let folder = Folder {
+            url: url.get_untracked().trim().to_owned(),
+            username: username.get_untracked().trim().to_owned(),
+            password: password.get_untracked(),
+        };
+        if !folder.is_complete() || !untracked(backup::has_passphrase) {
+            say(s().backup_not_configured.to_owned(), false);
+            return;
+        }
+        match backup::configure(folder) {
+            Ok(()) => back_up(),
+            Err(failure) => say(failure_copy(failure), false),
+        }
+    };
+    let save_key = move || match backup::save_passphrase(
+        passphrase.get_untracked(),
+        &repeated.get_untracked(),
+    ) {
+        Ok(()) => {
+            passphrase.set(String::new());
+            repeated.set(String::new());
+            dismiss_keyboard();
+            say(
+                copy("Backup passphrase saved", "备份口令已保存").to_owned(),
+                true,
+            );
+        }
+        Err(failure) => say(failure_copy(failure), false),
+    };
     let list = move || {
         listing.set(true);
         message.set(None);
@@ -239,158 +292,59 @@ fn form() -> (
         });
     };
 
-    let show_password = signal(false);
-    let show_passphrase = signal(false);
-    let folder = card()
-        .p(px(space::CARD))
-        .gap_4()
-        .child(field(
-            || s().webdav_url,
-            text_input(url)
-                .placeholder(|| "https://dav.jianguoyun.com/dav/NaviWealth".to_owned())
-                .keyboard_type(KeyboardType::Url)
-                .auto_capitalize(AutoCapitalize::None)
-                .auto_correct(false),
-        ))
-        .child(field(
-            || s().webdav_user,
-            text_input(username)
-                .auto_capitalize(AutoCapitalize::None)
-                .auto_correct(false),
-        ))
-        .child(field(
-            || s().webdav_password,
-            view()
-                .flex_row()
-                .items_center()
-                .gap_2()
-                .child(
-                    text_input(password)
-                        .masked(move || !show_password.get())
-                        .auto_capitalize(AutoCapitalize::None)
-                        .auto_correct(false)
-                        .flex_1()
-                        .min_w(px(0.0)),
-                )
-                .child(dynamic(move || {
-                    let shown = show_password.get();
-                    untracked(|| {
-                        crate::ui::IconBtn::new(
-                            if shown { Icon::EyeOff } else { Icon::Eye },
-                            move || if shown { s().hide_key } else { s().show_key }.into(),
-                        )
-                        .on_press(move || show_password.set(!shown))
-                    })
-                })),
-        ))
-        .child(
-            text(|| s().backup_note)
-                .typo(Type::Caption)
-                .text_color(color::MUTED),
-        )
-        .child(when(backup::has_folder, move || {
-            Btn::new(crate::ui::Variant::Danger)
-                .size(Size::Small)
-                .label(|| copy("Remove WebDAV configuration", "清除 WebDAV 配置").into())
-                .disabled(|| backup::status() == Status::Running)
-                .on_press(move || {
-                    tasks::spawn_app(async move {
-                        let ok = confirm::destructive(
-                            copy("Remove WebDAV configuration?", "清除 WebDAV 配置？"),
-                            copy(
-                                "Automatic cloud backups will stop. Files already in your WebDAV folder and your local backup passphrase are not deleted.",
-                                "每日自动云备份将停止。WebDAV 目录中已有文件以及本机备份口令不会被删除。",
-                            ),
-                            s().cancel,
-                            copy("Remove", "清除"),
-                        )
-                        .await;
-                        if !ok {
-                            return;
-                        }
-                        backup::clear_folder();
-                        url.try_set(String::new());
-                        username.try_set(String::new());
-                        password.try_set(String::new());
-                        listed.try_set(None);
-                        message.try_set(None);
-                    });
-                })
-        }));
-    let encryption = card().p(px(space::CARD)).gap_3().child(
-        field(
-            || s().backup_passphrase,
-            view()
-                .flex_row()
-                .items_center()
-                .gap_2()
-                .child(
-                    text_input(passphrase)
-                        .label(|| s().backup_passphrase)
-                        .masked(move || !show_passphrase.get())
-                        .auto_capitalize(AutoCapitalize::None)
-                        .auto_correct(false)
-                        .placeholder(move || {
-                            if backup::has_passphrase() {
-                                s().backup_passphrase_kept.to_owned()
-                            } else {
-                                String::new()
-                            }
-                        })
-                        .style_when(passphrase_short, |s| s.border_color(color::DANGER))
-                        .flex_1()
-                        .min_w(px(0.0)),
-                )
-                .child(dynamic(move || {
-                    let shown = show_passphrase.get();
-                    untracked(|| {
-                        crate::ui::IconBtn::new(
-                            if shown { Icon::EyeOff } else { Icon::Eye },
-                            move || if shown { s().hide_key } else { s().show_key }.into(),
-                        )
-                        .on_press(move || show_passphrase.set(!shown))
-                    })
-                })),
-        )
-        .child(note(
-            || Some(s().backup_passphrase_note.into()),
-            passphrase_short,
-        )),
-    );
-    let file = file_group(passphrase);
-    let actions = card()
+    let status = card()
         .p(px(space::CARD))
         .gap_3()
         .child(
             view()
                 .flex_row()
-                .flex_wrap()
-                .gap_2()
+                .items_center()
+                .gap_3()
+                .child(crate::ui::icon(Icon::CloudLock, 26.0, color::ACCENT_INK))
                 .child(
-                    Btn::tonal()
-                        .size(Size::Small)
-                        .label(|| s().backup_save.into())
-                        .busy(|| backup::status() == Status::Running)
-                        .disabled(passphrase_short)
-                        .on_press(save),
-                )
-                .child(
-                    Btn::secondary()
-                        .size(Size::Small)
-                        .label(|| s().restore.into())
-                        .busy(move || listing.get())
-                        .disabled(|| !backup::configured() || backup::status() == Status::Running)
-                        .on_press(list),
+                    view()
+                        .flex_1()
+                        .gap_1()
+                        .child(
+                            text(|| copy("WebDAV backup", "WebDAV 备份"))
+                                .typo(Type::Headline)
+                                .text_color(color::INK),
+                        )
+                        .child(text(summary).typo(Type::Subhead).text_color(tint)),
                 ),
         )
         .child(
-            text(status_line)
-                .typo(Type::Subhead)
-                .text_color(|| match backup::status() {
-                    Status::Failed(_) => color::DANGER,
-                    _ => color::MUTED,
-                }),
+            Btn::tonal()
+                .icon(Icon::CloudLock)
+                .label(|| copy("Back up now", "立即备份").into())
+                .busy(|| backup::status() == Status::Running)
+                .disabled(|| !backup::configured())
+                .on_press(back_up),
         )
+        .child(when(backup::configured, || {
+            view()
+                .gap_1()
+                .child(crate::ui::toggle::bound_switch(
+                    backup::automatic_enabled,
+                    |enabled| {
+                        backup::set_automatic(enabled);
+                        if enabled {
+                            tasks::spawn_app(async {
+                                let _ = backup::backup_now(false).await;
+                            });
+                        }
+                    },
+                    || copy("Automatic backup", "自动备份").into(),
+                ))
+                .child(
+                    text(copy(
+                        "Once a day when opening or returning to the app",
+                        "每天打开或返回 App 时备份一次",
+                    ))
+                    .typo(Type::Caption)
+                    .text_color(color::MUTED),
+                )
+        }))
         .child(when(
             move || message.with(Option::is_some),
             move || {
@@ -401,29 +355,71 @@ fn form() -> (
                         _ => color::DANGER,
                     })
             },
-        ))
-        .child(when(
-            move || checking.get(),
-            || {
-                text(|| copy("Checking the backup…", "正在检查备份…"))
-                    .typo(Type::Subhead)
-                    .text_color(color::MUTED)
-            },
-        ))
-        .child(dynamic(move || {
-            if let Some(preview) = staged.get() {
-                return untracked(move || {
-                    super::settings_restore::review(preview, staged, listed, message).into_element()
-                });
-            }
-            let names = listed.get();
-            untracked(move || {
-                names
-                    .map(|names| restore_list(names, staged, checking, message))
-                    .unwrap_or_else(|| view().into_element())
-            })
+        ));
+
+    let show_password = signal(false);
+    let folder = card().p(px(space::CARD)).gap_4()
+        .child(field(|| s().webdav_url, text_input(url)
+            .placeholder(|| "https://dav.jianguoyun.com/dav/NaviWealth".to_owned())
+            .keyboard_type(KeyboardType::Url).auto_capitalize(AutoCapitalize::None).auto_correct(false)))
+        .child(field(|| s().webdav_user, text_input(username).auto_capitalize(AutoCapitalize::None).auto_correct(false)))
+        .child(secure_field(|| s().webdav_password, password, show_password, String::new, || false))
+        .child(text(|| s().backup_note).typo(Type::Caption).text_color(color::MUTED))
+        .child(Btn::primary().label(|| s().backup_save.into())
+            .busy(|| backup::status() == Status::Running).on_press(save_folder))
+        .child(when(backup::has_folder, move || {
+            Btn::new(crate::ui::Variant::Danger)
+                .size(Size::Small)
+                .label(|| copy("Remove WebDAV configuration", "清除 WebDAV 配置").into())
+                .disabled(|| backup::status() == Status::Running)
+                .on_press(move || {
+                    tasks::spawn_app(async move {
+                        let ok = confirm::destructive(
+                            copy("Remove WebDAV configuration?", "清除 WebDAV 配置？"),
+                            copy("Automatic cloud backups will stop. Files already in your WebDAV folder and your local backup passphrase are not deleted.",
+                                 "每日自动云备份将停止。WebDAV 目录中已有文件以及本机备份口令不会被删除。"),
+                            s().cancel, copy("Remove", "清除"),
+                        ).await;
+                        if !ok { return; }
+                        backup::clear_folder();
+                        url.try_set(String::new()); username.try_set(String::new()); password.try_set(String::new());
+                        listed.try_set(None); message.try_set(None);
+                    });
+                })
         }));
-    (encryption, file, folder, actions)
+    let passphrase_short =
+        move || passphrase.with(|p| !p.is_empty() && p.chars().count() < MIN_PASSPHRASE);
+    let mismatch = move || repeated.with(|p| !p.is_empty() && *p != passphrase.get());
+    let encryption = card().p(px(space::CARD)).gap_3()
+        .child(secure_field(|| s().backup_passphrase, passphrase, signal(false), || {
+            if backup::has_passphrase() { s().backup_passphrase_kept.to_owned() } else { String::new() }
+        }, passphrase_short))
+        .child(secure_field(|| copy("Confirm backup passphrase", "确认备份口令"), repeated, signal(false), String::new, mismatch))
+        .child(note(|| Some(s().backup_passphrase_note.into()), passphrase_short))
+        .child(note(move || mismatch().then(|| copy("The passphrases do not match.", "两次输入的口令不一致。").into()), || true))
+        .child(text(|| copy("Changing the passphrase affects future backups only. Older backups still need their original passphrase.",
+            "更改口令仅影响之后的备份。旧备份仍需使用当时的口令。")).typo(Type::Caption).text_color(color::MUTED))
+        .child(Btn::primary().label(|| copy("Save passphrase", "保存口令").into())
+            .disabled(move || passphrase.with(|p|p.chars().count()<MIN_PASSPHRASE) || repeated.with(String::is_empty) || mismatch() || backup::status() == Status::Running).on_press(save_key));
+    let file = file_group(restore);
+    let actions = card()
+        .p(px(space::CARD))
+        .gap_3()
+        .child(
+            Btn::secondary()
+                .size(Size::Small)
+                .label(|| s().restore.into())
+                .busy(move || listing.get())
+                .disabled(|| !backup::has_folder() || backup::status() == Status::Running)
+                .on_press(list),
+        )
+        .child(dynamic(move || {
+            listed
+                .get()
+                .map(|names| untracked(|| restore_list(names, restore)))
+                .unwrap_or_else(|| view().into_element())
+        }));
+    (status, encryption, file, folder, actions, restore.sheet())
 }
 
 fn status_line() -> String {
@@ -444,12 +440,7 @@ fn status_line() -> String {
     }
 }
 
-fn restore_list(
-    names: Vec<String>,
-    staged: Signal<Option<crate::data::backup::Preview>>,
-    checking: Signal<bool>,
-    message: Signal<Option<Note>>,
-) -> AnyElement {
+fn restore_list(names: Vec<String>, restore: RestoreFlow) -> AnyElement {
     if names.is_empty() {
         return text(|| s().no_backups)
             .typo(Type::Subhead)
@@ -471,10 +462,7 @@ fn restore_list(
             let id = name.clone();
             let photos = backup_file::has_photos(&name);
             view().test_id(&id).child(
-                row_button(move || {
-                    super::settings_restore::stage(name.clone(), staged, checking, message)
-                })
-                .child(
+                row_button(move || restore.remote(name.clone())).child(
                     view()
                         .flex_1()
                         .min_w(px(0.0))

@@ -68,6 +68,8 @@ pub fn assets_tab() -> impl IntoElement {
                                 .on_press(move || menu.set(true)),
                             ),
                     )
+                    .child(crate::ui::feedback::offline_notice())
+                    .child(quote_notice())
                     .child(dynamic(move || {
                         let accounts: Vec<_> = finance::accounts()
                             .into_iter()
@@ -86,7 +88,7 @@ pub fn assets_tab() -> impl IntoElement {
                                 && checks.is_empty()
                                 && portfolio.securities.is_empty()
                             {
-                                return crate::ui::feedback::empty_state(Icon::Wallet, || {
+                                return crate::ui::surface::card().child(crate::ui::feedback::empty_state(Icon::Wallet, || {
                                     s().assets_empty.into()
                                 })
                                 .body(|| {
@@ -98,24 +100,25 @@ pub fn assets_tab() -> impl IntoElement {
                                 })
                                 .action(
                                     view()
-                                        .items_center()
                                         .gap_2()
                                         .child(
                                             Btn::primary()
-                                                .label(|| ask_label().into())
+                                                .label(|| copy("Tell AI to add an account", "告诉 AI 添加账户").into())
                                                 .on_press(|| {
                                                     crate::pages::assistant::ask(ask_prefill())
-                                                }),
+                                                })
+                                                .w_full(),
                                         )
                                         .child(
-                                            Btn::ghost()
+                                            Btn::secondary()
                                                 .label(|| {
                                                     crate::i18n::statement_import::title().into()
                                                 })
-                                                .on_press(|| nav::push(Route::StatementImport)),
+                                                .on_press(|| nav::push(Route::StatementImport))
+                                                .w_full(),
                                         ),
                                 )
-                                .into_element();
+                                ).into_element();
                             }
                             let Some(overview) = overview else {
                                 return view()
@@ -316,4 +319,65 @@ fn ask_label() -> &'static str {
 
 fn ask_prefill() -> &'static str {
     copy("Add ", "加一个")
+}
+
+/// A network operation changes only this status; the saved valuation stays
+/// readable and its rows retain their actual observation dates.
+fn quote_notice() -> impl IntoElement {
+    use crate::data::market::{self, QuoteRefresh};
+    dynamic(|| {
+        if !network().online() {
+            return view().into_element();
+        }
+        match market::quote_refresh() {
+            QuoteRefresh::Loading => {
+                let sweep = crate::ui::feedback::shimmer();
+                view()
+                    .gap_1()
+                    .child(
+                        text(|| copy("Refreshing prices…", "正在刷新价格…"))
+                            .typo(Type::Caption)
+                            .text_color(color::MUTED),
+                    )
+                    .child(crate::ui::feedback::skeleton(None, 4.0, sweep))
+                    .into_element()
+            }
+            QuoteRefresh::Failed => crate::ui::surface::card()
+                .px(px(space::CARD))
+                .py_2()
+                .gap_1()
+                .child(
+                    view()
+                        .flex_row()
+                        .flex_wrap()
+                        .items_center()
+                        .gap_2()
+                        .child(icon(Icon::Alert, 16.0, color::CAUTION))
+                        .child(
+                            text(|| copy("Price refresh failed", "价格刷新失败"))
+                                .typo(Type::Subhead)
+                                .text_color(color::CAUTION)
+                                .flex_1(),
+                        )
+                        .child(
+                            Btn::tonal()
+                                .size(crate::ui::Size::Small)
+                                .label(|| copy("Retry", "重试").into())
+                                .on_press(market::retry_quotes),
+                        ),
+                )
+                .child(
+                    text(|| {
+                        copy(
+                            "Saved prices are used where available. Check their dates below.",
+                            "仍使用已保存的价格（如有）。日期见下方。",
+                        )
+                    })
+                    .typo(Type::Caption)
+                    .text_color(color::MUTED),
+                )
+                .into_element(),
+            _ => view().into_element(),
+        }
+    })
 }

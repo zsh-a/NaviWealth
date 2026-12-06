@@ -1,0 +1,8 @@
+{
+  "name": "@naviwealth/extension-scoped-analysis",
+  "private": true,
+  "scripts": {
+    "check": "nsh check",
+    "build": "node ../../tool/build-extensions.mjs scoped-analysis"
+  }
+}

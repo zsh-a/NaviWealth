@@ -24,11 +24,12 @@ fn weekly_intake_uses_logged_days_and_past_weeks_stay_empty() -> Result<(), Stri
 }
 
 #[test]
-fn an_empty_week_never_displays_zero_intake() -> Result<(), String> {
+fn first_use_review_never_displays_zero_intake() -> Result<(), String> {
     let (mut app, _) = start(vec![], None);
-    review_body(&mut app)?;
-    app.wait_for("Nothing logged in this period.")?;
+    app.press("label:Review")?;
+    app.wait_for("Build a week of records")?;
     assert!(!app.shows("text:0"));
+    assert!(!app.shows("label:/^Body, /"));
     Ok(())
 }
 

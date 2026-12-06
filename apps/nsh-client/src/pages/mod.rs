@@ -5,13 +5,18 @@ pub(crate) mod assets;
 pub(crate) mod assistant;
 mod capture;
 pub(crate) use capture::receipt;
+pub(crate) mod detail_kit;
 mod dock;
 mod drafts;
+#[cfg(feature = "extensions")]
+mod extension_export;
+#[cfg(feature = "extensions")]
 pub(crate) mod extensions_page;
 pub(crate) mod finance;
 pub(crate) mod finance_review;
 pub(crate) mod holdings;
 pub(crate) mod home;
+pub(crate) mod meal_detail;
 mod net_worth_review;
 mod parts;
 pub(crate) mod quick_edit;
@@ -29,7 +34,8 @@ mod settings;
 pub(crate) mod settings_backup;
 mod settings_backup_file;
 mod settings_body;
-mod settings_garmin;
+pub(crate) mod settings_connections;
+pub(crate) mod settings_garmin;
 mod settings_model;
 mod settings_restore;
 pub(crate) mod settings_status;
@@ -38,9 +44,7 @@ mod today;
 mod week_review;
 
 pub use home::home_page;
-pub use review::{
-    edit_meal_page, failure_copy as review_failure_copy, new_meal_page, pending_meal_page,
-};
+pub use review::{edit_meal_page, failure_copy as review_failure_copy};
 pub use settings::settings_page;
 pub(crate) use settings_body::{body_profile_page, open_body_profile};
 pub use settings_model::model_page;

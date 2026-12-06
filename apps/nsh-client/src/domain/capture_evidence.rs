@@ -3,7 +3,6 @@
 use super::capture::{AskAnswer, Draft, Record, Turn};
 use navi_finance::account::Account;
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -21,21 +20,6 @@ pub struct FieldEvidence {
     pub field: String,
     pub source: EvidenceSource,
     pub reason: String,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum CaptureDestination {
-    Review,
-    Assets,
-    Records,
-}
-
-pub(super) fn schema() -> Value {
-    json!({"type":"array","maxItems":16,"items":{"type":"object","additionalProperties":false,
-        "required":["field","source","reason"],"properties":{
-        "field":{"type":"string"},"source":{"type":"string","enum":["text","image","inferred","favorite","history"]},
-        "reason":{"type":"string"}}}})
 }
 
 fn fields(record: &Record) -> &'static [&'static str] {
@@ -75,17 +59,6 @@ fn account<'a>(record: &'a Record, field: &str) -> Option<&'a Account> {
 }
 
 impl Draft {
-    pub fn destination(&self) -> Option<CaptureDestination> {
-        let Turn::Assistant { reply, .. } = self.transcript.last()? else {
-            return None;
-        };
-        if !self.records.is_empty() {
-            return None;
-        }
-        let value: Value = serde_json::from_str(reply).ok()?;
-        serde_json::from_value(value.get("destination")?.clone()).ok()
-    }
-
     /// Called by the field editor or the explicit suggestion-approval button.
     pub fn mark_owner_field(&mut self, index: usize, field: &str) {
         let Some(record) = self.records.get(index) else {
@@ -215,58 +188,4 @@ pub fn accounts_approved(draft: &Draft, known: &[Account]) -> bool {
             .iter()
             .all(|f| !draft.account_needs_approval(i, f, known))
     })
-}
-
-pub fn attach(draft: &mut Draft, reply: &str, context: &Value) {
-    let value = serde_json::from_str::<Value>(reply).unwrap_or_default();
-    let has_photos = !draft.image_names().is_empty();
-    draft.evidence = draft
-        .records
-        .iter()
-        .enumerate()
-        .map(|(i, record)| {
-            let mut row: Vec<FieldEvidence> = Vec::new();
-            for entry in value["records"][i]["evidence"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .take(16)
-            {
-                let Ok(mut e) = serde_json::from_value::<FieldEvidence>(entry.clone()) else {
-                    continue;
-                };
-                if !fields(record).contains(&e.field.as_str())
-                    || row.iter().any(|a| a.field == e.field)
-                {
-                    continue;
-                }
-                let valid = match e.source {
-                    EvidenceSource::Owner => false,
-                    EvidenceSource::Image => has_photos,
-                    EvidenceSource::Favorite => context["favorites"]
-                        .as_array()
-                        .is_some_and(|rows| !rows.is_empty()),
-                    EvidenceSource::History => context["recent_records"]
-                        .as_array()
-                        .is_some_and(|rows| !rows.is_empty()),
-                    EvidenceSource::Text => {
-                        account(record, &e.field).is_none_or(|a| draft.owner_named(a.name()))
-                    }
-                    EvidenceSource::Inferred => true,
-                };
-                if !valid {
-                    e.source = EvidenceSource::Inferred;
-                    e.reason.clear();
-                }
-                e.reason = e
-                    .reason
-                    .chars()
-                    .filter(|c| !c.is_control())
-                    .take(240)
-                    .collect();
-                row.push(e);
-            }
-            row
-        })
-        .collect();
 }

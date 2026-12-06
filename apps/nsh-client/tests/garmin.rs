@@ -53,6 +53,8 @@ fn a_garmin_key_connects_in_its_region_and_brings_todays_numbers() -> Result<(),
         Some("GCDC-test-key")
     );
     app.press("label:Back")?;
+    app.wait_for("text:Connections")?;
+    app.press("label:Back")?;
     app.wait_for("text:7h 32m")?;
     let data: Vec<_> = stub
         .requests()
@@ -268,6 +270,8 @@ fn garmin_backfills_ninety_days_in_chunks_and_keeps_review_history_after_disconn
     app.press("Disconnect")?;
     app.wait_for("text:Connect")?;
     app.press("label:Back")?;
+    app.wait_for("text:Connections")?;
+    app.press("label:Back")?;
     review_body(&mut app)?;
     app.wait_for("text:Recovery")?;
     app.wait_for("text:Average daily burn")?;
@@ -334,5 +338,93 @@ fn garmin_rate_limit_keeps_completed_chunk_and_surfaces_status() -> Result<(), S
         )
         .unwrap();
     assert_eq!(steps, 11111);
+    Ok(())
+}
+
+#[test]
+fn an_expired_link_opens_reconnect_from_status_and_keeps_its_history() -> Result<(), String> {
+    use nsh_testing::StubRoute;
+    let dir = tempfile::tempdir().unwrap();
+    let (app, _) = start_in(Some(dir.path()), vec![], None);
+    drop(app);
+    let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
+    let old_day = today().plus_days(-40);
+    db.execute(
+        "INSERT INTO garmin_days (day, body, fetched_at_ms) VALUES (?1, ?2, 0)",
+        rusqlite::params![
+            old_day.to_string(),
+            json!({"day":old_day.to_string(), "steps":7600}).to_string()
+        ],
+    )
+    .unwrap();
+    let daily = json!({"data":[{"calendarDate":today().to_string(), "movement":{"steps":{"value":13794}}}]});
+    let network = Arc::new(StubNetwork::new([
+        (
+            format!("POST {GARMIN_COM}/personalapitoken-service/*"),
+            StubRoute::Response(raw(404, "{}")),
+        ),
+        (
+            format!("POST {GARMIN_CN}/personalapitoken-service/*"),
+            StubRoute::Handler(Arc::new(move |request, reply| {
+                let accepted = request.headers.iter().any(|(name, value)| {
+                    name.eq_ignore_ascii_case("authorization") && value == "ApiKey GCDC-new"
+                });
+                reply.send(if accepted {
+                    raw(200, "aaa.bbb.ccc")
+                } else {
+                    raw(404, "{}")
+                });
+            })),
+        ),
+        (
+            format!("GET {GARMIN_CN}/usersummary-service/v2/dailysummaries*"),
+            StubRoute::Response(raw(200, &daily.to_string())),
+        ),
+        (
+            format!("GET {GARMIN_CN}/sleep-service/*"),
+            StubRoute::Response(raw(200, "[]")),
+        ),
+        (
+            format!("GET {GARMIN_CN}/hrv-service/*"),
+            StubRoute::Response(raw(200, r#"{"hrvSummaries":[]}"#)),
+        ),
+    ]));
+    let (mut app, storage) = start_in(
+        Some(dir.path()),
+        vec![
+            ("secret.garmin-key.v1".into(), "GCDC-old".into()),
+            (
+                "garmin.v1".into(),
+                json!({"region":"china","last_sync_ms":0}).to_string(),
+            ),
+        ],
+        Some(network),
+    );
+    app.press("label:Settings")?;
+    app.wait_for("label:/^Garmin key may have expired, /")?;
+    app.press("label:/^Garmin key may have expired, /")?;
+    app.wait_for("text:Latest kept day")?;
+    app.type_text("label:Personal API key", "GCDC-new")?;
+    app.press("Reconnect")?;
+    app.wait_for("text:Connected · garmin.cn")?;
+    app.wait_for("text:Last synced")?;
+    assert_eq!(
+        storage
+            .entries()
+            .get("secret.garmin-key.v1")
+            .map(String::as_str),
+        Some("GCDC-new")
+    );
+    assert_eq!(
+        db.query_row(
+            "SELECT COUNT(*) FROM garmin_days WHERE day IN (?1,?2)",
+            [old_day.to_string(), today().to_string()],
+            |r| r.get::<_, i64>(0)
+        )
+        .unwrap(),
+        2
+    );
+    app.press("label:Back")?;
+    app.wait_for_gone("text:Garmin key may have expired", GONE)?;
     Ok(())
 }

@@ -117,6 +117,34 @@ pub fn badge(
         )
 }
 
+/// Only an explicitly offline platform link triggers this neutral notice.
+/// Unknown connectivity still tries requests; local records remain available.
+pub fn offline_notice() -> impl IntoElement {
+    when(
+        || !network().online(),
+        || {
+            super::surface::card()
+                .px(px(14.0))
+                .py_3()
+                .flex_row()
+                .items_center()
+                .gap_2()
+                .child(icon(Icon::Link, 18.0, color::MUTED))
+                .child(
+                    text(|| {
+                        crate::i18n::catalog::copy(
+                            "Offline · Your local records are still available.",
+                            "离线 · 仍可查看本机记录。",
+                        )
+                    })
+                    .typo(Type::Subhead)
+                    .text_color(color::BODY)
+                    .flex_1(),
+                )
+        },
+    )
+}
+
 /// An empty state with a title and an optional action.
 pub fn empty_state(glyph: Icon, title: impl Fn() -> SharedString + 'static) -> EmptyState {
     EmptyState {

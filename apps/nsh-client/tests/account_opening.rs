@@ -23,6 +23,20 @@ fn editing_a_debt_account_keeps_its_purpose_family_and_requires_a_name() -> Resu
     app.press("label:Card, Set opening balance")?;
     app.press("Cancel")?;
     app.wait_for_gone("task-sheet", GONE)?;
+    app.set_environment("large text", |e| e.font_scale = 1.3)?;
+    let nodes = app.screen().layout_nodes();
+    let button = |label| {
+        let node = nodes
+            .iter()
+            .find(|n| n.text.as_ref().is_some_and(|t| t.text.text == label))
+            .unwrap();
+        nodes.iter().find(|n| n.id == node.parent).unwrap().bounds
+    };
+    let check = button("Set opening balance");
+    let record = button("Record");
+    assert!(check.origin.y.0 + check.size.height.0 <= record.origin.y.0);
+    assert!(check.size.height.0 >= 48.0 && record.size.height.0 >= 48.0);
+    app.set_environment("default text", |e| e.font_scale = 1.0)?;
     app.press("Edit account")?;
     assert!(!app.screen().enabled("Save changes")?);
     assert!(app.screen().enabled("Deactivate account")?);

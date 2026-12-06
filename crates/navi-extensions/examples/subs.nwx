@@ -1,0 +1,104 @@
+{
+  "manifest": {
+    "id": "subs",
+    "name": "订阅追踪",
+    "version": "1.2.0",
+    "api": "1",
+    "slots": [
+      "today-cards",
+      "today-suggestions",
+      "account-details",
+      "settings",
+      "extension-page"
+    ],
+    "inputs": {
+      "transactions_days": 90
+    },
+    "permissions": [
+      "read-finance",
+      "publish-facts",
+      "import-hook"
+    ],
+    "import_committed": true
+  },
+  "script": "\"use strict\";\nfunction yuan(minor) {\n    const s = (minor / 100).toFixed(2), [i, f] = s.split(\".\");\n    return \"¥\" + i.replace(/\\B(?=(\\d{3})+(?!\\d))/g, \",\") + \".\" + f;\n}\nfunction dayNumber(day) {\n    return (Date.UTC(+day.slice(0, 4), +day.slice(5, 7) - 1, +day.slice(8, 10)) /\n        86400000);\n}\nfunction nextDay(day) {\n    const y = +day.slice(0, 4), m = +day.slice(5, 7), d = +day.slice(8, 10);\n    const length = new Date(Date.UTC(y, m + 1, 0)).getUTCDate();\n    return new Date(Date.UTC(y, m, Math.min(d, length)))\n        .toISOString()\n        .slice(0, 10);\n}\nfunction hash(value) {\n    let h = 14695981039346656037n;\n    for (const c of JSON.stringify(value))\n        h = BigInt.asUintN(64, (h ^ BigInt(c.codePointAt(0))) * 1099511628211n);\n    return h.toString(16);\n}\nfunction accountName(account) {\n    return account ? account.slice(account.indexOf(\":\") + 1) : \"账户未知\";\n}\nfunction metadataKey(name, minor) {\n    return \"subscription-\" + hash([name, minor]);\n}\nfunction metadata(raw) {\n    if (typeof raw !== \"string\")\n        return null;\n    try {\n        const m = JSON.parse(raw);\n        return m &&\n            typeof m.name === \"string\" &&\n            typeof m.minor === \"number\" &&\n            Number.isSafeInteger(m.minor) &&\n            m.minor > 0 &&\n            typeof m.from === \"string\" &&\n            typeof m.to === \"string\" &&\n            m.from !== m.to &&\n            typeof m.newId === \"string\" &&\n            typeof m.newDay === \"string\" &&\n            /^\\d{4}-\\d{2}-\\d{2}$/.test(m.newDay) &&\n            typeof m.oldLast === \"string\" &&\n            /^\\d{4}-\\d{2}-\\d{2}$/.test(m.oldLast)\n            ? {\n                name: m.name,\n                minor: m.minor,\n                from: m.from,\n                to: m.to,\n                newId: m.newId,\n                newDay: m.newDay,\n                oldLast: m.oldLast,\n            }\n            : null;\n    }\n    catch (_) {\n        return null;\n    }\n}\nfunction detect(transactions) {\n    const byCharge = Object.create(null);\n    for (const t of transactions)\n        if (t.minor < 0 && Number.isSafeInteger(t.minor) && t.payee.trim()) {\n            const key = JSON.stringify([t.payee, t.minor, t.account || null]);\n            (byCharge[key] = byCharge[key] || []).push(t);\n        }\n    const subs = [];\n    for (const list of Object.values(byCharge)) {\n        if (list.length < 2)\n            continue;\n        list.sort((a, b) => a.day.localeCompare(b.day));\n        const days = list.map((t) => dayNumber(t.day));\n        if (!days.slice(1).every((d, i) => d - days[i] >= 27 && d - days[i] <= 32))\n            continue;\n        const t = list[list.length - 1];\n        subs.push({\n            name: t.payee,\n            minor: -t.minor,\n            account: t.account || null,\n            last: t.day,\n            next: nextDay(t.day),\n        });\n    }\n    return subs.sort((a, b) => b.minor - a.minor);\n}\nfunction subscriptions(api) {\n    if (!api.can(\"read-finance\"))\n        return [];\n    try {\n        const rows = api.query.transactions();\n        let subs = detect(rows);\n        const seen = new Set();\n        for (const t of rows) {\n            if (t.minor >= 0 || !Number.isSafeInteger(t.minor))\n                continue;\n            const key = metadataKey(t.payee, -t.minor);\n            if (seen.has(key))\n                continue;\n            seen.add(key);\n            const m = metadata(api.storage.get(key));\n            if (!m || m.name !== t.payee || m.minor !== -t.minor)\n                continue;\n            const matching = rows.find((r) => r.id === m.newId &&\n                r.day === m.newDay &&\n                r.payee === m.name &&\n                r.minor === -m.minor &&\n                r.account === m.to);\n            if (matching) {\n                // The owner confirmed this observed move, and its exact row still\n                // exists in this granted scope. Never invent an active charge after Undo.\n                const current = subs.find((s) => s.name === m.name && s.minor === m.minor && s.account === m.to);\n                subs = subs.filter((s) => !(s.name === m.name &&\n                    s.minor === m.minor &&\n                    (s.account === m.from || s.account === m.to)));\n                subs.push({\n                    ...(current || {\n                        name: m.name,\n                        minor: m.minor,\n                        account: m.to,\n                        last: m.newDay,\n                        next: nextDay(m.newDay),\n                    }),\n                    confirmed: true,\n                });\n            }\n            else if (api.scope.type === \"account\" && api.scope.id === m.from) {\n                // This scope contains only the old account's rows. Keep their history\n                // visible, without claiming the other account is active here.\n                subs = subs.map((s) => s.name === m.name && s.minor === m.minor && s.account === m.from\n                    ? { ...s, historical: true }\n                    : s);\n            }\n        }\n        return subs.sort((a, b) => b.minor - a.minor);\n    }\n    catch (_) {\n        return [];\n    }\n}\nfunction leadChoice(api) {\n    const stored = api.storage.get(\"leadDays\");\n    return stored === null\n        ? \"d3\"\n        : stored === \"d1\" || stored === \"d3\" || stored === \"d7\"\n            ? stored\n            : null;\n}\nfunction leadControl(api) {\n    const value = leadChoice(api);\n    if (value === null)\n        return { type: \"text\", text: \"保存的提前提醒设置无效。\" };\n    return {\n        type: \"control\",\n        control: {\n            key: \"leadDays\",\n            label: \"提前提醒\",\n            value,\n            spec: {\n                type: \"chips\",\n                options: [\n                    { value: \"d1\", label: \"1 天\" },\n                    { value: \"d3\", label: \"3 天\" },\n                    { value: \"d7\", label: \"7 天\" },\n                ],\n            },\n        },\n    };\n}\nfunction suggestionKey(s) {\n    return \"renewal-\" + s.next + \"-\" + hash([s.name, s.minor, s.account, s.next]);\n}\nfunction today(api) {\n    const subs = subscriptions(api).filter((s) => !s.historical);\n    if (!subs.length)\n        return {};\n    const total = subs.reduce((s, x) => s + x.minor, 0);\n    if (!Number.isSafeInteger(total))\n        return {};\n    return {\n        views: [\n            {\n                slot: \"today-cards\",\n                view: {\n                    type: \"card\",\n                    title: \"订阅\",\n                    children: [\n                        {\n                            type: \"metric\",\n                            value: yuan(total),\n                            caption: subs.length + \" 个订阅 · 每月\",\n                        },\n                        {\n                            type: \"list\",\n                            items: subs\n                                .slice(0, 3)\n                                .map((s) => ({\n                                title: s.name,\n                                value: yuan(s.minor),\n                                ...(s.confirmed ? { sub: accountName(s.account) } : {}),\n                            })),\n                        },\n                    ],\n                },\n            },\n        ],\n        facts: api.can(\"publish-facts\")\n            ? [\n                {\n                    id: \"monthly\",\n                    label: \"订阅每月合计\",\n                    value: total,\n                    unit: \"cny_minor\",\n                },\n            ]\n            : [],\n    };\n}\nfunction suggestions(api) {\n    const lead = { d1: 1, d3: 3, d7: 7 }[leadChoice(api) ?? \"d3\"];\n    const soon = subscriptions(api)\n        .filter((s) => !s.historical)\n        .map((s) => ({ ...s, days: dayNumber(s.next) - dayNumber(api.today) }))\n        .filter((s) => s.days >= 0 && s.days <= lead)\n        .sort((a, b) => a.days - b.days);\n    return {\n        suggestions: soon.slice(0, 12).map((s) => ({\n            key: suggestionKey(s),\n            title: s.name +\n                (s.days === 0 ? \" 预计今日续费\" : \" 预计 \" + s.days + \" 天后续费\"),\n            subtitle: yuan(s.minor) + \" · \" + s.next,\n        })),\n    };\n}\nfunction account(api) {\n    const subs = subscriptions(api);\n    if (!subs.length || api.scope.type !== \"account\" || !api.scope.id)\n        return {};\n    const active = subs.filter((s) => !s.historical), history = subs.filter((s) => s.historical);\n    const total = active.reduce((s, x) => s + x.minor, 0);\n    if (!Number.isSafeInteger(total))\n        return {};\n    const children = [];\n    if (active.length)\n        children.push({\n            type: \"list\",\n            items: active\n                .slice(0, 24)\n                .map((s) => ({\n                title: s.name,\n                sub: \"预计下次 \" + s.next,\n                value: yuan(s.minor),\n            })),\n        }, { type: \"text\", text: \"预计每月合计 \" + yuan(total) });\n    if (history.length)\n        children.push({ type: \"text\", text: \"历史扣款 · 已确认过账户变更\" }, {\n            type: \"list\",\n            items: history\n                .slice(0, 24)\n                .map((s) => ({\n                title: s.name,\n                sub: \"此前扣款\",\n                value: yuan(s.minor),\n            })),\n        });\n    return {\n        views: [\n            {\n                slot: \"account-details\",\n                view: { type: \"card\", title: \"订阅扣款\", children },\n            },\n        ],\n    };\n}\nfunction settings(api) {\n    const subs = subscriptions(api).filter((s) => !s.historical);\n    const children = [leadControl(api)];\n    if (subs.length)\n        children.push({\n            type: \"bars\",\n            items: subs\n                .slice(0, 24)\n                .map((s) => ({\n                label: s.name,\n                value: s.minor,\n                max: subs[0].minor,\n                display: yuan(s.minor),\n            })),\n        });\n    children.push({ type: \"text\", text: \"按实际扣款识别 · 仅在打开应用时提醒\" });\n    return {\n        views: [\n            { slot: \"settings\", view: { type: \"card\", title: \"订阅分布\", children } },\n        ],\n    };\n}\nfunction page(api) {\n    const subs = subscriptions(api).filter((s) => !s.historical);\n    const children = [leadControl(api)];\n    if (subs.length)\n        children.push({\n            type: \"list\",\n            items: subs\n                .slice(0, 24)\n                .map((s) => ({\n                title: s.name,\n                sub: accountName(s.account) + \" · 预计下次 \" + s.next,\n                value: yuan(s.minor),\n            })),\n        });\n    else\n        children.push({ type: \"text\", text: \"暂无可识别的月度订阅\" });\n    return {\n        views: [\n            {\n                slot: \"extension-page\",\n                view: { type: \"card\", title: \"订阅明细\", children },\n            },\n        ],\n    };\n}\n// A hook sees only the just-committed CNY rows and the bounded *prior* ledger.\n// It cannot write storage. The owner must separately confirm the proposed move.\nfunction importCommitted(input) {\n    const prior = detect(input.transactions).filter((s) => s.account);\n    const candidates = new Map();\n    for (const row of input.rows) {\n        if (!row.id ||\n            !row.account ||\n            row.minor >= 0 ||\n            !Number.isSafeInteger(row.minor))\n            continue;\n        const possible = prior.filter((s) => s.name === row.payee &&\n            s.minor === -row.minor &&\n            s.account !== row.account &&\n            dayNumber(row.day) - dayNumber(s.last) >= 27 &&\n            dayNumber(row.day) - dayNumber(s.last) <= 32);\n        if (possible.length !== 1)\n            continue;\n        const old = possible[0], key = metadataKey(old.name, old.minor);\n        const previous = Object.prototype.hasOwnProperty.call(input.storage, key)\n            ? input.storage[key]\n            : null;\n        const priorMeta = metadata(previous);\n        if (previous !== null &&\n            (typeof previous !== \"string\" ||\n                !priorMeta ||\n                priorMeta.to !== old.account))\n            continue;\n        if (priorMeta && priorMeta.to === row.account)\n            continue;\n        const value = JSON.stringify({\n            name: old.name,\n            minor: old.minor,\n            from: old.account,\n            to: row.account,\n            oldLast: old.last,\n            newDay: row.day,\n            newId: row.id,\n        });\n        if (value.length > 1024)\n            continue;\n        const proposal = {\n            key: \"account-change-\" +\n                hash([old.name, old.minor, old.account, row.account, row.id]),\n            title: old.name + \" 换了扣款账户？\",\n            subtitle: \"账单使用「\" +\n                accountName(row.account) +\n                \"」，之前连续扣款在「\" +\n                accountName(old.account) +\n                \"」\",\n            patch: [{ key, expected: previous, value }],\n        };\n        if (proposal.title.length > 160 || proposal.subtitle.length > 160)\n            continue;\n        const group = candidates.get(key) || [];\n        group.push(proposal);\n        candidates.set(key, group);\n    }\n    return {\n        suggestions: Array.from(candidates.values())\n            .filter((group) => group.length === 1)\n            .map((group) => group[0])\n            .slice(0, 12),\n    };\n}\n",
+  "samples": [],
+  "hook_samples": [
+    {
+      "input": {
+        "today": "2026-12-05",
+        "receipt_id": "11111111111111111111111111111111",
+        "rows": [
+          {
+            "day": "2026-12-05",
+            "payee": "Apple Music",
+            "minor": -1100,
+            "account": "资产:New wallet",
+            "id": "alipay:new"
+          }
+        ],
+        "transactions": [
+          {
+            "day": "2026-10-05",
+            "payee": "Apple Music",
+            "minor": -1100,
+            "account": "资产:Old wallet",
+            "id": "old-0"
+          },
+          {
+            "day": "2026-11-05",
+            "payee": "Apple Music",
+            "minor": -1100,
+            "account": "资产:Old wallet",
+            "id": "old-1"
+          }
+        ],
+        "storage": {}
+      },
+      "expected": {
+        "suggestions": [
+          {
+            "key": "account-change-5ee646231cb1b509",
+            "title": "Apple Music 换了扣款账户？",
+            "subtitle": "账单使用「New wallet」，之前连续扣款在「Old wallet」",
+            "patch": [
+              {
+                "key": "subscription-2ea5a33a7d654576",
+                "expected": null,
+                "value": "{\"name\":\"Apple Music\",\"minor\":1100,\"from\":\"资产:Old wallet\",\"to\":\"资产:New wallet\",\"oldLast\":\"2026-11-05\",\"newDay\":\"2026-12-05\",\"newId\":\"alipay:new\"}"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "input": {
+        "today": "2026-12-05",
+        "receipt_id": "22222222222222222222222222222222",
+        "rows": [
+          {
+            "day": "2026-12-05",
+            "payee": "Apple Music",
+            "minor": -1100,
+            "account": "资产:New wallet",
+            "id": "alipay:new"
+          }
+        ],
+        "transactions": [
+          {
+            "day": "2026-10-05",
+            "payee": "Apple Music",
+            "minor": -1100,
+            "account": "资产:Old wallet",
+            "id": "old-0"
+          }
+        ],
+        "storage": {}
+      },
+      "expected": {
+        "suggestions": []
+      }
+    }
+  ]
+}

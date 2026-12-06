@@ -138,7 +138,8 @@ impl Steer {
     }
 }
 
-pub(super) fn dock(sheets: Sheets, targets: [ElementRef; 4]) -> impl IntoElement {
+pub(super) fn dock(sheets: Sheets) -> impl IntoElement {
+    let targets = std::array::from_fn(|_| element_ref());
     // The tab a finger is on, while one is down on the bar.
     let pressed: Signal<Option<Tab>> = signal(None);
     let lens_tab = move || pressed.get().unwrap_or_else(nav::tab);
@@ -227,20 +228,9 @@ pub(super) fn dock(sheets: Sheets, targets: [ElementRef; 4]) -> impl IntoElement
                                 })),
                         ),
                 )
-                .child(if use_context::<crate::LegacyCaptureMode>().is_some() {
-                    IconBtn::new(Icon::Plus, || s().new_entry.into())
-                        .variant(Variant::Dock)
-                        .side(BAR)
-                        .on_press(move || {
-                            sheets.capture_draft.set(None);
-                            sheets.capture.set(true);
-                        })
-                        .into_element()
-                } else {
+                .child({
                     let has_activity = move || {
-                        crate::data::assistant::busy()
-                            || !crate::data::capture::all().is_empty()
-                            || !crate::data::pending::all().is_empty()
+                        crate::data::assistant::busy() || !crate::data::capture::all().is_empty()
                     };
                     view()
                         .relative()

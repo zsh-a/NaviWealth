@@ -4,7 +4,6 @@ mod common;
 
 use common::*;
 use naviwealth_app::domain::{backup, backup_bundle::Bundle};
-use nsh_testing::DialogAnswer;
 
 const PASSPHRASE: &str = "correct horse battery";
 const KEPT: &str = "secret.backup-passphrase.v1";
@@ -95,7 +94,7 @@ fn a_shared_backup_file_restores_on_a_fresh_install_without_webdav() -> Result<(
     app.wait_for("text:/^Last exported: /")?;
     // The settings row says when, with automatic backups off.
     app.press("label:Back")?;
-    app.wait_for("label:/^Backup & restore, Automatic backup off · Last exported: /")?;
+    app.wait_for("label:/^Backup & restore, Not set up · Last exported: /")?;
     drop(app);
 
     // A fresh install: no WebDAV, no kept passphrase.
@@ -103,29 +102,29 @@ fn a_shared_backup_file_restores_on_a_fresh_install_without_webdav() -> Result<(
     let (mut app, storage) = start_in(Some(fresh.path()), Vec::new(), None);
     assert!(app.shows("Nothing recorded today"));
     open_backup(&mut app)?;
-    app.type_text("label:Backup passphrase", PASSPHRASE)?;
     pick_backup(&mut app, file);
-    app.answer_dialogs_myself();
     app.press("Restore from file…")?;
-    // The file is opened and checked first; only then does the impact ask to replace.
-    let deadline = std::time::Instant::now() + Duration::from_secs(30);
-    while app.pending_dialog().is_none() {
-        assert!(std::time::Instant::now() < deadline, "the impact is shown");
-        app.wait(Duration::from_millis(100))?;
-    }
-    let impact = app
-        .pending_dialog()
-        .unwrap()
-        .message
-        .clone()
-        .unwrap_or_default();
-    assert!(impact.contains("passed its checks"), "{impact}");
-    assert!(impact.contains("1 meals"), "{impact}");
-    app.answer_dialog(DialogAnswer::Press("Restore".into()))?;
-    // The safety copy derives the key once more: allow CI time.
-    app.wait_for_within("text:Backup restored", Duration::from_secs(30))?;
+    app.type_text("label:Restore passphrase", PASSPHRASE)?;
+    app.press("text:Verify backup")?;
+    app.wait_for_within("id:restore-review", Duration::from_secs(30))?;
+    assert!(stored_meals(fresh.path()).is_empty());
+    assert!(
+        !storage.entries().contains_key(KEPT),
+        "verification never changes preferences"
+    );
+    assert!(!app.screen().enabled("text:Replace and restore")?);
+    app.press("text:I understand the data on this phone will be replaced")?;
+    app.press("text:Replace and restore")?;
+    app.wait_for_within("text:/^Backup restored/", Duration::from_secs(30))?;
     assert_eq!(stored_meals(fresh.path()).len(), 1);
-    // The passphrase that opened it protects the next backups.
+    assert!(
+        !storage.entries().contains_key(KEPT),
+        "restore itself is not a preference change"
+    );
+    app.type_text("label:Backup passphrase", PASSPHRASE)?;
+    app.type_text("label:Confirm backup passphrase", PASSPHRASE)?;
+    app.press("text:Save passphrase")?;
+    app.wait_for("text:Backup passphrase saved")?;
     assert_eq!(storage.entries()[KEPT], PASSPHRASE);
     app.press("label:Back")?;
     app.press("label:Back")?;
@@ -134,25 +133,21 @@ fn a_shared_backup_file_restores_on_a_fresh_install_without_webdav() -> Result<(
 }
 
 #[test]
-fn without_a_passphrase_nothing_is_sealed_shared_or_picked() -> Result<(), String> {
+fn without_a_saved_passphrase_export_is_blocked_and_restore_requires_a_key() -> Result<(), String> {
     let dir = tempfile::tempdir().unwrap();
-    let (mut app, _) = start_backup(dir.path(), pasta_today());
-    app.call_fake(SHARE, "answer", &[json!({"action": "shared"})])?;
-    let picks = Arc::new(std::sync::atomic::AtomicUsize::new(0));
-    let seen = picks.clone();
-    app.on_pick(move |_| {
-        seen.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        Vec::new()
-    });
+    let (mut app, storage) = start_backup(dir.path(), pasta_today());
+    app.call_fake(SHARE, "answer", &[json!({"action":"shared"})])?;
     open_backup(&mut app)?;
     app.press("Export backup file")?;
     app.wait_for("text:Enter a backup passphrase of at least 8 characters above.")?;
-    app.type_text("label:Backup passphrase", "short")?;
+    pick_backup(&mut app, b"plain bytes".to_vec());
     app.press("Restore from file…")?;
+    app.type_text("label:Restore passphrase", "short")?;
+    app.press("text:Verify backup")?;
     app.wait_for("text:Enter a backup passphrase of at least 8 characters above.")?;
     assert_eq!(app.call_fake(SHARE, "shares", &[])?, json!([]));
     assert!(exports(dir.path()).is_empty());
-    assert_eq!(picks.load(std::sync::atomic::Ordering::Relaxed), 0);
+    assert!(!storage.entries().contains_key(KEPT));
     Ok(())
 }
 
@@ -165,7 +160,6 @@ fn a_wrong_passphrase_or_malformed_file_keeps_current_records() -> Result<(), St
     let before = stored_meals(dir.path());
     assert_eq!(before.len(), 1);
     open_backup(&mut app)?;
-    app.on_dialog(|_| DialogAnswer::Press("Restore".into()));
 
     let bundle = Bundle {
         database: b"not a database".to_vec(),
@@ -174,23 +168,58 @@ fn a_wrong_passphrase_or_malformed_file_keeps_current_records() -> Result<(), St
     let other = backup::seal(&bundle, PASSPHRASE, 1, 42).unwrap();
     pick_backup(&mut app, other);
     app.press("Restore from file…")?;
+    app.press("text:Verify backup")?;
     app.wait_for("text:Wrong passphrase, or the backup was changed.")?;
     assert_eq!(stored_meals(dir.path()), before);
+    app.press("text:Cancel")?;
 
     pick_backup(&mut app, b"plain bytes".to_vec());
     app.press("Restore from file…")?;
+    app.press("text:Verify backup")?;
     app.wait_for("text:Not a readable NaviWealth backup.")?;
     assert_eq!(stored_meals(dir.path()), before);
+    app.press("text:Cancel")?;
 
     // The right passphrase typed for one file never replaces the kept one,
     // and an unreadable database inside still changes nothing.
     let sealed = backup::seal(&bundle, PASSPHRASE, 1, 42).unwrap();
-    app.type_text("label:Backup passphrase", PASSPHRASE)?;
     pick_backup(&mut app, sealed);
     app.press("Restore from file…")?;
+    app.type_text("label:Restore passphrase", PASSPHRASE)?;
+    app.press("text:Verify backup")?;
     app.wait_for("text:Not a readable NaviWealth backup.")?;
     assert_eq!(stored_meals(dir.path()), before);
     assert_eq!(storage.entries()[KEPT], "another passphrase");
+    Ok(())
+}
+
+#[test]
+fn a_new_passphrase_needs_matching_confirmation_and_explicit_save() -> Result<(), String> {
+    let dir = tempfile::tempdir().unwrap();
+    let mut entries = pasta_today();
+    entries.extend(kept(PASSPHRASE));
+    let (mut app, storage) = start_backup(dir.path(), entries);
+    open_backup(&mut app)?;
+    let new_key = "new backup passphrase";
+    app.type_text("label:Backup passphrase", new_key)?;
+    app.type_text("label:Confirm backup passphrase", "different passphrase")?;
+    app.wait_for("text:The passphrases do not match.")?;
+    assert!(!app.screen().enabled("text:Save passphrase")?);
+    assert_eq!(storage.entries()[KEPT], PASSPHRASE);
+    app.call_fake(SHARE, "answer", &[json!({"action":"shared"})])?;
+    app.press("Export backup file")?;
+    app.wait_for("text:Backup file exported")?;
+    let bytes = std::fs::read(&exports(dir.path())[0]).unwrap();
+    assert!(backup::open(&bytes, PASSPHRASE).is_ok());
+    assert_eq!(
+        backup::open(&bytes, new_key),
+        Err(naviwealth_app::domain::backup::BackupError::WrongPassphrase)
+    );
+    app.clear("label:Confirm backup passphrase")?;
+    app.type_text("label:Confirm backup passphrase", new_key)?;
+    app.press("text:Save passphrase")?;
+    app.wait_for("text:Backup passphrase saved")?;
+    assert_eq!(storage.entries()[KEPT], new_key);
     Ok(())
 }
 

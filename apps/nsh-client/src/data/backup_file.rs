@@ -6,10 +6,9 @@
 //! exactly as a WebDAV backup does: it is opened first, and a wrong
 //! passphrase or a malformed file leaves the device untouched.
 //!
-//! The passphrase is the one typed on the backup page, else the kept one.
-//! A typed passphrase that sealed an export becomes the kept one; one that
-//! opened a restored file is kept only when none was kept before (a fresh
-//! install), never replacing the passphrase later backups use.
+//! Exports use the explicitly saved backup passphrase. The passphrase
+//! entered for a restore opens that backup only; it never changes the
+//! saved key for future exports.
 
 #[cfg(any(target_os = "android", test))]
 use std::time::{Duration, SystemTime};
@@ -26,10 +25,7 @@ use super::{
     backup::{self, Failure},
     clock, db, photos,
 };
-use crate::domain::{
-    backup::{self as sealed, MIN_PASSPHRASE},
-    backup_bundle::Bundle,
-};
+use crate::domain::{backup as sealed, backup_bundle::Bundle};
 
 /// Desktop handoff folder and the location used by earlier Android builds.
 const DIR: &str = "exports";
@@ -75,22 +71,9 @@ async fn export_dir() -> Result<PathBuf, Failure> {
     }
 }
 
-/// The passphrase a file operation uses: the one `typed`, else the kept
-/// one; [`Failure::NoPassphrase`] when neither is long enough.
-pub fn passphrase(typed: &str) -> Result<String, Failure> {
-    if typed.is_empty() {
-        return backup::kept_passphrase().ok_or(Failure::NoPassphrase);
-    }
-    if typed.chars().count() >= MIN_PASSPHRASE {
-        Ok(typed.to_owned())
-    } else {
-        Err(Failure::NoPassphrase)
-    }
-}
-
 /// Seals the database and optional photos into a handoff file.
-pub async fn export(typed: String, with_photos: bool) -> Result<Export, Failure> {
-    let passphrase = passphrase(&typed)?;
+pub async fn export(with_photos: bool) -> Result<Export, Failure> {
+    let passphrase = backup::kept_passphrase().ok_or(Failure::NoPassphrase)?;
     let previous = backup::claim().ok_or(Failure::Busy)?;
     let result = async {
         let folder = export_dir().await?;
@@ -126,9 +109,6 @@ pub async fn export(typed: String, with_photos: bool) -> Result<Export, Failure>
     }
     .await;
     backup::release(previous);
-    if result.is_ok() && !typed.is_empty() {
-        backup::keep_passphrase(typed);
-    }
     result
 }
 
@@ -287,13 +267,10 @@ pub(super) async fn safety_copy(passphrase: String) -> Result<String, Failure> {
 /// Stage one of restoring a backup file: open it with the typed (or kept) passphrase and
 /// dry-run it. Nothing changes; `backup::restore_previewed` finishes the restore.
 pub async fn preview(file: Vec<u8>, typed: String) -> Result<backup::Preview, Failure> {
-    let passphrase = passphrase(&typed)?;
+    let passphrase = backup::restore_key(&typed)?;
     let previous = backup::claim().ok_or(Failure::Busy)?;
     let result = backup::open_preview(file, passphrase).await;
     backup::release(previous);
-    if result.is_ok() && !typed.is_empty() && backup::kept_passphrase().is_none() {
-        backup::keep_passphrase(typed);
-    }
     result
 }
 

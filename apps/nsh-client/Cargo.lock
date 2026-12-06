@@ -2457,6 +2457,7 @@ dependencies = [
 name = "navi-extensions"
 version = "0.1.0"
 dependencies = [
+ "jiff",
  "quickjs-jit",
  "serde",
  "serde_json",

@@ -488,7 +488,7 @@ pub fn spending_section(
 }
 
 pub fn spending_page(from: Day, to: Day, category: Option<String>, currency: Currency) -> NavPage {
-    let edit = signal(None::<String>);
+    let edit = crate::pages::finance::record_signal();
     let shown = signal(50usize);
     let title = category
         .as_deref()
@@ -628,7 +628,6 @@ pub fn spending_page(from: Day, to: Day, category: Option<String>, currency: Cur
                                 })
                             })),
                     ),
-                )
-                .child(super::finance::finance_editor(edit)),
+                ),
         )
 }

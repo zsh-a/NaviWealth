@@ -6,11 +6,7 @@ use std::{
     collections::{HashMap, HashSet},
     io::{self, Write},
     path::{Path, PathBuf},
-    rc::Rc,
-    sync::{
-        Arc, Mutex, MutexGuard,
-        atomic::{AtomicU64, Ordering},
-    },
+    sync::{Arc, Mutex, MutexGuard},
 };
 
 use base64::Engine;
@@ -363,7 +359,6 @@ pub fn sweep_orphans() {
     };
     let mut referenced = super::meals::photo_names();
     referenced.extend(super::favorites::photo_names());
-    referenced.extend(super::pending::photo_names());
     referenced.extend(super::capture::photo_names());
     match super::db::with(super::assistant_store::photo_names) {
         Some(Ok(names)) => referenced.extend(names),
@@ -485,38 +480,6 @@ pub async fn load(names: Vec<String>) {
             });
         }
     }
-}
-
-/// Picked photos waiting for the page that prepares them, by capture id.
-#[derive(Clone, Default)]
-struct Captures(HashMap<u64, Rc<Vec<u8>>>);
-
-impl PartialEq for Captures {
-    fn eq(&self, _: &Self) -> bool {
-        false
-    }
-}
-
-fn captures() -> Signal<Captures> {
-    global::<Captures>()
-}
-
-static NEXT_CAPTURE: AtomicU64 = AtomicU64::new(1);
-
-/// Holds picked `bytes` for the review page and gives its capture id.
-pub fn hold(bytes: Vec<u8>) -> u64 {
-    let id = NEXT_CAPTURE.fetch_add(1, Ordering::Relaxed);
-    captures().update(|held| {
-        held.0.insert(id, Rc::new(bytes));
-    });
-    id
-}
-
-/// Takes the picked bytes of capture `id`.
-pub fn take(id: u64) -> Option<Rc<Vec<u8>>> {
-    let mut taken = None;
-    captures().update(|held| taken = held.0.remove(&id));
-    taken
 }
 
 #[cfg(test)]

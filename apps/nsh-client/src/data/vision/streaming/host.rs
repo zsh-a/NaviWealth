@@ -1,14 +1,14 @@
 //! Development HTTP relay: use the real provider codec with NSH's configured
 //! headless network. It never decodes or manufactures model output.
-use super::{CancelOnDrop, Progress, VisionFailure};
+use super::{CancelOnDrop, HostRequest, VisionFailure};
 use futures::{channel::mpsc::UnboundedSender, channel::oneshot};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 
 pub(super) async fn relay(
     config: &mut navi_assistant::Config,
-    send: UnboundedSender<Progress>,
+    send: UnboundedSender<HostRequest>,
 ) -> Result<CancelOnDrop, VisionFailure> {
-    let failure = || VisionFailure::Offline("Host model transport unavailable".into());
+    let failure = || VisionFailure::Offline;
     let base = url::Url::parse(&config.base_url).map_err(|_| failure())?;
     let origin = base[..url::Position::BeforePath].to_owned();
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
@@ -20,7 +20,7 @@ pub(super) async fn relay(
         base.path()
     );
     let task = tokio::spawn(async move {
-        // Recognition performs exactly one request; no retry or redirects.
+        // The adapter performs exactly one request; no retry or redirects.
         let Ok((socket, _)) = listener.accept().await else {
             return;
         };
@@ -72,7 +72,7 @@ pub(super) async fn relay(
         }
         let (reply, receive) = oneshot::channel();
         if send
-            .unbounded_send(Progress::Http {
+            .unbounded_send(HostRequest {
                 request: request.body(body),
                 reply,
             })

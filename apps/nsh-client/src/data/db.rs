@@ -48,7 +48,7 @@ const MIGRATIONS: &[&str] = &[
         used_at_ms INTEGER NOT NULL,
         body TEXT NOT NULL
     );",
-    // 5: recognition drafts (`domain::pending`); not in backups.
+    // 5: recognition drafts (`domain::legacy_meal`); not in backups.
     "CREATE TABLE meal_drafts (
         id TEXT PRIMARY KEY NOT NULL,
         created_at_ms INTEGER NOT NULL,
@@ -134,6 +134,43 @@ const MIGRATIONS: &[&str] = &[
     "SELECT 1;",
     // 27: retry can keep its superseded native turn outside model replay.
     "SELECT 1;",
+    // 28: reviewed extension packages, grants, private state and bounded audit.
+    // The experimental feature previously created its grant and state tables
+    // on first use; retain those rows when upgrading.
+    "CREATE TABLE IF NOT EXISTS ext_grants (ext TEXT NOT NULL, permission TEXT NOT NULL, granted INTEGER NOT NULL, PRIMARY KEY (ext, permission));
+     CREATE TABLE IF NOT EXISTS ext_state (ext TEXT PRIMARY KEY, enabled INTEGER NOT NULL);
+     CREATE TABLE ext_packages (ext TEXT PRIMARY KEY NOT NULL, body TEXT);
+     CREATE TABLE ext_storage (ext TEXT PRIMARY KEY NOT NULL, body TEXT NOT NULL);
+     CREATE TABLE ext_audit (ext TEXT NOT NULL, at INTEGER NOT NULL, event TEXT NOT NULL);",
+    // 29: declarative extension-owned records, including the original typed
+    // kind with its value and local date.
+    "CREATE TABLE ext_events (id TEXT PRIMARY KEY NOT NULL, ext TEXT NOT NULL, body TEXT NOT NULL);
+     CREATE INDEX ext_events_by_owner ON ext_events(ext);",
+    // 30: immutable reviewed package history, and host-owned event kind
+    // configuration separate from script-writable namespace storage.
+    "CREATE TABLE ext_versions (ext TEXT NOT NULL, version TEXT NOT NULL, body TEXT NOT NULL, archived_at_ms INTEGER NOT NULL, PRIMARY KEY(ext,version));
+     CREATE TABLE ext_event_kinds (ext TEXT NOT NULL, id TEXT NOT NULL, body TEXT NOT NULL, PRIMARY KEY(ext,id));",
+    // 31: host-owned suggestion dismissals; also gates typed assistant
+    // extension proposals/receipts and externally parsed import drafts.
+    "CREATE TABLE ext_dismissals (ext TEXT NOT NULL, key TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY(ext,key));",
+    // 32: exact reader/provider grants and typed event review/control packages.
+    "CREATE TABLE ext_pair_grants (reader TEXT NOT NULL, provider TEXT NOT NULL, body TEXT NOT NULL, granted INTEGER NOT NULL, PRIMARY KEY(reader,provider));",
+    // 33: inert import-hook suggestions and typed non-view capabilities.
+    // Exact committed-row identity must disappear atomically with an Undo
+    // or a later ledger edit, even before the reactive UI refreshes.
+    "CREATE TABLE ext_import_hook_batches (ext TEXT NOT NULL, receipt TEXT NOT NULL, body TEXT NOT NULL, PRIMARY KEY(ext,receipt));
+     CREATE TRIGGER ext_hook_tx_deleted AFTER DELETE ON finance_transactions BEGIN
+       DELETE FROM ext_import_hook_batches WHERE EXISTS(SELECT 1 FROM json_each(CASE WHEN json_valid(body) THEN body ELSE '{}' END,'$.rows') AS item WHERE json_extract(CASE WHEN item.type='object' THEN item.value ELSE '{}' END,'$.id')=OLD.id);
+     END;
+     CREATE TRIGGER ext_hook_tx_edited AFTER UPDATE ON finance_transactions BEGIN
+       DELETE FROM ext_import_hook_batches WHERE EXISTS(SELECT 1 FROM json_each(CASE WHEN json_valid(body) THEN body ELSE '{}' END,'$.rows') AS item WHERE json_extract(CASE WHEN item.type='object' THEN item.value ELSE '{}' END,'$.id')=OLD.id);
+     END;
+     CREATE TRIGGER ext_hook_posting_deleted AFTER DELETE ON finance_postings BEGIN
+       DELETE FROM ext_import_hook_batches WHERE EXISTS(SELECT 1 FROM json_each(CASE WHEN json_valid(body) THEN body ELSE '{}' END,'$.rows') AS item WHERE json_extract(CASE WHEN item.type='object' THEN item.value ELSE '{}' END,'$.id')=OLD.transaction_id);
+     END;
+     CREATE TRIGGER ext_hook_posting_edited AFTER UPDATE ON finance_postings BEGIN
+       DELETE FROM ext_import_hook_batches WHERE EXISTS(SELECT 1 FROM json_each(CASE WHEN json_valid(body) THEN body ELSE '{}' END,'$.rows') AS item WHERE json_extract(CASE WHEN item.type='object' THEN item.value ELSE '{}' END,'$.id')=OLD.transaction_id);
+     END;",
 ];
 
 #[derive(Clone, Default)]
@@ -201,6 +238,20 @@ const HEALTH_TABLES: &[(&str, &str)] = &[
     ("body_metrics", "day, body, fetched_at_ms"),
     ("scale_measurements", "day, session_id, body"),
 ];
+
+const EXTENSION_TABLES: &[(&str, &str)] = &[
+    ("ext_grants", "ext, permission, granted"),
+    ("ext_state", "ext, enabled"),
+    ("ext_packages", "ext, body"),
+    ("ext_storage", "ext, body"),
+    ("ext_audit", "ext, at, event"),
+];
+const EVENT_TABLE: (&str, &str) = ("ext_events", "id, ext, body");
+const VERSION_TABLE: (&str, &str) = ("ext_versions", "ext, version, body, archived_at_ms");
+const OWNER_KIND_TABLE: (&str, &str) = ("ext_event_kinds", "ext, id, body");
+const DISMISSAL_TABLE: (&str, &str) = ("ext_dismissals", "ext, key, at");
+const PAIR_TABLE: (&str, &str) = ("ext_pair_grants", "reader, provider, body, granted");
+const HOOK_TABLE: (&str, &str) = ("ext_import_hook_batches", "ext, receipt, body");
 
 /// Why a restore was refused; nothing changed.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -376,30 +427,33 @@ pub fn current_contents() -> Option<Contents> {
     with(|c| contents_of(c).ok()).flatten()
 }
 
-/// A dry run of a restore: the backup database is checked, migrated and validated on a scratch
-/// copy exactly as a restore would, and its contents counted. Nothing on the device changes.
+/// Dry run the actual replacement on a disposable SQLite copy of the current
+/// database. This exercises migration, integrity, version, merges and destination
+/// constraints without attaching or writing the incoming backup to live data.
 pub fn inspect(file: &[u8]) -> Result<Contents, RestoreError> {
-    let temp = scratch("restore").map_err(|_| RestoreError::Storage)?;
-    fs::write(&temp.path, file).map_err(|_| RestoreError::Storage)?;
-    let mut restored = Connection::open(&temp.path).map_err(|_| RestoreError::Unreadable)?;
-    restored
-        .pragma_update(None, "trusted_schema", false)
-        .map_err(|_| RestoreError::Unreadable)?;
-    let ok: String = restored
-        .query_row("PRAGMA integrity_check", [], |r| r.get(0))
-        .map_err(|_| RestoreError::Unreadable)?;
-    let version: u32 = restored
-        .pragma_query_value(None, "user_version", |r| r.get(0))
-        .map_err(|_| RestoreError::Unreadable)?;
-    if ok != "ok" || version == 0 {
-        return Err(RestoreError::Unreadable);
-    }
-    if version > SCHEMA {
-        return Err(RestoreError::Newer);
-    }
-    migrate(&mut restored).map_err(|_| RestoreError::Unreadable)?;
-    validate_restored(&restored).map_err(|_| RestoreError::Unreadable)?;
-    contents_of(&restored).map_err(|_| RestoreError::Unreadable)
+    let source = scratch("restore").map_err(|_| RestoreError::Storage)?;
+    fs::write(&source.path, file).map_err(|_| RestoreError::Storage)?;
+    // The paired scratch uses the same process/file lock. Both names are
+    // recognized by the startup sweeper after an interrupted verification.
+    let candidate = Scratch {
+        path: source
+            .path
+            .with_file_name(format!("snapshot-{}.sqlite", std::process::id())),
+        _lock: source
+            ._lock
+            .try_clone()
+            .map_err(|_| RestoreError::Storage)?,
+    };
+    candidate.remove_files();
+    with(|current| {
+        current
+            .execute("VACUUM INTO ?1", [candidate.path.to_string_lossy()])
+            .map_err(|_| RestoreError::Storage)?;
+        let destination = Connection::open(&candidate.path).map_err(|_| RestoreError::Storage)?;
+        restore_file_with_photos(&destination, &source.path, &Default::default())?;
+        contents_of(&destination).map_err(|_| RestoreError::Storage)
+    })
+    .ok_or(RestoreError::Storage)?
 }
 
 /// Where the safety copy taken before a restore is kept: the app's private storage.
@@ -439,6 +493,23 @@ fn restore_file_with_photos(
     super::assistant_store::prune_unlinked_drafts(&restored)
         .map_err(|_| RestoreError::Unreadable)?;
     validate_restored(&restored).map_err(|_| RestoreError::Unreadable)?;
+    if (28..30).contains(&version) {
+        // Older extension backups do not carry every current namespace:
+        // retain event/owner-kind configuration and version history that
+        // their schema could not represent, before atomic replacement.
+        preserve_event_namespaces(connection, &restored, version)
+            .map_err(|_| RestoreError::Storage)?;
+    }
+    if (28..32).contains(&version) {
+        preserve_pair_namespaces(connection, &restored, version)
+            .map_err(|_| RestoreError::Unreadable)?;
+    }
+    if (28..30).contains(&version) {
+        preserve_extension_versions(connection, &restored).map_err(|_| RestoreError::Unreadable)?;
+    }
+    if (28..32).contains(&version) {
+        validate_extensions(&restored).map_err(|_| RestoreError::Unreadable)?;
+    }
     remap_photos(&restored, photos).map_err(|_| RestoreError::Unreadable)?;
     // Scale review drafts are never imported. Clearing the source first lets the
     // normal table replacement invalidate current drafts in the same transaction.
@@ -461,6 +532,23 @@ fn restore_file_with_photos(
         tables.extend_from_slice(super::assistant_store::TABLES);
         tables.push(("capture_drafts", "id, created_at_ms, body"));
     }
+    if version >= 28 {
+        tables.extend_from_slice(EXTENSION_TABLES);
+        tables.push(VERSION_TABLE);
+        tables.push(PAIR_TABLE);
+    }
+    if version >= 29 {
+        tables.push(EVENT_TABLE);
+    }
+    if version >= 30 {
+        tables.push(OWNER_KIND_TABLE);
+    }
+    if version >= 31 {
+        tables.push(DISMISSAL_TABLE);
+    }
+    // Older snapshots cannot identify pending receipt-bound hook candidates.
+    // Clear them on every restore unless the verified source contains them.
+    tables.push(HOOK_TABLE);
     navi_storage::replace_tables(connection, path, &tables).map_err(|error| {
         log::error!("db: restore failed: {error}");
         match error {
@@ -472,6 +560,214 @@ fn restore_file_with_photos(
             _ => RestoreError::Storage,
         }
     })
+}
+
+/// Old backups still restore ordinary extension state. Whole namespaces
+/// introduced by the newer event/owner-kind schema are merged on scratch.
+fn preserve_event_namespaces(
+    current: &Connection,
+    restored: &Connection,
+    version: u32,
+) -> rusqlite::Result<()> {
+    let mut ids = std::collections::BTreeSet::<String>::new();
+    if version == 28 {
+        let mut records = current.prepare("SELECT DISTINCT ext FROM ext_events")?;
+        for id in records.query_map([], |r| r.get::<_, String>(0))? {
+            ids.insert(id?);
+        }
+    }
+    let mut kinds = current.prepare("SELECT DISTINCT ext FROM ext_event_kinds")?;
+    for id in kinds.query_map([], |r| r.get::<_, String>(0))? {
+        ids.insert(id?);
+    }
+    let mut packages = current.prepare("SELECT ext,body FROM ext_packages")?;
+    for row in packages.query_map([], |r| {
+        Ok((r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?))
+    })? {
+        let (id, body) = row?;
+        if (version == 28 && id == "events" && body.is_none())
+            || body.as_deref().is_some_and(|body| {
+                navi_extensions::Package::parse(body.as_bytes()).is_ok_and(|package| {
+                    package.manifest.owner_defined_kinds
+                        || (version == 28 && !package.manifest.record_kinds.is_empty())
+                })
+            })
+        {
+            ids.insert(id);
+        }
+    }
+    let tx = restored.unchecked_transaction()?;
+    // All table and column names are the fixed migration inventory; owner
+    // namespace values and copied cells are always bound parameters.
+    copy_extension_namespaces(
+        current,
+        &tx,
+        &ids,
+        &[EXTENSION_TABLES, &[EVENT_TABLE, OWNER_KIND_TABLE]].concat(),
+    )?;
+    tx.commit()
+}
+
+fn copy_extension_namespaces(
+    current: &Connection,
+    tx: &Connection,
+    ids: &std::collections::BTreeSet<String>,
+    tables: &[(&str, &str)],
+) -> rusqlite::Result<()> {
+    use rusqlite::types::Value;
+    for id in ids {
+        for (table, columns) in tables {
+            let mut query =
+                current.prepare(&format!("SELECT {columns} FROM {table} WHERE ext=?1"))?;
+            let width = query.column_count();
+            let rows = query.query_map([&id], |r| {
+                (0..width)
+                    .map(|i| r.get::<_, Value>(i))
+                    .collect::<rusqlite::Result<Vec<_>>>()
+            })?;
+            tx.execute(&format!("DELETE FROM {table} WHERE ext=?1"), [&id])?;
+            let insert = format!(
+                "INSERT INTO {table}({columns}) VALUES({})",
+                vec!["?"; width].join(",")
+            );
+            for row in rows {
+                tx.execute(&insert, rusqlite::params_from_iter(row?))?;
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Backups made before pair grants existed cannot re-enable an earlier
+/// provider or replace a reader's declared scope. Keep these entire linked
+/// namespaces and decisions while restoring all unrelated data normally.
+fn preserve_pair_namespaces(
+    current: &Connection,
+    restored: &Connection,
+    version: u32,
+) -> rusqlite::Result<()> {
+    let mut query = current.prepare("SELECT reader,provider,body,granted FROM ext_pair_grants")?;
+    let rows = query
+        .query_map([], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?,
+                r.get::<_, bool>(3)?,
+            ))
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    let ids = rows
+        .iter()
+        .flat_map(|(reader, provider, _, _)| [reader.clone(), provider.clone()])
+        .collect::<std::collections::BTreeSet<_>>();
+    let mut tables = EXTENSION_TABLES.to_vec();
+    tables.extend([EVENT_TABLE, OWNER_KIND_TABLE]);
+    if version >= 30 {
+        tables.push(VERSION_TABLE);
+    }
+    if version >= 31 {
+        tables.push(DISMISSAL_TABLE);
+    }
+    let tx = restored.unchecked_transaction()?;
+    copy_extension_namespaces(current, &tx, &ids, &tables)?;
+    tx.execute("DELETE FROM ext_pair_grants", [])?;
+    for row in rows {
+        tx.execute(
+            "INSERT INTO ext_pair_grants VALUES(?1,?2,?3,?4)",
+            rusqlite::params![row.0, row.1, row.2, row.3],
+        )?;
+    }
+    tx.commit()
+}
+
+/// Preserve reviewed revisions through pre-v30 restores. If an older backup
+/// selects a former current version, retain the revision it replaces and
+/// remove the selected exact revision from the archive. A conflicting reused
+/// version label is never silently overwritten.
+fn preserve_extension_versions(
+    current: &Connection,
+    restored: &Connection,
+) -> rusqlite::Result<()> {
+    use navi_extensions::Package;
+    use rusqlite::OptionalExtension;
+    fn packages(c: &Connection) -> rusqlite::Result<std::collections::BTreeMap<String, Package>> {
+        let mut q = c.prepare("SELECT ext,body FROM ext_packages WHERE body IS NOT NULL")?;
+        let mut result = std::collections::BTreeMap::new();
+        for row in q.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))? {
+            let (id, body) = row?;
+            let package =
+                Package::parse(body.as_bytes()).map_err(|_| rusqlite::Error::InvalidQuery)?;
+            if package.manifest.id != id {
+                return Err(rusqlite::Error::InvalidQuery);
+            }
+            result.insert(id, package);
+        }
+        Ok(result)
+    }
+    let previous = packages(current)?;
+    let selected = packages(restored)?;
+    let tx = restored.unchecked_transaction()?;
+    let mut history =
+        current.prepare("SELECT ext,version,body,archived_at_ms FROM ext_versions")?;
+    for row in history.query_map([], |r| {
+        Ok((
+            r.get::<_, String>(0)?,
+            r.get::<_, String>(1)?,
+            r.get::<_, String>(2)?,
+            r.get::<_, i64>(3)?,
+        ))
+    })? {
+        let (id, version, body, at) = row?;
+        tx.execute(
+            "INSERT INTO ext_versions VALUES(?1,?2,?3,?4)",
+            rusqlite::params![id, version, body, at],
+        )?;
+    }
+    for (id, package) in &previous {
+        if selected
+            .get(id)
+            .is_some_and(|next| next.manifest.version == package.manifest.version)
+        {
+            if selected.get(id) != Some(package) {
+                return Err(rusqlite::Error::InvalidQuery);
+            }
+            continue;
+        }
+        let body = package
+            .encode()
+            .map_err(|_| rusqlite::Error::InvalidQuery)?;
+        tx.execute(
+            "INSERT INTO ext_versions VALUES(?1,?2,?3,?4)",
+            rusqlite::params![
+                id,
+                package.manifest.version,
+                body,
+                jiff::Timestamp::now().as_millisecond()
+            ],
+        )?;
+    }
+    for (id, package) in &selected {
+        let archived: Option<String> = tx
+            .query_row(
+                "SELECT body FROM ext_versions WHERE ext=?1 AND version=?2",
+                rusqlite::params![id, package.manifest.version],
+                |r| r.get(0),
+            )
+            .optional()?;
+        if let Some(body) = archived {
+            let prior =
+                Package::parse(body.as_bytes()).map_err(|_| rusqlite::Error::InvalidQuery)?;
+            if prior != *package {
+                return Err(rusqlite::Error::InvalidQuery);
+            }
+            tx.execute(
+                "DELETE FROM ext_versions WHERE ext=?1 AND version=?2",
+                rusqlite::params![id, package.manifest.version],
+            )?;
+        }
+    }
+    tx.commit()
 }
 
 /// Photo names are storage references, not meal identities. Repoint only the
@@ -524,6 +820,314 @@ fn remap_photos(
 
 /// Reject malformed records before replacing anything, using the same health
 /// contracts as normal loading and confirmed writes.
+fn validate_extensions(connection: &Connection) -> Result<(), String> {
+    let check = || -> rusqlite::Result<()> {
+        use navi_extensions::{
+            MAX_STORAGE, OwnerKind, Package, StoredEvent, is_owner_kind_id, valid_extension_id,
+        };
+        let mut manifests = std::collections::HashMap::new();
+        let mut q = connection.prepare("SELECT ext, body FROM ext_packages")?;
+        for row in q.query_map([], |r| {
+            Ok((r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?))
+        })? {
+            let (id, body) = row?;
+            if !valid_extension_id(&id) {
+                return Err(rusqlite::Error::InvalidQuery);
+            }
+            if let Some(body) = body {
+                let package =
+                    Package::parse(body.as_bytes()).map_err(|_| rusqlite::Error::InvalidQuery)?;
+                if package.manifest.id != id {
+                    return Err(rusqlite::Error::InvalidQuery);
+                }
+                manifests.insert(id, package.manifest);
+            }
+        }
+        navi_extensions::check_dependency_graph(manifests.values())
+            .map_err(|_| rusqlite::Error::InvalidQuery)?;
+        let mut pairs =
+            connection.prepare("SELECT reader,provider,body,granted FROM ext_pair_grants")?;
+        let mut pair_count = 0usize;
+        let mut pair_ids = std::collections::HashSet::new();
+        for row in pairs.query_map([], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?,
+                r.get::<_, i64>(3)?,
+            ))
+        })? {
+            let (reader, provider, body, granted) = row?;
+            let dep: navi_extensions::Dependency =
+                serde_json::from_str(&body).map_err(|_| rusqlite::Error::InvalidQuery)?;
+            if dep.provider != provider
+                || !matches!(granted, 0 | 1)
+                || dep.check(&reader).is_err()
+                || manifests
+                    .get(&reader)
+                    .is_none_or(|manifest| !manifest.dependencies.contains(&dep))
+                || (granted == 1 && !manifests.contains_key(&provider))
+                || !pair_ids.insert((reader, provider))
+            {
+                return Err(rusqlite::Error::InvalidQuery);
+            }
+            pair_count += 1;
+        }
+        if pair_count
+            != manifests
+                .values()
+                .map(|manifest| manifest.dependencies.len())
+                .sum::<usize>()
+        {
+            return Err(rusqlite::Error::InvalidQuery);
+        }
+        let hook_count: i64 =
+            connection.query_row("SELECT count(*) FROM ext_import_hook_batches", [], |r| {
+                r.get(0)
+            })?;
+        if hook_count > 0 {
+            let journal = navi_finance::repository::transactions(connection)
+                .map_err(|_| rusqlite::Error::InvalidQuery)?;
+            let mut hook_batches =
+                connection.prepare("SELECT ext,receipt,body FROM ext_import_hook_batches")?;
+            let mut counts = std::collections::HashMap::<String, usize>::new();
+            let mut seen = std::collections::HashSet::new();
+            for row in hook_batches.query_map([], |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, String>(2)?,
+                ))
+            })? {
+                let (ext, receipt, body) = row?;
+                if !valid_extension_id(&ext)
+                    || !navi_extensions::valid_hook_receipt(&receipt)
+                    || body.len() > navi_extensions::MAX_HOOK_BATCH_BYTES
+                    || !seen.insert((ext.clone(), receipt))
+                {
+                    return Err(rusqlite::Error::InvalidQuery);
+                }
+                let batch: navi_extensions::StoredHookBatch =
+                    serde_json::from_str(&body).map_err(|_| rusqlite::Error::InvalidQuery)?;
+                batch.check().map_err(|_| rusqlite::Error::InvalidQuery)?;
+                let count = counts.entry(ext.clone()).or_default();
+                *count += 1;
+                let active:bool=connection.query_row("SELECT EXISTS(SELECT 1 FROM ext_state WHERE ext=?1 AND enabled=1) AND EXISTS(SELECT 1 FROM ext_grants WHERE ext=?1 AND permission='read-finance' AND granted=1) AND EXISTS(SELECT 1 FROM ext_grants WHERE ext=?1 AND permission='import-hook' AND granted=1)",[&ext],|r|r.get(0))?;
+                if *count > navi_extensions::MAX_HOOK_BATCHES
+                    || !active
+                    || manifests
+                        .get(&ext)
+                        .is_none_or(|m| !m.import_committed || m.version != batch.version)
+                    || !super::ext_hook_contract::current_rows(&journal, &batch.rows)
+                {
+                    return Err(rusqlite::Error::InvalidQuery);
+                }
+            }
+        }
+        let mut q = connection.prepare("SELECT ext,body FROM ext_storage")?;
+        for row in q.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))? {
+            let (id, body) = row?;
+            if !valid_extension_id(&id)
+                || body.len() > MAX_STORAGE
+                || serde_json::from_str::<serde_json::Map<String, serde_json::Value>>(&body)
+                    .is_err()
+            {
+                return Err(rusqlite::Error::InvalidQuery);
+            }
+        }
+        let invalid: bool = connection.query_row(
+            "SELECT EXISTS(SELECT 1 FROM ext_state WHERE enabled NOT IN (0,1) OR enabled IS NULL)
+                 OR EXISTS(SELECT 1 FROM ext_grants WHERE granted NOT IN (0,1) OR granted IS NULL OR permission IS NULL OR permission NOT IN ('read-finance','publish-facts','write-events','read-health','import-file','read-holdings','model-calls','import-hook','enrich-statement','assistant-tools'))
+                 OR EXISTS(SELECT ext FROM ext_audit GROUP BY ext HAVING count(*) > 20)
+                 OR EXISTS(SELECT ext FROM ext_event_kinds GROUP BY ext HAVING count(*) > 24)",
+            [], |r| r.get(0))?;
+        if invalid {
+            return Err(rusqlite::Error::InvalidQuery);
+        }
+        let mut namespaces = connection.prepare(
+            "SELECT ext FROM ext_state UNION SELECT ext FROM ext_grants UNION SELECT ext FROM ext_audit",
+        )?;
+        for id in namespaces.query_map([], |r| r.get::<_, String>(0))? {
+            if !valid_extension_id(&id?) {
+                return Err(rusqlite::Error::InvalidQuery);
+            }
+        }
+        let mut audit = connection.prepare("SELECT at,event FROM ext_audit")?;
+        for row in audit.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))? {
+            let (at, event) = row?;
+            if at < 0
+                || !matches!(
+                    event.as_str(),
+                    "contract-passed"
+                        | "contract-failed"
+                        | "ran"
+                        | "storage-failed"
+                        | "runtime-disabled"
+                        | "run-failed"
+                        | "enabled"
+                        | "disabled"
+                        | "grant-added"
+                        | "grant-revoked"
+                        | "installed"
+                        | "uninstalled"
+                        | "event-recorded"
+                        | "event-removed"
+                        | "event-restored"
+                        | "updated"
+                        | "rolled-back"
+                        | "event-kind-added"
+                        | "event-kind-updated"
+                        | "suggestion-dismissed"
+                        | "statement-parsed"
+                        | "statement-parse-failed"
+                        | "pair-granted"
+                        | "pair-revoked"
+                        | "control-changed"
+                        | "model-review-requested"
+                        | "model-review-discarded"
+                        | "model-review-failed"
+                        | "model-review-completed"
+                        | "import-hook-ran"
+                        | "import-hook-failed"
+                        | "import-hook-updated"
+                        | "import-hook-ignored"
+                        | "statement-enriched"
+                        | "statement-enrichment-failed"
+                        | "statement-enrichment-applied"
+                        | "assistant-tool-requested"
+                        | "assistant-tool-ran"
+                        | "assistant-tool-failed"
+                        | "assistant-tool-discarded"
+                )
+            {
+                return Err(rusqlite::Error::InvalidQuery);
+            }
+        }
+        let too_many: bool = connection.query_row(
+            "SELECT EXISTS(SELECT ext FROM ext_dismissals GROUP BY ext HAVING count(*)>128)",
+            [],
+            |r| r.get(0),
+        )?;
+        if too_many {
+            return Err(rusqlite::Error::InvalidQuery);
+        }
+        let mut dismissals = connection.prepare("SELECT ext,key,at FROM ext_dismissals")?;
+        for row in dismissals.query_map([], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, i64>(2)?,
+            ))
+        })? {
+            let (ext, key, at) = row?;
+            if !valid_extension_id(&ext)
+                || key.is_empty()
+                || key.len() > 120
+                || key.chars().any(char::is_control)
+                || at < 0
+                || jiff::Timestamp::from_millisecond(at).is_err()
+            {
+                return Err(rusqlite::Error::InvalidQuery);
+            }
+        }
+        let mut versions =
+            connection.prepare("SELECT ext,version,body,archived_at_ms FROM ext_versions")?;
+        let mut seen = std::collections::HashSet::new();
+        for row in versions.query_map([], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?,
+                r.get::<_, i64>(3)?,
+            ))
+        })? {
+            let (ext, version, body, at) = row?;
+            let package =
+                Package::parse(body.as_bytes()).map_err(|_| rusqlite::Error::InvalidQuery)?;
+            if package.manifest.id != ext
+                || package.manifest.version != version
+                || at < 0
+                || jiff::Timestamp::from_millisecond(at).is_err()
+                || manifests.get(&ext).is_some_and(|m| m.version == version)
+                || !seen.insert((ext, version))
+            {
+                return Err(rusqlite::Error::InvalidQuery);
+            }
+        }
+        let mut kinds = connection.prepare("SELECT ext,id,body FROM ext_event_kinds")?;
+        let mut owner_kinds = std::collections::HashMap::new();
+        let mut counts = std::collections::HashMap::<String, (usize, usize)>::new();
+        for row in kinds.query_map([], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?,
+            ))
+        })? {
+            let (ext, id, body) = row?;
+            if !valid_extension_id(&ext) || body.len() > 8192 {
+                return Err(rusqlite::Error::InvalidQuery);
+            }
+            let kind: OwnerKind =
+                serde_json::from_str(&body).map_err(|_| rusqlite::Error::InvalidQuery)?;
+            kind.check().map_err(|_| rusqlite::Error::InvalidQuery)?;
+            if kind.kind.id != id
+                || manifests.get(&ext).is_some_and(|manifest| {
+                    manifest
+                        .record_kinds
+                        .iter()
+                        .any(|k| k.id == id && k.value != kind.kind.value)
+                })
+            {
+                return Err(rusqlite::Error::InvalidQuery);
+            }
+            let count = counts.entry(ext.clone()).or_default();
+            if kind.custom {
+                count.0 += 1;
+            } else {
+                count.1 += 1;
+            }
+            if count.0 > 12 || count.1 > 12 || owner_kinds.insert((ext, id), kind).is_some() {
+                return Err(rusqlite::Error::InvalidQuery);
+            }
+        }
+        let mut records = connection.prepare("SELECT id,ext,body FROM ext_events")?;
+        for row in records.query_map([], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?,
+            ))
+        })? {
+            let (id, ext, body) = row?;
+            if body.len() > 8192 {
+                return Err(rusqlite::Error::InvalidQuery);
+            }
+            let event: StoredEvent =
+                serde_json::from_str(&body).map_err(|_| rusqlite::Error::InvalidQuery)?;
+            event.check().map_err(|_| rusqlite::Error::InvalidQuery)?;
+            let owner = owner_kinds.get(&(ext.clone(), event.kind.id.clone()));
+            if event.id != id
+                || event.extension_id != ext
+                || event.day.parse::<crate::domain::meal::Day>().is_err()
+                || jiff::Timestamp::from_millisecond(event.at_ms).is_err()
+                || manifests.get(&ext).is_some_and(|manifest| {
+                    manifest
+                        .record_kinds
+                        .iter()
+                        .any(|k| k.id == event.kind.id && k.value != event.kind.value)
+                })
+                || owner.is_some_and(|kind| kind.kind.value != event.kind.value)
+                || (is_owner_kind_id(&event.kind.id) && owner.is_none())
+            {
+                return Err(rusqlite::Error::InvalidQuery);
+            }
+        }
+        Ok(())
+    };
+    check().map_err(|e| e.to_string())
+}
+
 fn validate_restored(connection: &Connection) -> Result<(), String> {
     use crate::domain::weight::valid_kg;
     for (table, columns) in HEALTH_TABLES
@@ -531,6 +1135,8 @@ fn validate_restored(connection: &Connection) -> Result<(), String> {
         .chain(navi_finance::repository::TABLES)
         .chain(super::assistant_store::TABLES)
         .chain(&[("capture_drafts", "id, created_at_ms, body")])
+        .chain(EXTENSION_TABLES)
+        .chain(&[EVENT_TABLE, VERSION_TABLE, OWNER_KIND_TABLE])
     {
         let kind: String = connection
             .query_row(
@@ -546,6 +1152,7 @@ fn validate_restored(connection: &Connection) -> Result<(), String> {
             .prepare(&format!("SELECT {columns} FROM {table} LIMIT 0"))
             .map_err(|e| e.to_string())?;
     }
+    validate_extensions(connection)?;
     let read = || -> rusqlite::Result<()> {
         let mut statement = connection.prepare("SELECT day, kg, logged_at_ms FROM weights")?;
         let rows = statement.query_map([], |row| {
@@ -620,6 +1227,667 @@ pub fn with<R>(f: impl FnOnce(&Connection) -> R) -> Option<R> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn extension_backup_roundtrip_and_invalid_storage_are_atomic() {
+        let source = navi_storage::memory(MIGRATIONS).unwrap();
+        let body = r#"{"manifest":{"id":"plugin","name":"Example","version":"1.0.0","api":"1","slots":["today-cards"]},"script":"function today() { return {}; }"}"#;
+        source
+            .execute("INSERT INTO ext_packages VALUES('plugin',?1)", [body])
+            .unwrap();
+        source
+            .execute_batch(
+                "INSERT INTO ext_state VALUES('plugin',1);
+            INSERT INTO ext_storage VALUES('plugin','{\"counter\":4}');
+            INSERT INTO ext_audit VALUES('plugin',1,'installed');",
+            )
+            .unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("extensions.sqlite");
+        snapshot_file(&source, &path).unwrap();
+        let current = navi_storage::memory(MIGRATIONS).unwrap();
+        restore_file(&current, &path).unwrap();
+        let storage = |connection: &Connection| {
+            connection
+                .query_row("SELECT body FROM ext_storage WHERE ext='plugin'", [], |r| {
+                    r.get::<_, String>(0)
+                })
+                .unwrap()
+        };
+        assert_eq!(storage(&current), r#"{"counter":4}"#);
+        assert_eq!(
+            current
+                .query_row(
+                    "SELECT body FROM ext_packages WHERE ext='plugin'",
+                    [],
+                    |r| r.get::<_, String>(0)
+                )
+                .unwrap(),
+            body
+        );
+
+        let corrupt = Connection::open(&path).unwrap();
+        corrupt
+            .execute("UPDATE ext_storage SET body='[]'", [])
+            .unwrap();
+        assert_eq!(restore_file(&current, &path), Err(RestoreError::Unreadable));
+        assert_eq!(storage(&current), r#"{"counter":4}"#);
+        corrupt
+            .execute_batch("UPDATE ext_storage SET body='{}'; UPDATE ext_packages SET body=json_set(body,'$.manifest.api','unsupported');")
+            .unwrap();
+        assert_eq!(restore_file(&current, &path), Err(RestoreError::Unreadable));
+        assert_eq!(storage(&current), r#"{"counter":4}"#);
+        corrupt
+            .execute("UPDATE ext_packages SET body=?1", [body])
+            .unwrap();
+        for (damage, repair) in [
+            (
+                "UPDATE ext_grants SET ext='../bad'",
+                "DELETE FROM ext_grants",
+            ),
+            (
+                "UPDATE ext_state SET ext='../bad'",
+                "UPDATE ext_state SET ext='plugin'",
+            ),
+            (
+                "UPDATE ext_audit SET ext='../bad'",
+                "UPDATE ext_audit SET ext='plugin'",
+            ),
+            (
+                "UPDATE ext_audit SET event='unknown'",
+                "UPDATE ext_audit SET event='installed'",
+            ),
+        ] {
+            // The grant table is empty in the primary fixture; a valid spare
+            // grant demonstrates the pre-v28 grant path and its namespace.
+            if damage.contains("ext_grants") {
+                corrupt
+                    .execute("INSERT INTO ext_grants VALUES('subs','read-finance',0)", [])
+                    .unwrap();
+            }
+            corrupt.execute_batch(damage).unwrap();
+            assert_eq!(restore_file(&current, &path), Err(RestoreError::Unreadable));
+            assert_eq!(storage(&current), r#"{"counter":4}"#);
+            corrupt.execute_batch(repair).unwrap();
+        }
+        corrupt
+            .execute_batch(
+                "WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM n WHERE x<20)
+             INSERT INTO ext_audit SELECT 'plugin',x,'ran' FROM n;",
+            )
+            .unwrap();
+        assert_eq!(restore_file(&current, &path), Err(RestoreError::Unreadable));
+        assert_eq!(storage(&current), r#"{"counter":4}"#);
+    }
+
+    #[test]
+    fn event_backups_preserve_typed_values_and_refuse_reinterpretation() {
+        use navi_extensions::{EventValue, Manifest, RecordKind, StoredEvent, ValueSpec};
+        let source = navi_storage::memory(MIGRATIONS).unwrap();
+        let event = StoredEvent {
+            id: "a".repeat(32),
+            extension_id: "events".into(),
+            extension_name: "General events".into(),
+            kind: RecordKind {
+                id: "coffee".into(),
+                name: "Coffee".into(),
+                value: ValueSpec::Quantity {
+                    unit: "cups".into(),
+                    step: 1,
+                },
+                pinned: true,
+            },
+            day: "2026-12-05".into(),
+            at_ms: 1_796_083_200_000,
+            value: EventValue::Quantity(2),
+        };
+        let body = serde_json::to_string(&event).unwrap();
+        source
+            .execute(
+                "INSERT INTO ext_events VALUES(?1,?2,?3)",
+                rusqlite::params![event.id, event.extension_id, body],
+            )
+            .unwrap();
+        // A retained event stays valid when its package is uninstalled.
+        source
+            .execute("INSERT INTO ext_packages VALUES('events',NULL)", [])
+            .unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("events.sqlite");
+        snapshot_file(&source, &path).unwrap();
+        let current = navi_storage::memory(MIGRATIONS).unwrap();
+        restore_file(&current, &path).unwrap();
+        let current_event = || {
+            current
+                .query_row("SELECT body FROM ext_events", [], |r| r.get::<_, String>(0))
+                .unwrap()
+        };
+        assert_eq!(current_event(), body);
+
+        let corrupt = Connection::open(&path).unwrap();
+        corrupt
+            .execute(
+                "UPDATE ext_events SET body=json_set(body,'$.value.value',0)",
+                [],
+            )
+            .unwrap();
+        assert_eq!(restore_file(&current, &path), Err(RestoreError::Unreadable));
+        assert_eq!(current_event(), body);
+        corrupt
+            .execute("UPDATE ext_events SET body=?1", [&body])
+            .unwrap();
+        // An active manifest cannot give the same kind id a different unit.
+        let manifest = Manifest::parse(r#"{"id":"events","name":"Events","version":"1","api":"1","slots":[],"permissions":["write-events"],"record_kinds":[{"id":"coffee","name":"Coffee","value":{"type":"quantity","unit":"ml","step":1}}]}"#).unwrap();
+        let package = navi_extensions::Package {
+            manifest,
+            script: String::new(),
+            samples: vec![],
+            import_samples: vec![],
+            hook_samples: vec![],
+            enrichment_samples: vec![],
+            tool_samples: vec![],
+        }
+        .encode()
+        .unwrap();
+        corrupt
+            .execute("UPDATE ext_packages SET body=?1", [&package])
+            .unwrap();
+        assert_eq!(restore_file(&current, &path), Err(RestoreError::Unreadable));
+        assert_eq!(current_event(), body);
+        // A pre-event backup does not erase records it never carried.
+        let old = navi_storage::memory(&MIGRATIONS[..28]).unwrap();
+        let old_path = dir.path().join("pre-events.sqlite");
+        snapshot_file(&old, &old_path).unwrap();
+        restore_file(&current, &old_path).unwrap();
+        assert_eq!(current_event(), body);
+        let marker: Option<String> = current
+            .query_row(
+                "SELECT body FROM ext_packages WHERE ext='events'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(
+            marker, None,
+            "an older backup must not reinstall a removed built-in"
+        );
+    }
+
+    #[test]
+    fn schema28_restore_keeps_new_event_namespaces_and_owner_grants_without_records() {
+        let current = navi_storage::memory(MIGRATIONS).unwrap();
+        let package = navi_extensions::Package::parse(navi_extensions::examples::GENERAL_EVENTS)
+            .unwrap()
+            .encode()
+            .unwrap();
+        current
+            .execute("INSERT INTO ext_packages VALUES('events',?1)", [&package])
+            .unwrap();
+        current
+            .execute_batch(
+                "INSERT INTO ext_state VALUES('events',0);
+            INSERT INTO ext_grants VALUES('events','write-events',0);
+            INSERT INTO ext_grants VALUES('events','publish-facts',0);
+            INSERT INTO ext_storage VALUES('events','{\"kept\":true}');
+            INSERT INTO ext_audit VALUES('events',1,'disabled');",
+            )
+            .unwrap();
+
+        let old = navi_storage::memory(&MIGRATIONS[..28]).unwrap();
+        let old_package = r#"{"manifest":{"id":"other","name":"Old extension","version":"1","api":"1","slots":["today-cards"]},"script":"function today() { return {}; }"}"#;
+        old.execute("INSERT INTO ext_packages VALUES('other',?1)", [old_package])
+            .unwrap();
+        old.execute("INSERT INTO ext_state VALUES('other',1)", [])
+            .unwrap();
+        let old_same_id = old_package.replace("\"other\"", "\"events\"");
+        old.execute(
+            "INSERT INTO ext_packages VALUES('events',?1)",
+            [&old_same_id],
+        )
+        .unwrap();
+        old.execute_batch(
+            "INSERT INTO ext_state VALUES('events',1);
+            INSERT INTO ext_grants VALUES('events','publish-facts',1);",
+        )
+        .unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("schema28.sqlite");
+        snapshot_file(&old, &path).unwrap();
+        restore_file(&current, &path).unwrap();
+        assert_eq!(
+            current
+                .query_row(
+                    "SELECT body FROM ext_packages WHERE ext='events'",
+                    [],
+                    |r| r.get::<_, String>(0)
+                )
+                .unwrap(),
+            package
+        );
+        assert!(
+            !current
+                .query_row(
+                    "SELECT enabled FROM ext_state WHERE ext='events'",
+                    [],
+                    |r| r.get::<_, bool>(0)
+                )
+                .unwrap()
+        );
+        assert_eq!(
+            current
+                .query_row(
+                    "SELECT count(*) FROM ext_grants WHERE ext='events' AND granted=0",
+                    [],
+                    |r| r.get::<_, i64>(0)
+                )
+                .unwrap(),
+            2
+        );
+        assert_eq!(
+            current
+                .query_row("SELECT body FROM ext_storage WHERE ext='events'", [], |r| r
+                    .get::<_, String>(0))
+                .unwrap(),
+            r#"{"kept":true}"#
+        );
+        assert_eq!(
+            current
+                .query_row("SELECT event FROM ext_audit WHERE ext='events'", [], |r| {
+                    r.get::<_, String>(0)
+                })
+                .unwrap(),
+            "disabled"
+        );
+        assert_eq!(
+            current
+                .query_row("SELECT body FROM ext_packages WHERE ext='other'", [], |r| r
+                    .get::<_, String>(0))
+                .unwrap(),
+            old_package
+        );
+    }
+
+    #[test]
+    fn extension_version_backup_roundtrip_and_older_restore_keep_revision_history() {
+        let current = navi_storage::memory(MIGRATIONS).unwrap();
+        let v1 = r#"{"manifest":{"id":"plugin","name":"Example","version":"1","api":"1","slots":["today-cards"]},"script":"function today() { return {}; }"}"#;
+        let v2 = v1.replace("\"version\":\"1\"", "\"version\":\"2\"");
+        current
+            .execute("INSERT INTO ext_packages VALUES('plugin',?1)", [&v2])
+            .unwrap();
+        current
+            .execute("INSERT INTO ext_versions VALUES('plugin','1',?1,1)", [v1])
+            .unwrap();
+        current
+            .execute(
+                "INSERT INTO ext_storage VALUES('plugin','{\"kept\":true}')",
+                [],
+            )
+            .unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("schema30.sqlite");
+        snapshot_file(&current, &path).unwrap();
+        let target = navi_storage::memory(MIGRATIONS).unwrap();
+        restore_file(&target, &path).unwrap();
+        let versions = |db: &Connection| {
+            let active: String = db.query_row("SELECT json_extract(body,'$.manifest.version') FROM ext_packages WHERE ext='plugin'", [], |r| r.get(0)).unwrap();
+            let archived: String = db
+                .query_row(
+                    "SELECT version FROM ext_versions WHERE ext='plugin'",
+                    [],
+                    |r| r.get(0),
+                )
+                .unwrap();
+            (active, archived)
+        };
+        assert_eq!(versions(&target), ("2".into(), "1".into()));
+        let corrupt = Connection::open(&path).unwrap();
+        // Body/identity mismatch and active revision duplicated in archive.
+        corrupt
+            .execute("UPDATE ext_versions SET version='3'", [])
+            .unwrap();
+        assert_eq!(restore_file(&target, &path), Err(RestoreError::Unreadable));
+        corrupt
+            .execute("UPDATE ext_versions SET version='2',body=?1", [&v2])
+            .unwrap();
+        assert_eq!(restore_file(&target, &path), Err(RestoreError::Unreadable));
+        assert_eq!(versions(&target), ("2".into(), "1".into()));
+
+        let old = navi_storage::memory(&MIGRATIONS[..29]).unwrap();
+        old.execute("INSERT INTO ext_packages VALUES('plugin',?1)", [v1])
+            .unwrap();
+        let old_path = dir.path().join("schema29.sqlite");
+        snapshot_file(&old, &old_path).unwrap();
+        restore_file(&target, &old_path).unwrap();
+        assert_eq!(versions(&target), ("1".into(), "2".into()));
+        // A different package reusing a known revision's label cannot erase it.
+        old.execute(
+            "UPDATE ext_packages SET body=?1",
+            [v2.replace("return {};", "return {storage:{changed:true}};")],
+        )
+        .unwrap();
+        let conflict_path = dir.path().join("conflict29.sqlite");
+        snapshot_file(&old, &conflict_path).unwrap();
+        assert_eq!(
+            restore_file(&target, &conflict_path),
+            Err(RestoreError::Unreadable)
+        );
+        assert_eq!(versions(&target), ("1".into(), "2".into()));
+    }
+
+    #[test]
+    fn owner_kind_backups_keep_namespaces_and_require_exact_stored_type() {
+        use navi_extensions::{EventValue, OwnerKind, RecordKind, StoredEvent, ValueSpec};
+        let source = navi_storage::memory(MIGRATIONS).unwrap();
+        let kind = RecordKind {
+            id: format!("owner-{}", "a".repeat(24)),
+            name: "Personal marker".into(),
+            value: ValueSpec::Occurrence,
+            pinned: false,
+        };
+        let definition = OwnerKind {
+            kind: kind.clone(),
+            archived: true,
+            custom: true,
+        };
+        let definition_body = serde_json::to_string(&definition).unwrap();
+        source
+            .execute(
+                "INSERT INTO ext_event_kinds VALUES('events',?1,?2)",
+                rusqlite::params![kind.id, definition_body],
+            )
+            .unwrap();
+        source.execute_batch("INSERT INTO ext_packages VALUES('events',NULL); INSERT INTO ext_state VALUES('events',0); INSERT INTO ext_grants VALUES('events','write-events',0);").unwrap();
+        let event = StoredEvent {
+            id: "a".repeat(32),
+            extension_id: "events".into(),
+            extension_name: "Events".into(),
+            kind: kind.clone(),
+            day: "2026-12-05".into(),
+            at_ms: 1_796_083_200_000,
+            value: EventValue::Occurrence,
+        };
+        let event_body = serde_json::to_string(&event).unwrap();
+        source
+            .execute(
+                "INSERT INTO ext_events VALUES(?1,'events',?2)",
+                rusqlite::params![event.id, event_body],
+            )
+            .unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("owners.sqlite");
+        snapshot_file(&source, &path).unwrap();
+        let target = navi_storage::memory(MIGRATIONS).unwrap();
+        restore_file(&target, &path).unwrap();
+        let kept = |db: &Connection| {
+            db.query_row(
+                "SELECT body FROM ext_event_kinds WHERE ext='events'",
+                [],
+                |row| row.get::<_, String>(0),
+            )
+            .unwrap()
+        };
+        assert_eq!(kept(&target), definition_body);
+
+        let corrupt = Connection::open(&path).unwrap();
+        corrupt.execute("DELETE FROM ext_event_kinds", []).unwrap();
+        assert_eq!(restore_file(&target, &path), Err(RestoreError::Unreadable));
+        let mut damaged = definition.clone();
+        damaged.kind.value = ValueSpec::Scale;
+        corrupt
+            .execute(
+                "INSERT INTO ext_event_kinds VALUES('events',?1,?2)",
+                rusqlite::params![kind.id, serde_json::to_string(&damaged).unwrap()],
+            )
+            .unwrap();
+        assert_eq!(restore_file(&target, &path), Err(RestoreError::Unreadable));
+        assert_eq!(kept(&target), definition_body);
+
+        let old = navi_storage::memory(&MIGRATIONS[..29]).unwrap();
+        old.execute_batch("INSERT INTO ext_packages VALUES('events',NULL); INSERT INTO ext_state VALUES('events',1); INSERT INTO ext_grants VALUES('events','write-events',1);").unwrap();
+        let old_path = dir.path().join("old-owner.sqlite");
+        snapshot_file(&old, &old_path).unwrap();
+        restore_file(&target, &old_path).unwrap();
+        assert_eq!(kept(&target), definition_body);
+        assert_eq!(
+            target
+                .query_row(
+                    "SELECT body FROM ext_events WHERE ext='events'",
+                    [],
+                    |row| row.get::<_, String>(0)
+                )
+                .unwrap(),
+            event_body
+        );
+        assert!(
+            !target
+                .query_row(
+                    "SELECT enabled FROM ext_state WHERE ext='events'",
+                    [],
+                    |row| row.get::<_, bool>(0)
+                )
+                .unwrap()
+        );
+        assert!(
+            !target
+                .query_row(
+                    "SELECT granted FROM ext_grants WHERE ext='events'",
+                    [],
+                    |row| row.get::<_, bool>(0)
+                )
+                .unwrap()
+        );
+    }
+
+    #[test]
+    fn suggestion_dismissal_is_restored_atomically_and_older_backups_keep_it() {
+        let source = navi_storage::memory(MIGRATIONS).unwrap();
+        source
+            .execute(
+                "INSERT INTO ext_dismissals VALUES('subs','renewal:2026-12-05',1)",
+                [],
+            )
+            .unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("dismissals.sqlite");
+        snapshot_file(&source, &path).unwrap();
+        let current = navi_storage::memory(MIGRATIONS).unwrap();
+        restore_file(&current, &path).unwrap();
+        let dismissal = || {
+            current
+                .query_row("SELECT key FROM ext_dismissals WHERE ext='subs'", [], |r| {
+                    r.get::<_, String>(0)
+                })
+                .unwrap()
+        };
+        assert_eq!(dismissal(), "renewal:2026-12-05");
+        let corrupt = Connection::open(&path).unwrap();
+        corrupt
+            .execute("UPDATE ext_dismissals SET key=''", [])
+            .unwrap();
+        assert_eq!(restore_file(&current, &path), Err(RestoreError::Unreadable));
+        assert_eq!(dismissal(), "renewal:2026-12-05");
+        let old = navi_storage::memory(&MIGRATIONS[..30]).unwrap();
+        let old_path = dir.path().join("old30.sqlite");
+        snapshot_file(&old, &old_path).unwrap();
+        restore_file(&current, &old_path).unwrap();
+        assert_eq!(dismissal(), "renewal:2026-12-05");
+    }
+
+    #[test]
+    fn pair_backups_validate_exact_declarations_and_keep_new_namespaces_on_old_restore() {
+        let current = navi_storage::memory(MIGRATIONS).unwrap();
+        let provider = r#"{"manifest":{"id":"provider","name":"Provider","version":"1","api":"1","slots":["today-cards"],"permissions":["publish-facts"]},"script":"function today(){return {}}"}"#;
+        let reader = r#"{"manifest":{"id":"reader","name":"Reader","version":"2","api":"1","slots":["today-cards"],"dependencies":[{"provider":"provider","facts":["total"]}]},"script":"function today(){return {}}"}"#;
+        current
+            .execute(
+                "INSERT INTO ext_packages VALUES('provider',?1),('reader',?2)",
+                rusqlite::params![provider, reader],
+            )
+            .unwrap();
+        let dep = r#"{"provider":"provider","facts":["total"]}"#;
+        current
+            .execute(
+                "INSERT INTO ext_pair_grants VALUES('reader','provider',?1,0)",
+                [dep],
+            )
+            .unwrap();
+        current.execute_batch("INSERT INTO ext_state VALUES('provider',0),('reader',1); INSERT INTO ext_storage VALUES('reader','{\"kept\":true}'); INSERT INTO ext_grants VALUES('provider','publish-facts',0);").unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("pairs.sqlite");
+        snapshot_file(&current, &path).unwrap();
+        let target = navi_storage::memory(MIGRATIONS).unwrap();
+        restore_file(&target, &path).unwrap();
+        let kept = |db: &Connection| -> (bool, bool, String) {
+            (
+                db.query_row(
+                    "SELECT granted FROM ext_pair_grants WHERE reader='reader'",
+                    [],
+                    |r| r.get(0),
+                )
+                .unwrap(),
+                db.query_row(
+                    "SELECT enabled FROM ext_state WHERE ext='provider'",
+                    [],
+                    |r| r.get(0),
+                )
+                .unwrap(),
+                db.query_row("SELECT body FROM ext_storage WHERE ext='reader'", [], |r| {
+                    r.get(0)
+                })
+                .unwrap(),
+            )
+        };
+        assert_eq!(kept(&target), (false, false, r#"{"kept":true}"#.into()));
+        let damaged = Connection::open(&path).unwrap();
+        damaged
+            .execute(
+                "UPDATE ext_pair_grants SET body=?1",
+                [r#"{"provider":"provider","facts":["other"]}"#],
+            )
+            .unwrap();
+        assert_eq!(restore_file(&target, &path), Err(RestoreError::Unreadable));
+        assert_eq!(kept(&target), kept(&current));
+        damaged
+            .execute("UPDATE ext_pair_grants SET body=?1,granted=2", [dep])
+            .unwrap();
+        assert_eq!(restore_file(&target, &path), Err(RestoreError::Unreadable));
+
+        let old = navi_storage::memory(&MIGRATIONS[..31]).unwrap();
+        old.execute("INSERT INTO ext_packages VALUES('provider',?1)", [provider])
+            .unwrap();
+        old.execute_batch("INSERT INTO ext_state VALUES('provider',1); INSERT INTO ext_grants VALUES('provider','publish-facts',1); INSERT INTO ext_storage VALUES('reader','{}');").unwrap();
+        let old_path = dir.path().join("old31.sqlite");
+        snapshot_file(&old, &old_path).unwrap();
+        restore_file(&target, &old_path).unwrap();
+        assert_eq!(kept(&target), kept(&current));
+        assert_eq!(
+            target
+                .query_row(
+                    "SELECT body FROM ext_packages WHERE ext='reader'",
+                    [],
+                    |r| r.get::<_, String>(0)
+                )
+                .unwrap(),
+            reader
+        );
+        assert!(!target.query_row("SELECT granted FROM ext_grants WHERE ext='provider' AND permission='publish-facts'",[],|r|r.get::<_,bool>(0)).unwrap());
+    }
+
+    #[test]
+    fn hook_candidates_restore_only_with_exact_statement_rows_and_delete_atomically() {
+        use navi_extensions::{ControlValue, HookSuggestion, StorageChange, StoredHookBatch};
+        use navi_finance::{
+            account::{Account, defaults},
+            journal::{self, Entry, Source},
+            repository,
+        };
+        let source = navi_storage::memory(MIGRATIONS).unwrap();
+        let day = "2026-12-05".parse::<jiff::civil::Date>().unwrap();
+        let transaction = journal::spend(
+            Entry {
+                id: "hook-row".into(),
+                at: day.at(12, 0, 0, 0),
+                payee: "Shop".into(),
+                note: String::new(),
+                source: Source::Statement {
+                    provider: "ccb".into(),
+                    id: "receipt-1".into(),
+                },
+            },
+            &Account::parse("资产:Card").unwrap(),
+            &defaults::other_expense(),
+            1200,
+        )
+        .unwrap();
+        repository::save(&source, &transaction).unwrap();
+        let row = super::super::ext_hook_contract::exact_row(&transaction).unwrap();
+        let receipt = "a".repeat(32);
+        let package=serde_json::json!({"manifest":{"id":"hook","name":"Hook","version":"1","api":"1","slots":[],"permissions":["read-finance","import-hook"],"inputs":{"transactions_days":90},"import_committed":true},"script":"function importCommitted(input){return {}}","hook_samples":[{"input":{"today":"2026-12-05","receipt_id":receipt,"rows":[row],"transactions":[],"storage":{}},"expected":{}}]}).to_string();
+        source
+            .execute("INSERT INTO ext_packages VALUES('hook',?1)", [package])
+            .unwrap();
+        source.execute_batch("INSERT INTO ext_state VALUES('hook',1); INSERT INTO ext_grants VALUES('hook','read-finance',1),('hook','import-hook',1);").unwrap();
+        let batch = StoredHookBatch {
+            version: "1".into(),
+            rows: vec![row],
+            suggestions: vec![HookSuggestion {
+                key: "change".into(),
+                title: "Change account?".into(),
+                subtitle: "Only private data".into(),
+                patch: vec![StorageChange {
+                    key: "account".into(),
+                    expected: None,
+                    value: ControlValue::Text("Card".into()),
+                }],
+            }],
+        };
+        let body = serde_json::to_string(&batch).unwrap();
+        source
+            .execute(
+                "INSERT INTO ext_import_hook_batches VALUES('hook',?1,?2)",
+                rusqlite::params![receipt, body],
+            )
+            .unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("hooks.sqlite");
+        snapshot_file(&source, &path).unwrap();
+        let current = navi_storage::memory(MIGRATIONS).unwrap();
+        current
+            .pragma_update(None, "trusted_schema", false)
+            .unwrap();
+        restore_file(&current, &path).unwrap();
+        let count = || {
+            current
+                .query_row("SELECT count(*) FROM ext_import_hook_batches", [], |r| {
+                    r.get::<_, i64>(0)
+                })
+                .unwrap()
+        };
+        assert_eq!(count(), 1);
+        let corrupt = Connection::open(&path).unwrap();
+        corrupt
+            .execute(
+                "UPDATE ext_import_hook_batches SET body=json_set(body,'$.rows[0].minor',-1)",
+                [],
+            )
+            .unwrap();
+        assert_eq!(restore_file(&current, &path), Err(RestoreError::Unreadable));
+        assert_eq!(count(), 1);
+        repository::remove(&current, &transaction.id).unwrap();
+        assert_eq!(count(), 0);
+        // A valid source can restore the dormant proposal, but older data
+        // cannot resurrect pending receipt-bound suggestions.
+        let path = dir.path().join("valid-hooks.sqlite");
+        snapshot_file(&source, &path).unwrap();
+        restore_file(&current, &path).unwrap();
+        assert_eq!(count(), 1);
+        let old = navi_storage::memory(&MIGRATIONS[..32]).unwrap();
+        let old_path = dir.path().join("old32.sqlite");
+        snapshot_file(&old, &old_path).unwrap();
+        restore_file(&current, &old_path).unwrap();
+        assert_eq!(count(), 0);
+    }
 
     fn assistant_session(id: &str) -> super::super::assistant_store::Session {
         use super::super::assistant_store::{
@@ -1767,6 +3035,7 @@ mod tests {
             }],
             status: Status::Analyzing,
             model: "fixture".into(),
+            legacy_meal: None,
         };
         connection
             .execute(

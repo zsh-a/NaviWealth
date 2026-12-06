@@ -11,8 +11,8 @@ pub mod backup;
 pub mod backup_bundle;
 pub mod favorite;
 pub mod format;
+pub mod legacy_meal;
 pub mod meal;
-pub mod pending;
 pub mod review;
 pub mod review_reading;
 pub mod weight;
@@ -29,22 +29,17 @@ pub enum ProviderError {
     NotFound,
     /// 429: too many requests, or the quota is used up.
     RateLimited,
-    /// 503 / 529: the provider is overloaded.
-    Overloaded,
-    /// Another 5xx.
+    /// 5xx: the provider could not handle the request.
     Server(u16),
-    /// The request was refused as invalid (400, 413, 422 …), with the
-    /// provider's message: often a model that takes no images.
-    Rejected { status: u16, message: String },
-    /// A success whose body is not the API's shape.
-    Decode,
+    /// The provider rejected the request; keep only its HTTP status.
+    Rejected(u16),
 }
 
-/// Why recognizing a photo failed, as the review page explains it.
+/// A safe error from one Review or model connection call.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum VisionFailure {
-    /// No connection, or the request broke off; the platform's words.
-    Offline(String),
+    /// The request could not reach the configured service.
+    Offline,
     /// No reply in time.
     Timeout,
     /// The provider answered with an error.
@@ -53,69 +48,11 @@ pub enum VisionFailure {
     Truncated,
     /// The model declined.
     Refused,
-    /// The answer was not the JSON the app asked for.
-    Unreadable,
     /// A safe, typed diagnostic from response validation or transport.
     Response(ResponseFailure),
-    /// The photo could not be prepared (an unsupported format).
-    Photo,
-    /// The device could not persist a recognition draft.
-    Storage,
-}
-
-impl VisionFailure {
-    /// Whether trying again as it is may work (as opposed to changing the
-    /// account or the photo first).
-    pub fn is_retryable(&self) -> bool {
-        match self {
-            VisionFailure::Offline(_)
-            | VisionFailure::Timeout
-            | VisionFailure::Truncated
-            | VisionFailure::Unreadable
-            | VisionFailure::Storage => true,
-            VisionFailure::Response(error) => !matches!(
-                error,
-                ResponseFailure::Configuration
-                    | ResponseFailure::Request
-                    | ResponseFailure::History
-            ),
-            VisionFailure::Provider(error) => matches!(
-                error,
-                ProviderError::RateLimited | ProviderError::Overloaded | ProviderError::Server(_)
-            ),
-            VisionFailure::Refused | VisionFailure::Photo => false,
-        }
-    }
-
-    /// Whether the account's settings are the likely cause.
-    pub fn points_to_settings(&self) -> bool {
-        matches!(
-            self,
-            VisionFailure::Response(ResponseFailure::Configuration | ResponseFailure::History)
-                | VisionFailure::Provider(
-                    ProviderError::Unauthorized
-                        | ProviderError::Forbidden
-                        | ProviderError::NotFound
-                        | ProviderError::Rejected { .. }
-                )
-        )
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn failures_suggest_the_right_recovery() {
-        assert!(VisionFailure::Timeout.is_retryable());
-        assert!(VisionFailure::Provider(ProviderError::Overloaded).is_retryable());
-        assert!(!VisionFailure::Provider(ProviderError::Unauthorized).is_retryable());
-        assert!(VisionFailure::Provider(ProviderError::Unauthorized).points_to_settings());
-        assert!(!VisionFailure::Offline("down".into()).points_to_settings());
-        assert!(!VisionFailure::Refused.is_retryable());
-    }
 }
 
 pub mod capture;
 pub mod capture_evidence;
+pub mod event_review;
+pub mod extension_proposal;

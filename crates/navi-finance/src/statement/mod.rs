@@ -10,27 +10,79 @@ pub mod scalars;
 mod source;
 
 use jiff::civil::DateTime;
+use serde::{Deserialize, Serialize};
 
 pub use source::{MAX_FILE_BYTES, StatementError, decode};
 
 /// Who issued a statement.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
 pub enum Provider {
     Alipay,
     WechatPay,
     CmbCreditCard,
     /// A delimited statement of no known provider, read by its headers.
     Generic,
+    /// One explicitly selected installed parser. The key is stable across versions;
+    /// its human-readable name and version are the provenance of this report.
+    Extension(ExtensionProvider),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ExtensionProvider {
+    key: String,
+    pub name: String,
+    pub version: String,
+}
+
+impl ExtensionProvider {
+    pub fn new(id: &str, name: String, version: String) -> Result<Self, &'static str> {
+        let provider = Self {
+            key: format!("ext:{id}"),
+            name,
+            version,
+        };
+        provider.check()?;
+        Ok(provider)
+    }
+
+    pub fn id(&self) -> &str {
+        self.key.strip_prefix("ext:").unwrap_or("")
+    }
+
+    fn check(&self) -> Result<(), &'static str> {
+        let id = self.id();
+        if id.is_empty()
+            || id.len() > 40
+            || !id
+                .bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+            || self.name.trim().is_empty()
+            || self.name.chars().count() > 40
+            || self.name.chars().any(char::is_control)
+            || self.version.is_empty()
+            || self.version.len() > 40
+            || !self
+                .version
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'+'))
+        {
+            return Err("invalid statement parser provenance");
+        }
+        Ok(())
+    }
 }
 
 impl Provider {
     /// A stable key, kept with imported transactions and mapping rules.
-    pub fn key(self) -> &'static str {
+    pub fn key(&self) -> &str {
         match self {
             Provider::Alipay => "alipay",
             Provider::WechatPay => "wechat",
             Provider::CmbCreditCard => "cmb-credit",
             Provider::Generic => "generic",
+            Provider::Extension(parser) => &parser.key,
         }
     }
 }
@@ -47,7 +99,8 @@ pub enum Kind {
 }
 
 /// Why a candidate line did not become a row.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
 pub enum IssueCode {
     InvalidDate,
     IgnoredStatus,
@@ -72,15 +125,20 @@ impl IssueCode {
 }
 
 /// A skipped line: its number in the statement's text, and why.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Issue {
     pub line: usize,
     pub code: IssueCode,
 }
 
 /// One money movement on a statement.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Row {
+    /// One-based source line, retained for typed external parser reports.
+    #[serde(default)]
+    pub line: Option<usize>,
     /// When it happened, as written (midnight when only a day is).
     pub at: DateTime,
     pub has_time: bool,
@@ -97,13 +155,14 @@ pub struct Row {
     pub currency: String,
     pub kind: Kind,
     /// A category the statement makes unambiguous (`dining`, `salary`).
-    pub category_hint: Option<&'static str>,
+    pub category_hint: Option<String>,
     /// The provider's transaction id, or `merchant:<order id>`.
     pub reference: Option<String>,
 }
 
 /// What a statement came to.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Report {
     pub provider: Provider,
     pub rows: Vec<Row>,
@@ -113,6 +172,80 @@ pub struct Report {
 }
 
 impl Report {
+    /// Persisted external reports are validated on the storage/restore boundary.
+    /// They are inert and never depend on an installed parser at resume time.
+    pub fn check_external(&self) -> Result<(), &'static str> {
+        let Provider::Extension(parser) = &self.provider else {
+            return Err("external parser provenance required");
+        };
+        parser.check()?;
+        if self.candidates == 0
+            || self.candidates > 2000
+            || !self.accounts_for_every_candidate()
+            || serde_json::to_vec(self).map_or(true, |encoded| encoded.len() > 1024 * 1024)
+        {
+            return Err("invalid external statement size or candidate count");
+        }
+        let mut lines = std::collections::BTreeSet::new();
+        for line in self
+            .rows
+            .iter()
+            .map(|row| row.line)
+            .chain(self.issues.iter().map(|issue| Some(issue.line)))
+        {
+            if line.is_none_or(|line| line == 0 || line > 256 * 1024 || !lines.insert(line)) {
+                return Err("invalid external statement line");
+            }
+        }
+        for row in &self.rows {
+            if row.amount == 0
+                || row.amount == i64::MIN
+                || crate::currency::Currency::parse(&row.currency).is_none()
+                || (!row.has_time && row.at.time() != jiff::civil::Time::MIN)
+                || row.description.trim().is_empty()
+                || row.description.len() > 4096
+                || row.description.chars().any(char::is_control)
+                || row.provider_type.is_some()
+                || match row.kind {
+                    Kind::Expense | Kind::TransferOut => row.amount > 0,
+                    Kind::Income | Kind::Refund | Kind::TransferIn => row.amount < 0,
+                    Kind::NeedsDirection => false,
+                }
+            {
+                return Err("invalid external statement row");
+            }
+            for field in [&row.payee, &row.item, &row.payment_method, &row.reference]
+                .into_iter()
+                .flatten()
+            {
+                if field.trim().is_empty()
+                    || field.len() > 1024
+                    || field.chars().any(char::is_control)
+                {
+                    return Err("invalid external statement text");
+                }
+            }
+            if row.category_hint.as_deref().is_some_and(|hint| {
+                !matches!(
+                    hint,
+                    "dining"
+                        | "coffee"
+                        | "groceries"
+                        | "housing"
+                        | "utilities"
+                        | "shopping"
+                        | "entertainment"
+                        | "transport"
+                        | "other"
+                        | "salary"
+                )
+            }) {
+                return Err("invalid external statement category");
+            }
+        }
+        Ok(())
+    }
+
     /// Whether every candidate line is a row or an issue.
     pub fn accounts_for_every_candidate(&self) -> bool {
         self.rows.len() + self.issues.len() == self.candidates
@@ -172,6 +305,7 @@ fn parse_mode(raw: &str, default_currency: &str, review: bool) -> Report {
             )
         }
         Provider::WechatPay | Provider::Generic => delimited::parse(raw, default_currency, review),
+        Provider::Extension(_) => unreachable!("native detection never chooses extensions"),
     };
     Report {
         provider,
@@ -200,7 +334,7 @@ fn alipay_hint(mut row: Row) -> Row {
         _ => None,
     };
     if let Some(found) = row.description.split(" · ").find_map(hint) {
-        row.category_hint = Some(found);
+        row.category_hint = Some(found.into());
     }
     row
 }

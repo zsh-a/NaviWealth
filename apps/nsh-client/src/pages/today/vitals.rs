@@ -4,13 +4,14 @@ use nsh_base::button;
 use nsh_core::prelude::*;
 
 use crate::{
-    data::garmin,
+    data::{clock, garmin, tasks},
     domain::meal::Day,
-    i18n::s,
+    i18n::{catalog::copy, s},
     nav::{self, Route},
     pages::home::Sheets,
     ui::{
-        Icon, Type, Typo, color,
+        Btn, Icon, Size, Type, Typo, color,
+        feedback::{shimmer, skeleton},
         figures::{Scale, stat},
         icon, space,
         surface::{HAIRLINE, hairline},
@@ -27,7 +28,7 @@ pub fn vitals(day: impl Fn() -> Day + Copy + 'static) -> impl IntoElement {
         if has_garmin() {
             sheets.garmin.set(Some(day()));
         } else {
-            nav::push(Route::Settings);
+            nav::push(Route::GarminSettings);
         }
     };
     // Secondary figures lie flat: hairlines above and below, rows aligned
@@ -54,61 +55,157 @@ pub fn vitals(day: impl Fn() -> Day + Copy + 'static) -> impl IntoElement {
                 )
                 .child(when(has_garmin, move || {
                     view().flex_1().min_w(px(0.0)).child(
-                        view()
-                            .test_id("garmin-vitals")
-                            .flex_row()
-                            .items_stretch()
-                            .px(px(space::CARD - 6.0))
-                            .py(px(4.0))
-                            .style_when(|| font_scale() > 1.2, |s| s.flex_col())
-                            .child(tile(
-                                Icon::Moon,
-                                || s().sleep,
-                                move || {
-                                    summary.with(|d| {
-                                        d.as_ref()
-                                            .and_then(|d| d.sleep_seconds)
-                                            .map(|v| s().sleep_time(v))
-                                    })
-                                },
-                                || "",
-                                move || {
-                                    summary
-                                        .with(|d| {
+                        when(
+                            move || {
+                                garmin::sync_state() == garmin::SyncState::Syncing
+                                    && summary.with(|d| d.as_ref().is_none_or(|d| d.is_empty()))
+                            },
+                            || {
+                                let sweep = shimmer();
+                                view()
+                                    .gap_2()
+                                    .px(px(space::CARD))
+                                    .py_3()
+                                    .child(
+                                        text(|| copy("Syncing Garmin…", "正在同步 Garmin…"))
+                                            .typo(Type::Caption)
+                                            .text_color(color::MUTED),
+                                    )
+                                    .child(view().flex_row().gap_3().children((0..2).map(
+                                        move |_| {
+                                            view()
+                                                .flex_1()
+                                                .min_w(px(0.0))
+                                                .gap_2()
+                                                .child(skeleton(None, 12.0, sweep))
+                                                .child(skeleton(None, 26.0, sweep))
+                                        },
+                                    )))
+                            },
+                        )
+                        .otherwise(move || {
+                            view()
+                                .test_id("garmin-vitals")
+                                .flex_row()
+                                .items_stretch()
+                                .px(px(space::CARD - 6.0))
+                                .py(px(4.0))
+                                .style_when(|| font_scale() > 1.2, |s| s.flex_col())
+                                .child(tile(
+                                    Icon::Moon,
+                                    || s().sleep,
+                                    move || {
+                                        summary.with(|d| {
                                             d.as_ref()
-                                                .and_then(|d| d.sleep_score)
-                                                .map(|v| s().sleep_score(v))
+                                                .and_then(|d| d.sleep_seconds)
+                                                .map(|v| s().sleep_time(v))
                                         })
-                                        .unwrap_or_default()
-                                },
-                                open_garmin,
-                            ))
-                            .child(divider())
-                            .child(tile(
-                                Icon::Bolt,
-                                || s().body_battery,
-                                move || {
-                                    summary.with(|d| {
-                                        d.as_ref()
-                                            .and_then(|d| d.body_battery_high)
-                                            .map(|v| v.to_string())
-                                    })
-                                },
-                                || "",
-                                move || {
-                                    summary
-                                        .with(|d| {
+                                    },
+                                    || "",
+                                    move || {
+                                        summary
+                                            .with(|d| {
+                                                d.as_ref()
+                                                    .and_then(|d| d.sleep_score)
+                                                    .map(|v| s().sleep_score(v))
+                                            })
+                                            .unwrap_or_default()
+                                    },
+                                    open_garmin,
+                                ))
+                                .child(divider())
+                                .child(tile(
+                                    Icon::Bolt,
+                                    || s().body_battery,
+                                    move || {
+                                        summary.with(|d| {
                                             d.as_ref()
-                                                .and_then(|d| d.resting_hr)
-                                                .map(|v| format!("{} {v}", s().resting))
+                                                .and_then(|d| d.body_battery_high)
+                                                .map(|v| v.to_string())
                                         })
-                                        .unwrap_or_default()
-                                },
-                                open_garmin,
-                            )),
+                                    },
+                                    || "",
+                                    move || {
+                                        summary
+                                            .with(|d| {
+                                                d.as_ref()
+                                                    .and_then(|d| d.resting_hr)
+                                                    .map(|v| format!("{} {v}", s().resting))
+                                            })
+                                            .unwrap_or_default()
+                                    },
+                                    open_garmin,
+                                ))
+                        }),
                     )
                 })),
         )
+        .child(sync_problem())
+}
+
+fn sync_problem() -> impl IntoElement {
+    dynamic(|| {
+        let garmin::SyncState::Failed(failure) = garmin::sync_state() else {
+            return view().into_element();
+        };
+        if !network().online() {
+            return view().into_element();
+        }
+        let key_problem = failure == garmin::Failure::KeyRejected;
+        let message = match failure {
+            garmin::Failure::KeyRejected => s().garmin_key_rejected,
+            garmin::Failure::Network => s().garmin_network,
+            garmin::Failure::Unreadable => s().garmin_unreadable,
+            garmin::Failure::RateLimited => {
+                copy("Garmin rate limit reached", "Garmin 请求达到上限")
+            }
+        };
+        let last = garmin::last_sync_ms().map(|ms| {
+            format!(
+                "{} {}",
+                copy("Last sync", "上次同步"),
+                s().short_date(clock::day_of(ms))
+            )
+        });
+        crate::ui::surface::card()
+            .mx(px(space::CARD))
+            .p(px(12.0))
+            .gap_1()
+            .child(
+                view()
+                    .flex_row()
+                    .flex_wrap()
+                    .items_center()
+                    .gap_2()
+                    .child(icon(Icon::Alert, 16.0, color::CAUTION))
+                    .child(
+                        text(message)
+                            .typo(Type::Subhead)
+                            .text_color(color::CAUTION)
+                            .flex_1(),
+                    )
+                    .child(
+                        Btn::tonal()
+                            .size(Size::Small)
+                            .label(move || {
+                                if key_problem {
+                                    copy("Fix", "处理").into()
+                                } else {
+                                    copy("Retry", "重试").into()
+                                }
+                            })
+                            .on_press(move || {
+                                if key_problem {
+                                    nav::push(Route::GarminSettings);
+                                } else {
+                                    tasks::spawn_app(garmin::refresh(true));
+                                }
+                            }),
+                    ),
+            )
+            .child(last.map(|date| text(date).typo(Type::Caption).text_color(color::MUTED)))
+            .into_element()
+    })
 }
 
 /// A hairline between two vitals.

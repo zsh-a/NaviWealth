@@ -5,7 +5,7 @@ mod common;
 use common::*;
 
 #[test]
-fn todays_weight_is_logged_kept_and_checked() -> Result<(), String> {
+fn first_weight_opens_conversation_and_saved_weight_can_be_corrected() -> Result<(), String> {
     let dir = tempfile::tempdir().unwrap();
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
     app.wait_for("text:Log weight")?;
@@ -13,18 +13,34 @@ fn todays_weight_is_logged_kept_and_checked() -> Result<(), String> {
     assert!(!app.shows("text:Sleep"));
     assert!(!app.shows("text:Body Battery"));
     app.press("text:Log weight")?;
+    app.wait_for("label:Message")?;
+    assert_eq!(
+        app.screen().input_text("label:Message")?,
+        Some("My weight today: ")
+    );
+    assert!(!app.shows("Save weight"));
+    assert!(stored_weights(dir.path()).is_empty());
+    drop(app);
+
+    seed_weight(dir.path(), 70.0);
+    let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
+    app.press("label:/^Body metrics, 70.0 kg, /")?;
+    app.press("Edit weight")?;
     app.wait_for("Save weight")?;
+    app.clear("label:Weight")?;
     app.type_text("label:Weight", "5")?;
     app.press("Save weight")?;
     app.wait_for("text:Enter a weight between 20 and 400 kg.")?;
-    assert!(
-        stored_weights(dir.path()).is_empty(),
+    assert_eq!(
+        stored_weights(dir.path()),
+        [(today().to_string(), 70.0)],
         "nothing out of range is kept"
     );
 
     // Typing appends: the field now reads 52.44, kept to one decimal.
     app.type_text("label:Weight", "2.44")?;
     app.press("Save weight")?;
+    app.press("label:Back")?;
     app.wait_for("label:/^Body metrics, 52.4 kg, /")?;
     assert_eq!(stored_weights(dir.path()), [(today().to_string(), 52.4)]);
     drop(app);
@@ -37,13 +53,11 @@ fn todays_weight_is_logged_kept_and_checked() -> Result<(), String> {
 #[test]
 fn deleting_a_weight_can_be_undone() -> Result<(), String> {
     let dir = tempfile::tempdir().unwrap();
+    let (app, _) = start_in(Some(dir.path()), Vec::new(), None);
+    drop(app);
+    seed_weight(dir.path(), 70.0);
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
-    app.press("text:Log weight")?;
-    app.type_text("label:Weight", "70")?;
-    app.press("Save weight")?;
-    app.wait_for("label:/^Body metrics, 70.0 kg, /")?;
     app.press("label:/^Body metrics, 70.0 kg, /")?;
-    app.press("Edit weight")?;
     app.press("Delete")?;
     app.wait_for("Weight deleted")?;
     assert!(stored_weights(dir.path()).is_empty());
@@ -104,6 +118,8 @@ fn today_and_review_use_the_shared_average_at_large_text() -> Result<(), String>
     app.type_text("text:Paste your Garmin key", "GCDC-test-key")?;
     app.press("Connect")?;
     app.wait_for("text:Connected · garmin.cn")?;
+    app.press("label:Back")?;
+    app.wait_for("text:Connections")?;
     app.press("label:Back")?;
     app.wait_for("text:7h 32m")?;
     let nodes = app.screen().layout_nodes();
@@ -286,6 +302,8 @@ fn longest_weight_never_squeezes_garmin_at_narrow_width_or_large_text() -> Resul
     app.press("Connect")?;
     app.wait_for("text:Connected · garmin.cn")?;
     app.press("label:Back")?;
+    app.wait_for("text:Connections")?;
+    app.press("label:Back")?;
     app.wait_for("text:7h 32m")?;
     for scale in [1.0, 1.3, 1.8] {
         app.set_viewport(Size::new(Points(320.0), Points(1000.0)))?;
@@ -430,18 +448,20 @@ fn body_overview_uses_the_confirmed_measurements_frozen_profile_and_mass() -> Re
         .unwrap();
     assert!(actions.bounds.origin.y.0 >= 0.0);
     assert!(actions.bounds.origin.y.0 + actions.bounds.size.height.0 <= 400.5);
-    for label in ["Delete", "Save weight"] {
-        let node = app
-            .screen()
-            .layout_nodes()
-            .into_iter()
-            .find(|n| n.text.as_ref().is_some_and(|t| t.text.text == label))
-            .unwrap();
-        assert!(
-            node.bounds.origin.x.0 >= 19.5
-                && node.bounds.origin.x.0 + node.bounds.size.width.0 <= 300.5
-        );
-    }
+    let node = app
+        .screen()
+        .layout_nodes()
+        .into_iter()
+        .find(|n| {
+            n.text
+                .as_ref()
+                .is_some_and(|t| t.text.text == "Save weight")
+        })
+        .unwrap();
+    assert!(
+        node.bounds.origin.x.0 >= 19.5
+            && node.bounds.origin.x.0 + node.bounds.size.width.0 <= 300.5
+    );
     app.set_environment("keyboard hidden", |e| {
         e.keyboard_height = nsh_core::Points(0.0);
         e.font_scale = 1.0;
@@ -466,14 +486,17 @@ fn body_overview_uses_the_confirmed_measurements_frozen_profile_and_mass() -> Re
 }
 
 #[test]
-fn first_weight_has_one_action_and_keeps_failed_edits_until_discard_or_save() -> Result<(), String>
-{
+fn saved_weight_keeps_failed_edits_until_discard_or_save() -> Result<(), String> {
     use nsh_testing::DialogAnswer;
     let dir = tempfile::tempdir().unwrap();
+    let (app, _) = start_in(Some(dir.path()), vec![], None);
+    drop(app);
+    seed_weight(dir.path(), 69.0);
     let (mut app, _) = start_in(Some(dir.path()), vec![], None);
     let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
-    assert!(!app.shows("text:Overview"));
-    app.press("label:Body metrics, Log weight")?;
+    app.press("label:/^Body metrics, 69.0 kg, /")?;
+    app.press("Edit weight")?;
+    app.clear("label:Weight")?;
     app.type_text("label:Weight", "70")?;
     db.execute_batch("CREATE TRIGGER reject_weight BEFORE INSERT ON weights BEGIN SELECT RAISE(ABORT,'fixture refuses writes'); END;").unwrap();
     app.press("Save weight")?;
@@ -486,15 +509,37 @@ fn first_weight_has_one_action_and_keeps_failed_edits_until_discard_or_save() ->
     app.wait_for("Save weight")?;
     db.execute("DROP TRIGGER reject_weight", []).unwrap();
     app.press("Save weight")?;
-    app.wait_for("label:/^Body metrics, 70.0 kg, /")?;
+    app.wait_for("Edit weight")?;
     assert_eq!(stored_weights(dir.path()), [(today().to_string(), 70.)]);
-    // The body cell opens its overview.
-    app.press("label:/^Body metrics, 70.0 kg, /")?;
     app.press("Edit weight")?;
     app.type_text("label:Weight", ".1")?;
     app.on_dialog(|_| DialogAnswer::Press("Discard".into()));
     app.press("label:Back")?;
     app.wait_for("Edit weight")?;
     assert_eq!(stored_weights(dir.path())[0].1, 70.);
+    Ok(())
+}
+
+#[test]
+fn today_opens_the_displayed_earlier_weight_instead_of_creating_a_new_one() -> Result<(), String> {
+    let dir = tempfile::tempdir().unwrap();
+    let (app, _) = start_in(Some(dir.path()), Vec::new(), None);
+    drop(app);
+    let previous = today().plus_days(-1);
+    let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
+    db.execute(
+        "INSERT INTO weights(day,kg,logged_at_ms) VALUES(?1,?2,0)",
+        rusqlite::params![previous.to_string(), 69.0],
+    )
+    .unwrap();
+    let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
+    app.press("label:/^Body metrics, 69.0 kg, /")?;
+    app.wait_for("text:Details")?;
+    app.press("Edit weight")?;
+    app.clear("label:Weight")?;
+    app.type_text("label:Weight", "70")?;
+    app.press("Save weight")?;
+    app.wait_for("Edit weight")?;
+    assert_eq!(stored_weights(dir.path()), [(previous.to_string(), 70.)]);
     Ok(())
 }

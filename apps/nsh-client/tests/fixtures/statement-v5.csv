@@ -1,0 +1,8 @@
+支付宝交易记录明细
+交易时间,交易分类,交易对方,商品说明,收/支,金额,收/付款方式,交易状态,交易订单号,商家订单号
+2026-12-05 08:12:00,餐饮美食,Duplicate cafe,Coffee,支出,31.50,余额,交易成功,dup,dup-order
+2026-12-05 10:05:00,日用百货,Fresh groceries,Groceries,支出,82.50,余额,交易成功,groceries,groceries-order
+2026-12-04 20:31:00,餐饮美食,Credit lunch,Lunch,支出,42.80,花呗,交易成功,credit,credit-order
+2026-12-03 10:00:00,收入,Salary,Salary,收入,100.00,余额,交易成功,salary,salary-order
+2026-12-03 18:00:00,转账,Move rent,Transfer,支出,300.00,余额,交易成功,rent,rent-order
+2026-12-02 11:02:00,日用百货,Closed order,Shopping,支出,9.99,余额,交易关闭,closed,closed-order

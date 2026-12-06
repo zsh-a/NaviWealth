@@ -4,14 +4,10 @@
 
 use nsh_core::{element::AnimatedValue, prelude::*};
 
-use super::draft::{Draft, Phase};
+use super::draft::Draft;
 use crate::{
     i18n::s,
-    ui::{
-        Type, Typo, color,
-        feedback::{appear, spinner},
-        theme::material,
-    },
+    ui::{Type, Typo, color, feedback::spinner},
 };
 
 /// How far the content panel rises over the photo's bottom edge.
@@ -32,8 +28,7 @@ pub fn photo_header(draft: Draft, scroll: AnimatedValue) -> impl IntoElement {
 }
 
 fn header(draft: Draft, scroll: AnimatedValue, height: f32) -> impl IntoElement {
-    let analyzing = move || draft.phase.get() == Phase::Analyzing;
-    let uri = move || draft.photo.with(|p| p.as_ref().map(|p| p.uri.clone()));
+    let uri = move || draft.photo.get();
     let wide = [-400.0, 0.0, 1200.0];
     view()
         .w_full()
@@ -88,68 +83,4 @@ fn header(draft: Draft, scroll: AnimatedValue, height: f32) -> impl IntoElement 
                 .gradient_to(color::MEDIA_SCRIM.opacity(0.0))
                 .pointer_events(PointerEvents::None),
         )
-        .child(when(analyzing, move || caption(draft)))
-        .child(result_chip(draft))
-}
-
-/// A single status line while the estimate is pending.
-fn caption(draft: Draft) -> impl IntoElement {
-    view()
-        .absolute()
-        .left_4()
-        .right_4()
-        .bottom(px(OVERLAP + 14.0))
-        .flex_row()
-        .items_center()
-        .gap_3()
-        .px_4()
-        .py_3()
-        .rounded(px(20.0))
-        .bg(color::MEDIA_SCRIM.opacity(material::MEDIA_OPACITY))
-        .backdrop_blur(px(18.0))
-        .pointer_events(PointerEvents::None)
-        .child(spinner(20.0, color::ON_MEDIA))
-        .child(
-            text(move || {
-                if draft.slow.get() {
-                    s().still_working
-                } else {
-                    s().analyzing
-                }
-            })
-            .typo(Type::Body)
-            .text_color(color::ON_MEDIA),
-        )
-}
-
-/// "3 foods" over the photo once the model has answered.
-fn result_chip(draft: Draft) -> impl IntoElement {
-    let found = move || {
-        draft.phase.get() == Phase::Ready
-            && draft.model.with(Option::is_some)
-            && !draft.is_saved_meal()
-    };
-    when(found, move || {
-        view()
-            .absolute()
-            .left_4()
-            .bottom(px(OVERLAP + 14.0))
-            .child(appear(
-                0,
-                view()
-                    .flex_row()
-                    .items_center()
-                    .gap(px(6.0))
-                    .px_3()
-                    .py(px(7.0))
-                    .rounded_full()
-                    .bg(color::MEDIA_SCRIM.opacity(material::MEDIA_OPACITY))
-                    .backdrop_blur(px(18.0))
-                    .child(
-                        text(move || s().food_count(draft.foods.with(Vec::len)))
-                            .typo(Type::Caption)
-                            .text_color(color::ON_MEDIA),
-                    ),
-            ))
-    })
 }

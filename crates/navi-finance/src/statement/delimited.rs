@@ -115,7 +115,10 @@ pub(super) fn parse(
         candidates += 1;
         let cells = scalars::split_row(line, delimiter);
         match row(&cells, &columns, default_currency, review) {
-            Ok(row) => rows.push(row),
+            Ok(mut row) => {
+                row.line = Some(number);
+                rows.push(row);
+            }
             Err(code) => issues.push(Issue { line: number, code }),
         }
     }
@@ -230,6 +233,7 @@ fn row(
     });
     let magnitude = minor.checked_abs().ok_or(IssueCode::InvalidAmount)?;
     Ok(Row {
+        line: None,
         at,
         has_time: raw_date.as_deref().is_some_and(scalars::has_time),
         description: if description.is_empty() {
@@ -252,7 +256,7 @@ fn row(
             currency
         },
         kind,
-        category_hint: (kind == Kind::Income).then(|| income_hint(&description)),
+        category_hint: (kind == Kind::Income).then(|| income_hint(&description).into()),
         reference,
     })
 }

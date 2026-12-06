@@ -1,0 +1,293 @@
+//! Export is a real handoff of only the selected extension's data.
+#![cfg(feature = "extensions")]
+mod common;
+use common::*;
+use navi_extensions::Package;
+use nsh_testing::DialogAnswer;
+
+const SHARE: &str = "nsh-extra/share";
+const ID: &str = "export-test";
+
+fn package(version: &str) -> Value {
+    json!({
+        "manifest": {
+            "id": ID, "name": "Export test", "version": version, "api": "1",
+            "slots": ["today-cards"], "permissions": ["write-events"], "owner_defined_kinds": true,
+            "record_kinds": [{"id":"coffee","name":"Coffee marker","value":{"type":"occurrence"},"pinned":true}]
+        },
+        "script": "function today() { return {views:[{slot:'today-cards',view:{type:'text',text:'Export test contribution'}}],storage:{memo:'OWN-PRIVATE-DATA'}}; }"
+    })
+}
+
+fn manager(app: &mut Headless) -> Result<(), String> {
+    app.press("label:Settings")?;
+    app.scroll("text:Connections", nsh_core::geometry::Points(500.0))?;
+    app.press("text:Extensions")
+}
+
+fn pick(app: &mut Headless, bytes: Vec<u8>) {
+    app.on_pick(move |_| {
+        vec![PickedFile::new(
+            "export.nwx",
+            "application/json",
+            ImageData::new(bytes.clone()),
+        )]
+    });
+}
+
+fn install(app: &mut Headless) -> Result<(), String> {
+    manager(app)?;
+    pick(app, package("1.0.0").to_string().into_bytes());
+    app.press("Import from file")?;
+    app.wait_for("text:Review extension")?;
+    app.press("Install and enable")?;
+    app.wait_for("text:Export test")?;
+    app.press("label:Back")?;
+    app.press("label:Back")?;
+    app.wait_for("text:Export test contribution")?;
+    manager(app)?;
+    app.press("text:Export test")?;
+    app.wait_for("text:v1.0.0 · Local package")
+}
+
+fn exports(dir: &Path) -> Vec<PathBuf> {
+    std::fs::read_dir(dir.join("extension-exports"))
+        .map(|entries| entries.flatten().map(|x| x.path()).collect())
+        .unwrap_or_default()
+}
+
+fn scroll_to_data(app: &mut Headless) -> Result<(), String> {
+    app.scroll(
+        "text:Compatibility and tests",
+        nsh_core::geometry::Points(1000.0),
+    )
+}
+
+fn choose(app: &mut Headless, first: &'static str, second: &'static str) {
+    app.on_dialog(move |d| match d.title.as_deref() {
+        Some("Export extension") => DialogAnswer::Press(first.into()),
+        Some("Export readable data?") => {
+            let message = d.message.as_deref().unwrap();
+            assert!(message.contains("unencrypted JSON file"));
+            assert!(message.contains("Anyone with the file can read it"));
+            DialogAnswer::Press(second.into())
+        }
+        title => panic!("unexpected dialog: {title:?}"),
+    });
+}
+
+fn shared_paths(app: &mut Headless) -> Result<Vec<PathBuf>, String> {
+    Ok(app
+        .call_fake(SHARE, "shares", &[])?
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|share| PathBuf::from(share["files"][0].as_str().unwrap()))
+        .collect())
+}
+
+#[test]
+fn package_export_saves_a_reviewable_file_without_private_data_or_grants() -> Result<(), String> {
+    let dir = tempfile::tempdir().unwrap();
+    let target = dir.path().join("saved.nwx");
+    let (mut app, storage) = start_in(Some(dir.path()), account(false), None);
+    install(&mut app)?;
+    let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
+    db.execute(
+        "UPDATE ext_storage SET body=?1 WHERE ext=?2",
+        rusqlite::params![r#"{"private_only":"RUNTIME-PRIVATE-STATE"}"#, ID],
+    )
+    .unwrap();
+    scroll_to_data(&mut app)?;
+    app.on_pick_save_path(Some(target.clone()))?;
+    choose(&mut app, "Package only (.nwx)", "Cancel");
+    app.press("Export extension & data")?;
+    app.wait_for("text:Extension package exported")?;
+    let bytes = std::fs::read(&target).unwrap();
+    let exported = Package::parse(&bytes).unwrap();
+    assert_eq!(
+        exported,
+        Package::parse(package("1.0.0").to_string().as_bytes()).unwrap()
+    );
+    assert!(!String::from_utf8_lossy(&bytes).contains("private_storage"));
+    assert!(!String::from_utf8_lossy(&bytes).contains("RUNTIME-PRIVATE-STATE"));
+    assert!(!String::from_utf8_lossy(&bytes).contains("sk-test-key"));
+    assert!(
+        exports(dir.path()).is_empty(),
+        "temporary staging copy is gone"
+    );
+    assert!(
+        !storage
+            .entries()
+            .get("backup.v1")
+            .is_some_and(|v| v.contains("last_export_ms"))
+    );
+
+    // A fresh installation reviews the actual saved file, not a constructed replacement.
+    drop(app);
+    let fresh = tempfile::tempdir().unwrap();
+    let (mut app, _) = start_in(Some(fresh.path()), Vec::new(), None);
+    manager(&mut app)?;
+    pick(&mut app, bytes);
+    app.press("Import from file")?;
+    app.wait_for("text:Review extension")?;
+    let db = rusqlite::Connection::open(database_in(fresh.path())).unwrap();
+    assert_eq!(
+        db.query_row(
+            "SELECT count(*) FROM ext_packages WHERE ext=?1",
+            [ID],
+            |r| r.get::<_, i64>(0)
+        )
+        .unwrap(),
+        0
+    );
+    app.press("Install and enable")?;
+    app.wait_for("text:Export test")?;
+    Ok(())
+}
+
+#[test]
+fn scoped_data_requires_consent_and_export_first_never_uninstalls() -> Result<(), String> {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut app, storage) =
+        start_with_ui_sets(dir.path(), account(false), vec![nsh_extra::registry()]);
+    install(&mut app)?;
+    pick(&mut app, package("2.0.0").to_string().into_bytes());
+    app.press("Update from file")?;
+    app.wait_for("text:Review update")?;
+    app.press("Apply update")?;
+    app.wait_for("text:v2.0.0 · Local package")?;
+    // Scope fixtures: the real imported package and its real archived revision,
+    // plus historical owner rows that need not be recreated through date controls.
+    let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
+    let kind = json!({"id":"owner-123456789012345678901234","name":"Own custom kind","value":{"type":"occurrence"}});
+    let owner = json!({"kind":kind,"archived":true,"custom":true});
+    let event = json!({"id":"0123456789abcdef0123456789abcdef","extension_id":ID,"extension_name":"Export test","kind":kind,"day":today().to_string(),"at_ms":1,"value":{"type":"occurrence"}});
+    db.execute(
+        "INSERT INTO ext_event_kinds(ext,id,body) VALUES(?1,?2,?3)",
+        rusqlite::params![ID, kind["id"].as_str().unwrap(), owner.to_string()],
+    )
+    .unwrap();
+    db.execute(
+        "INSERT INTO ext_events(id,ext,body) VALUES(?1,?2,?3)",
+        rusqlite::params![event["id"].as_str().unwrap(), ID, event.to_string()],
+    )
+    .unwrap();
+    db.execute(
+        "INSERT INTO ext_dismissals(ext,key,at) VALUES(?1,'dismiss-own',1)",
+        [ID],
+    )
+    .unwrap();
+    db.execute("INSERT OR REPLACE INTO ext_storage(ext,body) VALUES('subs','{\"note\":\"UNRELATED-STORAGE\"}')", []).unwrap();
+    db.execute(
+        "INSERT OR IGNORE INTO ext_dismissals(ext,key,at) VALUES('events','UNRELATED-DISMISSAL',1)",
+        [],
+    )
+    .unwrap();
+
+    scroll_to_data(&mut app)?;
+    choose(&mut app, "Extension and data", "Cancel");
+    app.press("Export extension & data")?;
+    assert_eq!(shared_paths(&mut app)?, Vec::<PathBuf>::new());
+    assert!(exports(dir.path()).is_empty());
+    app.call_fake(
+        SHARE,
+        "answer",
+        &[json!({"action":"shared","target":"Files"})],
+    )?;
+    app.on_dialog(|d| match d.title.as_deref() {
+        Some("Uninstall extension?") => DialogAnswer::Press("Export first".into()),
+        Some("Export extension") => DialogAnswer::Press("Extension and data".into()),
+        Some("Export readable data?") => DialogAnswer::Press("Export readable data".into()),
+        title => panic!("unexpected dialog: {title:?}"),
+    });
+    app.press("Uninstall extension")?;
+    app.wait_for("text:Extension data exported")?;
+    let paths = shared_paths(&mut app)?;
+    assert_eq!(paths.len(), 1);
+    assert!(paths[0].to_string_lossy().ends_with(".nwx-data.json"));
+    let bytes = std::fs::read(&paths[0]).unwrap();
+    assert!(
+        Package::parse(&bytes).is_err(),
+        "a data export is not a package"
+    );
+    let data: Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(data["format"], "naviwealth-extension-data");
+    assert_eq!(data["version"], 1);
+    assert_eq!(data["package"]["manifest"]["version"], "2.0.0");
+    assert_eq!(data["private_storage"]["memo"], "OWN-PRIVATE-DATA");
+    assert_eq!(data["event_records"][0]["id"], event["id"]);
+    assert_eq!(data["event_records"][0]["kind"]["id"], kind["id"]);
+    // The typed export preserves the default false pin explicitly.
+    assert_eq!(data["owner_kinds"][0]["kind"]["name"], "Own custom kind");
+    assert_eq!(data["owner_kinds"][0]["archived"], true);
+    assert_eq!(
+        data["archived_versions"][0]["package"]["manifest"]["version"],
+        "1.0.0"
+    );
+    assert_eq!(
+        data["dismissed_suggestions"],
+        json!([{"key":"dismiss-own","at_ms":1}])
+    );
+    assert!(data.get("grants").is_none());
+    assert!(data.get("audit").is_none());
+    let readable = String::from_utf8(bytes).unwrap();
+    assert!(!readable.contains("UNRELATED"));
+    assert!(!readable.contains("sk-test-key"));
+    assert!(
+        !storage
+            .entries()
+            .get("backup.v1")
+            .is_some_and(|v| v.contains("last_export_ms"))
+    );
+    let installed = || {
+        db.query_row(
+            "SELECT body IS NOT NULL FROM ext_packages WHERE ext=?1",
+            [ID],
+            |r| r.get::<_, bool>(0),
+        )
+        .unwrap()
+    };
+    assert!(installed());
+    assert!(app.shows("text:v2.0.0 · Local package") || app.shows("Uninstall extension"));
+
+    // A separate destructive confirmation is required; the shared handoff survives it.
+    app.on_dialog(|_| DialogAnswer::Press("Uninstall and delete data".into()));
+    app.press("Uninstall extension")?;
+    app.wait_for_gone("text:Export test", GONE)?;
+    assert!(!installed());
+    assert!(paths[0].is_file());
+    assert_eq!(
+        db.query_row("SELECT count(*) FROM ext_events WHERE ext=?1", [ID], |r| {
+            r.get::<_, i64>(0)
+        })
+        .unwrap(),
+        0
+    );
+    Ok(())
+}
+
+#[test]
+fn cancelled_and_failed_handoffs_do_not_claim_success_or_leave_temporary_files()
+-> Result<(), String> {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut app, _) = start_with_ui_sets(dir.path(), Vec::new(), vec![nsh_extra::registry()]);
+    install(&mut app)?;
+    scroll_to_data(&mut app)?;
+    choose(&mut app, "Package only (.nwx)", "Cancel");
+    app.call_fake(SHARE, "answer", &[json!({"action":"dismissed"})])?;
+    app.press("Export extension & data")?;
+    app.wait(Duration::from_millis(200))?;
+    assert_eq!(shared_paths(&mut app)?.len(), 1);
+    assert!(!app.shows("text:Extension package exported"));
+    assert!(exports(dir.path()).is_empty());
+
+    // Force write failure before a share handoff; neither deletion nor success is possible.
+    std::fs::remove_dir(dir.path().join("extension-exports")).unwrap();
+    std::fs::write(dir.path().join("extension-exports"), "not a directory").unwrap();
+    app.press("Export extension & data")?;
+    app.wait_for("text:Could not write the extension export.")?;
+    assert_eq!(shared_paths(&mut app)?.len(), 1);
+    assert!(!app.shows("text:Extension package exported"));
+    Ok(())
+}

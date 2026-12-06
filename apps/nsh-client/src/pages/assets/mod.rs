@@ -115,10 +115,6 @@ pub(super) fn amount_in(
         .text_color(color::INK)
 }
 
-pub(super) fn asset_group_title(label: impl IntoReactive<SharedString>) -> impl IntoElement {
-    asset_group_header(label, None)
-}
-
 pub(super) fn asset_group_header(
     label: impl IntoReactive<SharedString>,
     subtotal: Option<String>,
@@ -335,7 +331,7 @@ pub fn account_page(name: &str, check_on_open: bool) -> NavPage {
                 .any(|t| t.at.date() <= today && t.postings.iter().any(|p| p.account == account))
     });
     let rename = signal(false);
-    let transaction = signal(None::<String>);
+    let transaction = crate::pages::finance::record_signal();
     let shown = signal(50usize);
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     crate::preview::balance_opened(balance);
@@ -371,46 +367,53 @@ pub fn account_page(name: &str, check_on_open: bool) -> NavPage {
                                     .pt_4()
                                     .child(dynamic(move || {
                                         let a = own.get();
-                                        let book = journal::balance_on(
-                                            finance::transactions_snapshot().iter(),
-                                            &a,
-                                            clock::today().0,
-                                        );
+                                        let entries = finance::transactions_snapshot();
+                                        let today = clock::today().0;
+                                        let book = journal::balance_on(entries.iter(), &a, today);
+                                        let purpose = finance::account_purpose(&a);
+                                        // V5 (detail-account.png): identity, figure, change, trend.
+                                        let first_day = entries.iter()
+                                            .filter(|t| t.postings.iter().any(|p| p.account == a))
+                                            .map(|t| t.at.date())
+                                            .chain(finance::checks_snapshot().iter().filter(|c| c.account == a).map(|c| c.day))
+                                            .min();
+                                        let series: Vec<f64> = (0..=30)
+                                            .rev()
+                                            .filter_map(|back| today.checked_sub(jiff::Span::new().days(back)).ok())
+                                            .filter(|d| first_day.is_some_and(|first| *d >= first))
+                                            .map(|d| {
+                                                assets::displayed(&a, journal::balance_on(entries.iter(), &a, d))
+                                                    as f64
+                                                    / 100.0
+                                            })
+                                            .collect();
+                                        let before = today
+                                            .checked_sub(jiff::Span::new().days(30))
+                                            .ok()
+                                            .filter(|d| first_day.is_some_and(|first| *d >= first))
+                                            .map(|d| journal::balance_on(entries.iter(), &a, d));
+                                        let last_check = finance::checks_snapshot()
+                                            .iter()
+                                            .filter(|c| c.account == a)
+                                            .map(|c| c.day)
+                                            .max();
+                                        let change = before.map(|b| {
+                                            let delta = navi_finance::money::saturate(i128::from(assets::displayed(&a, book)) - i128::from(assets::displayed(&a, b)));
+                                            let tone = if a.kind() == AccountKind::Liabilities { delta.saturating_neg() } else { delta };
+                                            (crate::ui::currency::signed(delta, a.currency()), tone)
+                                        });
+                                        let flat = series.windows(2).all(|w| w[0] == w[1]);
                                         view()
-                                            .gap(px(6.0))
-                                            .child(
-                                                view()
-                                                    .flex_row()
-                                                    .items_baseline()
-                                                    .flex_wrap()
-                                                    .gap_x(px(8.0))
-                                                    .gap_y(px(2.0))
-                                                    .child(
-                                                        text(
-                                                            if a.kind() == AccountKind::Liabilities
-                                                            {
-                                                                s().account_debt
-                                                            } else {
-                                                                s().account_balance
-                                                            },
-                                                        )
-                                                        .typo(Type::Caption)
-                                                        .font_weight(FontWeight::SEMIBOLD)
-                                                        .text_color(color::MUTED),
-                                                    )
-                                                    .child(
-                                                        text(format!(
-                                                            "{} · {}",
-                                                            crate::ui::account_purpose::description(
-                                                                &a,
-                                                                finance::account_purpose(&a)
-                                                            ),
-                                                            a.currency()
-                                                        ))
-                                                        .typo(Type::Caption)
-                                                        .text_color(color::MUTED),
-                                                    ),
-                                            )
+                                            .gap_3()
+                                            .child(crate::pages::detail_kit::identity(
+                                                account_icon(&a, purpose),
+                                                a.name().to_owned(),
+                                                format!(
+                                                    "{} · {}",
+                                                    crate::ui::account_purpose::description(&a, purpose),
+                                                    a.currency()
+                                                ),
+                                            ))
                                             .child(if needs_opening.get() {
                                                 text(crate::i18n::catalog::copy(
                                                     "Opening balance not set",
@@ -421,11 +424,115 @@ pub fn account_page(name: &str, check_on_open: bool) -> NavPage {
                                                 .pt_1()
                                                 .into_element()
                                             } else {
-                                                money_hero(assets::displayed(&a, book), a.currency())
+                                                view()
+                                                    .gap(px(4.0))
+                                                    .child(
+                                                        text(if a.kind() == AccountKind::Liabilities {
+                                                            s().account_debt
+                                                        } else {
+                                                            s().account_balance
+                                                        })
+                                                        .typo(Type::Caption)
+                                                        .text_color(color::MUTED),
+                                                    )
+                                                    .child(money_hero(assets::displayed(&a, book), a.currency()))
+                                                    .child(crate::pages::detail_kit::change_line(
+                                                        if change.is_some() { crate::i18n::catalog::copy("vs 30 days ago", "较 30 天前").to_owned() } else { crate::i18n::catalog::copy("No 30-day comparison", "暂无 30 天前对比").to_owned() },
+                                                        change,
+                                                        last_check.map(|d| {
+                                                            format!(
+                                                                "{} {}",
+                                                                crate::i18n::catalog::copy("checked", "核对于"),
+                                                                s().short_date(Day(d))
+                                                            )
+                                                        }),
+                                                    ))
                                                     .into_element()
                                             })
+                                            .children((!flat).then(|| crate::pages::detail_kit::sparkline(series)).flatten())
+                                            .into_element()
                                     }))
                                     .child(when(
+                                        move || !archived.get(),
+                                        move || {
+                                            view()
+                                                .flex_row()
+                                                .style_when(|| font_scale() > 1.2, |s| s.flex_col())
+                                                .gap_3()
+                                                .child(crate::pages::detail_kit::action(
+                                                    Icon::Check,
+                                                    move || {
+                                                        if needs_opening.get() {
+                                                            opening_action().into()
+                                                        } else {
+                                                            s().check_balance.into()
+                                                        }
+                                                    },
+                                                    true,
+                                                    move || {
+                                                        opening_mode.set(needs_opening.get_untracked());
+                                                        balance.set(true);
+                                                    },
+                                                ))
+                                                .child(crate::pages::detail_kit::action(
+                                                    Icon::Conversation,
+                                                    || crate::i18n::catalog::copy("Record", "记一笔").into(),
+                                                    false,
+                                                    move || {
+                                                        crate::pages::assistant::ask(&format!(
+                                                            "{} ",
+                                                            own.get_untracked().name()
+                                                        ))
+                                                    },
+                                                ))
+                                        },
+                                    ))
+                                    .child(when(
+                                        move || archived.get(),
+                                        move || lifecycle::account_action(own, || {}),
+                                    )),
+                            )
+                            .child(dynamic(move || {
+                                let a = own.get();
+                                let mut checks: Vec<_> = finance::checks_snapshot()
+                                    .iter()
+                                    .filter(|c| c.account == a)
+                                    .cloned()
+                                    .collect();
+                                checks.sort_by_key(|c| c.day);
+                                let money = |v: i64| crate::ui::currency::format(assets::displayed(&a, v), a.currency());
+                                let entries = finance::transactions_snapshot();
+                                let equity = defaults::opening().in_currency(a.currency());
+                                let opening = entries.iter().filter(|t| t.amount_in(&a) != 0 && t.postings.iter().any(|p| p.account == equity))
+                                    .min_by_key(|t| t.at)
+                                    .map(|t| (t.amount_in(&a), t.at.date()))
+                                    .or_else(|| checks.first().filter(|c| c.actual == 0 && entries.iter().filter(|t| t.amount_in(&a) != 0).all(|t| t.at.date() > c.day)).map(|c| (c.actual, c.day)))
+                                    .map_or_else(|| crate::i18n::catalog::copy("Not set", "未设置").to_owned(), |(amount, day)| format!("{} · {}", money(amount), s().short_date(Day(day))));
+                                let last = checks.last().map_or_else(
+                                    || crate::i18n::catalog::copy("Never", "从未").to_owned(),
+                                    |c| s().short_date(Day(c.day)),
+                                );
+                                untracked(move || {
+                                    crate::pages::detail_kit::facts(
+                                        crate::i18n::catalog::copy("Info", "信息"),
+                                        vec![
+                                            (crate::i18n::catalog::copy("Opening balance", "期初余额").into(), opening),
+                                            (
+                                                crate::i18n::catalog::copy("Balance source", "余额来源").into(),
+                                                crate::i18n::catalog::copy(
+                                                    "From the ledger; check differences go to equity",
+                                                    "由流水推导，核对差额计入权益",
+                                                )
+                                                .into(),
+                                            ),
+                                            (crate::i18n::catalog::copy("Last check", "上次核对").into(), last),
+                                        ],
+                                    )
+                                    .into_element()
+                                })
+                            }))
+                            .children(account_extensions(own))
+                            .child(when(
                                         move || !needs_opening.get(),
                                         move || {
                                             dynamic(move || {
@@ -442,30 +549,11 @@ pub fn account_page(name: &str, check_on_open: bool) -> NavPage {
                                             })
                                         },
                                     ))
-                                    .child(when(
-                                        move || !archived.get(),
-                                        move || {
-                                            Btn::tonal()
-                                                .label(move || {
-                                                    if needs_opening.get() {
-                                                        opening_action().into()
-                                                    } else {
-                                                        s().check_balance.into()
-                                                    }
-                                                })
-                                                .on_press(move || {
-                                                    opening_mode.set(needs_opening.get_untracked());
-                                                    balance.set(true);
-                                                })
-                                        },
-                                    ))
-                                    .child(when(
-                                        move || archived.get(),
-                                        move || lifecycle::account_action(own, || {}),
-                                    )),
-                            )
                             .child(
-                                crate::ui::surface::section()
+                                crate::ui::surface::card()
+                                    .px(px(space::CARD))
+                                    .pt_3()
+                                    .pb_2()
                                     .gap_2()
                                     .child(crate::ui::surface::section_header(
                                         || s().account_activity,
@@ -608,9 +696,9 @@ pub fn account_page(name: &str, check_on_open: bool) -> NavPage {
                         )
                         .child(toast_view(|| 24.0)),
                 )
-                .child(editor::account_editor(rename, Some(own)))
+                .child(editor::account_editor(rename, own))
                 .child(editor::balance_editor(balance, own, opening_mode))
-                .child(super::finance::finance_editor(transaction)),
+                ,
         )
 }
 
@@ -882,4 +970,20 @@ pub(super) fn balance_entry(t: Transaction, open: Signal<Option<String>>) -> Any
         action,
     )
     .into_element()
+}
+
+fn account_extensions(own: Signal<Account>) -> Option<AnyElement> {
+    #[cfg(feature = "extensions")]
+    return Some(crate::ui::ext_view::mounted_slot(
+        navi_extensions::Slot::AccountDetails,
+        move || navi_extensions::Scope::Account {
+            id: own.with(|a| a.to_string()),
+        },
+        None,
+    ));
+    #[cfg(not(feature = "extensions"))]
+    {
+        let _ = own;
+        None
+    }
 }

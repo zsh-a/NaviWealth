@@ -88,12 +88,22 @@ pub fn jump_sheet(sheets: Sheets) -> impl IntoElement {
             let weighed: Vec<bool> = days.iter().map(|&d| weights::on(d).is_some()).collect();
             let transactions = finance::transactions();
             let mut cells = month_days(&days, &kcal, &weighed);
+            #[cfg(feature = "extensions")]
+            let event_days: std::collections::BTreeSet<_> = crate::data::extensions::events()
+                .into_iter()
+                .map(|e| e.day)
+                .collect();
             for cell in &mut cells {
                 cell.has_transactions = transactions.iter().any(|t| t.at.date() == cell.day.0);
                 cell.has_garmin = garmin::on(cell.day).is_some_and(|g| !g.is_empty());
+                #[cfg(feature = "extensions")]
+                {
+                    cell.has_events = event_days.contains(&cell.day);
+                }
             }
             let has_body = weighed.iter().any(|w| *w) || cells.iter().any(|c| c.has_garmin);
             let has_money = cells.iter().any(|c| c.has_transactions);
+            let has_events = cells.iter().any(|c| c.has_events);
             let (goal, start) = (settings::goal(), s().week_start());
             untracked(move || {
                 let pick = Rc::new(move |day| {
@@ -103,7 +113,7 @@ pub fn jump_sheet(sheets: Sheets) -> impl IntoElement {
                 view()
                     .gap_3()
                     .child(calendar(cells, goal, start, Some(pick)))
-                    .child(legend_for(goal.is_some(), has_body, has_money))
+                    .child(legend_for(goal.is_some(), has_body, has_money, has_events))
             })
         }))
 }

@@ -229,6 +229,7 @@ fn check_latest(app: &mut Headless, dav: &Dav) -> Result<(), String> {
     let name = dav.files().last_key_value().unwrap().0.clone();
     app.wait_for(&format!("id:{name} >> text:/./"))?;
     app.press(&format!("id:{name} >> text:/./"))?;
+    app.press("text:Verify backup")?;
     Ok(())
 }
 
@@ -243,13 +244,14 @@ fn restore_latest(app: &mut Headless, dav: &Dav) -> Result<(), String> {
 
 /// The staged restore: the checked backup's impact, the acknowledgement, then Restore.
 fn confirm_staged(app: &mut Headless) -> Result<(), String> {
+    app.press("text:Verify backup")?;
     app.wait_for_within("id:restore-review", Duration::from_secs(30))?;
     assert!(
-        !app.screen().enabled("id:restore-review >> text:Restore")?,
+        !app.screen().enabled("text:Replace and restore")?,
         "nothing is replaced before the acknowledgement"
     );
     app.press("text:I understand the data on this phone will be replaced")?;
-    app.press("id:restore-review >> text:Restore")?;
+    app.press("text:Replace and restore")?;
     Ok(())
 }
 
@@ -325,6 +327,77 @@ fn a_wrong_passphrase_keeps_existing_records() -> Result<(), String> {
 }
 
 #[test]
+fn older_webdav_backup_uses_its_own_key_without_replacing_the_saved_key() -> Result<(), String> {
+    let dav = Dav::new();
+    backed_up(&dav)?;
+    let (mut app, storage, dir) = fresh_with(&dav, "new backup passphrase", false);
+    let before = stored_meals(dir.path());
+    open_backup(&mut app)?;
+    app.press("Restore…")?;
+    let name = dav.files().last_key_value().unwrap().0.clone();
+    app.wait_for(&format!("id:{name} >> text:/./"))?;
+    app.press(&format!("id:{name} >> text:/./"))?;
+    app.type_text("label:Restore passphrase", "correct horse battery")?;
+    app.press("text:Verify backup")?;
+    app.wait_for_within("id:restore-review", Duration::from_secs(30))?;
+    assert_eq!(stored_meals(dir.path()), before);
+    assert_eq!(
+        storage.entries()["secret.backup-passphrase.v1"],
+        "new backup passphrase"
+    );
+    assert!(
+        !dir.path().join("safety").exists(),
+        "verification must not create a safety copy"
+    );
+    app.press("text:I understand the data on this phone will be replaced")?;
+    app.press("text:Replace and restore")?;
+    wait_for_restore(&mut app, "text:/^Backup restored/")?;
+    assert_eq!(stored_meals(dir.path()).len(), 1);
+    assert_eq!(
+        storage.entries()["secret.backup-passphrase.v1"],
+        "new backup passphrase"
+    );
+    let safety = std::fs::read_dir(dir.path().join("safety"))
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap()
+        .path();
+    let bytes = std::fs::read(safety).unwrap();
+    assert!(backup::open(&bytes, "new backup passphrase").is_ok());
+    assert_eq!(
+        backup::open(&bytes, "correct horse battery"),
+        Err(BackupError::WrongPassphrase)
+    );
+    Ok(())
+}
+
+#[test]
+fn a_same_count_edit_after_verification_requires_review_again() -> Result<(), String> {
+    let dav = Dav::new();
+    backed_up(&dav)?;
+    let (mut app, _, dir) = fresh_with(&dav, "correct horse battery", true);
+    check_latest(&mut app, &dav)?;
+    app.wait_for_within("id:restore-review", Duration::from_secs(30))?;
+    let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
+    db.execute(
+        "UPDATE meals SET body=json_set(body,'$.title','Changed after verification')",
+        [],
+    )
+    .unwrap();
+    let before = stored_meals(dir.path());
+    app.press("text:I understand the data on this phone will be replaced")?;
+    app.press("text:Replace and restore")?;
+    app.wait_for_within(
+        "text:Data changed since verification. Verify the backup again before replacing.",
+        Duration::from_secs(30),
+    )?;
+    assert_eq!(stored_meals(dir.path()), before);
+    assert!(!dir.path().join("safety").exists());
+    Ok(())
+}
+
+#[test]
 fn resuming_on_a_new_day_backs_up_once_even_when_settings_closes() -> Result<(), String> {
     use nsh_core::{platform::Lifecycle, time::Clock};
     let dav = Dav::new();
@@ -367,6 +440,38 @@ fn resuming_on_a_new_day_backs_up_once_even_when_settings_closes() -> Result<(),
 }
 
 #[test]
+fn pausing_automatic_backup_keeps_manual_backup_available_after_restart() -> Result<(), String> {
+    let dav = Dav::new();
+    let dir = tempfile::tempdir().unwrap();
+    let (mut app, storage) = start_in(
+        Some(dir.path()),
+        backups(&dav, "correct horse battery", Some(today().to_string())),
+        None,
+    );
+    open_backup(&mut app)?;
+    app.press("text:Automatic backup")?;
+    app.wait_for("text:/^Automatic backup off/")?;
+    let entries = storage.entries();
+    let kept: Value = serde_json::from_str(&entries["backup.v1"]).unwrap();
+    assert_eq!(kept["automatic_paused"], true);
+    drop(app);
+    let clock = nsh_core::time::Clock::manual(
+        std::time::SystemTime::now() + Duration::from_secs(24 * 3600),
+    );
+    let (mut app, _) =
+        start_in_with_clock(Some(dir.path()), entries.into_iter().collect(), None, clock);
+    open_backup(&mut app)?;
+    app.wait_for("text:/^Automatic backup off/")?;
+    assert!(dav.files().is_empty());
+    app.press("text:Back up now")?;
+    app.wait_until("manual backup", Duration::from_secs(30), |_| {
+        !dav.files().is_empty()
+    })?;
+    assert_eq!(dav.files().len(), 1);
+    Ok(())
+}
+
+#[test]
 fn corrupted_and_newer_databases_leave_existing_records_untouched() -> Result<(), String> {
     for version in [0, 3, 999] {
         let newer = version == 999;
@@ -404,7 +509,7 @@ fn corrupted_and_newer_databases_leave_existing_records_untouched() -> Result<()
 }
 
 #[test]
-fn failure_while_copying_rows_rolls_back_the_whole_restore() -> Result<(), String> {
+fn destination_constraint_failure_is_rejected_in_dry_run() -> Result<(), String> {
     let dav = Dav::new();
     let path = tempfile::NamedTempFile::new().unwrap();
     let db = rusqlite::Connection::open(path.path()).unwrap();
@@ -444,9 +549,11 @@ fn failure_while_copying_rows_rolls_back_the_whole_restore() -> Result<(), Strin
     );
     let (mut app, _, dir) = fresh_with(&dav, "correct horse battery", true);
     let before = stored_meals(dir.path());
-    restore_latest(&mut app, &dav)?;
+    check_latest(&mut app, &dav)?;
     wait_for_restore(&mut app, "text:Not a readable NaviWealth backup.")?;
     assert_eq!(stored_meals(dir.path()), before);
+    assert!(!app.shows("text:Replace and restore"));
+    assert!(!dir.path().join("safety").exists());
     Ok(())
 }
 
@@ -512,7 +619,7 @@ fn a_backup_made_by_hand_carries_the_photos_back_to_a_fresh_install() -> Result<
     );
     open_backup(&mut app)?;
     app.press("Save and back up")?;
-    let made = app.wait_until("a backup with photos", GONE, |_| {
+    let made = app.wait_until("a backup with photos", Duration::from_secs(30), |_| {
         dav.files().keys().any(|name| backup::has_photos(name))
     });
     assert!(
@@ -537,6 +644,67 @@ fn a_backup_made_by_hand_carries_the_photos_back_to_a_fresh_install() -> Result<
         std::fs::read(photo_dir(fresh.path()).join("m1.jpg")).unwrap(),
         photo()
     );
+    Ok(())
+}
+
+#[test]
+fn migrated_meal_card_and_one_original_photo_survive_encrypted_backup() -> Result<(), String> {
+    let dav = Dav::new();
+    let source = tempfile::tempdir().unwrap();
+    let db = prepared_db(source.path());
+    let photos = photo_dir(source.path());
+    std::fs::create_dir_all(&photos).unwrap();
+    std::fs::write(photos.join("legacy-meal.png"), photo()).unwrap();
+    let meal = food_meal(
+        "Legacy estimate",
+        100.0,
+        Nutrients::new(130.0, 3.0, 28.0, 1.0),
+    );
+    let body = json!({"id":"legacy-meal","day":meal.day,"slot":meal.slot,
+        "title":meal.title,"foods":meal.foods,"photo":"legacy-meal.png",
+        "model":"old-model","prompt_version":"old-prompt","status":"ready","created_at_ms":42});
+    db.execute(
+        "INSERT INTO meal_drafts VALUES('legacy-meal',42,?1)",
+        [body.to_string()],
+    )
+    .unwrap();
+    drop(db);
+    let (mut app, _) = start_in(
+        Some(source.path()),
+        backups(&dav, "correct horse battery", Some(today().to_string())),
+        None,
+    );
+    open_backup(&mut app)?;
+    app.press("Save and back up")?;
+    app.wait_until("a backup with photos", GONE, |_| {
+        dav.files().keys().any(|name| backup::has_photos(name))
+    })?;
+    let (_, encrypted) = dav.files().into_iter().next_back().unwrap();
+    let (_, bundle) = backup::open(&encrypted, "correct horse battery").unwrap();
+    assert_eq!(bundle.photos, [("legacy-meal.png".to_owned(), photo())]);
+    drop(app);
+
+    let (mut app, _, fresh) = fresh_with(&dav, "correct horse battery", false);
+    restore_latest(&mut app, &dav)?;
+    wait_for_restore(&mut app, "text:/^Backup restored/")?;
+    assert!(stored_meals(fresh.path()).is_empty());
+    assert_eq!(
+        std::fs::read(photo_dir(fresh.path()).join("legacy-meal.png")).unwrap(),
+        photo()
+    );
+    app.press("label:Back")?;
+    app.press("label:Back")?;
+    app.press("label:Records")?;
+    app.press("label:Review records")?;
+    app.wait_for("Legacy estimate")?;
+    app.press("text:Confirm and save")?;
+    app.wait_for("Saved 1 record")?;
+    let saved = stored_meals(fresh.path());
+    assert_eq!(saved.len(), 1);
+    assert_eq!(saved[0]["model"], "old-model");
+    assert_eq!(saved[0]["prompt_version"], "old-prompt");
+    assert_eq!(saved[0]["photo"], "legacy-meal.png");
+    assert_eq!(saved[0]["logged_at_ms"], 42);
     Ok(())
 }
 
@@ -692,7 +860,7 @@ fn restore_uses_new_references_for_conflicting_photos_and_preserves_local_files(
 }
 
 #[test]
-fn rejected_database_restore_removes_only_newly_prepared_photos() -> Result<(), String> {
+fn rejected_database_dry_run_never_prepares_or_overwrites_photos() -> Result<(), String> {
     let dav = Dav::new();
     backup_with_photo(&dav, vec![("m1.jpg".into(), photo())]);
     let (mut app, _, dir) = fresh_with(&dav, "correct horse battery", true);
@@ -701,7 +869,7 @@ fn rejected_database_restore_removes_only_newly_prepared_photos() -> Result<(), 
     std::fs::write(photo_dir(dir.path()).join("m1.jpg"), b"kept").unwrap();
     let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
     db.execute_batch("CREATE TRIGGER reject_restore BEFORE INSERT ON meals BEGIN SELECT RAISE(ABORT,'device cannot write'); END;").unwrap();
-    restore_latest(&mut app, &dav)?;
+    check_latest(&mut app, &dav)?;
     wait_for_restore(&mut app, "text:Not a readable NaviWealth backup.")?;
     assert_eq!(stored_meals(dir.path()), before);
     assert_eq!(

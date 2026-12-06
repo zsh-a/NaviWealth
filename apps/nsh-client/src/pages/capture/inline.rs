@@ -3,7 +3,7 @@ use super::{accounts, summary};
 use crate::{
     data::{assistant, assistant_store::RecordStatus, capture},
     i18n::{catalog::copy, s},
-    ui::{Btn, Icon, Size, Type, Typo, color, icon, surface::HAIRLINE, theme::radius},
+    ui::{Btn, Icon, Size, Type, Typo, color, icon, theme::radius},
 };
 use nsh_core::prelude::*;
 
@@ -53,11 +53,8 @@ pub(crate) fn inline_review(capture_id: String) -> impl IntoElement {
                 RecordStatus::Discarded => (Icon::Trash, color::MUTED),
                 RecordStatus::Undone => (Icon::Refresh, color::MUTED),
             };
-            view()
-                .bg(color::SURFACE_2)
+            crate::ui::surface::card()
                 .rounded(px(radius::WELL))
-                .border(px(HAIRLINE))
-                .border_color(color::LINE)
                 .px_4()
                 .py_3()
                 .gap_2()
@@ -151,26 +148,40 @@ fn editor(
     view()
         .gap_3()
         .child(
-            text(|| copy("Review before saving", "核对后保存"))
-                .typo(Type::Caption)
-                .text_color(color::MUTED),
+            view()
+                .flex_row()
+                .flex_wrap()
+                .items_center()
+                .justify_between()
+                .gap_2()
+                .child(
+                    view()
+                        .flex_row()
+                        .items_center()
+                        .gap_2()
+                        .child(view().size(px(8.0)).rounded_full().bg(color::CAUTION))
+                        .child(
+                            text(move || {
+                                let count = draft.with(|d| d.records.len());
+                                if s().lang == crate::domain::recognition::Lang::Zh {
+                                    format!("待确认 · {count} 条记录")
+                                } else if count == 1 {
+                                    "Pending · 1 record".to_owned()
+                                } else {
+                                    format!("Pending · {count} records")
+                                }
+                            })
+                            .typo(Type::Subhead)
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(color::INK),
+                        ),
+                )
+                .child(
+                    text(|| copy("Review before saving", "确认后才会写入"))
+                        .typo(Type::Caption)
+                        .text_color(color::MUTED),
+                ),
         )
-        .child(when(
-            move || draft.with(|draft| draft.records.is_empty()),
-            move || {
-                let current = draft.get_untracked();
-                let detail = capture::failure(&current.id)
-                    .map(|failure| crate::pages::review::failure_copy(s(), &failure).1)
-                    .unwrap_or_else(|| {
-                        copy(
-                            "Your input is kept here. Send a message to prepare this record.",
-                            "输入已保留在这里，发送消息即可准备这条记录。",
-                        )
-                        .into()
-                    });
-                text(detail).typo(Type::Subhead).text_color(color::MUTED)
-            },
-        ))
         .child(dynamic(move || {
             let snapshot = draft.get();
             let choice = choosing.get();
@@ -200,9 +211,43 @@ fn editor(
             move || choosing.get().is_none(),
             move || {
                 view()
+                    .flex_row()
+                    .flex_wrap()
+                    .items_center()
+                    .justify_end()
                     .gap_2()
+                    .style_when(|| font_scale() > 1.2, |s| s.flex_col().items_stretch())
+                    .child(
+                        Btn::ghost()
+                            .size(Size::Small)
+                            .label(move || {
+                                let count = draft.with(|d| d.records.len());
+                                if count > 1 {
+                                    format!("{} ({count})", copy("Discard draft", "丢弃草稿"))
+                                        .into()
+                                } else {
+                                    copy("Discard draft", "丢弃草稿").into()
+                                }
+                            })
+                            .disabled(assistant::busy)
+                            .on_press(move || {
+                                error.set(
+                                    assistant::discard_capture(&draft.get_untracked().id).err(),
+                                )
+                            }),
+                    )
+                    .child(
+                        Btn::tonal()
+                            .size(Size::Small)
+                            .label(|| copy("Modify this record", "修改这条记录").into())
+                            .disabled(assistant::busy)
+                            .on_press(move || {
+                                error.set(assistant::edit_capture(&draft.get_untracked().id).err())
+                            }),
+                    )
                     .child(
                         Btn::primary()
+                            .size(Size::Small)
                             .label(move || {
                                 let count = draft.with(|d| d.records.len());
                                 if count > 1 {
@@ -215,51 +260,9 @@ fn editor(
                             .disabled(move || assistant::busy() || !capture::ready(&draft.get()))
                             .on_press(move || {
                                 error.set(assistant::confirm_capture(&draft.get_untracked()).err())
-                            }),
-                    )
-                    .child(
-                        view()
-                            .flex_row()
-                            .flex_wrap()
-                            .justify_between()
-                            .gap_2()
-                            .child(
-                                Btn::ghost()
-                                    .size(Size::Small)
-                                    .icon(Icon::Pencil)
-                                    .label(|| copy("Modify this record", "修改这条记录").into())
-                                    .disabled(assistant::busy)
-                                    .on_press(move || {
-                                        error.set(
-                                            assistant::edit_capture(&draft.get_untracked().id)
-                                                .err(),
-                                        )
-                                    }),
-                            )
-                            .child(
-                                Btn::ghost()
-                                    .size(Size::Small)
-                                    .icon(Icon::Trash)
-                                    .label(move || {
-                                        let count = draft.with(|d| d.records.len());
-                                        if count > 1 {
-                                            format!(
-                                                "{} ({count})",
-                                                copy("Discard draft", "丢弃草稿")
-                                            )
-                                            .into()
-                                        } else {
-                                            copy("Discard draft", "丢弃草稿").into()
-                                        }
-                                    })
-                                    .disabled(assistant::busy)
-                                    .on_press(move || {
-                                        error.set(
-                                            assistant::discard_capture(&draft.get_untracked().id)
-                                                .err(),
-                                        )
-                                    }),
-                            ),
+                            })
+                            .flex_grow(1.0)
+                            .min_h(px(44.0)),
                     )
             },
         ))

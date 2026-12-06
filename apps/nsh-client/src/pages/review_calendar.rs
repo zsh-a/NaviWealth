@@ -27,6 +27,7 @@ pub struct CalendarDay {
     pub weighed: bool,
     pub has_transactions: bool,
     pub has_garmin: bool,
+    pub has_events: bool,
 }
 
 /// How strongly a logged day is shaded: its share of the goal, kept above a
@@ -51,6 +52,7 @@ pub fn month_days(days: &[Day], kcal: &[Option<f64>], weighed: &[bool]) -> Vec<C
             weighed,
             has_transactions: false,
             has_garmin: false,
+            has_events: false,
         })
         .collect();
     if let Some(last) = out.last().map(|d| d.day) {
@@ -62,6 +64,7 @@ pub fn month_days(days: &[Day], kcal: &[Option<f64>], weighed: &[bool]) -> Vec<C
                 weighed: false,
                 has_transactions: false,
                 has_garmin: false,
+                has_events: false,
             });
             next = next.plus_days(1);
         }
@@ -106,7 +109,8 @@ pub fn calendar(
                         || (cell.kcal.is_none()
                             && !cell.weighed
                             && !cell.has_transactions
-                            && !cell.has_garmin)
+                            && !cell.has_garmin
+                            && !cell.has_events)
                 })
         }))
         .month_style(|s| s.gap(px(6.0)))
@@ -149,7 +153,9 @@ fn day_face(cell: CalendarDay, goal: Option<f64>, today: Day, can_pick: bool) ->
         Some(kcal) => (Some(color::HEAT.opacity(shade(kcal, goal))), color::INK),
         None if future => (None, color::FAINT.opacity(0.5)),
         // A body record or transaction alone makes a day a place to go when picking.
-        None if (cell.weighed || cell.has_transactions || cell.has_garmin) && can_pick => {
+        None if (cell.weighed || cell.has_transactions || cell.has_garmin || cell.has_events)
+            && can_pick =>
+        {
             (None, color::BODY)
         }
         None => (None, color::MUTED),
@@ -185,7 +191,7 @@ fn day_face(cell: CalendarDay, goal: Option<f64>, today: Day, can_pick: bool) ->
                 .text_color(ink),
         )
         .child(view().size(px(4.0)).rounded_full().bg(
-            if cell.weighed || cell.has_transactions || cell.has_garmin {
+            if cell.weighed || cell.has_transactions || cell.has_garmin || cell.has_events {
                 color::MUTED
             } else {
                 AdaptiveColor::TRANSPARENT
@@ -199,12 +205,17 @@ fn day_face(cell: CalendarDay, goal: Option<f64>, today: Day, can_pick: bool) ->
 /// Compact key beneath Review's monthly calendar explaining heat shading,
 /// over-goal amber cells, and weigh-in markers.
 pub fn legend(has_goal: bool, has_weights: bool) -> impl IntoElement {
-    legend_for(has_goal, has_weights, false)
+    legend_for(has_goal, has_weights, false, false)
 }
 
 /// Calendar legend that distinguishes weigh-in-only dots (Review Health) from
 /// combined weight/money dots (Records Jump).
-pub fn legend_for(has_goal: bool, has_weights: bool, has_money: bool) -> impl IntoElement {
+pub fn legend_for(
+    has_goal: bool,
+    has_weights: bool,
+    has_money: bool,
+    has_events: bool,
+) -> impl IntoElement {
     let swatch = |fill: AdaptiveColor, border: Option<AdaptiveColor>, label: &'static str| {
         let mut mark = view().size(px(8.0)).rounded(px(2.5)).bg(fill);
         if let Some(edge) = border {
@@ -217,12 +228,15 @@ pub fn legend_for(has_goal: bool, has_weights: bool, has_money: bool) -> impl In
             .child(mark)
             .child(text(label).typo(Type::Caption).text_color(color::MUTED))
     };
-    let dot_label = match (has_weights, has_money) {
-        (true, true) => Some(copy("Body / Money", "身体 / 流水")),
-        (true, false) => Some(copy("Body", "身体")),
-        (false, true) => Some(copy("Money", "流水")),
-        (false, false) => None,
-    };
+    let dot_labels = [
+        has_weights.then(|| copy("Body", "身体")),
+        has_money.then(|| copy("Money", "流水")),
+        has_events.then(|| copy("Events", "事件")),
+    ]
+    .into_iter()
+    .flatten()
+    .collect::<Vec<_>>();
+    let dot_label = (!dot_labels.is_empty()).then(|| dot_labels.join(" / "));
     view()
         .flex_row()
         .flex_wrap()

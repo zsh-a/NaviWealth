@@ -48,14 +48,9 @@ pub struct Settings {
     pub account: Option<ModelAccount>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub goal_kcal: Option<f64>,
-    /// Account fingerprints the user chose not to be asked about again.
-    #[serde(default)]
-    pub trusted: Vec<String>,
     #[serde(default)]
     pub ledger: LedgerDefaults,
-    #[serde(default)]
-    pub trusted_capture: Vec<String>,
-    /// Preview and saved-record consent are separate and scoped to the configured target.
+    /// Saved-record context is scoped to the configured model target.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub capture_options: std::collections::BTreeMap<String, CaptureOptions>,
     /// The body profile: BMI now, scale estimates later. Never a secret.
@@ -169,31 +164,69 @@ pub fn save_monthly_budget(budget: Option<i64>) {
     });
 }
 
-/// Whether photos may go to `account` without asking (tracked).
-pub fn is_trusted(account: &ModelAccount) -> bool {
-    let fingerprint = account.fingerprint();
-    settings().with(|s| s.trusted.contains(&fingerprint))
+/// Saves a validated model account only after both the public settings and
+/// separate secret entry have been kept. Other settings are unchanged.
+pub fn save_account(account: ModelAccount) -> Result<(), String> {
+    if !account.is_ready() {
+        return Err(crate::i18n::catalog::copy(
+            "Complete the model account first",
+            "请先完善模型账户",
+        )
+        .into());
+    }
+    let mut next = settings().get_untracked();
+    if next
+        .account
+        .as_ref()
+        .map(ModelAccount::fingerprint)
+        .as_ref()
+        != Some(&account.fingerprint())
+    {
+        next.send_check_off.clear();
+    }
+    next.account = Some(account);
+    persist_account(next)
 }
 
-/// Stops (or starts) asking before photos go to `account`.
-pub fn set_trusted(account: &ModelAccount, trusted: bool) {
-    let fingerprint = account.fingerprint();
-    settings().update(|s| {
-        s.trusted.retain(|kept| *kept != fingerprint);
-        if trusted {
-            s.trusted.push(fingerprint);
+pub fn remove_account() -> Result<(), String> {
+    let mut next = settings().get_untracked();
+    if let Some(account) = next.account.take() {
+        super::assistant::forget_model_consent(&account.fingerprint())?;
+        next.send_check_off.clear();
+        persist_account(next)?;
+    }
+    Ok(())
+}
+
+fn persist_account(next: Settings) -> Result<(), String> {
+    let failure = || {
+        crate::i18n::catalog::copy(
+            "Could not save model settings on this device",
+            "无法在本机保存模型设置",
+        )
+        .to_owned()
+    };
+    let json = serde_json::to_string(&next).map_err(|_| failure())?;
+    let key = next
+        .account
+        .as_ref()
+        .map(|a| a.api_key.trim())
+        .unwrap_or_default();
+    let previous = Storage::get_item(KEY_SECRET);
+    Storage::set_item(KEY_SECRET, key.to_owned()).map_err(|_| failure())?;
+    if Storage::set_item(KEY, json).is_err() {
+        if let Some(previous) = previous {
+            let _ = Storage::set_item(KEY_SECRET, previous);
+        } else {
+            Storage::remove_item(KEY_SECRET);
         }
-        persist(s);
-    });
-}
-
-/// Keeps `account` as the model account. Photos go to a changed account
-/// only after asking again: trust belongs to an account's fingerprint.
-pub fn save_account(account: ModelAccount) {
-    settings().update(|s| {
-        s.account = Some(account);
-        persist(s);
-    });
+        return Err(failure());
+    }
+    if key.is_empty() {
+        Storage::remove_item(KEY_SECRET);
+    }
+    settings().set(next);
+    Ok(())
 }
 
 /// Keeps the daily goal (`None` clears it; out of range is not kept).
@@ -382,44 +415,10 @@ pub fn save_ledger_defaults(defaults: LedgerDefaults) {
     });
 }
 
-pub fn capture_trusted(account: &ModelAccount) -> bool {
-    settings().with(|s| s.trusted_capture.contains(&account.fingerprint()))
-}
-
-pub fn trust_capture(account: &ModelAccount) {
-    settings().update(|s| {
-        let key = account.fingerprint();
-        if !s.trusted_capture.contains(&key) {
-            s.trusted_capture.push(key);
-        }
-        persist(s);
-    });
-}
-
-pub fn all_recognition_trusted(account: &ModelAccount) -> bool {
-    is_trusted(account) && capture_trusted(account)
-}
-
-pub fn set_all_recognition_trusted(account: &ModelAccount, trusted: bool) {
-    let key = account.fingerprint();
-    settings().update(|s| {
-        s.trusted.retain(|v| v != &key);
-        s.trusted_capture.retain(|v| v != &key);
-        if trusted {
-            s.trusted.push(key.clone());
-            s.trusted_capture.push(key.clone());
-        }
-        persist(s);
-    });
-}
-
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct CaptureOptions {
-    pub live_text: bool,
     pub recent_context: bool,
-    /// Empty uses the main model on the same provider and endpoint.
-    pub preview_model: String,
 }
 
 pub fn capture_options(account: &ModelAccount) -> CaptureOptions {

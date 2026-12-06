@@ -54,6 +54,9 @@ pub fn set_composer(text: String) -> Result<(), String> {
         return Ok(());
     }
     session.composer = text;
+    if session.composer.trim().is_empty() {
+        session.editing_extension = None;
+    }
     if session.messages.is_empty() && !session.composer.trim().is_empty() {
         session.title = session.composer.trim().chars().take(48).collect();
     }
@@ -258,7 +261,13 @@ pub fn undo_capture(id: &str) -> Result<(), String> {
     let receipt = RECEIPTS
         .with(|r| r.borrow().get(id).cloned())
         .ok_or("undo_expired")?;
-    capture::undo(&receipt)?;
+    capture::undo(&receipt).map_err(|cause| {
+        log::warn!("assistant: could not undo capture: {cause}");
+        copy(
+            "Could not undo this save. Check that the saved records still match and try again.",
+            "无法撤销此次保存。请核对已保存的记录未变更后重试。",
+        )
+    })?;
     RECEIPTS.with(|r| r.borrow_mut().remove(id));
     refresh_sessions()
 }
@@ -272,10 +281,18 @@ pub fn view_capture(id: &str) -> Result<(), String> {
     if let [single] = action.records.as_slice() {
         let record_id = capture::record_id(id, 0);
         match single {
+            crate::domain::capture::Record::Money { .. }
+                if crate::data::finance::transactions_snapshot()
+                    .iter()
+                    .any(|t| t.id == record_id) =>
+            {
+                crate::pages::finance::open_record(record_id);
+                return Ok(());
+            }
             crate::domain::capture::Record::Meal { .. }
                 if crate::data::meals::get(&record_id).is_some() =>
             {
-                crate::nav::push(crate::nav::Route::EditMeal(record_id));
+                crate::pages::meal_detail::open(record_id);
                 return Ok(());
             }
             crate::domain::capture::Record::Balance { account, .. } => {
@@ -395,6 +412,16 @@ pub(super) fn run_context(session: &Session, images: &[String]) -> Value {
             PendingKind::Questions{request,answers}=>Some(json!({"id":p.id,"questions":request.questions,"answers":answers})),
             _=>None,
         }).collect::<Vec<_>>(),
+        "extension_proposals":session.pending.iter().filter_map(|p| match &p.kind {
+            PendingKind::Extension { proposal } => Some(json!({"proposal_id":p.id,"id":proposal.package.manifest.id,"name":proposal.package.manifest.name,"version":proposal.package.manifest.version,"status":"awaiting_owner_review"})),
+            _ => None,
+        }).collect::<Vec<_>>(),
+        "editing_extension":session.messages.iter().rev().find(|m|m.role==Role::User).and_then(|m|m.editing_extension.as_ref()),
+        "extension_receipts":session.messages.iter().rev().filter_map(|m|m.extension_receipt.as_ref()).take(12).collect::<Vec<_>>(),
+        "event_review_context":session.messages.iter().rev().find_map(|m|m.event_review_receipt.as_ref()).and_then(|receipt| {
+            let reading=receipt.reading()?;
+            Some(json!({"source":receipt.snapshot.source,"event_name":receipt.snapshot.event_name,"day":receipt.snapshot.day,"time":receipt.snapshot.time,"facts":receipt.snapshot.facts,"reading":receipt.render(&reading.text),"model":receipt.model}))
+        }),
         "local_context":settings::ready_account().map(|account|super::super::capture_context::for_request(&account))})
 }
 
@@ -652,7 +679,7 @@ pub fn open_capture_session(capture_id: &str) -> Result<(), String> {
     Ok(())
 }
 
-fn adopt_draft(draft: &Draft) -> Result<Session, String> {
+fn draft_session(draft: &Draft) -> Session {
     let mut session = Session {
         id: format!("conversation-{}", draft.id),
         title: draft.input.chars().take(48).collect(),
@@ -758,8 +785,138 @@ fn adopt_draft(draft: &Draft) -> Result<Session, String> {
             },
         });
     }
+    session
+}
+
+fn adopt_draft(draft: &Draft) -> Result<Session, String> {
+    let session = draft_session(draft);
     local(|c| store::create_session(c, &session))?;
     Ok(session)
+}
+
+/// Unify retained photo drafts before the app loads its capture and assistant
+/// mirrors. No model work, photo copying or business write is performed.
+/// An invalid row or collision leaves the old inventory untouched.
+pub(super) fn migrate_pending_meals() -> Result<(), String> {
+    use crate::domain::{
+        capture::{MealImage, Record, Status as DraftStatus},
+        legacy_meal::{MealOrigin, PendingMeal, PendingStatus},
+        recognition::Recognition,
+    };
+    local(|connection| {
+        let tx = connection
+            .unchecked_transaction()
+            .map_err(|e| e.to_string())?;
+        let rows = {
+            let mut query = tx
+                .prepare("SELECT id,created_at_ms,body FROM meal_drafts ORDER BY created_at_ms")
+                .map_err(|e| e.to_string())?;
+            query
+                .query_map([], |row| {
+                    Ok((
+                        row.get::<_, String>(0)?,
+                        row.get::<_, i64>(1)?,
+                        row.get::<_, String>(2)?,
+                    ))
+                })
+                .map_err(|e| e.to_string())?
+                .collect::<Result<Vec<_>, _>>()
+                .map_err(|e| e.to_string())?
+        };
+        if rows.is_empty() {
+            return Ok(());
+        }
+        for (source_id, at, body) in rows {
+            let meal: PendingMeal = serde_json::from_str(&body).map_err(|e| e.to_string())?;
+            if !meal.is_valid() || meal.id != source_id || meal.created_at_ms != at {
+                return Err("invalid meal draft".into());
+            }
+            let has_foods = !meal.foods.is_empty();
+            let slot = match meal.slot {
+                crate::domain::meal::MealSlot::Breakfast => copy("Breakfast", "早餐"),
+                crate::domain::meal::MealSlot::Lunch => copy("Lunch", "午餐"),
+                crate::domain::meal::MealSlot::Dinner => copy("Dinner", "晚餐"),
+                crate::domain::meal::MealSlot::Snack => copy("Snack", "加餐"),
+            };
+            let input = format!("{} {} · {}", copy("Meal photo", "餐食照片"), meal.day, slot);
+            let status_text = match meal.status {
+                PendingStatus::Analyzing => copy(
+                    "The earlier recognition was interrupted. Send again to continue.",
+                    "上次识别已中断，重新发送即可继续。",
+                ),
+                PendingStatus::Failed => copy(
+                    "The earlier recognition failed. Send again to continue.",
+                    "上次识别失败，重新发送即可继续。",
+                ),
+                PendingStatus::NoFood => copy(
+                    "The earlier recognition found no food. Send again with a description.",
+                    "上次识别未发现食物，补充描述后重新发送。",
+                ),
+                PendingStatus::Ready => String::new(),
+            };
+            let draft = Draft {
+                id: source_id.clone(),
+                created_at_ms: at,
+                input: input.clone(),
+                correction: String::new(),
+                photo: None,
+                attachments: Vec::new(),
+                answers: Vec::new(),
+                records: vec![Record::Meal {
+                    day: meal.day,
+                    slot: meal.slot,
+                    estimate: Recognition {
+                        title: meal.title.clone(),
+                        foods: meal.foods,
+                        skipped: meal.skipped,
+                    },
+                    source_image: MealImage::Number(1),
+                }],
+                evidence: Vec::new(),
+                question: String::new(),
+                transcript: vec![Turn::Owner {
+                    text: input.clone(),
+                    photo: true,
+                    images: vec![meal.photo],
+                }],
+                status: if has_foods {
+                    DraftStatus::Ready
+                } else {
+                    DraftStatus::Failed
+                },
+                model: meal.model.clone().unwrap_or_default(),
+                legacy_meal: Some(MealOrigin {
+                    status: meal.status,
+                    model: meal.model,
+                    prompt_version: meal.prompt_version,
+                }),
+            };
+            let mut session = draft_session(&draft);
+            if let Some(card) = session.messages.last_mut() {
+                card.text = status_text;
+            }
+            if !has_foods {
+                // The owner sees the original date/slot and image; normal Send
+                // (with model consent) explicitly revises this exact card.
+                session.composer = input;
+                session.editing_capture = Some(draft.id.clone());
+            }
+            tx.execute(
+                "INSERT INTO capture_drafts(id,created_at_ms,body) VALUES(?1,?2,?3)",
+                rusqlite::params![
+                    draft.id,
+                    at,
+                    serde_json::to_string(&draft).map_err(|e| e.to_string())?
+                ],
+            )
+            .map_err(|e| e.to_string())?;
+            store::create_session(&tx, &session)?;
+            tx.execute("DELETE FROM meal_drafts WHERE id=?1", [source_id])
+                .map_err(|e| e.to_string())?;
+        }
+        store::validate_conversation_drafts(&tx)?;
+        tx.commit().map_err(|e| e.to_string())
+    })
 }
 
 pub(super) fn migrate_drafts() -> Result<(), String> {

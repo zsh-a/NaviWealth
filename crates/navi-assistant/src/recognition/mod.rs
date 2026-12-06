@@ -1,6 +1,6 @@
-//! One owner-initiated recognition turn through the pinned pi-rust providers.
-//! No agent loop or tool execution. Structured results use pi's constrained
-//! tools; the host validates them and keeps the ordinary confirmation boundary.
+//! One text-only model call through the pinned pi-rust providers.
+//! Used for Review readings and model connection tests; no agent, history,
+//! image input, continuation or tool execution.
 mod bridge;
 mod types;
 use crate::{CancellationToken, Config};
@@ -10,21 +10,18 @@ use rpi_ai::{AssistantMessage, AssistantMessageEvent, Content, InputModality};
 use serde_json::{Value, json};
 pub use types::*;
 
-pub const RESULT_TOOL: &str = "emit_result";
+const RESULT_TOOL: &str = "emit_result";
 const MAX_RESPONSE_BYTES: usize = 100_000;
 const MAX_REQUEST_BYTES: usize = 32_000_000;
 
 /// Schema validation is always local, including when a compatible server
 /// returns bare JSON instead of the requested result tool.
-pub fn structured_output_from_content(
-    schema: &Option<Value>,
-    text: &str,
-) -> Result<Option<Value>, LlmError> {
+fn validate_output(schema: &Option<Value>, text: &str) -> Result<(), LlmError> {
     if text.len() > MAX_RESPONSE_BYTES {
         return Err(LlmError::new("recognition_output_limit"));
     }
     let Some(schema) = schema else {
-        return Ok(None);
+        return Ok(());
     };
     let object: Value =
         serde_json::from_str(text).map_err(|_| LlmError::new("recognition_invalid_json"))?;
@@ -36,7 +33,7 @@ pub fn structured_output_from_content(
     if !validator.is_valid(&object) {
         return Err(LlmError::new("recognition_schema_mismatch"));
     }
-    Ok(Some(object))
+    Ok(())
 }
 
 struct CancelOnDrop(CancellationToken);
@@ -52,22 +49,20 @@ pub async fn complete(
     config: &Config,
     request: LlmRequest,
     cancel: CancellationToken,
-    mut on_text: impl FnMut(String),
 ) -> Result<LlmResponse, LlmError> {
     if cancel.is_cancelled() {
         return Err(LlmError::new("recognition_cancelled"));
     }
-    if request.model != config.model
-        || serde_json::to_vec(&request)
-            .map_err(|_| LlmError::new("recognition_invalid_request"))?
-            .len()
-            > MAX_REQUEST_BYTES
+    if serde_json::to_vec(&request)
+        .map_err(|_| LlmError::new("recognition_invalid_request"))?
+        .len()
+        > MAX_REQUEST_BYTES
     {
         return Err(LlmError::new("recognition_invalid_request"));
     }
     let (mut model, provider) =
         crate::provider::build(config).map_err(|_| LlmError::new("recognition_configuration"))?;
-    model.input = vec![InputModality::Text, InputModality::Image];
+    model.input = vec![InputModality::Text];
     if matches!(config.provider, crate::Provider::Anthropic) {
         model.compat = Some(rpi_ai::model::StreamingProtocolCompat::AnthropicMessages(
             rpi_ai::model::AnthropicMessagesCompat {
@@ -76,7 +71,7 @@ pub async fn complete(
             },
         ));
     }
-    let context = bridge::context(&request, &model)?;
+    let context = bridge::context(&request);
     let signal = cancel.child_token();
     let _guard = CancelOnDrop(signal.clone());
     let options = SimpleStreamOptions {
@@ -84,46 +79,30 @@ pub async fn complete(
         timeout: Some(config.limits.timeout),
         stream_idle_timeout: Some(config.limits.timeout),
         max_retries: Some(0),
-        max_tokens: Some(u64::from(request.max_output_tokens.unwrap_or(8000)).clamp(1, 16_384)),
-        temperature: request.temperature.map(f64::from),
+        max_tokens: Some(u64::from(request.max_output_tokens).clamp(1, 16_384)),
         ..Default::default()
     };
     let operation = async {
         let mut stream = provider.stream_simple(&model, &context, &options).await;
-        // Never mix commentary and tool arguments into a single JSON preview.
-        let mut channel: Option<usize> = None;
-        let mut text_mode = false;
         while let Some(event) = stream.next().await {
             match event {
-                AssistantMessageEvent::TextDelta { delta, partial, .. } => {
-                    check_size(&partial)?;
-                    if channel.is_none() {
-                        text_mode = true;
-                        on_text(delta);
+                AssistantMessageEvent::Done { reason, message } => {
+                    if StopReason::from(reason) != message.stop_reason {
+                        return Err(LlmError::new("recognition_invalid_response"));
                     }
+                    return response(&request, message);
                 }
-                AssistantMessageEvent::ToolCallDelta {
-                    content_index,
-                    delta,
-                    partial,
-                } => {
-                    check_size(&partial)?;
-                    if !text_mode
-                        && partial.content.get(content_index).is_some_and(
-                            |c| matches!(c,Content::ToolCall(t) if t.name==RESULT_TOOL),
-                        )
-                        && (channel.is_none() || channel == Some(content_index))
-                    {
-                        channel = Some(content_index);
-                        on_text(delta);
-                    }
-                }
-                AssistantMessageEvent::Done { message, .. } => return response(&request, message),
                 AssistantMessageEvent::Error { error, .. } => return Err(classify_error(&error)),
                 AssistantMessageEvent::Start { partial }
+                | AssistantMessageEvent::TextStart { partial, .. }
+                | AssistantMessageEvent::TextDelta { partial, .. }
+                | AssistantMessageEvent::TextEnd { partial, .. }
+                | AssistantMessageEvent::ThinkingStart { partial, .. }
                 | AssistantMessageEvent::ThinkingDelta { partial, .. }
+                | AssistantMessageEvent::ThinkingEnd { partial, .. }
+                | AssistantMessageEvent::ToolCallStart { partial, .. }
+                | AssistantMessageEvent::ToolCallDelta { partial, .. }
                 | AssistantMessageEvent::ToolCallEnd { partial, .. } => check_size(&partial)?,
-                _ => {}
             }
         }
         Err(LlmError::new("provider_stream_incomplete"))
@@ -147,7 +126,10 @@ fn check_size(message: &AssistantMessage) -> Result<(), LlmError> {
 }
 fn response(request: &LlmRequest, message: AssistantMessage) -> Result<LlmResponse, LlmError> {
     check_size(&message)?;
-    if message.raw_stop_reason.as_deref() == Some("refusal") {
+    if matches!(
+        message.raw_stop_reason.as_deref(),
+        Some("refusal" | "content_filter")
+    ) {
         return Err(LlmError::new("provider_refusal"));
     }
     match message.stop_reason {
@@ -170,7 +152,7 @@ fn response(request: &LlmRequest, message: AssistantMessage) -> Result<LlmRespon
     if message.api == rpi_ai::types::Api::OpenaiResponses
         && calls
             .iter()
-            .any(|call| !bridge::replayable_responses_id(&call.id))
+            .any(|call| !bridge::valid_responses_id(&call.id))
     {
         return Err(LlmError::new("recognition_unsupported_call_id"));
     }
@@ -180,56 +162,25 @@ fn response(request: &LlmRequest, message: AssistantMessage) -> Result<LlmRespon
     {
         return Err(LlmError::new("recognition_invalid_response"));
     }
-    let (content, finish_reason, object) = if let Some(call) = calls.first() {
-        if call.recorded.is_some() || call.namespace.is_some() || !call.arguments.is_object() {
+    let content = if let Some(call) = calls.first() {
+        if call.recorded.is_some()
+            || call.namespace.is_some()
+            || call.id.is_empty()
+            || !call.arguments.is_object()
+        {
             return Err(LlmError::new("recognition_invalid_response"));
         }
-        if call.name == RESULT_TOOL && request.response_schema.is_some() {
-            let content = call.arguments.to_string();
-            let object = structured_output_from_content(&request.response_schema, &content)?;
-            (content, LlmFinishReason::Stop, object)
-        } else if let Some(spec) = request
-            .tools
-            .iter()
-            .find(|t| t.name == call.name && t.name == "ask_user")
-        {
-            structured_output_from_content(
-                &Some(spec.input_schema.clone()),
-                &call.arguments.to_string(),
-            )?;
-            (
-                Content::text_only(&message.content, ""),
-                LlmFinishReason::ToolCall,
-                None,
-            )
-        } else {
+        if call.name != RESULT_TOOL || request.response_schema.is_none() {
             return Err(LlmError::new("recognition_invalid_tool"));
         }
+        call.arguments.to_string()
     } else {
-        let content = Content::text_only(&message.content, "");
-        let object = structured_output_from_content(&request.response_schema, &content)?;
-        (content, LlmFinishReason::Stop, object)
+        Content::text_only(&message.content, "")
     };
-    let mut saved = bridge::saved_blocks(&message);
-    // emit_result is an internal output envelope, not an owner-facing tool.
-    if finish_reason == LlmFinishReason::Stop {
-        saved = json!([{"type":"text","text":content}]);
-    }
+    validate_output(&request.response_schema, &content)?;
     Ok(LlmResponse {
-        provider: request.provider.clone(),
-        model: message
-            .response_model
-            .clone()
-            .unwrap_or_else(|| message.model.clone()),
+        model: message.response_model.unwrap_or(message.model),
         content,
-        finish_reason,
-        object,
-        usage: Some(LlmUsage {
-            input_tokens: message.usage.input.max(0) as u32,
-            output_tokens: message.usage.output.max(0) as u32,
-            total_tokens: message.usage.total_tokens.max(0) as u32,
-        }),
-        metadata: json!({"anthropic_content":saved,"responses_output":{"pi_message":message}}),
     })
 }
 fn classify_error(message: &AssistantMessage) -> LlmError {
@@ -279,10 +230,12 @@ mod tests {
 
     #[test]
     fn output_token_limit_is_distinct_from_interrupted_stream() {
-        let request: LlmRequest = serde_json::from_value(json!({
-            "provider":"anthropic", "model":"model", "messages":[],
-        }))
-        .unwrap();
+        let request = LlmRequest {
+            system: None,
+            user: "Reply with OK.".into(),
+            max_output_tokens: 32,
+            response_schema: None,
+        };
         let message = AssistantMessage::terminal(
             Api::AnthropicMessages,
             "navi-owned",
@@ -302,7 +255,7 @@ mod tests {
         let format = Some(
             json!({"type":"object","additionalProperties":false,"required":["grams"],"properties":{"grams":{"type":"number","exclusiveMinimum":0}}}),
         );
-        assert!(structured_output_from_content(&format, r#"{"grams":100}"#).is_ok());
+        assert!(validate_output(&format, r#"{"grams":100}"#).is_ok());
         for text in [
             r#"{"grams":"100"}"#,
             r#"{"grams":0}"#,
@@ -311,14 +264,9 @@ mod tests {
             "{}",
             "[]",
         ] {
-            assert!(
-                structured_output_from_content(&format, text).is_err(),
-                "{text}"
-            );
+            assert!(validate_output(&format, text).is_err(), "{text}");
         }
-        assert!(
-            structured_output_from_content(&format, &" ".repeat(MAX_RESPONSE_BYTES + 1)).is_err()
-        );
+        assert!(validate_output(&format, &" ".repeat(MAX_RESPONSE_BYTES + 1)).is_err());
     }
 
     #[test]
@@ -363,14 +311,16 @@ mod tests {
             limits: crate::Limits::default(),
             context_summary: None,
         };
-        let request: LlmRequest = serde_json::from_value(json!({
-            "provider":"anthropic", "model":"model", "messages":[],
-        }))
-        .unwrap();
+        let request = LlmRequest {
+            system: None,
+            user: "Reply with OK.".into(),
+            max_output_tokens: 32,
+            response_schema: None,
+        };
         let cancel = CancellationToken::new();
         cancel.cancel();
         assert_eq!(
-            complete(&config, request, cancel, |_| panic!("cancelled preview"))
+            complete(&config, request, cancel)
                 .await
                 .unwrap_err()
                 .record

@@ -41,6 +41,8 @@ pub enum Failure {
     Storage,
     /// A backup file needs a passphrase of at least 8 characters, typed or kept.
     NoPassphrase,
+    PassphraseMismatch,
+    ChangedSinceCheck,
     /// The device offers neither a share sheet nor a save dialog.
     Unavailable,
 }
@@ -80,6 +82,8 @@ struct Kept {
     folder: Folder,
     last_backup_ms: Option<i64>,
     last_backup_day: Option<String>,
+    #[serde(default)]
+    automatic_paused: bool,
     /// When a backup file was last handed to the share sheet or saved.
     #[serde(default)]
     last_export_ms: Option<i64>,
@@ -135,7 +139,7 @@ pub fn has_folder() -> bool {
 
 /// Whether a passphrase is kept (tracked).
 pub fn has_passphrase() -> bool {
-    state().with(|s| !s.passphrase.is_empty())
+    state().with(|s| s.passphrase.chars().count() >= backup::MIN_PASSPHRASE)
 }
 
 /// What the backup is doing (tracked).
@@ -160,10 +164,51 @@ pub(super) fn kept_passphrase() -> Option<String> {
     })
 }
 
-/// Keeps `passphrase` for every later backup, WebDAV and file alike.
-pub(super) fn keep_passphrase(passphrase: String) {
-    let _ = Storage::set_item(KEY_PASSPHRASE, passphrase.clone());
-    state().update(|s| s.passphrase = passphrase);
+/// Only an explicit confirmed preference Save changes the encryption key.
+pub fn save_passphrase(phrase: String, confirmation: &str) -> Result<(), Failure> {
+    if status() == Status::Running {
+        return Err(Failure::Busy);
+    }
+    if phrase.chars().count() < backup::MIN_PASSPHRASE {
+        return Err(Failure::NoPassphrase);
+    }
+    if phrase != confirmation {
+        return Err(Failure::PassphraseMismatch);
+    }
+    Storage::set_item(KEY_PASSPHRASE, phrase.clone()).map_err(|_| Failure::Storage)?;
+    state().update(|s| {
+        if s.passphrase != phrase {
+            s.passphrase = phrase;
+            // The next automatic backup uses the new key; previous files stay unchanged.
+            s.kept.last_backup_day = None;
+            persist(&s.kept);
+        }
+    });
+    Ok(())
+}
+
+/// Automatic work can be paused independently of manual backup and restore.
+pub fn automatic_enabled() -> bool {
+    configured() && state().with(|s| !s.kept.automatic_paused)
+}
+
+pub fn set_automatic(enabled: bool) {
+    state().update(|s| {
+        s.kept.automatic_paused = !enabled;
+        persist(&s.kept);
+    });
+}
+
+/// A restore can use the current key or the key specific to an older backup.
+/// This is never a settings write.
+pub(super) fn restore_key(typed: &str) -> Result<String, Failure> {
+    if typed.is_empty() {
+        return kept_passphrase().ok_or(Failure::NoPassphrase);
+    }
+    if typed.chars().count() < backup::MIN_PASSPHRASE {
+        return Err(Failure::NoPassphrase);
+    }
+    Ok(typed.to_owned())
 }
 
 /// Notes that a backup file left the app.
@@ -190,28 +235,34 @@ pub(super) fn release(previous: Status) {
     state().update(|s| s.status = previous);
 }
 
-/// Keeps the folder and, when given, a new passphrase.
-pub fn configure(folder: Folder, passphrase: Option<String>) {
+/// Keeps the explicitly saved WebDAV credentials, independently of the key.
+pub fn configure(folder: Folder) -> Result<(), Failure> {
     if status() == Status::Running {
-        return;
+        return Err(Failure::Busy);
     }
-    let _ = Storage::set_item(KEY_PASSWORD, folder.password.clone());
-    if let Some(passphrase) = &passphrase {
-        let _ = Storage::set_item(KEY_PASSPHRASE, passphrase.clone());
+    if !folder.is_complete() {
+        return Err(Failure::NotConfigured);
     }
-    state().update(|s| {
-        let changed = s.kept.folder != folder;
-        s.kept.folder = folder;
-        if changed {
-            // A new folder gets today's backup too.
-            s.kept.last_backup_day = None;
+    let mut next = state().get_untracked();
+    let old_password = next.kept.folder.password.clone();
+    if next.kept.folder != folder {
+        next.kept.last_backup_day = None;
+    }
+    next.kept.folder = folder;
+    next.status = Status::Idle;
+    let json = serde_json::to_string(&next.kept).map_err(|_| Failure::Storage)?;
+    Storage::set_item(KEY_PASSWORD, next.kept.folder.password.clone())
+        .map_err(|_| Failure::Storage)?;
+    if Storage::set_item(KEY, json).is_err() {
+        if old_password.is_empty() {
+            Storage::remove_item(KEY_PASSWORD);
+        } else {
+            let _ = Storage::set_item(KEY_PASSWORD, old_password);
         }
-        if let Some(passphrase) = passphrase {
-            s.passphrase = passphrase;
-        }
-        s.status = Status::Idle;
-        persist(&s.kept);
-    });
+        return Err(Failure::Storage);
+    }
+    state().set(next);
+    Ok(())
 }
 
 /// Removes the saved WebDAV folder and password while preserving the local
@@ -254,6 +305,9 @@ fn finish(result: Result<(), Failure>) -> Result<(), Failure> {
 
 /// Backs up when configured: always when `force`, else once a day.
 pub async fn backup_now(force: bool) -> Result<(), Failure> {
+    if !force && !untracked(automatic_enabled) {
+        return Ok(());
+    }
     let today = clock::today().to_string();
     let due = force
         || state().with_untracked(|s| s.kept.last_backup_day.as_deref() != Some(today.as_str()));
@@ -308,7 +362,8 @@ pub struct Preview {
     pub backup: db::Contents,
     pub current: db::Contents,
     bundle: std::rc::Rc<Bundle>,
-    /// The passphrase that opened it, which also seals the safety copy.
+    revision: (u64, i64),
+    /// The passphrase that opened it; safety copy uses the current key if saved.
     passphrase: String,
 }
 
@@ -321,8 +376,12 @@ impl PartialEq for Preview {
 
 /// Stage one of a restore: fetch `name`, open it with the kept passphrase and dry-run its
 /// database. A wrong passphrase or a malformed backup fails here with nothing changed.
-pub async fn preview(name: String) -> Result<Preview, Failure> {
-    let (folder, passphrase) = begin()?;
+pub async fn preview(name: String, typed: String) -> Result<Preview, Failure> {
+    let folder = folder();
+    if !folder.is_complete() {
+        return Err(Failure::NotConfigured);
+    }
+    let passphrase = restore_key(&typed)?;
     let previous = claim().ok_or(Failure::Busy)?;
     let result = async {
         let file = folder.get(&name).await?;
@@ -339,18 +398,43 @@ pub(super) async fn open_preview(file: Vec<u8>, passphrase: String) -> Result<Pr
     let (_, bundle) = background(async move { backup::open(&file, &key) })
         .await
         .map_err(|_| Failure::Storage)??;
-    // The dry run uses the app's scratch folder, which resolves on this thread.
+    // Capture the exact current revision and inventory before exercising the
+    // replacement on a disposable copy.
+    let revision = revision()?;
+    let current = db::current_contents().ok_or(Failure::Storage)?;
     let backup = db::inspect(&bundle.database).map_err(|error| match error {
         db::RestoreError::Newer => Failure::Newer,
         db::RestoreError::Unreadable => Failure::NotABackup,
         db::RestoreError::Storage => Failure::Storage,
     })?;
+    check_revision(revision)?;
     Ok(Preview {
         backup,
-        current: db::current_contents().unwrap_or_default(),
+        current,
         bundle: std::rc::Rc::new(bundle),
+        revision,
         passphrase,
     })
+}
+
+// Count all writes on the owner connection and commits by other connections.
+// This also catches same-count edits between acknowledgement and replacement.
+fn revision() -> Result<(u64, i64), Failure> {
+    db::with(|c| {
+        let external = c
+            .pragma_query_value(None, "data_version", |row| row.get::<_, i64>(0))
+            .map_err(|_| Failure::Storage)?;
+        Ok((c.total_changes(), external))
+    })
+    .ok_or(Failure::Storage)?
+}
+
+fn check_revision(expected: (u64, i64)) -> Result<(), Failure> {
+    if revision()? != expected {
+        Err(Failure::ChangedSinceCheck)
+    } else {
+        Ok(())
+    }
 }
 
 /// The last stage: a safety copy of the device's data, then the atomic replacement. Returns the
@@ -358,9 +442,12 @@ pub(super) async fn open_preview(file: Vec<u8>, passphrase: String) -> Result<Pr
 pub async fn restore_previewed(preview: Preview) -> Result<String, Failure> {
     let previous = claim().ok_or(Failure::Busy)?;
     let result = async {
-        let safety = super::backup_file::safety_copy(preview.passphrase.clone()).await?;
+        check_revision(preview.revision)?;
+        let key = kept_passphrase().unwrap_or_else(|| preview.passphrase.clone());
+        let safety = super::backup_file::safety_copy(key).await?;
+        check_revision(preview.revision)?;
         let bundle = std::rc::Rc::try_unwrap(preview.bundle).unwrap_or_else(|rc| (*rc).clone());
-        apply(bundle).await?;
+        apply(bundle, preview.revision).await?;
         Ok(safety)
     }
     .await;
@@ -371,19 +458,22 @@ pub async fn restore_previewed(preview: Preview) -> Result<String, Failure> {
 /// Puts an opened backup in place: its photos are prepared, the records
 /// replaced in one transaction, then every in-memory view reloads. A
 /// failure before the replacement leaves the device as it was.
-pub(super) async fn apply(bundle: Bundle) -> Result<(), Failure> {
+async fn apply(bundle: Bundle, expected: (u64, i64)) -> Result<(), Failure> {
     let photos = photos::prepare_restore(bundle.photos)
         .await
         .map_err(|error| {
             log::error!("backup: could not prepare restored photos: {error}");
             Failure::Storage
         })?;
+    check_revision(expected)?;
     super::assistant::stop_for_restore();
     db::replace_with(&bundle.database, photos.restored()).map_err(|error| match error {
         db::RestoreError::Newer => Failure::Newer,
         db::RestoreError::Unreadable => Failure::NotABackup,
         db::RestoreError::Storage => Failure::Storage,
     })?;
+    #[cfg(feature = "extensions")]
+    super::extensions::suspend_for_restore();
     photos.commit();
     super::capture::load().map_err(|_| Failure::Storage)?;
     super::assistant::load().map_err(|_| Failure::Storage)?;
@@ -398,6 +488,8 @@ pub(super) async fn apply(bundle: Bundle) -> Result<(), Failure> {
     super::statement_import::load().map_err(|_| Failure::Storage)?;
     super::catalog::load().map_err(|_| Failure::Storage)?;
     super::market::load().map_err(|_| Failure::Storage)?;
+    #[cfg(feature = "extensions")]
+    super::extensions::reload();
     super::history::clear_attempts();
     super::valuation::invalidate();
     state().update(|s| {

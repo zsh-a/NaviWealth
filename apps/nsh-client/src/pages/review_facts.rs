@@ -31,6 +31,15 @@ fn span(days: &[Day]) -> Option<(Day, Day)> {
     let last = Day(days.last()?.0.min(clock::today().0));
     (first <= last).then_some((first, last))
 }
+pub fn pending(days: &[Day]) -> bool {
+    #[cfg(feature = "extensions")]
+    return span(days).is_some_and(|(from, to)| crate::data::extensions::review_pending(from, to));
+    #[cfg(not(feature = "extensions"))]
+    {
+        let _ = days;
+        false
+    }
+}
 
 /// Facts for `days` against the preceding `before`, money in `currency`.
 pub fn facts(days: &[Day], before: &[Day], currency: Currency) -> Vec<Fact> {
@@ -168,10 +177,21 @@ pub fn facts(days: &[Day], before: &[Day], currency: Currency) -> Vec<Fact> {
         ));
     }
     #[cfg(feature = "extensions")]
-    for (id, name, f) in crate::data::extensions::facts() {
+    for (id, name, f) in crate::data::extensions::facts_for_period(from, to)
+        .into_iter()
+        .chain(crate::data::extensions::event_facts(
+            from,
+            to,
+            days.len() <= 7,
+        ))
+    {
         let value = match f.unit {
             navi_extensions::FactUnit::CnyMinor => format(f.value, Currency::CNY),
             navi_extensions::FactUnit::Count => f.value.to_string(),
+            navi_extensions::FactUnit::Milligrams => format!("{} mg", f.value),
+            navi_extensions::FactUnit::MilligramsPerCup => {
+                format!("{} mg/{}", f.value, copy("cup", "杯"))
+            }
         };
         out.push(fact(
             &format!("ext:{id}.{}", f.id),

@@ -974,6 +974,21 @@ pub fn allocation_page() -> NavPage {
 
                                     view()
                                         .gap_5()
+                                        // V5 (alloc-breakdown.png): what this is, and its total.
+                                        .child(
+                                            view()
+                                                .gap_3()
+                                                .child(crate::pages::detail_kit::identity(
+                                                    Icon::TabAssets,
+                                                    copy("Positive assets", "正资产").to_owned(),
+                                                    copy(
+                                                        "Accounts and holdings · foreign currency at current rates",
+                                                        "账户与持仓 · 外币按当前汇率折算",
+                                                    )
+                                                    .to_owned(),
+                                                ))
+                                                .child(super::money_hero(alloc.total_cny, Currency::CNY)),
+                                        )
                                         .child(alloc.has_currency_dimension().then(|| {
                                             pill_segmented(
                                                 vec![

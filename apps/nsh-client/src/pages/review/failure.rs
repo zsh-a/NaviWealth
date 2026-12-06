@@ -13,36 +13,28 @@ fn localized(strings: &Strings, en: Copy, zh: Copy) -> Copy {
 pub fn failure_copy(strings: &'static Strings, failure: &VisionFailure) -> (&'static str, String) {
     let pair = |(title, body): (&'static str, &'static str)| (title, body.to_owned());
     let (title, body) = match failure {
-        VisionFailure::Offline(_) => pair(strings.failure_offline),
+        VisionFailure::Offline => pair(strings.failure_offline),
         VisionFailure::Timeout => pair(strings.failure_timeout),
         VisionFailure::Truncated => pair(localized(
             strings,
             (
                 "The model stopped before finishing",
-                "The reply reached the model's output limit. Retry with fewer records or images, or use another model.",
+                "The reply reached the model's output limit. Retry or choose another model.",
             ),
             (
                 "模型未能完整输出",
-                "接收结果时，模型达到输出长度上限。请减少单次记录或图片数量后重试，或更换模型。",
+                "接收结果时，模型达到输出长度上限。请重试，或更换模型。",
             ),
         )),
-        VisionFailure::Unreadable => pair(strings.failure_unreadable),
         VisionFailure::Response(detail) => pair(response_copy(strings, *detail)),
         VisionFailure::Refused => pair(strings.failure_refused),
-        VisionFailure::Photo => pair(strings.failure_photo),
-        VisionFailure::Storage => (
-            strings.storage_unavailable,
-            strings.error_transaction_storage.to_owned(),
-        ),
         VisionFailure::Provider(error) => match error {
             ProviderError::Unauthorized => pair(strings.failure_unauthorized),
             ProviderError::Forbidden => pair(strings.failure_forbidden),
             ProviderError::NotFound => pair(strings.failure_not_found),
             ProviderError::RateLimited => pair(strings.failure_rate_limited),
-            ProviderError::Overloaded | ProviderError::Server(_) => pair(strings.failure_busy),
-            ProviderError::Decode => pair(strings.failure_unreadable),
-            // Provider messages may echo credentials or submitted content.
-            ProviderError::Rejected { .. } => pair(strings.failure_rejected),
+            ProviderError::Server(_) => pair(strings.failure_busy),
+            ProviderError::Rejected(_) => pair(strings.failure_rejected),
         },
     };
     let code = diagnostic_code(failure);
@@ -107,11 +99,11 @@ fn response_copy(strings: &Strings, detail: ResponseFailure) -> Copy {
             strings,
             (
                 "The reply was too large",
-                "Receiving stopped because the response exceeded the app limit. Reduce the number of records or images and retry.",
+                "Receiving stopped because the response exceeded the app limit. Retry or choose another model.",
             ),
             (
                 "模型返回的内容过大",
-                "接收结果时，响应超过应用大小限制。请减少单次记录或图片数量后重试。",
+                "接收结果时，响应超过应用大小限制。请重试，或更换模型。",
             ),
         ),
         ResponseFailure::Stream => localized(
@@ -128,87 +120,43 @@ fn response_copy(strings: &Strings, detail: ResponseFailure) -> Copy {
         ResponseFailure::Configuration => localized(
             strings,
             (
-                "The recognition request could not be configured",
+                "The model request could not be configured",
                 "Request setup failed. Check the API protocol, URL and model; if they are correct, update the app.",
             ),
             (
-                "无法配置识别请求",
+                "无法配置模型请求",
                 "准备请求失败。请检查 API 协议、地址和模型；配置无误时请更新应用。",
             ),
         ),
         ResponseFailure::Request => localized(
             strings,
             (
-                "The recognition request could not be prepared",
-                "The submitted content is invalid or too large. Reduce text or images and start a new draft.",
+                "The model request could not be prepared",
+                "The request is invalid or too large. Try again; if it recurs, update the app.",
             ),
             (
-                "无法准备识别请求",
-                "发送前校验失败：内容无效或过大。请减少文字或图片后新建草稿。",
-            ),
-        ),
-        ResponseFailure::History => localized(
-            strings,
-            (
-                "This conversation could not be continued",
-                "The saved tool conversation cannot be replayed with this service. Start a new draft; if it recurs, check API compatibility.",
-            ),
-            (
-                "无法继续这条识别对话",
-                "准备续传时，对话中的工具信息无法用于当前服务。请新建草稿；若反复出现，请检查 API 兼容性。",
-            ),
-        ),
-        ResponseFailure::Records => localized(
-            strings,
-            (
-                "The result contains invalid record values",
-                "Record validation failed: some values or record combinations cannot be used. Retry or enter the record manually.",
-            ),
-            (
-                "识别结果中的记录无效",
-                "校验记录失败：部分数值或记录组合不符合要求。请重试，或手动录入。",
-            ),
-        ),
-        ResponseFailure::Questions => localized(
-            strings,
-            (
-                "The clarification could not be read",
-                "The model returned invalid clarification fields or tool history. Retry; if it recurs, start a new draft.",
-            ),
-            (
-                "无法读取模型的补充问题",
-                "校验补充问题失败：问题字段或工具对话信息无效。请重试；若反复出现，请新建草稿。",
-            ),
-        ),
-        ResponseFailure::ImageReference => localized(
-            strings,
-            (
-                "The result refers to an unavailable image",
-                "Record validation failed: a meal refers to an image outside this draft. Retry recognition.",
-            ),
-            (
-                "识别结果引用了不存在的图片",
-                "校验记录失败：餐食引用的图片编号不属于当前草稿。请重新识别。",
+                "无法准备模型请求",
+                "发送前校验失败：请求无效或过大。请重试；若反复出现，请更新应用。",
             ),
         ),
         ResponseFailure::Worker => localized(
             strings,
             (
-                "Recognition was interrupted",
-                "The local recognition task ended unexpectedly. Retry; if it recurs, restart the app.",
+                "The model request was interrupted",
+                "The local model task ended unexpectedly. Retry; if it recurs, restart the app.",
             ),
             (
-                "本次识别意外中断",
-                "本机识别任务意外结束。请重试；若反复出现，请重启应用。",
+                "本次请求意外中断",
+                "本机模型任务意外结束。请重试；若反复出现，请重启应用。",
             ),
         ),
         ResponseFailure::Cancelled => localized(
             strings,
             (
-                "Recognition was cancelled",
-                "This recognition request was cancelled. Retry when ready.",
+                "Request cancelled",
+                "This model request was cancelled. Retry when ready.",
             ),
-            ("识别已取消", "本次识别请求已取消，需要时可重新识别。"),
+            ("请求已取消", "本次模型请求已取消，需要时可重试。"),
         ),
         ResponseFailure::Provider => localized(
             strings,
@@ -232,19 +180,14 @@ pub(crate) fn diagnostic_code(failure: &VisionFailure) -> String {
             ProviderError::Forbidden => "HTTP 403".into(),
             ProviderError::NotFound => "HTTP 404".into(),
             ProviderError::RateLimited => "HTTP 429".into(),
-            ProviderError::Overloaded => "provider_overloaded".into(),
-            ProviderError::Server(status) | ProviderError::Rejected { status, .. } => {
+            ProviderError::Server(status) | ProviderError::Rejected(status) => {
                 format!("HTTP {status}")
             }
-            ProviderError::Decode => "provider_decode".into(),
         },
-        VisionFailure::Offline(_) => "provider_request_failed".into(),
+        VisionFailure::Offline => "provider_request_failed".into(),
         VisionFailure::Timeout => "recognition_timeout".into(),
         VisionFailure::Truncated => "provider_output_truncated".into(),
-        VisionFailure::Unreadable => "recognition_unreadable".into(),
         VisionFailure::Refused => "recognition_refused".into(),
-        VisionFailure::Photo => "photo_preparation_failed".into(),
-        VisionFailure::Storage => "draft_storage_failed".into(),
     }
 }
 
@@ -252,7 +195,7 @@ pub(crate) fn diagnostic_code(failure: &VisionFailure) -> String {
 mod tests {
     use super::*;
     #[test]
-    fn localized_details_distinguish_failures_without_echoing_provider_text() {
+    fn localized_details_distinguish_safe_failures() {
         for lang in [Lang::En, Lang::Zh] {
             let strings = crate::i18n::strings(lang);
             let stream = failure_copy(strings, &VisionFailure::Response(ResponseFailure::Stream));
@@ -261,16 +204,14 @@ mod tests {
             assert!(stream.1.contains("provider_stream_incomplete"));
             assert!(length.1.contains("provider_output_truncated"));
             assert!(stream.1.contains(env!("CARGO_PKG_VERSION")));
-            for failure in [
-                VisionFailure::Offline("private_token_and_photo".into()),
-                VisionFailure::Provider(ProviderError::Rejected {
-                    status: 413,
-                    message: "private_token_and_photo".into(),
-                }),
-            ] {
-                let (_, body) = failure_copy(strings, &failure);
-                assert!(!body.contains("private_token_and_photo"));
-            }
+            assert!(
+                failure_copy(
+                    strings,
+                    &VisionFailure::Provider(ProviderError::Rejected(413))
+                )
+                .1
+                .contains("HTTP 413")
+            );
         }
     }
 }

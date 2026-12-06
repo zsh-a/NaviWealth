@@ -1,5 +1,5 @@
-//! Confirmed manual ledger entries. Account creation stays in the draft until
-//! the whole transaction has passed the domain's validation and is saved.
+//! Confirmed ledger entries. New records come through conversation or import;
+//! detail and explicit-save editing use the same sheet host.
 //!
 //! `form` owns the draft and its translation to and from balanced postings,
 //! `editor` the sheet, `main_panel` and `panels` its bodies, `delete`
@@ -7,6 +7,7 @@
 //! share.
 
 mod delete;
+mod detail;
 mod editor;
 mod form;
 mod main_panel;
@@ -14,7 +15,7 @@ mod panels;
 pub(crate) mod rows;
 
 pub(super) use delete::confirm_delete;
-pub use editor::finance_editor;
+pub(crate) use editor::{host, open_record, record_signal};
 pub(super) use panels::{date_picker, date_picker_through, purpose_field};
 pub use rows::transaction_row;
 pub(super) use rows::{

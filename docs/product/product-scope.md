@@ -248,8 +248,8 @@ Implementation and provider boundaries are defined in
 
 ### Extension Platform
 
-Authorized by the owner on 2026-12-05; not yet implemented natively. A browser
-prototype (V5, 2026-12-05) demonstrates the flows. It lets the owner add their
+Authorized by the owner on 2026-12-05. A browser prototype (V5, 2026-12-05)
+demonstrates the flows; native delivery is phased as tracked in the roadmap. It lets the owner add their
 own record kinds, analyses and AI helpers without growing the core domains.
 
 - **Boundary (widened by owner decision 2026-12-05).** Extensions contribute
@@ -380,14 +380,29 @@ conversation and photos fill gaps.
   between own accounts; a refund reverses its purchase.
 - **Statement import (primary):** the system file picker opens an Alipay CSV,
   WeChat XLSX or CMB credit-card statement text (PDF is not decoded); the
-  `navi-finance` parsers match the statement corpus fixtures exactly.
+  `navi-finance` parsers match the statement corpus fixtures exactly. The
+  native readers and automatic detection are available without extensions;
+  Android shares always use native detection. Optional installed extension
+  readers appear only with the owner's file-import grant, and run only on a
+  parser and file the owner explicitly selects. They receive bounded UTF-8
+  CSV/text in the local sandbox, never a path, model request or ledger write
+  capability. Their validated typed report keeps the stable package source
+  identity, parser name and version in the local draft; revocation, update,
+  uninstall, restart and backup restore do not run that reader again.
   Each row's payment method (`余额`, `花呗`, `招商银行储蓄卡(1234)`) maps to an
   asset or liability account, asked once and remembered; its category hint
   and payee map to an expense or income account through remembered rules.
-  A review page shows new, possible-duplicate and skipped rows; nothing is
-  posted before confirmation. The local review draft survives restart; refunds
-  and ambiguous movements require explicit correction. A changed journal is
-  reviewed again before committing the batch.
+  A review page filters all, pending, duplicate and skipped rows, shows the
+  existing records behind a possible duplicate, and keeps exact selected
+  spending (net of refunds) and income per native currency in its footer.
+  Transfers count neither as spending nor income. The confirmation names
+  affected accounts and selections outside the active filter. Nothing is
+  posted or remembered before confirmation; the local review draft survives
+  restart. Refunds and ambiguous movements require explicit correction; a
+  transfer requires both own accounts. A changed journal is reviewed again
+  before committing the batch. The committed receipt can undo the entire batch
+  while its exact rows are unchanged; it leaves later records, mappings and
+  accounts intact.
 - **Duplicates across sources:** a statement row repeats an earlier one when
   it carries the same provider transaction id, or posts the same amount to
   the same own account within a day (an Alipay purchase paid by credit card
@@ -413,20 +428,21 @@ conversation and photos fill gaps.
   path was brought forward by the owner's 2026-11-14 AI-native direction;
   statement import remains the primary bulk ingestion path.
 - Implemented: one optional monthly CNY budget against total expenses (configured
-  in Settings and tracked with a calendar-paced progress bar in Monthly Review).
+  in Review and tracked with a calendar-paced progress bar in Monthly Review).
   No per-category budgets.
 
 ### Holdings (detail required)
 
 Initial delivery (2026-11-15, owner: keep it simple): holdings appear directly
-on Assets. A compact editor accepts a name/code, quantity and unit cost for an
-existing position; purchases/sales/dividends also choose a cash account. Date
-and fees are optional details. Derived quantities, average cost, gains and
+on Assets. Conversation proposals carry a name/code, quantity and unit cost for
+an existing position; purchases/sales/dividends also choose a cash account. A
+saved trade opens its receipt and explicit edit form. Date and fees are optional
+details. Derived quantities, average cost, gains and
 cash balances come from confirmed trades. Prices are dated in each security’s
 CNY, HKD or USD trading currency;
 unpriced positions are explicitly valued at cost. Trade records are
 necessary to answer what is owned and how its cost changes; editable standalone
-position totals would conflict with the journal. Capture can draft these same journal entries for explicit confirmation.
+position totals would conflict with the journal. Conversation cards draft these journal entries for explicit confirmation.
 
 The catalog and quote increment is implemented: code/name/pinyin/alias search
 uses the catalog downloaded from the rolling GitHub release, checked lazily.
@@ -436,8 +452,8 @@ Initial supported markets are mainland China, Hong Kong and US stocks and
 ETFs, in CNY, HKD and USD. US listings include American depositary receipts
 for ordinary equity. A holding’s currency is immutable; buy, sell and
 dividend settlement accounts must match it. The picker lists brokerage cash
-first, then bank accounts, then unclassified asset accounts. The trade editor
-can create and select a matching account while keeping the draft. Completed
+first, then bank accounts, then unclassified asset accounts. The trade editor selects an existing matching account; new accounts enter
+through reviewed conversation proposals. Completed
 trades retain their settlement history when an account is reclassified. Unit prices and dividend amounts
 use separate inputs. Costs and gains remain native amounts.
 Tencent quotes update automatically for open linked holdings when the app is active.
@@ -463,8 +479,8 @@ The full target is:
 
 ### Health
 
-- Meal logging as in the current NSH client: photo recognition with consent,
-  editable consumed grams, local catalog nutrition, manual entry. The
+- Meal logging through conversation text or photos with consent, followed by
+  an editable draft; saved food details remain editable. The
   catalog nutrition covers energy and macros plus fibre, sugars, sodium and
   saturated fat; the model's estimate may add these and the owner edits them
   in the food editor. Foods without these values still save; sums show them
@@ -474,19 +490,20 @@ The full target is:
   like any other. It
   replaced "log again today", which could only copy a meal still in the
   four-week strip onto today (Rule 5).
-- Weight: manual entry plus Garmin body composition when available. A weight
+- Weight: conversation drafts or a confirmed scale measurement; existing
+  weight records remain editable. A weight
   day may carry an estimated body composition — body fat, muscle and water
   shares with the estimating formula and impedance as provenance (Rule 5
   reason: composition answers the same daily question as weight, how the
   body changes beyond mass). BMI is shown, never stored: computed from the
-  weight and the frozen measurement height when available (manual weights use
+  weight and the frozen measurement height when available (weight-only records use
   the current height in Settings' body profile), which also keeps the birth
   date and sex the estimates need. Completed age is calculated on the local
   measurement day and frozen with the measurement; old entered ages remain
   a labelled fallback until the owner supplies a birth date. The goal weight (Settings) shows the day's
   distance to it in Today's Body metrics overview and as a line in Review's weight chart, which has
-  30- and 90-day windows. Weight and body-fat charts expand in place and share the financial charts’ dated readout and inspection gestures. Nothing is estimated from a manually entered
-  weight: composition arrives only with a scale measurement. Today calls this
+  30- and 90-day windows. Weight and body-fat charts expand in place and share the financial charts’ dated readout and inspection gestures. Nothing is estimated from a weight-only
+  record: composition arrives only with a scale measurement. Today calls this
   summary Body metrics: a full-width dated weight with a separate weekly trend,
   body-fat and BMI facts. It joins composition on the kept weight's day;
   missing data is a dash. Muscle, water, goals and original measurement details

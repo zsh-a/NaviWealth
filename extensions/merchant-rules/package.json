@@ -1,0 +1,8 @@
+{
+  "name": "@naviwealth/extension-merchant-rules",
+  "private": true,
+  "scripts": {
+    "check": "nsh check",
+    "build": "node ../../tool/build-extensions.mjs merchant-rules"
+  }
+}

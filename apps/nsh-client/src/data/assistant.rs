@@ -77,6 +77,10 @@ pub(super) fn copy(en: &str, zh: &str) -> String {
     }
 }
 
+pub fn migrate_pending_meals() -> Result<(), String> {
+    conversation::migrate_pending_meals()
+}
+
 pub fn load() -> Result<(), String> {
     local(store::recover)?;
     conversation::migrate_drafts()?;
@@ -138,6 +142,7 @@ pub fn current_view() -> Option<Session> {
                 composer: v.composer.clone(),
                 attachments: v.attachments.clone(),
                 editing_capture: v.editing_capture.clone(),
+                editing_extension: v.editing_extension.clone(),
                 record_actions: v.record_actions.clone(),
                 ..Session::default()
             })
@@ -311,6 +316,17 @@ pub fn grant_consent() -> Result<(), String> {
     state().update(|s| s.consent = consent);
     Ok(())
 }
+pub fn forget_model_consent(fingerprint: &str) -> Result<(), String> {
+    let mut consent = state().with_untracked(|s| s.consent.clone());
+    consent.retain(|target| target != fingerprint);
+    Storage::set_item(
+        CONSENT,
+        serde_json::to_string(&consent).map_err(|_| "consent_storage")?,
+    )
+    .map_err(|_| "consent_storage")?;
+    state().update(|s| s.consent = consent);
+    Ok(())
+}
 pub fn search_key() -> String {
     state().with(|s| s.search_key.clone())
 }
@@ -338,6 +354,9 @@ pub fn dismiss_pending(expected: &str) -> Result<(), String> {
         ));
     };
     let action = session.pending.remove(index);
+    if session.editing_extension.as_ref() == Some(&action.id) {
+        session.editing_extension = None;
+    }
     outcome(
         &mut session,
         ActionOutcome {
@@ -415,7 +434,287 @@ pub fn confirm_pending(expected: &str) -> Result<(), String> {
             publish(session);
             super::capture::load()
         }
+        PendingKind::Extension { .. } => Err(copy(
+            "Review the extension and its permissions first.",
+            "请先审查扩展与其权限。",
+        )),
     }
+}
+
+#[cfg(feature = "extensions")]
+#[derive(Clone)]
+pub struct ExtensionProposalTarget {
+    pub session_id: String,
+    pub proposal_id: String,
+    pub package: navi_extensions::Package,
+}
+
+#[cfg(feature = "extensions")]
+pub(super) fn pending_extension(
+    session_id: &str,
+    proposal_id: &str,
+) -> Result<crate::domain::extension_proposal::ExtensionDraft, String> {
+    state()
+        .with_untracked(|s| {
+            let session = s.sessions.iter().find(|s| s.id == session_id)?;
+            let action = session
+                .pending
+                .iter()
+                .find(|action| action.id == proposal_id)?;
+            match &action.kind {
+                PendingKind::Extension { proposal } => Some((**proposal).clone()),
+                _ => None,
+            }
+        })
+        .ok_or_else(|| "extension_proposal_not_pending".into())
+}
+
+#[cfg(feature = "extensions")]
+pub fn edit_pending_extension(proposal_id: &str) -> Result<(), String> {
+    if busy() {
+        return Err(copy("Wait for the task to finish", "请等待任务结束"));
+    }
+    let mut session = current().ok_or("session_missing")?;
+    if !session.composer.trim().is_empty() {
+        return Err(copy(
+            "Finish or clear the unsent message before revising.",
+            "请先发送或清空当前未发送的消息，再修改提案。",
+        ));
+    }
+    let proposal = pending_extension(&session.id, proposal_id)?;
+    session.composer = if crate::i18n::catalog::is_zh() {
+        format!("修改待确认的「{}」扩展：", proposal.package.manifest.name)
+    } else {
+        format!(
+            "Revise the pending extension {}: ",
+            proposal.package.manifest.name
+        )
+    };
+    session.editing_extension = Some(proposal_id.to_owned());
+    session.updated_at_ms = clock::now_ms();
+    local(|c| store::save_session(c, &session))?;
+    publish(session);
+    Ok(())
+}
+
+#[cfg(feature = "extensions")]
+pub(super) fn requested_extension_revision(session_id: &str) -> Option<String> {
+    state().with_untracked(|s| {
+        s.sessions
+            .iter()
+            .find(|s| s.id == session_id)?
+            .messages
+            .iter()
+            .rev()
+            .find(|m| m.role == Role::User)?
+            .editing_extension
+            .clone()
+    })
+}
+
+/// Replace only the exact pending card observed before the asynchronous sample
+/// check. The old draft remains reviewable if the check fails or the proposal
+/// changes while the model is working.
+#[cfg(feature = "extensions")]
+fn revise_extension(
+    session_id: &str,
+    proposal_id: &str,
+    previous: &crate::domain::extension_proposal::ExtensionDraft,
+    replacement: crate::domain::extension_proposal::ExtensionDraft,
+) -> Result<Value, String> {
+    if replacement.package.manifest.id != previous.package.manifest.id {
+        return Err("extension_revision_id_changed".into());
+    }
+    let mut session = state()
+        .with_untracked(|s| s.sessions.iter().find(|s| s.id == session_id).cloned())
+        .ok_or("session_missing")?;
+    let action = session.pending.iter_mut().find(|action| action.id == proposal_id
+        && matches!(&action.kind, PendingKind::Extension{proposal} if proposal.as_ref() == previous))
+        .ok_or("extension_proposal_changed")?;
+    action.kind = PendingKind::Extension {
+        proposal: Box::new(replacement),
+    };
+    session.updated_at_ms = clock::now_ms();
+    local(|c| store::save_session(c, &session))?;
+    publish(session);
+    Ok(
+        json!({"status":"awaiting_confirmation","proposal_id":proposal_id,
+        "note":"The sample-checked revision replaced the pending card. No package was installed or granted access."}),
+    )
+}
+
+#[cfg(feature = "extensions")]
+pub fn extension_target(
+    session_id: &str,
+    proposal_id: &str,
+) -> Result<ExtensionProposalTarget, String> {
+    if busy() {
+        return Err(copy("Wait for the task to finish", "请等待任务结束"));
+    }
+    let package = state()
+        .with(|s| {
+            let session = s.sessions.iter().find(|session| session.id == session_id)?;
+            let action = session
+                .pending
+                .iter()
+                .find(|action| action.id == proposal_id)?;
+            let PendingKind::Extension { proposal } = &action.kind else {
+                return None;
+            };
+            Some(proposal.package.clone())
+        })
+        .ok_or_else(|| {
+            copy(
+                "This extension proposal is no longer pending.",
+                "扩展提案已不再待确认。",
+            )
+        })?;
+    Ok(ExtensionProposalTarget {
+        session_id: session_id.into(),
+        proposal_id: proposal_id.into(),
+        package,
+    })
+}
+
+/// Invoked only inside the owner-confirmed package version transaction. The
+/// proposal must still exist with the exact reviewed package; otherwise both
+/// the installation and the conversation outcome roll back.
+#[cfg(feature = "extensions")]
+pub fn finish_extension_in_transaction(
+    connection: &rusqlite::Connection,
+    target: &ExtensionProposalTarget,
+) -> rusqlite::Result<Session> {
+    use crate::domain::extension_proposal::ExtensionReceipt;
+    if untracked(busy) {
+        return Err(rusqlite::Error::InvalidQuery);
+    }
+    let mut session = store::session(connection, &target.session_id)
+        .map_err(|_| rusqlite::Error::InvalidQuery)?
+        .ok_or(rusqlite::Error::InvalidQuery)?;
+    let index = session.pending.iter().position(|action| action.id == target.proposal_id
+        && matches!(&action.kind, PendingKind::Extension { proposal } if proposal.package == target.package))
+        .ok_or(rusqlite::Error::InvalidQuery)?;
+    let action = session.pending.remove(index);
+    if session.editing_extension.as_ref() == Some(&action.id) {
+        session.editing_extension = None;
+    }
+    outcome(
+        &mut session,
+        ActionOutcome {
+            proposal_id: action.id,
+            status: ActionStatus::Confirmed,
+            capture_id: None,
+        },
+    );
+    session.updated_at_ms = clock::now_ms().max(session.updated_at_ms);
+    let manifest = &target.package.manifest;
+    session.messages.push(Message {
+        id: id(),
+        role: Role::Tool,
+        text: String::new(),
+        created_at_ms: session.updated_at_ms,
+        extension_receipt: Some(ExtensionReceipt {
+            id: manifest.id.clone(),
+            name: manifest.name.clone(),
+            version: manifest.version.clone(),
+        }),
+        ..Default::default()
+    });
+    store::save_session(connection, &session).map_err(|_| rusqlite::Error::InvalidQuery)?;
+    Ok(session)
+}
+
+#[cfg(feature = "extensions")]
+pub fn publish_extension_completion(session: Session) {
+    publish(session);
+}
+
+/// A host-mediated one-call event review is not a provider tool turn. Store
+/// its checked result and provenance as a typed local receipt, start a new
+/// conversation so existing unsent work is untouched, and let subsequent
+/// explicit model sends include that snapshot as local context.
+#[cfg(feature = "extensions")]
+pub(super) fn save_event_review(
+    receipt: crate::domain::event_review::EventReviewReceipt,
+    target: String,
+) -> Result<(), String> {
+    if busy()
+        || receipt.reading().is_none()
+        || settings::ready_account().is_none_or(|a| a.fingerprint() != target)
+    {
+        return Err(copy(
+            "Event review is no longer current",
+            "本次事件复盘已失效",
+        ));
+    }
+    new_session()?;
+    let mut session = current().ok_or("session_missing")?;
+    let snapshot = &receipt.snapshot;
+    let now = clock::now_ms().max(session.updated_at_ms);
+    session.title = format!(
+        "{} · {}",
+        copy("Event review", "事件复盘"),
+        snapshot.event_name
+    );
+    session.model_target = Some(target);
+    session.updated_at_ms = now;
+    session.messages.push(Message {
+        id: id(),
+        role: Role::User,
+        created_at_ms: now,
+        text: format!(
+            "{} · {} {} {}",
+            copy("Review this event", "复盘这次事件"),
+            snapshot.event_name,
+            snapshot.day,
+            snapshot.time
+        ),
+        ..Default::default()
+    });
+    session.messages.push(Message {
+        id: id(),
+        role: Role::Tool,
+        created_at_ms: now,
+        event_review_receipt: Some(receipt),
+        ..Default::default()
+    });
+    local(|c| store::save_session(c, &session))?;
+    publish(session);
+    Ok(())
+}
+
+/// Desktop visual fixture; the ordinary package check and pending-card store
+/// are used, and neither a model request nor a live extension run is started.
+#[cfg(all(
+    feature = "extensions",
+    not(any(target_os = "android", target_os = "ios"))
+))]
+pub(crate) fn preview_extension_proposal() {
+    tasks::spawn_app(async {
+        let result = async {
+            let args = json!({
+                "summary":copy("One tap for vitamin D and fish oil, with a daily progress card and weekly event totals.", "每天一点记录维生素 D 和鱼油，查看进度及本周打卡次数。"),
+                "package_json":include_str!("../../../../crates/navi-extensions/examples/supplement-tracker.nwx")
+            });
+            let proposal = super::assistant_extension::prepare(&args).await?;
+            new_session()?;
+            let session = current().ok_or("session_missing")?;
+            let at = clock::now_ms();
+            mutate_session(&session.id, |s| {
+                s.title = copy("Supplement tracker", "补剂打卡扩展");
+                s.messages.push(Message {
+                    id: id(), role: Role::User, text: copy("Build a supplement tracker for vitamin D and fish oil.", "帮我做一个补剂打卡扩展，每天记录维生素 D 和鱼油。"), created_at_ms: at, ..Default::default()
+                });
+            });
+            save(&session.id)?;
+            propose(&session.id, PendingKind::Extension { proposal: Box::new(proposal) })?;
+            crate::nav::push(crate::nav::Route::Assistant);
+            Ok::<_,String>(())
+        }.await;
+        if let Err(error) = result {
+            log::warn!("preview: could not seed extension proposal: {error}");
+        }
+    });
 }
 
 fn outcome(session: &mut Session, outcome: ActionOutcome) {
@@ -532,7 +831,12 @@ fn send_turn(text: String, retry: bool) -> Result<(), String> {
             "请先确认模型的数据发送范围",
         ));
     }
-    let runtime = runtime()?;
+    let online = network().online();
+    if retry && !online {
+        state().update(|s| s.error = Some(assistant_tools::error_text("NET-OFFLINE")));
+        return Ok(());
+    }
+    let runtime = online.then(runtime).transpose()?;
     if current().is_none() {
         new_session()?;
     }
@@ -639,6 +943,7 @@ fn send_turn(text: String, retry: bool) -> Result<(), String> {
             request_images: image_names.clone(),
             history_start: Some(session.history.len()),
             editing_capture: session.editing_capture.clone(),
+            editing_extension: session.editing_extension.take(),
             created_at_ms: clock::now_ms(),
             ..Default::default()
         });
@@ -664,10 +969,24 @@ fn send_turn(text: String, retry: bool) -> Result<(), String> {
         .map(|d| (d.id.clone(), d))
         .collect();
     let context = conversation::run_context(&session, &image_names);
-    session.status = Status::Running;
+    session.status = if online {
+        Status::Running
+    } else {
+        Status::Failed
+    };
     session.model_target = Some(account.fingerprint());
     session.updated_at_ms = clock::now_ms();
     local(|c| store::save_session(c, &session))?;
+    let Some(runtime) = runtime else {
+        // Known offline: keep the submitted message and its photo references
+        // as the one retryable owner turn; do not create a network operation.
+        publish(session);
+        state().update(|s| {
+            s.answering = None;
+            s.error = Some(assistant_tools::error_text("NET-OFFLINE"));
+        });
+        return Ok(());
+    };
     let session_id = session.id.clone();
     // Each retry has its own display message even though it reuses the owner's
     // submission ID for idempotent record actions.
@@ -780,6 +1099,11 @@ fn send_turn(text: String, retry: bool) -> Result<(), String> {
         limits: Limits::default(),
         context_summary,
     };
+    #[cfg(feature = "extensions")]
+    let extension_tools = super::extensions::RegisteredTools::capture();
+    let tools = assistant_tools::specs();
+    #[cfg(feature = "extensions")]
+    let tools = tools.into_iter().chain(extension_tools.specs()).collect();
     let worker_cancel = cancel.clone();
     runtime.spawn(async move {
         let result = navi_assistant::run_multimodal(
@@ -787,7 +1111,7 @@ fn send_turn(text: String, retry: bool) -> Result<(), String> {
             history,
             text,
             image_inputs,
-            assistant_tools::specs(),
+            tools,
             handler,
             events,
             worker_cancel,
@@ -795,7 +1119,15 @@ fn send_turn(text: String, retry: bool) -> Result<(), String> {
         .await;
         let _ = tx.unbounded_send(WorkerEvent::Finished(result));
     });
-    tasks::spawn_app(drive(session_id, activity_message, generation, cancel, rx));
+    tasks::spawn_app(drive(
+        session_id,
+        activity_message,
+        generation,
+        cancel,
+        rx,
+        #[cfg(feature = "extensions")]
+        extension_tools,
+    ));
     Ok(())
 }
 
@@ -805,6 +1137,7 @@ async fn drive(
     generation: u64,
     cancel: CancellationToken,
     mut rx: mpsc::UnboundedReceiver<WorkerEvent>,
+    #[cfg(feature = "extensions")] extension_tools: super::extensions::RegisteredTools,
 ) {
     let _guard = CancelOnDrop(cancel.clone());
     let mut settled_steps = 0;
@@ -867,6 +1200,57 @@ async fn drive(
                 }
             }
             WorkerEvent::Tool { name, args, reply } => {
+                #[cfg(feature = "extensions")]
+                if let Some(result) = extension_tools.execute(&name, &args, &cancel).await {
+                    let result = if cancel.is_cancelled()
+                        || !state().with_untracked(|s| {
+                            s.generation == generation && s.running.as_deref() == Some(&session_id)
+                        }) {
+                        Err("assistant_cancelled".into())
+                    } else {
+                        result
+                    };
+                    let _ = reply.send(result);
+                    continue;
+                }
+                #[cfg(feature = "extensions")]
+                if name == "propose_extension" {
+                    let result = if cancel.is_cancelled() {
+                        Err("assistant_cancelled".into())
+                    } else {
+                        let prepared = async {
+                            let target =
+                                super::assistant_extension::revision_target(&session_id, &args)?;
+                            let proposal = super::assistant_extension::prepare(&args).await?;
+                            Ok::<_, String>((proposal, target))
+                        }
+                        .await;
+                        match prepared {
+                            Ok((proposal, target))
+                                if !cancel.is_cancelled()
+                                    && state().with_untracked(|s| {
+                                        s.generation == generation
+                                            && s.running.as_deref() == Some(&session_id)
+                                    }) =>
+                            {
+                                if let Some((id, previous)) = target {
+                                    revise_extension(&session_id, &id, &previous, proposal)
+                                } else {
+                                    propose(
+                                        &session_id,
+                                        PendingKind::Extension {
+                                            proposal: Box::new(proposal),
+                                        },
+                                    )
+                                }
+                            }
+                            Ok(_) => Err("assistant_cancelled".into()),
+                            Err(error) => Err(error),
+                        }
+                    };
+                    let _ = reply.send(result);
+                    continue;
+                }
                 let result = if cancel.is_cancelled() {
                     Err("assistant_cancelled".into())
                 } else {
@@ -1123,6 +1507,7 @@ pub(super) fn propose(session_id: &str, kind: PendingKind) -> Result<Value, Stri
     if session.pending.len() >= 8 {
         return Err("too_many_proposals".into());
     }
+    let extension = matches!(&kind, PendingKind::Extension { .. });
     let proposal = PendingAction { id: id(), kind };
     let proposal_id = proposal.id.clone();
     session.pending.push(proposal);
@@ -1131,6 +1516,6 @@ pub(super) fn propose(session_id: &str, kind: PendingKind) -> Result<Value, Stri
     publish(session);
     Ok(
         json!({"status":"awaiting_confirmation","proposal_id":proposal_id,
-        "note":"Only a proposal was saved. The owner must use the confirmation button; no memory or business record was written."}),
+        "note":if extension { "Only a sample-checked proposal was saved. No extension was installed, enabled or granted access. The owner must review the package and confirm separately." } else { "Only a proposal was saved. The owner must use the confirmation button; no memory or business record was written." }}),
     )
 }

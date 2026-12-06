@@ -15,14 +15,6 @@ use navi_finance::{
 };
 use nsh_core::prelude::*;
 
-pub fn saved_message(draft: &Draft) -> String {
-    let [record] = draft.records.as_slice() else {
-        return s().capture_saved_count(draft.records.len());
-    };
-    let (_, label, value) = super::details::headline(record);
-    s().capture_saved_detail(label, &value)
-}
-
 pub(in crate::pages) fn record_brief(records: &[Record]) -> String {
     records
         .iter()
@@ -97,15 +89,11 @@ pub fn records(
     error: Signal<Option<String>>,
 ) -> AnyElement {
     let revisions = use_context::<Revisions>();
-    if !draft.records.is_empty() {
-        super::flight::first_card();
-    }
     view()
         .gap_4()
         .children(draft.records.iter().enumerate().map(|(index, record)| {
             let editable = draft.status == Status::Ready && draft.pending_ask_user().is_none();
             crate::ui::surface::card()
-                .element_ref(&super::flight::origin(index))
                 .style_when(move || editable, |s| s.lift(&shadow::CONTACT))
                 .border_color(move || {
                     if revisions.is_some_and(|r| r.0.with(|ids| ids.contains(&index))) {
@@ -432,37 +420,49 @@ fn record_view(
                     day.0,
                 )
                 .err();
+            let date = if day.0.year() == crate::data::clock::today().0.year() {
+                s().short_date(*day)
+            } else {
+                day.to_string()
+            };
+            let name = if draft.payee.is_empty() {
+                title.to_owned()
+            } else {
+                draft.payee.clone()
+            };
+            let context = if draft.payee.is_empty() {
+                date
+            } else {
+                format!("{title} · {date}")
+            };
             view()
-                .gap_3()
+                .gap_2()
                 .child(edit_figure(
                     view()
                         .flex_row()
-                        .items_baseline()
+                        .items_center()
                         .gap_3()
+                        .style_when(|| font_scale() > 1.2, |s| s.flex_col().items_start())
                         .child(
-                            text(title)
-                                .typo(Type::Headline)
-                                .text_color(color::INK)
-                                .flex_1(),
+                            view()
+                                .flex_1()
+                                .min_w(px(0.0))
+                                .gap_1()
+                                .child(text(name).typo(Type::Headline).text_color(color::INK))
+                                .child(text(context).typo(Type::Caption).text_color(color::MUTED)),
                         )
                         .child(
-                            text(
-                                draft
-                                    .amount
-                                    .as_ref()
-                                    .map(|a| amount_text(&draft.currency, a))
-                                    .unwrap_or_else(|| "—".into()),
-                            )
-                            .typo(Type::Lead)
-                            .tabular_nums()
-                            .text_color(color::INK),
+                            text(money_amount_text(draft))
+                                .typo(Type::Lead)
+                                .tabular_nums()
+                                .text_color(color::INK)
+                                .text_right(),
                         ),
                     s().capture_edit_amount,
                     index,
                     choosing,
                     editable,
                 ))
-                .child(line(|| s().transaction_date, s().long_date(*day), false))
                 .child(account_line(
                     if draft.kind == Kind::Transfer {
                         s().from_account
@@ -509,10 +509,6 @@ fn record_view(
                     )
                     .into_element()
                 })
-                .child(
-                    (!draft.payee.is_empty())
-                        .then(|| line(s().capture_payee, draft.payee.clone(), false)),
-                )
                 .child((!draft.note.is_empty()).then(|| {
                     text(draft.note.clone())
                         .typo(Type::Subhead)
@@ -611,6 +607,11 @@ fn record_view(
                         ),
                         false,
                     )
+                }))
+                .child((estimate.skipped > 0).then(|| {
+                    text(s().skipped(estimate.skipped))
+                        .typo(Type::Caption)
+                        .text_color(color::MUTED)
                 }))
                 .child(
                     text(|| s().estimate_hint)
@@ -976,39 +977,22 @@ pub(super) fn amount_text(currency: &str, amount: &str) -> String {
     }
 }
 
-/// Live model snapshots never expose editable fields or confirmation actions.
-pub(super) fn provisional(records: &[Record], seen: Stored<usize>) -> AnyElement {
-    let before = seen.replace(records.len());
-    if !records.is_empty() {
-        super::flight::first_card();
+/// The proposed money change: expense and income have the same signed
+/// presentation as committed Records; a transfer is its unsigned magnitude.
+pub(super) fn money_amount_text(draft: &navi_finance::recognition::MoneyDraft) -> String {
+    use navi_finance::{currency::Currency, money};
+    let Some(amount) = &draft.amount else {
+        return "—".into();
+    };
+    let (Some(currency), Some(value)) = (
+        Currency::parse(&draft.currency),
+        money::parse(amount, false),
+    ) else {
+        return amount_text(&draft.currency, amount);
+    };
+    match draft.kind {
+        Kind::Expense => crate::ui::currency::format(-value, currency),
+        Kind::Income => crate::ui::currency::signed(value, currency),
+        Kind::Transfer => crate::ui::currency::format(value, currency),
     }
-    view()
-        .gap_2()
-        .children(records.iter().enumerate().map(|(index, record)| {
-            let (glyph, label, figure) = super::details::headline(record);
-            let card = view()
-                .flex_row()
-                .gap_3()
-                .items_center()
-                .bg(color::SURFACE_2)
-                .rounded(px(crate::ui::radius::WELL))
-                .p_3()
-                .child(icon(glyph, 18.0, color::ACCENT_INK))
-                .child(text(label).typo(Type::Subhead).text_color(color::BODY))
-                .child(
-                    text(figure)
-                        .typo(Type::Headline)
-                        .tabular_nums()
-                        .text_color(color::INK)
-                        .flex_1()
-                        .text_right()
-                        .number_of_lines(2),
-                );
-            if index >= before {
-                crate::ui::feedback::appear((index - before) as u32, card)
-            } else {
-                card
-            }
-        }))
-        .into_element()
 }

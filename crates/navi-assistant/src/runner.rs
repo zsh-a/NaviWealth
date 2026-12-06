@@ -254,7 +254,7 @@ async fn execute_input(
                 terminal: terminal_tools
                     && matches!(
                         spec.name.as_str(),
-                        "propose_record" | "revise_record" | "ask_user"
+                        "propose_record" | "revise_record" | "ask_user" | "propose_extension"
                     ),
                 schema: Tool {
                     name: spec.name,

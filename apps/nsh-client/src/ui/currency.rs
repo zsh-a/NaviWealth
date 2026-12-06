@@ -1,19 +1,8 @@
 //! Currency is explicit at input and presentation boundaries.
-use super::segmented::{Segment, segmented};
 use super::{Type, Typo};
 use navi_finance::{account::Account, currency::Currency, money};
 use nsh_core::prelude::*;
 
-pub fn picker(selected: Signal<Currency>) -> impl IntoElement {
-    segmented(
-        Currency::ALL
-            .into_iter()
-            .map(|c| Segment::new(c, move || c.code().into()))
-            .collect(),
-        move || selected.get(),
-        move |c| selected.set(c),
-    )
-}
 pub fn format(amount: i64, currency: Currency) -> String {
     decorate(&grouped(amount), currency)
 }
@@ -50,9 +39,15 @@ pub fn signed(amount: i64, currency: Currency) -> String {
 
 /// Magnitude of an exact difference, including the full i64 endpoint range.
 pub fn difference_magnitude(current: i64, previous: i64, currency: Currency) -> String {
-    let minor = (i128::from(current) - i128::from(previous)).abs();
+    format_wide((i128::from(current) - i128::from(previous)).abs(), currency)
+}
+
+/// Totals can span many i64 postings; retain their exact minor units.
+pub(crate) fn format_wide(amount: i128, currency: Currency) -> String {
+    let sign = if amount < 0 { "-" } else { "" };
+    let minor = amount.unsigned_abs();
     decorate(
-        &group_decimal(&format!("{}.{:02}", minor / 100, minor % 100)),
+        &group_decimal(&format!("{sign}{}.{:02}", minor / 100, minor % 100)),
         currency,
     )
 }

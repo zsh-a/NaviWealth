@@ -41,6 +41,11 @@ AI & extensions → Extensions; sample checks precede explicit permission review
 |---|---|
 | `caffeine` | Coffee event estimate, private settings, assistant tool |
 | `ccb-import` | Exact CCB CSV statement reader |
+| `subs` | Built-in subscription tracker, settings, post-import account-change proposal |
+| `events` | Built-in declarative event kinds and owner-authorized review (no executable script) |
+| `merchant-rules` | Selected statement-row enrichment with an explicit merchant rule |
+| `scoped-analysis` | Scoped Review, holding and saved-record snapshot views |
+| `supplement-tracker` | Event kinds and daily progress, also used by the assistant proposal preview |
 | `typed-charts` | Synthetic views demonstrating the native chart vocabulary |
 
 Generated installers live in [`crates/navi-extensions/examples/`](../crates/navi-extensions/examples/).

@@ -1,0 +1,138 @@
+//! AI authoring uses the same checked package review as a picked .nwx file.
+//! The model can create an inert proposal or inspect package code, never grant,
+//! install, enable, update or execute it on live data.
+
+use navi_assistant::ToolSpec;
+use navi_extensions::Package;
+use serde_json::{Value, json};
+
+use super::extensions;
+use crate::domain::extension_proposal::ExtensionDraft;
+
+pub(super) const AUTHORING_GUIDE: &str = "\nExtension authoring: when asked to build or revise an app extension, use inspect_extensions for installed IDs/versions or for a pending proposal in this conversation, and propose_extension for one complete .nwx package. To revise a pending extension card, use its proposal_id with both tools; the local context editing_extension names an owner-selected card and cannot be replaced by another target. This replaces only that card after a successful sample check. Keep the package ID. Revisions to an installed version need a distinct version. Do not execute on real data, request credentials, or claim installation. Installation/update and permissions are a separate explicit app review. Use only the declared capabilities needed for this task. Never put the owner's records, secrets or memories into package code or sample data.\n";
+
+pub(super) fn specs() -> [ToolSpec; 2] {
+    [
+        ToolSpec {
+            name: "inspect_extensions".into(),
+            description: "List installed extensions, inspect one installed extension by id, or inspect a pending extension in this conversation by proposal_id (mutually exclusive). Returns manifest and code for revision, never private storage, event records, sample contents or credentials.".into(),
+            parameters: json!({"type":"object","properties":{"id":{"type":"string","maxLength":40},"proposal_id":{"type":"string","maxLength":200}},"additionalProperties":false}),
+        },
+        ToolSpec {
+            name: "propose_extension".into(),
+            description: concat!(
+                "Prepare one sample-checked extension package for explicit owner review. Optional proposal_id revises a pending extension in this conversation with the same package ID; never installs it. package_json is a UTF-8 JSON .nwx object {manifest,script,samples,import_samples?,hook_samples?,enrichment_samples?,tool_samples?}. Manifest fields: id (lowercase a-z, digits and hyphens), name, version, api:\"1\", slots, permissions; optional inputs, record_kinds, owner_defined_kinds, importer, dependencies, event_review, import_committed, statement_enricher, tools. Record kinds have id,name,value,pinned; value is {type:\"occurrence\"}, {type:\"quantity\",unit,step}, {type:\"scale\"}, or {type:\"duration\",step_minutes}. Declare write-events for kinds. Record-only: slots:[], script:\"\", no samples. The host renders quick logs and Review. ",
+                "Script entries correspond to slots: today-cards -> today(api), today-suggestions -> suggestions(api), review-sections -> review(api), account-details -> account(api), holding-details -> holding(api), record-details -> record(api), settings -> settings(api), extension-page -> page(api). Return {views:[{slot:<current declared slot>,view:{type:\"card\",title,children:[...]}}],facts:[],storage:...}; never return views for a different slot. Today suggestions may return suggestions:[{key,title,subtitle}], host owns dismissal. View types: card, stack, metric (value,caption), list (items with title,sub,value), text, bars, progress, dots-head, dots. Charts: {type:\"sparkline\",label,unit?,points:[{day,value:number|null}]}, {type:\"calendar-heatmap\",label,unit?,start,values:[number|null],max}, {type:\"sankey\",label,unit,columns:[[{key,label,value:integer}]],links:[{from,to,value:integer}]}; Sankey uses exact conserved totals across adjacent columns only. Settings/page only: {type:\"control\",control:{key,label,value,spec}}. Each key unique (ASCII letters/digits/-/_, <=40), value primitive; spec {type:\"stepper\",min,max,step,unit?} with bounded integers, {type:\"chips\",options:[{value,label}]} (1–8), {type:\"toggle\"}, {type:\"date\",min,max} (YYYY-MM-DD 1900–2100), or {type:\"text\",max_chars,allow_empty?} (<=160). Owner action writes only own storage; read value with api.storage.get(key), use a bounded default only if missing; no callbacks. Sample previews read-only. ",
+                "api.today, api.scope, api.can, api.query.transactions(), api.query.events(), api.storage.get(key) are bounded. Declare inputs.transactions_days (1..366) + read-finance to receive dated CNY transactions {day,payee,minor,account?,id?}; account/record scopes filter to the single current object. inputs.events_days reads only own events. For another provider declare dependencies:[{provider,record_kinds:[exact IDs],events_days:1..366,facts:[exact IDs]}]; events_days required with records, 1 means today inclusive. Owner explicitly grants each pair (default off); dependent slots disappear if unavailable. api.query.sharedEvents(provider,kind_id), sharedKind(provider,kind_id), sharedFacts(provider) return only declared data. Each sample includes shared:[{provider,version,facts:[Fact],records:[{kind:RecordKind,events:[EventInput]}]}], matching declarations. No private storage from another provider. Review uses selected dates. holding-details may declare read-holdings and call api.query.holding() for only the selected position: id/name/currency/quote_day plus quantity_scaled and price_scaled (millionths) and cost_minor/value_minor (native minor units), all exact numeric strings; value_minor, price_scaled and quote_day may be null when no quote is available. Include a matching holding sample. Published slot facts require publish-facts and only Today/Review slots; fact shape {id,label,value,unit:\"count\"|\"cny_minor\"|\"milligrams\"|\"milligrams_per_cup\"}. read-health is for host-computed sleep observations, not a generic script query. A declared event_review:{kind_id,same_day_kinds:[own IDs],sleep_days?:1..30} requires model-calls (and read-health if sleep included). The owner sees the exact selected event, own companion-kind totals before that event and measured sleep facts, confirms one configured model request, with no JS model or provider response access. No DOM/network/filesystem or host callbacks. ",
+                "For each scripted slot include a sample {slot,inputs:{today,scope,storage,...declared synthetic inputs},expected:{views,facts,suggestions,storage}}; scope is {type:\"today\"}, {type:\"review\",from,to}, {type:\"account\"|\"record\"|\"holding\",id}, {type:\"settings\"}, or {type:\"page\"}. Only supply fields actually produced. Host checks exact typed results. ",
+                "Optional read-only assistant tools: declare tools:[{id,label,description}] with assistant-tools permission (explicitly off until granted). id is lowercase letters, digits and hyphens, max 19 characters; label <=40, description <=240. Function assistantTool(api,toolId) uses only the ordinary Today grant-filtered inputs and own storage. Return {text,facts:[{id,label,value,unit}]} with text <=500 and <=8 unique exact-integer facts; no views, storage writes, proposal or callback. Each tool requires synthetic tool_samples:[{tool_id,inputs,expected}] with inputs.scope:{type:\"today\"}. The host checks exact sample results. ",
+                "Statement importers declare importer:{extensions:[\"csv\"|\"txt\"]} and import-file. Script function parseStatement(file) receives only {name,text}, returns {rows:[{line,date,kind,amount_minor,currency,payee?,item?,payment_method?,reference?,category_hint?}],issues:[{line,code}],candidate_count}. Date YYYY-MM-DD or YYYY-MM-DDTHH:MM:SS, currency CNY|HKD|USD, amount_minor canonical signed nonzero integer STRING (negative expense/transfer-out; positive income/refund/transfer-in), kinds expense|income|refund|transfer-in|transfer-out|needs-direction, issues invalid-date|ignored-status|unsupported-direction|invalid-amount|zero-amount|malformed-row. Every candidate has one unique physical line, rows+issues=candidate_count. import_samples:[{file:{name,text},expected:<report>}] is required. No parser may write the ledger or receive another input. ",
+                "Import-committed hook: import_committed:true requires import-hook, read-finance and inputs.transactions_days. importCommitted(input) receives frozen {today,receipt_id,rows:[Txn],transactions:[Txn],storage}; receipt_id is 32 lowercase hex, rows are newly committed nonzero CNY entries with unique id and account, transactions is the granted preceding baseline. Returns {suggestions:[{key,title,subtitle,patch:[{key,expected,value}]}]} (max 12 suggestions, eight unique own storage keys per patch). expected is the exact previous scalar, null or absent means missing key; value is boolean, safe integer or text <=1024. No writes before owner Update; no ledger mutation. hook_samples:[{input,expected}] requires one to four synthetic exact results. Statement enricher: statement_enricher:true plus enrich-statement. enrichStatement({row:ImportRow}) receives only the owner-selected row, returns {suggestions:[{payee?,category_hint?,reason}]} (max 3, at least one suggested field). Owner explicitly applies a suggestion; no amount, direction, identity or ledger changes. enrichment_samples:[{input,expected}] requires one to four synthetic exact results. ",
+                "Never use private user data as sample. Prefer a record-only package for simple habit tracking. Summary is a plain explanation in the owner's language. No business write or installation is performed."
+            ).into(),
+            parameters: json!({"type":"object","required":["summary","package_json"],"properties":{"summary":{"type":"string","maxLength":400},"package_json":{"type":"string","maxLength":150000},"proposal_id":{"type":"string","maxLength":200}},"additionalProperties":false}),
+        },
+    ]
+}
+
+pub(super) fn inspect(session_id: &str, args: &Value) -> Result<Value, String> {
+    if args.as_object().is_none_or(|object| {
+        object.len() > 1 || object.keys().any(|key| key != "id" && key != "proposal_id")
+    }) {
+        return Err("invalid_tool_arguments".into());
+    }
+    if args.get("proposal_id").is_some() {
+        let id = super::assistant_tools::string(args, "proposal_id", 200)?;
+        let draft = super::assistant::pending_extension(session_id, id)?;
+        return inspect_package(&draft.package);
+    }
+    if let Some(id) = args.get("id") {
+        let id = id
+            .as_str()
+            .filter(|id| navi_extensions::valid_extension_id(id))
+            .ok_or("extension_invalid_id")?;
+        let package = extensions::package_for_review(id).ok_or("extension_not_installed")?;
+        return inspect_package(&package);
+    }
+    let installed = extensions::installed();
+    Ok(
+        json!({"extensions":installed.iter().take(40).map(|ext| json!({
+        "id":ext.manifest().id,"name":ext.manifest().name,"version":ext.manifest().version,
+        "enabled":ext.enabled,"slots":ext.manifest().slots,"permissions":ext.manifest().permissions,"tools":ext.manifest().tools
+    })).collect::<Vec<_>>(),"truncated":installed.len()>40}),
+    )
+}
+
+fn inspect_package(package: &Package) -> Result<Value, String> {
+    if package.script.len() > 40_000 {
+        return Err("extension_code_too_large".into());
+    }
+    // Sample contents and private storage are never sent; revisions supply
+    // their own bounded synthetic contracts.
+    Ok(json!({"manifest":package.manifest,"script":package.script}))
+}
+
+pub(super) fn revision_target(
+    session_id: &str,
+    args: &Value,
+) -> Result<Option<(String, ExtensionDraft)>, String> {
+    let supplied = args
+        .get("proposal_id")
+        .map(|_| super::assistant_tools::string(args, "proposal_id", 200).map(str::to_owned))
+        .transpose()?;
+    let selected = super::assistant::requested_extension_revision(session_id);
+    if selected
+        .as_ref()
+        .zip(supplied.as_ref())
+        .is_some_and(|(owner, model)| owner != model)
+    {
+        return Err("extension_revision_target_mismatch".into());
+    }
+    selected
+        .or(supplied)
+        .map(|id| {
+            let draft = super::assistant::pending_extension(session_id, &id)?;
+            Ok((id, draft))
+        })
+        .transpose()
+}
+
+pub(super) async fn prepare(args: &Value) -> Result<ExtensionDraft, String> {
+    if args.as_object().is_none_or(|object| {
+        !(2..=3).contains(&object.len())
+            || object
+                .keys()
+                .any(|key| !matches!(key.as_str(), "summary" | "package_json" | "proposal_id"))
+    }) {
+        return Err("invalid_tool_arguments".into());
+    }
+    let summary = super::assistant_tools::string(args, "summary", 400)?.to_owned();
+    let bytes = super::assistant_tools::string(args, "package_json", 150_000)?.as_bytes();
+    let package = Package::parse(bytes).map_err(|_| "extension_invalid_package")?;
+    let mut draft = ExtensionDraft {
+        summary,
+        package,
+        preview: None,
+        suggestion_preview: None,
+    };
+    draft.check()?;
+    // prepare checks a candidate without activating it and without supplying
+    // a live snapshot, even when this is a revision of an installed package.
+    let checked = extensions::prepare(bytes)
+        .await
+        .map_err(|_| "extension_contract_or_revision_failed")?;
+    draft.preview = checked
+        .previews()
+        .iter()
+        .flat_map(|output| output.views.iter())
+        .next()
+        .cloned();
+    draft.suggestion_preview = checked
+        .previews()
+        .iter()
+        .flat_map(|output| output.suggestions.iter())
+        .next()
+        .cloned();
+    draft.check()?;
+    Ok(draft)
+}

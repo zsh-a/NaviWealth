@@ -8,10 +8,10 @@ use nsh_base::{ButtonElement, button};
 use nsh_core::prelude::*;
 
 use super::{
-    Lift, Typo,
+    Lift,
     icons::{Icon, icon},
     surface::HAIRLINE,
-    theme::{Type, color, motion, shadow, size},
+    theme::{color, motion, shadow, size},
 };
 
 /// Visual height of toolbar controls; hit slop preserves the 48 pt touch target.
@@ -135,40 +135,5 @@ pub fn cluster_icon(
         .active(|s| s.bg(color::SUNKEN))
         .focus_visible(|s| s.outline(px(2.0)).outline_color(color::INK))
         .child(icon(glyph, 18.0, color::INK))
-        .into_element()
-}
-
-/// A labelled (optionally icon + text) segment inside a [`toolbar_cluster`].
-pub fn cluster_action(
-    glyph: Option<Icon>,
-    label: impl Fn() -> SharedString + 'static,
-    disabled: Option<Rc<dyn Fn() -> bool>>,
-    press: impl Fn() + 'static,
-) -> AnyElement {
-    let is_disabled = move || disabled.as_ref().is_some_and(|d| d());
-    button()
-        .disabled(is_disabled)
-        .on_press(press)
-        .min_h(px(BAR_CONTROL))
-        .hit_slop(vertical_slop())
-        .px(px(13.0))
-        .flex_row()
-        .items_center()
-        .justify_center()
-        .gap(px(5.0))
-        .transition_colors()
-        .duration(motion::INSTANT)
-        .hover(|s| s.bg(color::SURFACE_2))
-        .active(|s| s.bg(color::SUNKEN))
-        .focus_visible(|s| s.outline(px(2.0)).outline_color(color::INK))
-        .disabled_style(|s| s.opacity(0.35))
-        .child(glyph.map(|g| icon(g, 16.0, color::BODY)))
-        .child(
-            text(label)
-                .typo(Type::Subhead)
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(color::INK)
-                .number_of_lines(1),
-        )
         .into_element()
 }

@@ -45,7 +45,6 @@ pub(super) fn main_panel(
                     && form.own.account() == form.other.account()
                 {
                     form.other.selected.set(String::new());
-                    form.other.creating.set(false);
                 }
                 if kind != Kind::Transfer {
                     form.category.set(if kind == Kind::Expense {
@@ -159,23 +158,7 @@ pub(super) fn main_panel(
                         crate::i18n::statement_import::copy("Swap accounts", "互换转出与转入账户")
                             .into()
                     })
-                    .on_press(move || {
-                        let a_sel = form.own.selected.get_untracked();
-                        let a_create = form.own.creating.get_untracked();
-                        let a_purp = form.own.purpose.get_untracked();
-                        let a_name = form.own.name.get_untracked();
-                        let a_cur = form.own.currency.get_untracked();
-                        form.own.selected.set(form.other.selected.get_untracked());
-                        form.own.creating.set(form.other.creating.get_untracked());
-                        form.own.purpose.set(form.other.purpose.get_untracked());
-                        form.own.name.set(form.other.name.get_untracked());
-                        form.own.currency.set(form.other.currency.get_untracked());
-                        form.other.selected.set(a_sel);
-                        form.other.creating.set(a_create);
-                        form.other.purpose.set(a_purp);
-                        form.other.name.set(a_name);
-                        form.other.currency.set(a_cur);
-                    })
+                    .on_press(move || form.swap_accounts())
                     .self_start()
             },
         ))

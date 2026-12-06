@@ -28,8 +28,6 @@ pub fn hero(day: impl Fn() -> Day + Copy + 'static) -> impl IntoElement {
     let logged = move || summary.with(|summary| summary.meals > 0);
     let progress = move || goal.get().filter(|g| *g > 0.0).map(|g| total().kcal / g);
     let over_goal = move || progress().is_some_and(|p| p > 1.0);
-    let legacy = use_context::<crate::LegacyCaptureMode>().is_some();
-    let sheets = Sheets::get();
     let ledger = computed(|| !finance::transactions_snapshot().is_empty());
     let intake = view()
         .flex_1()
@@ -44,14 +42,7 @@ pub fn hero(day: impl Fn() -> Day + Copy + 'static) -> impl IntoElement {
             when(logged, move || figure(total, logged)).otherwise(move || {
                 // Before the first meal: tapping opens Conversation directly.
                 nsh_base::button()
-                    .on_press(move || {
-                        if legacy {
-                            sheets.capture_draft.set(None);
-                            sheets.capture.set(true);
-                        } else {
-                            nav::push(nav::Route::Assistant);
-                        }
-                    })
+                    .on_press(|| nav::push(nav::Route::Assistant))
                     .accessibility_label(|| Some(s().nothing_logged.into()))
                     .self_start()
                     .rounded(px(radius::FIELD))
@@ -164,7 +155,7 @@ pub fn hero(day: impl Fn() -> Day + Copy + 'static) -> impl IntoElement {
         .child(energy_burn(day))
 }
 
-fn goal_label(goal: Option<f64>) -> String {
+pub(super) fn goal_label(goal: Option<f64>) -> String {
     match goal.filter(|g| *g > 0.0) {
         Some(g) => format!(
             "{} {} kcal",

@@ -10,7 +10,7 @@
 pub mod store;
 use crate::currency::Currency;
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use jiff::civil::DateTime;
 use serde::{Deserialize, Serialize};
@@ -48,14 +48,14 @@ impl Rules {
         }
     }
 
-    fn own(&self, provider: Provider, method: &str) -> Option<Account> {
+    fn own(&self, provider: &Provider, method: &str) -> Option<Account> {
         self.methods.get(provider.key())?.get(method).cloned()
     }
 }
 
 /// The payment method a row is matched by: what the statement says, or
 /// the provider's name when it says nothing.
-pub fn method_of(provider: Provider, row: &Row) -> String {
+pub fn method_of(provider: &Provider, row: &Row) -> String {
     row.payment_method
         .clone()
         .unwrap_or_else(|| provider.key().to_owned())
@@ -78,7 +78,7 @@ pub fn category_of(rules: &Rules, row: &Row) -> Account {
     if let Some(account) = remembered {
         return account.in_currency(Currency::parse(&row.currency).unwrap_or_default());
     }
-    let category = match (row.kind, row.category_hint) {
+    let category = match (row.kind, row.category_hint.as_deref()) {
         (Kind::Income, Some("salary")) => defaults::income("工资"),
         (Kind::Income, _) => defaults::other_income(),
         (_, Some(hint)) => defaults::expense(match hint {
@@ -140,7 +140,7 @@ fn fingerprint(row: &Row, method: &str, seen: &mut HashMap<String, usize>) -> St
 
 /// The candidates of `report` against the kept `journal`.
 pub fn prepare(report: &Report, rules: &Rules, journal: &[Transaction]) -> Vec<Candidate> {
-    let provider = report.provider;
+    let provider = &report.provider;
     let kept: HashSet<&str> = journal
         .iter()
         .filter_map(|t| match &t.source {
@@ -202,7 +202,7 @@ pub fn prepare(report: &Report, rules: &Rules, journal: &[Transaction]) -> Vec<C
 
 /// The balanced transaction of `row` paid through `own`.
 pub fn transaction(
-    provider: Provider,
+    provider: &Provider,
     row: &Row,
     id: &str,
     own: &Account,
@@ -236,17 +236,68 @@ pub fn transaction(
     }
 }
 
-/// Whether a kept transaction moves the same amount through the same own
-/// account within a day of `candidate`.
-fn looks_kept(candidate: &Transaction, journal: &[Transaction]) -> bool {
-    candidate.own_postings().any(|posting| {
-        journal.iter().any(|kept| {
-            within_a_day(kept.at, candidate.at)
-                && kept
-                    .own_postings()
+/// The kept records behind a possible duplicate, using the same predicate as
+/// the review. A candidate may match more than one record.
+pub fn matching_kept<'a>(
+    candidate: &'a Transaction,
+    journal: &'a [Transaction],
+) -> impl Iterator<Item = &'a Transaction> {
+    journal.iter().filter(move |kept| {
+        within_a_day(kept.at, candidate.at)
+            && candidate.own_postings().any(|posting| {
+                kept.own_postings()
                     .any(|p| p.account == posting.account && p.amount == posting.amount)
-        })
+            })
     })
+}
+
+fn looks_kept(candidate: &Transaction, journal: &[Transaction]) -> bool {
+    matching_kept(candidate, journal).next().is_some()
+}
+
+/// The exact totals of selected, balanced transactions. Refunds reduce
+/// spending and transfers contribute neither income nor spending.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Summary {
+    pub count: usize,
+    pub amounts: BTreeMap<Currency, Totals>,
+    pub accounts: BTreeSet<Account>,
+    pub transfers: usize,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Totals {
+    pub spending: i128,
+    pub income: i128,
+}
+
+impl Summary {
+    pub fn from_entries<'a>(entries: impl IntoIterator<Item = &'a Transaction>) -> Self {
+        let mut result = Self::default();
+        for entry in entries {
+            result.count += 1;
+            let mut transfer = true;
+            for p in &entry.postings {
+                let totals = result.amounts.entry(p.account.currency()).or_default();
+                match p.account.kind() {
+                    AccountKind::Expenses => {
+                        totals.spending += i128::from(p.amount);
+                        transfer = false;
+                    }
+                    AccountKind::Income => {
+                        totals.income -= i128::from(p.amount);
+                        transfer = false;
+                    }
+                    _ if p.account.is_cash() => {
+                        result.accounts.insert(p.account.clone());
+                    }
+                    _ => {}
+                }
+            }
+            result.transfers += usize::from(transfer);
+        }
+        result
+    }
 }
 
 fn within_a_day(a: DateTime, b: DateTime) -> bool {
@@ -318,6 +369,46 @@ mod tests {
             !rules.methods["alipay"].contains_key("无效"),
             "only own accounts"
         );
+    }
+
+    #[test]
+    fn totals_use_native_postings_refunds_and_transfers() {
+        let own = acct("资产:银行卡");
+        let usd = acct("资产/USD:美元账户");
+        let usd_cat = defaults::other_income().in_currency(Currency::USD);
+        let entry = |id: &str| Entry {
+            id: id.into(),
+            at: "2026-07-02T10:00:00".parse().unwrap(),
+            payee: String::new(),
+            note: String::new(),
+            source: Source::Manual,
+        };
+        let spend = journal::spend(entry("buy"), &own, &defaults::other_expense(), 3150).unwrap();
+        let mut refund =
+            journal::spend(entry("refund"), &own, &defaults::other_expense(), 1000).unwrap();
+        for posting in &mut refund.postings {
+            posting.amount = -posting.amount;
+        }
+        let income = journal::receive(entry("usd"), &usd, &usd_cat, 101).unwrap();
+        let transfer = journal::transfer(entry("move"), &own, &acct("资产:零钱"), 9900).unwrap();
+        let summary = Summary::from_entries([&spend, &refund, &income, &transfer]);
+        assert_eq!(summary.count, 4);
+        assert_eq!(summary.transfers, 1);
+        assert_eq!(
+            summary.amounts[&Currency::CNY],
+            Totals {
+                spending: 2150,
+                income: 0
+            }
+        );
+        assert_eq!(
+            summary.amounts[&Currency::USD],
+            Totals {
+                spending: 0,
+                income: 101
+            }
+        );
+        assert_eq!(summary.accounts.len(), 3);
     }
 
     #[test]

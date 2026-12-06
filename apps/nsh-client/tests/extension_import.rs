@@ -1,0 +1,227 @@
+//! Owner-picked extension file parsing, ordinary exact review and durable
+//! report recovery without the parsing package or its permission.
+#![cfg(feature = "extensions")]
+mod common;
+use common::*;
+use navi_finance::{
+    account::{Account, AccountPurpose, defaults},
+    import::store,
+    repository,
+    statement::Provider,
+};
+
+const PACKAGE: &[u8] = include_bytes!("../../../crates/navi-extensions/examples/ccb-import.nwx");
+const CSV: &[u8] = include_bytes!("../../../crates/navi-extensions/examples/ccb-statement.csv");
+
+fn pick(app: &mut Headless, name: &str, bytes: &[u8]) {
+    let name = name.to_owned();
+    let bytes = bytes.to_vec();
+    app.on_pick(move |_| {
+        vec![PickedFile::new(
+            name.clone(),
+            "application/octet-stream",
+            ImageData::new(bytes.clone()),
+        )]
+    });
+}
+
+fn extensions(app: &mut Headless) -> Result<(), String> {
+    app.press("label:Today")?;
+    app.press("label:Settings")?;
+    app.scroll("text:Connections", nsh_core::geometry::Points(500.0))?;
+    app.press("text:Extensions")?;
+    Ok(())
+}
+
+fn enter(app: &mut Headless) -> Result<(), String> {
+    app.press("label:Records")?;
+    app.press("Import statement")?;
+    Ok(())
+}
+
+#[test]
+fn ccb_parser_requires_owner_grant_and_picked_file_then_draft_survives_uninstall_and_restore()
+-> Result<(), String> {
+    use naviwealth_app::domain::{backup, backup_bundle::Bundle};
+    let source = tempfile::tempdir().unwrap();
+    let network = Arc::new(StubNetwork::new(Vec::<(String, StubResponse)>::new()));
+    let (mut app, _) = start_in(Some(source.path()), Vec::new(), Some(network.clone()));
+    pick(&mut app, "ccb-import.nwx", PACKAGE);
+    extensions(&mut app)?;
+    app.press("Import from file")?;
+    app.wait_for("text:Review extension")?;
+    app.wait_for("text:Parse files you pick into statement drafts")?;
+    app.wait_for("text:Passed")?;
+    let db = rusqlite::Connection::open(database_in(source.path())).unwrap();
+    assert!(repository::transactions(&db).unwrap().is_empty());
+    assert!(store::active(&db).unwrap().is_none());
+    let parse_count = || {
+        db.query_row(
+            "SELECT count(*) FROM ext_audit WHERE ext='ccb' AND event='statement-parsed'",
+            [],
+            |r| r.get::<_, i64>(0),
+        )
+        .unwrap()
+    };
+    assert_eq!(parse_count(), 0);
+    app.press("Install and enable")?;
+    app.wait_for("id:extension-ccb")?;
+    assert_eq!(parse_count(), 0, "sample checks never run on a live file");
+    app.press("label:Back")?;
+    app.press("label:Back")?;
+    // A share with the same suffix is native-only, never an automatic grant
+    // to the installed reader. The built-in generic parser owns this draft.
+    let incoming = source.path().join("naviwealth-incoming");
+    std::fs::create_dir_all(&incoming).unwrap();
+    let shared_file = incoming.join("ccb-share.csv");
+    std::fs::write(&shared_file, CSV).unwrap();
+    app.send_host_event(
+        "share.received",
+        json!({"files":[{"path":shared_file,"name":"shared-ccb.csv","mime":"text/csv"}]}),
+    )?;
+    app.wait_for("text:/^shared-ccb.csv · /")?;
+    assert_eq!(
+        store::active(&db).unwrap().unwrap().report().provider,
+        Provider::Generic
+    );
+    assert_eq!(parse_count(), 0);
+    app.on_dialog(|_| nsh_testing::DialogAnswer::Press("Discard".into()));
+    app.press("id:import-summary >> text:Discard")?;
+    app.wait_for("label:Records")?;
+    assert!(store::active(&db).unwrap().is_none());
+    enter(&mut app)?;
+    app.wait_for("label:Choose 建设银行导入")?;
+    // Merely entering the import page does not pick or parse anything.
+    assert!(store::active(&db).unwrap().is_none());
+    assert_eq!(parse_count(), 0);
+    pick(&mut app, "ccb-statement.csv", CSV);
+    app.press("label:Choose 建设银行导入")?;
+    app.wait_for("text:Parsed locally by extension 建设银行导入 · 1.0.0")?;
+    app.wait_for("id:import-summary >> text:Selected 0")?;
+    assert_eq!(parse_count(), 1);
+    app.press("label:Map 建设银行储蓄卡(0457)")?;
+    app.wait_for("task-sheet >> label:Account type, Bank account")?;
+    app.type_text("task-sheet >> label:Account name", "CCB checking")?;
+    app.press("task-sheet >> text:Use account")?;
+    app.wait_for("id:import-summary >> text:Selected 5")?;
+    app.wait_for("id:import-summary >> text:Spending ¥806.40")?;
+    app.wait_for("id:import-summary >> text:Income ¥12,003.12")?;
+    let draft = store::active(&db).unwrap().unwrap();
+    let report = draft.report();
+    assert_eq!(report.provider.key(), "ext:ccb");
+    assert!(matches!(report.provider, Provider::Extension(_)));
+    assert!(
+        draft.text.is_empty(),
+        "the raw file is not retained by extension imports"
+    );
+    assert!(draft.parsed.is_some());
+    assert_eq!(report.candidates, 6);
+    let account = Account::parse("资产:CCB checking").unwrap();
+    assert!(!repository::accounts(&db).unwrap().contains(&account));
+    assert!(repository::transactions(&db).unwrap().is_empty());
+    app.press("label:Back")?;
+    extensions(&mut app)?;
+    app.press("text:建设银行导入")?;
+    app.press("text:Parse files you pick into statement drafts")?;
+    assert!(
+        !db.query_row(
+            "SELECT granted FROM ext_grants WHERE ext='ccb' AND permission='import-file'",
+            [],
+            |r| r.get::<_, bool>(0)
+        )
+        .unwrap()
+    );
+    app.on_dialog(|_| nsh_testing::DialogAnswer::Press("Uninstall and keep data".into()));
+    app.scroll(
+        "text:Compatibility and tests",
+        nsh_core::geometry::Points(800.0),
+    )?;
+    app.press("Uninstall extension")?;
+    app.wait_for_gone("id:extension-ccb", GONE)?;
+    drop(app);
+    let (mut app, _) = start_in(Some(source.path()), Vec::new(), Some(network.clone()));
+    enter(&mut app)?;
+    app.wait_for("text:Parsed locally by extension 建设银行导入 · 1.0.0")?;
+    app.wait_for("id:import-summary >> text:Selected 5")?;
+    assert_eq!(store::active(&db).unwrap().unwrap(), draft);
+    assert_eq!(parse_count(), 1, "resume must not reparse");
+    drop(app);
+
+    // The encrypted backup contains the inert parsed report, not the source
+    // file. Restore into an independent installation with no live CCB parser.
+    let schema = db
+        .pragma_query_value(None, "user_version", |r| r.get::<_, u32>(0))
+        .unwrap();
+    let database = navi_storage::snapshot(&db, &source.path().join("backup.sqlite")).unwrap();
+    let passphrase = "statement import restore";
+    let sealed = backup::seal(
+        &Bundle {
+            database,
+            photos: vec![],
+        },
+        passphrase,
+        schema,
+        42,
+    )
+    .unwrap();
+    drop(db);
+    let target = tempfile::tempdir().unwrap();
+    let (mut app, _) = start_in(Some(target.path()), Vec::new(), Some(network.clone()));
+    app.press("label:Settings")?;
+    app.wait_for("text:2/2 extensions running")?;
+    app.press("label:/^Backup & restore, /")?;
+    pick(&mut app, "statement.nwbk", &sealed);
+    app.press("Restore from file…")?;
+    app.wait_for("label:Restore passphrase")?;
+    app.type_text("label:Restore passphrase", passphrase)?;
+    app.press("text:Verify backup")?;
+    app.wait_for_within("id:restore-review", Duration::from_secs(30))?;
+    app.press("text:I understand the data on this phone will be replaced")?;
+    app.press("text:Replace and restore")?;
+    app.wait_for_within("text:/^Backup restored/", Duration::from_secs(30))?;
+    app.press("label:Back")?;
+    app.press("label:Back")?;
+    enter(&mut app)?;
+    app.wait_for("text:Parsed locally by extension 建设银行导入 · 1.0.0")?;
+    app.wait_for("id:import-summary >> text:Selected 5")?;
+    let db = rusqlite::Connection::open(database_in(target.path())).unwrap();
+    assert_eq!(store::active(&db).unwrap().unwrap(), draft);
+    app.press("id:import-summary >> text:Import 5")?;
+    app.wait_for("task-sheet >> text:Import 5?")?;
+    assert!(repository::transactions(&db).unwrap().is_empty());
+    app.press("task-sheet >> text:Confirm import")?;
+    app.wait_for("5 records saved")?;
+    let entries = repository::transactions(&db).unwrap();
+    assert_eq!(entries.len(), 5);
+    assert_eq!(
+        entries.iter().map(|t| t.amount_in(&account)).sum::<i64>(),
+        1119672
+    );
+    assert_eq!(
+        entries
+            .iter()
+            .find(|t| t.id == "ext:ccb:b2")
+            .unwrap()
+            .amount_in(&defaults::expense("居住")),
+        32000
+    );
+    assert_eq!(
+        repository::account_purposes(&db).unwrap().get(&account),
+        Some(&AccountPurpose::Bank)
+    );
+    let rules = repository::rules(&db).unwrap();
+    assert_eq!(rules.methods["ext:ccb"]["建设银行储蓄卡(0457)"], account);
+    app.press("Undo import")?;
+    app.wait_for("label:Records")?;
+    assert!(repository::transactions(&db).unwrap().is_empty());
+    assert_eq!(repository::rules(&db).unwrap(), rules);
+    enter(&mut app)?;
+    app.wait_for("Choose statement file")?;
+    assert!(!app.shows("label:Choose 建设银行导入"));
+    app.wait_for("label:Choose Alipay statement")?;
+    assert!(
+        network.requests().is_empty(),
+        "statement import never forwards file, draft or rows to a model"
+    );
+    Ok(())
+}

@@ -1,11 +1,14 @@
 //! The backup page's file group: export an encrypted backup through the
 //! share sheet (a save dialog on desktops) and restore one from a picked
-//! file. Both use the page's passphrase field, else the kept passphrase, so
-//! a fresh install without WebDAV can still be recovered.
+//! file. Export uses the explicitly saved key; restore opens the same staged
+//! sheet as WebDAV and can use an older key without changing preferences.
 
 use nsh_core::{file_dialog::FileFilter, picker::FilePickRequest, prelude::*};
 
-use super::settings_backup::{Note, failure_copy};
+use super::{
+    settings_backup::{Note, failure_copy},
+    settings_restore::RestoreFlow,
+};
 use crate::{
     data::{
         backup::{self, Status},
@@ -35,34 +38,25 @@ fn say(message: Signal<Option<Note>>, text: &str, ok: bool) {
     }));
 }
 
-/// The file group, reading the page's `passphrase` field.
-pub fn file_group(passphrase: Signal<String>) -> impl IntoElement {
+/// File export and entry to the shared staged restore.
+pub fn file_group(flow: RestoreFlow) -> impl IntoElement {
     let photos = signal(true);
     let busy = signal(false);
     let message = signal(None::<Note>);
-    // A missing passphrase is said before anything opens.
-    let ready = move || match backup_file::passphrase(&passphrase.get_untracked()) {
-        Ok(_) => true,
-        Err(failure) => {
-            say(message, &failure_copy(failure), false);
-            false
-        }
-    };
-
     let export = move || {
-        if busy.get_untracked() || !ready() {
+        if busy.get_untracked() {
+            return;
+        }
+        if !backup::has_passphrase() {
+            say(message, &failure_copy(backup::Failure::NoPassphrase), false);
             return;
         }
         busy.set(true);
         message.set(None);
-        let (typed, with_photos) = (passphrase.get_untracked(), photos.get_untracked());
+        let with_photos = photos.get_untracked();
         tasks::spawn_app(async move {
-            let result = match backup_file::export(typed, with_photos).await {
-                Ok(file) => {
-                    // The typed passphrase is kept now; the field shows it as kept.
-                    passphrase.try_set(String::new());
-                    backup_file::deliver(file).await
-                }
+            let result = match backup_file::export(with_photos).await {
+                Ok(file) => backup_file::deliver(file).await,
                 Err(failure) => Err(failure),
             };
             busy.try_set(false);
@@ -75,7 +69,7 @@ pub fn file_group(passphrase: Signal<String>) -> impl IntoElement {
     };
 
     let restore = move || {
-        if busy.get_untracked() || !ready() {
+        if busy.get_untracked() {
             return;
         }
         busy.set(true);
@@ -83,51 +77,10 @@ pub fn file_group(passphrase: Signal<String>) -> impl IntoElement {
         tasks::spawn_app(async move {
             let request = FilePickRequest::default()
                 .filter(FileFilter::new("NaviWealth backup", [EXTENSION]));
-            let Some(file) = pick_files(request).await.into_iter().next() else {
-                busy.try_set(false);
-                return;
-            };
-            // Stage one: open and dry-run the file; nothing changes yet.
-            let typed = passphrase.try_get().unwrap_or_default();
-            let preview = match backup_file::preview(file.data.bytes().to_vec(), typed).await {
-                Ok(preview) => preview,
-                Err(failure) => {
-                    busy.try_set(false);
-                    say(message, &failure_copy(failure), false);
-                    return;
-                }
-            };
-            let (b, c) = (preview.backup, preview.current);
-            let impact = crate::i18n::catalog::copy(
-                "The backup passed its checks. It holds {b} transactions, {bm} meals and {bw} weights; this phone holds {c} transactions, {cm} meals and {cw} weights. Restoring replaces everything on this phone; a copy of the current data is kept on this phone first.",
-                "备份已通过检查。备份中有 {b} 笔交易、{bm} 餐、{bw} 条体重；本机有 {c} 笔交易、{cm} 餐、{cw} 条体重。恢复会替换本机全部数据；替换前会在本机保留一份当前数据的副本。",
-            )
-            .replace("{bm}", &b.meals.to_string())
-            .replace("{bw}", &b.weights.to_string())
-            .replace("{cm}", &c.meals.to_string())
-            .replace("{cw}", &c.weights.to_string())
-            .replace("{b}", &b.transactions.to_string())
-            .replace("{c}", &c.transactions.to_string());
-            if !crate::ui::confirm::destructive(
-                s().restore_title,
-                impact,
-                s().cancel,
-                s().restore_confirm,
-            )
-            .await
-            {
-                busy.try_set(false);
-                return;
+            if let Some(file) = pick_files(request).await.into_iter().next() {
+                flow.local(file.name, file.data.bytes().to_vec());
             }
-            let result = crate::data::backup::restore_previewed(preview).await;
             busy.try_set(false);
-            match result {
-                Ok(_) => {
-                    passphrase.try_set(String::new());
-                    say(message, s().restored, true);
-                }
-                Err(failure) => say(message, &failure_copy(failure), false),
-            }
         });
     };
 

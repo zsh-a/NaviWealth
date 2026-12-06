@@ -5,14 +5,13 @@ use crate::{
     ui::{
         Btn, Type, Typo, account_purpose, color,
         field::{field, note, text_input},
-        segmented::{Segment, segmented},
         sheet::{fitted_task_sheet, initial_focus, retained, task_sheet},
         surface::row_button,
         toast::show_toast,
     },
 };
 use navi_finance::{
-    account::{Account, AccountKind, AccountPurpose},
+    account::{Account, AccountKind},
     assets,
     currency::Currency,
     journal, money,
@@ -124,98 +123,34 @@ fn guarded(
     }
 }
 
-#[derive(Clone, Copy, PartialEq)]
-enum AccountPanel {
-    Details,
-    Purpose,
-    Currency,
-    Opening,
-    Date,
-}
-
-impl AccountPanel {
-    fn editing_opening(self) -> bool {
-        matches!(self, Self::Opening | Self::Date)
-    }
-}
-
-pub fn account_editor(open: Signal<bool>, own: Option<Signal<Account>>) -> impl IntoElement {
-    account_task(open, own, signal(true), || {})
-}
-
-pub fn account_task(
-    open: Signal<bool>,
-    own: Option<Signal<Account>>,
-    typing: Signal<bool>,
-    saved: impl Fn() + Copy + 'static,
-) -> impl IntoElement {
+/// Edit the name and purpose of an existing account. Its accounting side and
+/// currency are fixed; opening and reconciliation use the balance sheet.
+pub fn account_editor(open: Signal<bool>, own: Signal<Account>) -> impl IntoElement {
     retained(
         move || open.get().then_some(()),
         move |_| {
             crate::ui::toast::clear_notice();
             untracked(move || {
-                let initial = own.map(|a| a.get());
-                let name = signal(
-                    initial
-                        .as_ref()
-                        .map(|a| a.name().to_owned())
-                        .unwrap_or_default(),
-                );
-                let existing_kind = initial.as_ref().map(Account::kind);
-                let original_purpose = initial
-                    .as_ref()
-                    .map_or(Some(AccountPurpose::Bank), finance::account_purpose);
+                let initial = own.get();
+                let name = signal(initial.name().to_owned());
+                let kind = initial.kind();
+                let currency = initial.currency();
+                let original_purpose = finance::account_purpose(&initial);
                 let purpose = signal(original_purpose);
-                let original_currency = initial.as_ref().map_or(Currency::CNY, Account::currency);
                 let original_name = stored(name.get());
-                let currency = signal(original_currency);
-                let kind = computed(move || {
-                    purpose
-                        .get()
-                        .map(AccountPurpose::kind)
-                        .or(existing_kind)
-                        .unwrap_or(AccountKind::Assets)
-                });
-                let purpose_label = move || match own {
-                    Some(own) => account_purpose::description(&own.get(), purpose.get()),
-                    None => account_purpose::label(purpose.get().unwrap_or(AccountPurpose::Bank)),
-                };
+                let purpose_label = move || account_purpose::description(&own.get(), purpose.get());
                 let focus = initial_focus();
-                let embedded = crate::ui::sheet::is_task_panel();
-                let opening_amount = signal(String::new());
-                let day = signal(clock::today().to_string());
+                let choosing_purpose = signal(false);
                 let error = signal(None::<String>);
-                use AccountPanel::{Currency as CurrencyPanel, Date, Details, Opening, Purpose};
-                let selector = signal(Details);
-                effect(move || typing.set(!matches!(selector.get(), Purpose | Date)));
-                crate::ui::sheet::reserve_keyboard_when(move || typing.get());
-                let opening_label = move || {
-                    if kind.get() == AccountKind::Liabilities {
-                        copy("Opening debt", "起始欠款")
-                    } else {
-                        copy("Opening balance", "起始余额")
-                    }
-                };
+                crate::ui::sheet::reserve_keyboard_when(move || !choosing_purpose.get());
                 let dirty = move || {
                     original_name.with(|saved| saved != name.get_untracked().trim())
                         || purpose.get_untracked() != original_purpose
-                        || currency.get_untracked() != original_currency
-                        || !opening_amount.get_untracked().trim().is_empty()
                 };
                 let discard = guarded_close(open, dirty);
-                // Swipe or backdrop leaves the whole task, not just this panel.
-                crate::ui::sheet::task_dismiss(guarded(dirty, move || {
-                    saved();
-                    open.set(false);
-                }));
                 let close = move || {
-                    if selector.get_untracked() != Details {
-                        let next = if selector.get_untracked() == Date {
-                            Opening
-                        } else {
-                            Details
-                        };
-                        selector.set(next);
+                    if choosing_purpose.get_untracked() {
+                        choosing_purpose.set(false);
                         error.set(None);
                         dismiss_keyboard();
                     } else {
@@ -227,12 +162,12 @@ pub fn account_task(
                     .items_center()
                     .gap_2()
                     .child(
-                        text(move || match selector.get() {
-                            Purpose => s().account_type,
-                            Opening => opening_label(),
-                            Date => copy("As of date", "截至日期"),
-                            _ if own.is_some() => s().edit_account,
-                            _ => s().add_account,
+                        text(move || {
+                            if choosing_purpose.get() {
+                                s().account_type
+                            } else {
+                                s().edit_account
+                            }
                         })
                         .typo(Type::Title)
                         .text_color(color::INK)
@@ -241,33 +176,24 @@ pub fn account_task(
                     .child(
                         Btn::ghost()
                             .label(move || {
-                                if embedded || !matches!(selector.get(), Details | CurrencyPanel) {
-                                    s().back
+                                if choosing_purpose.get() {
+                                    s().back.into()
                                 } else {
-                                    s().cancel
+                                    s().cancel.into()
                                 }
-                                .into()
                             })
                             .on_press(close),
                     );
-                let compact =
-                    move || own.is_none() && window().height.0 <= 700.0 && font_scale() <= 1.1;
                 let body = view()
-                    .gap_3()
-                    .style_when(compact, |s| s.gap_1())
-                    .child(
-                        field(
-                            || s().account_name,
-                            text_input(name)
-                                .label(|| s().account_name)
-                                .element_ref(&focus)
-                                .style_when(compact, |s| s.flex_1().min_w(px(0.0))),
-                        )
-                        .style_when(compact, |s| s.flex_row().items_center().gap_3()),
-                    )
                     .child(
                         view()
-                            .gap_1()
+                            .gap_3()
+                            .child(field(
+                                || s().account_name,
+                                text_input(name)
+                                    .label(|| s().account_name)
+                                    .element_ref(&focus),
+                            ))
                             .child(
                                 view()
                                     .flex_row()
@@ -277,7 +203,7 @@ pub fn account_task(
                                         row_button(move || {
                                             dismiss_keyboard();
                                             error.set(None);
-                                            selector.set(Purpose);
+                                            choosing_purpose.set(true);
                                         })
                                         .mx(px(-crate::pages::rows::PRESS_BLEED))
                                         .px(px(crate::pages::rows::PRESS_BLEED))
@@ -320,45 +246,7 @@ pub fn account_task(
                                             ),
                                         ),
                                     )
-                                    .child(if own.is_none() {
-                                        row_button(move || {
-                                            dismiss_keyboard();
-                                            selector.set(
-                                                if selector.get_untracked() == CurrencyPanel {
-                                                    Details
-                                                } else {
-                                                    CurrencyPanel
-                                                },
-                                            );
-                                        })
-                                        .accessibility_label(|| Some(s().currency_label.into()))
-                                        .px_2()
-                                        .py_2()
-                                        .mx(px(-8.0))
-                                        .rounded(px(crate::ui::radius::FIELD))
-                                        .min_h(px(48.0))
-                                        .min_w(px(84.0))
-                                        .child(
-                                            view()
-                                                .gap(px(2.0))
-                                                .child(
-                                                    text(|| s().currency_label)
-                                                        .typo(Type::Caption)
-                                                        .text_color(color::MUTED),
-                                                )
-                                                .child(
-                                                    text(move || currency.get().code())
-                                                        .typo(Type::Body)
-                                                        .text_color(color::INK),
-                                                ),
-                                        )
-                                        .child(crate::ui::icon(
-                                            crate::ui::Icon::ChevronDown,
-                                            15.0,
-                                            color::FAINT,
-                                        ))
-                                        .into_element()
-                                    } else {
+                                    .child(
                                         view()
                                             .gap(px(2.0))
                                             .child(
@@ -367,228 +255,81 @@ pub fn account_task(
                                                     .text_color(color::MUTED),
                                             )
                                             .child(
-                                                text(original_currency.code())
+                                                text(currency.code())
                                                     .typo(Type::Body)
                                                     .text_color(color::MUTED),
-                                            )
-                                            .into_element()
-                                    }),
+                                            ),
+                                    ),
                             )
                             .child(when(
-                                move || selector.get() == CurrencyPanel,
                                 move || {
-                                    segmented(
-                                        Currency::ALL
-                                            .into_iter()
-                                            .map(|c| Segment::new(c, move || c.code().into()))
-                                            .collect(),
-                                        move || currency.get(),
-                                        move |c| {
-                                            currency.set(c);
-                                            selector.set(Details);
-                                        },
-                                    )
+                                    name.get().trim() == own.get().name()
+                                        && purpose.get() == original_purpose
+                                },
+                                move || {
+                                    view()
+                                        .pt_2()
+                                        .gap_2()
+                                        .child(crate::ui::surface::hairline(0.0))
+                                        .child(super::lifecycle::account_action(own, move || {
+                                            open.set(false)
+                                        }))
                                 },
                             ))
-                            .child(own.is_none().then(|| {
-                                account_value_row(
-                                    opening_label,
-                                    move || {
-                                        let input = opening_amount.get();
-                                        if input.trim().is_empty() {
-                                            copy("Optional", "选填").into()
-                                        } else {
-                                            money::parse(&input, true)
-                                                .map(|v| {
-                                                    crate::ui::currency::format(v, currency.get())
-                                                })
-                                                .unwrap_or(input)
-                                        }
-                                    },
-                                    move || {
-                                        error.set(None);
-                                        dismiss_keyboard();
-                                        selector.set(Opening);
-                                    },
-                                )
-                            })),
+                            .style_when(move || choosing_purpose.get(), |s| s.hidden()),
                     )
-                    .child(own.map(|own| {
-                        when(
-                            move || {
-                                name.get().trim() == own.get().name()
-                                    && purpose.get() == original_purpose
-                            },
-                            move || {
-                                view()
-                                    .pt_2()
-                                    .gap_2()
-                                    .child(crate::ui::surface::hairline(0.0))
-                                    .child(super::lifecycle::account_action(own, move || {
-                                        open.set(false)
-                                    }))
-                            },
-                        )
-                    }))
-                    .style_when(
-                        move || !matches!(selector.get(), Details | CurrencyPanel),
-                        |s| s.hidden(),
-                    );
-                let body = view()
-                    .child(body)
                     .child(when(
-                        move || selector.get() == Purpose,
+                        move || choosing_purpose.get(),
                         move || {
                             account_purpose::picker(
                                 purpose.get_untracked(),
-                                existing_kind,
+                                Some(kind),
                                 move |selected| {
                                     purpose.set(Some(selected));
-                                    selector.set(Details);
+                                    choosing_purpose.set(false);
                                 },
                             )
                         },
-                    ))
-                    .child(when(
-                        move || selector.get().editing_opening(),
-                        move || {
-                            view()
-                                .style_when(move || selector.get() == Date, |s| s.hidden())
-                                .gap_3()
-                                .child(field(
-                                    move || {
-                                        format!("{} · {}", s().money_amount, currency.get().code())
-                                    },
-                                    text_input(opening_amount)
-                                        .label(opening_label)
-                                        .element_ref(&initial_focus())
-                                        .placeholder("0.00")
-                                        .tabular_nums(),
-                                ))
-                                .child(date_row(
-                                    day,
-                                    copy("As of date", "截至日期"),
-                                    move || {
-                                        dismiss_keyboard();
-                                        selector.set(Date);
-                                    },
-                                ))
-                        },
-                    ))
-                    .child(when(
-                        move || selector.get() == Date,
-                        move || {
-                            super::super::finance::date_picker_through(
-                                day,
-                                Some(clock::today()),
-                                move || selector.set(Opening),
-                            )
-                        },
                     ));
-                let action = view()
-                    .style_when(move || selector.get() == Purpose, |s| s.hidden())
+                let actions = view()
+                    .style_when(move || choosing_purpose.get(), |s| s.hidden())
                     .gap_2()
                     .child(note(move || error.get().map(Into::into), || true))
                     .child(
                         Btn::primary()
-                            .label(move || {
-                                if selector.get().editing_opening() {
-                                    s().done.into()
-                                } else if own.is_some() {
-                                    s().save_account_changes.into()
-                                } else {
-                                    s().create_account.into()
-                                }
-                            })
+                            .label(|| s().save_account_changes.into())
                             .disabled(move || {
                                 let name = name.get();
-                                let name = name.trim();
-                                !selector.get().editing_opening()
-                                    && (name.is_empty()
-                                        || own.is_some_and(|a| {
-                                            a.get().name() == name
-                                                && purpose.get() == original_purpose
-                                        }))
+                                name.trim().is_empty()
+                                    || (own.get().name() == name.trim()
+                                        && purpose.get() == original_purpose)
                             })
                             .on_press(move || {
-                                match selector.get_untracked() {
-                                    Date => {
-                                        selector.set(Opening);
-                                        return;
-                                    }
-                                    Opening => {
-                                        let input = opening_amount.get_untracked();
-                                        if !input.trim().is_empty()
-                                            && money::parse(&input, true)
-                                                .is_none_or(|v| v == i64::MIN)
-                                        {
-                                            error.set(Some(amount_error().into()));
-                                            return;
-                                        }
-                                        close();
-                                        return;
-                                    }
-                                    _ => {}
-                                }
-                                let Ok(account) = Account::new_in(
-                                    kind.get_untracked(),
-                                    &name.get_untracked(),
-                                    currency.get_untracked(),
-                                ) else {
+                                let Ok(account) =
+                                    Account::new_in(kind, &name.get_untracked(), currency)
+                                else {
                                     error.set(Some(s().error_account.into()));
                                     return;
                                 };
-                                let selected = purpose.get_untracked();
-                                let new_purpose = selected.unwrap_or(AccountPurpose::Bank);
-                                let result = if let Some(own) = own {
-                                    finance::edit_account(&own.get_untracked(), &account, selected)
-                                } else if !opening_amount.get_untracked().trim().is_empty() {
-                                    let Some(actual) =
-                                        book_amount(&account, &opening_amount.get_untracked())
-                                    else {
-                                        error.set(Some(amount_error().into()));
-                                        selector.set(Opening);
-                                        return;
-                                    };
-                                    let Ok(as_of) = day.get_untracked().parse::<Day>() else {
-                                        error.set(Some(s().error_transaction_date.into()));
-                                        return;
-                                    };
-                                    finance::create_account_with_opening_and_purpose(
-                                        balance_check(account.clone(), as_of, actual),
-                                        new_purpose,
-                                    )
-                                } else {
-                                    finance::create_account_with_purpose(
-                                        account.clone(),
-                                        new_purpose,
-                                    )
-                                };
-                                match result {
+                                match finance::edit_account(
+                                    &own.get_untracked(),
+                                    &account,
+                                    purpose.get_untracked(),
+                                ) {
                                     Err(cause) => {
                                         log::error!("assets: account write failed: {cause}");
                                         error.set(Some(message(&cause).into()));
                                     }
                                     Ok(()) => {
-                                        if let Some(own) = own {
-                                            own.set(account.clone());
-                                        }
+                                        own.set(account);
                                         dismiss_keyboard();
-                                        // Close the host first: clearing this
-                                        // panel while the host is open would
-                                        // swap the menu in during the exit.
-                                        saved();
                                         open.set(false);
-                                        if own.is_some() {
-                                            show_toast(s().account_updated, None);
-                                        } else {
-                                            show_toast(s().account_created, None);
-                                        }
+                                        show_toast(s().account_updated, None);
                                     }
                                 }
                             }),
                     );
-                fitted_task_sheet(move || open.get(), close, header, body, action).into_element()
+                fitted_task_sheet(move || open.get(), close, header, body, actions).into_element()
             })
         },
     )

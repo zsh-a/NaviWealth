@@ -79,7 +79,7 @@ fn settings_lead_with_status_and_open_each_fix() -> Result<(), String> {
     let (mut app, _) = start(Vec::new(), None);
     app.press("label:Settings")?;
     app.wait_for("id:settings-status")?;
-    app.wait_for("text:Needs attention")?;
+    app.wait_for("text:2 items need attention")?;
     app.press("label:/^Connect a model account, /")?;
     app.wait_for("label:Back")?;
     app.press("label:Back")?;
@@ -90,8 +90,49 @@ fn settings_lead_with_status_and_open_each_fix() -> Result<(), String> {
     }
     app.scroll("text:Connections", nsh_core::geometry::Points(400.0))?;
     app.press("label:/^Data flow/")?;
-    app.wait_for(r"text:/There is no NaviWealth server\.$/")?;
+    app.wait_for("text:This phone")?;
+    app.wait_for(r"text:/There is no NaviWealth account, server or sync\.$/")?;
     app.wait_for("text:Web search (Brave)")?;
+    app.press("label:Adjust Web search (Brave)")?;
+    app.wait_for("label:Brave Search API key")?;
+    app.type_text("label:Brave Search API key", "sample-local-key")?;
+    app.wait_for("text:Configured · Brave")?;
+    app.press("label:Back")?;
+    app.wait_for("text:Web search (Brave)")?;
+    app.press("label:Adjust Web search (Brave)")?;
+    assert_eq!(
+        app.screen().input_text("label:Brave Search API key")?,
+        Some("sample-local-key")
+    );
+    app.press("Clear key")?;
+    app.wait_for("text:Not set up")?;
+    app.press("label:Back")?;
+    app.scroll("text:Web search (Brave)", nsh_core::geometry::Points(400.0))?;
+    app.press("label:Adjust Garmin")?;
+    app.wait_for("label:Personal API key")?;
+    app.press("label:Back")?;
+    app.wait_for("text:Smart scale")?;
+    app.press("label:Adjust Smart scale")?;
+    app.wait_for("text:Measurement details")?;
+    app.wait_for("text:No confirmed measurement")?;
+    app.press("label:Back")?;
+    app.wait_for("text:Smart scale")?;
+    Ok(())
+}
+
+#[test]
+fn saved_memories_are_available_directly_from_settings_without_a_model() -> Result<(), String> {
+    let (mut app, _) = start(Vec::new(), None);
+    app.press("label:Settings")?;
+    app.press("label:/^Saved memories, 0 /")?;
+    app.wait_for("text:No saved memories.")?;
+    app.type_text("label:Memory text", "Tea without sugar")?;
+    app.press("Save memory")?;
+    app.wait_for("text:Tea without sugar")?;
+    app.press("label:Back")?;
+    app.wait_for("label:/^Saved memories, 1 /")?;
+    app.press("label:/^Saved memories, 1 /")?;
+    app.wait_for("text:Tea without sugar")?;
     Ok(())
 }
 

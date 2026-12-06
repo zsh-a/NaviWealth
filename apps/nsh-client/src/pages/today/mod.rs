@@ -17,15 +17,12 @@ pub use weight::weight_editor;
 
 use nsh_core::prelude::*;
 
-use super::home::Sheets;
 use crate::{
     data::{clock, settings},
-    i18n::s,
+    i18n::{catalog::copy, s},
     nav::{self, Route},
     ui::{
-        Btn, Icon, Size, Type, Typo, color, icon,
-        sheet::{bottom_sheet, sheet_header},
-        space,
+        Btn, Icon, Type, Typo, color, icon, space,
         surface::{card, row_button},
         toolbar::ToolbarIcon,
     },
@@ -65,17 +62,22 @@ pub fn today_tab() -> impl IntoElement {
                         // groups, 32 pt before the day's records.
                         .gap_6()
                         .child(header())
-                        // The desktop legacy capture harness keeps its inline draft list.
-                        .child(if use_context::<crate::LegacyCaptureMode>().is_some() {
-                            super::drafts::drafts_section(true).into_element()
-                        } else {
-                            pending_card().into_element()
-                        })
-                        .child(ritual_card())
-                        .child(hero::hero(day))
-                        .child(vitals::vitals(day))
+                        .child(crate::ui::feedback::offline_notice())
+                        .child(pending_card())
+                        .child(when(first_use, first_use_card).otherwise(move || {
+                            view()
+                                .gap_6()
+                                .child(ritual_card())
+                                .child(hero::hero(day))
+                                .child(vitals::vitals(day))
+                        }))
+                        .children(extension_quick_log())
                         .children(extension_cards())
-                        .child(view().mt_2().child(meal_list::meal_list(day)))
+                        .children(extension_suggestions())
+                        .child(when(
+                            || !first_use(),
+                            move || view().mt_2().child(meal_list::meal_list(day)),
+                        ))
                         .child(setup_row()),
                 ),
         )
@@ -95,10 +97,117 @@ pub fn today_tab() -> impl IntoElement {
         )
 }
 
+fn first_use() -> bool {
+    !super::records::has_records() && !crate::data::garmin::connected()
+}
+
+fn first_use_card() -> impl IntoElement {
+    let shortcut = |glyph, name: &'static str, press: fn()| {
+        row_button(press)
+            .min_h(px(54.0))
+            .px(px(space::CARD))
+            .gap_3()
+            .child(icon(glyph, 18.0, color::INK))
+            .child(
+                text(name)
+                    .typo(Type::Subhead)
+                    .text_color(color::INK)
+                    .flex_1(),
+            )
+            .child(icon(Icon::ChevronRight, 15.0, color::MUTED))
+    };
+    view()
+        .gap_4()
+        .child(
+            card().child(
+                crate::ui::feedback::empty_state(Icon::Receipt, || s().empty_today.into())
+                    .body(|| copy("Describe or photograph a record. AI prepares a draft for you to confirm.", "说一句话或拍一张照片，AI 会整理成草稿，确认后才保存。").into())
+                    .action(
+                        Btn::primary()
+                            .label(|| copy("Start recording", "开始记录").into())
+                            .on_press(|| nav::push(Route::Assistant))
+                            .w_full(),
+                    ),
+            ),
+        )
+        .child(
+            card()
+                .overflow_hidden()
+                .child(shortcut(
+                    Icon::Watch,
+                    copy("Connect Garmin", "连接 Garmin"),
+                    || nav::push(Route::GarminSettings),
+                ))
+                .child(crate::ui::surface::hairline(space::CARD))
+                .child(
+                    row_button(|| nav::push(Route::EditGoal))
+                        .min_h(px(54.0))
+                        .px(px(space::CARD))
+                        .gap_3()
+                        .accessibility_label(|| {
+                            Some(
+                                format!(
+                                    "{}, {}",
+                                    hero::goal_label(settings::goal()),
+                                    copy("edit goal", "修改目标")
+                                )
+                                .into(),
+                            )
+                        })
+                        .child(icon(Icon::Flame, 18.0, color::INK))
+                        .child(
+                            text(|| hero::goal_label(settings::goal()))
+                                .typo(Type::Subhead)
+                                .text_color(color::INK)
+                                .flex_1(),
+                        )
+                        .child(icon(Icon::ChevronRight, 15.0, color::MUTED)),
+                )
+                .child(crate::ui::surface::hairline(space::CARD))
+                .child(
+                    shortcut(Icon::Scale, s().tap_to_log, body::log_weight).accessibility_label(
+                        || Some(format!("{}, {}", s().body_metrics, s().tap_to_log).into()),
+                    ),
+                )
+                .child(crate::scale::launch_action().map(|launch| {
+                    view()
+                        .child(crate::ui::surface::hairline(space::CARD))
+                        .child(
+                            row_button(launch)
+                                .min_h(px(54.0))
+                                .px(px(space::CARD))
+                                .gap_3()
+                                .child(icon(Icon::Scale, 18.0, color::INK))
+                                .child(
+                                    text(crate::scale::launch_label)
+                                        .typo(Type::Subhead)
+                                        .text_color(color::INK)
+                                        .flex_1(),
+                                )
+                                .child(icon(Icon::ChevronRight, 15.0, color::MUTED)),
+                        )
+                })),
+        )
+}
+
+fn extension_quick_log() -> Option<AnyElement> {
+    #[cfg(feature = "extensions")]
+    return Some(crate::ui::ext_view::quick_log());
+    #[cfg(not(feature = "extensions"))]
+    None
+}
+
 /// Cards extensions contribute to Today (none without the `extensions` feature).
 fn extension_cards() -> Option<AnyElement> {
     #[cfg(feature = "extensions")]
     return Some(crate::ui::ext_view::slot(navi_extensions::Slot::TodayCards));
+    #[cfg(not(feature = "extensions"))]
+    None
+}
+
+fn extension_suggestions() -> Option<AnyElement> {
+    #[cfg(feature = "extensions")]
+    return Some(crate::ui::ext_view::suggestions());
     #[cfg(not(feature = "extensions"))]
     None
 }
@@ -158,71 +267,17 @@ fn setup_row() -> impl IntoElement {
     )
 }
 
-/// Why photos need an account, from the main action, with both ways on.
-pub fn setup_sheet(sheets: Sheets) -> impl IntoElement {
-    let open = sheets.setup;
-    let manual = move || sheets.manual();
-    bottom_sheet(
-        move || open.get(),
-        move || open.set(false),
-        view()
-            .gap_5()
-            .child(
-                view()
-                    .gap_2()
-                    .child(sheet_header(
-                        || s().setup_title.into(),
-                        None,
-                        || s().close.into(),
-                        move || open.set(false),
-                    ))
-                    .child(
-                        text(|| s().setup_body)
-                            .typo(Type::Body)
-                            .text_color(color::MUTED),
-                    ),
-            )
-            .child(
-                view()
-                    .gap_3()
-                    .child(
-                        Btn::primary()
-                            .size(Size::Large)
-                            .label(|| s().set_up.into())
-                            .on_press(move || {
-                                open.set(false);
-                                nav::push(Route::Settings);
-                            }),
-                    )
-                    .child(
-                        Btn::secondary()
-                            .size(Size::Large)
-                            .label(|| s().add_manually.into())
-                            .on_press(move || {
-                                open.set(false);
-                                manual();
-                            }),
-                    ),
-            ),
-    )
-}
-
 /// A compact glass card while drafts wait (V5): how many, what they are, and that nothing is
 /// saved before confirming; it opens them on Records.
 fn pending_card() -> impl IntoElement {
-    use crate::data::{capture, pending};
-    let count = move || pending::all().len() + capture::all().len();
+    use crate::data::capture;
+    let count = move || capture::all().len();
     let names = move || {
         let mut names: Vec<String> = capture::all()
             .iter()
             .map(|d| d.input.trim().chars().take(14).collect::<String>())
             .filter(|n| !n.is_empty())
             .collect();
-        names.extend(pending::all().iter().map(|m| {
-            m.title
-                .clone()
-                .unwrap_or_else(|| slot_name(s(), m.slot).to_owned())
-        }));
         names.truncate(2);
         names.join("、")
     };

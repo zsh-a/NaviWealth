@@ -22,9 +22,6 @@ struct TaskHost {
 }
 
 #[derive(Clone)]
-struct ConversationKeyboard;
-
-#[derive(Clone)]
 struct KeyboardBudget(Rc<dyn Fn() -> bool>);
 
 /// Inside a task host, how a swipe or a backdrop press leaves the whole task
@@ -105,10 +102,6 @@ pub fn initial_focus() -> nsh_core::element::ElementRef {
         });
     }
     target
-}
-
-pub fn is_task_panel() -> bool {
-    use_context::<TaskHost>().is_some()
 }
 
 /// Reserve space in advance for text-first panels. Forms with a fixed receipt
@@ -205,6 +198,22 @@ pub fn task_sheet(
     task_layout(open, close, header, body, actions, || Some(540.0))
 }
 
+/// Saved record details use the available screen, not an assumed keyboard.
+/// Only switching into the explicit edit panel reserves keyboard space.
+pub fn record_task_sheet(
+    open: impl Fn() -> bool + 'static,
+    close: impl Fn() + 'static,
+    editing: impl Fn() -> bool + Copy + 'static,
+    header: impl IntoElement,
+    body: impl IntoElement,
+    actions: impl IntoElement,
+) -> impl IntoElement {
+    provide_context(KeyboardBudget(Rc::new(editing)));
+    task_layout(open, close, header, body, actions, move || {
+        editing().then_some(540.0)
+    })
+}
+
 /// Content-led capture: short drafts stay compact; long results scroll under
 /// the fixed header and action. The keyboard limits the same available space.
 pub fn fitted_task_sheet(
@@ -215,22 +224,6 @@ pub fn fitted_task_sheet(
     actions: impl IntoElement,
 ) -> impl IntoElement {
     task_layout(open, close, header, body, actions, || None)
-}
-
-/// Capture starts content-sized. A conversation occupies the available screen
-/// above the live keyboard, including when reopened directly into review.
-pub fn conversation_sheet(
-    open: impl Fn() -> bool + 'static,
-    close: impl Fn() + 'static,
-    expanded: impl Fn() -> bool + Copy + 'static,
-    header: impl IntoElement,
-    body: impl IntoElement,
-    actions: impl IntoElement,
-) -> impl IntoElement {
-    provide_context(ConversationKeyboard);
-    task_layout(open, close, header, body, actions, move || {
-        expanded().then_some(f32::INFINITY)
-    })
 }
 
 fn task_layout(
@@ -309,8 +302,8 @@ fn task_layout(
                 .px(px(space::GUTTER))
                 .pt_2()
                 .pb_safe_area_plus(px(12.0))
-                .child(actions)
-                .child(super::toast::toast_view(|| 68.0)),
+                .child(super::toast::toast_inline())
+                .child(actions),
         );
     if let Some(host) = use_context::<TaskHost>() {
         host.close.replace(Some(Rc::new(close)));
@@ -327,10 +320,9 @@ const KEYBOARD_GAP: f32 = 20.0;
 const KEYBOARD_GUESS: f32 = 0.38;
 
 fn height_budget(planned: Option<f32>) -> impl Fn() -> f32 + Copy {
-    let conversation = use_context::<ConversationKeyboard>().is_some();
     let budget = stored(use_context::<KeyboardBudget>());
     move || {
-        if conversation || budget.with(|b| b.as_ref().is_some_and(|b| !(b.0)())) {
+        if budget.with(|b| b.as_ref().is_some_and(|b| !(b.0)())) {
             (window().height.0 * 0.92 - keyboard_height().0).max(140.0)
         } else {
             sheet_height(planned)
@@ -368,7 +360,6 @@ fn shell(
     content: impl IntoElement,
 ) -> impl IntoElement {
     let lifecycle = use_context::<Lifecycle>();
-    let live_keyboard = use_context::<ConversationKeyboard>().is_some();
     let opened = lifecycle.as_ref().map(|l| l.opened);
     let planned = untracked(planned_keyboard);
     let height = height_budget(planned);
@@ -387,12 +378,7 @@ fn shell(
         })
         .on_open_change(move |event: &SheetEvent| {
             if let SheetEvent::OpenChange(false, reason) = event {
-                if live_keyboard && *reason == OpenChangeReason::Cancel && keyboard_height().0 > 0.0
-                {
-                    dismiss_keyboard();
-                } else {
-                    close(*reason);
-                }
+                close(*reason);
             }
         })
         .close_on_swipe(true)

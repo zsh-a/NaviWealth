@@ -1,4 +1,4 @@
-//! Offline listing search shared by the holding task and explicit link flow.
+//! Offline listing search for linking the quotes of an existing holding.
 use crate::{
     data::catalog,
     i18n::{catalog as copy, s},
@@ -34,13 +34,13 @@ fn currency_badge(currency: String) -> impl IntoElement {
 }
 
 #[derive(Clone, Copy)]
-pub struct Search {
-    pub query: Signal<String>,
+struct Search {
+    query: Signal<String>,
     settled: Signal<String>,
     limit: Signal<usize>,
 }
 impl Search {
-    pub fn new() -> Self {
+    fn new() -> Self {
         let query = signal(String::new());
         let settled = signal(String::new());
         let limit = signal(16);
@@ -72,7 +72,7 @@ impl Search {
             limit,
         }
     }
-    pub fn input(self) -> impl IntoElement {
+    fn input(self) -> impl IntoElement {
         crate::data::tasks::spawn_app(async { catalog::refresh().await });
         set_interval(Duration::from_secs(300), || {
             if lifecycle() == nsh_core::platform::Lifecycle::Active {
@@ -86,19 +86,7 @@ impl Search {
             .placeholder(copy::search)
             .element_ref(&focus)
     }
-    pub fn results(
-        self,
-        has_local_matches: impl Fn() -> bool + Copy + 'static,
-        choose: impl Fn(Entry) + Copy + 'static,
-    ) -> impl IntoElement {
-        self.results_annotated(has_local_matches, |_| None, choose)
-    }
-    pub fn results_annotated(
-        self,
-        has_local_matches: impl Fn() -> bool + Copy + 'static,
-        badge_for: impl Fn(&Entry) -> Option<AnyElement> + Copy + 'static,
-        choose: impl Fn(Entry) + Copy + 'static,
-    ) -> impl IntoElement {
+    fn results(self, choose: impl Fn(Entry) + Copy + 'static) -> impl IntoElement {
         let entries = signal(Vec::<Entry>::new());
         effect(move || {
             let query = self.settled.get();
@@ -112,7 +100,7 @@ impl Search {
         view()
             .gap_1()
             .child(when(
-                move || self.settled.get().trim().is_empty() && !has_local_matches(),
+                move || self.settled.get().trim().is_empty(),
                 || {
                     view().pt_1().child(
                         text(copy::hint)
@@ -122,11 +110,7 @@ impl Search {
                 },
             ))
             .child(when(
-                move || {
-                    !self.settled.get().trim().is_empty()
-                        && entries.get().is_empty()
-                        && !has_local_matches()
-                },
+                move || !self.settled.get().trim().is_empty() && entries.get().is_empty(),
                 || {
                     view().pt_1().child(
                         text(|| {
@@ -141,14 +125,6 @@ impl Search {
                         .typo(Type::Body)
                         .text_color(color::MUTED),
                     )
-                },
-            ))
-            .child(when(
-                move || has_local_matches() && visible_count.get() > 0,
-                || {
-                    crate::pages::assets::asset_group_title(|| {
-                        copy::copy("Securities catalog", "证券目录")
-                    })
                 },
             ))
             .child(each(
@@ -177,7 +153,6 @@ impl Search {
                             let meta = label.clone();
                             let currency = entry.currency.clone();
                             let supported = entry.supported();
-                            let badge = badge_for(&entry);
                             let chosen = entry.clone();
                             let show_divider = pos + 1 < count;
                             view()
@@ -217,9 +192,7 @@ impl Search {
                                                     .text_color(color::MUTED)
                                             })),
                                     )
-                                    .child(badge.or_else(|| {
-                                        supported.then(|| currency_badge(currency).into_element())
-                                    }))
+                                    .child(supported.then(|| currency_badge(currency)))
                                     .child(
                                         supported
                                             .then(|| icon(Icon::ChevronRight, 15.0, color::FAINT)),
@@ -242,14 +215,6 @@ impl Search {
                 },
             ))
     }
-}
-pub fn search_actions(manual: impl Fn() + Copy + 'static) -> impl IntoElement {
-    Btn::ghost()
-        .size(crate::ui::Size::Small)
-        .label(|| copy::manual().into())
-        .on_press(manual)
-        .min_h(px(48.0))
-        .px_3()
 }
 pub fn selector(open: Signal<bool>, choose: impl Fn(Entry) + Copy + 'static) -> impl IntoElement {
     retained(
@@ -278,13 +243,10 @@ pub fn selector(open: Signal<bool>, choose: impl Fn(Entry) + Copy + 'static) -> 
                             .child(Btn::ghost().label(|| s().cancel.into()).on_press(close)),
                     )
                     .child(search.input()),
-                search.results(
-                    || false,
-                    move |entry| {
-                        choose(entry);
-                        close();
-                    },
-                ),
+                search.results(move |entry| {
+                    choose(entry);
+                    close();
+                }),
                 view(),
             )
             .into_element()

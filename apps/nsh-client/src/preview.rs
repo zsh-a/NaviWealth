@@ -3,10 +3,10 @@
 //! captured without a picker or a real account. Not compiled for phones.
 //!
 //! ```sh
-//! NW_PREVIEW=account,trust,meals,goal,weights,dark   # what to seed
+//! NW_PREVIEW=account,meals,goal,weights,dark   # what to seed
 //! NW_PREVIEW_BASE_URL=http://127.0.0.1:8799/v1
 //! NW_PREVIEW_PHOTOS=/a.jpg:/b.jpg:/c.jpg     # photos of the seeded meals
-//! NW_PREVIEW_ROUTE=new:/meal.jpg | manual | edit | settings | model | review | review-month | records-jump | records-day
+//! NW_PREVIEW_ROUTE=assistant-photo:/meal.jpg | edit | settings | model | review | review-month | records-jump | records-day
 //! NW_PREVIEW_EDITOR=1                        # open the first food once foods arrive
 //! NW_PREVIEW_GARMIN_KEY_FILE=/path/garmin.key # connect a real Garmin key
 //! ```
@@ -16,15 +16,12 @@ use std::env;
 use nsh_core::prelude::*;
 
 use crate::{
-    data::{
-        body_metrics, clock, favorites, finance, garmin, meals, pending, photos, settings, weights,
-    },
+    data::{body_metrics, clock, favorites, finance, garmin, meals, photos, settings, weights},
     domain::{
         account::{ModelAccount, Provider},
         catalog,
         meal::{Day, Meal, MealSlot},
         nutrition::{Confidence, Food, FoodSource, Nutrients},
-        pending::{PendingMeal, PendingStatus},
         recognition::Lang,
     },
     nav::{self, Route},
@@ -38,6 +35,43 @@ pub fn apply() {
         return;
     }
     let has = |flag: &str| flags.split(',').any(|f| f.trim() == flag);
+    #[cfg(feature = "extensions")]
+    if has("extension-upgrade") {
+        seed_extension_upgrade();
+    }
+    #[cfg(feature = "extensions")]
+    if has("extension-charts") {
+        seed_extension_charts();
+    }
+    #[cfg(feature = "extensions")]
+    if has("extension-scopes") {
+        seed_extension_scopes();
+    }
+    #[cfg(feature = "extensions")]
+    if has("caffeine") {
+        seed_caffeine();
+    }
+    #[cfg(feature = "extensions")]
+    if has("event-review") && !untracked(garmin::has_any_data) {
+        let today = clock::today();
+        let saved = crate::data::db::with(|c| -> rusqlite::Result<()> {
+            let tx = c.unchecked_transaction()?;
+            for (offset, seconds) in [(0, 25_500), (-1, 25_200), (-2, 28_800)] {
+                let day = today.plus_days(offset).to_string();
+                tx.execute(
+                    "INSERT OR IGNORE INTO garmin_days(day,body,fetched_at_ms) VALUES(?1,?2,0)",
+                    rusqlite::params![
+                        day,
+                        serde_json::json!({"day":day,"sleep_seconds":seconds}).to_string()
+                    ],
+                )?;
+            }
+            tx.commit()
+        });
+        if saved.is_some_and(|result| result.is_ok()) {
+            garmin::load();
+        }
+    }
     // Through the appearance setting: the root re-applies it on every
     // change, which would undo a bare engine override.
     if has("dark") {
@@ -59,9 +93,8 @@ pub fn apply() {
         }
         account.api_key = "sk-ant-preview-0000".into();
         let goal = has("goal").then_some(2000.0);
-        settings::save_account(account.clone());
+        settings::save_account(account.clone()).expect("preview model account");
         settings::save_goal(goal);
-        settings::set_trusted(&account, has("trust"));
     }
     if has("meals") && untracked(meals::all).is_empty() {
         seed_meals();
@@ -186,17 +219,20 @@ pub fn apply() {
             .unwrap();
         }
     }
-    if route.as_deref().is_some_and(|r| r.starts_with("capture-")) {
-        use crate::domain::capture::{Question, Record, Status, Turn};
+    let preview_capture_id = if matches!(
+        route.as_deref(),
+        Some("assistant-ready" | "assistant-missing" | "assistant-ask")
+    ) {
+        use crate::domain::capture::{Record, Status, Turn};
         use navi_finance::{
             account::{Account, defaults},
             recognition::{Kind, MoneyDraft},
         };
         let zh = Lang::from_language(locale().language()) == Lang::Zh;
         let t = |en: &'static str, cn: &'static str| if zh { cn } else { en };
-        let missing = route.as_deref() == Some("capture-missing");
+        let missing = route.as_deref() == Some("assistant-missing");
         let mut draft = crate::data::capture::new();
-        draft.input = if route.as_deref() == Some("capture-ask") {
+        draft.input = if missing || route.as_deref() == Some("assistant-ask") {
             t("Lunch was 32 yuan", "午餐花了 32 元。")
         } else {
             t(
@@ -216,7 +252,7 @@ pub fn apply() {
                 account: if missing {
                     None
                 } else {
-                    Some(Account::parse(t("资产:Wallet", "资产:钱包")).unwrap())
+                    Some(Account::parse("资产:Wallet").unwrap())
                 },
                 other_account: None,
                 category: Some(defaults::expense("餐饮")),
@@ -225,18 +261,7 @@ pub fn apply() {
                 note: String::new(),
             },
         }];
-        // The thread the sheet shows: the owner's message, then the model's
-        // turn with the records and, while the account is missing, the
-        // question with its tap-first answers. The reply is a display stub;
-        // a preview never sends it back to a model.
-        let questions: Vec<Question> = if missing {
-            vec![Question {
-                text: "Which account was used?".into(),
-                options: vec!["Wallet".into(), "Cash".into(), "Bank".into()],
-            }]
-        } else {
-            Vec::new()
-        };
+        // Displayable history for a staged, never automatically submitted card.
         draft.transcript = vec![
             Turn::Owner {
                 text: draft.input.clone(),
@@ -245,12 +270,12 @@ pub fn apply() {
             },
             Turn::Assistant {
                 provider_output: None,
-                reply: serde_json::json!({"records":[], "questions": questions}).to_string(),
+                reply: serde_json::json!({"records":[], "questions":[]}).to_string(),
                 records: draft.records.len(),
-                questions,
+                questions: Vec::new(),
             },
         ];
-        if route.as_deref() == Some("capture-ready") {
+        if route.as_deref() == Some("assistant-ready") {
             use crate::domain::capture_evidence::{EvidenceSource, FieldEvidence};
             draft.evidence = vec![vec![
                 FieldEvidence {
@@ -273,7 +298,7 @@ pub fn apply() {
                 },
             ]];
         }
-        if route.as_deref() == Some("capture-ask") {
+        if route.as_deref() == Some("assistant-ask") {
             let input = serde_json::json!({"questions":[{
                 "id":"account", "text":t("Which account paid for lunch?", "这笔午餐从哪个账户支付？"),
                 "reason":"",
@@ -289,7 +314,7 @@ pub fn apply() {
             draft.transcript.push(Turn::AskUser { request });
         }
         // Optional unsent evidence for desktop layout review, never sent automatically.
-        if let Ok(paths) = env::var("NW_PREVIEW_CAPTURE_IMAGES") {
+        if let Ok(paths) = env::var("NW_PREVIEW_ASSISTANT_IMAGES") {
             for (index, path) in paths.split(':').take(4).enumerate() {
                 if let Ok(source) = std::fs::read(path)
                     && let Some((bytes, _)) = photos::prepare_capture(&source)
@@ -300,14 +325,18 @@ pub fn apply() {
                 }
             }
         }
-        let _ = crate::data::capture::put(draft);
-    }
+        let id = draft.id.clone();
+        crate::data::capture::put(draft).expect("preview draft");
+        Some(id)
+    } else {
+        None
+    };
     if has("favorites") && !untracked(favorites::any) {
         for meal in untracked(meals::all).iter().take(4) {
             favorites::save_from(meal).expect("preview favorite");
         }
     }
-    if has("drafts") && untracked(pending::all).is_empty() {
+    if has("drafts") && untracked(crate::data::capture::all).is_empty() {
         seed_drafts();
     }
     if let Ok(path) = env::var("NW_PREVIEW_GARMIN_KEY_FILE")
@@ -482,68 +511,46 @@ pub fn apply() {
         crate::data::valuation::capture().unwrap();
     }
     match route.as_deref() {
-        Some(r) if r.starts_with("new:") => {
-            if let Ok(bytes) = std::fs::read(&r[4..]) {
-                let capture = photos::hold(bytes);
-                nav::push(Route::NewMeal {
-                    day: untracked(clock::today),
-                    capture: Some(capture),
-                });
+        Some(r) if r.starts_with("assistant-photo:") => {
+            let path = r.trim_start_matches("assistant-photo:");
+            if let Ok(bytes) = std::fs::read(path)
+                && let Some((upload, _)) = photos::prepare_capture(&bytes)
+            {
+                let extension = if upload.starts_with(b"\x89PNG") {
+                    "png"
+                } else {
+                    "jpg"
+                };
+                let name = format!("preview-conversation.{extension}");
+                if photos::keep(&name, &upload).is_ok() {
+                    let _ = crate::data::assistant::add_attachment(name);
+                    nav::push(Route::Assistant);
+                }
             }
         }
-        Some("manual") => nav::push(Route::NewMeal {
-            day: untracked(clock::today),
-            capture: None,
-        }),
+        Some("meal-detail") => {
+            if let Some(meal) = untracked(|| meals::on(clock::today())).into_iter().next() {
+                crate::pages::meal_detail::open(meal.id);
+            }
+        }
         Some("edit") => {
             if let Some(meal) = untracked(|| meals::on(clock::today())).into_iter().nth(1) {
                 nav::push(Route::EditMeal(meal.id));
             }
         }
         Some("assistant") => nav::push(Route::Assistant),
-        Some("assistant-proposal") => {
-            use crate::data::{assistant, assistant_store as store, db};
-            let now = clock::now_ms();
-            let session = store::Session {
-                id: "preview-assistant-proposal".into(),
-                title: "Lunch".into(),
-                messages: vec![
-                    store::Message {
-                        id: "preview-user".into(),
-                        role: store::Role::User,
-                        text: "Record lunch for 35 CNY.".into(),
-                        ..Default::default()
-                    },
-                    store::Message {
-                        id: "preview-assistant".into(),
-                        role: store::Role::Assistant,
-                        text: "Review the lunch record and choose its account.".into(),
-                        ..Default::default()
-                    },
-                ],
-                created_at_ms: now,
-                updated_at_ms: now,
-                pending: vec![store::PendingAction {
-                    id: "preview-proposal".into(),
-                    kind: store::PendingKind::Records {
-                        proposal: serde_json::json!({
-                            "text":"Lunch cost 35 CNY. Review the account before saving.",
-                            "records":[{"kind":"money","day":clock::today().to_string(),
-                                "money":{"kind":"expense","amount":"35.00","currency":"CNY",
-                                    "account":null,"other_account":null,"category":"支出:餐饮",
-                                    "time":null,"payee":"Lunch","note":""}}]
-                        }),
-                    },
-                }],
-                ..Default::default()
-            };
-            db::with(|c| store::create_session(c, &session))
-                .unwrap()
-                .unwrap();
-            assistant::load().unwrap();
-            nav::push(Route::Assistant);
+        #[cfg(feature = "extensions")]
+        Some("assistant-extension") => crate::data::assistant::preview_extension_proposal(),
+        Some("assistant-ready" | "assistant-missing" | "assistant-ask") => {
+            if let Some(id) = preview_capture_id {
+                crate::data::assistant::open_capture_session(&id).expect("preview conversation");
+            }
         }
         Some("settings") => nav::push(Route::Settings),
+        #[cfg(feature = "extensions")]
+        Some("extensions") => nav::push(Route::Extensions),
+        #[cfg(feature = "extensions")]
+        Some("extension-detail") => nav::push(Route::ExtensionDetail("subs".into())),
         Some("model") => {
             nav::push(Route::Settings);
             nav::push(Route::ModelSettings);
@@ -552,7 +559,96 @@ pub fn apply() {
         Some("records") => nav::select(nav::Tab::Records),
         Some("prices-and-rates") => nav::push(Route::PricesAndRates(None)),
         Some("statement-import") => {
-            if let Ok(path) = env::var("NW_PREVIEW_STATEMENT")
+            #[cfg(feature = "extensions")]
+            if has("subscription-hook") {
+                seed_subscription_statement();
+                nav::select(nav::Tab::Records);
+                nav::push(Route::StatementImport);
+                return;
+            }
+            #[cfg(feature = "extensions")]
+            if has("ccb-import") {
+                // Desktop-only visual fixture: install/check the real sample
+                // package and parse the separate representative CSV through
+                // the same selected-reader boundary as the owner's picker.
+                crate::data::tasks::spawn_app(async {
+                    use crate::data::{extensions, statement_import};
+                    if extensions::get("ccb").is_none() {
+                        let prepared = extensions::prepare(include_bytes!(
+                            "../../../crates/navi-extensions/examples/ccb-import.nwx"
+                        ))
+                        .await
+                        .expect("preview CCB contract");
+                        let grants = prepared.added_permissions();
+                        extensions::commit(prepared, grants)
+                            .await
+                            .expect("preview CCB install");
+                    }
+                    let reader = statement_import::readers().into_iter().find(|reader| matches!(reader, statement_import::Reader::Extension { id, .. } if id == "ccb")).expect("preview CCB reader");
+                    if !statement_import::has_draft() {
+                        statement_import::open_reader(
+                            reader,
+                            "ccb-statement.csv".into(),
+                            include_bytes!(
+                                "../../../crates/navi-extensions/examples/ccb-statement.csv"
+                            )
+                            .to_vec(),
+                        )
+                        .await
+                        .expect("preview CCB file");
+                    }
+                });
+                nav::select(nav::Tab::Records);
+                nav::push(Route::StatementImport);
+                return;
+            }
+            if has("statement-review") && untracked(finance::transactions).is_empty() {
+                // The same representative file as the Rust import flow. Seed a
+                // real manual posting and remembered own-account mapping so
+                // the native duplicate evidence is produced by the domain.
+                use navi_finance::{
+                    account::{Account, AccountPurpose, defaults},
+                    import::Rules,
+                    journal::{self, Entry, Source},
+                    repository,
+                    statement::Provider,
+                };
+                let wallet = Account::parse("资产:Wallet").unwrap();
+                let credit = Account::parse("负债:Credit wallet").unwrap();
+                let entry = journal::spend(
+                    Entry {
+                        id: "preview-import-kept".into(),
+                        at: "2026-12-05T08:10:00".parse().unwrap(),
+                        payee: "Kept cafe".into(),
+                        note: String::new(),
+                        source: Source::Manual,
+                    },
+                    &wallet,
+                    &defaults::expense("餐饮"),
+                    3150,
+                )
+                .unwrap();
+                finance::save(entry).expect("preview import match");
+                crate::data::db::with(|c| {
+                    repository::create_account(c, &credit).unwrap();
+                    repository::set_account_purpose(c, &credit, Some(AccountPurpose::Credit))
+                        .unwrap();
+                    let mut rules = Rules::default();
+                    rules.remember_method(Provider::Alipay, "余额", wallet);
+                    repository::save_rules(c, &rules).unwrap();
+                });
+                finance::load().expect("preview import accounts");
+            }
+            if has("statement-review") && !crate::data::statement_import::has_draft() {
+                crate::data::tasks::spawn_app(async move {
+                    crate::data::statement_import::open_file(
+                        "statement-v5.csv".into(),
+                        include_bytes!("../tests/fixtures/statement-v5.csv").to_vec(),
+                    )
+                    .await
+                    .expect("preview import file");
+                });
+            } else if let Ok(path) = env::var("NW_PREVIEW_STATEMENT")
                 && let Ok(bytes) = std::fs::read(&path)
             {
                 crate::data::tasks::spawn_app(async move {
@@ -567,7 +663,7 @@ pub fn apply() {
             nav::select(nav::Tab::Records);
             nav::push(Route::StatementImport);
         }
-        Some("assets" | "assets-empty" | "assets-manage") => nav::select(nav::Tab::Assets),
+        Some("assets" | "assets-empty" | "assets-add") => nav::select(nav::Tab::Assets),
         Some("asset-history") => {
             nav::select(nav::Tab::Assets);
             nav::push(Route::AssetHistory { comparison: None });
@@ -576,8 +672,8 @@ pub fn apply() {
             nav::select(nav::Tab::Assets);
             nav::push(Route::ClosedHoldings);
         }
-        Some("holdings" | "holding-new") => nav::select(nav::Tab::Assets),
-        Some("holding" | "holding-trade" | "holding-price") => {
+        Some("holdings") => nav::select(nav::Tab::Assets),
+        Some("holding" | "holding-price") => {
             nav::select(nav::Tab::Assets);
             nav::push(Route::Holding("preview-etf".into()));
         }
@@ -593,16 +689,224 @@ pub fn apply() {
     }
 }
 
+/// Visual fixture for the real built-in version review. Only a fresh preview
+/// event namespace is eligible; retained records, owner definitions or version
+/// history are never overwritten by the fixture.
+#[cfg(feature = "extensions")]
+fn seed_extension_upgrade() {
+    use crate::data::{db, extensions};
+    use navi_extensions::{Package, Permission, examples};
+    let mut manifest = Package::parse(examples::GENERAL_EVENTS).unwrap().manifest;
+    let current = manifest.version.clone();
+    manifest.version = "1.0.0".into();
+    manifest.owner_defined_kinds = false;
+    manifest.event_review = None;
+    manifest.permissions.retain(|permission| {
+        !matches!(permission, Permission::ReadHealth | Permission::ModelCalls)
+    });
+    let old = Package {
+        manifest,
+        script: String::new(),
+        samples: Vec::new(),
+        import_samples: Vec::new(),
+        hook_samples: vec![],
+        enrichment_samples: vec![],
+        tool_samples: vec![],
+    }
+    .encode()
+    .unwrap();
+    let changed = db::with(|c| -> rusqlite::Result<bool> {
+        let tx = c.unchecked_transaction()?;
+        let pristine: bool = tx.query_row("SELECT NOT EXISTS(SELECT 1 FROM ext_events WHERE ext='events') AND NOT EXISTS(SELECT 1 FROM ext_event_kinds WHERE ext='events') AND NOT EXISTS(SELECT 1 FROM ext_versions WHERE ext='events')", [], |r| r.get(0))?;
+        if !pristine { return Ok(false); }
+        let replaced = tx.execute("UPDATE ext_packages SET body=?1 WHERE ext='events' AND json_extract(body,'$.manifest.version')=?2", rusqlite::params![old, current])? > 0;
+        if replaced {
+            tx.execute("DELETE FROM ext_grants WHERE ext='events' AND permission IN ('read-health','model-calls')", [])?;
+        }
+        tx.commit()?;
+        Ok(replaced)
+    }).is_some_and(|result| result.unwrap_or(false));
+    if changed {
+        extensions::reload();
+    }
+}
+
+#[cfg(feature = "extensions")]
+fn seed_extension_charts() {
+    use crate::data::{extensions, tasks};
+    if extensions::get("typed-charts").is_some() {
+        return;
+    }
+    tasks::spawn_app(async {
+        let bytes = include_bytes!("../../../crates/navi-extensions/examples/typed-charts.nwx");
+        match extensions::prepare(bytes).await {
+            Ok(prepared) => {
+                if let Err(e) = extensions::commit(prepared, Vec::new()).await {
+                    log::warn!("preview: chart package could not be installed: {e}");
+                }
+            }
+            Err(e) => log::warn!("preview: chart package could not be checked: {e}"),
+        }
+    });
+}
+
+#[cfg(feature = "extensions")]
+fn seed_caffeine() {
+    use crate::data::{extensions, tasks};
+    if extensions::get("caffeine").is_some() {
+        return;
+    }
+    // The flag is only a desktop visual fixture. The actual package is
+    // checked and installed, with its explicit pair grant; no events are
+    // seeded. The native test logs coffee through the real owner action.
+    tasks::spawn_app(async {
+        let bytes = include_bytes!("../../../crates/navi-extensions/examples/caffeine.nwx");
+        let prepared = extensions::prepare(bytes)
+            .await
+            .expect("preview caffeine sample contract");
+        extensions::commit_pairs(prepared, Vec::new(), vec!["events".into()])
+            .await
+            .expect("preview caffeine pair grant");
+    });
+}
+
+#[cfg(feature = "extensions")]
+fn seed_subscription_statement() {
+    use crate::data::{db, extensions, statement_import, tasks};
+    use navi_finance::{
+        account::{Account, defaults},
+        import::Rules,
+        journal::{self, Entry, Source},
+        repository,
+        statement::Provider,
+    };
+    let today = clock::today();
+    if untracked(finance::transactions).is_empty() {
+        let old = Account::parse("资产:Old wallet").unwrap();
+        let new = Account::parse("资产:New wallet").unwrap();
+        for days in [61, 31] {
+            finance::save(
+                journal::spend(
+                    Entry {
+                        id: format!("preview-sub-{days}"),
+                        at: today.plus_days(-days).0.at(9, 0, 0, 0),
+                        payee: "Apple Music".into(),
+                        note: String::new(),
+                        source: Source::Manual,
+                    },
+                    &old,
+                    &defaults::other_expense(),
+                    1100,
+                )
+                .unwrap(),
+            )
+            .expect("preview subscription");
+        }
+        db::with(|c| {
+            repository::create_account(c, &new).unwrap();
+            let mut rules = repository::rules(c).unwrap_or_else(|_| Rules::default());
+            rules.remember_method(Provider::Alipay, "余额", new);
+            repository::save_rules(c, &rules).unwrap();
+        });
+        finance::load().expect("preview account");
+    }
+    // Real checked package on a synthetic owner-granted desktop fixture.
+    // The hook still runs only after the real import confirmation.
+    extensions::set_granted("subs", navi_extensions::Permission::ImportHook, true)
+        .expect("preview hook grant");
+    tasks::spawn_app(async move {
+        if extensions::get("merchant-rules").is_none() {
+            let prepared = extensions::prepare(include_bytes!(
+                "../../../crates/navi-extensions/examples/merchant-rules.nwx"
+            ))
+            .await
+            .expect("preview enricher sample");
+            let grants = prepared.added_permissions();
+            extensions::commit(prepared, grants)
+                .await
+                .expect("preview enricher install");
+        }
+        if !statement_import::has_draft() {
+            let source = format!(
+                "支付宝交易记录明细\n交易时间,交易分类,交易对方,商品说明,收/支,金额,收/付款方式,交易状态,交易订单号,商家订单号\n{today} 12:00:00,其他,Apple Music,购买,支出,11.00,余额,交易成功,new-1,order-one\n{today} 13:00:00,其他,FRESH MARKET #0457,购买,支出,82.50,余额,交易成功,new-2,order-two\n"
+            );
+            statement_import::open_file("subscription.csv".into(), source.into_bytes())
+                .await
+                .expect("preview statement");
+        }
+    });
+}
+
+#[cfg(feature = "extensions")]
+fn seed_extension_scopes() {
+    use crate::data::{extensions, tasks};
+    use navi_finance::{
+        account::{Account, defaults},
+        journal::{self, Entry, Source},
+    };
+    if untracked(finance::transactions).is_empty() {
+        let today = clock::today().0;
+        let due = today.checked_add(jiff::Span::new().days(2)).unwrap();
+        for (payee, account, minor, offset) in [
+            ("Renewal service", "Renewal card", 3200, 0),
+            ("Other subscription", "Other card", 1200, 6),
+        ] {
+            let own = Account::parse(&format!("资产:{account}")).unwrap();
+            let expected = due.checked_add(jiff::Span::new().days(offset)).unwrap();
+            for months in [1, 2] {
+                let day = expected
+                    .checked_sub(jiff::Span::new().months(months))
+                    .unwrap();
+                let entry = Entry {
+                    id: format!("preview-scoped-{account}-{months}"),
+                    at: day.at(9, 0, 0, 0),
+                    payee: payee.into(),
+                    note: String::new(),
+                    source: Source::Manual,
+                };
+                let _ = finance::save(
+                    journal::spend(entry, &own, &defaults::other_expense(), minor).unwrap(),
+                );
+            }
+        }
+        let own = Account::parse("资产:Renewal card").unwrap();
+        let entry = Entry {
+            id: "preview-scoped-recent".into(),
+            at: today.at(10, 0, 0, 0),
+            payee: "Recorded lunch".into(),
+            note: String::new(),
+            source: Source::Manual,
+        };
+        let _ =
+            finance::save(journal::spend(entry, &own, &defaults::other_expense(), 3150).unwrap());
+    }
+    if extensions::get("scoped-preview").is_none() {
+        tasks::spawn_app(async {
+            match extensions::prepare(include_bytes!(
+                "../../../crates/navi-extensions/examples/scoped-analysis.nwx"
+            ))
+            .await
+            {
+                Ok(prepared) => {
+                    let grants = prepared.added_permissions();
+                    if let Err(error) = extensions::commit(prepared, grants).await {
+                        log::warn!("preview scoped package: {error}");
+                    }
+                }
+                Err(error) => log::warn!("preview scoped package: {error}"),
+            }
+        });
+    }
+}
+
 pub fn assets_opened(manage: Signal<bool>) {
-    if env::var("NW_PREVIEW_ROUTE").as_deref() == Ok("assets-manage") {
+    if env::var("NW_PREVIEW_ROUTE").as_deref() == Ok("assets-add") {
         manage.set(true);
     }
 }
-pub fn holding_detail_opened(trade: Signal<Option<String>>, price: Signal<bool>) {
-    match env::var("NW_PREVIEW_ROUTE").as_deref() {
-        Ok("holding-trade") => trade.set(Some("preview-etf".into())),
-        Ok("holding-price") => price.set(true),
-        _ => {}
+pub fn holding_detail_opened(price: Signal<bool>) {
+    if env::var("NW_PREVIEW_ROUTE").as_deref() == Ok("holding-price") {
+        price.set(true);
     }
 }
 
@@ -623,68 +927,57 @@ pub fn balance_value() -> Option<i64> {
     }
 }
 
-/// A ready draft and one still being read, on the seeded meals' photos.
+/// A ready unified draft and an interrupted one, on the seeded meals' photos.
 fn seed_drafts() {
-    let photos: Vec<String> = untracked(meals::all)
-        .into_iter()
-        .filter_map(|meal| meal.photo)
-        .collect();
+    use crate::domain::{
+        capture::{MealImage, Record, Status, Turn},
+        recognition::Recognition,
+    };
+    let meals = untracked(meals::all);
     let today = untracked(clock::today);
-    for (index, (status, slot)) in [
-        (PendingStatus::Ready, MealSlot::Dinner),
-        (PendingStatus::Analyzing, MealSlot::Snack),
-    ]
-    .into_iter()
-    .enumerate()
+    for (index, meal) in meals
+        .into_iter()
+        .filter(|m| m.photo.is_some())
+        .take(2)
+        .enumerate()
     {
-        let Some(photo) = photos.get(index).cloned() else {
-            return;
+        let mut draft = crate::data::capture::new();
+        draft.input = meal.title.clone().unwrap_or_else(|| "Meal photo".into());
+        let image = meal.photo.unwrap();
+        draft.transcript.push(Turn::Owner {
+            text: draft.input.clone(),
+            photo: true,
+            images: vec![image],
+        });
+        draft.status = if index == 0 {
+            Status::Ready
+        } else {
+            Status::Failed
         };
-        let foods = untracked(meals::all)
-            .first()
-            .filter(|_| status == PendingStatus::Ready)
-            .map(|meal| meal.foods.clone())
-            .unwrap_or_default();
-        pending::put(PendingMeal {
-            id: format!("dpreview{index}"),
+        draft.records = vec![Record::Meal {
             day: today,
-            slot,
-            title: None,
-            foods,
-            photo,
-            model: None,
-            prompt_version: None,
-            skipped: 0,
-            status,
-            created_at_ms: clock::now_ms() - index as i64,
-        })
-        .expect("preview draft");
+            slot: meal.slot,
+            source_image: MealImage::Number(1),
+            estimate: Recognition {
+                title: meal.title,
+                foods: if index == 0 { meal.foods } else { Vec::new() },
+                skipped: 0,
+            },
+        }];
+        crate::data::capture::put(draft).expect("preview draft");
     }
 }
 
-/// Opens the capture sheet (`NW_PREVIEW_ROUTE=capture`) or the Records
-/// calendar (`records-jump`) once the home is up.
+/// Opens a saved transaction detail or the Records calendar after Home mounts.
 pub fn home_opened(
-    capture: Signal<bool>,
-    capture_id: Signal<Option<String>>,
     jump: Signal<bool>,
     jump_to: Signal<Option<Day>>,
     finance: Signal<Option<String>>,
 ) {
     let sheet = match env::var("NW_PREVIEW_ROUTE").as_deref() {
-        Ok("capture") => capture,
-        Ok("capture-ready" | "capture-missing" | "capture-ask") => {
-            capture_id.set(crate::data::capture::all().first().map(|d| d.id.clone()));
-            capture
-        }
-        Ok("transaction" | "transaction-new") => {
-            let new = env::var("NW_PREVIEW_ROUTE").as_deref() == Ok("transaction-new");
+        Ok("transaction") => {
             set_timeout(std::time::Duration::from_millis(600), move || {
-                finance.set(Some(if new {
-                    String::new()
-                } else {
-                    "preview-lunch".into()
-                }));
+                finance.set(Some("preview-lunch".into()));
             });
             return;
         }

@@ -3,6 +3,8 @@
 
 pub mod assistant;
 mod assistant_analysis;
+#[cfg(feature = "extensions")]
+mod assistant_extension;
 pub mod assistant_store;
 mod assistant_tools;
 mod assistant_web;
@@ -12,6 +14,7 @@ pub mod body_metrics;
 pub mod catalog;
 pub mod clock;
 pub mod db;
+mod ext_hook_contract;
 #[cfg(feature = "extensions")]
 mod ext_inputs;
 #[cfg(feature = "extensions")]
@@ -23,7 +26,6 @@ pub mod keyboard;
 pub mod market;
 pub mod meals;
 pub mod notes;
-pub mod pending;
 pub mod photos;
 pub mod review_reading;
 pub mod scale;

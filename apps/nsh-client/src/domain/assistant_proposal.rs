@@ -252,7 +252,7 @@ pub fn apply_with_images(
 ) -> Result<(), String> {
     let (proposal, normalized) = parse_normalized(value, images.len())?;
     let evidence: Vec<_> = proposal.records.iter().map(account_evidence).collect();
-    let mut reply = json!({"records":normalized,"destination":null});
+    let mut reply = json!({"records":normalized});
     for (record, evidence) in reply["records"]
         .as_array_mut()
         .expect("parsed records")
@@ -286,6 +286,7 @@ pub fn apply_with_images(
     draft.evidence = evidence;
     draft.status = Status::Ready;
     draft.model = "Assistant".into();
+    draft.legacy_meal = None;
     Ok(())
 }
 
@@ -368,7 +369,8 @@ mod tests {
         let mut correction = value.clone();
         correction["records"][0]["evidence"] =
             json!([{"field":"account","source":"text","reason":"named"}]);
-        capture_evidence::attach(&mut draft, &correction.to_string(), &json!({}));
+        assert!(apply(&correction, &mut draft).is_err());
+        assert_eq!(draft, restored, "forged evidence cannot alter the review");
         assert!(draft.account_needs_approval(0, "account", &[]));
         draft.mark_owner_field(0, "account");
         assert!(capture_evidence::accounts_approved(&draft, &[]));

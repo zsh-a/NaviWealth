@@ -37,10 +37,10 @@ fn picker_review_resumes_and_confirmation_remembers_mapping_only_once() -> Resul
     pick(&mut app, "alipay.csv", &text());
     enter(&mut app)?;
     app.press("Choose statement file")?;
-    app.wait_for("alipay.csv")?;
-    app.press("text:/^余额 · /")?;
-    app.press("label:Account type, Bank account")?;
-    app.press("label:Digital wallet")?;
+    app.wait_for("text:/^alipay.csv · /")?;
+    app.press("label:Map 余额")?;
+    // Balance is a wallet by default; the saved purpose remains explicit in the draft.
+    app.wait_for("task-sheet >> label:Account type, Digital wallet")?;
     app.type_text("label:Account name", "Import wallet")?;
     app.press("Use account")?;
     app.wait_for("Import 1")?;
@@ -61,9 +61,14 @@ fn picker_review_resumes_and_confirmation_remembers_mapping_only_once() -> Resul
     drop(app);
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), Some(network.clone()));
     enter(&mut app)?;
-    app.wait_for("alipay.csv")?;
-    app.press("Import 1")?;
+    app.wait_for("text:/^alipay.csv · /")?;
+    app.press("id:import-summary >> text:Import 1")?;
+    app.wait_for("task-sheet >> text:Import 1?")?;
     let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
+    assert!(repository::transactions(&db).unwrap().is_empty());
+    assert_eq!(repository::rules(&db).unwrap(), Rules::default());
+    app.press("task-sheet >> text:Confirm import")?;
+    app.wait_for("1 records saved")?;
     assert_eq!(repository::transactions(&db).unwrap().len(), 1);
     assert!(store::active(&db).unwrap().is_none());
     assert_eq!(
@@ -74,11 +79,17 @@ fn picker_review_resumes_and_confirmation_remembers_mapping_only_once() -> Resul
         repository::account_purposes(&db).unwrap().get(&wallet),
         Some(&AccountPurpose::Wallet)
     );
+    app.press("Done")?;
     pick(&mut app, "alipay.csv", &text());
     app.press("Import statement")?;
     app.press("Choose statement file")?;
     app.wait_for("text:/Already imported/")?;
     assert!(app.shows("Import 0"));
+    assert!(!app.screen().enabled("id:import-summary >> text:Import 0")?);
+    assert!(
+        !app.screen()
+            .enabled("id:import-row-0 >> label:Select Statement lunch")?
+    );
     assert_eq!(repository::transactions(&db).unwrap().len(), 1);
     assert!(network.requests().is_empty());
     Ok(())
@@ -108,11 +119,16 @@ fn review_filters_keep_original_row_selection_and_do_not_preselect_possible_dupl
     pick(&mut app, "first.csv", &text());
     enter(&mut app)?;
     app.press("Choose statement file")?;
-    app.wait_for("first.csv")?;
-    app.press("text:/^余额 · /")?;
-    app.type_text("label:Account name", "Import bank")?;
-    app.press("Use account")?;
-    app.press("Import 1")?;
+    app.wait_for("text:/^first.csv · /")?;
+    app.press("label:Map 余额")?;
+    app.press("task-sheet >> label:Account type, Digital wallet")?;
+    app.press("task-sheet >> label:Bank account")?;
+    app.type_text("task-sheet >> label:Account name", "Import bank")?;
+    app.press("task-sheet >> text:Use account")?;
+    app.press("id:import-summary >> text:Import 1")?;
+    app.press("task-sheet >> text:Confirm import")?;
+    app.wait_for("1 records saved")?;
+    app.press("Done")?;
 
     let second = text().replace("id-one,order-one", "id-other,order-other")
         + &format!(
@@ -123,24 +139,39 @@ fn review_filters_keep_original_row_selection_and_do_not_preselect_possible_dupl
     pick(&mut app, "second.csv", &second);
     enter(&mut app)?;
     app.press("Choose statement file")?;
-    app.wait_for("second.csv")?;
+    app.wait_for("text:/^second.csv · /")?;
     app.wait_for("Import 1")?;
-    app.press("text:Possible duplicates (1)")?;
+    app.press("text:Duplicates 1")?;
     app.wait_for("id:import-row-0")?;
     assert!(!app.shows("id:import-row-1"));
     assert!(!app.shows("id:import-row-2"));
-    app.wait_for("id:import-row-0 >> text:Select")?;
-    app.press("id:import-row-0 >> text:Select")?;
-    app.wait_for("Import 2")?;
-    app.press("text:Needs attention (1)")?;
+    let duplicate = "id:import-row-0 >> label:Select Statement lunch";
+    assert_eq!(
+        app.screen().accessibility_state(duplicate)?.checked,
+        Some(nsh_core::Checked::False)
+    );
+    app.press(duplicate)?;
+    app.wait_for("task-sheet >> text:Existing records")?;
+    app.wait_for("task-sheet >> text:Statement lunch")?;
+    // Opening the match evidence does not select the possible duplicate.
+    app.wait_for("id:import-summary >> text:Selected 1")?;
+    app.press("task-sheet >> text:Import anyway")?;
+    app.wait_for("id:import-summary >> text:Import 2")?;
+    app.press("text:Pending 1")?;
     app.wait_for("id:import-row-2")?;
     assert!(!app.shows("id:import-row-0"));
-    app.press("text:All (3)")?;
-    app.press("id:import-row-0 >> text:Selected")?;
-    app.wait_for("Import 1")?;
-    app.press("text:Needs attention (1)")?;
-    app.wait_for("text:/Imports all selected records/")?;
-    app.press("Import 1")?;
+    app.press("text:All 3")?;
+    assert_eq!(
+        app.screen().accessibility_state(duplicate)?.checked,
+        Some(nsh_core::Checked::True)
+    );
+    app.press(duplicate)?;
+    app.wait_for("id:import-summary >> text:Import 1")?;
+    app.press("text:Pending 1")?;
+    app.press("id:import-summary >> text:Import 1")?;
+    app.wait_for("task-sheet >> text:Includes 1 selected records outside this filter.")?;
+    app.press("task-sheet >> text:Confirm import")?;
+    app.wait_for("1 records saved")?;
     let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
     let saved = repository::transactions(&db).unwrap();
     assert_eq!(saved.len(), 2);
@@ -150,5 +181,89 @@ fn review_filters_keep_original_row_selection_and_do_not_preselect_possible_dupl
             .iter()
             .any(|t| t.id == "alipay:id-other" || t.id == "alipay:id-three")
     );
+    Ok(())
+}
+
+#[test]
+fn explicit_native_readers_keep_provider_identity_and_reject_a_wrong_reader() -> Result<(), String>
+{
+    use navi_finance::statement::Provider;
+    let dir = tempfile::tempdir().unwrap();
+    let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
+    enter(&mut app)?;
+    for reader in [
+        "Choose Alipay statement",
+        "Choose WeChat Pay statement",
+        "Choose CMB credit card statement",
+    ] {
+        app.wait_for(&format!("label:{reader}"))?;
+    }
+    pick(&mut app, "alipay.csv", &text());
+    app.press("label:Choose CMB credit card statement")?;
+    app.wait_for("text:/^This file does not match the chosen statement reader/")?;
+    let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
+    assert!(store::active(&db).unwrap().is_none());
+    app.press("label:Choose Alipay statement")?;
+    app.wait_for("text:/^alipay.csv · /")?;
+    let draft = store::active(&db).unwrap().unwrap();
+    assert_eq!(draft.report().provider, Provider::Alipay);
+    assert!(
+        draft.parsed.is_none(),
+        "native drafts retain their established source format"
+    );
+    assert!(repository::transactions(&db).unwrap().is_empty());
+    Ok(())
+}
+
+#[cfg(not(feature = "extensions"))]
+#[test]
+fn persisted_external_report_remains_reviewable_with_extensions_off() -> Result<(), String> {
+    use navi_finance::statement::{ExtensionProvider, Kind, Provider, Report, Row};
+    let dir = tempfile::tempdir().unwrap();
+    let db = prepared_db(dir.path());
+    // An already validated report from a prior installation: no script, raw
+    // file, grant, or extension runtime is needed to resume it.
+    let provider = Provider::Extension(
+        ExtensionProvider::new("ccb", "建设银行导入".into(), "1.0.0".into()).unwrap(),
+    );
+    let report = Report {
+        provider: provider.clone(),
+        candidates: 1,
+        issues: Vec::new(),
+        rows: vec![Row {
+            line: Some(2),
+            at: "2026-12-01T09:00:00".parse().unwrap(),
+            has_time: true,
+            description: "工资".into(),
+            payee: Some("工资".into()),
+            item: None,
+            provider_type: None,
+            payment_method: Some("建设银行储蓄卡(0457)".into()),
+            amount: 1200000,
+            currency: "CNY".into(),
+            kind: Kind::Income,
+            category_hint: Some("salary".into()),
+            reference: Some("b1".into()),
+        }],
+    };
+    let own = Account::parse("资产:CCB checking").unwrap();
+    let mut rules = Rules::default();
+    rules.remember_method(provider, "建设银行储蓄卡(0457)", own.clone());
+    repository::save_rules(&db, &rules).unwrap();
+    let mut prepared = store::read_parsed("ccb-statement.csv", report, rules, Vec::new()).unwrap();
+    store::keep_prepared(&db, &mut prepared).unwrap();
+    let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
+    enter(&mut app)?;
+    app.wait_for("text:Parsed locally by extension 建设银行导入 · 1.0.0")?;
+    app.wait_for("id:import-summary >> text:Income ¥12,000.00")?;
+    app.press("id:import-summary >> text:Import 1")?;
+    app.press("task-sheet >> text:Confirm import")?;
+    app.wait_for("1 records saved")?;
+    let entries = repository::transactions(&db).unwrap();
+    assert_eq!(entries[0].id, "ext:ccb:b1");
+    assert_eq!(entries[0].amount_in(&own), 1200000);
+    app.press("Undo import")?;
+    app.wait_for("label:Records")?;
+    assert!(repository::transactions(&db).unwrap().is_empty());
     Ok(())
 }

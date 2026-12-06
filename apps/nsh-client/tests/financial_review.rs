@@ -36,6 +36,7 @@ fn category_drilldown_edits_the_original_transaction() -> Result<(), String> {
     app.wait_for("label:/^Lunch shop, −¥31.50/")?;
     assert!(!app.shows("label:/^Bus, /"));
     app.press("label:/^Lunch shop, −¥31.50/")?;
+    app.press("text:Edit")?;
     app.clear("label:Amount")?;
     app.type_text("label:Amount", "42.00")?;
     app.press("Save transaction")?;

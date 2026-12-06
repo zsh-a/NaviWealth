@@ -1,18 +1,13 @@
 //! A saved receipt links each reviewed row to its committed record.
-use super::{Sheets, details, flight};
+use super::details;
 use crate::{
     data::capture,
-    domain::{
-        capture::{Draft, Record},
-        meal::Day,
-    },
+    domain::{capture::Record, meal::Day},
     i18n::{catalog::copy, s},
-    nav::{self, Route},
+    nav::{self, Route, Tab},
     pages::{
-        finance::finance_editor,
         parts::{status_bar, top_bar},
         review_note,
-        today::weight_editor,
     },
     ui::{
         Btn, Icon, Type, Typo, color, icon, space,
@@ -22,23 +17,24 @@ use crate::{
 use nsh_core::{element::NavPage, prelude::*};
 use std::rc::Rc;
 
-pub(super) fn view_saved(draft: &Draft, sheets: Sheets) -> impl Fn() + use<> {
-    let id = draft.id.clone();
-    let records: Rc<[Record]> = draft.records.clone().into();
-    move || {
-        if let [record] = records.as_ref() {
-            open_record(
-                capture::record_id(&id, 0),
-                record,
-                sheets.finance,
-                sheets.weight,
-            );
-        } else {
-            nav::push(Route::SavedBatch {
-                id: id.clone(),
-                records: records.clone(),
-            });
+fn destination(record: &Record) -> Tab {
+    match record {
+        Record::Money { draft, .. } if draft.kind == navi_finance::recognition::Kind::Transfer => {
+            Tab::Assets
         }
+        Record::Money { .. } => Tab::Records,
+        Record::Meal { day, .. } | Record::Weight { day, .. } => {
+            if *day == crate::data::clock::today() {
+                Tab::Today
+            } else {
+                Tab::Records
+            }
+        }
+        Record::Trade { .. }
+        | Record::Price { .. }
+        | Record::Balance { .. }
+        | Record::Account { .. } => Tab::Assets,
+        Record::Note { .. } | Record::Budget { .. } => Tab::Review,
     }
 }
 
@@ -46,9 +42,9 @@ fn open_record(
     id: String,
     record: &Record,
     finance: Signal<Option<String>>,
-    weight: Signal<Option<Day>>,
+    body: Signal<Option<Day>>,
 ) {
-    nav::select(flight::destination(record));
+    nav::select(destination(record));
     match record {
         Record::Money { .. }
             if crate::data::finance::transactions_snapshot()
@@ -58,10 +54,10 @@ fn open_record(
             finance.set(Some(id))
         }
         Record::Meal { .. } if crate::data::meals::get(&id).is_some() => {
-            nav::push(Route::EditMeal(id))
+            crate::pages::meal_detail::open(id)
         }
         Record::Weight { day, .. } if crate::data::weights::on(*day).is_some() => {
-            weight.set(Some(*day))
+            body.set(Some(*day))
         }
         Record::Money { .. } | Record::Meal { .. } | Record::Weight { .. } => {
             crate::ui::toast::show_toast(s().error_transaction_missing, None)
@@ -134,7 +130,8 @@ fn subject(record: &Record) -> String {
 }
 
 pub(crate) fn batch_page(batch: String, records: Rc<[Record]>) -> NavPage {
-    let finance = signal(None);
+    let finance = crate::pages::finance::record_signal();
+    let body = signal(None);
     let weight = signal(None);
     let count = records.len();
     let mut list = card();
@@ -154,7 +151,7 @@ pub(crate) fn batch_page(batch: String, records: Rc<[Record]>) -> NavPage {
             list = list.child(hairline(space::CARD));
         }
         list = list.child(
-            row_button(move || open_record(id.clone(), &record, finance, weight))
+            row_button(move || open_record(id.clone(), &record, finance, body))
                 .accessibility_label(move || Some(label.clone().into()))
                 .child(icon(glyph, 20.0, color::MUTED))
                 .child(
@@ -197,8 +194,7 @@ pub(crate) fn batch_page(batch: String, records: Rc<[Record]>) -> NavPage {
                     ),
                 )
                 .child(crate::ui::toast::toast_view(|| safe_area().bottom.0 + 12.0))
-                .child(finance_editor(finance))
-                .child(weight_editor(weight, signal(None))),
+                .child(crate::pages::home::body_sheet(body, weight)),
         )
 }
 

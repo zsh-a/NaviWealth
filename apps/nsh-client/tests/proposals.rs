@@ -1,6 +1,7 @@
 //! AI proposals replace the account form and the budget field: one sentence becomes
 //! draft cards that save atomically on Confirm and save and undo together.
 mod common;
+use common::provider::*;
 use common::*;
 
 #[test]
@@ -12,23 +13,21 @@ fn an_account_and_a_budget_card_save_together_and_undo() -> Result<(), String> {
         r[kind] = value;
         r
     };
-    let model = network(
-        200,
-        record_reply(vec![
-            row(
-                "account",
-                json!({"name":"HSBC One","purpose":"bank","currency":"HKD","opening":"1500.00"}),
-            ),
-            row("budget", json!({"monthly":"6000.00"})),
-        ]),
-    );
-    let (mut app, _) = start_legacy_in(Some(dir.path()), account(true), Some(model.clone()));
-    app.press("label:New entry")?;
+    let model = Provider::new(vec![propose(vec![
+        row(
+            "account",
+            json!({"name":"HSBC One","purpose":"bank","currency":"HKD","opening":"1500.00"}),
+        ),
+        row("budget", json!({"monthly":"6000.00"})),
+    ])]);
+    let (mut app, _) = start_in(Some(dir.path()), model.account(), None);
+    app.press("label:Conversation")?;
     app.type_text(
-        "label:What would you like to record?",
+        "label:Message",
         "Open an HSBC One account with HK$1,500 and set my budget to 6000",
     )?;
-    app.press("label:Send")?;
+    app.press("label:Send message")?;
+    wait_card(&mut app)?;
     app.wait_for("Confirm and save (2)")?;
     for label in [
         "text:New account",

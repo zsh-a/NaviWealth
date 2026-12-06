@@ -1,0 +1,78 @@
+{
+  "manifest": {
+    "id": "supplement-tracker",
+    "name": "Supplements",
+    "version": "1.0.0",
+    "api": "1",
+    "slots": [
+      "today-cards"
+    ],
+    "permissions": [
+      "write-events"
+    ],
+    "inputs": {
+      "events_days": 1
+    },
+    "record_kinds": [
+      {
+        "id": "vitd",
+        "name": "Vitamin D",
+        "value": {
+          "type": "occurrence"
+        },
+        "pinned": true
+      },
+      {
+        "id": "fishoil",
+        "name": "Fish oil",
+        "value": {
+          "type": "occurrence"
+        },
+        "pinned": true
+      }
+    ]
+  },
+  "script": "\"use strict\";\nfunction today(api) {\n    const kinds = new Set(api.query\n        .events()\n        .filter((e) => e.day === api.today)\n        .map((e) => e.kind_id));\n    return {\n        views: [\n            {\n                slot: \"today-cards\",\n                view: {\n                    type: \"card\",\n                    title: \"Supplements today\",\n                    children: [\n                        {\n                            type: \"progress\",\n                            label: \"Daily check-in\",\n                            value: kinds.size,\n                            max: 2,\n                        },\n                    ],\n                },\n            },\n        ],\n    };\n}\n",
+  "samples": [
+    {
+      "slot": "today-cards",
+      "inputs": {
+        "today": "2026-12-01",
+        "scope": {
+          "type": "today"
+        },
+        "storage": {},
+        "events": [
+          {
+            "extension_id": "supplement-tracker",
+            "kind_id": "vitd",
+            "day": "2026-12-01",
+            "at_ms": 0,
+            "value": {
+              "type": "occurrence"
+            }
+          }
+        ]
+      },
+      "expected": {
+        "views": [
+          {
+            "slot": "today-cards",
+            "view": {
+              "type": "card",
+              "title": "Supplements today",
+              "children": [
+                {
+                  "type": "progress",
+                  "label": "Daily check-in",
+                  "value": 1,
+                  "max": 2
+                }
+              ]
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

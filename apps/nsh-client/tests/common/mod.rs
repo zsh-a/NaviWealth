@@ -22,6 +22,8 @@ pub use nsh_engine::{EngineConfig, Root};
 pub use nsh_testing::{Headless, MemoryStorage, StubNetwork, StubResponse};
 pub use serde_json::{Value, json};
 
+pub mod provider;
+
 pub const MESSAGES: &str = "POST https://api.anthropic.com/v1/messages";
 pub const GONE: Duration = Duration::from_secs(5);
 
@@ -48,7 +50,7 @@ pub fn start_in_with_clock(
     network: Option<Arc<StubNetwork>>,
     clock: nsh_core::time::Clock,
 ) -> (Headless, Arc<MemoryStorage>) {
-    start_root(dir, entries, network, clock, false, Vec::new())
+    start_root(dir, entries, network, clock, Vec::new())
 }
 
 pub fn start_with_ui_sets(
@@ -61,33 +63,8 @@ pub fn start_with_ui_sets(
         entries,
         None,
         nsh_core::time::Clock::system(),
-        false,
         ui_sets,
     )
-}
-
-pub fn start_legacy(
-    entries: Vec<(String, String)>,
-    network: Option<Arc<StubNetwork>>,
-) -> (Headless, Arc<MemoryStorage>) {
-    start_legacy_in(None, entries, network)
-}
-
-pub fn start_legacy_in(
-    dir: Option<&Path>,
-    entries: Vec<(String, String)>,
-    network: Option<Arc<StubNetwork>>,
-) -> (Headless, Arc<MemoryStorage>) {
-    start_legacy_in_with_clock(dir, entries, network, nsh_core::time::Clock::system())
-}
-
-pub fn start_legacy_in_with_clock(
-    dir: Option<&Path>,
-    entries: Vec<(String, String)>,
-    network: Option<Arc<StubNetwork>>,
-    clock: nsh_core::time::Clock,
-) -> (Headless, Arc<MemoryStorage>) {
-    start_root(dir, entries, network, clock, true, Vec::new())
 }
 
 fn start_root(
@@ -95,18 +72,13 @@ fn start_root(
     entries: Vec<(String, String)>,
     network: Option<Arc<StubNetwork>>,
     clock: nsh_core::time::Clock,
-    legacy: bool,
     ui_sets: Vec<nsh_core::element::Registry>,
 ) -> (Headless, Arc<MemoryStorage>) {
     // Tests never depend on reaching the public quote and FX providers.
     naviwealth_app::disable_live_market_data();
-    naviwealth_app::use_host_capture_transport();
+    naviwealth_app::use_host_model_transport();
     let storage = MemoryStorage::new(entries);
-    let mut config = EngineConfig::new(if legacy {
-        Root::of::<naviwealth_app::LegacyCaptureHarness>()
-    } else {
-        Root::of::<App>()
-    });
+    let mut config = EngineConfig::new(Root::of::<App>());
     config.clock = clock;
     config.ui_sets = ui_sets;
     config.storage = Some(storage.clone());
@@ -115,12 +87,7 @@ fn start_root(
         config.network = Some(network);
     }
     let mut app = Headless::start(config).expect("the app starts");
-    app.wait_for(if legacy {
-        "label:New entry"
-    } else {
-        "label:Conversation"
-    })
-    .expect("the home shows");
+    app.wait_for("label:Conversation").expect("the home shows");
     (app, storage)
 }
 
@@ -335,6 +302,52 @@ pub fn pasta_today() -> Vec<(String, String)> {
     vec![("meals.v1".to_owned(), encode_meals(&[meal]))]
 }
 
+/// A simple saved meal fixture for editing, without the retired creation form.
+pub fn food_meal(name: &str, grams: f64, per_100g: Nutrients) -> Meal {
+    Meal {
+        id: format!("fixture-{name}"),
+        day: today(),
+        logged_at_ms: jiff::Timestamp::now().as_millisecond(),
+        slot: MealSlot::Breakfast,
+        title: Some(name.into()),
+        foods: vec![Food {
+            id: 2,
+            name: name.into(),
+            grams,
+            per_100g,
+            source: FoodSource::Manual,
+            confidence: None,
+            estimated_grams: None,
+        }],
+        photo: None,
+        model: None,
+        prompt_version: None,
+    }
+}
+
+pub fn meal_entries(meals: &[Meal]) -> Vec<(String, String)> {
+    vec![("meals.v1".to_owned(), encode_meals(meals))]
+}
+
+pub fn open_meal_editor(app: &mut Headless, meal: &str) -> Result<(), String> {
+    app.press(meal)?;
+    app.press("task-sheet >> text:Edit")?;
+    app.wait_for("Edit meal")?;
+    Ok(())
+}
+
+/// Seed a saved weight for tests of its editor and presentation; new records in
+/// the live app go through conversation proposals or the scale flow.
+pub fn seed_weight(dir: &Path, kg: f64) {
+    rusqlite::Connection::open(database_in(dir))
+        .unwrap()
+        .execute(
+            "INSERT INTO weights(day,kg,logged_at_ms) VALUES(?1,?2,0)",
+            rusqlite::params![today().to_string(), kg],
+        )
+        .unwrap();
+}
+
 pub fn stored_weights(dir: &Path) -> Vec<(String, f64)> {
     let connection = rusqlite::Connection::open(database_in(dir)).expect("the database opens");
     let mut statement = connection
@@ -409,15 +422,6 @@ pub fn garmin_cn_with_delay(delay: Duration) -> Arc<StubNetwork> {
     ]))
 }
 
-pub fn record_reply(records: Vec<Value>) -> Value {
-    static NEXT_RESULT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(1);
-    let id = NEXT_RESULT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    json!({"model":"test-model","stop_reason":"tool_use","content":[{
-        "type":"tool_use","id":format!("result-{id}"),"name":"emit_result",
-        "input":{"destination":null,"records":records}
-    }]})
-}
-
 pub fn meal_record() -> Value {
     let mut meal: Value =
         serde_json::from_str(estimate()["content"][0]["text"].as_str().unwrap()).unwrap();
@@ -429,24 +433,6 @@ pub fn money_record(amount: &str) -> Value {
     json!({"kind":"money","day":today().to_string(),"slot":null,"meal":null,"trade":null,"balance":null,"price":null,"note":null,"evidence":[],"weight_kg":null,
         "money":{"kind":"expense","amount":amount,"currency":"CNY","account":"资产:Cash","other_account":null,
             "category":"支出:餐饮","time":null,"payee":"Lunch shop","note":""}})
-}
-
-/// Opens a manual editor through the legacy desktop capture harness (`start_legacy*`). The
-/// product has no creation forms; the editors themselves remain for editing saved records.
-pub fn open_manual(app: &mut Headless, kind: &str) -> Result<(), String> {
-    app.press("label:New entry")?;
-    app.press("Enter manually")?;
-    app.press(kind)?;
-    Ok(())
-}
-
-pub fn attach_capture(app: &mut Headless) -> Result<(), String> {
-    picks_a_photo(app);
-    app.press("label:New entry")?;
-    app.press("Attach image")?;
-    app.wait_for("Remove image")?;
-    app.press("label:Send")?;
-    Ok(())
 }
 
 /// The sample catalog shipped with the tests; a data dir seeded with it
@@ -476,8 +462,7 @@ pub fn storage_dialogs(app: &mut Headless) -> Arc<std::sync::atomic::AtomicUsize
     count
 }
 
-/// Manual editors return to the conversation that launched them. Tests that
-/// inspect home records explicitly leave that conversation after saving.
+/// Tests that inspect home records explicitly leave a conversation after saving.
 pub trait ConversationNavigation {
     fn conversation_home(&mut self) -> Result<(), String>;
 }

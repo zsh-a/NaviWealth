@@ -19,7 +19,7 @@ fn profile_algorithm_choice_is_kept_without_changing_the_body_profile() -> Resul
         nsh_core::Points(1800.0),
     ))?;
     app.press("label:Settings")?;
-    app.press("label:Body profile, Complete")?;
+    app.press("label:/^Body profile · Goals · Budget, Complete/")?;
     assert!(
         app.screen()
             .accessibility_state("label:Estimation algorithm, Segal BIA")?
@@ -49,7 +49,7 @@ fn profile_algorithm_choice_is_kept_without_changing_the_body_profile() -> Resul
         nsh_core::Points(1800.0),
     ))?;
     app.press("label:Settings")?;
-    app.press("label:Body profile, Complete")?;
+    app.press("label:/^Body profile · Goals · Budget, Complete/")?;
     assert!(
         app.screen()
             .accessibility_state("label:Estimation algorithm, Wu 2015")?
@@ -72,7 +72,7 @@ fn unknown_algorithm_preferences_do_not_discard_a_saved_body_profile() -> Result
             nsh_core::Points(1800.0),
         ))?;
         app.press("label:Settings")?;
-        app.press("label:Body profile, Complete")?;
+        app.press("label:/^Body profile · Goals · Budget, Complete/")?;
         assert_eq!(app.screen().input_text("label:Height")?, Some("170"));
         assert_eq!(
             app.screen().input_text("label:Birth date")?,

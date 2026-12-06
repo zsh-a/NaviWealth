@@ -34,20 +34,57 @@ impl Default for Limits {
 const PRELUDE: &str = r#"
 Object.defineProperty(globalThis, "__invoke", { writable: false, configurable: false, value: (entry, json) => {
   const input = JSON.parse(json);
+  if (entry === "parseStatement" || entry === "importCommitted" || entry === "enrichStatement") {
+    const fn = globalThis[entry];
+    if (typeof fn !== "function") throw new Error("missing entry: " + entry);
+    return JSON.stringify(fn(Object.freeze(input)));
+  }
   const api = Object.freeze({
     version: "1",
     today: input.today,
+    scope: Object.freeze(input.scope || {type:"today"}),
+    can: (permission) => (input.permissions || []).includes(permission),
     query: Object.freeze({
+      sharedSource: provider => {
+        const found=(input.shared||[]).find(s=>s.provider===provider);
+        if (!found) throw new Error("shared provider not granted");
+        return Object.freeze({provider:found.provider,version:found.version});
+      },
+      sharedFacts: provider => {
+        const found=(input.shared||[]).find(s=>s.provider===provider);
+        if (!found) throw new Error("shared provider not granted");
+        return found.facts.map(f=>Object.freeze({...f}));
+      },
+      sharedEvents: (provider,kindId) => {
+        const found=(input.shared||[]).find(s=>s.provider===provider);
+        const kind=found && found.records.find(k=>k.kind.id===kindId);
+        if (!kind) throw new Error("shared record kind not granted");
+        return kind.events.map(e=>Object.freeze({...e}));
+      },
+      sharedKind: (provider,kindId) => {
+        const found=(input.shared||[]).find(s=>s.provider===provider);
+        const kind=found && found.records.find(k=>k.kind.id===kindId);
+        if (!kind) throw new Error("shared record kind not granted");
+        return Object.freeze({...kind.kind});
+      },
       transactions: () => {
         if (!input.transactions) throw new Error("permission denied: read-finance");
         return input.transactions.map((t) => Object.freeze({ ...t }));
+      },
+      events: () => {
+        if (!input.events) throw new Error("own events were not requested");
+        return input.events.map((event) => Object.freeze({ ...event }));
+      },
+      holding: () => {
+        if (!input.holding) throw new Error("permission denied or no selected holding");
+        return Object.freeze({ ...input.holding });
       },
     }),
     storage: Object.freeze({ get: (key) => (key in input.storage ? input.storage[key] : null) }),
   });
   const fn = globalThis[entry];
   if (typeof fn !== "function") throw new Error("missing entry: " + entry);
-  const out = fn(api);
+  const out = entry === "assistantTool" ? fn(api,input.tool_id) : fn(api);
   return JSON.stringify(out === undefined ? {} : out);
 } });
 "#;

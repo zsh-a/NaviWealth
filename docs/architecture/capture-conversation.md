@@ -133,37 +133,39 @@ reviews. Newer full backups replace conversations and their linked drafts
 together. A missing draft without a terminal receipt, or a completed receipt
 that still has a pending draft, rejects restore.
 
-## Retained bounded recognition API
+## Historical recognition drafts
 
-The former capture sheet remains a legacy component with explicit test harness
-coverage. Dedicated meal recognition and this component use the separate
-single-call API through the same pinned providers. It remains useful for
-bounded recognition contracts; it is not the normal unified conversation entry.
+The standalone capture sheet and its single-call record-recognition runtime
+are retired. The existing `capture_drafts` table and typed draft envelope
+remain the source of editable record cards. Unlinked historical capture drafts
+are adopted into conversations without losing their text, photos, reviewed
+records, saved answers or historical provider output. The agent's next
+explicit message uses the local context and draft target; it does not replay
+old provider tool calls from the standalone recognizer.
 
-A legacy capture submission makes one request without automatic retries or a
-capability-fallback request. `emit_result` returns validated draft data and
-`ask_user` suspends for an explicit owner response. Existing saved content
-blocks, signed Anthropic thinking and Responses output identities retain their
-compatibility boundary. A continued legacy question references its exact
-provider call ID; later replay acknowledges completed result-tool calls.
-Responses stays stateless (`store: false`). Unusual composite gateway call IDs
-that the pinned adapter would rewrite are rejected rather than resumed under
-a different identity. Old plain questions and option chips remain readable.
+At startup, pre-unification single-meal drafts move from `meal_drafts` into
+linked conversation cards in one SQLite transaction before the draft mirrors
+load. The original ID, timestamp, date, slot, title, estimated foods, skipped
+count, model/prompt provenance and original photo reference are kept. Ready
+estimates remain confirmable without a model call; unfinished recognitions
+retain their prior status and editable input for an explicit Send through the
+unified composer and its ordinary consent check. Older failures stored no
+provider error code, so their persisted status is the recovered diagnostic.
+No image file is copied and no recognition is replayed. The old table is
+retained only for reading existing upgrades; it was never in exported backups.
+Migrated linked cards and photo references now travel with conversations.
 
-Legacy streaming can show provisional, individually parsed record cards.
-Editing and confirmation wait for a valid final response. A disconnected or
-truncated stream clears provisional results and requires an owner-initiated
-retry. Its optional, separately consented typing-preview setting applies only
-to this retained component. The unified Agent entry uses its own bounded loop,
-durable session and proposal tools.
+The unified Agent uses native provider history for new conversations, including
+stateless Responses (`store: false`). Streaming, cancellation, restart, tool
+validation and explicit confirmation are exercised by real loopback
+conversation tests. No typing preview or automatic sends remain.
 
 ## Output validation and failure diagnostics
 
 Structured records always pass local schema and domain validation. A provider
 accepting constrained tools does not guarantee that its response obeys the
-schema. Legacy plain-JSON compatibility therefore includes the full contract in
-the prompt, and applies the same validation to fenced or otherwise compatible
-JSON. A partial stream, invalid image reference or missing accounting field
+schema. The proposal tool's structured schema and the domain parser both validate
+records before they are exposed for review. A partial stream, invalid image reference or missing accounting field
 cannot become a confirmed record.
 
 Capture and meal review retain detailed localized failure wording, recovery

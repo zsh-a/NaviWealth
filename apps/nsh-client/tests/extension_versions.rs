@@ -1,0 +1,305 @@
+//! Local version review is sample-only; the owner commits a specific
+//! candidate with explicit new permissions. Exercise the native entry points.
+#![cfg(feature = "extensions")]
+mod common;
+use common::*;
+
+fn v1() -> Value {
+    json!({"manifest":{"id":"versioned","name":"Versioned","version":"1.0.0","api":"1",
+        "slots":["today-cards"],"permissions":["read-finance","publish-facts"]},
+        "script":"function today() { return { views:[{slot:'today-cards',view:{type:'text',text:'Version one'}}], storage:{kept:7} }; }"})
+}
+fn v2() -> Value {
+    json!({"manifest":{"id":"versioned","name":"Versioned","version":"2.0.0","api":"1",
+        "slots":["today-cards"],"permissions":["read-finance","write-events"],
+        "record_kinds":[{"id":"marker","name":"Version marker","value":{"type":"occurrence"},"pinned":true}]},
+        "script":"function today(api) { return { views:[{slot:'today-cards',view:{type:'text',text:'Version two '+(api.storage.get('kept')||0)}}] }; }"})
+}
+fn pick(app: &mut Headless, package: Value) {
+    let body = package.to_string().into_bytes();
+    app.on_pick(move |_| {
+        vec![PickedFile::new(
+            "version.nwx",
+            "application/json",
+            ImageData::new(body.clone()),
+        )]
+    });
+}
+fn manager(app: &mut Headless) -> Result<(), String> {
+    app.press("label:Settings")?;
+    app.scroll("text:Connections", nsh_core::geometry::Points(500.0))?;
+    app.press("text:Extensions")
+}
+fn detail(app: &mut Headless) -> Result<(), String> {
+    manager(app)?;
+    app.press("text:Versioned")
+}
+fn home(app: &mut Headless) -> Result<(), String> {
+    for _ in 0..3 {
+        app.press("label:Back")?;
+    }
+    Ok(())
+}
+fn install_v1(app: &mut Headless) -> Result<(), String> {
+    manager(app)?;
+    pick(app, v1());
+    app.press("Import from file")?;
+    app.wait_for("text:Review extension")?;
+    app.press("Install and enable")?;
+    app.wait_for("text:Versioned")?;
+    app.press("label:Back")?;
+    app.press("label:Back")?;
+    app.wait_for("text:Version one")
+}
+fn version(db: &rusqlite::Connection, id: &str) -> String {
+    db.query_row(
+        "SELECT json_extract(body,'$.manifest.version') FROM ext_packages WHERE ext=?1",
+        [id],
+        |r| r.get(0),
+    )
+    .unwrap()
+}
+fn granted(db: &rusqlite::Connection, id: &str, permission: &str) -> Option<bool> {
+    use rusqlite::OptionalExtension;
+    db.query_row(
+        "SELECT granted FROM ext_grants WHERE ext=?1 AND permission=?2",
+        rusqlite::params![id, permission],
+        |r| r.get(0),
+    )
+    .optional()
+    .unwrap()
+}
+fn archive(db: &rusqlite::Connection) -> Vec<String> {
+    let mut q = db
+        .prepare("SELECT version FROM ext_versions WHERE ext='versioned' ORDER BY version")
+        .unwrap();
+    q.query_map([], |r| r.get(0))
+        .unwrap()
+        .collect::<rusqlite::Result<Vec<_>>>()
+        .unwrap()
+}
+fn storage(db: &rusqlite::Connection) -> String {
+    db.query_row(
+        "SELECT body FROM ext_storage WHERE ext='versioned'",
+        [],
+        |r| r.get(0),
+    )
+    .unwrap()
+}
+fn update_review(app: &mut Headless, package: Value) -> Result<(), String> {
+    pick(app, package);
+    app.press("Update from file")?;
+    app.wait_for("text:Review update")
+}
+
+#[test]
+fn update_and_rollback_preserve_current_grants_data_and_revision_identity() -> Result<(), String> {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
+    install_v1(&mut app)?;
+    let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
+    assert_eq!(storage(&db), r#"{"kept":7}"#);
+    detail(&mut app)?;
+    app.press("text:Read CNY transactions (recent days only)")?;
+    assert_eq!(granted(&db, "versioned", "read-finance"), Some(false));
+
+    update_review(&mut app, v2())?;
+    app.wait_for("text:Keep revoked")?;
+    app.wait_for("text:Removed permissions")?;
+    app.wait_for("text:New permissions")?;
+    app.wait_for("text:Version two 0")?; // sample snapshot, not kept storage
+    assert_eq!(version(&db, "versioned"), "1.0.0");
+    assert_eq!(storage(&db), r#"{"kept":7}"#);
+    assert!(archive(&db).is_empty());
+    app.press("Apply update")?;
+    app.wait_for("text:v2.0.0 · Local package")?;
+    assert_eq!(version(&db, "versioned"), "2.0.0");
+    assert_eq!(archive(&db), ["1.0.0"]);
+    assert_eq!(granted(&db, "versioned", "read-finance"), Some(false));
+    assert_eq!(granted(&db, "versioned", "write-events"), Some(false));
+    assert_eq!(granted(&db, "versioned", "publish-facts"), None);
+    home(&mut app)?;
+    app.wait_for("text:Version two 7")?;
+    assert!(!app.shows("text:Version one"));
+
+    detail(&mut app)?;
+    app.press("Rollback to v1.0.0")?;
+    app.wait_for("text:Review rollback")?;
+    app.wait_for("text:New permissions")?;
+    app.press("Apply rollback")?;
+    app.wait_for("text:v1.0.0 · Local package")?;
+    assert_eq!(archive(&db), ["2.0.0"]);
+    assert_eq!(granted(&db, "versioned", "read-finance"), Some(false));
+    assert_eq!(
+        granted(&db, "versioned", "publish-facts"),
+        Some(false),
+        "removed/reintroduced access is not revived"
+    );
+    assert_eq!(granted(&db, "versioned", "write-events"), None);
+
+    app.press("Rollback to v2.0.0")?;
+    app.wait_for("text:Review rollback")?;
+    app.press("text:Add own event records (only when tapped)")?;
+    app.press("Apply rollback")?;
+    app.wait_for("text:v2.0.0 · Local package")?;
+    assert_eq!(
+        granted(&db, "versioned", "write-events"),
+        Some(true),
+        "owner explicitly granted the new declaration"
+    );
+    home(&mut app)?;
+    app.wait_for("text:Version two 7")?;
+    app.press("text:Version marker")?;
+    app.wait_for("text:Logged · Version marker")?;
+    assert_eq!(
+        db.query_row(
+            "SELECT count(*) FROM ext_events WHERE ext='versioned'",
+            [],
+            |r| r.get::<_, i64>(0)
+        )
+        .unwrap(),
+        1
+    );
+
+    detail(&mut app)?;
+    let mut incompatible = v2();
+    incompatible["manifest"]["version"] = json!("3.0.0");
+    incompatible["manifest"]["record_kinds"][0]["value"] =
+        json!({"type":"quantity","unit":"pieces","step":1});
+    pick(&mut app, incompatible);
+    app.press("Update from file")?;
+    app.wait_for("text:record kind conflicts with retained data")?;
+    let mut broken = v2();
+    broken["manifest"]["version"] = json!("3.0.0");
+    broken["script"] = json!("function today() { throw new Error('sample failed'); }");
+    pick(&mut app, broken);
+    app.press("Update from file")?;
+    app.wait_for("text:extension contract check failed")?;
+    pick(&mut app, v2());
+    app.press("Update from file")?;
+    app.wait_for("text:This version is already active")?;
+    pick(&mut app, v1());
+    app.press("Update from file")?;
+    app.wait_for("text:This version is already in history; use rollback")?;
+    assert_eq!(version(&db, "versioned"), "2.0.0");
+    assert_eq!(archive(&db), ["1.0.0"]);
+    assert_eq!(storage(&db), r#"{"kept":7}"#);
+    home(&mut app)?;
+    app.wait_for("text:Version two 7")?;
+    Ok(())
+}
+
+#[test]
+fn stale_or_failed_transaction_leaves_running_version_and_disabled_update_stays_disabled()
+-> Result<(), String> {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
+    install_v1(&mut app)?;
+    let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
+    detail(&mut app)?;
+    update_review(&mut app, v2())?;
+    // A stale durable baseline must not overwrite a newer grant decision.
+    db.execute(
+        "UPDATE ext_grants SET granted=0 WHERE ext='versioned' AND permission='read-finance'",
+        [],
+    )
+    .unwrap();
+    app.press("Apply update")?;
+    app.wait_for("text:Extension changed; review again")?;
+    assert_eq!(version(&db, "versioned"), "1.0.0");
+    assert_eq!(granted(&db, "versioned", "read-finance"), Some(false));
+    assert!(archive(&db).is_empty());
+    app.press("Cancel")?;
+    // Restore the fixture's injected decision before exercising the DB error.
+    db.execute(
+        "UPDATE ext_grants SET granted=1 WHERE ext='versioned' AND permission='read-finance'",
+        [],
+    )
+    .unwrap();
+    update_review(&mut app, v2())?;
+    db.execute_batch("CREATE TRIGGER reject_archive BEFORE INSERT ON ext_versions WHEN NEW.ext='versioned' BEGIN SELECT RAISE(ABORT,'version archive denied'); END;").unwrap();
+    app.press("Apply update")?;
+    app.wait_for("text:/version archive denied/")?;
+    assert_eq!(version(&db, "versioned"), "1.0.0");
+    assert!(archive(&db).is_empty());
+    app.press("Cancel")?;
+    db.execute_batch("DROP TRIGGER reject_archive").unwrap();
+    home(&mut app)?;
+    app.wait_for("text:Version one")?;
+    assert!(!app.shows("text:Version two 7"));
+
+    detail(&mut app)?;
+    app.press("Disable")?;
+    app.wait_for("text:Disabled")?;
+    update_review(&mut app, v2())?;
+    app.press("Apply update")?;
+    app.wait_for("text:v2.0.0 · Local package")?;
+    assert!(
+        !db.query_row(
+            "SELECT enabled FROM ext_state WHERE ext='versioned'",
+            [],
+            |r| r.get::<_, bool>(0)
+        )
+        .unwrap()
+    );
+    assert_eq!(archive(&db), ["1.0.0"]);
+    app.press("Enable")?;
+    app.wait_for("text:Running")?;
+    home(&mut app)?;
+    app.wait_for("text:Version two 7")?;
+    Ok(())
+}
+
+#[test]
+fn newer_bundled_events_requires_review_and_does_not_grant_health_implicitly() -> Result<(), String>
+{
+    let dir = tempfile::tempdir().unwrap();
+    let (app, _) = start_in(Some(dir.path()), Vec::new(), None);
+    drop(app);
+    let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
+    assert_eq!(granted(&db, "events", "read-health"), Some(false));
+    assert_eq!(granted(&db, "events", "model-calls"), Some(false));
+    let mut source =
+        navi_extensions::Package::parse(navi_extensions::examples::GENERAL_EVENTS).unwrap();
+    let old = &mut source.manifest;
+    old.version = "1.0.0".into();
+    old.owner_defined_kinds = false;
+    old.event_review = None;
+    old.permissions.retain(|p| {
+        !matches!(
+            p,
+            navi_extensions::Permission::ReadHealth | navi_extensions::Permission::ModelCalls
+        )
+    });
+    let body = source.encode().unwrap();
+    db.execute("UPDATE ext_packages SET body=?1 WHERE ext='events'", [body])
+        .unwrap();
+    db.execute_batch(
+        "DELETE FROM ext_grants WHERE ext='events' AND permission IN ('read-health','model-calls');
+        UPDATE ext_grants SET granted=0 WHERE ext='events' AND permission='write-events';",
+    )
+    .unwrap();
+    let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
+    manager(&mut app)?;
+    app.press("text:通用事件")?;
+    app.press("Review built-in update")?;
+    app.wait_for("text:Review update")?;
+    app.wait_for("text:Read health summary")?;
+    app.wait_for("text:Keep revoked")?;
+    assert_eq!(version(&db, "events"), "1.0.0");
+    app.press("Apply update")?;
+    app.wait_for("text:v1.2.0 · Local package")?;
+    assert_eq!(granted(&db, "events", "write-events"), Some(false));
+    assert_eq!(granted(&db, "events", "read-health"), Some(false));
+    assert_eq!(granted(&db, "events", "model-calls"), Some(false));
+    assert_eq!(
+        db.query_row(
+            "SELECT version FROM ext_versions WHERE ext='events'",
+            [],
+            |r| r.get::<_, String>(0)
+        )
+        .unwrap(),
+        "1.0.0"
+    );
+    Ok(())
+}

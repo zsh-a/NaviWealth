@@ -31,9 +31,7 @@ pub struct Strings {
     pub valuation_book: &'static str,
     pub value_range: &'static str,
     pub holdings: &'static str,
-    pub add_holding: &'static str,
     pub security_name: &'static str,
-    pub security_hint: &'static str,
     pub opening_holding: &'static str,
     pub buy: &'static str,
     pub sell: &'static str,
@@ -50,11 +48,7 @@ pub struct Strings {
     pub price_history: &'static str,
     pub record_trade: &'static str,
     pub holding_link_action: &'static str,
-    pub holding_trade_action: &'static str,
     pub holding_prices_action: &'static str,
-    pub save_trade: &'static str,
-    pub save_holding: &'static str,
-    pub trade_saved: &'static str,
     pub trade_deleted: &'static str,
     pub update_price: &'static str,
     pub price_saved: &'static str,
@@ -65,7 +59,6 @@ pub struct Strings {
     pub fee: &'static str,
     pub cash_account: &'static str,
     pub dividend_amount: &'static str,
-    pub trade_details: &'static str,
     pub holding_history: &'static str,
     pub holding_error: &'static str,
     pub holding_oversell: &'static str,
@@ -73,12 +66,10 @@ pub struct Strings {
     pub holding_duplicate: &'static str,
     pub holding_delete_title: &'static str,
     pub holding_delete_body: &'static str,
-    pub opening_hint: &'static str,
     pub portfolio_basis: &'static str,
     pub portfolio_net: &'static str,
     pub remove_trade: &'static str,
     // Assets
-    pub create_account: &'static str,
     pub save_account_changes: &'static str,
     pub view_account: &'static str,
     pub assets: &'static str,
@@ -109,7 +100,6 @@ pub struct Strings {
     pub account_updated: &'static str,
     pub account_exists: &'static str,
     pub rename_running: &'static str,
-    pub account_created: &'static str,
     pub balance_readonly: &'static str,
     pub close: &'static str,
     // Ledger
@@ -120,47 +110,21 @@ pub struct Strings {
     pub capture_need_destination: &'static str,
     pub capture_payee: &'static str,
     pub capture_prompt: &'static str,
-    pub capture_placeholder: &'static str,
     pub capture_photo: &'static str,
-    pub capture_remove_photo: &'static str,
-    pub capture_images: &'static str,
-    pub capture_submit_answers: &'static str,
-    pub capture_skipped_optional: &'static str,
-    pub capture_answer_needed: &'static str,
-    pub capture_required: &'static str,
-    pub capture_optional: &'static str,
-    pub capture_generate: &'static str,
     pub capture_review: &'static str,
     pub capture_reading: &'static str,
-    pub capture_later: &'static str,
-    pub capture_send: &'static str,
     pub capture_edit_amount: &'static str,
     pub capture_edit_meal: &'static str,
-    pub capture_clarify: &'static str,
-    pub capture_add_detail: &'static str,
-    pub capture_history: &'static str,
-    pub capture_reply_hint: &'static str,
-    pub capture_confirm: &'static str,
-    pub capture_retained: &'static str,
     pub capture_choose_account: &'static str,
     pub capture_no_accounts: &'static str,
-    pub view_records: &'static str,
     pub goal_unset: &'static str,
     pub garmin_disconnected: &'static str,
     pub capture_failed: &'static str,
-    pub capture_retry: &'static str,
-    pub capture_keep_result: &'static str,
-    pub capture_manual: &'static str,
     pub capture_new_account: &'static str,
-    pub capture_setup: &'static str,
-    pub capture_consent: &'static str,
-    pub capture_consent_body: &'static str,
-    pub capture_too_long: &'static str,
     pub capture_weight_replace: &'static str,
     pub transaction_details: &'static str,
     pub add_details: &'static str,
     pub error_time: &'static str,
-    pub log_transaction: &'static str,
     pub edit_transaction: &'static str,
     pub save_transaction: &'static str,
     pub delete_transaction: &'static str,
@@ -189,7 +153,6 @@ pub struct Strings {
     pub to_account: &'static str,
     pub category: &'static str,
     pub choose_account: &'static str,
-    pub add_account: &'static str,
     pub account_type: &'static str,
     pub currency_label: &'static str,
     pub account_name: &'static str,
@@ -224,10 +187,7 @@ pub struct Strings {
     pub meals: &'static str,
     pub empty_today: &'static str,
     pub empty_day: &'static str,
-    pub add_manually: &'static str,
     pub setup_title: &'static str,
-    pub setup_body: &'static str,
-    pub set_up: &'static str,
     pub breakfast: &'static str,
     pub lunch: &'static str,
     pub dinner: &'static str,
@@ -235,16 +195,11 @@ pub struct Strings {
     pub meal_deleted: &'static str,
     pub undo: &'static str,
     // Review
-    pub new_meal: &'static str,
     pub edit_meal: &'static str,
     pub back: &'static str,
     pub preparing_photo: &'static str,
-    pub analyzing: &'static str,
-    pub still_working: &'static str,
     pub estimate_hint: &'static str,
     pub foods: &'static str,
-    pub no_foods_title: &'static str,
-    pub no_foods_body: &'static str,
     pub add_food: &'static str,
     pub badge_estimate: &'static str,
     pub badge_check: &'static str,
@@ -266,13 +221,7 @@ pub struct Strings {
     pub show_earlier: &'static str,
     pub no_records: &'static str,
     pub meal_day: &'static str,
-    pub discard_draft: &'static str,
-    pub draft_kept: &'static str,
-    pub draft_discarded: &'static str,
     pub to_confirm: &'static str,
-    pub confirm: &'static str,
-    pub draft_retry: &'static str,
-    pub draft_add: &'static str,
     pub previous_day: &'static str,
     pub next_day: &'static str,
     pub all_days: &'static str,
@@ -409,14 +358,7 @@ pub struct Strings {
     pub discard_body: &'static str,
     pub discard: &'static str,
     pub keep_editing: &'static str,
-    pub not_sent_title: &'static str,
-    pub not_sent_body: &'static str,
-    pub send_photo_ellipsis: &'static str,
-    pub no_food_title: &'static str,
-    pub no_food_body: &'static str,
-    pub choose_another: &'static str,
     pub try_again: &'static str,
-    pub open_settings: &'static str,
     pub failure_offline: (&'static str, &'static str),
     pub failure_timeout: (&'static str, &'static str),
     pub failure_unauthorized: (&'static str, &'static str),
@@ -425,20 +367,10 @@ pub struct Strings {
     pub failure_rate_limited: (&'static str, &'static str),
     pub failure_busy: (&'static str, &'static str),
     pub failure_rejected: (&'static str, &'static str),
-    pub failure_unreadable: (&'static str, &'static str),
     pub failure_refused: (&'static str, &'static str),
     pub failure_photo: (&'static str, &'static str),
     pub photo_label: &'static str,
-    // Consent
-    pub consent_title: &'static str,
-    pub consent_body: &'static str,
-    pub consent_server: &'static str,
-    pub consent_model: &'static str,
-    pub consent_privacy: &'static str,
-    pub consent_cleartext: &'static str,
-    pub dont_ask_again: &'static str,
     pub cancel: &'static str,
-    pub send_photo: &'static str,
     // Food editor
     pub edit_food: &'static str,
     pub name: &'static str,
@@ -484,8 +416,6 @@ pub struct Strings {
     pub chart_goal: &'static str,
     pub daily_goal: &'static str,
     pub goal_note: &'static str,
-    pub ask_each_photo: &'static str,
-    pub ask_each_photo_note: &'static str,
     pub error_url: &'static str,
     pub error_model: &'static str,
     pub error_key: &'static str,
@@ -516,23 +446,6 @@ impl Strings {
             format!("已保存 {n} 条记录")
         } else {
             format!("Saved {n} {}", if n == 1 { "record" } else { "records" })
-        }
-    }
-
-    pub fn capture_saved_detail(&self, kind: &str, value: &str) -> String {
-        if self.zh() {
-            format!("已记{kind} · {value}")
-        } else {
-            format!("Saved {kind} · {value}")
-        }
-    }
-
-    /// A past thread turn whose records the current draft replaced.
-    pub fn capture_thread_updated(&self, n: usize) -> String {
-        if self.zh() {
-            format!("已更新 {n} 条记录")
-        } else {
-            format!("Updated {n} records")
         }
     }
 
@@ -613,14 +526,6 @@ impl Strings {
         }
     }
 
-    pub fn food_count(&self, n: usize) -> String {
-        match (self.zh(), n) {
-            (true, _) => format!("{n} 种食物"),
-            (false, 1) => "1 food".to_owned(),
-            (false, _) => format!("{n} foods"),
-        }
-    }
-
     /// What is left of the goal, or how far past it the day is.
     pub fn goal_status(&self, eaten: f64, goal: f64) -> String {
         let left = goal - eaten;
@@ -629,15 +534,6 @@ impl Strings {
             (true, false) => format!("超出 {} 千卡", format::kcal(-left)),
             (false, true) => format!("{} kcal left", format::kcal(left)),
             (false, false) => format!("{} kcal over", format::kcal(-left)),
-        }
-    }
-
-    /// Where the photo went.
-    pub fn sent_to(&self, host: &str, model: &str) -> String {
-        if self.zh() {
-            format!("已发送至 {host} · {model}")
-        } else {
-            format!("Sent to {host} · {model}")
         }
     }
 

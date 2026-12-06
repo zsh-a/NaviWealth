@@ -1,11 +1,10 @@
-//! The manual entry draft: its fields, the remembered values that decide
+//! The edit draft: its fields, the remembered values that decide
 //! whether closing needs a confirmation, and its translation to and from the
 //! supported two-posting (or exchange) transactions.
 
 use jiff::civil::{Date, Time};
 use navi_finance::{
-    account::{Account, AccountKind, AccountPurpose},
-    currency::Currency,
+    account::{Account, AccountKind},
     journal::{self, Entry, Source, Transaction},
     money,
 };
@@ -33,47 +32,19 @@ impl Kind {
 #[derive(Clone, Copy)]
 pub(super) struct Own {
     pub(super) selected: Signal<String>,
-    pub(super) creating: Signal<bool>,
-    pub(super) purpose: Signal<AccountPurpose>,
-    pub(super) name: Signal<String>,
-    pub(super) currency: Signal<Currency>,
 }
 
 impl Own {
     pub(super) fn new(account: Option<Account>) -> Self {
-        let currency = account.as_ref().map_or(Currency::CNY, Account::currency);
         Self {
-            currency: signal(currency),
             selected: signal(account.map(|a| a.to_string()).unwrap_or_default()),
-            creating: signal(false),
-            purpose: signal(AccountPurpose::Bank),
-            name: signal(String::new()),
         }
     }
 
     pub(super) fn account(self) -> Option<Account> {
-        if self.creating.get() {
-            Account::new_in(
-                self.purpose.get().kind(),
-                &self.name.get(),
-                self.currency.get(),
-            )
+        Account::parse(&self.selected.get())
             .ok()
-        } else {
-            Account::parse(&self.selected.get())
-                .ok()
-                .filter(|a| a.is_cash())
-        }
-    }
-
-    fn snapshot(self) -> (String, bool, AccountPurpose, String, Currency) {
-        (
-            self.selected.get(),
-            self.creating.get(),
-            self.purpose.get(),
-            self.name.get(),
-            self.currency.get(),
-        )
+            .filter(|a| a.is_cash())
     }
 }
 
@@ -98,8 +69,8 @@ pub(super) struct Values {
     received: String,
     day: String,
     time: String,
-    own: (String, bool, AccountPurpose, String, Currency),
-    other: (String, bool, AccountPurpose, String, Currency),
+    own: String,
+    other: String,
     category: String,
     payee: String,
     memo: String,
@@ -117,22 +88,10 @@ impl Form {
         }
         batch(|| {
             swap(self.own.selected, self.other.selected);
-            swap(self.own.creating, self.other.creating);
-            swap(self.own.purpose, self.other.purpose);
-            swap(self.own.name, self.other.name);
-            swap(self.own.currency, self.other.currency);
             if from.currency() != to.currency() {
                 swap(self.amount, self.received);
             }
         });
-    }
-
-    pub(super) fn pending_purposes(self) -> Vec<(Account, AccountPurpose)> {
-        std::iter::once(self.own)
-            .chain((self.kind.get() == Kind::Transfer).then_some(self.other))
-            .filter(|field| field.creating.get())
-            .filter_map(|field| Some((field.account()?, field.purpose.get())))
-            .collect()
     }
 
     pub(super) fn values(self) -> Values {
@@ -142,8 +101,8 @@ impl Form {
             received: self.received.get(),
             day: self.day.get(),
             time: self.time.get(),
-            own: self.own.snapshot(),
-            other: self.other.snapshot(),
+            own: self.own.selected.get(),
+            other: self.other.selected.get(),
             category: self.category.get(),
             payee: self.payee.get(),
             memo: self.memo.get(),

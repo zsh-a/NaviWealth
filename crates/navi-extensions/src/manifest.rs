@@ -3,31 +3,153 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::view::Slot;
+use crate::{RecordKind, view::Slot};
 
 /// The host API version this crate implements.
 pub const API_VERSION: &str = "1";
+
+/// Storage namespaces have the same identity contract as installed manifests.
+pub fn valid_extension_id(id: &str) -> bool {
+    !id.is_empty()
+        && id.len() <= 40
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+}
 
 /// A capability the owner grants per extension.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Permission {
-    /// Read transactions (date-bounded, read-only snapshot).
+    /// Read CNY transactions (date-bounded, read-only snapshot).
     ReadFinance,
     /// Publish facts the Review reading may cite.
     PublishFacts,
+    /// Add a record declared by this extension, only on the owner's action.
+    WriteEvents,
+    /// Read the locally stored, date-bounded sleep summary for event observations.
+    ReadHealth,
+    /// Parse a file explicitly picked by the owner into a statement draft.
+    ImportFile,
+    /// Read the selected holding's current position, not other holdings.
+    ReadHoldings,
+    /// Owner-tapped event-detail model review through host consent.
+    ModelCalls,
+    /// Observe just-confirmed statement rows within the granted finance window.
+    ImportHook,
+    /// Suggest a merchant/category for the current statement review row.
+    EnrichStatement,
+    /// Expose fixed read-only tools to the owner's assistant conversation.
+    AssistantTools,
+}
+
+impl Permission {
+    pub const fn key(self) -> &'static str {
+        match self {
+            Self::ReadFinance => "read-finance",
+            Self::PublishFacts => "publish-facts",
+            Self::WriteEvents => "write-events",
+            Self::ReadHealth => "read-health",
+            Self::ImportFile => "import-file",
+            Self::ReadHoldings => "read-holdings",
+            Self::ModelCalls => "model-calls",
+            Self::ImportHook => "import-hook",
+            Self::EnrichStatement => "enrich-statement",
+            Self::AssistantTools => "assistant-tools",
+        }
+    }
 }
 
 /// Inputs an extension asks the host to prepare for each run.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct InputSpec {
     /// Days of transactions before today (needs [`Permission::ReadFinance`]).
     #[serde(default)]
     pub transactions_days: Option<u16>,
+    /// Days of this package's own event records; never another namespace.
+    #[serde(default)]
+    pub events_days: Option<u16>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+/// A required, independently owner-granted reader/provider pair. Every
+/// named fact and record kind is exact; there is no wildcard access.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Dependency {
+    pub provider: String,
+    #[serde(default)]
+    pub facts: Vec<String>,
+    #[serde(default)]
+    pub record_kinds: Vec<String>,
+    #[serde(default)]
+    pub events_days: Option<u16>,
+}
+/// Validate the installed graph without requiring missing providers to be
+/// installed. Missing providers suspend the reader; cycles are not valid.
+pub fn check_dependency_graph<'a>(
+    manifests: impl IntoIterator<Item = &'a Manifest>,
+) -> Result<(), String> {
+    use std::collections::{HashMap, HashSet};
+    let graph = manifests
+        .into_iter()
+        .map(|m| (m.id.as_str(), m))
+        .collect::<HashMap<_, _>>();
+    fn visit<'a>(
+        id: &'a str,
+        graph: &HashMap<&'a str, &'a Manifest>,
+        active: &mut HashSet<&'a str>,
+        done: &mut HashSet<&'a str>,
+    ) -> Result<(), String> {
+        if done.contains(id) {
+            return Ok(());
+        }
+        let Some(manifest) = graph.get(id) else {
+            return Ok(());
+        };
+        if active.len() >= 32 || !active.insert(id) {
+            return Err("cyclic or too deep extension dependency".into());
+        }
+        for dep in &manifest.dependencies {
+            visit(&dep.provider, graph, active, done)?;
+        }
+        active.remove(id);
+        done.insert(id);
+        Ok(())
+    }
+    let mut active = HashSet::new();
+    let mut done = HashSet::new();
+    for id in graph.keys() {
+        visit(id, &graph, &mut active, &mut done)?;
+    }
+    Ok(())
+}
+impl Dependency {
+    pub fn check(&self, reader: &str) -> Result<(), String> {
+        let unique = |ids: &[String], max: usize| {
+            ids.iter()
+                .enumerate()
+                .all(|(i, id)| valid_extension_id(id) && id.len() <= max && !ids[..i].contains(id))
+        };
+        if !valid_extension_id(&self.provider)
+            || self.provider == reader
+            || (self.facts.is_empty() && self.record_kinds.is_empty())
+            || self.facts.len() > 24
+            || self.record_kinds.len() > 12
+            || !unique(&self.facts, 40)
+            || !unique(&self.record_kinds, 32)
+            || (self.record_kinds.is_empty() != self.events_days.is_none())
+            || self
+                .events_days
+                .is_some_and(|days| !(1..=366).contains(&days))
+        {
+            return Err("invalid extension dependency scope".into());
+        }
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Manifest {
     pub id: String,
@@ -39,6 +161,23 @@ pub struct Manifest {
     pub inputs: InputSpec,
     #[serde(default)]
     pub permissions: Vec<Permission>,
+    #[serde(default)]
+    pub record_kinds: Vec<RecordKind>,
+    /// The owner can maintain additional kinds and pin or archive package kinds.
+    #[serde(default)]
+    pub owner_defined_kinds: bool,
+    #[serde(default)]
+    pub importer: Option<crate::ImporterSpec>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub dependencies: Vec<Dependency>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub event_review: Option<crate::EventReviewSpec>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub import_committed: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub statement_enricher: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tools: Vec<crate::ToolSpec>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -54,28 +193,142 @@ impl Manifest {
     pub fn parse(json: &str) -> Result<Self, ManifestError> {
         let m: Manifest =
             serde_json::from_str(json).map_err(|e| ManifestError::Invalid(e.to_string()))?;
+        m.check()?;
+        Ok(m)
+    }
+
+    pub fn check(&self) -> Result<(), ManifestError> {
+        let m = self;
         if m.api != API_VERSION {
-            return Err(ManifestError::Incompatible { found: m.api });
+            return Err(ManifestError::Incompatible {
+                found: m.api.clone(),
+            });
         }
-        let id_ok = !m.id.is_empty()
-            && m.id.len() <= 40
-            && m.id
-                .chars()
-                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-');
-        if !id_ok {
+        if !valid_extension_id(&m.id) {
             return Err(ManifestError::Invalid(
                 "id must be 1–40 of a–z, 0–9 and '-'".into(),
             ));
         }
-        if m.name.trim().is_empty() || m.name.chars().count() > 40 {
+        if m.name.trim().is_empty()
+            || m.name.chars().count() > 40
+            || m.name.chars().any(char::is_control)
+        {
             return Err(ManifestError::Invalid(
                 "name must be 1–40 characters".into(),
             ));
         }
-        if m.slots.is_empty() {
+        if m.version.is_empty()
+            || m.version.len() > 40
+            || !m
+                .version
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'+'))
+        {
+            return Err(ManifestError::Invalid("invalid version".into()));
+        }
+        if m.slots.is_empty()
+            && m.record_kinds.is_empty()
+            && !m.owner_defined_kinds
+            && m.importer.is_none()
+            && !m.import_committed
+            && !m.statement_enricher
+            && m.tools.is_empty()
+        {
             return Err(ManifestError::Invalid(
                 "an extension contributes to at least one slot".into(),
             ));
+        }
+        if m.importer.is_some() != m.permissions.contains(&Permission::ImportFile) {
+            return Err(ManifestError::Invalid(
+                "an importer requires import-file and vice versa".into(),
+            ));
+        }
+        if let Some(importer) = &m.importer {
+            importer.check().map_err(ManifestError::Invalid)?;
+        }
+        if m.import_committed != m.permissions.contains(&Permission::ImportHook)
+            || (m.import_committed
+                && (!m.permissions.contains(&Permission::ReadFinance)
+                    || m.inputs.transactions_days.is_none()))
+        {
+            return Err(ManifestError::Invalid(
+                "import-committed requires import-hook, read-finance and transactions_days".into(),
+            ));
+        }
+        if m.statement_enricher != m.permissions.contains(&Permission::EnrichStatement) {
+            return Err(ManifestError::Invalid(
+                "statement enricher requires enrich-statement and vice versa".into(),
+            ));
+        }
+        if m.tools.is_empty() == m.permissions.contains(&Permission::AssistantTools)
+            || m.tools.len() > 8
+            || m.tools
+                .iter()
+                .enumerate()
+                .any(|(i, tool)| m.tools[..i].iter().any(|old| old.id == tool.id))
+        {
+            return Err(ManifestError::Invalid(
+                "assistant-tools requires one to eight unique tool declarations".into(),
+            ));
+        }
+        for tool in &m.tools {
+            tool.check().map_err(ManifestError::Invalid)?;
+        }
+        if m.dependencies.len() > 8
+            || (!m.dependencies.is_empty() && m.slots.is_empty() && m.tools.is_empty())
+            || m.dependencies.iter().enumerate().any(|(i, d)| {
+                m.dependencies[..i]
+                    .iter()
+                    .any(|old| old.provider == d.provider)
+            })
+        {
+            return Err(ManifestError::Invalid(
+                "dependencies require script slots and up to eight unique providers".into(),
+            ));
+        }
+        for dep in &m.dependencies {
+            dep.check(&m.id).map_err(ManifestError::Invalid)?;
+        }
+        if m.event_review.is_some() != m.permissions.contains(&Permission::ModelCalls) {
+            return Err(ManifestError::Invalid(
+                "event review requires model-calls and vice versa".into(),
+            ));
+        }
+        if let Some(review) = &m.event_review {
+            review
+                .check(&m.record_kinds, &m.permissions)
+                .map_err(ManifestError::Invalid)?;
+        }
+        if m.permissions.contains(&Permission::ReadHoldings)
+            && !m.slots.contains(&Slot::HoldingDetails)
+        {
+            return Err(ManifestError::Invalid(
+                "read-holdings requires a holding-details slot".into(),
+            ));
+        }
+        if m.record_kinds.len() > 12
+            || m.record_kinds
+                .iter()
+                .enumerate()
+                .any(|(i, k)| m.record_kinds[..i].iter().any(|old| old.id == k.id))
+        {
+            return Err(ManifestError::Invalid(
+                "at most twelve unique record kinds".into(),
+            ));
+        }
+        let records = !m.record_kinds.is_empty() || m.owner_defined_kinds;
+        if m.permissions.contains(&Permission::WriteEvents) != records {
+            return Err(ManifestError::Invalid(
+                "record kinds require write-events and vice versa".into(),
+            ));
+        }
+        for kind in &m.record_kinds {
+            kind.check().map_err(ManifestError::Invalid)?;
+            if crate::records::is_owner_kind_id(&kind.id) {
+                return Err(ManifestError::Invalid(
+                    "record kind id is reserved for the owner".into(),
+                ));
+            }
         }
         if let Some(days) = m.inputs.transactions_days {
             if days == 0 || days > 366 {
@@ -89,7 +342,27 @@ impl Manifest {
                 ));
             }
         }
-        Ok(m)
+        if let Some(days) = m.inputs.events_days
+            && (!(1..=366).contains(&days) || !records)
+        {
+            return Err(ManifestError::Invalid(
+                "events_days requires own record kinds and 1–366 days".into(),
+            ));
+        }
+        if m.slots
+            .iter()
+            .enumerate()
+            .any(|(i, s)| m.slots[..i].contains(s))
+            || m.permissions
+                .iter()
+                .enumerate()
+                .any(|(i, p)| m.permissions[..i].contains(p))
+        {
+            return Err(ManifestError::Invalid(
+                "duplicate slots or permissions".into(),
+            ));
+        }
+        Ok(())
     }
 }
 
@@ -108,6 +381,29 @@ mod tests {
     }
 
     #[test]
+    fn dependency_declarations_are_exact_bounded_and_acyclic() {
+        let parse = |id: &str, provider: &str, days: u16| {
+            Manifest::parse(&serde_json::json!({"id":id,"name":"Reader","version":"1","api":"1","slots":["today-cards"],"dependencies":[{"provider":provider,"record_kinds":["coffee"],"events_days":days}]}).to_string())
+        };
+        assert!(parse("a", "a", 1).is_err());
+        assert!(parse("a", "b", 0).is_err());
+        assert!(parse("a", "b", 367).is_err());
+        let a = parse("a", "b", 1).unwrap();
+        let b = parse("b", "a", 1).unwrap();
+        assert!(
+            check_dependency_graph([&a]).is_ok(),
+            "missing provider is a suspended declaration"
+        );
+        assert!(check_dependency_graph([&a, &b]).is_err());
+        let mut duplicate = a.clone();
+        duplicate.dependencies.push(a.dependencies[0].clone());
+        assert!(duplicate.check().is_err());
+        let mut wildcard = a.clone();
+        wildcard.dependencies[0].record_kinds = vec!["*".into()];
+        assert!(wildcard.check().is_err());
+    }
+
+    #[test]
     fn rejects_other_api_versions_unknown_fields_and_missing_permissions() {
         assert!(matches!(
             Manifest::parse(&OK.replace(r#""api":"1""#, r#""api":"2""#)),
@@ -119,5 +415,31 @@ mod tests {
         assert!(
             Manifest::parse(&OK.replace(r#""slots":["today-cards"]"#, r#""slots":[]"#)).is_err()
         );
+    }
+
+    #[test]
+    fn declarative_event_only_manifest_requires_the_owner_write_grant() {
+        let manifest = crate::Package::parse(crate::examples::GENERAL_EVENTS)
+            .unwrap()
+            .manifest;
+        let raw = serde_json::to_string_pretty(&manifest).unwrap();
+        assert_eq!(manifest.record_kinds.len(), 3);
+        assert!(manifest.slots.is_empty());
+        assert!(Manifest::parse(&raw.replace("\"write-events\",", "")).is_err());
+        assert!(
+            Manifest::parse(&raw.replace("\"id\": \"headache\"", "\"id\": \"coffee\"")).is_err()
+        );
+        assert!(manifest.owner_defined_kinds);
+        assert!(manifest.permissions.contains(&Permission::ReadHealth));
+        assert!(
+            Manifest::parse(&raw.replace(
+                "\"id\": \"headache\"",
+                "\"id\": \"owner-1234567890abcdef12345678\""
+            ))
+            .is_err()
+        );
+        let empty = r#"{"id":"tracking","name":"Tracking","version":"1.0","api":"1","slots":[],"permissions":["write-events"],"owner_defined_kinds":true}"#;
+        assert!(Manifest::parse(empty).is_ok());
+        assert!(Manifest::parse(&empty.replace("\"write-events\"", "")).is_err());
     }
 }

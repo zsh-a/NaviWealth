@@ -1,7 +1,10 @@
 //! Slots (where extensions may contribute) and the view vocabulary the app renders with its own
 //! components. Views are data: unknown node types and fields are rejected, and strings are text.
 
+use std::collections::BTreeSet;
+
 use serde::{Deserialize, Serialize};
+use serde_json::Number;
 
 /// A place in the app an extension may contribute to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -9,15 +12,40 @@ use serde::{Deserialize, Serialize};
 pub enum Slot {
     /// Cards on Today.
     TodayCards,
+    TodaySuggestions,
+    ReviewSections,
+    AccountDetails,
+    HoldingDetails,
+    RecordDetails,
+    Settings,
+    ExtensionPage,
+}
+
+impl Slot {
+    pub const fn entry(self) -> &'static str {
+        match self {
+            Self::TodayCards => "today",
+            Self::TodaySuggestions => "suggestions",
+            Self::ReviewSections => "review",
+            Self::AccountDetails => "account",
+            Self::HoldingDetails => "holding",
+            Self::RecordDetails => "record",
+            Self::Settings => "settings",
+            Self::ExtensionPage => "page",
+        }
+    }
 }
 
 /// A node of an extension view. Adding a node is one variant here and one arm in the app's
 /// renderer.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "lowercase", deny_unknown_fields)]
 pub enum View {
     Card {
         title: String,
+        children: Vec<View>,
+    },
+    Stack {
         children: Vec<View>,
     },
     Metric {
@@ -31,9 +59,68 @@ pub enum View {
     Text {
         text: String,
     },
+    /// A host-owned edit of one private storage key. No callback or script is
+    /// carried by a control; only the validated next primitive value.
+    Control {
+        control: Control,
+    },
+    Bars {
+        items: Vec<BarItem>,
+    },
+    Progress {
+        label: String,
+        value: Number,
+        max: Number,
+        /// Optional prototype flag. It must agree with the numeric comparison.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        over: Option<bool>,
+    },
+    #[serde(rename = "dots-head")]
+    DotsHead {
+        days: Vec<String>,
+    },
+    Dots {
+        label: String,
+        values: Vec<u8>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        days: Option<Vec<String>>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        unit: Option<String>,
+        #[serde(default, rename = "showCount")]
+        show_count: bool,
+        summary: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        vs: Option<String>,
+    },
+    /// Consecutive dated observations. Missing values are gaps, not zeroes.
+    Sparkline {
+        label: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        unit: Option<String>,
+        points: Vec<SparkPoint>,
+    },
+    /// A calendar interval with an explicit intensity scale. `null` means
+    /// no observation; a measured zero remains a separate value.
+    #[serde(rename = "calendar-heatmap")]
+    CalendarHeatmap {
+        label: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        unit: Option<String>,
+        start: String,
+        values: Vec<Option<Number>>,
+        max: Number,
+    },
+    /// Integer flows in one declared unit. The host verifies conservation
+    /// before using the shared native Sankey component.
+    Sankey {
+        label: String,
+        unit: String,
+        columns: Vec<Vec<FlowNode>>,
+        links: Vec<FlowLink>,
+    },
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Item {
     pub title: String,
@@ -42,32 +129,454 @@ pub struct Item {
     pub value: String,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BarItem {
+    pub label: String,
+    pub value: Number,
+    pub max: Number,
+    /// The extension can add a unit or localized format; geometry and
+    /// accessibility still use the typed numeric values.
+    pub display: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SparkPoint {
+    pub day: String,
+    pub value: Option<Number>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FlowNode {
+    pub key: String,
+    pub label: String,
+    pub value: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FlowLink {
+    pub from: String,
+    pub to: String,
+    pub value: i64,
+}
+
+/// A declarative editable setting. Its displayed value is part of the
+/// accepted view descriptor, so the host can reject stale actions.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Control {
+    pub key: String,
+    pub label: String,
+    pub value: ControlValue,
+    pub spec: ControlSpec,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum ControlValue {
+    Bool(bool),
+    Integer(i64),
+    Text(String),
+}
+
+impl ControlValue {
+    pub fn json(&self) -> serde_json::Value {
+        match self {
+            Self::Bool(value) => (*value).into(),
+            Self::Integer(value) => (*value).into(),
+            Self::Text(value) => value.clone().into(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ControlOption {
+    pub value: String,
+    pub label: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "kebab-case", deny_unknown_fields)]
+pub enum ControlSpec {
+    Chips {
+        options: Vec<ControlOption>,
+    },
+    Stepper {
+        min: i64,
+        max: i64,
+        step: i64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        unit: Option<String>,
+    },
+    Toggle,
+    Date {
+        min: String,
+        max: String,
+    },
+    Text {
+        max_chars: u16,
+        #[serde(default)]
+        allow_empty: bool,
+    },
+}
+
+const MAX_CONTROL_INTEGER: i64 = 1_000_000;
+const MAX_CONTROL_OPTIONS: usize = 8;
+const MAX_CONTROL_TEXT: usize = 160;
+
+fn control_key(key: &str) -> bool {
+    key.len() <= 40
+        && key.as_bytes().first().is_some_and(u8::is_ascii_alphabetic)
+        && key
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+        && !matches!(key, "constructor" | "prototype")
+}
+
+fn control_label(value: &str) -> bool {
+    !value.trim().is_empty() && value.chars().count() <= 80 && !value.chars().any(char::is_control)
+}
+
+fn civil(value: &str) -> Option<jiff::civil::Date> {
+    let date = value.parse::<jiff::civil::Date>().ok()?;
+    (date.to_string() == value && (1900..=2100).contains(&date.year())).then_some(date)
+}
+
+impl Control {
+    pub fn check(&self) -> Result<(), String> {
+        if !control_key(&self.key) || !control_label(&self.label) {
+            return Err("invalid control key or label".into());
+        }
+        match &self.spec {
+            ControlSpec::Chips { options } => {
+                let mut keys = BTreeSet::new();
+                if options.is_empty()
+                    || options.len() > MAX_CONTROL_OPTIONS
+                    || options.iter().any(|option| {
+                        !control_key(&option.value)
+                            || !control_label(&option.label)
+                            || !keys.insert(&option.value)
+                    })
+                {
+                    return Err("invalid or duplicate control choices".into());
+                }
+            }
+            ControlSpec::Stepper {
+                min,
+                max,
+                step,
+                unit,
+            } => {
+                if !(-MAX_CONTROL_INTEGER..=MAX_CONTROL_INTEGER).contains(min)
+                    || !(-MAX_CONTROL_INTEGER..=MAX_CONTROL_INTEGER).contains(max)
+                    || min >= max
+                    || !(1..=MAX_CONTROL_INTEGER).contains(step)
+                    || (max - min) % step != 0
+                    || unit
+                        .as_ref()
+                        .is_some_and(|unit| unit.chars().count() > 12 || !control_label(unit))
+                {
+                    return Err("invalid control stepper bounds".into());
+                }
+            }
+            ControlSpec::Toggle => {}
+            ControlSpec::Date { min, max } => {
+                if civil(min)
+                    .zip(civil(max))
+                    .is_none_or(|(min, max)| min > max)
+                {
+                    return Err("invalid control date range".into());
+                }
+            }
+            ControlSpec::Text { max_chars, .. } => {
+                if !(1..=MAX_CONTROL_TEXT).contains(&usize::from(*max_chars)) {
+                    return Err("invalid control text bound".into());
+                }
+            }
+        }
+        if !self.accepts(&self.value) {
+            return Err("invalid current control value".into());
+        }
+        Ok(())
+    }
+
+    /// A next value must have the same exact primitive type and meet the
+    /// accepted descriptor's bounds. No coercion or arbitrary JSON writes.
+    pub fn accepts(&self, value: &ControlValue) -> bool {
+        match (&self.spec, value) {
+            (ControlSpec::Chips { options }, ControlValue::Text(value)) => {
+                options.iter().any(|option| &option.value == value)
+            }
+            (ControlSpec::Stepper { min, max, step, .. }, ControlValue::Integer(value)) => {
+                *step > 0
+                    && (*min..=*max).contains(value)
+                    && (i128::from(*value) - i128::from(*min)) % i128::from(*step) == 0
+            }
+            (ControlSpec::Toggle, ControlValue::Bool(_)) => true,
+            (ControlSpec::Date { min, max }, ControlValue::Text(value)) => civil(min)
+                .zip(civil(max))
+                .zip(civil(value))
+                .is_some_and(|((min, max), value)| (min..=max).contains(&value)),
+            (
+                ControlSpec::Text {
+                    max_chars,
+                    allow_empty,
+                },
+                ControlValue::Text(value),
+            ) => {
+                value.chars().count() <= usize::from(*max_chars)
+                    && (*allow_empty || !value.trim().is_empty())
+                    && !value.chars().any(char::is_control)
+            }
+            _ => false,
+        }
+    }
+}
+
 const MAX_DEPTH: usize = 4;
 const MAX_CHILDREN: usize = 24;
 const MAX_TEXT: usize = 160;
+const MAX_DAYS: usize = 7;
+const MAX_DOT_COUNT: u8 = 99;
+const MAX_NUMBER: f64 = 1_000_000_000_000.0;
+const MIN_MAXIMUM: f64 = 0.000001;
+/// Counts every node and repeated entry, shared across all output views.
+pub(crate) const MAX_VIEW_ELEMENTS: usize = 192;
+
+fn text(s: &str) -> Result<(), String> {
+    if s.chars().count() > MAX_TEXT {
+        Err(format!("text over {MAX_TEXT} characters"))
+    } else {
+        Ok(())
+    }
+}
+
+fn label(s: &str) -> Result<(), String> {
+    text(s)?;
+    if s.trim().is_empty() {
+        Err("a chart label or display must not be empty".into())
+    } else {
+        Ok(())
+    }
+}
+
+fn count(budget: &mut usize, n: usize) -> Result<(), String> {
+    *budget = budget
+        .checked_sub(n)
+        .ok_or("view element budget exceeded")?;
+    Ok(())
+}
+
+fn ratio(value: &Number, max: &Number) -> Result<(f64, f64), String> {
+    let valid = |n: &Number| {
+        n.as_f64()
+            .filter(|n| n.is_finite() && (0.0..=MAX_NUMBER).contains(n))
+    };
+    let value = valid(value).ok_or("invalid chart value")?;
+    let max = valid(max)
+        .filter(|n| *n >= MIN_MAXIMUM)
+        .ok_or("invalid chart maximum")?;
+    Ok((value, max))
+}
+
+fn days(labels: &[String], budget: &mut usize) -> Result<(), String> {
+    if labels.is_empty() || labels.len() > MAX_DAYS {
+        return Err(format!("dots require 1 to {MAX_DAYS} days"));
+    }
+    count(budget, labels.len())?;
+    for day in labels {
+        label(day)?;
+        if day.chars().count() > 16 {
+            return Err("dot day label over 16 characters".into());
+        }
+    }
+    Ok(())
+}
+
+fn chart_unit(unit: Option<&str>) -> Result<(), String> {
+    if unit.is_some_and(|u| u.chars().count() > 12 || !control_label(u)) {
+        return Err("invalid chart unit".into());
+    }
+    Ok(())
+}
+
+fn chart_day(start: jiff::civil::Date, offset: usize) -> Option<jiff::civil::Date> {
+    let day = start
+        .checked_add(jiff::Span::new().days(offset as i32))
+        .ok()?;
+    (1900..=2100).contains(&day.year()).then_some(day)
+}
+
+fn sparkline(points: &[SparkPoint], budget: &mut usize) -> Result<(), String> {
+    if !(2..=90).contains(&points.len()) || !points.iter().any(|p| p.value.is_some()) {
+        return Err("sparkline needs 2 to 90 days and at least one observation".into());
+    }
+    count(budget, points.len())?;
+    let start = civil(&points[0].day).ok_or("invalid sparkline day")?;
+    for (index, point) in points.iter().enumerate() {
+        if chart_day(start, index).map(|d| d.to_string()).as_deref() != Some(&point.day)
+            || point.value.as_ref().is_some_and(|value| {
+                value
+                    .as_f64()
+                    .is_none_or(|n| !n.is_finite() || n.abs() > MAX_NUMBER)
+            })
+        {
+            return Err("sparkline days must be consecutive and values finite".into());
+        }
+    }
+    Ok(())
+}
+
+fn heatmap(
+    start: &str,
+    values: &[Option<Number>],
+    max: &Number,
+    budget: &mut usize,
+) -> Result<(), String> {
+    if !(1..=42).contains(&values.len())
+        || civil(start)
+            .and_then(|day| chart_day(day, values.len().saturating_sub(1)))
+            .is_none()
+    {
+        return Err("calendar heatmap requires 1 to 42 consecutive civil days".into());
+    }
+    count(budget, values.len())?;
+    // Validate the scale even if there are no measured days.
+    ratio(&0.into(), max)?;
+    for value in values.iter().flatten() {
+        let (value, max) = ratio(value, max)?;
+        if value > max {
+            return Err("heatmap value exceeds maximum".into());
+        }
+    }
+    Ok(())
+}
+
+fn sankey(columns: &[Vec<FlowNode>], links: &[FlowLink], budget: &mut usize) -> Result<(), String> {
+    use std::collections::BTreeMap;
+    const MAX_FLOW: i64 = 1_000_000_000_000;
+    if !(2..=3).contains(&columns.len())
+        || columns.iter().any(|c| c.is_empty() || c.len() > 6)
+        || (columns.len() == 3 && columns[1].len() != 1)
+        || !(1..=36).contains(&links.len())
+    {
+        return Err(
+            "sankey needs 2 columns or 3 with a single middle total, and bounded links".into(),
+        );
+    }
+    count(
+        budget,
+        columns.iter().map(Vec::len).sum::<usize>() + links.len(),
+    )?;
+    let mut nodes = BTreeMap::new();
+    let mut total = None;
+    for (index, column) in columns.iter().enumerate() {
+        let mut column_total = 0i64;
+        for node in column {
+            label(&node.label)?;
+            if node.label.chars().count() > 40
+                || !crate::valid_extension_id(&node.key)
+                || !(1..=MAX_FLOW).contains(&node.value)
+                || nodes
+                    .insert(node.key.as_str(), (index, node.value))
+                    .is_some()
+            {
+                return Err("invalid or duplicate sankey node".into());
+            }
+            column_total += node.value;
+        }
+        if column_total > MAX_FLOW || total.is_some_and(|old| old != column_total) {
+            return Err("sankey columns must conserve the exact total".into());
+        }
+        total = Some(column_total);
+    }
+    let mut edges = BTreeSet::new();
+    let mut incoming = BTreeMap::<&str, i64>::new();
+    let mut outgoing = BTreeMap::<&str, i64>::new();
+    for link in links {
+        let (from, _) = nodes
+            .get(link.from.as_str())
+            .ok_or("unknown sankey source")?;
+        let (to, _) = nodes.get(link.to.as_str()).ok_or("unknown sankey target")?;
+        if *to != from + 1
+            || !(1..=MAX_FLOW).contains(&link.value)
+            || !edges.insert((link.from.as_str(), link.to.as_str()))
+        {
+            return Err("sankey links must be unique positive flows to the next column".into());
+        }
+        *outgoing.entry(&link.from).or_default() += link.value;
+        *incoming.entry(&link.to).or_default() += link.value;
+    }
+    for (key, (column, value)) in nodes {
+        if (column > 0 && incoming.get(key) != Some(&value))
+            || (column + 1 < columns.len() && outgoing.get(key) != Some(&value))
+        {
+            return Err("sankey link sums do not match node values".into());
+        }
+    }
+    Ok(())
+}
 
 impl View {
-    /// Checks the bounds a well-formed view must stay within.
-    pub fn check(&self) -> Result<(), String> {
-        fn text(s: &str) -> Result<(), String> {
-            if s.chars().count() > MAX_TEXT {
-                Err(format!("text over {MAX_TEXT} characters"))
-            } else {
-                Ok(())
+    /// Recursively lists controls in a checked view. The app uses the exact
+    /// accepted descriptor to bind an owner action to the current result.
+    pub fn control_descriptors(&self) -> Vec<&Control> {
+        fn visit<'a>(node: &'a View, result: &mut Vec<&'a Control>) {
+            match node {
+                View::Control { control } => result.push(control),
+                View::Card { children, .. } | View::Stack { children } => {
+                    for child in children {
+                        visit(child, result);
+                    }
+                }
+                _ => {}
             }
         }
-        fn walk(v: &View, depth: usize) -> Result<(), String> {
+        let mut result = Vec::new();
+        visit(self, &mut result);
+        result
+    }
+
+    /// One output may edit each key only once, and only in the extension's
+    /// own Settings or dedicated page mount; previews never write.
+    pub(crate) fn check_controls(
+        &self,
+        slot: Slot,
+        keys: &mut BTreeSet<String>,
+    ) -> Result<(), String> {
+        for control in self.control_descriptors() {
+            if !matches!(slot, Slot::Settings | Slot::ExtensionPage) {
+                return Err("controls require Settings or ExtensionPage".into());
+            }
+            if !keys.insert(control.key.clone()) {
+                return Err("duplicate control storage key".into());
+            }
+        }
+        Ok(())
+    }
+
+    /// Checks the bounds a well-formed view must stay within.
+    pub fn check(&self) -> Result<(), String> {
+        let mut budget = MAX_VIEW_ELEMENTS;
+        self.check_with_budget(&mut budget)
+    }
+
+    pub(crate) fn check_with_budget(&self, budget: &mut usize) -> Result<(), String> {
+        fn walk(v: &View, depth: usize, budget: &mut usize) -> Result<(), String> {
             if depth > MAX_DEPTH {
                 return Err(format!("view nested deeper than {MAX_DEPTH}"));
             }
+            count(budget, 1)?;
             match v {
                 View::Card { title, children } => {
                     text(title)?;
-                    if children.len() > MAX_CHILDREN {
-                        return Err(format!("more than {MAX_CHILDREN} children"));
-                    }
-                    children.iter().try_for_each(|c| walk(c, depth + 1))
+                    children_check(children, depth, budget)
                 }
+                View::Stack { children } => children_check(children, depth, budget),
                 View::Metric { value, caption } => {
                     text(value)?;
                     caption.as_deref().map_or(Ok(()), text)
@@ -76,6 +585,7 @@ impl View {
                     if items.len() > MAX_CHILDREN {
                         return Err(format!("more than {MAX_CHILDREN} items"));
                     }
+                    count(budget, items.len())?;
                     items.iter().try_for_each(|i| {
                         text(&i.title)?;
                         text(&i.value)?;
@@ -83,15 +593,122 @@ impl View {
                     })
                 }
                 View::Text { text: t } => text(t),
+                View::Control { control } => {
+                    control.check()?;
+                    if let ControlSpec::Chips { options } = &control.spec {
+                        count(budget, options.len())?;
+                    }
+                    Ok(())
+                }
+                View::Bars { items } => {
+                    if items.is_empty() || items.len() > MAX_CHILDREN {
+                        return Err(format!("bars require 1 to {MAX_CHILDREN} items"));
+                    }
+                    count(budget, items.len())?;
+                    for item in items {
+                        label(&item.label)?;
+                        label(&item.display)?;
+                        let (value, max) = ratio(&item.value, &item.max)?;
+                        if value > max {
+                            return Err("bar value exceeds maximum".into());
+                        }
+                    }
+                    Ok(())
+                }
+                View::Progress {
+                    label: name,
+                    value,
+                    max,
+                    over,
+                } => {
+                    label(name)?;
+                    let (value, max) = ratio(value, max)?;
+                    if over.is_some_and(|over| over != (value > max)) {
+                        return Err("progress over flag contradicts its value".into());
+                    }
+                    Ok(())
+                }
+                View::DotsHead { days: labels } => days(labels, budget),
+                View::Dots {
+                    label: name,
+                    values,
+                    days: labels,
+                    unit,
+                    summary,
+                    vs,
+                    ..
+                } => {
+                    label(name)?;
+                    label(summary)?;
+                    unit.as_deref().map_or(Ok(()), text)?;
+                    vs.as_deref().map_or(Ok(()), text)?;
+                    if values.is_empty()
+                        || values.len() > MAX_DAYS
+                        || values.iter().any(|&v| v > MAX_DOT_COUNT)
+                    {
+                        return Err(format!(
+                            "dots require 1 to {MAX_DAYS} values between 0 and {MAX_DOT_COUNT}"
+                        ));
+                    }
+                    count(budget, values.len())?;
+                    if let Some(labels) = labels {
+                        if labels.len() != values.len() {
+                            return Err("dot day and value lengths differ".into());
+                        }
+                        days(labels, budget)?;
+                    }
+                    Ok(())
+                }
+                View::Sparkline {
+                    label: name,
+                    unit,
+                    points,
+                } => {
+                    label(name)?;
+                    chart_unit(unit.as_deref())?;
+                    sparkline(points, budget)
+                }
+                View::CalendarHeatmap {
+                    label: name,
+                    unit,
+                    start,
+                    values,
+                    max,
+                } => {
+                    label(name)?;
+                    chart_unit(unit.as_deref())?;
+                    heatmap(start, values, max, budget)
+                }
+                View::Sankey {
+                    label: name,
+                    unit,
+                    columns,
+                    links,
+                } => {
+                    label(name)?;
+                    chart_unit(Some(unit))?;
+                    sankey(columns, links, budget)
+                }
             }
         }
-        walk(self, 1)
+        fn children_check(
+            children: &[View],
+            depth: usize,
+            budget: &mut usize,
+        ) -> Result<(), String> {
+            if children.len() > MAX_CHILDREN {
+                return Err(format!("more than {MAX_CHILDREN} children"));
+            }
+            children.iter().try_for_each(|c| walk(c, depth + 1, budget))
+        }
+        walk(self, 1, budget)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
 
     #[test]
     fn rejects_unknown_types_fields_and_deep_or_long_views() {
@@ -112,5 +729,247 @@ mod tests {
             "字".repeat(MAX_TEXT + 1)
         );
         assert!(parse(&long).unwrap().check().is_err());
+    }
+
+    #[test]
+    fn typed_controls_accept_only_their_primitive_and_declared_bounds() {
+        let controls: [serde_json::Value; 5] = [
+            json!({"key":"limitMg","label":"Daily limit","value":250,"spec":{"type":"stepper","min":50,"max":1000,"step":25,"unit":"mg"}}),
+            json!({"key":"mode","label":"Mode","value":"small","spec":{"type":"chips","options":[{"value":"small","label":"Small"},{"value":"large","label":"Large"}]}}),
+            json!({"key":"enabled","label":"Enabled","value":true,"spec":{"type":"toggle"}}),
+            json!({"key":"day","label":"Day","value":"2026-12-05","spec":{"type":"date","min":"2026-12-01","max":"2026-12-31"}}),
+            json!({"key":"note","label":"Note","value":"Hello","spec":{"type":"text","max_chars":12,"allow_empty":true}}),
+        ];
+        let parsed: Vec<Control> = controls
+            .iter()
+            .cloned()
+            .map(|value| serde_json::from_value(value).unwrap())
+            .collect();
+        for control in &parsed {
+            control.check().unwrap();
+        }
+        assert!(parsed[0].accepts(&ControlValue::Integer(275)));
+        assert!(!parsed[0].accepts(&ControlValue::Integer(251)));
+        assert!(!parsed[0].accepts(&ControlValue::Text("250".into())));
+        assert!(parsed[1].accepts(&ControlValue::Text("large".into())));
+        assert!(!parsed[1].accepts(&ControlValue::Text("other".into())));
+        assert!(parsed[2].accepts(&ControlValue::Bool(false)));
+        assert!(!parsed[2].accepts(&ControlValue::Integer(0)));
+        assert!(parsed[3].accepts(&ControlValue::Text("2026-12-06".into())));
+        assert!(!parsed[3].accepts(&ControlValue::Text("2026-12-32".into())));
+        assert!(!parsed[3].accepts(&ControlValue::Text("2027-01-01".into())));
+        assert!(parsed[4].accepts(&ControlValue::Text("".into())));
+        assert!(!parsed[4].accepts(&ControlValue::Text("a\nb".into())));
+        assert!(!parsed[4].accepts(&ControlValue::Text("字".repeat(13))));
+        let invalid = |value: serde_json::Value| {
+            serde_json::from_value::<Control>(value)
+                .ok()
+                .is_none_or(|control| control.check().is_err())
+        };
+        let mut node = controls[0].clone();
+        node["key"] = json!("../other");
+        assert!(invalid(node));
+        let mut node = controls[0].clone();
+        node["value"] = json!(250.5);
+        assert!(invalid(node));
+        let mut node = controls[0].clone();
+        node["spec"]["step"] = json!(0);
+        assert!(invalid(node));
+        let mut node = controls[1].clone();
+        node["spec"]["options"][1]["value"] = json!("small");
+        assert!(invalid(node));
+        let mut node = controls[2].clone();
+        node["onChange"] = json!("writeBusiness()");
+        assert!(invalid(node));
+        let mut node = controls[3].clone();
+        node["spec"]["min"] = json!("2026-02-30");
+        assert!(invalid(node));
+        let mut node = controls[4].clone();
+        node["spec"]["max_chars"] = json!(161);
+        assert!(invalid(node));
+    }
+
+    #[test]
+    fn controls_are_unique_and_only_allowed_in_owner_settings_or_page() {
+        let descriptor: Control = serde_json::from_value(
+            json!({"key":"enabled","label":"Enabled","value":true,"spec":{"type":"toggle"}}),
+        )
+        .unwrap();
+        let view = View::Stack {
+            children: vec![View::Control {
+                control: descriptor.clone(),
+            }],
+        };
+        view.check().unwrap();
+        assert_eq!(view.control_descriptors(), vec![&descriptor]);
+        assert!(
+            view.check_controls(Slot::TodayCards, &mut BTreeSet::new())
+                .is_err()
+        );
+        assert!(
+            view.check_controls(Slot::ReviewSections, &mut BTreeSet::new())
+                .is_err()
+        );
+        let mut keys = BTreeSet::new();
+        view.check_controls(Slot::Settings, &mut keys).unwrap();
+        assert!(view.check_controls(Slot::Settings, &mut keys).is_err());
+        assert!(
+            view.check_controls(Slot::ExtensionPage, &mut BTreeSet::new())
+                .is_ok()
+        );
+    }
+
+    #[test]
+    fn dated_charts_and_flows_reject_malformed_or_nonconserving_data() {
+        let spark = json!({"type":"sparkline","label":"Weight","unit":"kg","points":[{"day":"2026-12-01","value":70.2},{"day":"2026-12-02","value":null},{"day":"2026-12-03","value":69.9}]});
+        let heat = json!({"type":"calendar-heatmap","label":"Walks","start":"2026-12-01","values":[null,0,2,4],"max":4});
+        let flow = json!({"type":"sankey","label":"Flows","unit":"CNY","columns":[[{"key":"a","label":"A","value":12},{"key":"b","label":"B","value":8}],[{"key":"all","label":"Total","value":20}],[{"key":"c","label":"C","value":15},{"key":"d","label":"D","value":5}]],"links":[{"from":"a","to":"all","value":12},{"from":"b","to":"all","value":8},{"from":"all","to":"c","value":15},{"from":"all","to":"d","value":5}]});
+        let valid = |value: serde_json::Value| {
+            serde_json::from_value::<View>(value).is_ok_and(|v| v.check().is_ok())
+        };
+        for node in [&spark, &heat, &flow] {
+            assert!(valid(node.clone()));
+        }
+        for (path, replacement) in [
+            ("/points/1/day", json!("2026-12-03")),
+            ("/points/0/day", json!("2026-02-30")),
+            ("/points/0/value", json!(1e15)),
+        ] {
+            let mut invalid = spark.clone();
+            *invalid.pointer_mut(path).unwrap() = replacement;
+            assert!(!valid(invalid));
+        }
+        for (path, replacement) in [
+            ("/values/1", json!(-1)),
+            ("/values/2", json!(5)),
+            ("/max", json!(0)),
+            ("/start", json!("2100-12-31")),
+        ] {
+            let mut invalid = heat.clone();
+            *invalid.pointer_mut(path).unwrap() = replacement;
+            assert!(!valid(invalid));
+        }
+        for (path, replacement) in [
+            ("/links/0/value", json!(11)),
+            ("/links/0/to", json!("c")),
+            ("/links/1/from", json!("a")),
+            ("/links/1/from", json!("unknown")),
+            ("/columns/1/0/value", json!(21)),
+        ] {
+            let mut invalid = flow.clone();
+            *invalid.pointer_mut(path).unwrap() = replacement;
+            assert!(!valid(invalid));
+        }
+    }
+
+    #[cfg(feature = "runtime")]
+    #[test]
+    fn caffeine_example_checks_samples_and_recalculates_from_typed_coffee_values() {
+        use crate::{EventValue, Host, Limits, Package, examples};
+        let package = Package::parse(include_bytes!("../examples/caffeine.nwx")).unwrap();
+        let host = Host::start(Limits::default());
+        host.activate(package.clone()).wait().unwrap().unwrap();
+        let provider = Package::parse(examples::GENERAL_EVENTS).unwrap();
+        let provider_version = provider.manifest.version.clone();
+        host.activate(provider).wait().unwrap().unwrap();
+        let mut input = package
+            .samples
+            .iter()
+            .find(|s| s.slot == Slot::TodayCards)
+            .unwrap()
+            .inputs
+            .clone();
+        input.shared[0].version = provider_version;
+        input.storage.insert("limitMg".into(), json!(275));
+        input.storage.insert("mgPerCup".into(), json!(100));
+        input.shared[0].records[0].events[0].value = EventValue::Quantity(3);
+        assert!(matches!(
+            host.run("caffeine", "today", input.clone(), &[])
+                .wait()
+                .unwrap(),
+            Err(crate::ExtError::DependencyUnavailable)
+        ));
+        let result = host
+            .run_scoped("caffeine", "today", input.clone(), &[], &["events".into()])
+            .wait()
+            .unwrap()
+            .unwrap();
+        let View::Card { children, .. } = &result.views[0].view else {
+            panic!("card")
+        };
+        assert!(matches!(&children[0],View::Metric{value,..} if value=="300 mg"));
+        assert!(
+            matches!(&children[1],View::Progress{value,max,over:Some(true),..} if value.as_i64()==Some(300)&&max.as_i64()==Some(275))
+        );
+        input.shared[0].records[0].events[0].value = EventValue::Quantity(10001);
+        let result = host
+            .run_scoped("caffeine", "today", input, &[], &["events".into()])
+            .wait()
+            .unwrap()
+            .unwrap();
+        let View::Card { children, .. } = &result.views[0].view else {
+            panic!("card")
+        };
+        assert!(matches!(&children[0],View::Text{text} if text.contains("超出估算范围")));
+    }
+
+    #[test]
+    fn numeric_charts_reject_bad_ranges_and_inconsistent_flags() {
+        let progress = |value: serde_json::Value, max: serde_json::Value, over: bool| {
+            json!({
+                "type":"progress","label":"Today","value":value,"max":max,"over":over
+            })
+        };
+        let checked = |value| {
+            serde_json::from_value::<View>(value)
+                .map_err(|e| e.to_string())
+                .and_then(|v| v.check())
+        };
+        assert!(checked(progress(json!(450.25), json!(400), true)).is_ok());
+        assert!(checked(progress(json!(1), json!(0), true)).is_err());
+        assert!(checked(progress(json!(1), json!(0.0000001), true)).is_err());
+        assert!(checked(progress(json!(-1), json!(1), false)).is_err());
+        assert!(checked(progress(json!(1_000_000_000_001_u64), json!(1), true)).is_err());
+        assert!(checked(progress(json!(450), json!(400), false)).is_err());
+        assert!(checked(progress(json!("1"), json!(2), false)).is_err());
+        assert!(
+            checked(
+                json!({"type":"bars","items":[{"label":"A","value":0.5,"max":1,"display":"0.5"}]})
+            )
+            .is_ok()
+        );
+        assert!(
+            checked(
+                json!({"type":"bars","items":[{"label":"A","value":1.5,"max":1,"display":"1.5"}]})
+            )
+            .is_err()
+        );
+        assert!(checked(json!({"type":"bars","items":[{"label":"A","value":1,"max":1,"display":"1","onPress":"call"}]})).is_err());
+    }
+
+    #[test]
+    fn dots_require_aligned_bounded_cells_and_the_tree_has_an_aggregate_budget() {
+        let checked = |value| {
+            serde_json::from_value::<View>(value)
+                .map_err(|e| e.to_string())
+                .and_then(|v| v.check())
+        };
+        assert!(checked(json!({"type":"dots","label":"A","values":[0,2,0,1,0,0,1],"summary":"4","showCount":true})).is_ok());
+        assert!(
+            checked(json!({"type":"dots","label":"A","values":[1,2],"days":["Mon"],"summary":"3"}))
+                .is_err()
+        );
+        assert!(
+            checked(json!({"type":"dots","label":"A","values":[100],"summary":"100"})).is_err()
+        );
+        assert!(
+            checked(json!({"type":"dots","label":"A","values":[1.5],"summary":"1.5"})).is_err()
+        );
+        assert!(
+            checked(json!({"type":"dots-head","days":["M","T","W","T","F","S","S","M"]})).is_err()
+        );
+        let item = json!({"title":"One","value":"2"});
+        let lists = vec![json!({"type":"list","items":vec![item;24]}); 8];
+        assert!(checked(json!({"type":"stack","children":lists})).is_err());
     }
 }

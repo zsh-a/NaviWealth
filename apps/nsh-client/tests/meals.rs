@@ -1,20 +1,21 @@
-//! Meal logging: by hand, from a photo with consent, editing, recent
+//! Meal logging: from a photo with consent, editing saved records, recent
 //! foods, and the meals' storage. Favorites are in `favorites.rs`.
 
 mod common;
 
+use common::provider::*;
 use common::*;
 
 #[test]
 fn an_empty_day_explains_what_to_do() -> Result<(), String> {
     let (app, _) = start(Vec::new(), None);
     assert!(app.shows("Nothing recorded today"));
-    assert!(app.shows("Connect a recognition model"));
+    assert!(app.shows("Connect a model account"));
     assert!(
-        app.screen().enabled("label:Nothing logged yet").is_ok(),
-        "the empty intake says so, without a zero"
+        app.screen().enabled("text:Start recording").is_ok(),
+        "the first-use card offers the unified entry"
     );
-    assert!(app.shows("Describe or photograph a meal in Conversation"));
+    assert!(app.shows("Describe or photograph a record. AI prepares a draft for you to confirm."));
     Ok(())
 }
 
@@ -28,40 +29,27 @@ fn logging_without_an_account_explains_the_setup() -> Result<(), String> {
 }
 
 #[test]
-fn a_meal_added_by_hand_counts_toward_today() -> Result<(), String> {
+fn saved_meal_counts_toward_today_and_slot_can_be_edited() -> Result<(), String> {
     let dir = tempfile::tempdir().unwrap();
-    let (mut app, _) = start_legacy_in(Some(dir.path()), Vec::new(), None);
-    open_manual(&mut app, "Manual meal")?;
-    app.wait_for("text:e.g. Beef noodle soup")?;
-    app.type_text("text:e.g. Beef noodle soup", "Rice")?;
-    app.type_text("label:Amount eaten", "250")?;
-    app.type_text("label:Energy", "130")?;
-    app.press("Done")?;
-    app.wait_for("text:Rice")?;
-    app.press("text:Breakfast")?;
-    app.press("text:/^Save meal/")?;
-    app.conversation_home()?;
-    // Today's own count: the review page has closed and the meal is kept.
+    let seed = meal_entries(&[food_meal(
+        "Rice",
+        250.0,
+        Nutrients::new(130.0, 0.0, 0.0, 0.0),
+    )]);
+    let (mut app, _) = start_in(Some(dir.path()), seed, None);
     app.wait_for("text:1 meal")?;
     app.wait_for("text:325")?;
     assert!(app.shows("Rice"));
-    // The time sits in the timeline column; the subtitle names the slot.
     app.wait_for("text:Breakfast")?;
-    let kept = stored_meals(dir.path());
-    assert_eq!(kept.len(), 1);
-    assert_eq!(
-        kept[0]["foods"][0]["name"], "Rice",
-        "the meal is kept: {kept:?}"
-    );
     app.set_viewport(nsh_core::Size::new(
         nsh_core::Points(360.0),
         nsh_core::Points(640.0),
     ))?;
     app.set_environment("large text", |e| e.font_scale = 1.3)?;
-    app.press("label:Rice, 325 kcal")?;
+    app.scroll("text:Today's records", nsh_core::geometry::Points(260.0))?;
+    open_meal_editor(&mut app, "label:Rice, 325 kcal")?;
     app.press("text:Dinner")?;
     app.press("text:/^Save meal/")?;
-    app.conversation_home()?;
     app.wait_for("text:Dinner")?;
     assert_eq!(stored_meals(dir.path())[0]["slot"], "dinner");
     Ok(())
@@ -69,50 +57,55 @@ fn a_meal_added_by_hand_counts_toward_today() -> Result<(), String> {
 
 #[test]
 fn a_photo_is_sent_only_after_consent_and_becomes_editable_foods() -> Result<(), String> {
-    let stub = network(200, record_reply(vec![meal_record()]));
+    use nsh_testing::DialogAnswer;
+    let mut meal = meal_record();
+    meal["meal"]["source_image"] = json!(1);
+    let model = Provider::new(vec![propose(vec![meal])]);
     let dir = tempfile::tempdir().unwrap();
-    let (mut app, _) = start_legacy_in(Some(dir.path()), account(false), Some(stub.clone()));
-    attach_capture(&mut app)?;
-    app.wait_for("Send to your model?")?;
-    app.wait_for("text:/api.anthropic.com/")?;
-    assert!(stub.requests().is_empty(), "nothing is sent before consent");
-
-    app.press("Recognize")?;
+    let mut settings = model.account();
+    settings.retain(|(key, _)| key != "assistant.consent.v2");
+    let (mut app, _) = start_in(Some(dir.path()), settings, None);
+    app.press("label:Conversation")?;
+    attach_photo(&mut app)?;
+    app.on_dialog(|dialog| {
+        assert!(dialog.title.as_deref().is_some_and(|s| s.contains("Send")));
+        DialogAnswer::Press("Cancel".into())
+    });
+    app.press("label:Send message")?;
+    assert!(
+        model.requests().is_empty(),
+        "nothing is sent before consent"
+    );
+    app.on_dialog(|_| DialogAnswer::Press("Agree and send".into()));
+    app.press("label:Send message")?;
+    wait_card(&mut app)?;
     app.wait_for("text:White rice")?;
-    let requests = stub.requests();
+    let requests = model.requests();
     assert_eq!(requests.len(), 1);
-    let request = &requests[0];
-    let header = |name: &str| {
-        request
-            .headers
-            .iter()
-            .find(|(n, _)| n.eq_ignore_ascii_case(name))
-            .map(|(_, v)| v.clone())
-    };
-    assert_eq!(header("x-api-key").as_deref(), Some("sk-test-key"));
-    let body: Value = match &request.body {
-        nsh_core::platform::HttpBody::Bytes(bytes) => serde_json::from_slice(bytes).expect("JSON"),
-        _ => panic!("a JSON body"),
-    };
-    let images: Vec<_> = body["messages"][0]["content"]
+    let images: Vec<_> = requests[0]["messages"]
         .as_array()
         .unwrap()
         .iter()
-        .filter(|block| block["type"] == "image")
+        .filter_map(|m| m["content"].as_array())
+        .flatten()
+        .filter(|part| part["type"] == "image_url")
         .collect();
     assert_eq!(images.len(), 1);
-    // The small fixture fits the lossless capture budget.
-    assert_eq!(images[0]["source"]["media_type"], "image/png");
-
-    // 480 g × 92 + 150 g × 130 (the catalog's rice, not the model's 1) per 100 g;
-    // the total counts up to it.
+    assert!(
+        images[0]["image_url"]["url"]
+            .as_str()
+            .unwrap()
+            .starts_with("data:image/png;")
+    );
     app.wait_for("text:637 kcal")?;
     assert!(stored_meals(dir.path()).is_empty());
-    app.press("Confirm and save")?;
+    app.press("text:Confirm and save")?;
+    app.wait_for("Saved 1 record")?;
+    app.press("label:Back")?;
     app.wait_for("text:1 meal")?;
     app.wait_for("text:Beef noodle soup")?;
-    app.wait_for("text:637")?;
     let saved = stored_meals(dir.path());
+    assert!(saved[0]["photo"].as_str().is_some());
     assert_eq!(
         saved[0]["prompt_version"],
         naviwealth_app::domain::capture::PROMPT_VERSION
@@ -122,40 +115,45 @@ fn a_photo_is_sent_only_after_consent_and_becomes_editable_foods() -> Result<(),
 
 #[test]
 fn declining_consent_sends_nothing() -> Result<(), String> {
-    let stub = network(200, record_reply(vec![meal_record()]));
-    let (mut app, _) = start_legacy(account(false), Some(stub.clone()));
-    attach_capture(&mut app)?;
-    app.wait_for("Send to your model?")?;
-    app.press("label:Back")?;
-    app.wait_for("Attach image")?;
-    assert!(stub.requests().is_empty());
-    assert!(app.screen().enabled("label:Send")?);
+    let model = Provider::new(Vec::new());
+    let mut settings = model.account();
+    settings.retain(|(key, _)| key != "assistant.consent.v2");
+    let (mut app, _) = start(settings, None);
+    app.press("label:Conversation")?;
+    attach_photo(&mut app)?;
+    app.on_dialog(|_| nsh_testing::DialogAnswer::Press("Cancel".into()));
+    app.press("label:Send message")?;
+    assert!(model.requests().is_empty());
+    app.wait_for("label:Remove photo")?;
+    assert!(app.screen().enabled("label:Send message")?);
     Ok(())
 }
 
 #[test]
-fn a_rejected_key_points_to_settings() -> Result<(), String> {
-    let stub = network(401, json!({ "error": { "message": "invalid x-api-key" } }));
-    let (mut app, _) = start_legacy(account(true), Some(stub));
-    attach_capture(&mut app)?;
-    app.wait_for("The API key was rejected")?;
-    assert!(app.shows("Open settings…"));
-    assert!(app.shows("Enter manually"));
+fn a_rejected_key_shows_a_safe_retry_diagnostic() -> Result<(), String> {
+    let model = Provider::new(vec![Reply::HttpError(401)]);
+    let (mut app, _) = start(model.account(), None);
+    app.press("label:Conversation")?;
+    attach_photo(&mut app)?;
+    app.press("label:Send message")?;
+    app.wait_for("text:Retry")?;
+    app.wait_for("text:/assistant_authentication/")?;
+    assert!(!app.shows("private fixture diagnostics"));
+    assert!(!app.shows("Enter manually"));
     Ok(())
 }
 
 #[test]
 fn a_failed_whole_body_fetch_is_not_automatically_replayed() -> Result<(), String> {
-    let mut reply = StubResponse::default();
-    reply.error = Some("Connection reset while receiving the reply".into());
-    let stub = Arc::new(StubNetwork::new([(MESSAGES.to_owned(), reply)]));
-    let (mut app, _) = start_legacy(account(true), Some(stub.clone()));
-    attach_capture(&mut app)?;
-    app.wait_for("Can't reach the model")?;
-    assert_eq!(stub.requests().len(), 1);
-    app.wait(Duration::from_secs(3))?;
-    assert_eq!(stub.requests().len(), 1);
-    assert!(app.shows("Try again"));
+    let model = Provider::new(vec![Reply::Disconnect]);
+    let (mut app, _) = start(model.account(), None);
+    app.press("label:Conversation")?;
+    attach_photo(&mut app)?;
+    app.press("label:Send message")?;
+    app.wait_for("text:Retry")?;
+    assert_eq!(model.requests().len(), 1);
+    settle();
+    assert_eq!(model.requests().len(), 1);
     Ok(())
 }
 
@@ -183,7 +181,7 @@ fn deleting_a_meal_can_be_undone() -> Result<(), String> {
     let (mut app, _) = start(vec![("meals.v1".to_owned(), encode_meals(&[meal]))], None);
     app.wait_for("text:300")?;
     app.press("Tomato pasta")?;
-    app.wait_for("Edit meal")?;
+    app.wait_for("text:Nutrition")?;
     app.press("label:Delete meal")?;
     app.wait_for("Meal deleted")?;
     app.wait_for("Nothing recorded today")?;
@@ -243,23 +241,29 @@ fn legacy_meals_move_into_the_database_and_survive_a_restart() -> Result<(), Str
 }
 
 #[test]
-fn a_recent_food_fills_the_new_food() -> Result<(), String> {
+fn a_recent_food_fills_an_added_food_in_a_saved_meal() -> Result<(), String> {
     let dir = tempfile::tempdir().unwrap();
-    let (mut app, _) = start_legacy_in(Some(dir.path()), pasta_today(), None);
-    app.wait_for("text:300")?;
-    open_manual(&mut app, "Manual meal")?;
+    let mut seed = navi_health::meal::decode_meals(&pasta_today()[0].1);
+    seed.push(food_meal(
+        "Rice",
+        250.0,
+        Nutrients::new(130.0, 0.0, 0.0, 0.0),
+    ));
+    let (mut app, _) = start_in(Some(dir.path()), meal_entries(&seed), None);
+    open_meal_editor(&mut app, "label:Rice, 325 kcal")?;
+    app.press("Add food")?;
     app.wait_for("Recent")?;
     app.press("text:Pasta")?;
     app.press("Done")?;
     app.press("text:/^Save meal/")?;
-    app.conversation_home()?;
     app.wait_for("text:2 meals")?;
-    app.wait_for("text:600")?;
+    app.wait_for("text:925")?;
     let kept = stored_meals(dir.path());
-    assert_eq!(kept.len(), 2);
-    assert_eq!(kept[1]["foods"][0]["grams"], 300.0);
+    let rice = kept.iter().find(|m| m["id"] == "fixture-Rice").unwrap();
+    let pasta = kept.iter().find(|m| m["id"] == "m1").unwrap();
+    assert_eq!(rice["foods"][1]["grams"], 300.0);
     assert_eq!(
-        kept[1]["foods"][0]["source"], kept[0]["foods"][0]["source"],
+        rice["foods"][1]["source"], pasta["foods"][0]["source"],
         "an unchanged recent food keeps its catalog source"
     );
     Ok(())
@@ -269,15 +273,15 @@ fn a_recent_food_fills_the_new_food() -> Result<(), String> {
 fn the_api_key_is_kept_apart_from_the_settings() -> Result<(), String> {
     let (mut app, storage) = start(Vec::new(), None);
     app.press("label:Settings")?;
-    app.press("label:/^Recognition model, /")?;
+    app.press("label:/^Model account, /")?;
     app.type_text("text:Paste your key", "sk-ant-secret")?;
     // A credential becomes active only through Save.
     app.press("Save")?;
     app.press("label:Back")?;
-    app.wait_for("label:/^Recognition model, Anthropic · /")?;
+    app.wait_for("label:/^Model account, Anthropic · /")?;
     app.press("label:Back")?;
     app.wait_for("label:Conversation")?;
-    app.wait_for_gone("Connect a recognition model", GONE)?;
+    app.wait_for_gone("Connect a model account", GONE)?;
     let entries = storage.entries();
     assert_eq!(
         entries.get("secret.model-key.v1").map(String::as_str),
@@ -294,8 +298,9 @@ fn the_api_key_is_kept_apart_from_the_settings() -> Result<(), String> {
 
 #[test]
 fn a_food_without_nutrition_is_not_saved_as_zero() -> Result<(), String> {
-    let (mut app, _) = start_legacy(Vec::new(), None);
-    open_manual(&mut app, "Manual meal")?;
+    let (mut app, _) = start(pasta_today(), None);
+    open_meal_editor(&mut app, "Tomato pasta")?;
+    app.press("Add food")?;
     app.wait_for("text:e.g. Beef noodle soup")?;
     app.type_text("text:e.g. Beef noodle soup", "Tea")?;
     app.type_text("label:Amount eaten", "300")?;
@@ -312,15 +317,14 @@ fn a_food_without_nutrition_is_not_saved_as_zero() -> Result<(), String> {
 #[test]
 fn more_nutrition_edits_save_and_persist() -> Result<(), String> {
     let dir = tempfile::tempdir().unwrap();
-    let (mut app, _) = start_legacy_in(Some(dir.path()), Vec::new(), None);
-    open_manual(&mut app, "Manual meal")?;
-    app.wait_for("text:e.g. Beef noodle soup")?;
-    app.type_text("text:e.g. Beef noodle soup", "Oats")?;
-    app.type_text("label:Amount eaten", "100")?;
-    app.type_text("label:Energy", "379")?;
-    app.type_text("label:Protein", "13.2")?;
-    app.type_text("label:Carbs", "67.7")?;
-    app.type_text("label:Fat", "6.5")?;
+    let seed = meal_entries(&[food_meal(
+        "Oats",
+        100.0,
+        Nutrients::new(379.0, 13.2, 67.7, 6.5),
+    )]);
+    let (mut app, _) = start_in(Some(dir.path()), seed, None);
+    open_meal_editor(&mut app, "label:Oats, 379 kcal")?;
+    app.press("text:Oats")?;
     app.press("text:More nutrition")?;
     app.type_text("label:Fiber", "10.1")?;
     app.type_text("label:Sugars", "1")?;
@@ -329,7 +333,6 @@ fn more_nutrition_edits_save_and_persist() -> Result<(), String> {
     app.press("Done")?;
     app.wait_for("text:Fiber 10 g · Sugars 1 g · Sodium 6 mg · Sat. fat 1.1 g")?;
     app.press("text:/^Save meal/")?;
-    app.conversation_home()?;
     app.wait_for("text:1 meal")?;
     let kept = stored_meals(dir.path());
     let extra = &kept[0]["foods"][0]["per_100g"]["extra"];
@@ -353,6 +356,7 @@ fn portions_keep_one_selected_factor_when_grams_round_to_the_same_value() -> Res
         nsh_core::Points(640.0),
     ))?;
     app.press("Tomato pasta")?;
+    app.press("text:Edit")?;
     app.press("text:Pasta")?;
     app.wait_for("text:1×")?;
     assert!(
@@ -410,6 +414,7 @@ fn a_meal_with_more_nutrition_shows_its_sums_and_editor() -> Result<(), String> 
     let (mut app, _) = start(vec![("meals.v1".to_owned(), encode_meals(&[meal]))], None);
     app.wait_for("text:300")?;
     app.press("Tomato pasta")?;
+    app.press("text:Edit")?;
     app.wait_for("Edit meal")?;
     app.wait_for("text:Fiber 6 g · Sugars 2 g · Sodium 10 mg · Sat. fat 0.4 g")?;
     app.press("text:Pasta")?;
@@ -423,8 +428,16 @@ fn a_meal_with_more_nutrition_shows_its_sums_and_editor() -> Result<(), String> 
 fn settings_keep_the_goal_as_typed_without_save() -> Result<(), String> {
     let (mut app, storage) = start(Vec::new(), None);
     app.press("label:Settings")?;
+    app.press("label:/^Body profile · Goals · Budget, /")?;
+    app.scroll("text:Goals", nsh_core::geometry::Points(800.0))?;
     app.press("label:/^Daily calorie goal, /")?;
     app.type_text("label:Daily calorie goal", "1800")?;
+    app.press("label:/^Goal weight, /")?;
+    app.type_text("label:Goal weight", "66")?;
+    app.press("label:/^Monthly budget, /")?;
+    app.type_text("label:Monthly budget", "4500")?;
+    app.press("label:Back")?;
+    app.wait_for("label:/^Body profile · Goals · Budget, .*1800 kcal.*66 kg.*4,500.00/")?;
     app.press("label:Back")?;
     app.wait_for("label:Conversation")?;
     let settings = storage
@@ -442,15 +455,15 @@ fn body_profile_saves_in_its_own_page_and_shows_only_completion_in_settings() ->
 {
     let (mut app, storage) = start(Vec::new(), None);
     app.press("label:Settings")?;
-    app.press("label:Body profile, Incomplete")?;
+    app.press("label:/^Body profile · Goals · Budget, Incomplete/")?;
     app.wait_for("label:Height")?;
     app.type_text("label:Height", "170")?;
     app.type_text("label:Birth date", "1991-11-19")?;
     app.press("Male")?;
     app.press("label:Back")?;
-    app.wait_for("label:Body profile, Complete")?;
+    app.wait_for("label:/^Body profile · Goals · Budget, Complete/")?;
     assert!(!app.shows("text:170 cm"));
-    app.press("label:Body profile, Complete")?;
+    app.press("label:/^Body profile · Goals · Budget, Complete/")?;
     app.wait_for("label:Height")?;
     assert_eq!(app.screen().input_text("label:Height")?, Some("170"));
     assert_eq!(
@@ -465,7 +478,7 @@ fn body_profile_saves_in_its_own_page_and_shows_only_completion_in_settings() ->
     drop(app);
     let (mut app, _) = start(entries, None);
     app.press("label:Settings")?;
-    app.press("label:Body profile, Complete")?;
+    app.press("label:/^Body profile · Goals · Budget, Complete/")?;
     assert_eq!(
         app.screen().input_text("label:Birth date")?,
         Some("1991-11-19")
@@ -483,7 +496,7 @@ fn body_profile_requests_birth_date_without_inventing_one_from_legacy_age() -> R
         None,
     );
     app.press("label:Settings")?;
-    app.press("label:Body profile, Incomplete")?;
+    app.press("label:/^Body profile · Goals · Budget, Incomplete/")?;
     app.wait_for("text:/^Legacy age: 35/")?;
     assert_eq!(app.screen().input_text("label:Birth date")?, Some(""));
     let original = storage.entries()["settings.v1"].clone();
@@ -533,7 +546,7 @@ fn body_profile_malformed_birth_date_does_not_discard_other_settings() -> Result
         None,
     );
     app.press("label:Settings")?;
-    app.press("label:Body profile, Incomplete")?;
+    app.press("label:/^Body profile · Goals · Budget, Incomplete/")?;
     assert_eq!(app.screen().input_text("label:Height")?, Some("170"));
     assert_eq!(app.screen().input_text("label:Birth date")?, Some(""));
     app.wait_for("text:/^Legacy age: 35/")?;
@@ -559,7 +572,7 @@ fn body_profile_age_advances_at_the_local_birthday_after_resume() -> Result<(), 
     app.set_environment("background", |e| e.lifecycle = Lifecycle::Background)?;
     app.set_environment("resume", |e| e.lifecycle = Lifecycle::Active)?;
     app.press("label:Settings")?;
-    app.press("label:Body profile, Complete")?;
+    app.press("label:/^Body profile · Goals · Budget, Complete/")?;
     app.wait_for("text:Age · 34")?;
     app.set_environment("background", |e| e.lifecycle = Lifecycle::Background)?;
     app.set_system_time(now + Duration::from_secs(60))?;
@@ -583,7 +596,7 @@ fn body_profile_birth_date_copy_and_calendar_are_available_in_chinese() -> Resul
         e.locale_settings = LocaleSettings::of(locale);
     })?;
     app.press("label:设置")?;
-    app.press("label:身体档案, 资料待补全")?;
+    app.press("label:/^身体档案 · 目标 · 预算, 资料待补全/")?;
     app.wait_for("label:出生日期")?;
     app.press("label:选择出生日期")?;
     app.press("label:选择出生日期")?;
@@ -602,29 +615,32 @@ fn body_profile_birth_date_copy_and_calendar_are_available_in_chinese() -> Resul
 }
 
 #[test]
-fn failed_manual_save_preserves_the_editor_and_can_be_retried() -> Result<(), String> {
+fn failed_meal_edit_preserves_the_editor_and_can_be_retried() -> Result<(), String> {
     let dir = tempfile::tempdir().unwrap();
-    let (mut app, _) = start_legacy_in(Some(dir.path()), Vec::new(), None);
+    let seed = meal_entries(&[food_meal(
+        "Rice",
+        250.0,
+        Nutrients::new(130.0, 0.0, 0.0, 0.0),
+    )]);
+    let (mut app, _) = start_in(Some(dir.path()), seed, None);
+    let before = stored_meals(dir.path());
     let dialogs = storage_dialogs(&mut app);
     let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
     db.execute_batch("CREATE TRIGGER reject_meal BEFORE INSERT ON meals BEGIN SELECT RAISE(ABORT,'full disk'); END;").unwrap();
-    open_manual(&mut app, "Manual meal")?;
-    app.wait_for("text:e.g. Beef noodle soup")?;
-    app.type_text("text:e.g. Beef noodle soup", "Rice")?;
-    app.type_text("label:Amount eaten", "250")?;
-    app.type_text("label:Energy", "130")?;
+    open_meal_editor(&mut app, "label:Rice, 325 kcal")?;
+    app.press("text:Rice")?;
+    app.clear("label:Amount eaten")?;
+    app.type_text("label:Amount eaten", "300")?;
     app.press("Done")?;
     app.press("text:/^Save meal/")?;
-    app.conversation_home()?;
     assert_eq!(dialogs.load(std::sync::atomic::Ordering::Relaxed), 1);
-    assert!(stored_meals(dir.path()).is_empty());
+    assert_eq!(stored_meals(dir.path()), before);
     app.wait_for("text:Rice")?;
     assert!(app.screen().enabled("text:/^Save meal/")?);
     db.execute_batch("DROP TRIGGER reject_meal").unwrap();
     app.press("text:/^Save meal/")?;
-    app.conversation_home()?;
     app.wait_for("text:1 meal")?;
-    assert_eq!(stored_meals(dir.path()).len(), 1);
+    assert_eq!(stored_meals(dir.path())[0]["foods"][0]["grams"], 300.0);
     Ok(())
 }
 
@@ -639,7 +655,7 @@ fn failed_delete_keeps_the_meal_and_failed_undo_offers_retry() -> Result<(), Str
     app.press("label:Delete meal")?;
     assert_eq!(dialogs.load(std::sync::atomic::Ordering::Relaxed), 1);
     assert_eq!(stored_meals(dir.path()).len(), 1);
-    app.wait_for("Edit meal")?;
+    app.wait_for("text:Nutrition")?;
     db.execute_batch("DROP TRIGGER reject_delete; CREATE TRIGGER reject_undo BEFORE INSERT ON meals BEGIN SELECT RAISE(ABORT,'full disk'); END;").unwrap();
     app.press("label:Delete meal")?;
     app.wait_for("Meal deleted")?;

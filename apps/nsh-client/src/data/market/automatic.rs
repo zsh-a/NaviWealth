@@ -20,9 +20,17 @@ pub(crate) fn generation() -> u64 {
     global::<Generation>().get().0
 }
 
+#[derive(Clone, Default, PartialEq)]
+struct QuoteRetries(u64);
+
+pub(crate) fn retry_quotes() {
+    global::<QuoteRetries>().update(|r| r.0 = r.0.wrapping_add(1));
+}
+
 #[derive(Clone, PartialEq)]
 struct Plan {
     epoch: u64,
+    quote_retry: u64,
     day: Date,
     quotes: Vec<SecurityBinding>,
     currencies: Vec<Currency>,
@@ -49,6 +57,7 @@ impl Plan {
         let foreign = [Currency::HKD, Currency::USD];
         Self {
             epoch: generation(),
+            quote_retry: global::<QuoteRetries>().get().0,
             day,
             history: show_rates || !bindings.is_empty() || foreign.into_iter().any(needs),
             quotes: bindings
@@ -74,6 +83,7 @@ const INTERVAL: Duration = Duration::from_secs(300);
 #[derive(Clone, Default, PartialEq)]
 struct Attempts {
     epoch: u64,
+    quote_retry: u64,
     times: BTreeMap<String, i64>,
 }
 impl Attempts {
@@ -81,6 +91,12 @@ impl Attempts {
         if self.epoch != plan.epoch {
             self.times.clear();
             self.epoch = plan.epoch;
+        }
+        if self.quote_retry != plan.quote_retry {
+            // Explicitly retry quotes without resetting FX or history pacing.
+            self.times
+                .retain(|key, _| Currency::ALL.iter().any(|c| c.code() == key));
+            self.quote_retry = plan.quote_retry;
         }
         self.times
             .retain(|_, at| (0..INTERVAL.as_millis() as i64).contains(&(now - *at)));
@@ -115,8 +131,20 @@ fn start_with(fetch_rates: super::FetchRates) {
         if lifecycle() != Lifecycle::Active {
             return;
         }
-        history::resume();
-        pending.set(Some(plan.get()));
+        let mut next = plan.get();
+        if next.quotes.is_empty() {
+            super::set_quote_refresh(super::QuoteRefresh::Idle);
+        }
+        if network().online() {
+            history::resume();
+        } else {
+            // Keep the local daily valuation; do not consume a network retry
+            // window while the system explicitly reports no connection.
+            next.quotes.clear();
+            next.currencies.clear();
+            next.history = false;
+        }
+        pending.set(Some(next));
         if running.get_untracked() {
             return;
         }
@@ -137,6 +165,11 @@ fn start_with(fetch_rates: super::FetchRates) {
                     work.epoch,
                 )
                 .await;
+                // A holding can be sold or unlinked while its request is in flight.
+                // Do not leave a refresh failure visible when no quote is needed.
+                if plan.get_untracked().quotes.is_empty() {
+                    super::set_quote_refresh(super::QuoteRefresh::Idle);
+                }
                 if generation() != work.epoch || lifecycle() != Lifecycle::Active {
                     continue;
                 }
@@ -279,6 +312,7 @@ mod tests {
         let mut cache = Attempts::default();
         let mut plan = Plan {
             epoch: 0,
+            quote_retry: 0,
             day: jiff::civil::date(2026, 11, 21),
             quotes: vec![SecurityBinding {
                 security: "fund".into(),
@@ -297,11 +331,23 @@ mod tests {
         cache.take_due(&mut next, 100);
         assert_eq!(next.quotes, plan.quotes);
         assert_eq!(next.currencies, [Currency::HKD]);
+        let mut retry = plan.clone();
+        retry.quote_retry += 1;
+        cache.take_due(&mut retry, 101);
+        assert_eq!(
+            retry.quotes, plan.quotes,
+            "manual retry bypasses quote pacing"
+        );
+        assert!(
+            retry.currencies.is_empty(),
+            "manual quote retry leaves FX pacing intact"
+        );
+        plan.quote_retry += 1;
         next = plan.clone();
         cache.take_due(&mut next, 299999);
         assert!(next.quotes.is_empty() && next.currencies.is_empty());
         next = plan.clone();
-        cache.take_due(&mut next, 300100);
+        cache.take_due(&mut next, 300101);
         assert_eq!(next.quotes, plan.quotes);
         assert_eq!(next.currencies, plan.currencies);
         next.epoch += 1;

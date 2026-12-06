@@ -1,300 +1,542 @@
-//! App extensions (roadmap R4, behind the `extensions` feature): installed packages and their
-//! grants, mirrored in signals, and the latest outputs of each extension.
-//!
-//! An enabled extension reruns whenever its grant-filtered snapshot changes: the snapshot is
-//! built inside an effect, so reading the ledger tracks it, and the run happens on the extension
-//! host's thread. Only the newest run's result is kept; a failure clears that extension's
-//! contributions instead of affecting the page. Grants persist in the `ext_grants` table: a new
-//! extension starts with its manifest's permissions; the owner's revocations survive restarts.
+//! Installed extension packages, explicit grants, sandbox contract checks and foreground outputs.
+//! Only sample data is used before installation; the committed registry drives live runs.
 
-use std::{cell::RefCell, collections::HashMap, sync::OnceLock};
+use std::{
+    cell::{Cell, RefCell},
+    collections::HashMap,
+    rc::Rc,
+};
 
-use navi_extensions::{Fact, Host, Limits, Manifest, Outputs, Permission, Slot, View, examples};
+use navi_extensions::{
+    ExtError, Host, Limits, Manifest, Package, Permission, Scope, Slot, examples,
+};
 use nsh_core::prelude::*;
+use rusqlite::{OptionalExtension, params};
+use serde_json::{Map, Value};
 
-use super::{db, ext_inputs};
+use super::{clock, db, tasks};
 
-/// An installed extension and what the owner granted it.
+mod assistant_tool;
+pub use assistant_tool::RegisteredTools;
+mod controls;
+mod enrich;
+mod event_review;
+pub use enrich::{EnrichmentCard, apply_enrichment, enrich_available, enrich_row};
+mod events;
+mod hooks;
+pub(crate) use hooks::{after_commit, cancel_undo};
+pub use hooks::{hook_suggestions, resolve_hook};
+mod export;
+pub use export::{Delivered, ExportMode, export};
+mod pairs;
+mod runtime;
+mod versions;
+pub use controls::{ControlTarget, set_control};
+pub use event_review::{event_review_snapshot, review_event};
+pub use events::{
+    EventRecord, EventStat, MountedKind, add_owner_kind, can_manage_kinds, event_facts, events,
+    events_on, has_event_kinds, headache_sleep_observation, log_event, managed_kinds,
+    package_kinds, record_count, remove_event, restore_event, review_stats, update_owner_kind,
+    writable_kinds,
+};
+pub use pairs::{
+    dependencies_available, incoming as incoming_pairs, outgoing as outgoing_pairs,
+    set_pair_granted,
+};
+pub use runtime::{
+    accepted_ticket, dismiss_suggestion, facts, facts_for_period, release_slot, request_slot,
+    review_pending, scoped_views, suggestions,
+};
+use runtime::{clear, forget_inputs};
+pub use versions::{
+    Prepared, ReviewMode, bundled_update, commit, commit_pairs, commit_with_pairs, history,
+    prepare, prepare_bundled, prepare_rollback,
+};
+
 #[derive(Clone, PartialEq)]
 pub struct Extension {
-    pub manifest: Manifest,
+    package: Rc<Package>,
     pub enabled: bool,
+    pub ready: bool,
     pub granted: Vec<Permission>,
+    pub check_failed: bool,
+}
+
+impl Extension {
+    pub fn manifest(&self) -> &Manifest {
+        &self.package.manifest
+    }
 }
 
 #[derive(Clone, Default, PartialEq)]
 struct Registry(Vec<Extension>);
-
 #[derive(Clone, Default, PartialEq)]
-struct Results(Vec<(String, Outputs)>);
+struct Activity(u64);
 
 fn registry() -> Signal<Registry> {
     global::<Registry>()
 }
-
-fn results() -> Signal<Results> {
-    global::<Results>()
-}
-
-fn host() -> &'static Host {
-    static HOST: OnceLock<Host> = OnceLock::new();
-    HOST.get_or_init(|| Host::start(Limits::default()))
+fn host() -> Host {
+    HOST.with(Clone::clone)
 }
 
 thread_local! {
-    /// The newest run per extension; an older reply arriving late is dropped.
+    static HOST: Host = Host::start(Limits::default());
+    static EPOCH: Cell<u64> = const { Cell::new(0) };
     static LATEST: RefCell<HashMap<String, u64>> = RefCell::new(HashMap::new());
+    static LIFECYCLE: RefCell<HashMap<String, u64>> = RefCell::new(HashMap::new());
 }
 
-/// The entry function an extension implements for `slot`.
-fn entry(slot: Slot) -> &'static str {
-    match slot {
-        Slot::TodayCards => "today",
-    }
+fn invalidate(id: &str) -> u64 {
+    LATEST.with(|l| {
+        let mut l = l.borrow_mut();
+        let n = l.entry(id.into()).or_default();
+        *n += 1;
+        *n
+    })
 }
-
-/// Installs the built-in extensions and keeps their outputs current; the root calls it once,
-/// after the ledger is loaded.
-pub fn load() {
-    let package = examples::SUBSCRIPTIONS;
-    let manifest = match Manifest::parse(package.manifest) {
-        Ok(manifest) => manifest,
-        Err(error) => {
-            log::error!("extensions: built-in package is invalid: {error}");
-            return;
-        }
-    };
-    // The host serves jobs in order, so runs sent after this install see the installed script.
-    let installed = host().install(manifest.clone(), package.script.into());
-    spawn(async move {
-        if let Some(Err(error)) = installed.await {
-            log::error!("extensions: cannot install a built-in package: {error}");
-        }
+fn current(id: &str, run: u64) -> bool {
+    LATEST.with(|l| l.borrow().get(id) == Some(&run))
+}
+fn revision(id: &str) -> (u64, u64) {
+    (
+        EPOCH.with(Cell::get),
+        LIFECYCLE.with(|revisions| revisions.borrow().get(id).copied().unwrap_or_default()),
+    )
+}
+fn revise(id: &str) {
+    LIFECYCLE.with(|revisions| {
+        *revisions.borrow_mut().entry(id.into()).or_default() += 1;
     });
-    let granted = stored_grants(&manifest);
-    let enabled = stored_enabled(&manifest.id);
-    registry().set(Registry(vec![Extension {
-        granted,
-        manifest,
-        enabled,
-    }]));
-    effect(move || {
-        for ext in registry().get().0 {
-            let id = ext.manifest.id.clone();
-            if !ext.enabled {
-                untracked(|| clear(&id));
+}
+
+fn with_db<T>(f: impl FnOnce(&rusqlite::Connection) -> rusqlite::Result<T>) -> Result<T, String> {
+    db::with(f)
+        .ok_or("database unavailable")?
+        .map_err(|e| e.to_string())
+}
+
+/// These capabilities reach a new owner-selected boundary, so even a fresh
+/// package review requires an individual switch before granting access.
+pub fn default_install_grant(permission: Permission) -> bool {
+    !matches!(
+        permission,
+        Permission::AssistantTools | Permission::ImportHook | Permission::EnrichStatement
+    )
+}
+
+/// Built-in packages ship once. A null body is an explicit
+/// uninstall marker, so removing it does not bring it back on every restart.
+fn stored() -> Result<Vec<Extension>, String> {
+    let packages = examples::BUILT_INS
+        .into_iter()
+        .map(|p| {
+            let package = Package::parse(p).expect("built-in package");
+            let encoded = package.encode()?;
+            Ok((package, encoded))
+        })
+        .collect::<Result<Vec<_>, String>>()?;
+    let rows = with_db(|c| {
+        let tx = c.unchecked_transaction()?;
+        for (package, encoded) in packages {
+            let id = &package.manifest.id;
+            if tx.execute(
+                "INSERT OR IGNORE INTO ext_packages(ext,body) VALUES(?1,?2)",
+                params![id, encoded],
+            )? > 0
+            {
+                for p in &package.manifest.permissions {
+                    tx.execute(
+                        "INSERT OR IGNORE INTO ext_grants VALUES(?1,?2,?3)",
+                        params![
+                            id,
+                            p.key(),
+                            default_install_grant(*p)
+                                && !matches!(p, Permission::ReadHealth | Permission::ModelCalls)
+                        ],
+                    )?;
+                }
+                tx.execute("INSERT OR IGNORE INTO ext_state VALUES(?1,1)", [id])?;
+            }
+        }
+        tx.commit()?;
+        let mut q =
+            c.prepare("SELECT ext,body FROM ext_packages WHERE body IS NOT NULL ORDER BY rowid")?;
+        q.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?
+            .collect::<rusqlite::Result<Vec<_>>>()
+    })?;
+    let mut installed = Vec::new();
+    for (id, body) in rows {
+        let package = match Package::parse(body.as_bytes()) {
+            Ok(p) if p.manifest.id == id => p,
+            _ => {
+                log::warn!("extensions: stored package is incompatible or invalid");
                 continue;
             }
-            for slot in ext.manifest.slots.clone() {
-                let inputs = ext_inputs::build(&ext.manifest, &ext.granted);
-                let reply = host().run(&id, entry(slot), inputs, &ext.granted);
-                let run = LATEST.with(|l| {
-                    let mut l = l.borrow_mut();
-                    let n = l.entry(id.clone()).or_default();
-                    *n += 1;
-                    *n
-                });
-                let id = id.clone();
-                spawn(async move {
-                    let reply = reply.await;
-                    if LATEST.with(|l| l.borrow().get(&id) != Some(&run)) {
-                        return;
-                    }
-                    match reply {
-                        Some(Ok(outputs)) => keep(&id, outputs),
-                        Some(Err(error)) => {
-                            log::warn!("extensions: {id} produced nothing: {error}");
-                            clear(&id);
-                        }
-                        None => clear(&id),
-                    }
-                });
-            }
-        }
-    });
-}
-
-fn keep(id: &str, outputs: Outputs) {
-    results().update(|r| {
-        r.0.retain(|(x, _)| x != id);
-        r.0.push((id.to_owned(), outputs));
-    });
-}
-
-fn clear(id: &str) {
-    if results().with(|r| r.0.iter().any(|(x, _)| x == id)) {
-        results().update(|r| r.0.retain(|(x, _)| x != id));
-    }
-}
-
-/// The views extensions contributed to `slot`, with the contributing extension's name, in
-/// install order (tracked).
-pub fn views(slot: Slot) -> Vec<(String, View)> {
-    let installed = registry().get().0;
-    results().with(|r| {
-        installed
-            .iter()
-            .filter(|ext| ext.enabled)
-            .filter_map(|ext| {
-                r.0.iter()
-                    .find(|(id, _)| *id == ext.manifest.id)
-                    .map(|(_, out)| (ext, out))
-            })
-            .flat_map(|(ext, out)| {
-                out.views
-                    .iter()
-                    .filter(|v| v.slot == slot)
-                    .map(|v| (ext.manifest.name.clone(), v.view.clone()))
-                    .collect::<Vec<_>>()
-            })
-            .collect()
-    })
-}
-
-const GRANTS_TABLE: &str = "CREATE TABLE IF NOT EXISTS ext_grants (ext TEXT NOT NULL, permission TEXT NOT NULL, granted INTEGER NOT NULL, PRIMARY KEY (ext, permission))";
-
-fn permission_key(p: Permission) -> &'static str {
-    match p {
-        Permission::ReadFinance => "read-finance",
-        Permission::PublishFacts => "publish-facts",
-    }
-}
-
-/// The stored grants of `manifest`'s extension; permissions never decided default to granted.
-fn stored_grants(manifest: &Manifest) -> Vec<Permission> {
-    let decided = db::with(|c| -> rusqlite::Result<Vec<(String, bool)>> {
-        c.execute(GRANTS_TABLE, [])?;
-        let mut q = c.prepare("SELECT permission, granted FROM ext_grants WHERE ext = ?1")?;
-        let rows = q.query_map([&manifest.id], |r| {
-            Ok((r.get::<_, String>(0)?, r.get::<_, bool>(1)?))
+        };
+        let granted = with_db(|c| {
+            let mut q =
+                c.prepare("SELECT permission FROM ext_grants WHERE ext=?1 AND granted=1")?;
+            q.query_map([&id], |r| r.get::<_, String>(0))?
+                .collect::<rusqlite::Result<Vec<_>>>()
         })?;
-        Ok(rows.flatten().collect())
-    })
-    .and_then(|r| {
-        r.map_err(|e| log::error!("extensions: cannot read grants: {e}"))
-            .ok()
-    })
-    .unwrap_or_default();
-    manifest
-        .permissions
-        .iter()
-        .copied()
-        .filter(|p| {
-            decided
-                .iter()
-                .find(|(k, _)| k == permission_key(*p))
-                .is_none_or(|(_, on)| *on)
-        })
-        .collect()
+        let grants = package
+            .manifest
+            .permissions
+            .iter()
+            .copied()
+            .filter(|p| granted.iter().any(|g| g == p.key()))
+            .collect();
+        let enabled = with_db(|c| {
+            c.query_row("SELECT enabled FROM ext_state WHERE ext=?1", [&id], |r| {
+                r.get::<_, bool>(0)
+            })
+            .optional()
+        })?
+        .unwrap_or(false);
+        installed.push(Extension {
+            package: Rc::new(package),
+            enabled,
+            ready: false,
+            granted: grants,
+            check_failed: false,
+        });
+    }
+    Ok(installed)
 }
 
-/// The installed extensions with their state (tracked).
+async fn activate(package: Package) -> Result<(), String> {
+    host()
+        .activate(package)
+        .await
+        .ok_or("extension host stopped")?
+        .map_err(|_| "extension contract check failed")?;
+    Ok(())
+}
+
+/// Once a restore commits, old packages must stop before the new ledger is
+/// published to its tracked views. A failed post-restore UI load leaves them off.
+pub fn suspend_for_restore() {
+    EPOCH.with(|epoch| epoch.set(epoch.get() + 1));
+    runtime::reset();
+    for ext in untracked(installed) {
+        let id = &ext.manifest().id;
+        invalidate(id);
+        host().remove(id);
+    }
+    registry().set(Registry::default());
+    events::clear();
+}
+
+/// Reload after restoration without creating a second foreground effect.
+pub fn reload() {
+    suspend_for_restore();
+    if let Err(error) = events::load() {
+        log::warn!("extensions: cannot load event records: {error}");
+    }
+    let extensions = match stored() {
+        Ok(v) => v,
+        Err(_) => {
+            log::error!("extensions: cannot load local packages");
+            Vec::new()
+        }
+    };
+    registry().set(Registry(extensions.clone()));
+    for ext in extensions {
+        let id = ext.manifest().id.clone();
+        let generation = invalidate(&id);
+        if !ext.enabled {
+            continue;
+        }
+        tasks::spawn_app(async move {
+            let checked = activate((*ext.package).clone()).await.is_ok();
+            if !current(&id, generation) {
+                return;
+            }
+            if !checked {
+                let _ = persist_enabled(&id, false);
+            }
+            registry().update(|r| {
+                if let Some(ext) = r.0.iter_mut().find(|e| e.manifest().id == id) {
+                    ext.ready = checked;
+                    ext.enabled = checked;
+                    ext.check_failed = !checked;
+                }
+            });
+            audit(
+                &id,
+                if checked {
+                    "contract-passed"
+                } else {
+                    "contract-failed"
+                },
+            );
+        });
+    }
+}
+
+/// The app root calls this once after the ledger is loaded.
+pub fn load() {
+    reload();
+    tasks::spawn_app(export::sweep_exports());
+    effect(move || {
+        request_slot(Slot::TodayCards, Scope::Today, None);
+        request_slot(Slot::TodaySuggestions, Scope::Today, None);
+    });
+}
+
 pub fn installed() -> Vec<Extension> {
     registry().get().0
 }
-
-/// The facts enabled extensions published under a granted `PublishFacts`, with the publishing
-/// extension's id and name (tracked).
-pub fn facts() -> Vec<(String, String, Fact)> {
-    let installed = registry().get().0;
-    results().with(|r| {
-        installed
-            .iter()
-            .filter(|ext| ext.enabled && ext.granted.contains(&Permission::PublishFacts))
-            .filter_map(|ext| {
-                r.0.iter()
-                    .find(|(id, _)| *id == ext.manifest.id)
-                    .map(|(_, out)| (ext, out))
-            })
-            .flat_map(|(ext, out)| {
-                out.facts
-                    .iter()
-                    .map(|f| {
-                        (
-                            ext.manifest.id.clone(),
-                            ext.manifest.name.clone(),
-                            f.clone(),
-                        )
-                    })
-                    .collect::<Vec<_>>()
-            })
-            .collect()
-    })
+pub fn get(id: &str) -> Option<Extension> {
+    installed().into_iter().find(|e| e.manifest().id == id)
+}
+pub fn package_for_review(id: &str) -> Option<Package> {
+    get(id).map(|ext| (*ext.package).clone())
 }
 
-const STATE_TABLE: &str =
-    "CREATE TABLE IF NOT EXISTS ext_state (ext TEXT PRIMARY KEY, enabled INTEGER NOT NULL)";
-
-fn stored_enabled(id: &str) -> bool {
-    db::with(|c| -> rusqlite::Result<Option<bool>> {
-        c.execute(STATE_TABLE, [])?;
-        c.query_row("SELECT enabled FROM ext_state WHERE ext=?1", [id], |r| {
-            r.get(0)
+/// Enabled, granted statement parser choices; picking a file is separate.
+pub fn importers() -> Vec<Extension> {
+    installed()
+        .into_iter()
+        .filter(|e| {
+            e.enabled
+                && e.ready
+                && e.granted.contains(&Permission::ImportFile)
+                && e.manifest().importer.is_some()
         })
-        .map(Some)
-        .or_else(|e| match e {
-            rusqlite::Error::QueryReturnedNoRows => Ok(None),
-            e => Err(e),
-        })
-    })
-    .and_then(Result::ok)
-    .flatten()
-    .unwrap_or(true)
+        .collect()
 }
-
-/// Turns extension `id` on or off; off, its contributions leave at once and it never runs.
-pub fn set_enabled(id: &str, enabled: bool) -> Result<(), String> {
-    let same = registry().with_untracked(|r| {
-        r.0.iter()
-            .any(|e| e.manifest.id == id && e.enabled == enabled)
-    });
-    if same {
-        return Ok(());
+pub async fn parse_statement(
+    id: &str,
+    expected_version: &str,
+    file: navi_extensions::ImportFile,
+) -> Result<navi_extensions::ImportReport, String> {
+    let ext = untracked(importers)
+        .into_iter()
+        .find(|e| e.manifest().id == id && e.manifest().version == expected_version)
+        .ok_or("Statement importer is unavailable or its permission was revoked")?;
+    let before = revision(id);
+    let report = host()
+        .parse_statement(id, file, &ext.granted)
+        .await
+        .ok_or("extension host stopped")?;
+    if revision(id) != before {
+        return Err("Statement importer changed; pick the file again".into());
     }
-    db::with(|c| -> rusqlite::Result<()> {
-        c.execute(STATE_TABLE, [])?;
-        c.execute(
-            "INSERT INTO ext_state(ext,enabled) VALUES(?1,?2) ON CONFLICT(ext) DO UPDATE SET enabled=excluded.enabled",
-            rusqlite::params![id, enabled],
-        )?;
-        Ok(())
+    match report {
+        Ok(report) => {
+            audit(id, "statement-parsed");
+            Ok(report)
+        }
+        Err(error) => {
+            if matches!(error, ExtError::Disabled) {
+                let _ = disable(id);
+            }
+            audit(id, "statement-parse-failed");
+            Err(error.to_string())
+        }
+    }
+}
+
+fn persist_enabled(id: &str, enabled: bool) -> Result<(), String> {
+    with_db(|c| {
+        let tx = c.unchecked_transaction()?;
+        tx.execute("INSERT INTO ext_state VALUES(?1,?2) ON CONFLICT(ext) DO UPDATE SET enabled=excluded.enabled", params![id, enabled])?;
+        if !enabled {
+            tx.execute("DELETE FROM ext_import_hook_batches WHERE ext=?1", [id])?;
+        }
+        tx.commit()
     })
-    .ok_or("database unavailable")?
-    .map_err(|e| e.to_string())?;
+}
+fn disable(id: &str) -> Result<(), String> {
+    persist_enabled(id, false)?;
+    revise(id);
+    forget_inputs(id);
+    invalidate(id);
+    clear(id);
+    host().remove(id);
     registry().update(|r| {
-        for ext in r.0.iter_mut().filter(|e| e.manifest.id == id) {
-            ext.enabled = enabled;
+        if let Some(ext) = r.0.iter_mut().find(|e| e.manifest().id == id) {
+            ext.enabled = false;
+            ext.ready = false;
         }
     });
     Ok(())
 }
-
-/// Grants or revokes `permission` for extension `id`; the next run sees only what is granted.
-pub fn set_granted(id: &str, permission: Permission, granted: bool) -> Result<(), String> {
-    let same = registry().with_untracked(|r| {
-        r.0.iter()
-            .any(|e| e.manifest.id == id && e.granted.contains(&permission) == granted)
-    });
-    if same {
+pub async fn set_enabled(id: &str, enabled: bool) -> Result<(), String> {
+    let ext = untracked(|| get(id)).ok_or("extension not installed")?;
+    if ext.enabled == enabled {
         return Ok(());
     }
-    db::with(|c| -> rusqlite::Result<()> {
-        c.execute(GRANTS_TABLE, [])?;
-        c.execute(
-            "INSERT INTO ext_grants(ext,permission,granted) VALUES(?1,?2,?3) ON CONFLICT(ext,permission) DO UPDATE SET granted=excluded.granted",
-            rusqlite::params![id, permission_key(permission), granted],
-        )?;
-        Ok(())
-    })
-    .ok_or("database unavailable")?
-    .map_err(|e| e.to_string())?;
+    if !enabled {
+        disable(id)?;
+        audit(id, "disabled");
+        return Ok(());
+    }
+    let generation = invalidate(id);
+    activate((*ext.package).clone()).await?;
+    if !current(id, generation) {
+        return Err("extension state changed; try again".into());
+    }
+    persist_enabled(id, true)?;
+    revise(id);
     registry().update(|r| {
-        for ext in r.0.iter_mut().filter(|e| e.manifest.id == id) {
+        if let Some(ext) = r.0.iter_mut().find(|e| e.manifest().id == id) {
+            ext.enabled = true;
+            ext.ready = true;
+            ext.check_failed = false;
+        }
+    });
+    audit(id, "enabled");
+    Ok(())
+}
+
+pub fn set_granted(id: &str, permission: Permission, granted: bool) -> Result<(), String> {
+    let ext = untracked(|| get(id)).ok_or("extension not installed")?;
+    if !ext.manifest().permissions.contains(&permission) {
+        return Err("undeclared permission".into());
+    }
+    if ext.granted.contains(&permission) == granted {
+        return Ok(());
+    }
+    with_db(|c| {
+        let tx = c.unchecked_transaction()?;
+        tx.execute("INSERT INTO ext_grants VALUES(?1,?2,?3) ON CONFLICT(ext,permission) DO UPDATE SET granted=excluded.granted", params![id, permission.key(), granted])?;
+        if !granted && matches!(permission, Permission::ImportHook | Permission::ReadFinance) {
+            tx.execute("DELETE FROM ext_import_hook_batches WHERE ext=?1", [id])?;
+        }
+        tx.commit()
+    })?;
+    revise(id);
+    // Drop already rendered content as well as any in-flight pre-revocation result.
+    if ext.ready {
+        invalidate(id);
+    }
+    forget_inputs(id);
+    clear(id);
+    registry().update(|r| {
+        if let Some(ext) = r.0.iter_mut().find(|e| e.manifest().id == id) {
             ext.granted.retain(|p| *p != permission);
-            if granted && ext.manifest.permissions.contains(&permission) {
+            if granted {
                 ext.granted.push(permission);
             }
         }
     });
+    audit(
+        id,
+        if granted {
+            "grant-added"
+        } else {
+            "grant-revoked"
+        },
+    );
     Ok(())
+}
+
+pub fn uninstall(id: &str, keep_data: bool) -> Result<(), String> {
+    let extension = untracked(|| get(id)).ok_or("extension not installed")?;
+    let readers = untracked(|| pairs::incoming(id))
+        .into_iter()
+        .map(|pair| pair.reader)
+        .collect::<Vec<_>>();
+    with_db(|c| {
+        let tx = c.unchecked_transaction()?;
+        if keep_data {
+            versions::archive(&tx, &extension.package)?;
+            append_audit(&tx, id, "uninstalled")?;
+        } else {
+            tx.execute("DELETE FROM ext_versions WHERE ext=?1", [id])?;
+        }
+        tx.execute("UPDATE ext_packages SET body=NULL WHERE ext=?1", [id])?;
+        tx.execute("DELETE FROM ext_state WHERE ext=?1", [id])?;
+        tx.execute("DELETE FROM ext_grants WHERE ext=?1", [id])?;
+        tx.execute("DELETE FROM ext_import_hook_batches WHERE ext=?1", [id])?;
+        tx.execute("DELETE FROM ext_pair_grants WHERE reader=?1", [id])?;
+        tx.execute(
+            "UPDATE ext_pair_grants SET granted=0 WHERE provider=?1",
+            [id],
+        )?;
+        if !keep_data {
+            tx.execute("DELETE FROM ext_storage WHERE ext=?1", [id])?;
+            tx.execute("DELETE FROM ext_audit WHERE ext=?1", [id])?;
+            tx.execute("DELETE FROM ext_events WHERE ext=?1", [id])?;
+            tx.execute("DELETE FROM ext_event_kinds WHERE ext=?1", [id])?;
+            tx.execute("DELETE FROM ext_dismissals WHERE ext=?1", [id])?;
+        }
+        tx.commit()
+    })?;
+    revise(id);
+    for reader in readers {
+        pairs::invalidate_reader(&reader);
+    }
+    invalidate(id);
+    forget_inputs(id);
+    clear(id);
+    host().remove(id);
+    registry().update(|r| r.0.retain(|e| e.manifest().id != id));
+    events::invalidate_namespace(id);
+    if !keep_data {
+        events::forget(id);
+    }
+    activity_changed();
+    Ok(())
+}
+
+fn storage(id: &str) -> Result<Map<String, Value>, String> {
+    let body: Option<String> = with_db(|c| {
+        c.query_row("SELECT body FROM ext_storage WHERE ext=?1", [id], |r| {
+            r.get(0)
+        })
+        .optional()
+    })?;
+    body.map(|s| serde_json::from_str(&s).map_err(|e| e.to_string()))
+        .unwrap_or_else(|| Ok(Map::new()))
+}
+fn save_storage(id: &str, storage: &Map<String, Value>) -> Result<(), String> {
+    let body = serde_json::to_string(storage).map_err(|e| e.to_string())?;
+    with_db(|c| {
+        c.execute("INSERT INTO ext_storage VALUES(?1,?2) ON CONFLICT(ext) DO UPDATE SET body=excluded.body", params![id,body]).map(drop)
+    })
+}
+pub fn storage_bytes(id: &str) -> usize {
+    global::<Activity>().with(|_| ());
+    storage(id)
+        .ok()
+        .and_then(|s| serde_json::to_vec(&s).ok())
+        .map_or(0, |s| s.len())
+        + events::storage_bytes(id)
+}
+
+fn append_audit(c: &rusqlite::Connection, id: &str, event: &'static str) -> rusqlite::Result<()> {
+    c.execute(
+        "INSERT INTO ext_audit(ext,at,event) VALUES(?1,?2,?3)",
+        params![id, clock::now_ms(), event],
+    )?;
+    c.execute("DELETE FROM ext_audit WHERE ext=?1 AND rowid NOT IN (SELECT rowid FROM ext_audit WHERE ext=?1 ORDER BY rowid DESC LIMIT 20)", [id])?;
+    Ok(())
+}
+fn activity_changed() {
+    global::<Activity>().update(|v| v.0 += 1);
+}
+fn audit(id: &str, event: &'static str) {
+    if with_db(|c| {
+        let tx = c.unchecked_transaction()?;
+        append_audit(&tx, id, event)?;
+        tx.commit()
+    })
+    .is_ok()
+    {
+        activity_changed();
+    }
+}
+pub fn recent(id: &str) -> Vec<(i64, String)> {
+    global::<Activity>().with(|_| ());
+    with_db(|c| {
+        let mut q =
+            c.prepare("SELECT at,event FROM ext_audit WHERE ext=?1 ORDER BY rowid DESC LIMIT 4")?;
+        q.query_map([id], |r| Ok((r.get(0)?, r.get(1)?)))?
+            .collect::<rusqlite::Result<Vec<_>>>()
+    })
+    .unwrap_or_default()
 }

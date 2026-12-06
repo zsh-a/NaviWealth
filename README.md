@@ -46,6 +46,7 @@ crates/navi-health/         餐食与收藏模型、持久化、营养、健康�
 crates/navi-storage/        中性的 SQLite 迁移、快照与原子表替换
 crates/navi-assistant/      pi-rust 模型适配、识别与通用助手运行时
 crates/navi-extensions/     应用扩展：清单、QuickJS 沙箱、类型化输入输出与宿主线程（客户端 `extensions` 特性）
+extensions/                 独立 TypeScript 扩展开发包、共享 SDK 与 NSH 编译工具链
 third_party/market-data-rs/ 行情 SDK（腾讯源）
 tool/asset_catalog/         证券目录源数据与构建、校验、发布工具链
 ```
@@ -65,6 +66,7 @@ rtk cargo test --manifest-path crates/navi-extensions/Cargo.toml --locked
 ```
 
 PR 和相关 push 自动运行领域、客户端、混合 TSX 与 Android 宿主检查，无需发布密钥。
+开发扩展见 [TypeScript 扩展开发指南](extensions/README.md)，使用 `node tool/build-extensions.mjs` 构建安装包。
 Android 调试（含 WSL2 + Windows 模拟器拓扑）见 [Local Development](docs/development/local-development.md)；发布 APK 由 `nsh client` 手动工作流构建签名，使用 `nsh-vX.Y.Z` 标签。
 
 ## 文档导航

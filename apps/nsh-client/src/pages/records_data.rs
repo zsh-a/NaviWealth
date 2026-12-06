@@ -11,16 +11,7 @@ pub(super) fn group(
 ) -> Vec<DayRecords> {
     let mut days: BTreeMap<Day, DayRecords> = BTreeMap::new();
     fn at(days: &mut BTreeMap<Day, DayRecords>, day: Day) -> &mut DayRecords {
-        days.entry(day).or_insert_with(|| DayRecords {
-            day,
-            kcal: 0.0,
-            meals: 0,
-            weight: None,
-            garmin: None,
-            spending: None,
-            foreign_spending: Vec::new(),
-            entries: Vec::new(),
-        })
+        days.entry(day).or_insert_with(|| DayRecords::empty(day))
     }
     for meal in meals {
         let d = at(&mut days, meal.day);
@@ -58,15 +49,44 @@ pub(super) fn group(
         d.entries
             .extend(rows.into_iter().map(Rc::new).map(Entry::Transaction));
     }
-    let at_time = |e: &Entry| match e {
-        Entry::Meal(m) => local_time(m.logged_at_ms, zone),
-        Entry::Transaction(t) => t.at.time(),
-    };
     days.into_values()
         .rev()
         .map(|mut d| {
-            d.entries.sort_by_key(|e| std::cmp::Reverse(at_time(e)));
+            sort_entries(&mut d.entries, zone);
             d
+        })
+        .collect()
+}
+
+fn sort_entries(entries: &mut [Entry], zone: &jiff::tz::TimeZone) {
+    entries.sort_by_key(|e| {
+        std::cmp::Reverse(match e {
+            Entry::Meal(m) => local_time(m.logged_at_ms, zone),
+            Entry::Transaction(t) => t.at.time(),
+            #[cfg(feature = "extensions")]
+            Entry::Event(e) => local_time(e.at_ms, zone),
+        })
+    });
+}
+
+#[cfg(feature = "extensions")]
+pub(super) fn merge_events(
+    days: Vec<DayRecords>,
+    events: Vec<crate::data::extensions::EventRecord>,
+    zone: &jiff::tz::TimeZone,
+) -> Vec<DayRecords> {
+    let mut days: BTreeMap<Day, DayRecords> = days.into_iter().map(|d| (d.day, d)).collect();
+    for event in events {
+        days.entry(event.day)
+            .or_insert_with(|| DayRecords::empty(event.day))
+            .entries
+            .push(Entry::Event(Rc::new(event)));
+    }
+    days.into_values()
+        .rev()
+        .map(|mut day| {
+            sort_entries(&mut day.entries, zone);
+            day
         })
         .collect()
 }

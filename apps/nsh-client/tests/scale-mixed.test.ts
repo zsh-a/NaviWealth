@@ -83,8 +83,9 @@ async function start(
   await app.waitFor("label:Conversation");
   if (!openScale) return app;
   await app.press("label:Settings");
-  await app.waitFor("Devices & connections");
-  await app.scroll("Connect scale", 250);
+  await app.waitFor("Connections");
+  await app.scroll("Smart scale", 250);
+  await app.press("text:Smart scale");
   await app.press("Connect scale");
   await app.waitFor("id:scale-panel");
   return app;
@@ -154,6 +155,8 @@ async function packet(app: App, sessionId: string, dataBase64: string): Promise<
 async function home(app: App): Promise<void> {
   await app.press("id:scale-panel >> label:Close >> nth=0");
   await app.waitFor("id:scale-panel", { state: "gone" });
+  await app.press("label:Back");
+  await app.waitFor("Connections");
   await app.press("label:Back");
   await app.waitFor("label:Conversation");
 }
@@ -500,14 +503,15 @@ test("scale mixed: retained draft keeps its chosen algorithm and frozen profile 
   await chooseAlgorithm(app, "Wu 2015");
   await home(app);
   await app.press("label:Settings");
-  await app.press("Body profile");
+  await app.press("text:Body profile · Goals · Budget");
   await app.clear("label:Height");
   await app.type("label:Height", "180");
   await reveal(app, "Estimation algorithm", 1000);
   await app.press("label:Estimation algorithm, Sun 2003");
   expect(algorithmPreference(app)).toBe("sun2003");
   await app.press("label:Back");
-  await app.scroll("Connect scale", 250);
+  await app.scroll("Smart scale", 250);
+  await app.press("text:Smart scale");
   await app.press("Connect scale");
   await app.waitFor("id:scale-algorithms >> text:Wu 2015");
   await app.waitFor("label:Estimated body fat 10.6%");
@@ -562,7 +566,8 @@ test("scale mixed: changing the model resets replacement confirmation for the ne
   await app.waitFor("Measurement saved");
   await home(app);
   await app.press("label:Settings");
-  await app.scroll("Connect scale", 250);
+  await app.scroll("Smart scale", 250);
+  await app.press("text:Smart scale");
   await app.press("Connect scale");
   sessionId = await connect(app);
   await packet(app, sessionId, STABLE);
@@ -627,12 +632,16 @@ test("scale mixed: cancelling a reviewed measurement writes no weight and ignore
   await app.press("Discard measurement");
   await app.waitFor("id:scale-panel", { state: "gone" });
   await app.press("label:Back");
+  await app.waitFor("Connections");
+  await app.press("label:Back");
   await packet(app, sessionId, IMPEDANCE);
   await app.waitFor("label:Body metrics, Log weight");
   expect(calls(app, "ble.disconnect").length).toBe(1);
-  // The same existing Rust entry remains usable after TSX cancellation.
+  // The Rust conversation entry remains usable after TSX cancellation.
+  expect(app.shows("Connect scale")).toBe(true);
   await app.press("label:Body metrics, Log weight");
-  await app.waitFor("Save weight");
+  await app.waitFor("label:Message");
+  expect(app.shows("Save weight")).toBe(false);
 }, 30000);
 
 test("scale mixed: missing body profile opens the dedicated editor before any hardware calls", async () => {
@@ -645,7 +654,7 @@ test("scale mixed: missing body profile opens the dedicated editor before any ha
   await app.waitFor("label:Height");
   await app.waitFor("label:Birth date");
   await app.press("label:Back");
-  await app.waitFor("Devices & connections");
+  await app.waitFor("text:Measurement details");
   expect(app.shows("label:Height")).toBe(false);
 }, 30000);
 
@@ -699,7 +708,8 @@ test("scale mixed: closing keeps a local draft and reopening does not reconnect"
   await home(app);
   await app.waitFor("label:Body metrics, Log weight");
   await app.press("label:Settings");
-  await app.scroll("Connect scale", 250);
+  await app.scroll("Smart scale", 250);
+  await app.press("text:Smart scale");
   await app.press("Connect scale");
   await app.waitFor("A previous measurement is kept on this device. Review it before saving.");
   expect(calls(app, "ble.connect").length).toBe(1);
@@ -719,7 +729,8 @@ test("scale mixed: replacing a same-day measurement requires a second explicit c
   await home(app);
   await app.waitFor("label:/^Body metrics, 58.1 kg, /");
   await app.press("label:Settings");
-  await app.scroll("Connect scale", 250);
+  await app.scroll("Smart scale", 250);
+  await app.press("text:Smart scale");
   await app.press("Connect scale");
   await app.waitFor("Connected. Step onto the scale and stand still.");
   sessionId = await connect(app);
@@ -776,6 +787,8 @@ test("scale mixed: dynamic weight invalidates the old preview until a new stable
   await app.waitFor("Confirm and save");
   await app.press("Discard measurement");
   await app.waitFor("id:scale-panel", { state: "gone" });
+  await app.press("label:Back");
+  await app.waitFor("Connections");
   await app.press("label:Back");
   await app.waitFor("label:Body metrics, Log weight");
 }, 30000);
@@ -854,7 +867,8 @@ test("scale mixed: an unfinished draft offers a fresh session and rejects old no
   await app.waitFor("Reading body composition…");
   await home(app);
   await app.press("label:Settings");
-  await app.scroll("Connect scale", 250);
+  await app.scroll("Smart scale", 250);
+  await app.press("text:Smart scale");
   await app.press("Connect scale");
   await app.waitFor("Body composition is unfinished");
   expect(app.shows("Your measurement is ready")).toBe(false);
@@ -938,7 +952,8 @@ test("scale mixed: oversized malformed evidence removes the retained Rust previe
   await home(app);
   await app.waitFor("label:Body metrics, Log weight");
   await app.press("label:Settings");
-  await app.scroll("Connect scale", 250);
+  await app.scroll("Smart scale", 250);
+  await app.press("text:Smart scale");
   await app.press("Connect scale");
   await app.waitFor("Connected. Step onto the scale and stand still.");
   expect(app.shows("id:scale-preview")).toBe(false);
@@ -978,6 +993,8 @@ test("scale mixed: notifications during profile initialization are replayed only
   await app.press("Discard measurement");
   await app.waitFor("id:scale-panel", { state: "gone" });
   await app.press("label:Back");
+  await app.waitFor("Connections");
+  await app.press("label:Back");
   await app.waitFor("label:Body metrics, Log weight");
 }, 30000);
 
@@ -1013,7 +1030,8 @@ test("scale mixed: rejected profile after clock sync discards buffered readings 
   await home(app);
   await app.waitFor("label:Body metrics, Log weight");
   await app.press("label:Settings");
-  await app.scroll("Connect scale", 250);
+  await app.scroll("Smart scale", 250);
+  await app.press("text:Smart scale");
   await app.press("Connect scale");
   await app.waitFor("Find scale");
   expect(app.shows("id:scale-preview")).toBe(false);
@@ -1062,7 +1080,8 @@ test("scale mixed: opening measurement reconnects the saved scale without scanni
   );
   expect(relaunched.host.calls()).toEqual([]);
   await relaunched.press("label:Settings");
-  await relaunched.scroll("Connect scale", 250);
+  await relaunched.scroll("Smart scale", 250);
+  await relaunched.press("text:Smart scale");
   await relaunched.press("Connect scale");
   await relaunched.waitFor("Connected. Step onto the scale and stand still.");
   expect(calls(relaunched, "ble.connect").length).toBe(1);

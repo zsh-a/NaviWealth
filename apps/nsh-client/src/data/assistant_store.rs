@@ -396,6 +396,13 @@ pub struct Message {
     /// The owner-selected revision target for this sent turn, used on retry.
     #[serde(default)]
     pub editing_capture: Option<String>,
+    /// Exact proposal selected for this submitted extension-revision turn.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub editing_extension: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub extension_receipt: Option<crate::domain::extension_proposal::ExtensionReceipt>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub event_review_receipt: Option<crate::domain::event_review::EventReviewReceipt>,
     #[serde(default)]
     pub created_at_ms: i64,
 }
@@ -446,6 +453,9 @@ pub struct Session {
     pub attachments: Vec<String>,
     #[serde(default)]
     pub editing_capture: Option<String>,
+    /// The extension card targeted by the unsent composer, not a model grant.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub editing_extension: Option<String>,
     /// Host-written receipts, separate from untrusted model/tool text.
     #[serde(default)]
     pub record_actions: Vec<RecordAction>,
@@ -566,6 +576,9 @@ pub enum PendingKind {
     Records {
         proposal: Value,
     },
+    Extension {
+        proposal: Box<crate::domain::extension_proposal::ExtensionDraft>,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -676,6 +689,12 @@ fn validate_session(session: &Session) -> Result<(), String> {
             .editing_capture
             .as_ref()
             .is_some_and(|id| !valid_id(id))
+        || session.editing_extension.as_ref().is_some_and(|id| {
+            session.composer.trim().is_empty()
+                || !session.pending.iter().any(|action| {
+                    &action.id == id && matches!(action.kind, PendingKind::Extension { .. })
+                })
+        })
         || session.record_actions.len() > MAX_MESSAGES
         || session.record_actions.iter().any(|action| {
             !valid_id(&action.capture_id)
@@ -723,6 +742,7 @@ fn validate_session(session: &Session) -> Result<(), String> {
                     PendingKind::Records { proposal } => {
                         crate::domain::assistant_proposal::parse(proposal).is_err()
                     }
+                    PendingKind::Extension { proposal } => proposal.check().is_err(),
                 }
         })
         || session.messages.iter().any(|message| {
@@ -741,10 +761,28 @@ fn validate_session(session: &Session) -> Result<(), String> {
                     .history_start
                     .is_some_and(|start| start > MAX_MESSAGES || start > session.history.len())
                 || message.capture_id.as_ref().is_some_and(|id| !valid_id(id))
+                || message.extension_receipt.as_ref().is_some_and(|receipt| {
+                    message.role != Role::Tool || !receipt.check() || message.capture_id.is_some()
+                })
+                || message
+                    .event_review_receipt
+                    .as_ref()
+                    .is_some_and(|receipt| {
+                        message.role != Role::Tool
+                            || receipt.reading().is_none()
+                            || message.capture_id.is_some()
+                            || message.extension_receipt.is_some()
+                            || !message.text.is_empty()
+                            || !message.images.is_empty()
+                    })
                 || message
                     .editing_capture
                     .as_ref()
                     .is_some_and(|id| !valid_id(id))
+                || message
+                    .editing_extension
+                    .as_ref()
+                    .is_some_and(|id| !valid_id(id) || message.role != Role::User)
                 || message.created_at_ms < 0
                 || message.created_at_ms > session.updated_at_ms
         })
@@ -1520,6 +1558,59 @@ mod tests {
         session.pending.pop();
         session.pending[0].kind = PendingKind::Capture { text: " ".into() };
         assert!(save_session(&connection, &session).is_err());
+    }
+
+    #[test]
+    fn extension_proposals_and_receipts_are_schema_valid_even_without_runtime() {
+        use crate::domain::extension_proposal::{ExtensionDraft, ExtensionReceipt};
+        let connection = navi_storage::memory(&[SCHEMA]).unwrap();
+        let mut original = chat();
+        let package = navi_extensions::Package::parse(include_bytes!(
+            "../../../../crates/navi-extensions/examples/supplement-tracker.nwx"
+        ))
+        .unwrap();
+        original.pending.push(PendingAction {
+            id: "extension-proposal".into(),
+            kind: PendingKind::Extension {
+                proposal: Box::new(ExtensionDraft {
+                    summary: "Track supplements".into(),
+                    preview: Some(package.samples[0].expected.views[0].clone()),
+                    suggestion_preview: None,
+                    package,
+                }),
+            },
+        });
+        original.messages.push(Message {
+            id: "extension-receipt".into(),
+            role: Role::Tool,
+            created_at_ms: 2,
+            extension_receipt: Some(ExtensionReceipt {
+                id: "older-extension".into(),
+                name: "Older extension".into(),
+                version: "1.0.0".into(),
+            }),
+            ..Default::default()
+        });
+        create_session(&connection, &original).unwrap();
+        recover(&connection).unwrap();
+        validate(&connection).unwrap();
+        let kept = session(&connection, &original.id).unwrap().unwrap();
+        assert_eq!(kept.status, Status::Interrupted);
+        assert_eq!(kept.pending, original.pending);
+        assert_eq!(
+            kept.messages.last().unwrap().extension_receipt,
+            original.messages.last().unwrap().extension_receipt
+        );
+        let mut malformed = serde_json::to_value(&kept).unwrap();
+        malformed["pending"][0]["kind"]["proposal"]["preview"]["view"] =
+            serde_json::json!({"type":"text","text":"Forged preview"});
+        connection
+            .execute(
+                "UPDATE assistant_sessions SET body=?1",
+                [malformed.to_string()],
+            )
+            .unwrap();
+        assert!(validate(&connection).is_err());
     }
 
     #[test]

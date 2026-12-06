@@ -39,6 +39,13 @@ fn seeded(dir: &Path) {
     .unwrap();
 }
 
+fn generate(app: &mut Headless) -> Result<(), String> {
+    app.wait_until("the selected period's extension facts settle", GONE, |a| {
+        a.enabled("Generate reading").unwrap_or(false)
+    })?;
+    app.press("Generate reading")
+}
+
 #[test]
 fn without_a_model_the_reading_names_the_fix() -> Result<(), String> {
     let dir = tempfile::tempdir().unwrap();
@@ -48,7 +55,7 @@ fn without_a_model_the_reading_names_the_fix() -> Result<(), String> {
     app.press("This week")?;
     app.wait_for("This week is still in progress.")?;
     app.press("Last week")?;
-    app.press("Generate reading")?;
+    generate(&mut app)?;
     app.wait_for("No model account yet")?;
     app.wait_for("text:Code MODEL-NONE")?;
     app.press("Set up model account")?;
@@ -65,7 +72,7 @@ fn a_reading_cites_app_facts_and_a_written_number_is_rejected() -> Result<(), St
     app.on_dialog(|_| nsh_testing::DialogAnswer::Press("Send".into()));
     app.press("label:Review")?;
     app.press("Last week")?;
-    app.press("Generate reading")?;
+    generate(&mut app)?;
     app.wait_for("text:Last week you spent ¥120.00.")?;
     assert_eq!(model.requests().len(), 1);
     let nsh_core::platform::HttpBody::Bytes(bytes) = &model.requests()[0].body else {
@@ -94,9 +101,28 @@ fn a_reading_cites_app_facts_and_a_written_number_is_rejected() -> Result<(), St
     app.on_dialog(|_| nsh_testing::DialogAnswer::Press("Send".into()));
     app.press("label:Review")?;
     app.press("Last week")?;
-    app.press("Generate reading")?;
+    generate(&mut app)?;
     app.wait_for("text:Code READING-NUMBER")?;
     assert!(!app.shows("text:/You spent 120/"));
+    Ok(())
+}
+
+#[test]
+fn a_gateway_failure_returns_only_the_safe_status_without_retry() -> Result<(), String> {
+    let dir = tempfile::tempdir().unwrap();
+    seeded(dir.path());
+    let model = network(
+        401,
+        json!({"error":{"message":"private fixture credential contents"}}),
+    );
+    let (mut app, _) = start_in(Some(dir.path()), account(true), Some(model.clone()));
+    app.on_dialog(|_| nsh_testing::DialogAnswer::Press("Send".into()));
+    app.press("label:Review")?;
+    app.press("Last week")?;
+    generate(&mut app)?;
+    app.wait_for("text:Code HTTP 401")?;
+    assert_eq!(model.requests().len(), 1);
+    assert!(!app.shows("private fixture credential contents"));
     Ok(())
 }
 

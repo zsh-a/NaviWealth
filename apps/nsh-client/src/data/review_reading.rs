@@ -191,7 +191,7 @@ pub fn generate(key: String, period: String, facts: Vec<Fact>) {
                 Status::Failed {
                     title: title.into(),
                     detail,
-                    code: format!("{failure:?}").chars().take(48).collect(),
+                    code: crate::pages::review::failure::diagnostic_code(&failure),
                     setup: false,
                 }
             }

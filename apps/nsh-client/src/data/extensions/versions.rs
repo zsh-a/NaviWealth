@@ -1,0 +1,507 @@
+//! Reviewed package revisions. The current body and its archived siblings are
+//! switched atomically; data and permission decisions are not version snapshots.
+
+use super::{
+    Activity, Extension, activity_changed, append_audit, clear, current, events, forget_inputs,
+    get, host, invalidate, pairs, persist_enabled, registry, revise, revision, with_db,
+};
+use crate::data::clock;
+use navi_extensions::{CheckedPackage, Dependency, Outputs, Package, Permission, examples};
+use nsh_core::prelude::*;
+use rusqlite::{OptionalExtension, params};
+use std::rc::Rc;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ReviewMode {
+    Install,
+    Update,
+    Rollback,
+}
+
+#[derive(Clone, PartialEq)]
+struct Baseline {
+    package: Rc<Package>,
+    enabled: bool,
+    granted: Vec<Permission>,
+    pair_choices: Vec<(Dependency, bool)>,
+}
+fn baseline(id: &str) -> Option<Baseline> {
+    untracked(|| {
+        get(id).map(|ext| Baseline {
+            pair_choices: pairs::decisions(ext.manifest()),
+            package: ext.package,
+            enabled: ext.enabled,
+            granted: ext.granted,
+        })
+    })
+}
+
+#[derive(Clone, PartialEq)]
+pub struct Prepared {
+    checked: CheckedPackage,
+    mode: ReviewMode,
+    previous: Option<Baseline>,
+    token: (u64, u64),
+}
+
+impl Prepared {
+    pub fn package(&self) -> &Package {
+        self.checked.package()
+    }
+    pub fn previews(&self) -> &[Outputs] {
+        self.checked.previews()
+    }
+    pub fn mode(&self) -> ReviewMode {
+        self.mode
+    }
+    pub fn previous_version(&self) -> Option<&str> {
+        self.previous
+            .as_ref()
+            .map(|p| p.package.manifest.version.as_str())
+    }
+    pub fn added_permissions(&self) -> Vec<Permission> {
+        self.package()
+            .manifest
+            .permissions
+            .iter()
+            .copied()
+            .filter(|p| {
+                self.previous
+                    .as_ref()
+                    .is_none_or(|old| !old.package.manifest.permissions.contains(p))
+            })
+            .collect()
+    }
+    pub fn retained_permissions(&self) -> Vec<(Permission, bool)> {
+        let Some(old) = &self.previous else {
+            return Vec::new();
+        };
+        self.package()
+            .manifest
+            .permissions
+            .iter()
+            .copied()
+            .filter(|p| old.package.manifest.permissions.contains(p))
+            .map(|p| (p, old.granted.contains(&p)))
+            .collect()
+    }
+    pub fn removed_permissions(&self) -> Vec<Permission> {
+        let Some(old) = &self.previous else {
+            return Vec::new();
+        };
+        old.package
+            .manifest
+            .permissions
+            .iter()
+            .copied()
+            .filter(|p| !self.package().manifest.permissions.contains(p))
+            .collect()
+    }
+    pub fn added_pairs(&self) -> Vec<Dependency> {
+        self.package()
+            .manifest
+            .dependencies
+            .iter()
+            .filter(|dep| {
+                self.previous
+                    .as_ref()
+                    .is_none_or(|old| !old.package.manifest.dependencies.contains(dep))
+            })
+            .cloned()
+            .collect()
+    }
+    pub fn retained_pairs(&self) -> Vec<(Dependency, bool)> {
+        self.previous
+            .as_ref()
+            .map(|old| {
+                old.pair_choices
+                    .iter()
+                    .filter(|(dep, _)| self.package().manifest.dependencies.contains(dep))
+                    .cloned()
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+    pub fn removed_pairs(&self) -> Vec<Dependency> {
+        self.previous
+            .as_ref()
+            .map(|old| {
+                old.package
+                    .manifest
+                    .dependencies
+                    .iter()
+                    .filter(|dep| !self.package().manifest.dependencies.contains(dep))
+                    .cloned()
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+    fn still_current(&self) -> bool {
+        let id = &self.package().manifest.id;
+        revision(id) == self.token && baseline(id) == self.previous
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct VersionInfo {
+    pub version: String,
+    pub archived_at_ms: Option<i64>,
+}
+pub fn history(id: &str) -> Vec<VersionInfo> {
+    global::<Activity>().with(|_| ());
+    let mut versions = get(id)
+        .map(|ext| {
+            vec![VersionInfo {
+                version: ext.manifest().version.clone(),
+                archived_at_ms: None,
+            }]
+        })
+        .unwrap_or_default();
+    let archived = with_db(|c| {
+        let mut q = c.prepare("SELECT version,archived_at_ms FROM ext_versions WHERE ext=?1 ORDER BY archived_at_ms DESC,version")?;
+        q.query_map([id], |r| Ok(VersionInfo { version:r.get(0)?, archived_at_ms:Some(r.get(1)?) }))?
+            .collect::<rusqlite::Result<Vec<_>>>()
+    }).unwrap_or_default();
+    versions.extend(archived);
+    versions
+}
+fn archived(id: &str, version: &str) -> Result<Option<Package>, String> {
+    let body: Option<String> = with_db(|c| {
+        c.query_row(
+            "SELECT body FROM ext_versions WHERE ext=?1 AND version=?2",
+            params![id, version],
+            |r| r.get(0),
+        )
+        .optional()
+    })?;
+    body.map(|body| Package::parse(body.as_bytes())).transpose()
+}
+
+fn candidate_allowed(
+    package: &Package,
+    mode: ReviewMode,
+    previous: Option<&Baseline>,
+) -> Result<(), String> {
+    let version = &package.manifest.version;
+    if previous.is_some_and(|old| old.package.manifest.version == *version) {
+        return Err("This version is already active".into());
+    }
+    let saved = archived(&package.manifest.id, version)?;
+    match mode {
+        ReviewMode::Update if saved.is_some() => {
+            Err("This version is already in history; use rollback".into())
+        }
+        ReviewMode::Rollback if saved.as_ref() != Some(package) => {
+            Err("Archived version changed; review again".into())
+        }
+        ReviewMode::Install if saved.as_ref().is_some_and(|old| old != package) => {
+            Err("This version label already belongs to different code".into())
+        }
+        _ => Ok(()),
+    }
+}
+
+async fn review(package: Package, rollback: bool) -> Result<Prepared, String> {
+    let id = &package.manifest.id;
+    let previous = baseline(id);
+    let mode = if rollback {
+        if previous.is_none() {
+            return Err("extension not installed".into());
+        }
+        ReviewMode::Rollback
+    } else if previous.is_some() {
+        ReviewMode::Update
+    } else {
+        ReviewMode::Install
+    };
+    let token = revision(id);
+    events::compatible(&package.manifest)?;
+    pairs::check_candidate(&package.manifest)?;
+    candidate_allowed(&package, mode, previous.as_ref())?;
+    let checked = host()
+        .check(package)
+        .await
+        .ok_or("extension host stopped")?
+        .map_err(|_| "extension contract check failed")?;
+    let prepared = Prepared {
+        checked,
+        mode,
+        previous,
+        token,
+    };
+    if !prepared.still_current() {
+        return Err("Extension changed; review again".into());
+    }
+    Ok(prepared)
+}
+
+pub async fn prepare(bytes: &[u8]) -> Result<Prepared, String> {
+    review(Package::parse(bytes)?, false).await
+}
+pub async fn prepare_rollback(id: &str, version: &str) -> Result<Prepared, String> {
+    let package = archived(id, version)?.ok_or("Archived version not found")?;
+    review(package, true).await
+}
+
+fn bundled_candidate(id: &str) -> Option<Package> {
+    let current = get(id)?;
+    let package = examples::BUILT_INS
+        .into_iter()
+        .map(|bytes| Package::parse(bytes).expect("built-in package"))
+        .find(|p| p.manifest.id == id)?;
+    let installed = semver::Version::parse(&current.manifest().version).ok()?;
+    let offered = semver::Version::parse(&package.manifest.version).ok()?;
+    if offered <= installed || archived(id, &package.manifest.version).ok()?.is_some() {
+        return None;
+    }
+    Some(package)
+}
+pub fn bundled_update(id: &str) -> Option<String> {
+    global::<Activity>().with(|_| ());
+    bundled_candidate(id).map(|p| p.manifest.version)
+}
+pub async fn prepare_bundled(id: &str) -> Result<Prepared, String> {
+    let package = bundled_candidate(id).ok_or("No newer built-in version")?;
+    review(package, false).await
+}
+
+fn sql_package(body: Option<String>) -> rusqlite::Result<Option<Package>> {
+    body.map(|body| Package::parse(body.as_bytes()).map_err(|_| rusqlite::Error::InvalidQuery))
+        .transpose()
+}
+pub(super) fn archive(c: &rusqlite::Connection, package: &Package) -> rusqlite::Result<()> {
+    let body = package
+        .encode()
+        .map_err(|_| rusqlite::Error::InvalidQuery)?;
+    c.execute(
+        "INSERT INTO ext_versions(ext,version,body,archived_at_ms) VALUES(?1,?2,?3,?4)",
+        params![
+            package.manifest.id,
+            package.manifest.version,
+            body,
+            clock::now_ms()
+        ],
+    )?;
+    Ok(())
+}
+
+/// Commit only the exact reviewed package. Added permissions are selections
+/// on this review, never copied from a superseded version's past grants.
+pub async fn commit(prepared: Prepared, added_grants: Vec<Permission>) -> Result<(), String> {
+    commit_with(prepared, added_grants, |_| Ok(()), |_| {}).await
+}
+
+pub async fn commit_pairs(
+    prepared: Prepared,
+    added_grants: Vec<Permission>,
+    added_pairs: Vec<String>,
+) -> Result<(), String> {
+    commit_with_pairs(prepared, added_grants, added_pairs, |_| Ok(()), |_| {}).await
+}
+
+/// The conversation's exact pending package can be settled in the same
+/// transaction as the installation. Other callers supply no completion.
+pub async fn commit_with<T>(
+    prepared: Prepared,
+    added_grants: Vec<Permission>,
+    finish: impl FnOnce(&rusqlite::Connection) -> rusqlite::Result<T>,
+    publish: impl FnOnce(T),
+) -> Result<(), String> {
+    commit_with_pairs(prepared, added_grants, Vec::new(), finish, publish).await
+}
+pub async fn commit_with_pairs<T>(
+    prepared: Prepared,
+    added_grants: Vec<Permission>,
+    added_pairs: Vec<String>,
+    finish: impl FnOnce(&rusqlite::Connection) -> rusqlite::Result<T>,
+    publish: impl FnOnce(T),
+) -> Result<(), String> {
+    let package = prepared.package().clone();
+    let id = package.manifest.id.clone();
+    if !prepared.still_current() {
+        return Err("Extension changed; review again".into());
+    }
+    events::compatible(&package.manifest)?;
+    pairs::check_candidate(&package.manifest)?;
+    candidate_allowed(&package, prepared.mode, prepared.previous.as_ref())?;
+    let allowed = prepared.added_permissions();
+    if added_grants
+        .iter()
+        .enumerate()
+        .any(|(i, p)| !allowed.contains(p) || added_grants[..i].contains(p))
+    {
+        return Err("Invalid permission choices".into());
+    }
+    let retained = prepared.retained_permissions();
+    let allowed_pairs = prepared.added_pairs();
+    if added_pairs.iter().enumerate().any(|(i, id)| {
+        !allowed_pairs.iter().any(|dep| &dep.provider == id)
+            || added_pairs[..i].contains(id)
+            || untracked(|| get(id)).is_none()
+    }) {
+        return Err("Invalid or unavailable dependency grant".into());
+    }
+    let retained_pairs = prepared.retained_pairs();
+    let pair_choices = package
+        .manifest
+        .dependencies
+        .iter()
+        .cloned()
+        .map(|dep| {
+            let granted = added_pairs.contains(&dep.provider)
+                || retained_pairs.iter().any(|(old, on)| old == &dep && *on);
+            (dep, granted)
+        })
+        .collect::<Vec<_>>();
+    let granted: Vec<_> = package
+        .manifest
+        .permissions
+        .iter()
+        .copied()
+        .filter(|p| added_grants.contains(p) || retained.contains(&(*p, true)))
+        .collect();
+    let enabled = prepared.previous.as_ref().is_none_or(|old| old.enabled);
+    let body = package.encode()?;
+    // No new runtime code runs until the transaction commits. A failed
+    // transaction drops this stage, leaving the previous host entry intact.
+    let stage = if enabled {
+        Some(
+            host()
+                .stage(prepared.checked.clone())
+                .map_err(|_| "extension host stopped")?,
+        )
+    } else {
+        None
+    };
+    let written = super::db::with(|c| -> rusqlite::Result<T> {
+        let tx = c.unchecked_transaction()?;
+        let actual = sql_package(
+            tx.query_row("SELECT body FROM ext_packages WHERE ext=?1", [&id], |r| {
+                r.get::<_, Option<String>>(0)
+            })
+            .optional()?
+            .flatten(),
+        )?;
+        if actual.as_ref() != prepared.previous.as_ref().map(|old| old.package.as_ref()) {
+            return Err(rusqlite::Error::InvalidQuery);
+        }
+        if let Some(old) = &prepared.previous {
+            let enabled: bool = tx
+                .query_row("SELECT enabled FROM ext_state WHERE ext=?1", [&id], |r| {
+                    r.get(0)
+                })
+                .optional()?
+                .unwrap_or(false);
+            let mut q =
+                tx.prepare("SELECT permission FROM ext_grants WHERE ext=?1 AND granted=1")?;
+            let keys = q
+                .query_map([&id], |r| r.get::<_, String>(0))?
+                .collect::<rusqlite::Result<Vec<_>>>()?;
+            if enabled != old.enabled
+                || old
+                    .package
+                    .manifest
+                    .permissions
+                    .iter()
+                    .any(|p| keys.iter().any(|k| k == p.key()) != old.granted.contains(p))
+            {
+                return Err(rusqlite::Error::InvalidQuery);
+            }
+            if pairs::decisions_in(&tx,&old.package.manifest)?!=old.pair_choices{return Err(rusqlite::Error::InvalidQuery);}
+        }
+        let target = sql_package(
+            tx.query_row(
+                "SELECT body FROM ext_versions WHERE ext=?1 AND version=?2",
+                params![id, package.manifest.version],
+                |r| r.get(0),
+            )
+            .optional()?,
+        )?;
+        match prepared.mode {
+            ReviewMode::Update if target.is_some() => return Err(rusqlite::Error::InvalidQuery),
+            ReviewMode::Rollback if target.as_ref() != Some(&package) => {
+                return Err(rusqlite::Error::InvalidQuery);
+            }
+            ReviewMode::Install if target.as_ref().is_some_and(|old| old != &package) => {
+                return Err(rusqlite::Error::InvalidQuery);
+            }
+            _ => {}
+        }
+        if let Some(old) = &prepared.previous {
+            archive(&tx, &old.package)?;
+        }
+        if target.is_some() {
+            tx.execute(
+                "DELETE FROM ext_versions WHERE ext=?1 AND version=?2",
+                params![id, package.manifest.version],
+            )?;
+        }
+        tx.execute("INSERT INTO ext_packages VALUES(?1,?2) ON CONFLICT(ext) DO UPDATE SET body=excluded.body",params![id,body])?;
+        tx.execute("DELETE FROM ext_import_hook_batches WHERE ext=?1",[&id])?;
+        tx.execute("INSERT INTO ext_state VALUES(?1,?2) ON CONFLICT(ext) DO UPDATE SET enabled=excluded.enabled",params![id,enabled])?;
+        tx.execute("DELETE FROM ext_grants WHERE ext=?1", [&id])?;
+        for p in &package.manifest.permissions {
+            tx.execute(
+                "INSERT INTO ext_grants VALUES(?1,?2,?3)",
+                params![id, p.key(), granted.contains(p)],
+            )?;
+        }
+        pairs::store_decisions(&tx,&id,&pair_choices)?;
+        append_audit(
+            &tx,
+            &id,
+            match prepared.mode {
+                ReviewMode::Install => "installed",
+                ReviewMode::Update => "updated",
+                ReviewMode::Rollback => "rolled-back",
+            },
+        )?;
+        let completion = finish(&tx)?;
+        tx.commit()?;
+        Ok(completion)
+    }).ok_or("database unavailable")?;
+    let completion = written.map_err(|error| match error {
+        rusqlite::Error::InvalidQuery => "Extension changed; review again".into(),
+        other => other.to_string(),
+    })?;
+
+    revise(&id);
+    forget_inputs(&id);
+    let generation = invalidate(&id);
+    clear(&id);
+    let next = Extension {
+        package: Rc::new(package),
+        enabled,
+        ready: false,
+        granted,
+        check_failed: false,
+    };
+    registry().update(|r| {
+        if let Some(ext) = r.0.iter_mut().find(|ext| ext.manifest().id == id) {
+            *ext = next;
+        } else {
+            r.0.push(next);
+        }
+    });
+    events::invalidate_namespace(&id);
+    activity_changed();
+    publish(completion);
+    if let Some(stage) = stage {
+        let activated = stage.commit().await.is_some_and(|reply| reply.is_ok());
+        if current(&id, generation) {
+            if !activated {
+                let _ = persist_enabled(&id, false);
+            }
+            registry().update(|r| {
+                if let Some(ext) = r.0.iter_mut().find(|ext| ext.manifest().id == id) {
+                    ext.ready = activated;
+                    ext.enabled = activated;
+                    ext.check_failed = !activated;
+                }
+            });
+        }
+    } else {
+        host().remove(&id);
+    }
+    Ok(())
+}

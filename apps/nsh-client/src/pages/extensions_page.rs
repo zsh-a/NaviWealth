@@ -1,102 +1,20 @@
-//! Extensions in Settings (R4, behind the `extensions` feature): each installed extension with
-//! what it may do. Turning one off stops it at once; revoking a permission takes effect on its
-//! next run, which sees only what is granted.
-
-use nsh_base::nav_page;
-use nsh_core::{element::NavPage, prelude::*};
-
+//! Settings → Extensions: owner-reviewed local packages, their permissions and status.
 use super::parts::{status_bar, top_bar};
 use crate::{
     i18n::catalog::copy,
     nav,
     ui::{Type, Typo, color, space},
 };
+use nsh_base::nav_page;
+use nsh_core::{element::NavPage, prelude::*};
 
-#[cfg(feature = "extensions")]
-fn permission_label(p: navi_extensions::Permission) -> &'static str {
-    match p {
-        navi_extensions::Permission::ReadFinance => {
-            copy("Read transactions (recent days only)", "读取交易（仅近期）")
-        }
-        navi_extensions::Permission::PublishFacts => copy(
-            "Publish figures for the Review reading",
-            "为回顾解读提供数字",
-        ),
-    }
-}
-
-#[cfg(feature = "extensions")]
-fn list() -> AnyElement {
-    use crate::{
-        data::extensions,
-        ui::{surface::card, toggle::switch_row},
-    };
-    // Built once: the switches own their state; the registry follows them.
-    dynamic(|| {
-        let installed = untracked(extensions::installed);
-        untracked(move || {
-            if installed.is_empty() {
-                return text(|| copy("No extensions installed", "未安装扩展"))
-                    .typo(Type::Subhead)
-                    .text_color(color::MUTED)
-                    .into_element();
-            }
-            view()
-                .gap_3()
-                .children(installed.into_iter().map(|ext| {
-                    let id = ext.manifest.id.clone();
-                    let enabled = signal(ext.enabled);
-                    let toggle_id = id.clone();
-                    effect(move || {
-                        let on = enabled.get();
-                        if let Err(error) = extensions::set_enabled(&toggle_id, on) {
-                            log::warn!("extensions: could not keep the switch: {error}");
-                        }
-                    });
-                    let grants = ext.manifest.permissions.clone().into_iter().map(|p| {
-                        let on = signal(ext.granted.contains(&p));
-                        let gid = id.clone();
-                        effect(move || {
-                            let granted = on.get();
-                            if let Err(error) = extensions::set_granted(&gid, p, granted) {
-                                log::warn!("extensions: could not keep the grant: {error}");
-                            }
-                        });
-                        switch_row(on, move || permission_label(p).into())
-                    });
-                    card()
-                        .test_id(&format!("extension-{id}"))
-                        .p(px(space::CARD))
-                        .gap_2()
-                        .child(
-                            text(ext.manifest.name.clone())
-                                .typo(Type::Headline)
-                                .text_color(color::INK),
-                        )
-                        .child(switch_row(enabled, || copy("On", "启用").into()))
-                        .child(
-                            text(|| copy("May", "允许"))
-                                .typo(Type::Label)
-                                .text_color(color::MUTED),
-                        )
-                        .children(grants.collect::<Vec<_>>())
-                }))
-                .into_element()
-        })
-    })
-}
-
-#[cfg(not(feature = "extensions"))]
-fn list() -> AnyElement {
-    text(|| copy("Extensions are off in this build.", "此版本未启用扩展。"))
-        .typo(Type::Subhead)
-        .text_color(color::MUTED)
-        .into_element()
-}
-
-pub fn extensions_page() -> NavPage {
+fn page(
+    title: impl Fn() -> SharedString + 'static + Clone,
+    back: impl Fn() + 'static,
+    body: impl IntoElement,
+) -> NavPage {
     nav_page()
-        .title(|| SharedString::from(copy("Extensions", "扩展")))
+        .title(title.clone())
         .header_visible(false)
         .status_bar(status_bar)
         .child(
@@ -104,26 +22,1191 @@ pub fn extensions_page() -> NavPage {
                 .flex_1()
                 .bg(color::CANVAS)
                 .child(crate::ui::surface::light_field())
-                .child(top_bar(|| copy("Extensions", "扩展").into(), nav::pop, None))
+                .child(top_bar(title, back, None))
                 .child(
                     scroll().flex_1().child(
                         view()
                             .px(px(space::GUTTER))
-                            .pt_2()
+                            .pt_3()
                             .pb(move || px(safe_area().bottom.0 + 32.0))
-                            .gap_3()
-                            .child(
-                                text(|| {
-                                    copy(
-                                        "Extensions run on this phone in a sandbox, over only the data you grant. They can show cards and publish figures; they never write your records.",
-                                        "扩展在本机沙箱中运行，只能读取你授权的数据。它们可以显示卡片、提供数字，但从不写入你的记录。",
-                                    )
-                                })
-                                .typo(Type::Subhead)
-                                .text_color(color::BODY),
-                            )
-                            .child(list()),
+                            .gap_4()
+                            .child(body),
                     ),
                 ),
         )
 }
+
+mod enabled {
+    use super::*;
+    use crate::{
+        data::{
+            assistant, clock,
+            extensions::{self, Extension, Prepared, ReviewMode},
+            tasks,
+        },
+        nav::Route,
+        pages::detail_kit,
+        ui::{
+            Btn, Icon, Variant, icon,
+            surface::{card, hairline},
+            toggle::bound_switch,
+        },
+    };
+    use navi_extensions::{Dependency, Limits, Manifest, Permission, Slot, ValueSpec};
+
+    pub(crate) fn permission_label(p: Permission) -> &'static str {
+        match p {
+            Permission::ReadFinance => copy(
+                "Read CNY transactions (recent days only)",
+                "读取人民币交易（仅近期）",
+            ),
+            Permission::PublishFacts => copy(
+                "Publish figures for the Review reading",
+                "为回顾解读提供数字",
+            ),
+            Permission::ReadHealth => copy("Read health summary", "读取健康摘要"),
+            Permission::ReadHoldings => copy("Read selected holding position", "读取当前持仓详情"),
+            Permission::ImportHook => {
+                copy("Check committed statement imports", "检查已确认的账单导入")
+            }
+            Permission::EnrichStatement => copy(
+                "Suggest merchants and categories for statement rows",
+                "为账单行建议商户和类别",
+            ),
+            Permission::AssistantTools => copy(
+                "Allow assistant to call read-only tools",
+                "允许对话调用只读工具",
+            ),
+            Permission::ModelCalls => copy(
+                "Review an event with your model (only when tapped)",
+                "使用你的模型解读事件（仅在你点击时）",
+            ),
+            Permission::ImportFile => copy(
+                "Parse files you pick into statement drafts",
+                "将你选择的文件解析为账单草稿",
+            ),
+            Permission::WriteEvents => copy(
+                "Add own event records (only when tapped)",
+                "新增自有事件记录（仅在你点击时）",
+            ),
+        }
+    }
+    pub(crate) fn slot_label(s: Slot) -> &'static str {
+        match s {
+            Slot::TodayCards => copy("Today cards", "今日卡片"),
+            Slot::TodaySuggestions => copy("Today suggestions", "今日建议"),
+            Slot::ReviewSections => copy("Review sections", "回顾区块"),
+            Slot::AccountDetails => copy("Account details", "账户详情"),
+            Slot::HoldingDetails => copy("Holding details", "持仓详情"),
+            Slot::RecordDetails => copy("Record details", "记录详情"),
+            Slot::Settings => copy("Extension settings", "扩展设置"),
+            Slot::ExtensionPage => copy("Extension page", "扩展页面"),
+        }
+    }
+    fn mounts(manifest: &Manifest, effective_pins: Option<usize>) -> Vec<(String, String)> {
+        let mut rows: Vec<_> = manifest
+            .slots
+            .iter()
+            .map(|s| (slot_label(*s).into(), copy("Declared", "已声明").into()))
+            .collect();
+        if let Some(importer) = &manifest.importer {
+            rows.push((
+                copy("Statement importer", "账单导入器").into(),
+                importer.extensions.join(", "),
+            ));
+        }
+        if manifest.import_committed {
+            rows.push((
+                copy("Import committed hook", "账单确认后检查").into(),
+                copy("Suggestions only", "仅建议").into(),
+            ));
+        }
+        if manifest.statement_enricher {
+            rows.push((
+                copy("Statement enrichment", "账单补全建议").into(),
+                copy("Owner-requested", "由你请求").into(),
+            ));
+        }
+        for tool in &manifest.tools {
+            rows.push((
+                copy("Assistant tool", "对话工具").into(),
+                tool.label.clone(),
+            ));
+        }
+        if manifest.event_review.is_some() {
+            rows.push((
+                copy("Event detail model review", "事件详情 AI 解读").into(),
+                copy("Owner-tapped", "由你点击").into(),
+            ));
+        }
+        if !manifest.record_kinds.is_empty() || manifest.owner_defined_kinds {
+            rows.push((
+                copy("Record kinds", "记录类型").into(),
+                if manifest.owner_defined_kinds {
+                    copy("Owner-managed", "可管理").into()
+                } else {
+                    manifest.record_kinds.len().to_string()
+                },
+            ));
+            let pinned = effective_pins.unwrap_or_else(|| {
+                manifest
+                    .record_kinds
+                    .iter()
+                    .filter(|kind| kind.pinned)
+                    .count()
+            });
+            if pinned > 0 {
+                rows.push((
+                    copy("Today quick log", "今日快捷记录").into(),
+                    pinned.to_string(),
+                ));
+            }
+            rows.push((
+                copy("Review sections", "回顾区块").into(),
+                copy("Declared", "已声明").into(),
+            ));
+        }
+        rows
+    }
+    fn kind_value(value: &ValueSpec) -> String {
+        match value {
+            ValueSpec::Occurrence => copy("Occurrence", "发生").into(),
+            ValueSpec::Quantity { unit, step } => format!("+{step} {unit}"),
+            ValueSpec::Scale => copy("Scale 1–5", "程度 1–5").into(),
+            ValueSpec::Duration { step_minutes } => {
+                format!("+{step_minutes} {}", copy("min", "分"))
+            }
+        }
+    }
+    fn kind_rows(manifest: &Manifest) -> Vec<(String, String)> {
+        manifest
+            .record_kinds
+            .iter()
+            .map(|kind| (kind.name.clone(), kind_value(&kind.value)))
+            .collect()
+    }
+    fn note(text_: &'static str) -> impl IntoElement {
+        view()
+            .flex_row()
+            .gap_2()
+            .items_start()
+            .child(icon(Icon::Lock, 16.0, color::MUTED))
+            .child(
+                text(text_)
+                    .typo(Type::Subhead)
+                    .text_color(color::BODY)
+                    .flex_1(),
+            )
+    }
+    fn error_line(error: Signal<Option<String>>) -> impl IntoElement {
+        when(
+            move || error.get().is_some(),
+            move || {
+                text(move || error.get().unwrap_or_default())
+                    .typo(Type::Subhead)
+                    .text_color(color::DANGER)
+            },
+        )
+    }
+    fn set_enabled(id: String, value: bool, busy: Signal<bool>, error: Signal<Option<String>>) {
+        if busy.get_untracked() {
+            return;
+        }
+        busy.set(true);
+        error.set(None);
+        tasks::spawn_app(async move {
+            if let Err(e) = extensions::set_enabled(&id, value).await {
+                error.try_set(Some(e));
+            }
+            busy.try_set(false);
+        });
+    }
+    fn status(ext: &Extension) -> &'static str {
+        if ext.check_failed {
+            copy("Contract check failed", "契约检查未通过")
+        } else if !ext.enabled {
+            copy("Disabled", "已停用")
+        } else if !ext.ready {
+            copy("Checking…", "正在检查…")
+        } else if !extensions::dependencies_available(&ext.manifest().id) {
+            copy("Waiting for dependency", "等待依赖扩展")
+        } else {
+            copy("Running", "运行中")
+        }
+    }
+    fn management(busy: Signal<bool>, error: Signal<Option<String>>) -> AnyElement {
+        view()
+            .gap_2()
+            .child(when(
+                || extensions::installed().is_empty(),
+                || {
+                    text(copy("No extensions installed", "未安装扩展"))
+                        .typo(Type::Body)
+                        .text_color(color::MUTED)
+                },
+            ))
+            .child(when(
+                || !extensions::installed().is_empty(),
+                move || {
+                    view()
+                        .gap_2()
+                        .child(
+                            text(|| {
+                                format!(
+                                    "{} · {}",
+                                    copy("Installed", "已安装"),
+                                    extensions::installed().len()
+                                )
+                            })
+                            .typo(Type::Subhead)
+                            .text_color(color::MUTED),
+                        )
+                        .child(card().px(px(space::CARD)).child(each(
+                            extensions::installed,
+                            |ext| ext.manifest().id.clone(),
+                            move |ext, index| {
+                                let id = ext.get_untracked().manifest().id.clone();
+                                let detail_id = id.clone();
+                                view()
+                                    .child(when(move || index.get() > 0, || hairline(0.0)))
+                                    .child(
+                                        view()
+                                            .test_id(&format!("extension-{id}"))
+                                            .flex_row()
+                                            .items_center()
+                                            .gap_2()
+                                            .min_h(px(66.0))
+                                            .child(
+                                                nsh_base::button()
+                                                    .on_press(move || {
+                                                        nav::push(Route::ExtensionDetail(
+                                                            detail_id.clone(),
+                                                        ))
+                                                    })
+                                                    .flex_1()
+                                                    .min_w(px(0.0))
+                                                    .min_h(px(56.0))
+                                                    .flex_row()
+                                                    .items_center()
+                                                    .gap_3()
+                                                    .child(
+                                                        crate::ui::material::glass_card(
+                                                            view()
+                                                                .size(px(36.0))
+                                                                .rounded_full()
+                                                                .items_center()
+                                                                .justify_center()
+                                                                .flex_shrink_0(),
+                                                        )
+                                                        .child(icon(Icon::Chip, 18.0, color::INK)),
+                                                    )
+                                                    .child(
+                                                        view()
+                                                            .flex_1()
+                                                            .min_w(px(0.0))
+                                                            .gap_1()
+                                                            .child(
+                                                                text(move || {
+                                                                    ext.with(|e| {
+                                                                        e.manifest().name.clone()
+                                                                    })
+                                                                })
+                                                                .typo(Type::Body)
+                                                                .text_color(color::INK),
+                                                            )
+                                                            .child(
+                                                                text(move || {
+                                                                    ext.with(|e| {
+                                                                        format!(
+                                                                            "v{} · {}",
+                                                                            e.manifest().version,
+                                                                            status(e)
+                                                                        )
+                                                                    })
+                                                                })
+                                                                .typo(Type::Caption)
+                                                                .text_color(color::MUTED),
+                                                            ),
+                                                    ),
+                                            )
+                                            .child(view().w(px(86.0)).flex_shrink_0().child(
+                                                bound_switch(
+                                                    move || ext.with(|e| e.enabled),
+                                                    move |on| {
+                                                        set_enabled(id.clone(), on, busy, error)
+                                                    },
+                                                    || copy("On", "启用").into(),
+                                                ),
+                                            )),
+                                    )
+                            },
+                        )))
+                },
+            ))
+            .into_element()
+    }
+
+    #[derive(Clone, Copy)]
+    struct ReviewUi {
+        prepared: Signal<Option<Prepared>>,
+        selected: Signal<Vec<Permission>>,
+        selected_pairs: Signal<Vec<String>>,
+        busy: Signal<bool>,
+        error: Signal<Option<String>>,
+        code: Signal<bool>,
+    }
+    impl ReviewUi {
+        fn new() -> Self {
+            Self {
+                prepared: signal(None),
+                selected: signal(Vec::new()),
+                selected_pairs: signal(Vec::new()),
+                busy: signal(false),
+                error: signal(None),
+                code: signal(false),
+            }
+        }
+        fn begin(self) -> bool {
+            if self.busy.get_untracked() {
+                return false;
+            }
+            self.busy.set(true);
+            self.error.set(None);
+            self.code.set(false);
+            true
+        }
+        fn checked(self, result: Result<Prepared, String>) {
+            match result {
+                Ok(review) => {
+                    self.selected_pairs.try_set(Vec::new());
+                    self.selected
+                        .try_set(if review.mode() == ReviewMode::Install {
+                            review
+                                .added_permissions()
+                                .into_iter()
+                                .filter(|p| extensions::default_install_grant(*p))
+                                .collect()
+                        } else {
+                            Vec::new()
+                        });
+                    self.prepared.try_set(Some(review));
+                }
+                Err(error) => {
+                    self.error.try_set(Some(error));
+                }
+            }
+            self.busy.try_set(false);
+        }
+        fn pick(self, expected: Option<String>) {
+            if !self.begin() {
+                return;
+            }
+            spawn(async move {
+                let request = nsh_core::picker::FilePickRequest::default().filter(
+                    nsh_core::file_dialog::FileFilter::new("NaviWealth extension", ["nwx"]),
+                );
+                let Some(file) = pick_files(request).await.into_iter().next() else {
+                    self.busy.try_set(false);
+                    return;
+                };
+                let result = extensions::prepare(file.data.bytes()).await.and_then(|p| {
+                    if expected
+                        .as_ref()
+                        .is_some_and(|id| *id != p.package().manifest.id)
+                    {
+                        Err(copy(
+                            "Choose a package for this extension",
+                            "请选择此扩展的版本包",
+                        )
+                        .into())
+                    } else {
+                        Ok(p)
+                    }
+                });
+                self.checked(result);
+            });
+        }
+        fn bundled(self, id: String) {
+            if self.begin() {
+                spawn(async move {
+                    self.checked(extensions::prepare_bundled(&id).await);
+                });
+            }
+        }
+        fn rollback(self, id: String, version: String) {
+            if self.begin() {
+                spawn(async move {
+                    self.checked(extensions::prepare_rollback(&id, &version).await);
+                });
+            }
+        }
+        fn cancel(self) {
+            self.prepared.set(None);
+            self.error.set(None);
+        }
+        fn back(self) {
+            if self.busy.get_untracked() {
+                return;
+            }
+            if self.prepared.get_untracked().is_some() {
+                self.cancel();
+            } else {
+                nav::pop();
+            }
+        }
+        fn title(self) -> Option<&'static str> {
+            self.prepared.with(|p| {
+                p.as_ref().map(|p| match p.mode() {
+                    ReviewMode::Install => copy("Review extension", "审查扩展"),
+                    ReviewMode::Update => copy("Review update", "审查更新"),
+                    ReviewMode::Rollback => copy("Review rollback", "审查回滚"),
+                })
+            })
+        }
+    }
+
+    pub fn management_page() -> NavPage {
+        let ui = ReviewUi::new();
+        page(move || ui.title().unwrap_or_else(|| copy("Extensions", "扩展")).into(),
+            move || ui.back(),
+            view().gap_4().child(error_line(ui.error)).child(dynamic(move || {
+                if let Some(p) = ui.prepared.get() { return install_review(p, ui, None); }
+                view().gap_4()
+                    .child(note(copy("Extensions run in a sandbox on this phone. They only get the data you grant and cannot change core records directly.", "扩展在本机沙箱中运行，只能获取你授权的数据，不能直接修改核心记录。")))
+                    .child(management(ui.busy, ui.error))
+                    .child(Btn::primary().icon(Icon::Conversation).label(||copy("Create with AI","用 AI 制作").into()).disabled(move||ui.busy.get()).on_press(||crate::pages::assistant::ask(copy("Create an extension that ","制作一个扩展，用来"))))
+                    .child(Btn::secondary().icon(Icon::Archive).label(|| copy("Import from file", "从文件导入").into()).busy(move || ui.busy.get()).on_press(move || ui.pick(None))).into_element()
+            })))
+    }
+
+    fn permission_choices(added: Vec<Permission>, selected: Signal<Vec<Permission>>) -> AnyElement {
+        detail_kit::group(
+            copy("New permissions", "新增权限"),
+            view()
+                .gap_2()
+                .child(
+                    text(copy(
+                        "Turn on only the capabilities you want to grant. They are off by default.",
+                        "只开启你愿意授予的新权限，默认关闭。",
+                    ))
+                    .typo(Type::Subhead)
+                    .text_color(color::MUTED)
+                    .py_2(),
+                )
+                .children(added.into_iter().map(move |p| {
+                    view()
+                        .child(hairline(0.0))
+                        .child(bound_switch(
+                            move || selected.with(|values| values.contains(&p)),
+                            move |on| {
+                                selected.update(|values| {
+                                    values.retain(|old| *old != p);
+                                    if on {
+                                        values.push(p);
+                                    }
+                                })
+                            },
+                            move || permission_label(p).into(),
+                        ))
+                        .children((p == Permission::AssistantTools).then(assistant_tool_disclosure))
+                })),
+        )
+        .into_element()
+    }
+    fn assistant_tool_disclosure() -> impl IntoElement {
+        text(copy("Read-only tool results and granted Today published facts can go to your configured model during the conversation you requested.","在你请求的对话中，只读工具结果及获准公开的今日事实可能发送给你配置的模型。")).typo(Type::Subhead).text_color(color::MUTED)
+    }
+    fn permission_review(p: &Prepared, selected: Signal<Vec<Permission>>) -> AnyElement {
+        if p.mode() == ReviewMode::Install {
+            let (base, optional): (Vec<_>, Vec<_>) = p
+                .added_permissions()
+                .into_iter()
+                .partition(|p| extensions::default_install_grant(*p));
+            return view()
+                .gap_4()
+                .child(detail_kit::facts(
+                    copy("Permissions to grant", "将授予的权限"),
+                    base.into_iter()
+                        .map(|p| (permission_label(p).into(), copy("Allow", "允许").into()))
+                        .chain([(
+                            copy("Private storage", "自有数据空间").into(),
+                            copy("Always available", "始终开启").into(),
+                        )])
+                        .collect(),
+                ))
+                .children((!optional.is_empty()).then(|| permission_choices(optional, selected)))
+                .into_element();
+        }
+        let retained = p.retained_permissions();
+        let removed = p.removed_permissions();
+        let added = p.added_permissions();
+        view()
+            .gap_4()
+            .children((!retained.is_empty()).then(|| {
+                detail_kit::facts(
+                    copy("Existing permissions", "已有权限"),
+                    retained
+                        .into_iter()
+                        .map(|(p, on)| {
+                            (
+                                permission_label(p).into(),
+                                if on {
+                                    copy("Keep allowed", "继续允许").into()
+                                } else {
+                                    copy("Keep revoked", "继续撤销").into()
+                                },
+                            )
+                        })
+                        .collect(),
+                )
+            }))
+            .children((!removed.is_empty()).then(|| {
+                detail_kit::facts(
+                    copy("Removed permissions", "移除权限"),
+                    removed
+                        .into_iter()
+                        .map(|p| {
+                            (
+                                permission_label(p).into(),
+                                copy("No access", "不再访问").into(),
+                            )
+                        })
+                        .collect(),
+                )
+            }))
+            .children((!added.is_empty()).then(|| permission_choices(added, selected)))
+            .into_element()
+    }
+
+    fn extension_name(id: &str) -> String {
+        extensions::get(id)
+            .map(|ext| ext.manifest().name.clone())
+            .unwrap_or_else(|| id.to_owned())
+    }
+    fn read_label(dep: &Dependency) -> String {
+        format!(
+            "{} {}",
+            copy("Read from", "读取自"),
+            extension_name(&dep.provider)
+        )
+    }
+    fn pair_scope(dep: &Dependency) -> String {
+        let mut labels = Vec::new();
+        if !dep.facts.is_empty() {
+            labels.push(format!(
+                "{}: {}",
+                copy("Published facts", "公开事实"),
+                dep.facts.join(", ")
+            ));
+        }
+        if let Some(days) = dep.events_days {
+            labels.push(format!(
+                "{}: {} · {}",
+                copy("Record kinds", "记录类型"),
+                dep.record_kinds.join(", "),
+                if days == 1 {
+                    copy("Today only", "仅今日").into()
+                } else {
+                    format!("{} {days} {}", copy("Last", "最近"), copy("days", "天"))
+                }
+            ));
+        }
+        labels.join(" · ")
+    }
+    fn pair_review(p: &Prepared, selected: Signal<Vec<String>>) -> AnyElement {
+        let kept = p.retained_pairs();
+        let removed = p.removed_pairs();
+        let added = p.added_pairs();
+        view().gap_4()
+            .children((!kept.is_empty()).then(||detail_kit::facts(copy("Existing shared access","已有共享授权"),kept.into_iter().map(|(dep,on)|(format!("{} · {}",read_label(&dep),pair_scope(&dep)),if on{copy("Keep allowed","继续允许").into()}else{copy("Keep revoked","继续撤销").into()})).collect())))
+            .children((!removed.is_empty()).then(||detail_kit::facts(copy("Removed shared access","移除共享授权"),removed.into_iter().map(|dep|(format!("{} · {}",read_label(&dep),pair_scope(&dep)),copy("No access","不再访问").into())).collect())))
+            .children((!added.is_empty()).then(||detail_kit::group(copy("New shared access","新增共享授权"),view().gap_2()
+                .child(text(copy("Only explicitly selected extension pairs can share these named data. Disabled by default.","仅你明确选择的扩展对可共享这些指定数据，默认关闭。")).typo(Type::Subhead).text_color(color::MUTED))
+                .children(added.into_iter().map(move|dep|{
+                    let provider=dep.provider.clone();let read=provider.clone();let write=provider.clone();let label=read_label(&dep);
+                    view().gap_1().child(hairline(0.0)).child(if extensions::get(&provider).is_some(){bound_switch(move||selected.with(|values|values.contains(&read)),move|on|selected.update(|values|{values.retain(|old|old!=&write);if on{values.push(write.clone());}}),move||label.clone().into()).into_element()}else{text(format!("{label} · {}",copy("Provider not installed","未安装提供方"))).typo(Type::Body).text_color(color::MUTED).into_element()}).child(text(pair_scope(&dep)).typo(Type::Subhead).text_color(color::MUTED))
+                })))))
+            .into_element()
+    }
+    fn pair_section(id: &str, error: Signal<Option<String>>) -> Option<AnyElement> {
+        let rows = extensions::outgoing_pairs(id)
+            .into_iter()
+            .map(|pair| (false, pair))
+            .chain(
+                extensions::incoming_pairs(id)
+                    .into_iter()
+                    .map(|pair| (true, pair)),
+            )
+            .collect::<Vec<_>>();
+        if rows.is_empty() {
+            return None;
+        }
+        Some(
+            detail_kit::group(
+                copy("Shared access", "共享授权"),
+                view().gap_2().children(rows.into_iter().enumerate().map(
+                    move |(index, (incoming, pair))| {
+                        let dep = pair.dependency;
+                        let reader = pair.reader;
+                        let label = if incoming {
+                            format!(
+                                "{} {} {}",
+                                copy("Allow", "允许"),
+                                extension_name(&reader),
+                                copy("to read", "读取")
+                            )
+                        } else {
+                            read_label(&dep)
+                        };
+                        let read_reader = reader.clone();
+                        let read_dep = dep.clone();
+                        let write_dep = dep.clone();
+                        let available = extensions::get(&dep.provider).is_some();
+                        view()
+                            .gap_1()
+                            .children((index > 0).then(|| hairline(0.0)))
+                            .child(if available {
+                                bound_switch(
+                                    move || {
+                                        extensions::outgoing_pairs(&read_reader)
+                                            .iter()
+                                            .any(|pair| pair.dependency == read_dep && pair.granted)
+                                    },
+                                    move |on| {
+                                        if let Err(problem) =
+                                            extensions::set_pair_granted(&reader, &write_dep, on)
+                                        {
+                                            error.set(Some(problem));
+                                        }
+                                    },
+                                    move || label.clone().into(),
+                                )
+                                .into_element()
+                            } else {
+                                text(format!(
+                                    "{label} · {}",
+                                    copy("Provider not installed", "未安装提供方")
+                                ))
+                                .typo(Type::Body)
+                                .text_color(color::MUTED)
+                                .into_element()
+                            })
+                            .child(
+                                text(pair_scope(&dep))
+                                    .typo(Type::Subhead)
+                                    .text_color(color::MUTED),
+                            )
+                    },
+                )),
+            )
+            .into_element(),
+        )
+    }
+
+    fn install_review(
+        p: Prepared,
+        ui: ReviewUi,
+        proposal: Option<assistant::ExtensionProposalTarget>,
+    ) -> AnyElement {
+        let package = p.package();
+        let manifest = &package.manifest;
+        let manifest_json = serde_json::to_string_pretty(manifest).unwrap_or_default();
+        let script = package.script.clone();
+        let preview_views: Vec<_> = p
+            .previews()
+            .iter()
+            .flat_map(|o| o.views.iter().map(|v| v.view.clone()))
+            .collect();
+        let preview_suggestions: Vec<_> = p
+            .previews()
+            .iter()
+            .flat_map(|out| out.suggestions.iter().cloned())
+            .collect();
+        let import_samples = package
+            .import_samples
+            .iter()
+            .map(|sample| {
+                format!(
+                    "{} · {} {} · {} {}",
+                    sample.file.name,
+                    sample.expected.rows.len(),
+                    copy("rows", "行"),
+                    sample.expected.issues.len(),
+                    copy("issues", "问题")
+                )
+            })
+            .collect::<Vec<_>>();
+        let action_samples = package
+            .hook_samples
+            .iter()
+            .flat_map(|sample| {
+                sample.expected.suggestions.iter().map(|suggestion| {
+                    format!(
+                        "{} · {} · {}",
+                        copy("Import suggestion", "账单建议"),
+                        suggestion.title,
+                        suggestion.subtitle
+                    )
+                })
+            })
+            .chain(package.enrichment_samples.iter().flat_map(|sample| {
+                sample.expected.suggestions.iter().map(|suggestion| {
+                    format!(
+                        "{} · {}",
+                        copy("Statement suggestion", "账单补全"),
+                        [
+                            suggestion.payee.as_deref(),
+                            suggestion.category_hint.as_deref(),
+                            Some(suggestion.reason.as_str())
+                        ]
+                        .into_iter()
+                        .flatten()
+                        .collect::<Vec<_>>()
+                        .join(" · ")
+                    )
+                })
+            }))
+            .chain(package.tool_samples.iter().map(|sample| {
+                let figures = sample
+                    .expected
+                    .facts
+                    .iter()
+                    .map(|fact| {
+                        let value = match fact.unit {
+                            navi_extensions::FactUnit::CnyMinor => crate::ui::currency::format(
+                                fact.value,
+                                navi_finance::currency::Currency::CNY,
+                            ),
+                            navi_extensions::FactUnit::Count => fact.value.to_string(),
+                            navi_extensions::FactUnit::Milligrams => format!("{} mg", fact.value),
+                            navi_extensions::FactUnit::MilligramsPerCup => {
+                                format!("{} mg/{}", fact.value, copy("cup", "杯"))
+                            }
+                        };
+                        format!("{}: {value}", fact.label)
+                    })
+                    .collect::<Vec<_>>()
+                    .join("\n");
+                format!(
+                    "{} · {}\n{}{}{}",
+                    copy("Assistant tool", "对话工具"),
+                    sample.tool_id,
+                    sample.expected.text,
+                    if figures.is_empty() { "" } else { "\n" },
+                    figures
+                )
+            }))
+            .collect::<Vec<_>>();
+        let subtitle = p
+            .previous_version()
+            .map(|old| format!("v{old} → v{}", manifest.version))
+            .unwrap_or_else(|| {
+                format!(
+                    "v{} · {}",
+                    manifest.version,
+                    if proposal.is_some() {
+                        copy("AI-generated proposal", "AI 生成提案")
+                    } else {
+                        copy("Imported package", "外来扩展")
+                    }
+                )
+            });
+        let mode = p.mode();
+        let permission_body = permission_review(&p, ui.selected);
+        let pair_body = pair_review(&p, ui.selected_pairs);
+        let reviewed = p.clone();
+        let cancel_proposal = proposal.is_some();
+        view().gap_4()
+            .child(detail_kit::identity(Icon::Chip, manifest.name.clone(), subtitle))
+            .child(note(if mode == ReviewMode::Install {
+                copy("Package code is untrusted. Install only if you approve its code and choose its access. The checked preview uses sample data, never your records.", "扩展代码按不可信处理。请确认代码并选择允许的权限后再安装。检查使用包内示例数据，并未读取你的记录。")
+            } else {
+                copy("The candidate was checked only on sample data. Your current version, storage and records stay unchanged until you confirm. Revoked permissions stay off; new ones are optional.", "候选版本只使用示例数据检查。确认前当前版本、存储和记录不会更改。已撤销的权限继续关闭；新权限由你选择。")
+            }))
+            .child(detail_kit::facts(copy("Mounts", "挂载位置"), mounts(manifest, None)))
+            .children((!manifest.record_kinds.is_empty()).then(|| detail_kit::facts(copy("Record kinds", "记录类型"), kind_rows(manifest))))
+            .child(permission_body)
+            .child(pair_body)
+            .child(detail_kit::facts(copy("Compatibility and tests", "兼容与测试"), vec![(copy("Host API", "宿主 API").into(), format!("v{}", manifest.api)), (copy("Contract check", "契约检查").into(), copy("Passed", "通过").into())]))
+            .children((!preview_views.is_empty() || !preview_suggestions.is_empty() || !import_samples.is_empty() || !action_samples.is_empty()).then(|| detail_kit::group(copy("Preview · sample data", "预览 · 示例数据"), view().gap_3().children(preview_views.iter().map(crate::ui::ext_view::render)).children(preview_suggestions.into_iter().map(|item|view().gap_1().child(text(item.title).typo(Type::Body).text_color(color::INK)).child(text(item.subtitle).typo(Type::Subhead).text_color(color::MUTED)))).children(import_samples.into_iter().chain(action_samples).map(|sample|text(sample).typo(Type::Subhead).text_color(color::BODY))))))
+            .child(Btn::tonal().label(move || if ui.code.get() { copy("Hide manifest and code", "收起清单与代码").into() } else { copy("View manifest and code", "查看清单与代码").into() }).on_press(move || ui.code.update(|v| *v = !*v)))
+            .child(when(move || ui.code.get(), move || card().p(px(space::CARD)).gap_3().child(text(manifest_json.clone()).typo(Type::Caption).text_color(color::BODY)).child(hairline(0.0)).child(text(script.clone()).typo(Type::Caption).text_color(color::BODY))))
+            .child(Btn::primary().label(move || match mode { ReviewMode::Install => copy("Install and enable", "安装并启用"), ReviewMode::Update => copy("Apply update", "确认更新"), ReviewMode::Rollback => copy("Apply rollback", "确认回滚") }.into()).busy(move || ui.busy.get()).on_press(move || {
+                if ui.busy.get_untracked() { return; }
+                ui.busy.set(true); ui.error.set(None);
+                let reviewed = reviewed.clone();
+                let selected = ui.selected.get_untracked();
+                let selected_pairs=ui.selected_pairs.get_untracked();
+                let target=proposal.clone();
+                tasks::spawn_app(async move {
+                    let result=if let Some(target)=&target {extensions::commit_with_pairs(reviewed,selected,selected_pairs,|tx|assistant::finish_extension_in_transaction(tx,target),assistant::publish_extension_completion).await} else {extensions::commit_pairs(reviewed, selected,selected_pairs).await};
+                    match result {
+                        Ok(()) => { ui.prepared.try_set(None); if let Some(target)=target && nav::open().last()==Some(&Route::ExtensionProposal{session_id:target.session_id,proposal_id:target.proposal_id}) {nav::pop();} }
+                        Err(e) => { ui.error.try_set(Some(e)); }
+                    }
+                    ui.busy.try_set(false);
+                });
+            }))
+            .child(Btn::ghost().label(|| copy("Cancel", "取消").into()).disabled(move || ui.busy.get()).on_press(move || if cancel_proposal{nav::pop()}else{ui.cancel()}))
+            .into_element()
+    }
+
+    fn detail_body(
+        ext: Extension,
+        ui: ReviewUi,
+        export_status: Signal<Option<crate::pages::extension_export::ExportStatus>>,
+    ) -> AnyElement {
+        let busy = ui.busy;
+        let error = ui.error;
+        let manifest = ext.manifest();
+        let id = manifest.id.clone();
+        let toggle_id = id.clone();
+        let uninstall_id = id.clone();
+        let update_id = id.clone();
+        let ai_id = id.clone();
+        let ai_version = manifest.version.clone();
+        let bundled_id = id.clone();
+        let manage_id = id.clone();
+        let version_id = id.clone();
+        let enabled = ext.enabled;
+        let limits = Limits::default();
+        let kinds = extensions::package_kinds(&id);
+        let pinned = kinds
+            .iter()
+            .filter(|kind| kind.kind.pinned && !kind.archived)
+            .count();
+        let current_kind_rows: Vec<_> = kinds
+            .into_iter()
+            .map(|kind| {
+                let mut value = kind_value(&kind.kind.value);
+                if kind.archived {
+                    value.push_str(" · ");
+                    value.push_str(copy("Archived", "已归档"));
+                }
+                (kind.kind.name, value)
+            })
+            .collect();
+        let permissions = manifest
+            .permissions
+            .iter()
+            .copied()
+            .map(|p| {
+                let read_id = id.clone();
+                let write_id = id.clone();
+                view()
+                    .child(hairline(0.0))
+                    .child(bound_switch(
+                        move || extensions::get(&read_id).is_some_and(|e| e.granted.contains(&p)),
+                        move |on| {
+                            if let Err(e) = extensions::set_granted(&write_id, p, on) {
+                                error.set(Some(e));
+                            }
+                        },
+                        move || permission_label(p).into(),
+                    ))
+                    .children((p == Permission::AssistantTools).then(assistant_tool_disclosure))
+            })
+            .collect::<Vec<_>>();
+        let today = clock::today();
+        let fact_rows = extensions::facts()
+            .into_iter()
+            .chain(extensions::event_facts(today.plus_days(-6), today, true))
+            .filter(|(x, _, _)| x == &id)
+            .map(|(_, _, fact)| (fact.label, copy("Review may cite", "回顾解读可引用").into()))
+            .collect::<Vec<_>>();
+        let audits = extensions::recent(&id)
+            .into_iter()
+            .map(|(ms, event)| {
+                (
+                    audit_label(&event).into(),
+                    format!("{} {}", clock::day_of(ms), clock::time_label(ms)),
+                )
+            })
+            .collect::<Vec<_>>();
+        let count = extensions::record_count(&id);
+        let mut data_rows = vec![(
+            copy("Private storage", "自有数据空间").into(),
+            format!("{} B", extensions::storage_bytes(&id)),
+        )];
+        if count > 0 || !manifest.record_kinds.is_empty() || manifest.owner_defined_kinds {
+            data_rows.push((copy("Event records", "事件记录").into(), count.to_string()));
+        }
+        data_rows.push((
+            copy("Encrypted backup", "加密备份").into(),
+            copy("Included", "已包含").into(),
+        ));
+        view().gap_4().child(detail_kit::identity(Icon::Chip, manifest.name.clone(), format!("v{} · {}", manifest.version, copy("Local package", "本地扩展"))))
+            .child(text(status(&ext)).typo(Type::Title).text_color(if ext.ready && extensions::dependencies_available(&id) { color::POSITIVE } else if ext.check_failed { color::DANGER } else { color::INK }))
+            .child(view().flex_row().flex_wrap().gap_2()
+                .child(Btn::secondary().icon(if enabled { Icon::Close } else { Icon::Check }).label(move || if enabled { copy("Disable", "停用").into() } else { copy("Enable", "启用").into() }).busy(move || busy.get()).on_press(move || set_enabled(toggle_id.clone(), !enabled, busy, error)))
+                .child(Btn::secondary().icon(Icon::Archive).label(|| copy("Update from file", "从文件更新").into()).disabled(move || busy.get()).on_press(move || ui.pick(Some(update_id.clone())))))
+            .child(Btn::tonal().icon(Icon::Conversation).label(||copy("Edit with AI","用 AI 修改").into()).on_press(move||crate::pages::assistant::ask(&format!("{} {ai_id} v{ai_version}. ",copy("Revise extension", "修改扩展")))))
+            .children((ext.ready && extensions::dependencies_available(&id) && manifest.slots.contains(&Slot::ExtensionPage)).then(||{let page_id=id.clone();Btn::tonal().label(||copy("Open extension page","打开扩展页面").into()).on_press(move||nav::push(Route::ExtensionPage(page_id.clone())))}))
+            .children(extensions::bundled_update(&id).map(|version| view().gap_2()
+                .child(text(format!("{} · v{version}", copy("Built-in update available", "有内置更新"))).typo(Type::Subhead).text_color(color::MUTED))
+                .child(Btn::tonal().label(|| copy("Review built-in update", "审查内置更新").into()).busy(move || busy.get()).on_press(move || ui.bundled(bundled_id.clone())))))
+            .child(detail_kit::facts(copy("Mounts", "挂载位置"), mounts(manifest, Some(pinned))))
+            .children((!current_kind_rows.is_empty()).then(|| detail_kit::facts(copy("Record kinds", "记录类型"), current_kind_rows)))
+            .children(manifest.owner_defined_kinds.then(|| Btn::secondary()
+                .label(|| copy("Manage event kinds", "管理事件类型").into())
+                .disabled(move || busy.get() || !extensions::can_manage_kinds(&manage_id))
+                .on_press({ let id = id.clone(); move || crate::ui::ext_view::manage_event_kinds(id.clone()) })))
+            .child(detail_kit::group(copy("Permissions", "权限"), view().child(view().min_h(px(52.0)).flex_row().justify_between().items_center().child(text(copy("Private storage", "自有数据空间")).typo(Type::Body).text_color(color::INK)).child(text(copy("Always on", "始终开启")).typo(Type::Subhead).text_color(color::MUTED))).children(permissions)))
+            .children(pair_section(&id,error))
+            .children((!fact_rows.is_empty()).then(|| detail_kit::facts(copy("Published facts", "公开的事实"), fact_rows)))
+            .child(detail_kit::facts(copy("Compatibility and tests", "兼容与测试"), vec![(copy("Host API", "宿主 API").into(), format!("v{}", manifest.api)), (copy("Contract check", "契约检查").into(), if ext.check_failed { copy("Failed", "未通过").into() } else if ext.ready { copy("Passed", "通过").into() } else { copy("Checked on enabling", "启用时检查").into() })]))
+            .children((!manifest.slots.is_empty() || manifest.importer.is_some() || manifest.import_committed || manifest.statement_enricher || !manifest.tools.is_empty()).then(|| detail_kit::facts(copy("Budget", "预算"), vec![(copy("Time per call", "单次运行时间").into(), format!("{} ms", limits.run_budget.as_millis())), (copy("Memory", "内存").into(), format!("{} MB", limits.memory_bytes / (1024 * 1024)))])))
+            .children(manifest.slots.contains(&Slot::Settings).then(||crate::ui::ext_view::mounted_slot(Slot::Settings,||navi_extensions::Scope::Settings,Some(id.clone()))))
+            .child(version_history(version_id, ui))
+            .children((!audits.is_empty()).then(|| detail_kit::facts(copy("Recent activity", "最近调用"), audits)))
+            .child(detail_kit::facts(copy("Data", "数据"), data_rows))
+            .child(crate::pages::extension_export::action(id.clone(), busy, error, export_status))
+            .child(Btn::new(Variant::Danger).label(|| copy("Uninstall extension", "卸载扩展").into()).disabled(move || busy.get()).on_press(move || {
+                let id = uninstall_id.clone();
+                let dialog = nsh_base::alert_dialog().title(copy("Uninstall extension?", "卸载扩展？"))
+                    .description(copy("Its contributions will disappear. You can keep its private data and reviewed versions for a future installation.", "卸载后挂载的内容会消失；可以保留数据和已审查版本供重新安装时使用。"))
+                    .cancel("cancel", copy("Cancel", "取消"))
+                    .action("export", copy("Export first", "先导出"))
+                    .action("keep", copy("Uninstall and keep data", "卸载并保留数据"))
+                    .destructive("delete", copy("Uninstall and delete data", "卸载并删除数据")).action_sheet().show();
+                spawn(async move {
+                    let Ok(answer) = dialog.await else { return; };
+                    let keep = match answer.action.as_deref() {
+                        Some("export") => { crate::pages::extension_export::choose(id, busy, error, export_status); return; }
+                        Some("keep") => true, Some("delete") => false, _ => return
+                    };
+                    match extensions::uninstall(&id, keep) { Ok(()) => nav::pop(), Err(e) => { error.try_set(Some(e)); } };
+                });
+            })).into_element()
+    }
+    fn version_history(id: String, ui: ReviewUi) -> impl IntoElement {
+        detail_kit::group(
+            copy("Versions", "版本"),
+            view().children(extensions::history(&id).into_iter().enumerate().map(
+                move |(index, version)| {
+                    let revision = version.version.clone();
+                    let target = id.clone();
+                    view().children((index > 0).then(|| hairline(0.0))).child(
+                        view()
+                            .flex_row()
+                            .flex_wrap()
+                            .items_center()
+                            .justify_between()
+                            .gap_2()
+                            .min_h(px(56.0))
+                            .child(
+                                view()
+                                    .gap_1()
+                                    .flex_1()
+                                    .min_w(px(96.0))
+                                    .child(
+                                        text(format!("v{}", version.version))
+                                            .typo(Type::Headline)
+                                            .text_color(color::INK),
+                                    )
+                                    .children(version.archived_at_ms.map(|ms| {
+                                        text(format!(
+                                            "{} · {}",
+                                            copy("Archived", "已归档"),
+                                            clock::day_of(ms)
+                                        ))
+                                        .typo(Type::Caption)
+                                        .text_color(color::MUTED)
+                                    })),
+                            )
+                            .child(if version.archived_at_ms.is_none() {
+                                text(copy("Current", "当前"))
+                                    .typo(Type::Subhead)
+                                    .text_color(color::POSITIVE)
+                                    .into_element()
+                            } else {
+                                let label =
+                                    format!("{} v{revision}", copy("Rollback to", "回滚到"));
+                                Btn::tonal()
+                                    .label(move || label.clone().into())
+                                    .disabled(move || ui.busy.get())
+                                    .on_press(move || ui.rollback(target.clone(), revision.clone()))
+                                    .into_element()
+                            }),
+                    )
+                },
+            )),
+        )
+    }
+    fn audit_label(event: &str) -> &'static str {
+        match event {
+            "contract-passed" => copy("Contract check passed", "契约检查通过"),
+            "contract-failed" => copy("Contract check failed", "契约检查未通过"),
+            "ran" => copy("Foreground run", "前台运行"),
+            "run-failed" | "storage-failed" => copy("Run failed", "运行失败"),
+            "runtime-disabled" => copy("Disabled after failures", "连续失败后停用"),
+            "enabled" => copy("Enabled", "已启用"),
+            "disabled" => copy("Disabled", "已停用"),
+            "grant-added" => copy("Permission granted", "授予权限"),
+            "grant-revoked" => copy("Permission revoked", "撤销权限"),
+            "installed" => copy("Installed", "已安装"),
+            "uninstalled" => copy("Uninstalled", "已卸载"),
+            "event-recorded" => copy("Event recorded", "记录事件"),
+            "event-removed" => copy("Event removed", "删除事件"),
+            "event-restored" => copy("Event restored", "恢复事件"),
+            "updated" => copy("Version updated", "版本更新"),
+            "rolled-back" => copy("Version rolled back", "版本回滚"),
+            "event-kind-added" => copy("Event kind added", "新增事件类型"),
+            "event-kind-updated" => copy("Event kind updated", "修改事件类型"),
+            "suggestion-dismissed" => copy("Suggestion dismissed", "已关闭建议"),
+            "statement-parsed" => copy("Statement parsed", "已解析账单"),
+            "statement-parse-failed" => copy("Statement parse failed", "账单解析失败"),
+            "pair-granted" => copy("Shared access granted", "授予共享访问"),
+            "pair-revoked" => copy("Shared access revoked", "撤销共享访问"),
+            "control-changed" => copy("Extension setting changed", "修改扩展设置"),
+            "model-review-requested" => copy("Event review requested", "请求事件解读"),
+            "model-review-discarded" => copy("Event review discarded", "丢弃事件解读"),
+            "model-review-failed" => copy("Event review failed", "事件解读失败"),
+            "model-review-completed" => copy("Event review completed", "事件解读完成"),
+            "import-hook-ran" => copy("Import checked", "账单检查完成"),
+            "import-hook-failed" => copy("Import check failed", "账单检查失败"),
+            "import-hook-updated" => copy("Import suggestion accepted", "接受账单建议"),
+            "import-hook-ignored" => copy("Import suggestion ignored", "忽略账单建议"),
+            "statement-enriched" => copy("Statement enrichment suggested", "生成账单补全建议"),
+            "statement-enrichment-failed" => copy("Statement enrichment failed", "账单补全失败"),
+            "statement-enrichment-applied" => {
+                copy("Statement suggestion accepted", "接受账单补全建议")
+            }
+            "assistant-tool-requested" => copy("Assistant tool requested", "请求对话工具"),
+            "assistant-tool-ran" => copy("Assistant tool completed", "对话工具完成"),
+            "assistant-tool-failed" => copy("Assistant tool failed", "对话工具失败"),
+            "assistant-tool-discarded" => copy("Assistant tool discarded", "丢弃对话工具结果"),
+            _ => copy("Activity", "活动"),
+        }
+    }
+    pub fn proposal_page(session_id: String, proposal_id: String) -> NavPage {
+        let ui = ReviewUi::new();
+        let target = assistant::extension_target(&session_id, &proposal_id);
+        match &target {
+            Ok(target) => {
+                let package = target.package.clone();
+                ui.begin();
+                spawn(async move {
+                    ui.checked(match package.encode() {
+                        Ok(body) => extensions::prepare(body.as_bytes()).await,
+                        Err(error) => Err(error),
+                    });
+                });
+            }
+            Err(error) => ui.error.set(Some(error.clone())),
+        }
+        let target = target.ok();
+        page(
+            move || {
+                ui.title()
+                    .unwrap_or_else(|| copy("Review extension", "审查扩展"))
+                    .into()
+            },
+            move || {
+                if !ui.busy.get_untracked() {
+                    nav::pop();
+                }
+            },
+            view()
+                .gap_3()
+                .child(error_line(ui.error))
+                .child(dynamic(move || {
+                    if let Some(review) = ui.prepared.get() {
+                        install_review(review, ui, target.clone())
+                    } else if ui.busy.get() {
+                        text(copy("Checking sample contracts…", "正在检查示例契约…"))
+                            .typo(Type::Body)
+                            .text_color(color::MUTED)
+                            .into_element()
+                    } else {
+                        view().into_element()
+                    }
+                })),
+        )
+    }
+    pub fn content_page(id: String) -> NavPage {
+        let title_id = id.clone();
+        let status_id = id.clone();
+        let title = move || {
+            extensions::get(&title_id)
+                .map(|e| e.manifest().name.clone())
+                .unwrap_or_else(|| copy("Extension", "扩展").into())
+                .into()
+        };
+        page(
+            title,
+            nav::pop,
+            view()
+                .gap_3()
+                .child(dynamic(move || {
+                    let problem = match extensions::get(&status_id) {
+                        None => Some(copy(
+                            "This extension is no longer installed.",
+                            "此扩展已卸载。",
+                        )),
+                        Some(ext) if !ext.enabled => {
+                            Some(copy("This extension is disabled.", "此扩展已停用。"))
+                        }
+                        Some(ext)
+                            if !ext.ready || !extensions::dependencies_available(&status_id) =>
+                        {
+                            Some(status(&ext))
+                        }
+                        _ => None,
+                    };
+                    problem
+                        .map(note)
+                        .map(IntoElement::into_element)
+                        .unwrap_or_else(|| view().into_element())
+                }))
+                .child(crate::ui::ext_view::mounted_slot(
+                    Slot::ExtensionPage,
+                    || navi_extensions::Scope::Page,
+                    Some(id),
+                )),
+        )
+    }
+    pub fn detail_page(id: String) -> NavPage {
+        let ui = ReviewUi::new();
+        let export_status = signal(None);
+        let title_id = id.clone();
+        page(
+            move || {
+                ui.title()
+                    .map(str::to_owned)
+                    .unwrap_or_else(|| {
+                        extensions::get(&title_id)
+                            .map(|e| e.manifest().name.clone())
+                            .unwrap_or_else(|| copy("Extension", "扩展").into())
+                    })
+                    .into()
+            },
+            move || ui.back(),
+            view()
+                .gap_3()
+                .child(error_line(ui.error))
+                .child(dynamic(move || {
+                    if let Some(p) = ui.prepared.get() {
+                        return install_review(p, ui, None);
+                    }
+                    extensions::get(&id)
+                        .map(|e| detail_body(e, ui, export_status))
+                        .unwrap_or_else(|| {
+                            text(copy(
+                                "This extension is no longer installed.",
+                                "这个扩展已卸载。",
+                            ))
+                            .typo(Type::Subhead)
+                            .text_color(color::MUTED)
+                            .into_element()
+                        })
+                })),
+        )
+    }
+}
+
+pub use enabled::{
+    content_page as extension_content_page, detail_page as extension_detail_page,
+    management_page as extensions_page, proposal_page as extension_proposal_page,
+};
+pub(crate) use enabled::{permission_label, slot_label};

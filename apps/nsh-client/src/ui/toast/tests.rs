@@ -6,7 +6,6 @@ use nsh_testing::Headless;
 #[component]
 fn Probe() -> impl IntoElement {
     let undone = signal(0);
-    let viewed = signal(0);
     let behind = signal(0);
     let sheet = signal(false);
     let control = |label: &'static str, run: Rc<dyn Fn()>| {
@@ -21,10 +20,9 @@ fn Probe() -> impl IntoElement {
         .child(control(
             "Save",
             Rc::new(move || {
-                show_capture_receipt(
+                show_toast(
                     "Saved",
-                    ("Undo".into(), Rc::new(move || undone.update(|n| *n += 1))),
-                    ("View".into(), Rc::new(move || viewed.update(|n| *n += 1))),
+                    Some(("Undo".into(), Rc::new(move || undone.update(|n| *n += 1)))),
                 );
             }),
         ))
@@ -53,7 +51,6 @@ fn Probe() -> impl IntoElement {
         ))
         .child(control("Close task", Rc::new(move || sheet.set(false))))
         .child(text(move || format!("Undo count {}", undone.get())))
-        .child(text(move || format!("View count {}", viewed.get())))
         .child(text(move || format!("Behind count {}", behind.get())))
         .child(
             button()
@@ -128,19 +125,17 @@ fn new_messages_replace_actions_and_actions_can_show_their_own_message() -> Resu
 }
 
 #[test]
-fn a_new_task_retires_view_but_undo_runs_once_across_mirrored_surfaces() -> Result<(), String> {
+fn a_new_task_keeps_undo_once_across_mirrored_surfaces() -> Result<(), String> {
     let mut app = start(false);
     app.press("Save")?;
     app.press("Open task")?;
     assert!(app.shows("Undo"));
-    assert!(!app.shows("View"));
     assert_eq!(announced(&app), ["Saved"]);
     app.press("Undo")?;
     app.press("Close task")?;
     assert!(!app.shows("Undo"));
     assert!(!app.shows("Saved"));
     assert!(app.shows("Undo count 1"));
-    assert!(app.shows("View count 0"));
     Ok(())
 }
 
@@ -192,8 +187,8 @@ fn stack_leaves_controls_outside_the_bubble_tappable() -> Result<(), String> {
     app.press_at("label:Under toast", point(px(4.0), px(60.0)))?;
     assert!(app.shows("Behind count 1"));
     assert!(app.shows("Undo"));
-    app.press("View")?;
-    assert!(app.shows("View count 1"));
+    app.press("Undo")?;
+    assert!(app.shows("Undo count 1"));
     assert!(!app.shows("Undo"));
     Ok(())
 }

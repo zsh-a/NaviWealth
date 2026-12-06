@@ -1,0 +1,9 @@
+{
+  "name": "@naviwealth/extension-subs",
+  "version": "1.2.0",
+  "private": true,
+  "scripts": {
+    "check": "nsh check",
+    "build": "node ../../tool/build-extensions.mjs subs"
+  }
+}

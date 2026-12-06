@@ -6,6 +6,10 @@ use std::time::Duration;
 #[path = "assistant_scroll.rs"]
 mod thread_scroll;
 use thread_scroll::ThreadScroll;
+#[path = "assistant_event_review.rs"]
+mod event_review_cards;
+#[path = "assistant_extension.rs"]
+mod extension_cards;
 #[path = "assistant_trace.rs"]
 mod trace;
 
@@ -24,10 +28,10 @@ use crate::{
     nav::{self, Route},
     ui::{
         Btn, Icon, IconBtn, Lift, Size, Type, Typo, Variant, color,
-        feedback::{Tone, appear, badge, confirm_discard, empty_state, spinner},
+        feedback::{Tone, appear, badge, empty_state, spinner},
         field::{composer_input, field, text_input},
         icon, space,
-        surface::{HAIRLINE, card, hairline, row_button, section},
+        surface::{HAIRLINE, card, hairline, row_button},
         theme::{material, motion, radius, shadow, size},
     },
 };
@@ -115,7 +119,6 @@ pub(super) fn title() -> &'static str {
 enum Panel {
     Chat,
     History,
-    Memory,
 }
 
 fn report(error: Signal<Option<String>>, result: Result<(), String>) {
@@ -180,12 +183,11 @@ pub(crate) fn page() -> NavPage {
             input.set(value);
         }
     });
-    let memory_input = signal(String::new());
-    let memory_editing = signal(None::<String>);
     let error = signal(None::<String>);
     let asking = signal(false);
     let input_height = signal(48.0f32);
     let composer_height = signal(96.0f32);
+    let favorites = signal(false);
     let preview_photo = signal(None::<String>);
     provide_context(PreviewPhoto(preview_photo));
     let shown = signal(40usize);
@@ -239,8 +241,6 @@ pub(crate) fn page() -> NavPage {
             preview_photo.set(None);
         } else if panel.get_untracked() != Panel::Chat {
             panel.set(Panel::Chat);
-        } else if !memory_input.get_untracked().trim().is_empty() {
-            confirm_discard(asking, nav::pop);
         } else {
             nav::pop();
         }
@@ -264,7 +264,6 @@ pub(crate) fn page() -> NavPage {
         .pop_on_back(move || {
             preview_photo.with(Option::is_none)
                 && panel.get() == Panel::Chat
-                && memory_input.with(|s| s.trim().is_empty())
         })
         .on_back_press(back)
         .child(
@@ -297,7 +296,7 @@ pub(crate) fn page() -> NavPage {
                                 .flex_row()
                                 .items_center()
                                 .justify_between()
-                                .gap_3()
+                                .gap_1()
                                 .pt_safe_area_plus(px(10.0))
                                 .pb(px(10.0))
                                 .px(px(space::GUTTER))
@@ -317,7 +316,7 @@ pub(crate) fn page() -> NavPage {
                                             || trimmed == "New conversation"
                                             || trimmed == "新对话"
                                         {
-                                            String::new()
+                                            title().to_owned()
                                         } else {
                                             trimmed.to_owned()
                                         }
@@ -326,33 +325,32 @@ pub(crate) fn page() -> NavPage {
                                     .min_w(px(0.0))
                                     .typo(Type::Headline)
                                     .text_color(color::INK)
+                                    .text_center()
                                     .number_of_lines(1),
                                 )
-                                .child(crate::ui::toolbar::toolbar_cluster(vec![
-                                    crate::ui::toolbar::cluster_action(
-                                        Some(Icon::List),
-                                        || copy("Conversations", "对话记录").into(),
-                                        None,
-                                        move || {
-                                            dismiss_keyboard();
-                                            panel.set(Panel::History);
-                                        },
-                                    ),
-                                    crate::ui::toolbar::cluster_action(
-                                        Some(Icon::Plus),
-                                        || copy("New conversation", "新对话").into(),
-                                        Some(std::rc::Rc::new(assistant::busy)),
-                                        start,
-                                    ),
-                                ])),
+                                .child(
+                                    crate::ui::toolbar::ToolbarIcon::new(Icon::List, || {
+                                        copy("Conversations", "对话记录").into()
+                                    })
+                                    .on_press(move || {
+                                        dismiss_keyboard();
+                                        panel.set(Panel::History);
+                                    }),
+                                )
+                                .child(
+                                    Btn::ghost()
+                                        .size(Size::Small)
+                                        .label(|| copy("New chat", "新对话").into())
+                                        .disabled(assistant::busy)
+                                        .on_press(start)
+                                        .accessibility_label(|| {
+                                            Some(copy("New conversation", "新对话").into())
+                                        }),
+                                ),
                         )
                         .into_element(),
                     Panel::History => {
                         top_bar(|| copy("Conversations", "对话记录").into(), back, None)
-                            .into_element()
-                    }
-                    Panel::Memory => {
-                        top_bar(|| copy("Saved memories", "已保存的记忆").into(), back, None)
                             .into_element()
                     }
                 }))
@@ -545,15 +543,21 @@ pub(crate) fn page() -> NavPage {
                             composer_height,
                             error,
                             asking,
+                            favorites,
                             move || keyboard_open.get(),
                         ))
                         .into_element(),
                     Panel::History => history(panel, error).into_element(),
-                    Panel::Memory => memory(error, memory_input, memory_editing).into_element(),
                 }))
-                .child(crate::ui::toast::toast_host(move || {
-                    composer_height.get() + 12.0
-                }))
+                .child(
+                    view()
+                        .absolute()
+                        .inset_0()
+                        .pointer_events(PointerEvents::BoxNone)
+                        .style_when(move || favorites.get(), |s| s.hidden())
+                        .accessibility_elements_hidden(move || favorites.get())
+                        .child(crate::ui::toast::toast_host(move || composer_height.get() + 12.0)),
+                )
                 .child(photo_lightbox(preview_photo)),
         )
 }
@@ -607,10 +611,18 @@ fn photo_lightbox(preview_photo: Signal<Option<String>>) -> impl IntoElement {
 }
 
 fn empty(input: Signal<String>, error: Signal<Option<String>>) -> impl IntoElement {
-    let starter = move |label: fn() -> &'static str, prompt: fn() -> &'static str| {
+    let tab = untracked(nav::tab);
+    let starter = move |label: &'static str, prompt: &'static str| {
         button()
+            .disabled(move || !input.with(|value| value.trim().is_empty()))
+            .disabled_style(|s| s.opacity(0.5))
             .on_press(move || {
-                let text_val = prompt().to_owned();
+                // Suggestions only fill an empty composer. A draft resumed
+                // from another tab still belongs to this conversation.
+                if !input.with_untracked(|value| value.trim().is_empty()) {
+                    return;
+                }
+                let text_val = prompt.to_owned();
                 input.set(text_val.clone());
                 report(error, assistant::set_composer(text_val));
             })
@@ -641,28 +653,29 @@ fn empty(input: Signal<String>, error: Signal<Option<String>>) -> impl IntoEleme
         .pt_10()
         .pb_6()
         .child(
-            view()
-                .size(px(56.0))
-                .rounded_full()
-                .items_center()
-                .justify_center()
-                .bg(color::SURFACE_2)
-                .border(px(HAIRLINE))
-                .border_color(color::LINE)
-                .child(icon(Icon::Conversation, 24.0, color::ACCENT_INK)),
-        )
-        .child(
-            text(|| copy("A place for your day", "随手记录，接着聊"))
+            text(move || match tab {
+                nav::Tab::Assets => copy("What would you like to add?", "想添加什么？"),
+                nav::Tab::Review => copy("Ask about your records", "问问你的记录。"),
+                _ => copy("Start with a sentence", "从一句话开始。"),
+            })
                 .typo(Type::Title)
                 .text_color(color::INK)
                 .text_center(),
         )
         .child(
-            text(|| {
-                copy(
-                    "Send a photo, record something, or ask a question. Review proposed records here before saving.",
-                    "发张照片、记一笔，或问个问题。记录会先留在这里，等你核对后保存。",
-                )
+            text(move || match tab {
+                nav::Tab::Assets => copy(
+                    "Describe an account, a trade or a budget. Review the proposal before saving.",
+                    "账户、买入或预算，直接说就好，核对后再保存。",
+                ),
+                nav::Tab::Review => copy(
+                    "Ask about spending, nutrition or body metrics. Answers use your records.",
+                    "关于支出、饮食和身体；数字都来自你的记录。",
+                ),
+                _ => copy(
+                    "Record meals, spending and weight, or attach a photo.",
+                    "记下饮食、支出和体重，也可以拍一张照片。",
+                ),
             })
             .typo(Type::Body)
             .text_color(color::MUTED)
@@ -682,27 +695,56 @@ fn empty(input: Signal<String>, error: Signal<Option<String>>) -> impl IntoEleme
                             .flex_wrap()
                             .justify_center()
                             .gap_2()
-                            .child(starter(
-                                || copy("Log an expense", "记一笔消费"),
-                                || copy("Lunch 35 CNY ", "午饭花了 35 元 "),
-                            ))
-                            .child(starter(
-                                || copy("Log a meal", "记录一餐"),
-                                || copy("Breakfast: two eggs and milk", "早餐：两个鸡蛋和一杯牛奶"),
-                            ))
-                            .child(starter(
-                                || copy("This week's summary", "回顾本周"),
-                                || copy(
-                                    "Summarize my spending and intake this week",
-                                    "帮我总结这周的支出和饮食摄入",
-                                ),
-                            )),
+                            .children(match tab {
+                                nav::Tab::Assets => [
+                                    (
+                                        copy("Add an account", "加一个账户"),
+                                        copy("Add a credit card account ", "加一个信用卡账户，"),
+                                    ),
+                                    (
+                                        copy("Log a buy", "记一笔买入"),
+                                        copy("I bought ", "昨天买了"),
+                                    ),
+                                    (
+                                        copy("Change budget", "改预算"),
+                                        copy("Change my monthly budget to ", "每月预算改成"),
+                                    ),
+                                ],
+                                nav::Tab::Review => [
+                                    (
+                                        copy("Where did my money go?", "钱都花在哪了？"),
+                                        copy("Where did my money go?", "钱都花在哪了？"),
+                                    ),
+                                    (
+                                        copy("How has my sleep been?", "最近睡得怎么样？"),
+                                        copy("How has my sleep been?", "最近睡得怎么样？"),
+                                    ),
+                                    (
+                                        copy("Compare to two weeks ago", "和上上周比呢？"),
+                                        copy("Compare this week to two weeks ago", "这周和上上周比呢？"),
+                                    ),
+                                ],
+                                _ => [
+                                    (
+                                        copy("Log a meal", "记一顿饭"),
+                                        copy("Lunch: ", "午餐吃了"),
+                                    ),
+                                    (
+                                        copy("Log an expense", "记一笔支出"),
+                                        copy("Lunch cost ", "午饭花了"),
+                                    ),
+                                    (
+                                        copy("Log weight", "记体重"),
+                                        copy("My weight this morning: ", "今天早上体重"),
+                                    ),
+                                ],
+                            }.into_iter().map(move |(label, prompt)| starter(label, prompt))),
                     )
                     .child(
                         text(|| {
                             copy(
-                                "Use + below for manual entry, favorites, or statement import.",
-                                "点下方 ＋ 可手动记录、使用收藏餐食或导入账单。",
+                                "Use + below to attach photos, reuse favorite meals, or import a statement.",
+                                "点下方 ＋ 添加照片、使用收藏餐食或导入账单。",
                             )
                         })
                         .typo(Type::Caption)
@@ -834,19 +876,11 @@ fn message_row(message: ReadSignal<Message>) -> impl IntoElement {
             .child(when(
                 move || message.with(|m| !m.text.is_empty()),
                 move || {
-                    view()
-                        .bg(color::SURFACE_2)
-                        .border(px(HAIRLINE))
-                        .border_color(color::LINE)
-                        .rounded(px(radius::CARD))
-                        .border_curve(BorderCurve::Continuous)
-                        .px_4()
-                        .py(px(10.0))
-                        .child(
-                            text(move || message.with(|m| m.text.clone()))
-                                .typo(Type::Body)
-                                .text_color(color::INK),
-                        )
+                    crate::ui::surface::card().px_4().py(px(10.0)).child(
+                        text(move || message.with(|m| m.text.clone()))
+                            .typo(Type::Body)
+                            .text_color(color::INK),
+                    )
                 },
             ))
             .into_element()
@@ -913,6 +947,18 @@ fn message_row(message: ReadSignal<Message>) -> impl IntoElement {
             },
         ))
         .child(body)
+        .child(dynamic(move || {
+            message
+                .with(|m| m.extension_receipt.clone())
+                .map(extension_cards::receipt)
+                .unwrap_or_else(|| view().into_element())
+        }))
+        .child(dynamic(move || {
+            message
+                .with(|m| m.event_review_receipt.clone())
+                .map(event_review_cards::receipt)
+                .unwrap_or_else(|| view().into_element())
+        }))
         .child(when(
             move || message.with(|m| !m.run_steps.is_empty()),
             move || trace::run_details(message),
@@ -938,13 +984,13 @@ fn composer(
     composer_height: Signal<f32>,
     error: Signal<Option<String>>,
     asking: Signal<bool>,
+    favorites: Signal<bool>,
     keyboard_open: impl Fn() -> bool + Copy + 'static,
 ) -> impl IntoElement {
     // Streaming events update the session throughout a press. Keep the Stop
     // button mounted until the run actually finishes.
     let busy = computed(assistant::busy);
     let options = signal(false);
-    let favorites = signal(false);
     let composer_focus = element_ref();
     let previous_target = stored(None::<String>);
     effect(move || {
@@ -954,9 +1000,6 @@ fn composer(
         }
     });
     let picking = signal(false);
-    let finance = signal(None::<String>);
-    let weight = signal(None);
-    let overview = signal(None);
     let empty_input = move || {
         input.with(|text| text.trim().is_empty())
             && assistant::current_view().is_none_or(|session| session.attachments.is_empty())
@@ -1125,7 +1168,14 @@ fn composer(
                             .child(tile(
                                 Icon::Photo,
                                 || copy("Add photos", "添加照片"),
-                                Some(std::rc::Rc::new(move || picking.get() || assistant::busy())),
+                                Some(std::rc::Rc::new(move || {
+                                    picking.get()
+                                        || assistant::busy()
+                                        || assistant::current_view().is_some_and(|s| {
+                                            s.attachments.len()
+                                                >= crate::domain::capture::MAX_ATTACHMENTS
+                                        })
+                                })),
                                 Box::new(move || {
                                     options.set(false);
                                     pick_photos(picking, error);
@@ -1171,11 +1221,9 @@ fn composer(
         ))
         .child(
             view()
-                .bg(color::SURFACE)
                 .rounded(px(28.0))
                 .border_curve(BorderCurve::Continuous)
-                .border(px(1.0))
-                .border_color(color::LINE)
+                .style_with(crate::ui::material::glass_float)
                 .lift(&shadow::CONTACT)
                 .focus_within(|s| s.border_color(color::LINE_STRONG))
                 .child(when(
@@ -1288,9 +1336,7 @@ fn composer(
                                     height.set((size.height.0 + 16.0).clamp(48.0, 120.0))
                                 })
                                 .label(|| copy("Message", "消息"))
-                                .placeholder(|| {
-                                    copy("Record something or ask…", "记点什么，或问个问题…")
-                                }),
+                                .placeholder(|| copy("Record or ask…", "记点什么，或问个问题…")),
                         )
                         .child(dynamic(move || {
                             if busy.get() {
@@ -1315,11 +1361,13 @@ fn composer(
                         })),
                 ),
         )
-        .child(super::finance::finance_editor(finance))
         .child(crate::ui::sheet::bottom_sheet(
             move || favorites.get(),
             move || favorites.set(false),
             view()
+                .relative()
+                .min_h(px(160.0))
+                .justify_between()
                 .gap_3()
                 .child(
                     when(crate::data::favorites::any, move || {
@@ -1338,13 +1386,8 @@ fn composer(
                     Btn::ghost()
                         .label(|| s().close.into())
                         .on_press(move || favorites.set(false)),
-                ),
-        ))
-        .child(crate::ui::sheet::task_host_with_keyboard(
-            move || weight.get().is_some(),
-            move || weight.set(None),
-            || true,
-            move || super::today::weight_editor(weight, overview).into_element(),
+                )
+                .child(crate::ui::toast::toast_view(|| 52.0)),
         ))
 }
 
@@ -1453,6 +1496,11 @@ fn pending(error: Signal<Option<String>>) -> impl IntoElement {
                     return untracked(move || questions(proposal.id, request, answers, error))
                         .into_element();
                 }
+                if let assistant::PendingKind::Extension { proposal: draft } = proposal.kind {
+                    return untracked(move || {
+                        extension_cards::proposal_card(proposal.id, *draft, error)
+                    });
+                }
                 let (glyph, heading, body, action) = match proposal.kind {
                     assistant::PendingKind::Memory { text } => (
                         Icon::Bookmark,
@@ -1473,6 +1521,7 @@ fn pending(error: Signal<Option<String>>) -> impl IntoElement {
                         copy("Review and edit", "核对并编辑"),
                     ),
                     assistant::PendingKind::Questions { .. } => unreachable!(),
+                    assistant::PendingKind::Extension { .. } => unreachable!(),
                 };
                 card()
                     .p_4()
@@ -1733,7 +1782,7 @@ fn history(panel: Signal<Panel>, error: Signal<Option<String>>) -> impl IntoElem
             .gap_4()
             .child(
                 card().overflow_hidden().child(
-                    row_button(move || panel.set(Panel::Memory))
+                    row_button(|| nav::push(Route::SavedMemories))
                         .child(
                             view()
                                 .size(px(36.0))
@@ -1749,7 +1798,7 @@ fn history(panel: Signal<Panel>, error: Signal<Option<String>>) -> impl IntoElem
                                 .min_w(px(0.0))
                                 .gap(px(2.0))
                                 .child(
-                                    text(|| copy("Memory & search", "记忆与搜索"))
+                                    text(|| copy("Saved memories", "已保存的记忆"))
                                         .typo(Type::Headline)
                                         .text_color(color::INK),
                                 )
@@ -1917,12 +1966,59 @@ fn history(panel: Signal<Panel>, error: Signal<Option<String>>) -> impl IntoElem
     )
 }
 
+/// The one management page, opened by Settings or the History shortcut.
+#[derive(Clone, Default, PartialEq)]
+struct MemoryForm {
+    input: String,
+    editing: Option<String>,
+}
+
+pub(crate) fn memories_page() -> NavPage {
+    // Leaving the page keeps unsaved text locally for this app lifetime.
+    // Only Save memory changes the durable memory store.
+    let form = global::<MemoryForm>();
+    let previous = form.get_untracked();
+    let input = signal(previous.input);
+    let editing = signal(previous.editing);
+    let error = signal(None::<String>);
+    effect(move || {
+        form.set(MemoryForm {
+            input: input.get(),
+            editing: editing.get(),
+        })
+    });
+    nav_page()
+        .title(|| SharedString::from(copy("Saved memories", "已保存的记忆")))
+        .header_visible(false)
+        .status_bar(status_bar)
+        .child(
+            view()
+                .flex_1()
+                .bg(color::CANVAS)
+                .child(crate::ui::surface::light_field())
+                .child(top_bar(
+                    || copy("Saved memories", "已保存的记忆").into(),
+                    nav::pop,
+                    None,
+                ))
+                .child(when(
+                    move || error.get().is_some(),
+                    move || {
+                        text(move || error.get().unwrap_or_default())
+                            .typo(Type::Subhead)
+                            .text_color(color::DANGER)
+                            .px(px(space::GUTTER))
+                    },
+                ))
+                .child(memory(error, input, editing)),
+        )
+}
+
 fn memory(
     error: Signal<Option<String>>,
     input: Signal<String>,
     editing: Signal<Option<String>>,
 ) -> impl IntoElement {
-    let key = signal(untracked(assistant::search_key));
     let list = element_ref();
     scroll()
         .flex_1()
@@ -1992,7 +2088,7 @@ fn memory(
                                         }),
                                 )
                                 .child(when(
-                                    move || editing.get().is_some(),
+                                    move || editing.get().is_some() || !input.get().is_empty(),
                                     move || {
                                         Btn::ghost()
                                             .size(Size::Small)
@@ -2115,101 +2211,6 @@ fn memory(
                         ))
                     },
                 ))
-                .child(
-                    section()
-                        .gap_3()
-                        .child(
-                            view()
-                                .flex_row()
-                                .items_center()
-                                .justify_between()
-                                .gap_2()
-                                .child(
-                                    text(|| copy("Web search", "网页搜索"))
-                                        .typo(Type::Title)
-                                        .text_color(color::INK),
-                                )
-                                .child(when(assistant::search_configured, || {
-                                    view()
-                                        .flex_row()
-                                        .items_center()
-                                        .gap_1()
-                                        .child(icon(Icon::Check, 14.0, color::POSITIVE))
-                                        .child(
-                                            text(|| copy("Ready", "已就绪"))
-                                                .typo(Type::Caption)
-                                                .text_color(color::POSITIVE),
-                                        )
-                                })),
-                        )
-                        .child(
-                            text(|| {
-                                copy(
-                                    "Web search uses your Brave Search API key. Search terms go to Brave. Opening a web link does not require a search key.",
-                                    "网页搜索需要你的 Brave Search API key，搜索词会发送给 Brave。打开网页链接无需搜索密钥。",
-                                )
-                            })
-                            .typo(Type::Subhead)
-                            .text_color(color::MUTED),
-                        )
-                        .child(field(
-                            || copy("Brave Search API key", "Brave Search API key"),
-                            {
-                                let show_key = signal(false);
-                                view()
-                                    .flex_row()
-                                    .items_center()
-                                    .gap_2()
-                                    .child(
-                                        text_input(key)
-                                            .label(|| copy("Search API key", "搜索 API key"))
-                                            .masked(move || !show_key.get())
-                                            .on_change(move |raw: &str| {
-                                                key.set(raw.to_owned());
-                                                report(error, assistant::set_search_key(raw));
-                                            })
-                                            .on_blur(move || {
-                                                report(
-                                                    error,
-                                                    assistant::set_search_key(&key.get_untracked()),
-                                                )
-                                            })
-                                            .flex_1()
-                                            .min_w(px(0.0)),
-                                    )
-                                    .child(dynamic(move || {
-                                        let shown = show_key.get();
-                                        untracked(|| {
-                                            IconBtn::new(
-                                                if shown { Icon::EyeOff } else { Icon::Eye },
-                                                move || {
-                                                    if shown { s().hide_key } else { s().show_key }
-                                                        .into()
-                                                },
-                                            )
-                                            .on_press(move || show_key.set(!shown))
-                                        })
-                                    }))
-                            },
-                        ))
-                        .child(
-                            text(|| {
-                                if assistant::search_configured() {
-                                    copy(
-                                        "Search is configured. The key stays on this device and is excluded from backups.",
-                                        "已配置搜索。密钥仅保存在本机，不包含在备份中。",
-                                    )
-                                } else {
-                                    copy(
-                                        "Add a key to enable web search. Changes save automatically.",
-                                        "填写密钥后即可搜索，输入时自动保存。",
-                                    )
-                                }
-                            })
-                            .typo(Type::Subhead)
-                            .text_color(color::MUTED),
-                        ),
-                ),
         )
 }
 

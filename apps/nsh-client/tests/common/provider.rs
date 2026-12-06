@@ -1,0 +1,384 @@
+//! Shared real loopback model fixture for production conversation flows.
+use super::*;
+use std::{
+    collections::VecDeque,
+    io::{Read, Write},
+    net::{TcpListener, TcpStream},
+    sync::{
+        Condvar, Mutex,
+        atomic::{AtomicBool, Ordering},
+    },
+    thread::JoinHandle,
+};
+
+pub enum Reply {
+    Tool(&'static str, &'static str, Value),
+    Text(&'static str),
+    ThinkingThenTool(&'static str, &'static str, &'static str, Value),
+    Revise(Value),
+    ReviseAndRead(Value),
+    InspectPendingExtension,
+    ReviseExtension(&'static str, Value),
+    Batch(Vec<(&'static str, &'static str, Value)>),
+    /// Keep the model request outstanding while the user presses Stop.
+    Wait,
+    StreamAndWait,
+    HttpError(u16),
+    Disconnect,
+    Delayed(Box<Reply>, Duration),
+    /// Hold one reply until the test has completed a state change.
+    AfterSignal(Box<Reply>, std::sync::mpsc::Receiver<()>),
+    Responses(Vec<Value>),
+}
+
+pub struct Provider {
+    base: String,
+    responses: bool,
+    requests: Arc<Mutex<Vec<Value>>>,
+    received: Arc<Condvar>,
+    stopped: Arc<AtomicBool>,
+    worker: Option<JoinHandle<()>>,
+}
+
+impl Provider {
+    pub fn new(replies: Vec<Reply>) -> Self {
+        Self::start(replies, false)
+    }
+
+    pub fn responses(replies: Vec<Reply>) -> Self {
+        Self::start(replies, true)
+    }
+
+    fn start(replies: Vec<Reply>, responses: bool) -> Self {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let base = format!("http://{}/v1", listener.local_addr().unwrap());
+        let requests = Arc::new(Mutex::new(Vec::new()));
+        let seen = requests.clone();
+        let received = Arc::new(Condvar::new());
+        let notify = received.clone();
+        let stopped = Arc::new(AtomicBool::new(false));
+        let shutdown = stopped.clone();
+        let worker = std::thread::spawn(move || {
+            let mut replies: VecDeque<_> = replies.into();
+            let mut held = Vec::new();
+            while !shutdown.load(Ordering::SeqCst) {
+                let (mut stream, _) = match listener.accept() {
+                    Ok(stream) => stream,
+                    Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                        std::thread::sleep(Duration::from_millis(2));
+                        continue;
+                    }
+                    Err(error) => panic!("fixture accept failed: {error}"),
+                };
+                stream
+                    .set_read_timeout(Some(Duration::from_secs(3)))
+                    .unwrap();
+                let request = read_request(&mut stream, responses);
+                seen.lock().unwrap().push(request.clone());
+                notify.notify_all();
+                let reply = replies.pop_front().expect("no unexpected model requests");
+                let reply = match reply {
+                    Reply::Delayed(next, delay) => {
+                        std::thread::sleep(delay);
+                        *next
+                    }
+                    Reply::AfterSignal(next, gate) => {
+                        gate.recv_timeout(Duration::from_secs(10))
+                            .expect("test released model reply");
+                        *next
+                    }
+                    other => other,
+                };
+                if let Reply::HttpError(status) = reply {
+                    let body = r#"{"error":{"message":"private fixture diagnostics"}}"#;
+                    let _ = write!(
+                        stream,
+                        "HTTP/1.1 {status} Error\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                        body.len()
+                    );
+                    continue;
+                }
+                if matches!(reply, Reply::Disconnect) {
+                    continue;
+                }
+                if matches!(reply, Reply::StreamAndWait) {
+                    // Keep the SSE response open. The text block flushes the provider's
+                    // preceding thinking block, before any terminal message or checkpoint.
+                    stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n").unwrap();
+                    for delta in [
+                        json!({"reasoning_content":"Checking the image."}),
+                        json!({"content":"Reviewing."}),
+                    ] {
+                        let event = json!({"id":"live","object":"chat.completion.chunk","model":"assistant-fixture",
+                            "choices":[{"index":0,"delta":delta,"finish_reason":null}]});
+                        write!(stream, "data: {event}\n\n").unwrap();
+                    }
+                    held.push(stream);
+                    continue;
+                }
+                if matches!(reply, Reply::Wait) {
+                    // Keep accepting so an unexpected restart request is
+                    // observable even while the previous reply is held open.
+                    held.push(stream);
+                    continue;
+                }
+                let batch = matches!(&reply, Reply::ReviseAndRead(_));
+                let reply = match reply {
+                    Reply::Revise(proposal) | Reply::ReviseAndRead(proposal) => {
+                        let system = request["messages"][0]["content"].as_str().unwrap();
+                        let context = system
+                            .lines()
+                            .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+                            .find(|value| value.get("pending_record_drafts").is_some())
+                            .unwrap();
+                        let args = json!({"capture_id":context["pending_record_drafts"][0]["capture_id"],"proposal":proposal});
+                        if batch {
+                            Reply::Batch(vec![
+                                ("call-revise", "revise_record", args),
+                                ("call-read", "read_records", json!({"kind":"weights"})),
+                            ])
+                        } else {
+                            Reply::Tool("call-revise", "revise_record", args)
+                        }
+                    }
+                    Reply::InspectPendingExtension => Reply::Tool(
+                        "call-inspect-pending-extension",
+                        "inspect_extensions",
+                        json!({"proposal_id":pending_extension_id(&request)}),
+                    ),
+                    Reply::ReviseExtension(call_id, package) => Reply::Tool(
+                        call_id,
+                        "propose_extension",
+                        json!({"proposal_id":pending_extension_id(&request),"summary":"Revise the tracker.","package_json":package.to_string()}),
+                    ),
+                    other => other,
+                };
+                let body = match reply {
+                    Reply::Responses(output) => format!(
+                        "event: response.completed\ndata: {}\n\n",
+                        json!({"type":"response.completed","response":{"id":"resp_fixture","model":"assistant-fixture","status":"completed","output":output,"usage":{"input_tokens":12,"output_tokens":5,"total_tokens":17}}})
+                    ),
+                    other => sse(other),
+                };
+                let response = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                // Cancellation may close the socket between reading and reply.
+                let _ = stream.write_all(response.as_bytes());
+            }
+        });
+        Self {
+            base,
+            responses,
+            requests,
+            received,
+            stopped,
+            worker: Some(worker),
+        }
+    }
+
+    pub fn fingerprint(&self) -> String {
+        json!([
+            if self.responses {
+                "openai_responses"
+            } else {
+                "openai"
+            },
+            self.base,
+            "assistant-fixture"
+        ])
+        .to_string()
+    }
+
+    pub fn account(&self) -> Vec<(String, String)> {
+        let fingerprint = self.fingerprint();
+        vec![
+            ("settings.v1".into(), json!({"account": {
+                "provider":if self.responses {"open_ai_responses"} else {"open_ai_compatible"}, "base_url":self.base, "model":"assistant-fixture"
+            }}).to_string()),
+            ("secret.model-key.v1".into(), "synthetic-owner-key".into()),
+            ("assistant.consent.v2".into(), json!([fingerprint]).to_string()),
+        ]
+    }
+
+    pub fn requests(&self) -> Vec<Value> {
+        self.requests.lock().unwrap().clone()
+    }
+
+    pub fn wait_for_requests(&self, count: usize) -> Result<(), String> {
+        // HTTP arrival does not schedule a UI frame. Wait on the fixture's own
+        // notification so a held response can reliably be stopped by the UI.
+        let (requests, _) = self
+            .received
+            .wait_timeout_while(self.requests.lock().unwrap(), GONE, |seen| {
+                seen.len() < count
+            })
+            .unwrap();
+        if requests.len() == count {
+            Ok(())
+        } else {
+            Err(format!(
+                "Expected {count} model requests, received {}",
+                requests.len()
+            ))
+        }
+    }
+}
+
+fn pending_extension_id(request: &Value) -> String {
+    let system = request["messages"][0]["content"].as_str().unwrap();
+    let context = system
+        .lines()
+        .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+        .find(|value| value.get("extension_proposals").is_some())
+        .unwrap();
+    context["extension_proposals"][0]["proposal_id"]
+        .as_str()
+        .unwrap()
+        .to_owned()
+}
+
+impl Drop for Provider {
+    fn drop(&mut self) {
+        self.stopped.store(true, Ordering::SeqCst);
+        if let Some(worker) = self.worker.take() {
+            worker.join().expect("provider fixture did not panic");
+        }
+    }
+}
+
+fn read_request(stream: &mut TcpStream, responses: bool) -> Value {
+    let mut bytes = Vec::new();
+    let mut buffer = [0; 4096];
+    loop {
+        let count = stream.read(&mut buffer).unwrap();
+        assert_ne!(count, 0, "complete HTTP request");
+        bytes.extend_from_slice(&buffer[..count]);
+        assert!(bytes.len() < 1_000_000);
+        if let Some(end) = bytes.windows(4).position(|part| part == b"\r\n\r\n") {
+            let headers = String::from_utf8_lossy(&bytes[..end]);
+            assert!(headers.starts_with(if responses {
+                "POST /v1/responses HTTP/1.1"
+            } else {
+                "POST /v1/chat/completions HTTP/1.1"
+            }));
+            let length = headers
+                .lines()
+                .find_map(|line| {
+                    let (key, value) = line.split_once(':')?;
+                    key.eq_ignore_ascii_case("content-length")
+                        .then(|| value.trim().parse::<usize>().unwrap())
+                })
+                .expect("JSON content length");
+            if bytes.len() >= end + 4 + length {
+                return serde_json::from_slice(&bytes[end + 4..end + 4 + length]).unwrap();
+            }
+        }
+    }
+}
+
+fn sse(reply: Reply) -> String {
+    let mut thinking = None;
+    let reply = match reply {
+        Reply::ThinkingThenTool(summary, id, name, args) => {
+            thinking = Some(summary);
+            Reply::Tool(id, name, args)
+        }
+        other => other,
+    };
+    let (delta, finish) = match reply {
+        Reply::Tool(id, name, args) => (
+            json!({"role":"assistant","tool_calls":[{
+                "index":0,"id":id,"type":"function","function":{"name":name,"arguments":args.to_string()}
+            }]}),
+            "tool_calls",
+        ),
+        Reply::Text(text) => (json!({"role":"assistant","content":text}), "stop"),
+        Reply::Batch(calls) => (
+            json!({"role":"assistant","tool_calls":calls.into_iter().enumerate().map(|(index,(id,name,args))|json!({"index":index,"id":id,"type":"function","function":{"name":name,"arguments":args.to_string()}})).collect::<Vec<_>>()}),
+            "tool_calls",
+        ),
+        Reply::Wait
+        | Reply::StreamAndWait
+        | Reply::HttpError(_)
+        | Reply::Disconnect
+        | Reply::Delayed(..)
+        | Reply::AfterSignal(..)
+        | Reply::Responses(_)
+        | Reply::Revise(_)
+        | Reply::ReviseAndRead(_)
+        | Reply::InspectPendingExtension
+        | Reply::ReviseExtension(..)
+        | Reply::ThinkingThenTool(..) => {
+            unreachable!()
+        }
+    };
+    let chunk = |delta: Value, reason: Option<&str>| {
+        json!({
+            "id":"response-fixture","object":"chat.completion.chunk","model":"assistant-fixture",
+            "choices":[{"index":0,"delta":delta,"finish_reason":reason}]
+        })
+    };
+    let prefix = thinking
+        .map(|summary| {
+            format!(
+                "data: {}\n\n",
+                chunk(json!({"reasoning_content":summary}), None)
+            )
+        })
+        .unwrap_or_default();
+    format!(
+        "{prefix}data: {}\n\ndata: {}\n\ndata: [DONE]\n\n",
+        chunk(delta, None),
+        chunk(json!({}), Some(finish))
+    )
+}
+
+pub fn records(dir: &Path, table: &str) -> Vec<Value> {
+    let connection = rusqlite::Connection::open(database_in(dir)).unwrap();
+    let mut query = connection
+        .prepare(&format!("SELECT body FROM {table} ORDER BY id"))
+        .unwrap();
+    query
+        .query_map([], |row| row.get::<_, String>(0))
+        .unwrap()
+        .map(|body| serde_json::from_str(&body.unwrap()).unwrap())
+        .collect()
+}
+
+pub fn settle() {
+    // The engine and Tokio workers use real clocks on their own threads. Give
+    // them a quiet interval to catch unexpected restart requests; wait_until
+    // only rechecks its predicate on UI frames and a quiescent UI has none.
+    std::thread::sleep(Duration::from_millis(100));
+}
+
+pub fn send(app: &mut Headless, text: &str) -> Result<(), String> {
+    app.type_text("label:Message", text)?;
+    app.press("label:Send message")
+}
+
+/// Old fixture record shapes contain evidence owned by the host, not model tools.
+pub fn proposal(mut rows: Vec<Value>) -> Value {
+    for row in &mut rows {
+        if let Some(object) = row.as_object_mut() {
+            object.remove("evidence");
+        }
+    }
+    json!({"text":"Review these proposed records.","records":rows})
+}
+pub fn propose(rows: Vec<Value>) -> Reply {
+    Reply::Tool("call-propose", "propose_record", proposal(rows))
+}
+pub fn attach_photo(app: &mut Headless) -> Result<(), String> {
+    picks_a_photo(app);
+    app.press("label:Add to conversation")?;
+    app.press("text:Add photos")?;
+    app.wait_for("label:Remove photo")
+}
+pub fn wait_card(app: &mut Headless) -> Result<(), String> {
+    app.wait_for("Review before saving")?;
+    app.wait_for_gone("text:Stop", GONE)
+}

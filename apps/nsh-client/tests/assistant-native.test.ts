@@ -13,10 +13,10 @@ test("Assistant native visual", async () => {
     });
     await app.waitFor("label:Conversation");
     await app.press("label:Conversation");
-    await app.waitFor("A place for your day");
+    await app.waitFor("Start with a sentence");
     await app.screenshot(`.nsh/assistant-${colorScheme}-chat.png`);
-    await app.press("text:Conversations");
-    await app.press("text:Memory & search");
+    await app.press("label:Conversations");
+    await app.press("text:Saved memories");
     await app.type("label:Memory text", "Prefer walking for trips under 2 km.");
     await app.press("text:Save memory");
     await app.waitFor("Prefer walking for trips under 2 km.");

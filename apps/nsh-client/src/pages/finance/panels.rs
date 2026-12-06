@@ -13,8 +13,8 @@ use crate::{
     data::{clock, finance},
     i18n::s,
     ui::{
-        Btn, Icon, Type, Typo, Variant, color,
-        field::{field, note, text_input},
+        Btn, Icon, Type, Typo, color,
+        field::{field, text_input},
         icon,
         surface::{hairline, row_button},
     },
@@ -22,14 +22,13 @@ use crate::{
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Panel {
+    Detail,
     Main,
     Own,
     Other,
     Category,
     Date,
     Details,
-    NewOwn,
-    NewOther,
 }
 
 pub(super) fn choice(
@@ -87,7 +86,6 @@ pub(super) fn accounts_panel(form: Form, panel: Signal<Panel>, other: bool) -> i
                     let chosen = own.account().as_ref() == Some(&a);
                     account_option(a, chosen, move |a| {
                         own.selected.set(a.to_string());
-                        own.creating.set(false);
                         panel.set(Panel::Main);
                     })
                 }),
@@ -107,18 +105,6 @@ pub(super) fn accounts_panel(form: Form, panel: Signal<Panel>, other: bool) -> i
                         panel.set(Panel::Main);
                     })
             }),
-        )
-        .child(
-            Btn::ghost()
-                .icon(Icon::Plus)
-                .label(|| s().add_account.into())
-                .on_press(move || {
-                    panel.set(if other {
-                        Panel::NewOther
-                    } else {
-                        Panel::NewOwn
-                    })
-                }),
         )
 }
 
@@ -150,55 +136,6 @@ pub(crate) fn purpose_field(purpose: Signal<AccountPurpose>) -> impl IntoElement
                 purpose.set(p);
                 expanded.set(false);
             })
-        }))
-}
-
-pub(super) fn new_account(form: Form, panel: Signal<Panel>, other: bool) -> impl IntoElement {
-    let (own, excluded) = account_fields(form, other);
-    let name = signal(own.name.get_untracked());
-    let purpose = signal(own.purpose.get_untracked());
-    let currency = signal(own.currency.get_untracked());
-    let invalid = signal(false);
-    view()
-        .gap_4()
-        .child(purpose_field(purpose))
-        .child(field(
-            || s().currency_label,
-            crate::ui::currency::picker(currency),
-        ))
-        .child(
-            text_input(name)
-                .auto_focus(true)
-                .label(|| s().account_name)
-                .placeholder(|| s().account_name),
-        )
-        .child(note(
-            move || invalid.get().then(|| s().error_account.into()),
-            || true,
-        ))
-        .child(Btn::primary().label(|| s().done.into()).on_press(move || {
-            let account = Account::new_in(purpose.get().kind(), &name.get(), currency.get())
-                .ok()
-                .filter(|a| {
-                    a.is_cash()
-                        && Some(a) != excluded.as_ref()
-                        && !finance::archived_accounts().contains(a)
-                });
-            let Some(account) = account else {
-                invalid.set(true);
-                return;
-            };
-            if finance::accounts_snapshot().contains(&account) {
-                own.selected.set(account.to_string());
-                own.creating.set(false);
-            } else {
-                own.purpose.set(purpose.get());
-                own.currency.set(currency.get());
-                own.name.set(name.get());
-                own.creating.set(true);
-            }
-            dismiss_keyboard();
-            panel.set(Panel::Main);
         }))
 }
 
@@ -354,12 +291,7 @@ pub(super) fn category_panel(form: Form, panel: Signal<Panel>) -> View {
 }
 
 /// Payee, note and time; a saved entry also offers Delete here.
-pub(super) fn details_panel(
-    form: Form,
-    saved: bool,
-    asking: Signal<bool>,
-    delete: impl Fn() + Copy + 'static,
-) -> View {
+pub(super) fn details_panel(form: Form) -> impl IntoElement {
     let mut recent_payees: Vec<String> = Vec::new();
     for t in finance::transactions_snapshot().iter() {
         let p = t.payee.trim();
@@ -404,10 +336,4 @@ pub(super) fn details_panel(
                 .label(|| s().transaction_time)
                 .placeholder("18:30"),
         ))
-        .child(saved.then(|| {
-            Btn::new(Variant::Danger)
-                .label(|| s().delete_transaction.into())
-                .disabled(move || asking.get())
-                .on_press(delete)
-        }))
 }

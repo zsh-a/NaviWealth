@@ -101,42 +101,6 @@ impl Strings {
         }
     }
 
-    /// A draft's headline: what its recognition reached, for `slot`'s meal.
-    pub fn draft_headline(
-        &self,
-        slot: &str,
-        status: crate::domain::pending::PendingStatus,
-    ) -> String {
-        use crate::domain::pending::PendingStatus as S;
-        match (self.zh(), status) {
-            (true, S::Analyzing) => format!("正在识别{slot}照片…"),
-            (true, S::Ready) => format!("{slot} · 识别好了"),
-            (true, S::NoFood) => format!("{slot} · 没认出食物"),
-            (true, S::Failed) => format!("{slot} · 识别失败"),
-            (false, S::Analyzing) => format!("Reading your {} photo…", slot.to_lowercase()),
-            (false, S::Ready) => format!("{slot} is ready"),
-            (false, S::NoFood) => format!("{slot}: no food found"),
-            (false, S::Failed) => format!("{slot}: couldn't read the photo"),
-        }
-    }
-
-    /// Under a ready draft: its foods and about how much energy.
-    pub fn draft_detail(&self, foods: usize, kcal: f64) -> String {
-        if self.zh() {
-            format!(
-                "{} · 约 {} 千卡",
-                self.food_count(foods),
-                format::kcal(kcal)
-            )
-        } else {
-            format!(
-                "{} · about {} kcal",
-                self.food_count(foods),
-                format::kcal(kcal)
-            )
-        }
-    }
-
     /// Coverage beside the average and, for a calendar, its goal context.
     pub fn intake_caption(
         &self,

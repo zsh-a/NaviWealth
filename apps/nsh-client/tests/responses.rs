@@ -1,10 +1,7 @@
 //! Responses protocol settings and durable, explicitly confirmed capture flows.
 mod common;
+use common::provider::*;
 use common::*;
-use nsh_testing::StubRoute;
-use std::sync::atomic::{AtomicUsize, Ordering};
-
-const RESPONSES: &str = "POST https://api.openai.com/v1/responses";
 
 fn responses_account() -> Vec<(String, String)> {
     let fingerprint = json!([
@@ -52,7 +49,7 @@ fn settings_keep_custom_values_and_test_the_selected_responses_endpoint() -> Res
     entries[0].1 = settings.to_string();
     let (mut app, storage) = start(entries, Some(stub.clone()));
     app.press("label:Settings")?;
-    app.press("label:/^Recognition model, /")?;
+    app.press("label:/^Model account, /")?;
     app.press("label:API protocol")?;
     app.press_key("escape")?;
     let unchanged: Value = serde_json::from_str(&storage.entries()["settings.v1"]).unwrap();
@@ -70,7 +67,7 @@ fn settings_keep_custom_values_and_test_the_selected_responses_endpoint() -> Res
     assert!(request.get("messages").is_none());
     app.press("Save")?;
     app.press("label:Back")?;
-    app.wait_for("label:/^Recognition model, OpenAI Responses/")?;
+    app.wait_for("label:/^Model account, OpenAI Responses/")?;
     let entries = storage.entries();
     let settings: Value = serde_json::from_str(&entries["settings.v1"]).unwrap();
     assert_eq!(settings["account"]["provider"], "open_ai_responses");
@@ -85,7 +82,7 @@ fn settings_keep_custom_values_and_test_the_selected_responses_endpoint() -> Res
     drop(app);
     let (mut app, _) = start(entries.into_iter().collect(), None);
     app.press("label:Settings")?;
-    app.wait_for("label:/^Recognition model, OpenAI Responses/")?;
+    app.wait_for("label:/^Model account, OpenAI Responses/")?;
     Ok(())
 }
 
@@ -99,7 +96,7 @@ fn responses_defaults_require_an_explicit_model_and_allow_a_keyless_local_server
     )]));
     let (mut app, storage) = start(Vec::new(), Some(stub.clone()));
     app.press("label:Settings")?;
-    app.press("label:/^Recognition model, /")?;
+    app.press("label:/^Model account, /")?;
     app.press("label:API protocol")?;
     app.press("role:option[OpenAI Responses]")?;
     // Nothing is kept until Save: switching the protocol stays a draft.
@@ -132,65 +129,41 @@ fn responses_defaults_require_an_explicit_model_and_allow_a_keyless_local_server
 fn responses_choice_and_native_reasoning_survive_restart_and_image_followup() -> Result<(), String>
 {
     let dir = tempfile::tempdir().unwrap();
-    let native_output = json!([
-        {"id":"reasoning-1", "type":"reasoning", "summary":[], "encrypted_content":"opaque-reasoning"},
-        {"id":"fc_item", "type":"function_call", "call_id":"call_1", "name":"ask_user", "arguments":json!({"questions":[{
-            "id":"decision", "text":"Does the label describe this meal?", "reason":"The serving size needs confirmation.", "required":true,
-            "options":[{"id":"same", "label":"Same meal", "description":"The label belongs to the photographed meal"}]
-        }]}).to_string()}
+    let request = json!({"questions":[{
+        "id":"decision", "text":"Does the label describe this meal?", "reason":"The serving size needs confirmation.", "required":true,
+        "options":[{"id":"same", "label":"Same meal", "description":"The label belongs to the photographed meal"}]
+    }]});
+    let mut meal = meal_record();
+    meal["meal"]["source_image"] = json!(1);
+    let model = Provider::responses(vec![
+        Reply::Responses(vec![
+            json!({"id":"rs_1", "type":"reasoning", "summary":[], "encrypted_content":"opaque-reasoning"}),
+            json!({"id":"fc_call_1","type":"function_call","call_id":"call_1","name":"ask_user","arguments":request.to_string(),"status":"completed"}),
+        ]),
+        Reply::Responses(vec![
+            json!({"id":"fc_call_2","type":"function_call","call_id":"call_2","name":"propose_record","arguments":proposal(vec![meal]).to_string(),"status":"completed"}),
+        ]),
     ]);
-    let calls = Arc::new(AtomicUsize::new(0));
-    let calls_in = calls.clone();
-    let first_output = native_output.clone();
-    let stub = Arc::new(StubNetwork::new([(
-        RESPONSES.into(),
-        StubRoute::Handler(Arc::new(move |_, reply| {
-            let index = calls_in.fetch_add(1, Ordering::SeqCst);
-            reply.send(response(
-                200,
-                if index == 0 {
-                    output_response(first_output.clone())
-                } else {
-                    message_response(
-                        json!({"destination":null,"records":[meal_record()]}).to_string(),
-                    )
-                },
-            ));
-        })),
-    )]));
-    let (mut app, storage) =
-        start_legacy_in(Some(dir.path()), responses_account(), Some(stub.clone()));
-    attach_capture(&mut app)?;
+    let (mut app, storage) = start_in(Some(dir.path()), model.account(), None);
+    app.press("label:Conversation")?;
+    attach_photo(&mut app)?;
+    app.press("label:Send message")?;
     app.wait_for("Does the label describe this meal?")?;
-    assert!(!app.screen().enabled("Continue")?);
+    app.wait_for_gone("text:Stop", GONE)?;
     app.press("label:Same meal")?;
-    assert!(app.screen().enabled("Continue")?);
-    assert_eq!(
-        calls.load(Ordering::SeqCst),
-        1,
-        "selection is staged locally"
-    );
+    assert_eq!(model.requests().len(), 1);
     assert!(stored_meals(dir.path()).is_empty());
-    app.press("label:Close")?;
-    app.wait_for("Draft kept")?;
-    let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
-    let kept: Value = serde_json::from_str(
-        &db.query_row::<String, _, _>("SELECT body FROM capture_drafts", [], |r| r.get(0))
-            .unwrap(),
-    )
-    .unwrap();
-    assert_eq!(kept["answers"][0]["option_id"], "same");
+    let kept = records(dir.path(), "assistant_sessions")[0].clone();
     assert!(kept.to_string().contains("opaque-reasoning"));
+    assert!(kept.to_string().contains("same"));
     drop(app);
-    let (mut app, _) = start_legacy_in(
+    let (mut app, _) = start_in(
         Some(dir.path()),
         storage.entries().into_iter().collect(),
-        Some(stub.clone()),
+        None,
     );
-    app.press("label:Review records")?;
+    app.press("label:Conversation")?;
     app.wait_for("Does the label describe this meal?")?;
-    assert!(app.screen().enabled("Continue")?);
-    assert_eq!(calls.load(Ordering::SeqCst), 1);
     let mut detail = Cursor::new(Vec::new());
     RgbImage::from_pixel(48, 128, image::Rgb([240, 240, 240]))
         .write_to(&mut detail, ImageFormat::Png)
@@ -202,65 +175,36 @@ fn responses_choice_and_native_reasoning_survive_restart_and_image_followup() ->
             ImageData::new(detail.get_ref().clone()),
         )]
     });
-    app.press("Add text or photos")?;
-    app.press("Attach image")?;
-    app.wait_for("Remove image")?;
+    app.press("label:Add to conversation")?;
+    app.press("text:Add photos")?;
+    app.wait_for("label:Remove photo")?;
     app.press("Continue")?;
-    app.wait_for("Confirm and save")?;
-    assert_eq!(calls.load(Ordering::SeqCst), 2);
+    wait_card(&mut app)?;
+    let requests = model.requests();
+    assert_eq!(requests.len(), 2);
+    assert_eq!(requests[0]["store"], false);
+    assert_eq!(requests[1]["store"], false);
+    let input = requests[1]["input"].as_array().unwrap();
     assert!(
-        stored_meals(dir.path()).is_empty(),
-        "recognition remains a draft"
-    );
-    let requests = stub.requests();
-    let initial = body(&requests[0]);
-    assert_eq!(initial["store"], false);
-    assert!(initial["instructions"].is_string());
-    let request = body(&requests[1]);
-    let input = request["input"].as_array().unwrap();
-    assert_eq!(
-        input[1], native_output[0],
-        "encrypted reasoning is replayed unchanged"
-    );
-    assert_eq!(
-        input[2], native_output[1],
-        "native tool item retains both identifiers"
-    );
-    assert_eq!(input[3]["type"], "function_call_output");
-    assert_eq!(
-        input[3]["call_id"], "call_1",
-        "result references call_id, never fc_item"
-    );
-    let answer: Value = serde_json::from_str(input[3]["output"].as_str().unwrap()).unwrap();
-    assert_eq!(answer["answers"][0]["option_id"], "same");
-    let image_url = |item: &Value| {
-        item["content"]
-            .as_array()
-            .unwrap()
+        input
             .iter()
-            .find(|part| part["type"] == "input_image")
-            .unwrap()["image_url"]
-            .clone()
-    };
-    assert_ne!(
-        image_url(&input[0]),
-        image_url(&input[4]),
-        "each view keeps its original turn and bytes"
+            .any(|i| i["type"] == "reasoning" && i["encrypted_content"] == "opaque-reasoning")
     );
-    let completed: String = db
-        .query_row("SELECT body FROM capture_drafts", [], |r| r.get(0))
-        .unwrap();
     assert!(
-        completed.contains("msg-final"),
-        "the final native assistant output is durable too"
+        input
+            .iter()
+            .any(|i| i["type"] == "function_call" && i["call_id"] == "call_1")
     );
-    app.press("Confirm and save")?;
-    app.wait_for_gone("task-sheet", GONE)?;
-    assert_eq!(
-        stored_meals(dir.path()).len(),
-        1,
-        "both views create one confirmed record atomically"
+    assert!(
+        input
+            .iter()
+            .any(|i| i["type"] == "function_call_output" && i["call_id"] == "call_1")
     );
+    assert!(requests[1].to_string().contains("Same meal"));
+    assert!(stored_meals(dir.path()).is_empty());
+    app.press("text:Confirm and save")?;
+    app.wait_for("Saved 1 record")?;
+    assert_eq!(stored_meals(dir.path()).len(), 1);
     Ok(())
 }
 
@@ -272,11 +216,11 @@ fn a_failed_test_reports_its_code_and_an_unsaved_key_never_becomes_active() -> R
     );
     let (mut app, storage) = start(Vec::new(), Some(stub));
     app.press("label:Settings")?;
-    app.press("label:/^Recognition model, /")?;
+    app.press("label:/^Model account, /")?;
     app.type_text("text:Paste your key", "sk-ant-wrong")?;
     app.press("Test connection")?;
     app.wait_for("text:/Code HTTP 401$/")?;
-    app.wait_for("text:/^Not saved yet/")?;
+    app.wait_for("text:Save a valid account to use AI features.")?;
     app.press("label:Back")?;
     assert!(
         !storage
@@ -285,6 +229,67 @@ fn a_failed_test_reports_its_code_and_an_unsaved_key_never_becomes_active() -> R
             .is_some_and(|k| k.contains("sk-ant-wrong")),
         "a typed key is not kept without Save"
     );
-    app.wait_for("label:/^Recognition model, Not set up/")?;
+    app.wait_for("label:/^Model account, Not set up/")?;
+    Ok(())
+}
+
+#[test]
+fn changing_model_clears_session_send_exemptions_and_invalidates_in_flight_test()
+-> Result<(), String> {
+    let mut entries = responses_account();
+    let mut settings: Value = serde_json::from_str(&entries[0].1).unwrap();
+    settings["send_check_off"] = json!(["old-conversation"]);
+    entries[0].1 = settings.to_string();
+    let mut reply = response(200, message_response("OK".into()));
+    reply.delay = Duration::from_millis(600);
+    let stub = Arc::new(StubNetwork::new([(
+        "POST https://api.openai.com/v1/responses".into(),
+        reply,
+    )]));
+    let (mut app, storage) = start(entries, Some(stub));
+    app.press("label:Settings")?;
+    app.press("label:/^Model account, /")?;
+    app.press("Test connection")?;
+    app.clear("label:Model")?;
+    app.type_text("label:Model", "replacement-model")?;
+    app.wait(Duration::from_millis(750))?;
+    assert!(!app.shows("text:/^Connected/"));
+    app.wait_for("text:Unsaved account changes")?;
+    app.press("text:Save")?;
+    let saved: Value = serde_json::from_str(&storage.entries()["settings.v1"]).unwrap();
+    assert_eq!(saved["account"]["model"], "replacement-model");
+    assert!(saved["send_check_off"].is_null());
+    assert_eq!(storage.entries()["secret.model-key.v1"], "sk-synthetic");
+    Ok(())
+}
+
+#[test]
+fn confirmed_model_removal_revokes_its_key_and_consent_and_returns_to_attention()
+-> Result<(), String> {
+    let mut entries = responses_account();
+    let fingerprint = json!([
+        "openai_responses",
+        "https://api.openai.com/v1",
+        "responses-test"
+    ])
+    .to_string();
+    entries.push((
+        "assistant.consent.v2".into(),
+        json!([fingerprint, "another-target"]).to_string(),
+    ));
+    let (mut app, storage) = start(entries, None);
+    app.press("label:Settings")?;
+    app.press("label:/^Model account, /")?;
+    app.on_dialog(|_| nsh_testing::DialogAnswer::Press("Cancel".into()));
+    app.press("text:Remove model account")?;
+    assert_eq!(storage.entries()["secret.model-key.v1"], "sk-synthetic");
+    app.on_dialog(|_| nsh_testing::DialogAnswer::Press("Remove".into()));
+    app.press("text:Remove model account")?;
+    app.wait_for("label:/^Connect a model account, /")?;
+    assert!(!storage.entries().contains_key("secret.model-key.v1"));
+    let saved: Value = serde_json::from_str(&storage.entries()["settings.v1"]).unwrap();
+    assert!(saved["account"].is_null());
+    let consent: Value = serde_json::from_str(&storage.entries()["assistant.consent.v2"]).unwrap();
+    assert_eq!(consent, json!(["another-target"]));
     Ok(())
 }

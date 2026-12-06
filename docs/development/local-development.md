@@ -37,6 +37,11 @@ before signing. Keep each workspace's
 `Cargo.lock` committed and use `--locked` for checks. Dependency updates are
 explicit `cargo update` changes reviewed with their lockfile diffs.
 
+For extension source packages, use the installed pinned NSH CLI as for the
+client. `node tool/build-extensions.mjs` compiles all TypeScript packages and
+refreshes the committed installers; `--check` detects stale installers in CI.
+See the [extension development guide](../../extensions/README.md).
+
 The NSH Linux host needs Clang/libclang, GTK 4 and GStreamer development
 packages (Ubuntu: `clang libclang-dev libgtk-4-dev libgstreamer1.0-dev
 libgstreamer-plugins-base1.0-dev`). Android packaging additionally needs Java
@@ -102,10 +107,12 @@ Rules and known pitfalls:
 
 `.cargo/config.toml` provides backtraces and debug logs for first-party crates
 while respecting existing `RUST_BACKTRACE` and `RUST_LOG` environment values.
-Development and test builds retain line tables to limit disk usage. For
-debugger variable inspection, set `CARGO_PROFILE_DEV_DEBUG=2`; for compiler
-diagnostics, use `rtk cargo build -vv --manifest-path <path>`. Release profiles
-remain owned by each application manifest.
+Development and test builds retain line tables to limit disk usage, including
+the application in NSH's generated workspace. For debugger variable inspection
+in the client, use `rtk cargo --config 'profile.dev.package.naviwealth-app.debug=2' build`
+from `apps/nsh-client/`; other workspaces can use `CARGO_PROFILE_DEV_DEBUG=2`.
+For compiler diagnostics, use `rtk cargo build -vv --manifest-path <path>`.
+Release profiles remain owned by each application manifest.
 
 Cargo discovers configuration from the command's current directory, not the
 `--manifest-path` directory. Toolchain selection also follows the

@@ -86,7 +86,8 @@ health-only Review; Assets arrives with Phase 3.
    recognition runs under the app's root, leaving the review page keeps it
    as a draft (SQLite `meal_drafts`, not in backups) pinned on Today and
    atop Records; it can be confirmed, discarded with Undo, or tried again
-   after a restart cut it short. Review: this week or this calendar month
+   after a restart cut it short. Superseded by unified conversation: local
+   single-meal drafts now migrate into linked cards without replay. Review: this week or this calendar month
    (stepping back), the daily average with its change from the period
    before, a bar per day against the goal line (amber past it, ink today),
    weight change and line, Garmin averages. Personal notes are stored by date, saved while typing and included in
@@ -404,9 +405,11 @@ Implemented seams:
   tools or bypass confirmation. Saved records cannot be silently revised.
 - Schema 25 includes linked conversation drafts, receipts and photo references
   in encrypted backups. Older proposals and standalone drafts migrate to the
-  conversation UI; the single-call recognition API remains for compatibility.
-- Model-free manual entries and favorites remain under the attachment menu.
-  Old typing previews do not send unsent conversation text.
+  conversation UI without replay. Older single-meal photo drafts migrate in
+  one transaction, preserving estimates and photo provenance.
+- The conversation and statement imports are the entry points for new
+  records; previously saved records remain editable. No typing-preview runtime
+  or manual-entry forms remain.
 
 Acceptance: real loopback provider flows must cover image → question → restart
 → answer → card revision → save → continued conversation, plus atomic failure,
@@ -600,7 +603,183 @@ Then, on branch `feat/r2-r3` (2026-12-06):
   - an Extensions page in Settings turns each extension off at once and grants or revokes each permission, persisted in `ext_grants` and `ext_state`;
   - published facts carry a unit (count or CNY minor) and can be cited by the Review reading as `ext:<id>.<fact>`, attributed to the extension.
 
-  Still open in R4: the physical-device spike numbers (the exit gate that would turn the feature on), packages beyond the built-in example, contribution types beyond Today cards and facts, per-pair grants, and the studio.
+Further native implementation (2026-12-06):
+
+- Account and holding details use the V5 identity, figures and glass facts/action
+  groups. Account trend starts at the first known observation and does not
+  invent a balance 30 days earlier. Money and meal records open read-only
+  detail sheets, link records within 15 minutes of the same local day, and
+  expose separate editing and undoable deletion. Transaction details share one
+  sheet host across all navigation entry points. A read-only sheet uses the
+  available screen; only its edit panel reserves keyboard space.
+- Conversation has contextual starters, the glass composer and the V5 pending
+  card hierarchy. The retired typing-preview setting and implementation are
+  gone. New weight entry goes through the conversation or the actual scale;
+  saved weight editing remains available. New money, meal, account and trade forms are retired; editing a transaction
+  selects an existing account, and editing a saved meal retains its food/date
+  controls.
+- R4 now supports picked `.nwx` packages with bounded manifest/script/sample
+  validation, sample-only contract checks, explicit permission review/install,
+  individual management pages, enable/disable, revoke/grant and uninstall.
+  Private package storage and bounded audit join the encrypted backup at schema
+  28. The built-in subscription example still provides the Today card and
+  Review facts. The Settings summary shows running extensions and the Data
+  flow page derives local access from their actual grants.
+
+Native GTK visual flows at 390×844 light and 360×640 dark verify account,
+  holding, money and meal details, the conversation and its blocked card. These
+  are desktop checks, not Android material/performance evidence.
+
+Further native delivery:
+
+- V5 body record detail uses the exact saved day and the original measurement
+  evidence; edits and undoable deletion no longer compete for the same entry.
+- Connection details (model, search, Garmin, scale, backup), Your profile and
+  goals and saved memories have direct routes. Data flow has direction, what
+  moves, when and a link to each real connection. Known network disconnection
+  shows a neutral banner on all four tabs. First-use states lead with a glass
+  entry card; Garmin and price refresh status retain existing records.
+- The General events extension declares typed event kinds in a manifest. An
+  explicit quick-log tap writes its own namespace; events join Today and the
+  date-ordered Records timeline, Events filter and calendar, with read-only
+  detail, guarded deletion/Undo and period-scoped Review aggregates and facts.
+  Schema 29 retains these records in encrypted backups. Disabling hides the
+  contributions without deleting data; revoking write access prevents new logs.
+  Restoring schema 28 retains newer event namespaces, including their current
+  permissions and uninstall state, while restoring the earlier ordinary packages.
+- The alternate capture editor, dedicated navigation mode and test harness have
+  been removed. Provider and interaction fixtures now exercise the real unified
+  conversation and domain contracts. Startup atomically adopts old SQLite
+  single-meal drafts into the same cards, retaining their original photo,
+  date, estimate, recognition provenance and interruption state. Unfinished
+  recognition needs an explicit send; a confirmed estimate needs no new model
+  request. The separate Pending screen and recognition runtime are retired.
+- General events 1.1 adds owner-defined occurrence, quantity, scale and
+  duration kinds, with explicit Save, rename, pin and archive. Archived kinds
+  stop new logging but retain historical records and their original units.
+  The weekly sleep/headache observation uses only granted Garmin sleep
+  summaries from the last 30 days, and appears only with two measured days on
+  each side. Days without a headache *log* are not asserted to be headache-free.
+- Extension updates and rollback use immutable reviewed revisions and a
+  sample-only contract check. New grants are off by default; retained grants
+  keep their current owner decisions. Schema 30 backs up version history and
+  host-owned event kinds separately from script storage. The read-only view
+  vocabulary now includes stacks, bars, progress and daily dot grids with
+  typed bounds and accessible figures.
+- Statement import has payment mapping, four filters, duplicate evidence,
+  exact selected totals by currency and a separate confirmation with
+  affected accounts and selections outside the filter. An atomic guarded
+  Undo removes the exact committed batch and keeps the account definitions and
+  confirmed mappings; changed imported rows prevent that Undo.
+- R4 foreground scopes now cover Today cards and dismissible suggestions,
+  the exact Review interval, account, holding and transaction detail, Settings,
+  and a one-level extension page. Invocation results are tied to their
+  current scope and grants. The separate holding grant provides exact
+  position quantities and native-currency valuations, not the portfolio.
+  Schema 31 retains dismissal keys, typed assistant package proposals and
+  parsed extension statement drafts in encrypted backups.
+- Statement import chooses a native or explicitly granted installed reader
+  separately from the picked file. An external reader receives only bounded
+  UTF-8 CSV/TXT input; sample checks precede installation and parsed exact-money
+  reports use the same mapping, duplicate review, confirmation and Undo as
+  native readers. The CCB `.nwx` package demonstrates this path. Saved drafts
+  remain reviewable without the reader or the execution feature.
+- The assistant can inspect installed extension code and propose a new package
+  or revision. Its checked sample preview, requested access and code remain
+  in a durable conversation card. The shared explicit install/update review
+  commits the revision, grants and conversation receipt together; Edit with
+  AI starts an unsent request. There is no assistant installation tool.
+- The independent one-call runtime now accepts only the text input and typed
+  result needed by Review reading and connection diagnostics. The unified
+  conversation owns capture photos, questions, tool turns and cancellation;
+  decoding historical capture data is confined to its migration boundary.
+- The model account page shows configuration and test status, rejects stale
+  connection-test results and offers explicit removal. Changing the model
+  destination restores send-consent checks. Backup encryption requires
+  confirming and explicitly saving the passphrase. File and WebDAV restores
+  share the old-key entry, actual SQLite scratch replacement check, impact,
+  acknowledgement and safety-copy flow; neither verifying nor restoring an
+  older backup changes the saved key. A changed live database invalidates
+  the verified impact, even if the record counts stay the same. Automatic
+  WebDAV backup can be paused independently of manual backups.
+- Schema 32 adds exact reader/provider pair grants for published facts and
+  selected event kinds with a bounded civil-date range. Both extension
+  detail pages expose the decision; an unchanged pair retains its grant,
+  a changed scope starts off. Revocation, provider disable and missing
+  contributions suppress dependent outputs without failures or stale writes.
+  Older backups preserve the pair namespaces and current grant decisions.
+- Settings and the one-level extension page support bounded native chips,
+  steppers, toggles, dates and single-line text. Only the owner can change an
+  accepted current control; its private storage and audit commit together.
+  The installable caffeine example reads the granted coffee kind and estimates
+  cups × the owner-selected mg per cup, with editable personal limit and
+  estimate parameters (250 and 95 mg initially).
+- Extension detail exports the reviewed portable `.nwx` or its own data as
+  explicitly confirmed readable JSON. The latter excludes grants and other
+  namespaces and is not a recovery backup. Export before uninstall leaves
+  deletion as a separate choice. Cancelled or failed export is not success.
+- General events v1.2 declares the event AI review action with separate model
+  and sleep-summary grants, both off by default. The owner can review the
+  exact selected event, prior same-day coffee logs and measured sleep facts
+  before consenting to one stoppable model request. The model cites supplied
+  facts and the checked result enters a durable conversation receipt. Pending
+  extension cards can also be revised in place through AI without installing.
+- The subscription tracker v1.2 has an owner-selectable 1/3/7-day reminder and
+  a default-off post-confirmation import hook. Exact imported CNY rows and
+  prior recurring charges can produce a durable account-change suggestion;
+  only the owner can apply its private-storage patch. Undo, revocation and
+  version changes invalidate pending suggestions. Statement enrichment is
+  owner-requested on a selected row and changes only the checked draft.
+- Explicit assistant-tool grants expose bounded, read-only extension tools
+  to the assistant. The caffeine example reports today's recorded cups,
+  configured estimate and limit; the fact-reading tool also requires a
+  separate publishing grant and does not read the selected Review period.
+- Sparklines, calendar heatmaps and conserved Sankey diagrams use typed native
+  views with exact data disclosure. Eight source packages use the shared
+  TypeScript SDK and NSH's pinned compiler, producing the portable `.nwx`
+  installers. Built-ins consume the same installers as file import.
+
+Native GTK flows at 390×844 light and 360×640 dark cover the first-use surfaces,
+saved body detail and editing, Settings/You, Data flow, search, Garmin, scale
+and saved memories (one shared management page from Settings and History).
+Both themes also exercise the statement mapping, duplicate review,
+confirmation, receipt and Undo. The mixed scale flow passes on the headless
+host. With the extension feature temporarily enabled for desktop tests, both
+themes exercise built-in update/grant review, version history, rollback
+review, quick logging, event detail/Review, kind creation and typed charts.
+Both themes also exercise scoped Today suggestions, the one-level full page,
+account/holding/transaction sections, selected-period Review and extension
+Settings, the CCB reader's mapping, exact import totals and Undo, and the AI
+proposal, checked preview, owner install review and receipt. Model and backup
+credential forms are exercised with saved and mismatched passphrases.
+Both themes now exercise the caffeine estimate and controls, both sides of
+the pair grant and revocation, extension data export confirmation, pending
+proposal edit prefill, and the event-detail review through the real provider
+codec with a fixed HTTP reply. The quick-log Undo remains available in the
+next short picker without covering its scale choices: the sheet footer now
+reserves toast height. The ordinary statement confirmation flow also passes
+after that shared layout change.
+The new chart examples and import-hook/enrichment flows pass the native GTK
+light/dark scripts. The import-hook test emitted a disposed-signal diagnostic
+during the native host lifecycle; the assertions passed, but the diagnostic
+still needs investigation.
+The release feature remains off; Linux appearance does not establish Android
+performance or resource bounds.
+
+Current headless verification: the client passes 435 tests with execution
+off. The feature-enabled full run passed 469 tests; five asynchronous
+readiness, scroll and backup timeout fixtures were aligned and their four
+suites rerun successfully (474 tests covered in total, 4 ignored in each
+configuration). Strict Clippy is clean in both. Finance passes 101 tests,
+assistant 46, and extension contracts now pass 36 with runtime / 16 without
+runtime. The latest focused feature run covers 25 extension integration tests,
+29 database tests, both chart tests, and the new tool/proposal and hook tests;
+default and feature-enabled strict Clippy pass.
+
+Still open in R4: physical-device spike numbers (the exit gate that would turn
+on execution), other foreground hook types, general script-initiated model
+calls, host computation/draft APIs, non-finance record scopes, and remaining
+data grants.
 
 ### R1 — Visual language and shared components
 

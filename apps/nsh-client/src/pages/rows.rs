@@ -9,7 +9,6 @@ use crate::{
     data::{body_metrics, clock, photos},
     domain::{format, meal::Meal, weight::Weight},
     i18n::{s, statement_import::copy},
-    nav::{self, Route},
     ui::{
         Icon, Type, Typo, color, icon, radius,
         surface::{hairline, row_button},
@@ -110,7 +109,7 @@ pub fn meal_row(meal: Meal, _leading: f32) -> impl IntoElement {
         s().kcal
     );
     let photo = meal.photo.clone();
-    row_button(move || nav::push(Route::EditMeal(id.clone())))
+    row_button(move || crate::pages::meal_detail::open(id.clone()))
         .mx(px(-PRESS_BLEED))
         .px(px(INSET + PRESS_BLEED))
         .py(px(10.0))

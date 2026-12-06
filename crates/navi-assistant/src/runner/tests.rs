@@ -854,7 +854,12 @@ fn image_prompt() -> UserMessage {
 
 #[tokio::test]
 async fn successful_owner_proposals_suspend_and_resume_without_repeating_tools() {
-    for name in ["ask_user", "propose_record", "revise_record"] {
+    for name in [
+        "ask_user",
+        "propose_record",
+        "revise_record",
+        "propose_extension",
+    ] {
         let provider = FauxProvider::new(
             FauxScript::new()
                 .with_tool_call(name, json!({"query":"details"}))

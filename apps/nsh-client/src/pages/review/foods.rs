@@ -1,51 +1,32 @@
-//! The meal under review: its total and macros first, then the editable
-//! foods; shimmering placeholders while the model works; and a card that
-//! says what to do whenever there is nothing to review.
+//! Totals and editable food list for an already saved meal.
 
-use std::rc::Rc;
+use nsh_core::prelude::*;
 
-use nsh_core::{
-    geometry::{DevicePixels, Percentage},
-    picker::PickRequest,
-    prelude::*,
-};
-
-use super::{
-    draft::{Draft, Editing, Phase},
-    failure_copy,
-};
+use super::draft::{Draft, Editing};
 use crate::{
-    data::photos,
     domain::{
-        VisionFailure, format,
+        format,
         nutrition::{Food, FoodSource, extras_complete, total},
     },
     i18n::s,
-    nav::{self, Route},
     pages::rows::{INSET, PRESS_BLEED},
     ui::{
         Btn, Icon, Size, Type, Typo, color,
-        feedback::{Tone, appear, badge, shimmer, skeleton},
+        feedback::{Tone, appear, badge},
         figures::{Scale, counted, macro_ribbon, stat},
-        icon, radius, space,
-        surface::{card, hairline, row_button, section_header},
+        icon, radius,
+        surface::{hairline, row_button, section_header},
     },
 };
 
-/// Everything under the photo but the slot.
 pub fn foods_section(draft: Draft) -> impl IntoElement {
-    let phase = move || draft.phase.get();
-    let has_foods = move || draft.foods.with(|foods| !foods.is_empty());
-    let working = move || matches!(phase(), Phase::Preparing | Phase::Analyzing);
     view()
         .gap_5()
-        .child(when(working, placeholders).otherwise(move || {
-            view()
-                .gap_5()
-                .child(when(move || !has_foods(), move || state_card(draft)))
-                .child(when(has_foods, move || summary(draft)))
-                .child(when(has_foods, move || food_list(draft)))
-        }))
+        .child(when(
+            move || draft.foods.with(|foods| !foods.is_empty()),
+            move || summary(draft),
+        ))
+        .child(food_list(draft))
 }
 
 /// The total, counting up as the foods arrive or change, and its macros,
@@ -98,43 +79,6 @@ fn summary(draft: Draft) -> impl IntoElement {
     )
 }
 
-fn placeholders() -> impl IntoElement {
-    let sweep = shimmer();
-    view()
-        .gap_5()
-        .child(
-            view()
-                .pt_2()
-                .pb_5()
-                .border_b(px(0.5))
-                .border_color(color::LINE)
-                .gap_4()
-                .child(skeleton(Some(60.0), 14.0, sweep))
-                .child(skeleton(Some(150.0), 44.0, sweep))
-                .child(skeleton(None, 8.0, sweep))
-                .child(view().flex_row().gap_3().children(
-                    (0..3).map(move |_| view().flex_1().child(skeleton(None, 32.0, sweep))),
-                )),
-        )
-        .child(view().px(px(INSET)).children((0..3).map(move |index| {
-            view().child((index > 0).then(|| hairline(0.0))).child(
-                view()
-                    .flex_row()
-                    .items_center()
-                    .gap_3()
-                    .py_5()
-                    .child(
-                        view()
-                            .flex_1()
-                            .gap_2()
-                            .child(skeleton(Some([150.0, 120.0, 170.0][index]), 16.0, sweep))
-                            .child(skeleton(Some(90.0), 12.0, sweep)),
-                    )
-                    .child(skeleton(Some(44.0), 16.0, sweep)),
-            )
-        })))
-}
-
 fn food_list(draft: Draft) -> impl IntoElement {
     view()
         .gap_3()
@@ -154,20 +98,11 @@ fn food_list(draft: Draft) -> impl IntoElement {
             |food: &Food| food.id,
             move |food, index| food_row(draft, food, index),
         ))
-        .child(when(
-            move || draft.skipped.get() > 0,
-            move || {
-                text(move || s().skipped(draft.skipped.get()))
-                    .typo(Type::Subhead)
-                    .text_color(color::MUTED)
-                    .px_1()
-            },
-        ))
 }
 
 fn food_row(draft: Draft, food: ReadSignal<Food>, index: ReadSignal<usize>) -> impl IntoElement {
     let id = food.with_untracked(|food| food.id);
-    let row = view()
+    view()
         .child(when(move || index.get() > 0, || hairline(INSET)))
         .child(
             row_button(move || draft.editing.set(Some(Editing::Food(id))))
@@ -232,12 +167,7 @@ fn food_row(draft: Draft, food: ReadSignal<Food>, index: ReadSignal<usize>) -> i
                         ),
                 )
                 .child(icon(Icon::ChevronRight, 16.0, color::FAINT)),
-        );
-    if draft.is_saved_meal() {
-        row
-    } else {
-        appear(index.get_untracked() as u32, row)
-    }
+        )
 }
 
 fn source_badge(source: &FoodSource, check: bool) -> AnyElement {
@@ -251,142 +181,4 @@ fn source_badge(source: &FoodSource, check: bool) -> AnyElement {
             badge(|| s().badge_edited, Tone::Neutral, Some(Icon::Pencil)).into_element()
         }
     }
-}
-
-/// What to do when there is nothing to review.
-fn state_card(draft: Draft) -> impl IntoElement {
-    dynamic(move || {
-        let phase = draft.phase.get();
-        untracked(|| state_card_for(draft, phase))
-    })
-}
-
-/// A recovery action: its label and what it does.
-type Action = Option<(&'static str, Rc<dyn Fn()>)>;
-
-fn state_card_for(draft: Draft, phase: Phase) -> AnyElement {
-    let strings = s();
-    let manual: Rc<dyn Fn()> = Rc::new(move || draft.editing.set(Some(Editing::New)));
-    let (glyph, danger, title, body, primary): (Icon, bool, String, String, Action) = match &phase {
-        Phase::NeedsAccount => (
-            Icon::Server,
-            false,
-            strings.setup_title.into(),
-            strings.setup_body.into(),
-            Some((strings.set_up, Rc::new(|| nav::push(Route::Settings)))),
-        ),
-        Phase::NotSent | Phase::Consent => (
-            Icon::Lock,
-            false,
-            strings.not_sent_title.into(),
-            strings.not_sent_body.into(),
-            Some((strings.send_photo_ellipsis, Rc::new(move || draft.begin()))),
-        ),
-        Phase::NoFood => (
-            Icon::Photo,
-            false,
-            strings.no_food_title.into(),
-            strings.no_food_body.into(),
-            Some((
-                strings.choose_another,
-                Rc::new(move || choose_another(draft)),
-            )),
-        ),
-        Phase::Failed(failure) => {
-            let (title, body) = failure_copy(strings, failure);
-            let action: Action = if *failure == VisionFailure::Photo {
-                Some((
-                    strings.choose_another,
-                    Rc::new(move || choose_another(draft)),
-                ))
-            } else if failure.points_to_settings() {
-                Some((
-                    strings.open_settings,
-                    Rc::new(|| nav::push(Route::Settings)),
-                ))
-            } else if failure.is_retryable() {
-                Some((strings.try_again, Rc::new(move || draft.retry())))
-            } else {
-                None
-            };
-            (Icon::Alert, true, title.into(), body, action)
-        }
-        Phase::Ready | Phase::Preparing | Phase::Analyzing => (
-            Icon::Utensils,
-            false,
-            strings.no_foods_title.into(),
-            strings.no_foods_body.into(),
-            Some((strings.add_food, manual.clone())),
-        ),
-    };
-    let (fill, ink) = if danger {
-        (color::DANGER_SOFT, color::DANGER)
-    } else {
-        (color::SURFACE_2, color::INK)
-    };
-    appear(
-        0,
-        card()
-            .p(px(space::CARD))
-            .gap_5()
-            .child(
-                view()
-                    .flex_row()
-                    .items_start()
-                    .gap(px(14.0))
-                    .child(
-                        view()
-                            .size(px(44.0))
-                            .rounded_full()
-                            .items_center()
-                            .justify_center()
-                            .bg(fill)
-                            .child(icon(glyph, 22.0, ink)),
-                    )
-                    .child(
-                        view()
-                            .flex_1()
-                            .gap_1()
-                            .child(text(title).typo(Type::Headline).text_color(color::INK))
-                            .child(text(body).typo(Type::Callout).text_color(color::MUTED)),
-                    ),
-            )
-            .child(
-                view()
-                    .flex_row()
-                    .flex_wrap()
-                    .justify_end()
-                    .gap_2()
-                    .child((phase != Phase::Ready).then(|| {
-                        let manual = manual.clone();
-                        Btn::ghost()
-                            .size(Size::Small)
-                            .icon(Icon::Pencil)
-                            .label(|| s().add_manually.into())
-                            .on_press(move || manual())
-                    }))
-                    .child(primary.map(|(label, run)| {
-                        let label: SharedString = label.into();
-                        Btn::tonal()
-                            .size(Size::Small)
-                            .label(move || label.clone())
-                            .on_press(move || run())
-                    })),
-            ),
-    )
-    .into_element()
-}
-
-/// Picks another photo for this meal and starts over with it.
-pub fn choose_another(draft: Draft) {
-    let mut request = PickRequest::new(false, 1);
-    request.max_dimension = Some(DevicePixels(1600));
-    request.quality = Some(Percentage(0.9));
-    let picked = pick_images(request);
-    spawn(async move {
-        if let Some(file) = picked.await.into_iter().next() {
-            let capture = photos::hold(file.data.to_vec());
-            draft.prepare(capture);
-        }
-    });
 }

@@ -1,5 +1,6 @@
 //! Owner-visible account lifecycle, balance confirmation and storage recovery.
 mod common;
+use common::provider::*;
 use common::*;
 use navi_finance::{account::Account, assets, journal, repository};
 use nsh_core::geometry::{Points, Size};
@@ -64,22 +65,17 @@ fn accounts_balances_rename_and_net_worth_survive_restart() -> Result<(), String
             ),
         ],
     );
-    let (mut app, storage) = start_legacy_in(
-        Some(dir.path()),
-        account(true),
-        Some(network(200, record_reply(vec![money_record("31.50")]))),
-    );
+    let model = Provider::new(vec![propose(vec![money_record("31.50")])]);
+    let (mut app, storage) = start_in(Some(dir.path()), model.account(), None);
     create(&mut app, "Cash", false)?;
     verify(&mut app, "1000.00", false)?;
     app.press("label:Back")?;
-    app.press("label:New entry")?;
-    app.type_text(
-        "label:What would you like to record?",
-        "Lunch 31.50 yuan from Cash",
-    )?;
-    app.press("label:Send")?;
+    app.press("label:Conversation")?;
+    app.type_text("label:Message", "Lunch 31.50 yuan from Cash")?;
+    app.press("label:Send message")?;
+    wait_card(&mut app)?;
     app.wait_for("Confirm and save")?;
-    app.press("label:Close")?;
+    app.press("label:Back")?;
     assert!(!app.shows("text:/^Balance checked through/"));
     app.press("label:/^Cash, ¥1,000.00, Balance checked through/")?;
     app.press("label:Edit account")?;
@@ -123,7 +119,7 @@ fn accounts_balances_rename_and_net_worth_survive_restart() -> Result<(), String
         "rename also updates durable recognition references"
     );
     drop(app);
-    let (mut app, _) = start_legacy_in(
+    let (mut app, _) = start_in(
         Some(dir.path()),
         storage.entries().into_iter().collect(),
         None,
@@ -139,7 +135,8 @@ fn accounts_balances_rename_and_net_worth_survive_restart() -> Result<(), String
 }
 
 #[test]
-fn deactivated_account_keeps_its_balance_and_can_be_restored_from_manage() -> Result<(), String> {
+fn deactivated_account_keeps_its_balance_and_can_be_reactivated_from_list_footer()
+-> Result<(), String> {
     let dir = tempfile::tempdir().unwrap();
     cash(dir.path(), &["资产:Reserve"]);
     let (mut app, storage) = start_in(Some(dir.path()), Vec::new(), None);
@@ -292,7 +289,7 @@ fn adding_starts_a_sentence_to_the_ai_or_a_statement_import() -> Result<(), Stri
     app.press("label:Assets")?;
     // V5 has no account or holding forms: the empty state offers the two ways in.
     app.wait_for("Import statement")?;
-    app.press("Tell AI what to add")?;
+    app.press("Tell AI to add an account")?;
     app.wait_for("text:Add")?;
     app.press("label:Back")?;
     app.press("label:Add an account, holding or statement")?;
@@ -578,7 +575,7 @@ fn asset_allocation_ribbon_and_interactive_ring_handle_types_currencies_and_excl
 }
 
 #[test]
-fn fitted_manage_sheet_preserves_nonzero_scrollable_body_height() -> Result<(), String> {
+fn fitted_add_sheet_preserves_nonzero_scrollable_body_height() -> Result<(), String> {
     let (mut app, _) = start(Vec::new(), None);
     app.set_viewport(Size::new(Points(390.0), Points(844.0)))?;
     app.set_environment("still", |e| e.reduce_motion = true)?;

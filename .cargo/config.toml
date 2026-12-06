@@ -5,6 +5,10 @@ RUST_BACKTRACE = { value = "1", force = false }
 RUST_LOG = { value = "info,naviwealth_app=debug,navi_health=debug,navi_finance=debug", force = false }
 
 # Retain source locations in backtraces without the large full-debug artifacts.
-# Test inherits dev; override with CARGO_PROFILE_DEV_DEBUG=2 for variable inspection.
+# Test inherits dev.
 [profile.dev]
+debug = "line-tables-only"
+
+# NSH's generated workspace otherwise enables full debug info for the app.
+[profile.dev.package.naviwealth-app]
 debug = "line-tables-only"

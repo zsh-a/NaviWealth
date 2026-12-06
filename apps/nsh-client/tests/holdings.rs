@@ -127,7 +127,7 @@ fn detail_prioritizes_trade_and_keeps_price_and_listing_actions_readable() -> Re
     app.wait_for("text:1000 × ¥4.125")?;
     app.press("label:Update price")?;
     app.type_text("label:Price", "6.25")?;
-    app.press("text:Update price")?;
+    app.press("task-sheet >> text:Update price")?;
     app.wait_for("Price updated")?;
     assert_eq!(app.screen().count("text:¥6.25")?, 1);
     assert!(!app.shows("id:trend-inspector"));
@@ -148,13 +148,13 @@ fn detail_prioritizes_trade_and_keeps_price_and_listing_actions_readable() -> Re
             e.locale_settings = LocaleSettings::of(locale);
         })?;
         let labels = if tag == "en" {
-            ["Trade", "Link code", "Price history"]
+            ["Record trade", "Update price", "Link code", "Price history"]
         } else {
-            ["记录交易", "关联代码", "价格记录"]
+            ["记录交易", "更新价格", "关联代码", "价格记录"]
         };
         for width in [360.0, 390.0] {
             app.set_viewport(Size::new(Points(width), Points(640.0)))?;
-            for scale in [1.0, 1.8] {
+            for scale in [1.0, 1.3, 1.8] {
                 app.set_environment("font scale", |e| e.font_scale = scale)?;
                 let nodes = app.screen().layout_nodes();
                 let mut buttons = Vec::new();
@@ -180,11 +180,17 @@ fn detail_prioritizes_trade_and_keeps_price_and_listing_actions_readable() -> Re
                     );
                     buttons.push(button.bounds);
                 }
-                let [trade, link, history] = buttons.as_slice() else {
+                let [trade, price, link, history] = buttons.as_slice() else {
                     unreachable!()
                 };
-                assert!(trade.origin.y.0 + trade.size.height.0 < 180.0);
-                assert!(trade.origin.y.0 + trade.size.height.0 <= link.origin.y.0);
+                // The action pair reflows vertically at system text sizes above 1.2.
+                if scale > 1.2 {
+                    assert!(trade.origin.y.0 + trade.size.height.0 <= price.origin.y.0);
+                } else {
+                    assert!(trade.origin.x.0 + trade.size.width.0 <= price.origin.x.0);
+                }
+                // The primary action sits right under the figure, above the listing.
+                assert!(price.origin.y.0 + price.size.height.0 <= link.origin.y.0);
                 assert!(link.origin.y.0 + link.size.height.0 <= history.origin.y.0);
                 assert!(
                     !app.shows("id:trend-inspector"),
@@ -379,7 +385,7 @@ fn holding_rename_unbind_manual_price_override_and_trade_edit_undo_stay_atomic()
     // 1. Linked holding allows manual price override and withdrawing back to provider close.
     app.press("label:Update price")?;
     app.type_text("label:Price", "6")?;
-    app.press("text:Update price")?;
+    app.press("task-sheet >> text:Update price")?;
     app.wait_for("Price updated")?;
     app.wait_for_gone("task-sheet", GONE)?;
     app.wait_for("label:¥360.00")?;

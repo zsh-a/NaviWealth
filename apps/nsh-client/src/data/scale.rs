@@ -192,6 +192,26 @@ pub fn measurement_on(day: Day) -> Option<navi_health::scale::Measurement> {
     }
 }
 
+/// Most recent confirmed scale measurement, not a manual weight or an
+/// unconfirmed draft. Read it with its paired health records as one snapshot.
+pub(crate) fn latest_confirmed() -> Option<Preview> {
+    let _ = weights::latest_until(clock::today());
+    db::with(|c| {
+        let tx = c.unchecked_transaction().ok()?;
+        let (day, id, body): (String, String, String) = tx
+            .query_row(
+                "SELECT day,session_id,body FROM scale_measurements ORDER BY day DESC LIMIT 1",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .ok()?;
+        let preview = validate_record(&tx, &day, &id, &body).ok()?.preview;
+        tx.commit().ok()?;
+        Some(preview)
+    })
+    .flatten()
+}
+
 fn evidence_on_in(c: &Connection, day: Day) -> MeasurementEvidence {
     // Keep provenance and both associated records in one consistent read snapshot.
     let read = || -> Result<MeasurementEvidence, String> {

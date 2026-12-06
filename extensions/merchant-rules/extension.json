@@ -1,0 +1,35 @@
+{
+  "manifest": {
+    "id": "merchant-rules",
+    "name": "Merchant rules",
+    "version": "1.0.0",
+    "api": "1",
+    "slots": [],
+    "permissions": ["enrich-statement"],
+    "statement_enricher": true
+  },
+  "samples": [],
+  "enrichment_samples": [
+    {
+      "input": {
+        "row": {
+          "line": 2,
+          "date": "2026-12-05",
+          "kind": "expense",
+          "amount_minor": "-1250",
+          "currency": "CNY",
+          "payee": "FRESH MARKET #1234"
+        }
+      },
+      "expected": {
+        "suggestions": [
+          {
+            "payee": "Fresh Market",
+            "category_hint": "groceries",
+            "reason": "Recognized merchant"
+          }
+        ]
+      }
+    }
+  ]
+}

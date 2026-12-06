@@ -1,9 +1,0 @@
-{
-  "id": "subs",
-  "name": "订阅追踪",
-  "version": "1.0.0",
-  "api": "1",
-  "slots": ["today-cards"],
-  "inputs": { "transactions_days": 90 },
-  "permissions": ["read-finance", "publish-facts"]
-}

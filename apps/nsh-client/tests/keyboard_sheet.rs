@@ -31,11 +31,15 @@ fn bottom(app: &Headless, test_id: &str) -> f32 {
 }
 
 #[test]
-fn the_capture_sheet_meets_the_keyboard_in_its_dialog() -> Result<(), String> {
-    let (mut app, _) = start_legacy(account(true), None);
+fn the_saved_weight_editor_meets_the_keyboard_in_its_dialog() -> Result<(), String> {
+    let dir = tempfile::tempdir().unwrap();
+    drop(start_in(Some(dir.path()), Vec::new(), None));
+    seed_weight(dir.path(), 70.0);
+    let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
     app.set_viewport(Size::new(Points(WIDTH), Points(HEIGHT)))?;
-    app.press("label:New entry")?;
-    app.wait_for("label:What would you like to record?")?;
+    app.press("label:/^Body metrics, 70.0 kg/")?;
+    app.press("Edit weight")?;
+    app.wait_for("label:Weight")?;
     let resting = bottom(&app, "task-sheet");
     assert!(
         (resting - HEIGHT).abs() <= 1.0,
@@ -62,10 +66,14 @@ fn the_capture_sheet_meets_the_keyboard_in_its_dialog() -> Result<(), String> {
 
 #[test]
 fn the_sheet_also_fits_a_taller_keyboard_than_it_planned_for() -> Result<(), String> {
-    let (mut app, _) = start_legacy(account(true), None);
+    let dir = tempfile::tempdir().unwrap();
+    drop(start_in(Some(dir.path()), Vec::new(), None));
+    seed_weight(dir.path(), 70.0);
+    let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
     app.set_viewport(Size::new(Points(WIDTH), Points(HEIGHT)))?;
-    app.press("label:New entry")?;
-    app.wait_for("label:What would you like to record?")?;
+    app.press("label:/^Body metrics, 70.0 kg/")?;
+    app.press("Edit weight")?;
+    app.wait_for("label:Weight")?;
     let keyboard_height = 480.0;
     keyboard(&mut app, keyboard_height)?;
     let keyboard_top = HEIGHT - keyboard_height;

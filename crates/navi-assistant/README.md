@@ -47,6 +47,14 @@ It sends no credential and never inherits an environment key; servers that
 reject empty headers need an explicit key or a later upstream anonymous-mode
 adapter. Anthropic profiles still require their configured key.
 
+For a Review reading or model connection test, use `recognition::complete`
+with a text-only `LlmRequest`: one user prompt, optional system instructions,
+output limit and optional result schema. It uses the same configured provider
+but cannot execute tools, replay history or accept images. The constrained
+`emit_result` envelope or bare JSON must pass the same local schema check.
+Only terminal output is returned, with the available model identity. One
+request, no retry; dropping or cancelling the call closes the provider stream.
+
 Validation:
 
 ```sh

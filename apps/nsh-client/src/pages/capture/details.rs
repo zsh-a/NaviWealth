@@ -1,12 +1,17 @@
 //! Compact figures used by both live previews and the saved receipt.
-use super::summary::{account_line, amount_text, edit_figure, line};
-use super::*;
+use super::accounts;
+use super::summary::{account_line, edit_figure, line, money_amount_text};
 use crate::{
-    domain::{capture::Record, format},
-    i18n::catalog::copy,
-    ui::currency,
+    data::capture,
+    domain::{
+        capture::{Draft, Record},
+        format,
+    },
+    i18n::{catalog::copy, s},
+    ui::{Icon, Type, Typo, color, currency, icon},
 };
 use navi_finance::{assets, holdings, recognition::Kind};
+use nsh_core::prelude::*;
 
 pub(super) fn day(record: &Record) -> crate::domain::meal::Day {
     match record {
@@ -31,7 +36,7 @@ pub(super) fn headline(record: &Record) -> (Icon, &'static str, String) {
                 Kind::Income => s().income,
                 Kind::Transfer => s().transfer,
             },
-            amount_text(&draft.currency, draft.amount.as_deref().unwrap_or("—")),
+            money_amount_text(draft),
         ),
         Record::Meal { estimate, .. } => (
             Icon::Utensils,

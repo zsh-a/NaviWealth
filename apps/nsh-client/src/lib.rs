@@ -19,8 +19,8 @@ use nsh_core::prelude::*;
 
 use crate::{
     data::{
-        backup, body_metrics, capture, clock, db, favorites, finance, garmin, meals, notes,
-        pending, photos, settings, tasks, updates, weights,
+        backup, body_metrics, capture, clock, db, favorites, finance, garmin, meals, notes, photos,
+        settings, tasks, updates, weights,
     },
     i18n::s,
     ui::{Type, Typo, color, space},
@@ -43,10 +43,10 @@ pub fn disable_live_market_data() {
     data::market::disable_live();
 }
 
-/// Route capture requests through the supplied NSH network (headless fixtures).
+/// Route bounded model requests through the supplied NSH network (headless fixtures).
 #[doc(hidden)]
-pub fn use_host_capture_transport() {
-    data::vision::use_host_capture_transport();
+pub fn use_host_model_transport() {
+    data::vision::use_host_model_transport();
 }
 
 /// The optional capabilities supplied by the mixed TSX entry.
@@ -74,23 +74,10 @@ pub fn App(props: AppProps, cx: Scope<AppEvent>) -> impl IntoElement {
     app_content(props, cx)
 }
 
-/// An explicit desktop harness for the retained single-call capture component.
-/// It is not registered with the native app and never changes App navigation.
-#[cfg(not(any(target_os = "android", target_os = "ios")))]
-#[doc(hidden)]
-#[component]
-pub fn LegacyCaptureHarness(props: AppProps, cx: Scope<AppEvent>) -> impl IntoElement {
-    provide_context(LegacyCaptureMode);
-    app_content(props, cx)
-}
-
-#[derive(Clone, Copy)]
-pub(crate) struct LegacyCaptureMode;
-
 fn app_content(props: AppProps, cx: Scope<AppEvent>) -> impl IntoElement {
     if cfg!(debug_assertions) && props.test_mode.get() {
         disable_live_market_data();
-        use_host_capture_transport();
+        use_host_model_transport();
     }
     scale::provide_launcher(props.scale_enabled.get(), move || {
         cx.emit(AppEvent::OpenScale)
@@ -98,13 +85,13 @@ fn app_content(props: AppProps, cx: Scope<AppEvent>) -> impl IntoElement {
     tasks::mark_root();
     if let Err(error) = db::open()
         .and_then(|()| finance::load())
+        .and_then(|()| data::assistant::migrate_pending_meals())
         .and_then(|()| capture::load())
         .and_then(|()| data::statement_import::load())
         .and_then(|()| data::catalog::load())
         .and_then(|()| data::market::load())
         .and_then(|()| meals::load())
         .and_then(|()| favorites::load())
-        .and_then(|()| pending::load())
         .and_then(|()| data::assistant::load())
     {
         log::error!("startup: local data unavailable: {error}");

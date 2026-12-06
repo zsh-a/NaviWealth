@@ -1,24 +1,58 @@
 //! NaviWealth app extensions.
 //!
 //! An extension is a pure function over a snapshot: the app builds [`Inputs`] containing only
-//! what the extension's grants allow, the [`Host`] runs the extension's script on its own thread
+//! what the extension's grants allow, the runtime's `Host` runs the extension's script on its own thread
 //! in a sandbox with time, memory and stack limits, and the result comes back as typed
 //! [`Outputs`] (views for declared slots, facts, storage) that the app applies. Extensions never
 //! receive a handle to app data and never write business data.
 
+mod actions;
+#[cfg(feature = "runtime")]
 mod engine;
+#[cfg(feature = "runtime")]
 mod error;
 pub mod examples;
+#[cfg(feature = "runtime")]
 mod host;
+pub mod importer;
 mod io;
 mod manifest;
+mod package;
+mod records;
+#[cfg(feature = "runtime")]
 mod reply;
 mod view;
 
+pub use actions::{
+    EnrichmentInput, EnrichmentOutput, EnrichmentSample, EnrichmentSuggestion, HookInput,
+    HookOutput, HookSample, HookSuggestion, MAX_HOOK_BATCH_BYTES, MAX_HOOK_BATCHES, StorageChange,
+    StoredHookBatch, ToolOutput, ToolSample, ToolSpec, valid_hook_receipt,
+};
+#[cfg(feature = "runtime")]
 pub use engine::Limits;
+#[cfg(feature = "runtime")]
 pub use error::ExtError;
-pub use host::Host;
-pub use io::{Fact, FactUnit, Inputs, Outputs, SlotView, Txn};
-pub use manifest::{API_VERSION, InputSpec, Manifest, ManifestError, Permission};
+#[cfg(feature = "runtime")]
+pub use host::{Activation, CheckedPackage, Host};
+pub use importer::{
+    ImportFile, ImportIssue, ImportIssueCode, ImportKind, ImportReport, ImportRow, ImportSample,
+    ImporterSpec,
+};
+pub use io::{
+    EventInput, Fact, FactUnit, HoldingInput, Inputs, MAX_STORAGE, Outputs, Scope, SharedInput,
+    SharedKind, SlotView, Suggestion, Txn,
+};
+pub use manifest::{
+    API_VERSION, Dependency, InputSpec, Manifest, ManifestError, Permission,
+    check_dependency_graph, valid_extension_id,
+};
+pub use package::{MAX_PACKAGE_BYTES, Package, Sample};
+pub use records::{
+    EventReviewSpec, EventValue, OwnerKind, RecordKind, StoredEvent, ValueSpec, is_owner_kind_id,
+};
+#[cfg(feature = "runtime")]
 pub use reply::Reply;
-pub use view::{Item, Slot, View};
+pub use view::{
+    BarItem, Control, ControlOption, ControlSpec, ControlValue, FlowLink, FlowNode, Item, Slot,
+    SparkPoint, View,
+};

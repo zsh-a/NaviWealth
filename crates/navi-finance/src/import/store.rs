@@ -23,9 +23,17 @@ pub struct Correction {
 pub struct Draft {
     pub name: String,
     pub text: String,
+    /// New extension imports persist validated typed rows, not the picked file
+    /// or script. Older and native drafts retain their original text.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parsed: Option<statement::Report>,
     pub rules: Rules,
     pub selected: BTreeMap<usize, bool>,
     pub corrections: BTreeMap<usize, Correction>,
+    /// The owner accepted a merchant enrichment for the original source row.
+    /// It never changes the provider id/fingerprint or the source amount.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub payee_overrides: BTreeMap<usize, String>,
     /// Types selected while reviewing the statement. Older drafts leave new accounts unclassified.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub pending_purposes: BTreeMap<Account, AccountPurpose>,
@@ -106,12 +114,23 @@ impl Draft {
         Ok(())
     }
 
+    pub fn report(&self) -> statement::Report {
+        self.parsed
+            .clone()
+            .unwrap_or_else(|| statement::review(&self.text, "CNY"))
+    }
     pub fn review(&self) -> Vec<Candidate> {
-        self.review_report(&statement::review(&self.text, "CNY"))
+        self.review_report(&self.report())
     }
     pub fn review_report(&self, report: &statement::Report) -> Vec<Candidate> {
         let mut rows = super::prepare(report, &self.rules, &self.journal);
         for (i, c) in rows.iter_mut().enumerate() {
+            if let Some(payee) = self.payee_overrides.get(&i) {
+                c.row.payee = Some(payee.clone());
+                if let Some(transaction) = c.transaction.as_mut() {
+                    transaction.payee = payee.clone();
+                }
+            }
             if let Some(edit) = self.corrections.get(&i) {
                 c.row.kind = edit.kind;
                 c.category = crate::currency::Currency::parse(&c.row.currency)
@@ -145,7 +164,7 @@ impl Draft {
                             journal::transfer(entry, own, other, amount).ok()
                         }
                     } else {
-                        super::transaction(report.provider, &c.row, &c.id, own, &c.category)
+                        super::transaction(&report.provider, &c.row, &c.id, own, &c.category)
                     }
                 });
             }
@@ -246,9 +265,11 @@ pub fn read_file(
     let draft = Draft {
         name: name.into(),
         text,
+        parsed: None,
         rules: rules.clone(),
         selected: BTreeMap::new(),
         corrections: BTreeMap::new(),
+        payee_overrides: BTreeMap::new(),
         pending_purposes: BTreeMap::new(),
         journal,
         baseline_rules: rules,
@@ -260,6 +281,35 @@ pub fn read_file(
         rows,
     })
 }
+/// An owner-selected extension parser has already run. Store the exact report,
+/// with stable package namespace and version provenance, not its script or file.
+pub fn read_parsed(
+    name: &str,
+    report: statement::Report,
+    rules: Rules,
+    journal: Vec<Transaction>,
+) -> Result<Prepared, Error> {
+    report.check_external().map_err(Error::Invalid)?;
+    let draft = Draft {
+        name: name.into(),
+        text: String::new(),
+        parsed: Some(report.clone()),
+        rules: rules.clone(),
+        selected: BTreeMap::new(),
+        corrections: BTreeMap::new(),
+        payee_overrides: BTreeMap::new(),
+        pending_purposes: BTreeMap::new(),
+        journal,
+        baseline_rules: rules,
+    };
+    let rows = draft.review_report(&report);
+    Ok(Prepared {
+        draft,
+        report,
+        rows,
+    })
+}
+
 pub fn keep_prepared(connection: &Connection, prepared: &mut Prepared) -> Result<(), Error> {
     let tx = connection.unchecked_transaction()?;
     if active(&tx)?.is_some() {
@@ -310,16 +360,28 @@ fn check(draft: &Draft) -> Result<(), Error> {
     if draft.text.len() > statement::MAX_FILE_BYTES * 4 || draft.name.len() > 4096 {
         return Err(Error::Invalid("import draft size"));
     }
-    let report = statement::review(&draft.text, "CNY");
+    let report = draft.report();
+    if draft.parsed.is_some() {
+        if !draft.text.is_empty() {
+            return Err(Error::Invalid("parsed import cannot retain raw text"));
+        }
+        report.check_external().map_err(Error::Invalid)?;
+    }
     if report.candidates == 0
         || !report.accounts_for_every_candidate()
         || draft
             .selected
             .keys()
             .chain(draft.corrections.keys())
+            .chain(draft.payee_overrides.keys())
             .any(|i| *i >= report.rows.len())
     {
         return Err(Error::Invalid("import draft rows"));
+    }
+    if draft.payee_overrides.values().any(|payee| {
+        payee.trim().is_empty() || payee.len() > 1024 || payee.chars().any(char::is_control)
+    }) {
+        return Err(Error::Invalid("import merchant override"));
     }
     for t in &draft.journal {
         t.validate()?;
@@ -339,7 +401,12 @@ pub fn save(connection: &Connection, draft: &Draft) -> Result<(), Error> {
     let unchanged = source
         .as_deref()
         .and_then(|s| serde_json::from_str::<Draft>(s).ok())
-        .is_some_and(|old| old.text == draft.text && old.name == draft.name);
+        .is_some_and(|old| {
+            old.text == draft.text
+                && old.parsed == draft.parsed
+                && old.name == draft.name
+                && old.payee_overrides == draft.payee_overrides
+        });
     if !unchanged {
         check(draft)?;
     }
@@ -420,8 +487,51 @@ pub fn validate(connection: &Connection) -> Result<(), Error> {
     Ok(())
 }
 
+/// The exact, committed import batch. Undo keeps its owner-confirmed mappings
+/// and accounts (they may already be used by subsequent records).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Receipt {
+    pub name: String,
+    entries: Vec<Transaction>,
+}
+
+impl Receipt {
+    pub fn entries(&self) -> &[Transaction] {
+        &self.entries
+    }
+    pub fn summary(&self) -> super::Summary {
+        super::Summary::from_entries(&self.entries)
+    }
+}
+
+/// Remove every unchanged imported row in one transaction, or none. Rules,
+/// accounts and all unrelated transactions retain their current state.
+pub fn undo(connection: &Connection, receipt: &Receipt) -> Result<(), Error> {
+    let tx = connection.unchecked_transaction()?;
+    let journal = repository::transactions(&tx)?;
+    let checks = if tx.table_exists(None, "finance_balance_checks")? {
+        repository::balance_checks(&tx)?
+    } else {
+        Vec::new()
+    };
+    for entry in &receipt.entries {
+        if !journal.iter().any(|t| t == entry) || checks.iter().any(|check| check.id == entry.id) {
+            return Err(Error::RecordChanged);
+        }
+    }
+    for entry in &receipt.entries {
+        tx.execute(
+            "DELETE FROM finance_postings WHERE transaction_id=?1",
+            [&entry.id],
+        )?;
+        tx.execute("DELETE FROM finance_transactions WHERE id=?1", [&entry.id])?;
+    }
+    tx.commit()?;
+    Ok(())
+}
+
 /// None means the journal changed: retain the draft and show the new review.
-pub fn confirm(connection: &Connection, draft: &Draft) -> Result<Option<usize>, Error> {
+pub fn confirm(connection: &Connection, draft: &Draft) -> Result<Option<Receipt>, Error> {
     let tx = connection.unchecked_transaction()?;
     if active(&tx)?.as_ref() != Some(draft) {
         return Err(Error::Invalid("import review changed"));
@@ -480,8 +590,19 @@ pub fn confirm(connection: &Connection, draft: &Draft) -> Result<Option<usize>, 
         "DELETE FROM finance_import_drafts WHERE singleton=?1",
         params![1],
     )?;
+    let receipt = Receipt {
+        name: draft.name.clone(),
+        entries: selected
+            .into_iter()
+            .map(|(_, c)| {
+                c.transaction
+                    .clone()
+                    .expect("selected validated transaction")
+            })
+            .collect(),
+    };
     tx.commit()?;
-    Ok(Some(selected.len()))
+    Ok(Some(receipt))
 }
 
 #[cfg(test)]
@@ -505,6 +626,148 @@ mod tests {
         save(db, &d).unwrap();
         d
     }
+    fn parsed_report(id: &str, version: &str) -> statement::Report {
+        statement::Report {
+            provider: Provider::Extension(
+                statement::ExtensionProvider::new(id, "CCB reader".into(), version.into()).unwrap(),
+            ),
+            rows: vec![statement::Row {
+                line: Some(2),
+                at: "2026-12-05T12:00:00".parse().unwrap(),
+                has_time: true,
+                description: "Lunch".into(),
+                payee: Some("Lunch".into()),
+                item: None,
+                provider_type: None,
+                payment_method: Some("CCB card".into()),
+                amount: -1234,
+                currency: "CNY".into(),
+                kind: Kind::Expense,
+                category_hint: Some("dining".into()),
+                reference: Some("ccb-1".into()),
+            }],
+            issues: vec![statement::Issue {
+                line: 3,
+                code: statement::IssueCode::IgnoredStatus,
+            }],
+            candidates: 2,
+        }
+    }
+
+    #[test]
+    fn external_report_resumes_without_a_reader_and_keeps_namespace_across_versions() {
+        let db = db();
+        let bank = Account::parse("资产:建设银行").unwrap();
+        let report = parsed_report("ccb-import", "1.0");
+        let mut prepared =
+            read_parsed("bank.csv", report.clone(), Rules::default(), Vec::new()).unwrap();
+        prepared
+            .draft
+            .rules
+            .remember_method(report.provider.clone(), "CCB card", bank.clone());
+        keep_prepared(&db, &mut prepared).unwrap();
+        let resumed = active(&db).unwrap().unwrap();
+        assert!(resumed.text.is_empty());
+        assert_eq!(resumed.report(), report);
+        assert_eq!(resumed.review()[0].status, Status::New);
+        let receipt = confirm(&db, &resumed).unwrap().unwrap();
+        let journal = repository::transactions(&db).unwrap();
+        assert_eq!(journal[0].id, "ext:ccb-import:ccb-1");
+        assert_eq!(journal[0].amount_in(&bank), -1234);
+        let rules = repository::rules(&db).unwrap();
+        assert_eq!(rules.methods["ext:ccb-import"]["CCB card"], bank);
+        let new_version = read_parsed(
+            "new.csv",
+            parsed_report("ccb-import", "2.0"),
+            rules.clone(),
+            journal.clone(),
+        )
+        .unwrap();
+        assert_eq!(new_version.rows[0].status, Status::Duplicate);
+        let other = read_parsed(
+            "other.csv",
+            parsed_report("other-reader", "2.0"),
+            rules,
+            journal,
+        )
+        .unwrap();
+        assert_eq!(other.rows[0].status, Status::NeedsAccount);
+        undo(&db, &receipt).unwrap();
+        assert!(repository::transactions(&db).unwrap().is_empty());
+    }
+
+    #[test]
+    fn malformed_external_report_cannot_be_persisted_or_restored() {
+        let db = db();
+        let mut report = parsed_report("ccb-import", "1.0");
+        report.rows[0].line = Some(3);
+        assert!(read_parsed("bad.csv", report, Rules::default(), Vec::new()).is_err());
+        let mut prepared = read_parsed(
+            "bank.csv",
+            parsed_report("ccb-import", "1.0"),
+            Rules::default(),
+            Vec::new(),
+        )
+        .unwrap();
+        keep_prepared(&db, &mut prepared).unwrap();
+        let mut stored = active(&db).unwrap().unwrap();
+        stored.parsed.as_mut().unwrap().rows[0].amount = i64::MIN;
+        assert!(save(&db, &stored).is_err());
+        db.execute(
+            "UPDATE finance_import_drafts SET body=?1",
+            [serde_json::to_string(&stored).unwrap()],
+        )
+        .unwrap();
+        assert!(validate(&db).is_err());
+    }
+
+    #[test]
+    fn accepted_merchant_keeps_original_fingerprint_amount_and_category() {
+        let db = db();
+        let original = TEXT.replace(",trade-9,order-9", ",,");
+        let mut draft = create(&db, "no-id.csv", original.as_bytes()).unwrap();
+        let bank = Account::parse("资产:银行").unwrap();
+        draft
+            .rules
+            .remember_method(Provider::Alipay, "银行卡", bank.clone());
+        save(&db, &draft).unwrap();
+        let before = draft.review()[0].clone();
+        assert!(before.id.starts_with("fp:"));
+        draft.payee_overrides.insert(0, "Standard merchant".into());
+        save(&db, &draft).unwrap();
+        let resumed = active(&db).unwrap().unwrap();
+        let after = &resumed.review()[0];
+        assert_eq!(after.id, before.id);
+        assert_eq!(after.category, before.category);
+        assert_eq!(after.row.amount, before.row.amount);
+        assert_eq!(
+            after.transaction.as_ref().unwrap().payee,
+            "Standard merchant"
+        );
+        assert_eq!(after.transaction.as_ref().unwrap().amount_in(&bank), -6800);
+        let receipt = confirm(&db, &resumed).unwrap().unwrap();
+        assert_eq!(receipt.entries()[0].payee, "Standard merchant");
+        let again = create(&db, "no-id.csv", original.as_bytes()).unwrap();
+        assert_eq!(again.review()[0].status, Status::Duplicate);
+        let mut invalid = again.clone();
+        invalid.payee_overrides.insert(99, "wrong row".into());
+        assert!(save(&db, &invalid).is_err());
+        invalid.payee_overrides.clear();
+        invalid.payee_overrides.insert(0, "bad\nmerchant".into());
+        assert!(save(&db, &invalid).is_err());
+    }
+
+    #[test]
+    fn old_text_draft_deserializes_without_parsed_report() {
+        let db = db();
+        let d = mapped(&db);
+        let body = serde_json::to_value(&d).unwrap();
+        assert!(body.get("parsed").is_none());
+        let resumed: Draft = serde_json::from_value(body).unwrap();
+        assert_eq!(resumed.report().provider, Provider::Alipay);
+        assert_eq!(resumed.review(), d.review());
+    }
+
     #[test]
     fn import_purposes_follow_confirmation_and_preserve_independently_created_accounts() {
         let db = db();
@@ -537,7 +800,7 @@ mod tests {
         db.execute_batch("DROP TRIGGER reject_import").unwrap();
         repository::create_account(&db, &bank).unwrap();
         repository::set_account_purpose(&db, &bank, Some(AccountPurpose::Bank)).unwrap();
-        assert_eq!(confirm(&db, &draft).unwrap(), Some(1));
+        assert_eq!(confirm(&db, &draft).unwrap().unwrap().summary().count, 1);
         assert_eq!(
             repository::account_purposes(&db).unwrap().get(&bank),
             Some(&AccountPurpose::Bank)
@@ -597,7 +860,7 @@ mod tests {
         assert_eq!(repository::rules(&db).unwrap(), Rules::default());
         let resumed = active(&db).unwrap().unwrap();
         assert_eq!(resumed, d);
-        assert_eq!(confirm(&db, &resumed).unwrap(), Some(2));
+        assert_eq!(confirm(&db, &resumed).unwrap().unwrap().summary().count, 2);
         assert!(active(&db).unwrap().is_none());
         assert_eq!(repository::transactions(&db).unwrap().len(), 2);
         let mut again = create(&db, "a.csv", TEXT.as_bytes()).unwrap();
@@ -607,6 +870,58 @@ mod tests {
         assert!(confirm(&db, &again).is_err());
         assert_eq!(repository::transactions(&db).unwrap().len(), 2);
     }
+    #[test]
+    fn undo_import_is_atomic_and_preserves_later_records_accounts_and_rules() {
+        let db = db();
+        db.execute_batch(repository::PURPOSE_SCHEMA).unwrap();
+        let mut d = mapped(&db);
+        let bank = Account::parse("资产:银行").unwrap();
+        d.pending_purposes
+            .insert(bank.clone(), AccountPurpose::Bank);
+        save(&db, &d).unwrap();
+        let receipt = confirm(&db, &d).unwrap().unwrap();
+        assert_eq!(
+            receipt.summary().amounts[&crate::currency::Currency::CNY].spending,
+            7800
+        );
+        let mut later = repository::transactions(&db).unwrap()[0].clone();
+        later.id = "later".into();
+        later.source = Source::Manual;
+        repository::save(&db, &later).unwrap();
+        let mut rules = repository::rules(&db).unwrap();
+        rules.remember_payee("New payee", defaults::expense("购物"));
+        repository::save_rules(&db, &rules).unwrap();
+        let kept = repository::transactions(&db).unwrap();
+        db.execute_batch("CREATE TRIGGER prevent_undo BEFORE DELETE ON finance_transactions WHEN OLD.id='alipay:trade-10' BEGIN SELECT RAISE(ABORT,'disk failure'); END;").unwrap();
+        assert!(undo(&db, &receipt).is_err());
+        assert_eq!(repository::transactions(&db).unwrap(), kept);
+        db.execute_batch("DROP TRIGGER prevent_undo").unwrap();
+        undo(&db, &receipt).unwrap();
+        assert_eq!(repository::transactions(&db).unwrap(), vec![later]);
+        assert_eq!(repository::rules(&db).unwrap(), rules);
+        assert_eq!(
+            repository::account_purposes(&db).unwrap().get(&bank),
+            Some(&AccountPurpose::Bank)
+        );
+        assert!(undo(&db, &receipt).is_err());
+        let again = create(&db, "same.csv", TEXT.as_bytes()).unwrap();
+        assert_eq!(again.review()[0].status, Status::PossibleDuplicate);
+        assert_eq!(again.review()[1].status, Status::New);
+    }
+
+    #[test]
+    fn changed_import_row_prevents_undo_of_every_row() {
+        let db = db();
+        let d = mapped(&db);
+        let receipt = confirm(&db, &d).unwrap().unwrap();
+        let mut changed = repository::transactions(&db).unwrap()[1].clone();
+        changed.note = "Edited after import".into();
+        repository::save(&db, &changed).unwrap();
+        let before = repository::transactions(&db).unwrap();
+        assert!(matches!(undo(&db, &receipt), Err(Error::RecordChanged)));
+        assert_eq!(repository::transactions(&db).unwrap(), before);
+    }
+
     #[test]
     fn journal_rules_and_draft_rollback_as_one_batch() {
         let db = db();
@@ -633,7 +948,7 @@ mod tests {
         save(&db, &d).unwrap();
         assert_eq!(d.review()[0].status, Status::PossibleDuplicate);
         assert!(!d.is_selected(0, &d.review()[0]));
-        assert_eq!(confirm(&db, &d).unwrap(), Some(1));
+        assert_eq!(confirm(&db, &d).unwrap().unwrap().summary().count, 1);
         assert_eq!(repository::transactions(&db).unwrap().len(), 2);
     }
     #[test]
@@ -695,7 +1010,7 @@ mod tests {
             );
         }
         save(&db, &d).unwrap();
-        assert_eq!(confirm(&db, &d).unwrap(), Some(2));
+        assert_eq!(confirm(&db, &d).unwrap().unwrap().summary().count, 2);
         let entries = repository::transactions(&db).unwrap();
         assert_eq!(journal::balances(&entries)[&own], 0);
         assert_eq!(journal::balances(&entries)[&defaults::expense("餐饮")], 0);
@@ -710,7 +1025,7 @@ mod tests {
         assert_eq!(confirm(&db, &d).unwrap(), None);
         d.refresh(&db).unwrap();
         save(&db, &d).unwrap();
-        assert_eq!(confirm(&db, &d).unwrap(), Some(2));
+        assert_eq!(confirm(&db, &d).unwrap().unwrap().summary().count, 2);
         let rules = repository::rules(&db).unwrap();
         assert_eq!(rules.payees, concurrent.payees);
         assert!(rules.methods["alipay"].contains_key("银行卡"));

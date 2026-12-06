@@ -9,7 +9,7 @@ change). One Conversation action accepts text or images, resumes the last
 selected session and keeps editable record cards inline. Saving leaves a receipt
 so chat, research and bounded multi-step tasks can continue.
 Settings keep each change as it is made;
-manual entry and account management work without a model account. Design
+existing record editing, favorite meals and statement import work without a model account. Design
 standards and the motion inventory: `DESIGN.md`.
 
 Meals, weights and Garmin days live on the device in
@@ -112,13 +112,16 @@ next model request requires another explicit user message. Pending proposals
 remain unapproved. Delete and restore invalidate active work, and checkpoint
 updates cannot recreate a deleted conversation. Assistant tables are included
 in encrypted backups; schema 25 also includes linked record drafts, unsent
-attachments and receipts. Unlinked legacy drafts remain excluded. Restore
+attachments and receipts. Legacy single-meal drafts move atomically into
+linked cards at startup; the original photo, estimate, date, ID and provenance
+remain available without replay. Unfinished drafts resume only on explicit
+Send. Unlinked legacy drafts remain excluded. Restore
 validates draft references and never executes tools. Pre-22 backups preserve
 current assistant data.
 
-The former Agent Runtime dependency has been retired. Recognition and the
-assistant share provider libraries while retaining separate execution and
-confirmation boundaries. See
+The former Agent Runtime dependency has been retired. Review readings and
+model connection tests use a bounded text-only call through the same pinned
+provider libraries; record and general-assistance turns use the unified agent. See
 [runtime architecture](../../docs/architecture/agent-runtime-current.md) and
 [delivery gates](../../docs/roadmap/roadmap-nsh.md#general-assistant--owner-authorized-expansion-2026-11-27).
 
@@ -184,8 +187,10 @@ measurement setup. Wu is limited to adults aged 18–75, 39–125.5 kg, BMI
 15.9–43.1; Sun is limited to adults aged 18–94. Confirmed model versions
 survive backup/restore, and Review plots each algorithm separately.
 
-Connect scale is available in Settings, Today’s Body metrics overview and the
-manual weight editor. Today shows a full-width dated weight, weekly change,
+Connect scale is available in Settings → Smart scale and Today’s Body metrics,
+including before a first measurement. The scale details show the latest
+confirmed measurement, not an inferred manual reading. Log weight opens a prefilled conversation; the
+weight editor corrects existing measurements. Today shows a full-width dated weight, weekly change,
 body fat and BMI; composition joins only on that weight’s day. Garmin vitals
 use a separate equal-width row. The overview reveals muscle, water, goals and
 original measurement details without crowding the daily summary. Complete
@@ -282,22 +287,23 @@ count. The first sync after the update backfills the last 30 days.
 
 Settings → Backup also accepts an HTTPS WebDAV folder (for example Jianguoyun,
 Nextcloud or Synology), account, app password and a backup passphrase of at
-least eight characters. Save and back up applies immediately. With this set
-up, opening or resuming the app makes one backup per local calendar day; this
-is a foreground task, not an Android scheduled background job. Manual backups
-can be made any time. Each file has a new timestamped name and a conditional
+least eight characters. Save passphrase requires two matching entries; Save and
+back up explicitly keeps the WebDAV credentials and uploads a snapshot.
+Automatic backup may be paused without removing credentials. When enabled,
+opening or resuming the app makes one backup per local calendar day; this is a
+foreground task, not an Android scheduled background job. Back up now uses
+the saved configuration even when automatic backup is paused. Each file has a new timestamped name and a conditional
 PUT prevents replacing an existing file. No automatic remote deletion occurs.
 
 Backups contain confirmed meals, favorites, notes, weights, composition and
 scale provenance, imported Garmin days, the ledger, holdings, dated manual
 prices/FX, price audit and valuation observations, plus assistant conversations,
-unapproved proposals and approved memories. Recognition threads, meal
-review drafts, scale drafts and local revision guards are excluded. The public
+unapproved proposals, linked conversation drafts and approved memories.
+Unlinked historical drafts, scale drafts and local revision guards are excluded. The public
 securities catalog, provider quotes and daily bars are excluded as re-fetchable
 caches. Statement-import
 reviews remain part of the finance backup contract. Save and back up
-(by hand) also carries the meal photos
-of meals and favorites, named `…-photos.nwbk` and marked "With photos" in the
+(by hand) also carries photos referenced by meals, favorites and conversations, named `…-photos.nwbk` and marked "With photos" in the
 restore list; the daily automatic backup leaves photos out so it stays small.
 Restoring writes back the photos a backup carries and keeps photos already on
 the device. **Model/Garmin/search keys, settings, WebDAV credentials and the
@@ -327,9 +333,10 @@ onward. Plain HTTP is limited to loopback for isolated tests. The backup flows
 start their own HTTP server and exercise real PUT/MKCOL/PROPFIND/GET requests;
 they need no live service or personal key.
 
-Backup files need no WebDAV. The backup page leads with the passphrase, then
-Export backup file and Restore from file…, each using the typed passphrase or
-else the kept one. Export seals the same `NWBK` bundle (meal photos optional,
+Backup files need no WebDAV. The backup page leads with status, then the
+explicit passphrase editor, file actions and WebDAV settings. Export backup
+file uses the saved passphrase, never a partly typed edit. Export seals the
+same `NWBK` bundle (photos optional,
 on by default) and hands it to the system share sheet through NSH's
 `FilesProvider`. On Android, export handoff copies can be cleared by the system.
 The app expires them from its cache after 24 hours when it starts or exports
@@ -337,12 +344,19 @@ again. Incoming shared files also use Android's cache until the app reads them.
 On desktop, a save dialog writes the copy. A dismissed sheet is not an export;
 a completed one is shown as Last
 exported on the page and, while automatic backups are off, on the Settings row.
-A typed passphrase that sealed an export becomes the kept one; one that opened a
-restored file is kept only when none was, so a restore never changes the
-passphrase later backups use. A picked file is decrypted and validated before the
-same atomic replacement as a WebDAV restore. `tests/backup_file.rs` covers share
-and save, fresh-install restore, missing passphrases, wrong passphrases and
-malformed files. Android share-sheet behavior still needs device evidence.
+Changing the passphrase requires two matching entries and Save; existing
+backup files still need their original key. Local and WebDAV restore use the
+same staged sheet: choose a backup, enter its key (or use the saved key), then
+Verify backup. Authentication, SQLite integrity, schema compatibility and
+actual replacement constraints are checked on disposable scratch data; the
+resulting counts are compared with this phone. Verification and cancellation
+never change settings or records. A separate acknowledgement enables Replace
+and restore. The app keeps an encrypted safety copy using the saved current
+key when available, otherwise the key that opened the backup; intervening
+database writes require verification again. A restored older backup never
+changes the active key. Fresh installs can save a new key explicitly afterward.
+`tests/backup_file.rs` and `tests/backup.rs` cover these flows, including
+wrong keys, malformed files and encrypted safety-copy preservation. Android share-sheet behavior still needs device evidence.
 
 ## Desktop previews
 
@@ -352,14 +366,14 @@ picker or a real account:
 
 ```sh
 XDG_DATA_HOME=$(mktemp -d) \
-NW_PREVIEW=account,trust,meals,goal NW_PREVIEW_BASE_URL=http://127.0.0.1:8799/v1 \
-NW_PREVIEW_ROUTE=new:/path/to/meal.jpg cargo run
+NW_PREVIEW=account,meals,goal NW_PREVIEW_BASE_URL=http://127.0.0.1:8799/v1 \
+NW_PREVIEW_ROUTE=assistant-photo:/path/to/meal.jpg cargo run
 ```
 
 `NW_PREVIEW` also takes `dark`/`light`, `drafts` (two recognition drafts) and `favorites` (the first seeded meals
-saved as favorites); `NW_PREVIEW_ROUTE` takes `manual`,
-`edit`, `settings`, `model`, `review`, `review-month`, `records`, `records-jump`, `records-day`, `assistant`, `assistant-proposal` and `capture`; `NW_PREVIEW_PHOTOS` lists photos for the seeded meals;
-`NW_PREVIEW_EDITOR=1` opens the first food's editor once results arrive.
+saved as favorites); `NW_PREVIEW_ROUTE` takes `assistant-photo:<path>`,
+`edit`, `settings`, `model`, `review`, `review-month`, `records`, `records-jump`, `records-day`, `assistant`, `assistant-ready`, `assistant-missing`, and `assistant-ask`; `NW_PREVIEW_PHOTOS` lists photos for the seeded meals;
+`NW_PREVIEW_EDITOR=1` opens the first food’s editor on a saved meal or retained draft.
 
 Review notes are single lines (up to 280 characters), saved automatically on
 their date. Review shows the latest note in its week or month for editing and
@@ -367,14 +381,15 @@ earlier notes above it. Clear the field to remove a note. Notes survive restart
 and are included in encrypted backups.
 
 
-## Ledger: manual records and storage
+## Ledger: record details, edits and storage
 
-The capture sheet's **Log transaction** action records an expense, income or
-transfer. Amounts are exact CNY, HKD or USD minor units; more than two decimal places are
-rejected. Choose a category and an asset/liability account, or name a new own
-account within the draft. No account or posting is written until Save succeeds.
-The sheet edits the date/time, payee and note; dismissal asks before discarding
-changes. Existing rows open the editor; Delete offers Undo.
+New expenses, income and transfers enter through conversation proposals or
+statement import. Drafts do not write until the owner confirms them. Tap a
+saved row to read its amount, provenance, account and category, and nearby meal
+records. Edit opens the explicit-save form for amount, date/time, payee, note
+and existing accounts. Invalid amounts (including more than two decimal
+places) never change the record. Dismissal asks before discarding changes;
+Delete offers guarded Undo.
 Each own account has one currency. Schema 21 adds optional account purpose:
 cash, bank, digital wallet, brokerage cash, consumer credit or loan. Existing
 accounts retain their names and can be classified in Edit account.
@@ -401,24 +416,52 @@ Finance together, rejecting unbalanced entries, missing account references and
 invalid source identities before replacing current rows. Health-only backups
 (schema 1–6) restore Health while preserving the current ledger. Restore remains
 explicitly confirmed. Balances and spending are derived, never stored as truth.
-Statement import is implemented; the optional monthly budget remains planned.
-Import review can filter All, Needs attention and Possible duplicates. Counts
-remain visible and filtering preserves original row identities and selections.
-The footer names selected and unresolved counts and explains that confirmation
-includes selected rows outside the active filter. Possible duplicates remain
-unselected until explicitly chosen.
+Statement import and the optional monthly CNY budget are implemented.
+Choose a native reader (Alipay CSV, WeChat XLSX/CSV, CMB statement text), or
+use automatic detection. With the experimental extensions feature enabled,
+installed and granted file readers appear alongside them. The
+[CCB importer example](../../crates/navi-extensions/examples/README.md) is an
+installable `.nwx` package and independent representative CSV, not an
+implicitly enabled importer. Parsed extension drafts retain the typed rows,
+source identity and reader version even if the reader is removed; parsing never sends a file or
+draft to a model, and Android shares use native detection only.
+Import review filters All, Pending, Duplicates and Skipped. Its sticky footer
+shows exact selected totals per currency, including net spending after refunds
+and income (transfers are separate). Possible duplicates require reviewing the
+matching existing records before selecting them; exact duplicates cannot be
+selected. The confirmation names accounts and selections outside the filter.
+The receipt can undo all unchanged transactions in the batch atomically;
+remembered mappings and account definitions stay available for later records.
 The initial holdings increment is described below.
 
 Desktop previews accept `NW_PREVIEW=account,meals,finance,light` (or `dark`) and
-`NW_PREVIEW_ROUTE=transaction` / `transaction-new` for the editor, in addition
+`NW_PREVIEW_ROUTE=transaction` for saved transaction details, in addition
 to `records` and `capture`. These seed synthetic entries only in the selected
-preview data directory. Headless tests verify behavior; they are not Android
-device evidence.
+preview data directory. The native desktop visual flow uses this fixture:
 
+```sh
+NW_PREVIEW=finance,assets,holdings,meals nsh test --target linux tests/finance-native.test.ts
+```
+
+Headless tests verify behavior; they are not Android device evidence.
+
+
+## Settings and connections
+
+Settings leads with a summary of configured services and direct links to any
+fixes needed. **You** opens the body profile, scale estimation method, goals
+and budget; valid changes save automatically. **Connections** gives each
+service its own detail page. A rejected Garmin key can be replaced from the
+status alert, preserving local history and resuming sync. Web search has one
+masked local key editor, also linked from assistant history. Data flow states
+what each service sends and receives, when it happens, and opens the same
+connection details with Adjust. Saved memories can be managed from Settings
+or assistant history, even without a model connection. The General group
+keeps appearance, actual version checks and the app's local-only scope.
 
 ## Model API protocols
 
-Settings → Recognition model uses one form with a compact API protocol picker:
+Settings → Model account uses one form with a compact API protocol picker:
 Anthropic,
 OpenAI Chat (`/chat/completions`) and OpenAI Responses (`/responses`). The URL
 is the API base (for example `https://api.openai.com/v1`); the chosen protocol
@@ -442,27 +485,30 @@ prepare transaction, meal, weight, trade, balance, security-price and review-not
 cards. The owner can continue chatting, revise a particular pending card, edit
 fields locally or save a batch with one explicit confirmation.
 
-The former single-call capture sheet remains a compatibility component, covered
-by an explicit desktop-only `LegacyCaptureHarness`; it is not a second app entry.
-Its `ask_user`/`emit_result` protocol and typing-preview tests exercise that
-bounded recognition API. Production conversations send only submitted messages;
-legacy typing-preview controls are hidden. These shared contracts still apply:
+The conversation is the sole new-record entry. The standalone single-call
+capture sheet, its desktop harness and typing-preview runtime have been
+retired. Existing persisted recognition drafts now open as conversation cards,
+including single-meal drafts from older releases. History links to Settings’
+Saved memories page; Web search is configured separately in Connections. Old
+provider history stays local and is not replayed automatically. The same
+review contracts apply:
 
 - `domain/capture.rs` composes the envelope and delegates money, nutrition and
   weight validation to their owning domains. `finance::recognition`
   rejects unsupported currencies, imprecise money and wrong account kinds;
   missing fields remain editable, unconfirmed values.
 - `data/capture.rs` keeps input/results in SQLite `capture_drafts` (schema 8),
-  runs recognition under the app root, and atomically consumes the draft while
-  writing its whole batch. Neither recognition nor correction writes records.
+  and atomically consumes the draft while writing its whole batch. Model
+  tasks run in the conversation under the app root. Neither recognition nor
+  correction writes records.
   Database failures retain the draft for retry, with no partial batch. The receipt
   offers View and an atomic Undo that checks for intervening edits.
 - Consent covers submitted text, images and account context. A separate profile
   option includes bounded recent records, favorite meals and held securities.
   The unified assistant's read tools may inspect records for an explicit task.
-- Provider events can expose provisional cards during a request. After the
-  terminal reply the owner can inspect field evidence, approve a suggested
-  account, edit a value or remove an individual card.
+- Streaming messages may show progress during a request; validated proposal
+  tools create editable cards. The owner can inspect field evidence, approve
+  a suggested account, edit a value or remove an individual card.
 - Today and Records expose the same drafts. Interrupted runs can be retried
   after restart. Capture accepts up to four images per draft, including image-only follow-up
   answers. Images stay with their original owner turn during history replay;
@@ -471,21 +517,22 @@ legacy typing-preview controls are hidden. These shared contracts still apply:
   lossless PNG and using high-quality JPEG when necessary. Pending model
   questions, unresolved tool continuations and unsent evidence block confirmation.
   Inputs are never logged.
-- Manual money has in-sheet selection views, a calendar, secondary details,
-  and last-confirmed choices. Task sheets keep their action above the keyboard:
+- Saved transaction editing has in-sheet selection views, a calendar and
+  secondary details. Task sheets keep their action above the keyboard:
   they plan for it when they open, so it lifts the whole sheet natively
   without resizing it.
 
 `tests/capture.rs` exercises natural-language correction, missing-account
 blocking, atomic multi-domain confirmation, a real SQLite failure and retry,
-restart, and invalid model output. The legacy single-call fixtures explicitly mount the compatibility harness.
-`tests/assistant_flow.rs` exercises the production conversation using real
+restart, and invalid model output. Both `tests/capture.rs` and
+`tests/assistant_flow.rs` exercise the production conversation using real
 loopback HTTP/SSE, including images, questions, restart, revision and receipts.
-Manual production flows and finance tests retain exact posting assertions.
-Desktop visual previews include `capture`, `capture-ready`, `capture-missing`,
-`capture-ask` (a pending tool decision),
-`transaction` and `transaction-new`. Set `NW_PREVIEW_CAPTURE_IMAGES` to colon-separated
-image paths with `capture-ready` to inspect staged evidence. GTK previews are
+`tests/responses.rs` verifies stateless native Responses history after restart.
+Saved-record editing flows and finance tests retain exact posting assertions.
+Desktop visual previews include `assistant-ready`, `assistant-missing`,
+and `assistant-ask` (a pending tool decision),
+`transaction`. Set `NW_PREVIEW_ASSISTANT_IMAGES` to colon-separated
+image paths with `assistant-ready` to inspect staged evidence. GTK previews are
 not Android evidence.
 
 ## Accounts and Assets
@@ -499,30 +546,25 @@ accounts and manual-price/cost valuation status remain visible. Quantity,
 unit cost and normal balance-check dates live in details. Amounts use digit
 grouping for scanning. Without holdings, totals use book balances.
 
-Manage opens account/holding creation and Prices & rates. A closed-holdings
-entry appears with its count after a full sale. Its list shows the latest closing
-date for each currently closed security, newest first. Fully closed
-positions leave the overview automatically and return after another purchase.
-Account and holding creation replace the content of the same management sheet;
-security search stays inside the holding task. A saved security whose trades
-were all deleted is accessible from Add holding. Back from creation returns
-to the invoking overview or management menu. Back preserves the current
-draft when leaving a picker. Assets accepts an optional dated opening balance
-or debt at creation. An empty account keeps Set opening balance on its row.
-If a transaction was recorded first, the account detail offers to backfill
-an opening before it. A confirmed zero displays its zero balance.
-The global capture action is a 56-point ink circle with a line plus, centered
-beside the dock. Its accessible name remains New entry / 新记录.
+The top-bar Add action opens conversation starters for an account or holding,
+or statement import. Closed holdings is linked from the list footer with its
+count after a full sale. Its list shows the latest closing date for each
+currently closed security, newest first. Fully closed positions leave the
+overview automatically and return after another purchase. An account proposal
+may include an opening balance or debt. An empty account keeps Set opening
+balance on its row. If a transaction was recorded first, the account detail
+offers to backfill an opening before it. A confirmed zero displays its zero
+balance. The global Conversation action stays beside the dock.
 Opening a change amount carries the overview’s start and end dates into the
 chart and opens the breakdown. The ordinary 30-day window includes today. Valuation basis expands for details on how
 backdated entries, prices and balance adjustments change the estimates.
 Account details show the latest effective date checked and dated entries,
 with older entries loaded in batches. Edit account can deactivate an account.
-Manage → Inactive accounts lists these accounts and opens their details
+The Inactive accounts list-foot link opens these accounts and their details
 for reactivation. Their history and remaining balances still count toward
 net worth.
-The owner can create asset/liability accounts and rename them without merging
-accounts. Renaming updates postings, import mappings, balance observations and
+The owner confirms account proposals and can rename existing asset/liability
+accounts without merging them. Renaming updates postings, import mappings, balance observations and
 saved recognition references together; a running recognition must finish first.
 
 Balance checking asks only for the actual balance/debt and date. Positive debt
@@ -544,7 +586,7 @@ Schema 9 adds `finance_balance_checks` to encrypted backup/restore and validatio
 The NSH pages only display those values.
 
 Previews: `NW_PREVIEW=account,meals,finance,assets,light` with
-`NW_PREVIEW_ROUTE=assets`, `assets-manage`, `asset-history`, `asset-account`, or
+`NW_PREVIEW_ROUTE=assets`, `assets-add`, `asset-history`, `asset-account`, or
 `asset-balance`; `assets-empty`
 with only `NW_PREVIEW=light` checks the empty state. `NW_PREVIEW_WIDTH` and
 `NW_PREVIEW_HEIGHT` set the desktop viewport. GTK light/dark captures and
@@ -553,26 +595,27 @@ Android device and real keyboard verification remain outstanding.
 
 ## Simple holdings
 
-Holdings live inside Assets, with no additional tab. Add an existing position
-using a name/code, quantity and unit cost, or record a purchase against a cash
-account. A holding opens its quantity, remaining cost, unrealized gain and
-trade history. Buy, sell and cash dividend share one compact editor; date and
-fees are secondary details. Deleting a trade requires confirmation and replays
-later trades; a deletion or backdated sale that would oversell is rejected.
+Holdings live inside Assets, with no additional tab. Conversation drafts an
+existing position or a purchase, sale or dividend for the owner to confirm.
+A holding opens its quantity, remaining cost, unrealized gain and trade
+history. Record trade fills an unsent conversation message for that holding.
+Existing trade details expose explicit Edit and Delete actions. Deleting a
+trade requires confirmation and replays later trades; a deletion or backdated
+sale that would oversell is rejected.
 
 The supported markets are mainland China, Hong Kong and the US, with CNY, HKD
-and USD accounts and holdings. Offline catalog search supports code, name,
-pinyin and aliases; verified catalog updates come from GitHub Releases.
-Manual holdings remain available. New trades settle through matching-currency
+and USD accounts and holdings. Offline catalog search for an existing holding's
+Link code action supports code, name, pinyin and aliases; verified catalog
+updates come from GitHub Releases. New trades settle through matching-currency
 brokerage cash, bank or unclassified asset accounts. A holding's currency
 stays fixed after creation.
 
 Tencent provides dated quotes. Unpriced positions explicitly use native cost;
 known prices replace cost and are never applied to earlier days. Assets converts
-to CNY using dated rates. Frankfurter ECB rates update automatically and can be inspected under Manage → Prices & rates. Same-day manual quotes/rates take priority. Missing rates leave currencies
+to CNY using dated rates. Frankfurter ECB rates update automatically and can be inspected through the valuation source list-foot link. Same-day manual quotes/rates take priority. Missing rates leave currencies
 visibly excluded from the known total; historical dates with missing rates appear as gaps
 in the trend, with the affected currencies and dates shown for the selected window. Schema 14 includes exchange rates in backups. Other
-currencies and crypto are not supported; AI trade recognition remains excluded.
+currencies and crypto are not supported.
 
 `finance::holdings` owns six-decimal integer quantities/prices, cent rounding,
 moving-average cost, realized gains, dividends and journal postings. Buy fees
@@ -585,7 +628,7 @@ backups; restore rejects disagreement between trades and generated journal rows.
 Meaningful checks cover partial/full sales, dividends/fees, cash rename,
 historical valuation, failed writes/retry, unsafe history edits, restart and
 backup validation. GTK previews use `NW_PREVIEW=account,meals,finance,assets,holdings,light`
-and routes `holdings`, `holding`, `holding-new`, `holding-trade`, `holding-price`.
+and routes `holdings`, `holding`, `holding-price`.
 `closed-holdings` seeds a liquidated holding for the history page; adding
 `unpriced` to the preview flags leaves positions visibly valued at cost.
 These previews and headless checks are not Android device evidence.
@@ -616,7 +659,7 @@ published rates across weekends without using future rates. Empty responses
 remain missing data, not a coverage guarantee. No minute/tick history or
 corporate-action-adjusted return series is implemented.
 
-Manage → Prices & rates brings current exchange rates, daily closes and saved changes
+The valuation source list-foot link brings current exchange rates, daily closes and saved changes
 into one page. Select a currency pair to inspect its dated trend. Opening this view also requests
 recent history for both supported pairs. Holdings show their observed unit prices
 in the trading currency below quantity, cost and unrealized gain. A single

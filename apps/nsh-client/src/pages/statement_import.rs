@@ -1,32 +1,36 @@
 //! Structured files never use recognition. Review is durable and explicit.
-use super::parts::{bottom_bar, bottom_clearance, status_bar, top_bar};
+use super::{
+    detail_kit,
+    parts::{status_bar, top_bar},
+};
 use crate::{
     data::{finance, statement_import as data, tasks},
     i18n::{s, statement_import as tr},
     nav,
-    pages::{
-        finance::{account_option_with_purpose, purpose_field, selected_account_label},
-        rows::PRESS_BLEED,
-    },
+    pages::finance::{account_option_with_purpose, purpose_field, selected_account_label},
     ui::{
-        Btn, Icon, Size, Type, Typo, Variant, color,
+        Btn, Icon, Type, Typo, color,
         confirm::destructive,
         feedback::{Tone, badge, empty_state},
         field::{field, text_input},
         icon, radius,
         segmented::{Segment, segmented},
+        sheet::{record_task_sheet, retained, sheet_header},
         space,
-        surface::{hairline, row_button},
+        surface::{card, hairline, row_button},
         toggle::switch_row,
     },
 };
 use navi_finance::{
     account::{Account, AccountKind, AccountPurpose, defaults},
     currency::Currency,
-    import::{Status, store::Correction},
-    statement::{self, Kind},
+    import::{
+        Candidate, Status, Summary, matching_kept,
+        store::{Correction, Draft, Receipt},
+    },
+    statement::{self, Kind, Provider},
 };
-use nsh_base::{button, nav_page};
+use nsh_base::{checkbox, nav_page};
 use nsh_core::{Haptic, element::NavPage, prelude::*};
 use std::collections::BTreeSet;
 
@@ -41,7 +45,8 @@ enum Panel {
 enum ReviewFilter {
     All,
     Attention,
-    PossibleDuplicate,
+    Duplicates,
+    Skipped,
 }
 
 impl ReviewFilter {
@@ -49,10 +54,19 @@ impl ReviewFilter {
         match self {
             Self::All => true,
             Self::Attention => matches!(status, Status::NeedsAccount | Status::NeedsAttention),
-            Self::PossibleDuplicate => status == Status::PossibleDuplicate,
+            Self::Duplicates => matches!(status, Status::Duplicate | Status::PossibleDuplicate),
+            Self::Skipped => false,
         }
     }
 }
+
+#[derive(Clone, PartialEq)]
+struct Confirmation {
+    draft: Draft,
+    summary: Summary,
+    outside_filter: usize,
+}
+
 fn fail(error: Signal<Option<String>>, result: Result<(), String>) {
     if result.is_err() {
         error.set(Some(tr::failed().into()));
@@ -61,12 +75,19 @@ fn fail(error: Signal<Option<String>>, result: Result<(), String>) {
 
 pub fn statement_import_page() -> NavPage {
     let panel = signal(None::<Panel>);
+    let confirmation = signal(None::<Confirmation>);
+    let receipt = signal(None::<Receipt>);
     let error = signal(None::<String>);
     let busy = signal(false);
     let shown = signal(50usize);
     let shown_issues = signal(50usize);
     let filter = signal(ReviewFilter::All);
-    let pick = move || {
+    let open_panel = move |next| {
+        error.set(None);
+        panel.set(Some(next));
+    };
+    let close_panel = move || panel.set(None);
+    let pick = move |reader: data::Reader| {
         if busy.get_untracked() {
             return;
         }
@@ -74,308 +95,869 @@ pub fn statement_import_page() -> NavPage {
         error.set(None);
         tasks::spawn_app(async move {
             let request = nsh_core::picker::FilePickRequest::default().filter(
-                nsh_core::file_dialog::FileFilter::new("Statement", ["csv", "xlsx", "txt"]),
+                nsh_core::file_dialog::FileFilter::new("Statement", reader.suffixes()),
             );
             let files = pick_files(request).await;
             if let Some(file) = files.first()
-                && data::open_file(file.name.clone(), file.data.bytes().to_vec())
-                    .await
-                    .is_err()
+                && let Err(failure) =
+                    data::open_reader(reader, file.name.clone(), file.data.bytes().to_vec()).await
             {
-                error.try_set(Some(tr::unreadable().into()));
+                error.try_set(Some(open_error(failure).into()));
             }
             busy.try_set(false);
         });
     };
-    nav_page().title(||SharedString::from(tr::title())).header_visible(false).status_bar(status_bar).child(
-        view().flex_1().bg(color::CANVAS)
-        .child(top_bar(
-            || tr::title().into(),
-            move || match panel.get_untracked() {
-                Some(Panel::Other(i)) => panel.set(Some(Panel::Row(i))),
-                Some(_) => panel.set(None),
-                None => nav::pop(),
-            },
-            None,
-        ))
-        .child(scroll().flex_1().keyboard_dismiss_mode(KeyboardDismissMode::OnDrag).child(
-            view().px(px(space::GUTTER)).pt_3().pb(move||px(bottom_clearance() + 56.0)).gap_4()
-            .child(when(move||error.get().is_some(),move||text(move||error.get().unwrap_or_default()).typo(Type::Body).text_color(color::DANGER)))
-            .child(dynamic(move||{
-                if let Some(p)=panel.get(){return untracked(||edit_panel(p,panel,error).into_element())}
-                let Some(draft)=data::current()else{
-                    return empty_state(Icon::Receipt, || tr::title().into())
-                        .body(|| tr::formats().into())
-                        .action(
-                            Btn::primary()
-                                .label(|| tr::pick().into())
-                                .busy(move || busy.get())
-                                .on_press(pick),
+    nav_page()
+        .title(|| SharedString::from(tr::title()))
+        .header_visible(false)
+        .status_bar(status_bar)
+        .child(view().flex_1().bg(color::CANVAS)
+            .child(crate::ui::surface::light_field())
+            .child(top_bar(|| tr::title().into(), nav::pop, None))
+            .child(scroll().flex_1().min_h(px(0.0)).keyboard_dismiss_mode(KeyboardDismissMode::OnDrag)
+                .child(view().px(px(space::GUTTER)).pt_3().pb_6().gap_4()
+                    .child(when(move || error.get().is_some(), move || error_message(error)))
+                    .child(dynamic(move || {
+                        if let Some(saved) = receipt.get() {
+                            return receipt_body(saved, receipt, error).into_element();
+                        }
+                        if let Some(draft) = data::current() {
+                            return review_body(draft, filter, shown, shown_issues, open_panel, error).into_element();
+                        }
+                        entry_body(pick, busy).into_element()
+                    }))))
+            .child(when(move || data::has_draft() && receipt.get().is_none(), move || {
+                dynamic(move || {
+                    let summary = data::selected_summary();
+                    let pending = data::rows().iter().filter(|c| ReviewFilter::Attention.matches(c.status)).count();
+                    let count = summary.count;
+                    let discard = move || {
+                        tasks::spawn_app(async move {
+                            if destructive(
+                                tr::copy("Discard import?", "放弃导入？"),
+                                tr::copy("No transactions have been saved. The draft and its unconfirmed mappings will be removed.", "尚未保存交易，草稿和未确认的映射将被删除。"),
+                                s().cancel,
+                                tr::copy("Discard", "放弃"),
+                            ).await {
+                                match data::discard() {
+                                    Ok(()) => nav::pop(),
+                                    Err(_) => error.set(Some(tr::failed().into())),
+                                }
+                            }
+                        });
+                    };
+                    view().flex_shrink(0.0).px(px(space::GUTTER)).pt_2().pb_safe_area_plus(px(12.0))
+                        .child(crate::ui::material::glass_float(view().rounded(px(radius::CARD)).p_3().gap_2())
+                            .test_id("import-summary")
+                            .child(text(format!("{} {count}", tr::copy("Selected", "已选"))).typo(Type::Headline).tabular_nums().text_color(color::INK))
+                            .child(summary_lines(&summary))
+                            .child((pending > 0).then(|| text(format!("{pending} {}", tr::copy("need a payment mapping or correction and are not selected.", "条需映射付款方式或补充类型，尚未选中。"))).typo(Type::Caption).text_color(color::CAUTION)))
+                            .child(view().flex_row().gap_2().items_center()
+                                .child(Btn::ghost().label(|| tr::copy("Discard", "放弃").into()).on_press(discard))
+                                .child(view().flex_1().child(Btn::primary().label(move || format!("{} {count}", tr::copy("Import", "导入")).into())
+                                    .disabled(move || count == 0)
+                                    .on_press(move || {
+                                        let Some(draft) = data::current() else { return };
+                                        let outside_filter = data::rows().iter().enumerate().filter(|(i,c)| draft.is_selected(*i,c) && !filter.get_untracked().matches(c.status)).count();
+                                        error.set(None);
+                                        confirmation.set(Some(Confirmation { draft, summary: data::selected_summary(), outside_filter }));
+                                    }))))
                         )
-                        .into_element();
-                };
-                let report=data::report().unwrap();let rows=data::rows();
-                let count=|status|rows.iter().filter(|r|r.status==status).count();
-                let ready_count = count(Status::New);
-                let possible = count(Status::PossibleDuplicate);
-                let duplicate_count = count(Status::Duplicate);
-                let attention = count(Status::NeedsAccount) + count(Status::NeedsAttention);
-                let skipped_count = report.issues.len();
-                let summary_strip = view()
-                    .flex_row()
-                    .flex_wrap()
-                    .gap_2()
-                    .child(badge(
-                        format!("{ready_count} {}", tr::ready()),
-                        if ready_count > 0 { Tone::Positive } else { Tone::Neutral },
-                        None,
+                    .into_element()
+                })
+            }))
+            .child(retained(move || panel.get(), move |p| {
+                let editing = matches!(p, Panel::Method(_) | Panel::Other(_));
+                let title_panel = p.clone();
+                let body_panel = p.clone();
+                record_task_sheet(move || panel.get().is_some(), close_panel, move || editing,
+                    sheet_header(move || match &title_panel {
+                        Panel::Method(method) => method.clone().into(),
+                        Panel::Other(_) => tr::other().into(),
+                        Panel::Row(i) => data::rows().get(*i).map(row_name).unwrap_or_default().into(),
+                    }, None, || s().close.into(), close_panel),
+                    view().gap_3().child(when(move || error.get().is_some(), move || error_message(error)))
+                        .child(dynamic(move || edit_panel(body_panel.clone(), panel, error).into_element())),
+                    dynamic(move || panel_actions(p.clone(), panel, error).into_element()),
+                ).into_element()
+            }))
+            .child(retained(move || confirmation.get(), move |review| {
+                let close = move || confirmation.set(None);
+                let count = review.summary.count;
+                let summary = review.summary.clone();
+                let accounts = summary.accounts.iter().map(selected_account_label).collect::<Vec<_>>().join(" · ");
+                let outside_filter = review.outside_filter;
+                record_task_sheet(move || confirmation.get().is_some(), close, || false,
+                    sheet_header(move || format!("{} {count}?", tr::copy("Import", "导入")).into(), None, || s().close.into(), close),
+                    view().gap_4()
+                        .child(card().p_3().child(summary_lines(&summary)))
+                        .child(detail_kit::facts(tr::copy("Affected accounts", "写入账户"), vec![(tr::copy("Accounts", "账户").into(), accounts)]))
+                        .child((outside_filter > 0).then(|| text(format!("{} {outside_filter} {}", tr::copy("Includes", "包括"), tr::copy("selected records outside this filter.", "条当前筛选外的已选记录。"))).typo(Type::Body).text_color(color::CAUTION)))
+                        .child(text(tr::copy("Only selected records will be saved. You can undo the entire batch.", "仅写入已选记录，导入后可整批撤销。")).typo(Type::Subhead).text_color(color::MUTED)),
+                    view().flex_row().gap_2()
+                        .child(Btn::ghost().label(|| s().cancel.into()).on_press(close))
+                        .child(view().flex_1().child(Btn::primary().label(|| tr::copy("Confirm import", "确认导入").into()).on_press(move || {
+                            match data::confirm(&review.draft) {
+                                Ok(Some(saved)) => {
+                                    receipt.set(Some(saved));
+                                    error.set(None);
+                                    close();
+                                    crate::ui::toast::show_toast(format!("{} {count}", tr::copy("Imported", "已导入")), None);
+                                }
+                                Ok(None) => { error.set(Some(tr::stale().into())); close(); }
+                                Err(_) => { error.set(Some(tr::failed().into())); close(); }
+                            }
+                        }))),
+                ).into_element()
+            })))
+}
+
+fn open_error(failure: data::OpenFailure) -> &'static str {
+    match failure {
+        data::OpenFailure::Busy => tr::copy(
+            "Resume or discard the current import first.",
+            "请先继续核对或放弃当前导入。",
+        ),
+        data::OpenFailure::Unreadable => tr::unreadable(),
+        data::OpenFailure::ReaderMismatch => tr::copy(
+            "This file does not match the chosen statement reader. Choose the correct reader or use automatic detection.",
+            "文件与所选账单解析器不匹配。请选择正确解析器或自动识别。",
+        ),
+        #[cfg(feature = "extensions")]
+        data::OpenFailure::ExtensionFailed => tr::copy(
+            "The selected extension could not parse this file or is no longer allowed. Check its status and choose the file again.",
+            "所选扩展无法解析此文件或授权已失效。请检查扩展状态后重新选择文件。",
+        ),
+        data::OpenFailure::Storage => tr::copy(
+            "Could not keep the import draft. Try again.",
+            "无法保留导入草稿，请重试。",
+        ),
+    }
+}
+
+fn entry_body(
+    pick: impl Fn(data::Reader) + Copy + 'static,
+    busy: Signal<bool>,
+) -> impl IntoElement {
+    let mut list = view();
+    for (idx, reader) in data::readers()
+        .into_iter()
+        .filter(|reader| *reader != data::Reader::Automatic)
+        .enumerate()
+    {
+        let formats = reader
+            .suffixes()
+            .iter()
+            .map(|suffix| suffix.to_ascii_uppercase())
+            .collect::<Vec<_>>()
+            .join(" · ");
+        let (name, description, glyph): (String, String, Icon) = match &reader {
+            data::Reader::Automatic => unreachable!("automatic action is above the reader list"),
+            data::Reader::Alipay => (
+                tr::copy("Alipay statement", "支付宝账单").into(),
+                formats,
+                Icon::Wallet,
+            ),
+            data::Reader::Wechat => (
+                tr::copy("WeChat Pay statement", "微信支付账单").into(),
+                formats,
+                Icon::Conversation,
+            ),
+            data::Reader::Cmb => (
+                tr::copy("CMB credit card statement", "招行信用卡账单").into(),
+                formats,
+                Icon::CreditCard,
+            ),
+            #[cfg(feature = "extensions")]
+            data::Reader::Extension { name, version, .. } => (
+                name.clone(),
+                format!(
+                    "{} · {version} · {formats}",
+                    tr::copy("Extension parser", "扩展解析器")
+                ),
+                Icon::Receipt,
+            ),
+        };
+        let label = format!("{} {name}", tr::copy("Choose", "选择"));
+        if idx > 0 {
+            list = list.child(hairline(0.0));
+        }
+        list = list.child(
+            row_button(move || pick(reader.clone()))
+                .accessibility_label(Some(label.into()))
+                .disabled(move || busy.get())
+                .min_h(px(60.0))
+                .gap_3()
+                .py_2()
+                .child(icon(glyph, 20.0, color::MUTED))
+                .child(
+                    view()
+                        .flex_1()
+                        .min_w(px(0.0))
+                        .gap_1()
+                        .child(text(name).typo(Type::Headline).text_color(color::INK))
+                        .child(
+                            text(description)
+                                .typo(Type::Caption)
+                                .text_color(color::MUTED),
+                        ),
+                )
+                .child(icon(Icon::ChevronRight, 14.0, color::FAINT)),
+        );
+    }
+    view().gap_4()
+        .child(empty_state(Icon::Receipt, || tr::title().into())
+            .body(|| tr::formats().into())
+            .action(Btn::primary().label(|| tr::pick().into()).busy(move || busy.get()).on_press(move || pick(data::Reader::Automatic))))
+        .child(detail_kit::group(tr::copy("Choose a statement reader", "选择账单解析器"), list))
+        .child(text(if cfg!(feature = "extensions") {
+            tr::copy("The automatic reader handles native files. An extension receives only the file you choose here; imports do not use a model.", "自动识别用于内置账单。扩展只接收在此处明确选择的文件；导入不会使用模型。")
+        } else {
+            tr::copy("All readers process files locally without a model.", "所有账单解析均在本机进行，不使用模型。")
+        }).typo(Type::Caption).text_color(color::MUTED))
+}
+
+fn error_message(error: Signal<Option<String>>) -> impl IntoElement {
+    text(move || error.get().unwrap_or_default())
+        .typo(Type::Body)
+        .text_color(color::DANGER)
+}
+
+fn summary_lines(summary: &Summary) -> impl IntoElement {
+    let format = crate::ui::currency::format_wide;
+    let mut body = view().gap_1();
+    for (currency, totals) in &summary.amounts {
+        body = body.child(
+            view()
+                .flex_row()
+                .flex_wrap()
+                .gap_x(px(8.0))
+                .child(
+                    text(format!(
+                        "{} {}",
+                        tr::copy("Spending", "支出"),
+                        format(totals.spending, *currency)
                     ))
-                    .child((attention > 0).then(|| {
-                        badge(
-                            format!("{attention} {}", tr::attention()),
-                            Tone::Caution,
-                            Some(Icon::Alert),
-                        )
-                    }))
-                    .child((possible > 0).then(|| {
-                        badge(
-                            format!("{possible} {}", tr::copy("possible duplicates", "疑似重复")),
-                            Tone::Caution,
-                            None,
-                        )
-                    }))
-                    .child((duplicate_count > 0).then(|| {
-                        badge(
-                            format!("{duplicate_count} {}", tr::duplicate()),
-                            Tone::Neutral,
-                            None,
-                        )
-                    }))
-                    .child((skipped_count > 0).then(|| {
-                        badge(
-                            format!("{skipped_count} {}", tr::copy("skipped", "跳过")),
-                            Tone::Neutral,
-                            None,
-                        )
-                    }));
-                let mut body=view()
+                    .typo(Type::Caption)
+                    .tabular_nums()
+                    .text_color(color::BODY),
+                )
+                .child(
+                    text(format!(
+                        "{} {}",
+                        tr::copy("Income", "收入"),
+                        format(totals.income, *currency)
+                    ))
+                    .typo(Type::Caption)
+                    .tabular_nums()
+                    .text_color(color::BODY),
+                ),
+        );
+    }
+    if summary.amounts.is_empty() {
+        body = body.child(
+            text(tr::copy("No ready records selected", "尚未选择可导入记录"))
+                .typo(Type::Caption)
+                .text_color(color::MUTED),
+        );
+    }
+    if summary.transfers > 0 {
+        body = body.child(
+            text(format!(
+                "{} {}",
+                summary.transfers,
+                tr::copy("transfers (not income or spending)", "笔转账（不计入收支）")
+            ))
+            .typo(Type::Caption)
+            .text_color(color::MUTED),
+        );
+    }
+    body
+}
+
+fn receipt_body(
+    saved: Receipt,
+    receipt: Signal<Option<Receipt>>,
+    error: Signal<Option<String>>,
+) -> impl IntoElement {
+    let summary = saved.summary();
+    view().gap_4()
+        .child(detail_kit::identity(Icon::Check, tr::copy("Imported", "已导入").into(), saved.name.clone()))
+        .child(badge(format!("{} {}", summary.count, tr::copy("records saved", "条已写入")), Tone::Positive, None))
+        .child(card().p_4().gap_2().child(summary_lines(&summary)))
+        .child(text(tr::copy("Unselected and skipped rows were not saved. Undo removes these transactions and keeps your payment mappings and accounts.", "未选中和跳过的行没有写入。撤销将移除本次交易，保留付款方式映射和账户。")).typo(Type::Body).text_color(color::MUTED))
+        .child(view().flex_row().gap_2().style_when(|| font_scale() > 1.2, |s| s.flex_col())
+            .child(view().flex_1().child(Btn::secondary().label(|| tr::copy("Undo import", "撤销这次导入").into()).on_press(move || match data::undo(&saved) {
+                Ok(()) => {
+                    receipt.set(None);
+                    crate::ui::toast::show_toast(tr::copy("Import undone", "已撤销这次导入"), None);
+                    nav::pop();
+                }
+                Err(_) => error.set(Some(tr::copy("The imported records changed or could not be removed. No records were removed.", "导入记录已变更或无法删除，未撤销任何记录。").into())),
+            })))
+            .child(view().flex_1().child(Btn::primary().label(|| tr::copy("Done", "完成").into()).on_press(nav::pop))))
+}
+
+fn provider_title(provider: &Provider) -> String {
+    match provider {
+        Provider::Alipay => tr::copy("Alipay statement", "支付宝账单"),
+        Provider::WechatPay => tr::copy("WeChat Pay statement", "微信支付账单"),
+        Provider::CmbCreditCard => tr::copy("CMB credit card statement", "招行信用卡账单"),
+        Provider::Generic => tr::title(),
+        Provider::Extension(parser) => return parser.name.clone(),
+    }
+    .into()
+}
+
+fn mapped_account<'a>(draft: &'a Draft, provider: &Provider, method: &str) -> Option<&'a Account> {
+    draft
+        .rules
+        .methods
+        .get(provider.key())
+        .and_then(|m| m.get(method))
+}
+
+fn method_purpose(provider: &Provider, method: &str) -> Option<AccountPurpose> {
+    if matches!(provider, Provider::CmbCreditCard)
+        || method.contains("信用卡")
+        || method.contains("花呗")
+    {
+        Some(AccountPurpose::Credit)
+    } else if method.contains("储蓄卡") || method.contains("借记卡") {
+        Some(AccountPurpose::Bank)
+    } else if matches!(method, "余额" | "零钱") {
+        Some(AccountPurpose::Wallet)
+    } else {
+        None
+    }
+}
+
+fn row_name(c: &Candidate) -> String {
+    c.row
+        .payee
+        .clone()
+        .unwrap_or_else(|| c.row.description.clone())
+}
+
+fn row_date(c: &Candidate) -> String {
+    if c.row.has_time {
+        format!(
+            "{} {:02}:{:02}",
+            c.row.at.date(),
+            c.row.at.hour(),
+            c.row.at.minute()
+        )
+    } else {
+        c.row.at.date().to_string()
+    }
+}
+
+fn row_amount(c: &Candidate) -> String {
+    let signed = match c.row.kind {
+        Kind::Expense | Kind::TransferOut => -i128::from(c.row.amount).abs(),
+        Kind::Income | Kind::Refund | Kind::TransferIn => i128::from(c.row.amount).abs(),
+        Kind::NeedsDirection => i128::from(c.row.amount),
+    };
+    Currency::parse(&c.row.currency).map_or_else(
+        || {
+            format!(
+                "{} {}{}.{:02}",
+                c.row.currency,
+                if signed < 0 { "−" } else { "" },
+                signed.unsigned_abs() / 100,
+                signed.unsigned_abs() % 100
+            )
+        },
+        |currency| {
+            let amount = crate::ui::currency::format_wide(signed, currency);
+            if signed > 0 {
+                format!("+{amount}")
+            } else {
+                amount
+            }
+        },
+    )
+}
+
+fn review_body(
+    draft: Draft,
+    filter: Signal<ReviewFilter>,
+    shown: Signal<usize>,
+    shown_issues: Signal<usize>,
+    open_panel: impl Fn(Panel) + Copy + 'static,
+    error: Signal<Option<String>>,
+) -> impl IntoElement {
+    let Some(report) = data::report() else {
+        return view();
+    };
+    let rows = data::rows();
+    let selected = data::selected_count();
+    let attention = rows
+        .iter()
+        .filter(|c| ReviewFilter::Attention.matches(c.status))
+        .count();
+    let duplicates = rows
+        .iter()
+        .filter(|c| ReviewFilter::Duplicates.matches(c.status))
+        .count();
+    let total = report.candidates;
+    let skipped = report.issues.len();
+    let provider = &report.provider;
+    let mut body = view().gap_4().child(
+        view()
+            .gap_2()
+            .child(detail_kit::identity(
+                Icon::Receipt,
+                provider_title(provider),
+                format!("{} · {total} {}", draft.name, tr::copy("lines", "行")),
+            ))
+            .child(
+                view()
+                    .flex_row()
+                    .items_center()
+                    .gap_2()
+                    .child(view().size(px(8.0)).rounded_full().bg(color::CAUTION))
+                    .child(
+                        text(format!(
+                            "{} · {} {selected}",
+                            tr::copy("Awaiting confirmation", "待确认"),
+                            tr::copy("Selected", "已选")
+                        ))
+                        .typo(Type::Headline)
+                        .text_color(color::INK),
+                    ),
+            )
+            .child(
+                text(tr::copy(
+                    "Nothing is written before confirmation. Your draft stays when you leave.",
+                    "确认前不会写入；离开页面后草稿仍保留。",
+                ))
+                .typo(Type::Subhead)
+                .text_color(color::MUTED),
+            ),
+    );
+    if let Provider::Extension(parser) = provider {
+        body = body
+            .child(
+                text(format!(
+                    "{} {} · {}",
+                    tr::copy("Parsed locally by extension", "本机扩展解析"),
+                    parser.name,
+                    parser.version
+                ))
+                .typo(Type::Subhead)
+                .text_color(color::MUTED),
+            )
+            .child(
+                text(tr::copy(
+                    "Import does not send this file or draft to a model.",
+                    "导入不会将此文件或草稿发送给模型。",
+                ))
+                .typo(Type::Caption)
+                .text_color(color::MUTED),
+            );
+    }
+    let methods: BTreeSet<_> = rows
+        .iter()
+        .filter(|c| c.status != Status::Duplicate)
+        .map(|c| c.method.clone())
+        .collect();
+    if !methods.is_empty() {
+        let mut list = view();
+        for (idx, method) in methods.into_iter().enumerate() {
+            let account = mapped_account(&draft, provider, &method);
+            let remembered = account.is_some()
+                && draft
+                    .baseline_rules
+                    .methods
+                    .get(provider.key())
+                    .and_then(|m| m.get(&method))
+                    == account;
+            let sub = if remembered {
+                tr::copy("Remembered", "已记住")
+            } else if account.is_some() {
+                tr::copy("Mapped for this draft", "已映射")
+            } else if method_purpose(provider, &method) == Some(AccountPurpose::Credit) {
+                tr::copy("Consumer credit · liability account", "消费信贷 · 负债账户")
+            } else {
+                tr::copy("Choose an own account", "选择自有账户")
+            };
+            let glyph = if method_purpose(provider, &method) == Some(AccountPurpose::Credit) {
+                Icon::CreditCard
+            } else {
+                Icon::Wallet
+            };
+            let value = account
+                .map(|a| format!("→ {}", selected_account_label(a)))
+                .unwrap_or_else(|| tr::copy("Not mapped", "待映射").into());
+            let mapped = account.is_some();
+            let m = method.clone();
+            let method_label = method.clone();
+            if idx > 0 {
+                list = list.child(hairline(0.0));
+            }
+            list = list.child(
+                row_button(move || open_panel(Panel::Method(m.clone())))
+                    .accessibility_label(move || {
+                        Some(format!("{} {method_label}", tr::copy("Map", "映射")).into())
+                    })
+                    .min_h(px(60.0))
+                    .py_2()
                     .gap_3()
+                    .child(icon(glyph, 20.0, color::MUTED))
                     .child(
                         view()
-                            .gap_2()
-                            .child(text(draft.name.clone()).typo(Type::Title).text_color(color::INK))
-                            .child(summary_strip),
-                    );
-                let methods:BTreeSet<_>=rows.iter().map(|c|c.method.clone()).collect();
-                if !methods.is_empty() {
-                    body = body.child(
-                        text(tr::copy("Payment methods", "付款方式映射"))
-                            .typo(Type::Label)
-                            .text_color(color::MUTED)
-                            .pt_2(),
-                    );
-                    let mut method_list = view();
-                    for (idx, method) in methods.into_iter().enumerate() {
-                        let account = draft.rules.methods.get(report.provider.key()).and_then(|m| m.get(&method));
-                        let mapped = account.is_some();
-                        let label = format!(
-                            "{} · {}",
-                            method,
-                            account.map(selected_account_label).unwrap_or_else(|| tr::method().to_owned())
-                        );
-                        let m = method.clone();
-                        if idx > 0 {
-                            method_list = method_list.child(hairline(0.0));
-                        }
-                        method_list = method_list.child(
-                            row_button(move || panel.set(Some(Panel::Method(m.clone()))))
-                                .mx(px(-PRESS_BLEED))
-                                .px(px(PRESS_BLEED))
-                                .min_h(px(52.0))
-                                .py_2()
-                                .rounded(px(radius::FIELD))
-                                .child(
-                                    view()
-                                        .size(px(7.0))
-                                        .rounded_full()
-                                        .flex_shrink_0()
-                                        .bg(if mapped { color::POSITIVE } else { color::CAUTION }),
-                                )
-                                .child(
-                                    text(label)
-                                        .flex_1()
-                                        .min_w(px(0.0))
-                                        .typo(Type::Body)
-                                        .text_color(if mapped { color::INK } else { color::CAUTION }),
-                                )
-                                .child(icon(Icon::ChevronRight, 16.0, color::FAINT)),
+                            .flex_1()
+                            .min_w(px(0.0))
+                            .gap_1()
+                            .child(
+                                text(method.clone())
+                                    .typo(Type::Headline)
+                                    .text_color(color::INK),
+                            )
+                            .child(text(sub).typo(Type::Caption).text_color(color::MUTED)),
+                    )
+                    .child(
+                        text(value)
+                            .max_w(relative(0.45))
+                            .typo(Type::Subhead)
+                            .text_right()
+                            .text_color(if mapped { color::BODY } else { color::CAUTION }),
+                    )
+                    .child(icon(Icon::ChevronRight, 14.0, color::FAINT)),
+            );
+        }
+        body = body
+            .child(detail_kit::group(
+                tr::copy("Payment methods", "付款方式"),
+                list,
+            ))
+            .child(
+                text(tr::remember())
+                    .typo(Type::Caption)
+                    .text_color(color::MUTED),
+            );
+    }
+    let mut transactions = view()
+        .gap_2()
+        .child(
+            text(tr::copy("Transactions", "交易"))
+                .typo(Type::Headline)
+                .text_color(color::INK),
+        )
+        .child(segmented(
+            vec![
+                Segment::new(ReviewFilter::All, move || {
+                    format!("{} {total}", tr::copy("All", "全部")).into()
+                }),
+                Segment::new(ReviewFilter::Attention, move || {
+                    format!("{} {attention}", tr::copy("Pending", "待处理")).into()
+                }),
+                Segment::new(ReviewFilter::Duplicates, move || {
+                    format!("{} {duplicates}", tr::copy("Duplicates", "重复")).into()
+                }),
+                Segment::new(ReviewFilter::Skipped, move || {
+                    format!("{} {skipped}", tr::copy("Skipped", "跳过")).into()
+                }),
+            ],
+            move || filter.get(),
+            move |next| {
+                filter.set(next);
+                shown.set(50);
+                shown_issues.set(50);
+            },
+        ));
+    let current_filter = filter.get();
+    let row_count = rows
+        .iter()
+        .filter(|c| current_filter.matches(c.status))
+        .count();
+    let show_issues = matches!(current_filter, ReviewFilter::All | ReviewFilter::Skipped);
+    let mut list = view();
+    let mut has_rows = false;
+    for (i, c) in rows
+        .into_iter()
+        .enumerate()
+        .filter(|(_, c)| current_filter.matches(c.status))
+        .take(shown.get())
+    {
+        if has_rows {
+            list = list.child(hairline(0.0));
+        }
+        has_rows = true;
+        list = list.child(review_row(i, c, &draft, provider, open_panel, error));
+    }
+    if row_count > shown.get() {
+        list = list.child(
+            Btn::secondary()
+                .label(|| tr::copy("Show 50 more rows", "再显示 50 条").into())
+                .on_press(move || shown.update(|n| *n += 50)),
+        );
+    }
+    if show_issues {
+        for issue in report.issues.into_iter().take(shown_issues.get()) {
+            if has_rows {
+                list = list.child(hairline(0.0));
+            }
+            has_rows = true;
+            list = list.child(
+                view()
+                    .min_h(px(58.0))
+                    .flex_row()
+                    .items_center()
+                    .gap_2()
+                    .py_2()
+                    .child(view().w(px(44.0)).items_center().child(icon(
+                        Icon::Minus,
+                        18.0,
+                        color::FAINT,
+                    )))
+                    .child(
+                        view()
+                            .flex_1()
+                            .gap_1()
+                            .child(
+                                text(format!("{} {}", tr::copy("Line", "第"), issue.line))
+                                    .typo(Type::Headline)
+                                    .text_color(color::MUTED),
+                            )
+                            .child(
+                                text(issue_reason(issue.code))
+                                    .typo(Type::Caption)
+                                    .text_color(color::MUTED),
+                            ),
+                    )
+                    .child(badge(tr::copy("Skipped", "跳过"), Tone::Neutral, None)),
+            );
+        }
+        if skipped > shown_issues.get() {
+            list = list.child(
+                Btn::secondary()
+                    .label(|| tr::copy("Show 50 more skipped lines", "再显示 50 条跳过行").into())
+                    .on_press(move || shown_issues.update(|n| *n += 50)),
+            );
+        }
+    }
+    if !has_rows {
+        list = list.child(
+            text(tr::copy("No records in this view.", "当前筛选下没有记录。"))
+                .typo(Type::Body)
+                .text_color(color::MUTED)
+                .py_4(),
+        );
+    }
+    transactions = transactions.child(card().px_2().py_1().child(list));
+    if duplicates > 0 && matches!(current_filter, ReviewFilter::Duplicates | ReviewFilter::All) {
+        transactions = transactions.child(text(tr::copy("Possible duplicates match an amount on the same account within a day. Review the existing records before selecting them.", "同一账户相隔一天以内的相同金额为疑似重复。选中前请核对已有记录。")).typo(Type::Caption).text_color(color::MUTED));
+    }
+    if show_issues && skipped > 0 {
+        transactions = transactions.child(
+            text(tr::issues())
+                .typo(Type::Caption)
+                .text_color(color::MUTED),
+        );
+    }
+    body.child(transactions)
+}
+
+fn issue_reason(code: statement::IssueCode) -> &'static str {
+    match code {
+        statement::IssueCode::InvalidDate => tr::copy("Invalid date", "日期无效"),
+        statement::IssueCode::IgnoredStatus => tr::copy(
+            "Not completed / refunded purchase",
+            "未完成或已退款的原购买记录",
+        ),
+        statement::IssueCode::UnsupportedDirection => tr::attention(),
+        statement::IssueCode::InvalidAmount => tr::copy("Invalid amount", "金额无效"),
+        statement::IssueCode::ZeroAmount => tr::copy("Zero amount", "零金额"),
+        statement::IssueCode::MalformedRow => tr::copy("Malformed row", "行格式无效"),
+    }
+}
+
+fn review_row(
+    i: usize,
+    c: Candidate,
+    draft: &Draft,
+    provider: &Provider,
+    open_panel: impl Fn(Panel) + Copy + 'static,
+    error: Signal<Option<String>>,
+) -> impl IntoElement {
+    let name = row_name(&c);
+    let amount = row_amount(&c);
+    let selected = draft.is_selected(i, &c);
+    let status = c.status;
+    let selectable =
+        matches!(status, Status::New | Status::PossibleDuplicate) && c.transaction.is_some();
+    let status_tag = match status {
+        Status::New => None,
+        Status::Duplicate => Some((tr::duplicate(), Tone::Neutral)),
+        Status::PossibleDuplicate => {
+            Some((tr::copy("Possible duplicate", "疑似重复"), Tone::Caution))
+        }
+        Status::NeedsAccount => Some((tr::copy("Not mapped", "待映射"), Tone::Caution)),
+        Status::NeedsAttention => Some((tr::attention(), Tone::Caution)),
+    };
+    let mapping = mapped_account(draft, provider, &c.method)
+        .map(|a| format!(" → {}", selected_account_label(a)))
+        .unwrap_or_default();
+    let category = match c.row.kind {
+        Kind::TransferIn | Kind::TransferOut => tr::copy("Transfer", "转账").into(),
+        Kind::NeedsDirection => tr::attention().into(),
+        _ => super::finance::category_label(&c.category),
+    };
+    let meta = if status == Status::PossibleDuplicate {
+        c.transaction
+            .as_ref()
+            .and_then(|t| matching_kept(t, &draft.journal).next())
+            .map(|t| format!("{} {} · {}", tr::copy("Matches", "已有"), t.payee, t.at))
+            .unwrap_or_default()
+    } else {
+        format!("{} · {}{mapping} · {category}", row_date(&c), c.method)
+    };
+    let select_name = name.clone();
+    let detail_name = name.clone();
+    view()
+        .test_id(&format!("import-row-{i}"))
+        .flex_row()
+        .items_start()
+        .gap_1()
+        .child(
+            checkbox()
+                .checked(move || selected)
+                .disabled(move || !selectable)
+                .accessibility_label(move || {
+                    Some(format!("{} {select_name}", tr::copy("Select", "选择")).into())
+                })
+                .on_change(move |next: &bool| {
+                    if status == Status::PossibleDuplicate && *next && !selected {
+                        open_panel(Panel::Row(i));
+                    } else {
+                        haptic(Haptic::Selection);
+                        fail(
+                            error,
+                            data::update(|d| {
+                                d.selected.insert(i, *next);
+                            }),
                         );
                     }
-                    body = body.child(method_list);
-                }
-                body=body.child(text(tr::remember()).typo(Type::Caption).text_color(color::MUTED)).child(hairline(0.0));
-                let all_row_count=rows.len();
-                body=body.child(segmented(vec![
-                    Segment::new(ReviewFilter::All, move || format!("{} ({all_row_count})", tr::copy("All", "全部")).into()),
-                    Segment::new(ReviewFilter::Attention, move || format!("{} ({attention})", tr::copy("Needs attention", "待处理")).into()),
-                    Segment::new(ReviewFilter::PossibleDuplicate, move || format!("{} ({possible})", tr::copy("Possible duplicates", "疑似重复")).into()),
-                ], move || filter.get(), move |next| { filter.set(next); shown.set(50); }));
-                let row_count=rows.iter().filter(|c|filter.get().matches(c.status)).count();
-                if row_count==0 { body=body.child(text(tr::copy("No records in this view.", "当前筛选下没有记录。")).typo(Type::Body).text_color(color::MUTED).py_4()); }
-                for (i,c) in rows.into_iter().enumerate().filter(|(_,c)|filter.get().matches(c.status)).take(shown.get()){
-                    let selected=draft.is_selected(i,&c);
-                    let is_dup = c.status == Status::Duplicate;
-                    let (status_label, status_tone) = match c.status {
-                        Status::New => (tr::ready(), Tone::Positive),
-                        Status::Duplicate => (tr::duplicate(), Tone::Neutral),
-                        Status::PossibleDuplicate => (tr::possible(), Tone::Caution),
-                        Status::NeedsAccount => (tr::method(), Tone::Caution),
-                        Status::NeedsAttention => (tr::attention(), Tone::Caution),
-                    };
-                    let name = c.row.payee.clone().unwrap_or_else(|| c.row.description.clone());
-                    let cur = Currency::parse(&c.row.currency).unwrap_or_default();
-                    let signed = match c.row.kind {
-                        Kind::Expense | Kind::TransferOut => -c.row.amount.abs(),
-                        Kind::Income | Kind::Refund | Kind::TransferIn => c.row.amount.abs(),
-                        Kind::NeedsDirection => c.row.amount,
-                    };
-                    let amount_text = crate::ui::currency::format(signed, cur);
-                    let meta_text = format!(
-                        "{} · {}",
-                        c.row.at.date(),
-                        super::finance::category_label(&c.category)
-                    );
-                    let selectable=matches!(c.status,Status::New|Status::PossibleDuplicate)&&c.transaction.is_some();
-                    let top_line = view()
-                        .flex_row()
-                        .items_baseline()
-                        .justify_between()
-                        .gap_3()
-                        .child(
-                            text(name)
-                                .flex_1()
-                                .min_w(px(0.0))
-                                .typo(Type::Headline)
-                                .text_color(if is_dup { color::MUTED } else { color::INK })
-                                .number_of_lines(1),
-                        )
-                        .child(
-                            text(amount_text)
-                                .flex_shrink_0()
-                                .typo(Type::Headline)
-                                .tabular_nums()
-                                .text_color(if is_dup { color::MUTED } else { color::INK }),
-                        );
-                    let meta_line = view()
-                        .flex_row()
+                })
+                .w(px(44.0))
+                .min_h(px(56.0))
+                .items_center()
+                .justify_center()
+                .flex_shrink_0()
+                .indicator_style(|s| {
+                    s.size(px(23.0))
+                        .rounded_full()
+                        .border(px(1.5))
+                        .border_color(color::LINE_STRONG)
                         .items_center()
-                        .flex_wrap()
-                        .gap_2()
+                        .justify_center()
+                        .checked(|s| s.bg(color::ACTION).border_color(color::ACTION))
+                })
+                .indicator(when(
+                    move || selected,
+                    || icon(Icon::Check, 15.0, color::ON_ACTION),
+                )),
+        )
+        .child(
+            row_button(move || open_panel(Panel::Row(i)))
+                .accessibility_label(move || {
+                    Some(format!("{} {detail_name}", tr::copy("Review", "核对")).into())
+                })
+                .disabled(move || status == Status::Duplicate)
+                .flex_1()
+                .min_w(px(0.0))
+                .min_h(px(56.0))
+                .py_2()
+                .px_1()
+                .gap_1()
+                .items_start()
+                .style_when(|| font_scale() > 1.2, |s| s.flex_col())
+                .child(
+                    view()
+                        .flex_1()
+                        .min_w(px(0.0))
+                        .gap_1()
                         .child(
-                            text(meta_text)
-                                .typo(Type::Subhead)
-                                .tabular_nums()
-                                .text_color(color::MUTED),
-                        )
-                        .child(badge(status_label, status_tone, None));
-                    let mut row=view()
-                        .test_id(&format!("import-row-{i}"))
-                        .gap_2()
-                        .py_3()
-                        .style_when(move || is_dup, |s| s.opacity(0.62))
-                        .child(top_line)
-                        .child(meta_line);
-                    if !is_dup {
-                        let select_pill = selectable.then(|| {
-                            button()
-                                .on_press(move || {
-                                    haptic(Haptic::Selection);
-                                    fail(error, data::update(|d| { d.selected.insert(i, !selected); }));
-                                })
-                                .flex_row()
-                                .items_center()
-                                .gap(px(5.0))
-                                .min_h(px(34.0))
-                                .px_3()
-                                .rounded_full()
-                                .hit_slop(EdgeInsets {
-                                    top: px(7.0),
-                                    bottom: px(7.0),
-                                    left: px(4.0),
-                                    right: px(4.0),
-                                })
-                                .bg(if selected { color::ACCENT_SOFT } else { color::SURFACE_2 })
-                                .active(|s| s.bg(color::SUNKEN))
-                                .child(selected.then(|| icon(Icon::Check, 14.0, color::ACCENT_INK)))
-                                .child(
-                                    text(tr::copy(
-                                        if selected { "Selected" } else { "Select" },
-                                        if selected { "已选" } else { "选择" },
-                                    ))
-                                    .typo(Type::Label)
-                                    .text_color(if selected { color::ACCENT_INK } else { color::BODY }),
-                                )
-                        });
-                        row = row.child(
                             view()
                                 .flex_row()
+                                .flex_wrap()
                                 .items_center()
-                                .gap_2()
-                                .child(select_pill)
-                                .child(
-                                    Btn::ghost()
-                                        .size(Size::Small)
-                                        .label(|| tr::copy("Correct", "修改").into())
-                                        .on_press(move || panel.set(Some(Panel::Row(i)))),
-                                ),
-                        );
-                    }
-                    body=body.child(row).child(hairline(0.0));
-                }
-                if row_count>shown.get(){body=body.child(Btn::secondary().label(||tr::copy("Show 50 more rows","再显示 50 条").into()).on_press(move||shown.update(|n|*n+=50)));}
-                if filter.get()==ReviewFilter::All && !report.issues.is_empty(){
-                    body=body.child(text(tr::skip()).typo(Type::Headline).text_color(color::INK).pt_2()).child(text(tr::issues()).typo(Type::Subhead).text_color(color::MUTED));
-                    for issue in report.issues.into_iter().take(shown_issues.get()){
-                        let reason=match issue.code{statement::IssueCode::InvalidDate=>tr::copy("Invalid date","日期无效"),statement::IssueCode::IgnoredStatus=>tr::copy("Not completed / refunded purchase","未完成或已退款的原购买记录"),statement::IssueCode::UnsupportedDirection=>tr::attention(),statement::IssueCode::InvalidAmount=>tr::copy("Invalid amount","金额无效"),statement::IssueCode::ZeroAmount=>tr::copy("Zero amount","零金额"),statement::IssueCode::MalformedRow=>tr::copy("Malformed row","行格式无效")};
-                        body=body.child(text(format!("{} {} · {}",tr::copy("Line","第"),issue.line,reason)).typo(Type::Subhead).tabular_nums().text_color(color::MUTED));
-                    }
-                }
-                if filter.get()==ReviewFilter::All && report.candidates.saturating_sub(all_row_count)>shown_issues.get(){body=body.child(Btn::secondary().label(||tr::copy("Show 50 more skipped lines","再显示 50 条跳过行").into()).on_press(move||shown_issues.update(|n|*n+=50)));}
-                body.child(
-                    Btn::new(Variant::Danger)
-                        .label(|| tr::copy("Discard this review", "放弃本次核对").into())
-                        .on_press(move || {
-                            tasks::spawn_app(async move {
-                                if destructive(
-                                    tr::copy("Discard import?", "放弃导入？"),
-                                    tr::copy("No transactions have been saved.", "尚未保存任何交易。"),
-                                    s().cancel,
-                                    tr::copy("Discard", "放弃"),
-                                )
-                                .await
-                                {
-                                    fail(error, data::discard());
-                                }
-                            });
-                        }),
+                                .gap_1()
+                                .child(text(name).typo(Type::Headline).text_color(
+                                    if status == Status::Duplicate {
+                                        color::MUTED
+                                    } else {
+                                        color::INK
+                                    },
+                                ))
+                                .child(status_tag.map(|(label, tone)| badge(label, tone, None))),
+                        )
+                        .child(text(meta).typo(Type::Caption).text_color(color::MUTED)),
                 )
-                .into_element()
-            }))
-        ))
-        .child(when(move||data::has_draft()&&panel.get().is_none(),move||bottom_bar(
-            view().gap_2()
-            .child(text(move || {
-                let selected=data::selected_count();
-                let pending=data::rows().iter().filter(|c|ReviewFilter::Attention.matches(c.status)).count();
-                format!("{} {selected} · {} {pending}",tr::copy("Selected", "已选"),tr::copy("Needs attention", "待处理"))
-            }).typo(Type::Caption).text_color(color::MUTED))
-            .child(when(move || filter.get()!=ReviewFilter::All, || text(tr::copy("Imports all selected records, including those outside this filter.", "将导入全部已选记录，包括当前筛选外的记录。")).typo(Type::Caption).text_color(color::MUTED)))
-            .child(Btn::primary().size(Size::Large).label(move||{
-                let count=data::selected_count();
-                format!("{} {count}",tr::copy("Import","导入")).into()
-            }).disabled(move||data::selected_count()==0)
-            .on_press(move||match data::confirm(){Ok(Some(count))=>{crate::ui::toast::show_toast(format!("{} {count}",tr::copy("Imported","已导入")),None);nav::pop();},Ok(None)=>error.set(Some(tr::stale().into())),Err(_)=>error.set(Some(tr::failed().into()))}))
-        )))
+                .child(text(amount).typo(Type::Headline).tabular_nums().text_color(
+                    if status == Status::Duplicate {
+                        color::MUTED
+                    } else if matches!(c.row.kind, Kind::Income | Kind::Refund | Kind::TransferIn) {
+                        color::POSITIVE
+                    } else {
+                        color::INK
+                    },
+                )),
+        )
+}
+
+fn panel_actions(
+    p: Panel,
+    panel: Signal<Option<Panel>>,
+    error: Signal<Option<String>>,
+) -> impl IntoElement {
+    let close = move || panel.set(None);
+    if let Panel::Row(i) = p
+        && data::rows()
+            .get(i)
+            .is_some_and(|c| c.status == Status::PossibleDuplicate)
+    {
+        return view()
+            .flex_row()
+            .gap_2()
+            .child(
+                Btn::ghost()
+                    .label(|| tr::copy("Keep unselected", "保持不导入").into())
+                    .on_press(move || {
+                        fail(
+                            error,
+                            data::update(|d| {
+                                d.selected.insert(i, false);
+                            }),
+                        );
+                        close();
+                    }),
+            )
+            .child(
+                view().flex_1().child(
+                    Btn::tonal()
+                        .label(|| tr::copy("Import anyway", "仍然导入").into())
+                        .on_press(move || {
+                            fail(
+                                error,
+                                data::update(|d| {
+                                    d.selected.insert(i, true);
+                                }),
+                            );
+                            close();
+                        }),
+                ),
+            );
+    }
+    view().child(
+        Btn::ghost()
+            .label(|| tr::copy("Done", "完成").into())
+            .on_press(move || match p {
+                Panel::Other(i) => panel.set(Some(Panel::Row(i))),
+                _ => close(),
+            }),
     )
 }
 
@@ -387,9 +969,10 @@ fn edit_panel(
     let Some(d) = data::current() else {
         return view();
     };
-    let provider = data::report()
-        .map(|r| r.provider)
-        .unwrap_or_else(|| statement::review(&d.text, "CNY").provider);
+    let Some(report) = data::report() else {
+        return view();
+    };
+    let provider = report.provider;
     let mut body = view().gap_3();
     let mut accounts: Vec<_> = crate::ui::account_purpose::daily_accounts()
         .into_iter()
@@ -412,52 +995,65 @@ fn edit_panel(
                 .filter(|c| c.method == method)
                 .filter_map(|c| Currency::parse(&c.row.currency))
                 .collect();
-            body = body.child(
-                text(method.clone())
-                    .typo(Type::Title)
-                    .text_color(color::INK),
-            );
-            for (account, purpose) in accounts
-                .into_iter()
-                .filter(|(a, _)| currencies.contains(&a.currency()))
-            {
-                let selected = d
-                    .rules
-                    .methods
-                    .get(provider.key())
-                    .and_then(|rules| rules.get(&method))
-                    == Some(&account);
+            let purpose_hint = method_purpose(&provider, &method);
+            body = body.child(text(tr::method()).typo(Type::Body).text_color(color::MUTED));
+            if purpose_hint == Some(AccountPurpose::Credit) {
+                body = body.child(
+                    text(tr::copy(
+                        "Credit payments belong to a liability account.",
+                        "消费信贷付款应映射到负债账户。",
+                    ))
+                    .typo(Type::Caption)
+                    .text_color(color::MUTED),
+                );
+            }
+            if currencies.len() > 1 {
+                body = body.child(text(tr::copy("A payment mapping uses one native currency. Other-currency rows need a matching account before importing.", "每种付款方式映射到一个原币账户，其他币种的记录需匹配相应账户后再导入。")).typo(Type::Caption).text_color(color::CAUTION));
+            }
+            let mut options = view();
+            let mut shown = false;
+            for (account, purpose) in accounts.into_iter().filter(|(a, _)| {
+                currencies.contains(&a.currency())
+                    && purpose_hint.is_none_or(|hint| a.kind() == hint.kind())
+            }) {
+                let selected = mapped_account(&d, &provider, &method) == Some(&account);
                 let method = method.clone();
-                body = body.child(account_option_with_purpose(
+                let provider = provider.clone();
+                if shown {
+                    options = options.child(hairline(0.0));
+                }
+                shown = true;
+                options = options.child(account_option_with_purpose(
                     account,
                     purpose,
                     selected,
-                    move |account| {
-                        fail(
-                            error,
-                            data::update(|d| {
-                                d.rules.remember_method(provider, &method, account.clone())
-                            }),
-                        );
-                        panel.set(None);
+                    move |account| match data::update(|d| {
+                        d.rules
+                            .remember_method(provider.clone(), &method, account.clone())
+                    }) {
+                        Ok(()) => panel.set(None),
+                        Err(_) => error.set(Some(tr::failed().into())),
                     },
+                ));
+            }
+            if shown {
+                body = body.child(detail_kit::group(
+                    tr::copy("Existing accounts", "已有账户"),
+                    options,
                 ));
             }
             body = body.child(new_account(
                 currencies.into_iter().collect(),
                 None,
-                move |account, purpose| {
-                    let m = method.clone();
-                    fail(
-                        error,
-                        data::update(|d| {
-                            if let Some(purpose) = purpose {
-                                d.pending_purposes.entry(account.clone()).or_insert(purpose);
-                            }
-                            d.rules.remember_method(provider, &m, account)
-                        }),
-                    );
-                    panel.set(None)
+                purpose_hint,
+                move |account, purpose| match data::update(|d| {
+                    if let Some(purpose) = purpose {
+                        d.pending_purposes.entry(account.clone()).or_insert(purpose);
+                    }
+                    d.rules.remember_method(provider.clone(), &method, account);
+                }) {
+                    Ok(()) => panel.set(None),
+                    Err(_) => error.set(Some(tr::failed().into())),
                 },
             ));
         }
@@ -465,53 +1061,64 @@ fn edit_panel(
             let Some(row) = data::rows().get(i).cloned() else {
                 return body;
             };
-            let source_currency = Currency::parse(&row.row.currency).unwrap_or_default();
-            let own = d
-                .rules
-                .methods
-                .get(provider.key())
-                .and_then(|m| m.get(&row.method))
-                .cloned();
-            body = body.child(text(tr::other()).typo(Type::Title).text_color(color::INK));
+            let Some(source_currency) = Currency::parse(&row.row.currency) else {
+                return body;
+            };
+            let own = mapped_account(&d, &provider, &row.method).cloned();
+            body = body.child(
+                text(tr::copy(
+                    "Choose the other account to record both sides of the transfer.",
+                    "选择转账的另一账户以记录两侧金额。",
+                ))
+                .typo(Type::Body)
+                .text_color(color::MUTED),
+            );
+            let mut options = view();
+            let mut shown = false;
             for (account, purpose) in accounts
                 .into_iter()
                 .filter(|(a, _)| a.currency() == source_currency && Some(a) != own.as_ref())
             {
                 let selected =
                     d.corrections.get(&i).and_then(|c| c.other.as_ref()) == Some(&account);
-                body = body.child(account_option_with_purpose(
+                if shown {
+                    options = options.child(hairline(0.0));
+                }
+                shown = true;
+                options = options.child(account_option_with_purpose(
                     account,
                     purpose,
                     selected,
-                    move |account| {
-                        fail(
-                            error,
-                            data::update(|d| {
-                                if let Some(c) = d.corrections.get_mut(&i) {
-                                    c.other = Some(account.clone())
-                                }
-                            }),
-                        );
-                        panel.set(Some(Panel::Row(i)));
+                    move |account| match data::update(|d| {
+                        if let Some(c) = d.corrections.get_mut(&i) {
+                            c.other = Some(account.clone());
+                        }
+                    }) {
+                        Ok(()) => panel.set(Some(Panel::Row(i))),
+                        Err(_) => error.set(Some(tr::failed().into())),
                     },
+                ));
+            }
+            if shown {
+                body = body.child(detail_kit::group(
+                    tr::copy("Existing accounts", "已有账户"),
+                    options,
                 ));
             }
             body = body.child(new_account(
                 vec![source_currency],
                 own,
-                move |account, purpose| {
-                    fail(
-                        error,
-                        data::update(|d| {
-                            if let Some(c) = d.corrections.get_mut(&i) {
-                                if let Some(purpose) = purpose {
-                                    d.pending_purposes.entry(account.clone()).or_insert(purpose);
-                                }
-                                c.other = Some(account)
-                            }
-                        }),
-                    );
-                    panel.set(Some(Panel::Row(i)))
+                None,
+                move |account, purpose| match data::update(|d| {
+                    if let Some(c) = d.corrections.get_mut(&i) {
+                        if let Some(purpose) = purpose {
+                            d.pending_purposes.entry(account.clone()).or_insert(purpose);
+                        }
+                        c.other = Some(account);
+                    }
+                }) {
+                    Ok(()) => panel.set(Some(Panel::Row(i))),
+                    Err(_) => error.set(Some(tr::failed().into())),
                 },
             ));
         }
@@ -519,144 +1126,197 @@ fn edit_panel(
             let Some(c) = data::rows().get(i).cloned() else {
                 return body;
             };
-            let source_currency = Currency::parse(&c.row.currency).unwrap_or_default();
-            let signed = match c.row.kind {
-                Kind::Expense | Kind::TransferOut => -c.row.amount.abs(),
-                Kind::Income | Kind::Refund | Kind::TransferIn => c.row.amount.abs(),
-                Kind::NeedsDirection => c.row.amount,
-            };
-            let title = c
-                .row
-                .payee
-                .clone()
-                .unwrap_or_else(|| c.row.description.clone());
-            body = body
-                .child(
-                    view()
-                        .gap_1()
-                        .pb_3()
-                        .border_b(px(0.5))
-                        .border_color(color::LINE)
-                        .child(
-                            view()
-                                .flex_row()
-                                .items_baseline()
-                                .justify_between()
-                                .gap_3()
-                                .child(
-                                    text(title)
-                                        .flex_1()
-                                        .min_w(px(0.0))
-                                        .typo(Type::Title)
-                                        .text_color(color::INK),
-                                )
-                                .child(
-                                    text(crate::ui::currency::format(signed, source_currency))
-                                        .flex_shrink_0()
-                                        .typo(Type::Title)
-                                        .tabular_nums()
-                                        .text_color(color::INK),
-                                ),
-                        )
-                        .child(
-                            text(format!("{} · {}", c.row.at.date(), c.method))
-                                .typo(Type::Subhead)
-                                .tabular_nums()
-                                .text_color(color::MUTED),
-                        ),
-                )
-                .child(
-                    text(tr::copy("Type", "交易类型"))
-                        .typo(Type::Label)
-                        .text_color(color::MUTED)
-                        .pt_1(),
+            let mapping = mapped_account(&d, &provider, &c.method);
+            let mut facts = vec![
+                (tr::copy("Date", "日期").into(), row_date(&c)),
+                (tr::copy("Amount", "金额").into(), row_amount(&c)),
+                (
+                    tr::copy("Payment method", "付款方式").into(),
+                    format!(
+                        "{} → {}",
+                        c.method,
+                        mapping
+                            .map(selected_account_label)
+                            .unwrap_or_else(|| tr::copy("Not mapped", "待映射").into())
+                    ),
+                ),
+            ];
+            if let Some(item) = c.row.item.as_ref().filter(|item| !item.is_empty()) {
+                facts.push((tr::copy("Description", "说明").into(), item.clone()));
+            }
+            body = body.child(detail_kit::facts(
+                tr::copy("Statement row", "账单记录"),
+                facts,
+            ));
+            #[cfg(feature = "extensions")]
+            if crate::data::extensions::enrich_available() {
+                body = body.child(enrichment_panel(i, error));
+            }
+            let Some(source_currency) = Currency::parse(&c.row.currency) else {
+                return body.child(
+                    text(tr::copy(
+                        "Unsupported statement currency. This row cannot be imported.",
+                        "不支持此账单币种，无法导入该行。",
+                    ))
+                    .typo(Type::Body)
+                    .text_color(color::CAUTION),
                 );
-            let mut kind_list = view();
-            for (idx, (kind, label)) in [
+            };
+            if mapping.is_none_or(|a| a.currency() != source_currency) {
+                let method = c.method.clone();
+                body = body.child(
+                    Btn::tonal()
+                        .label(|| tr::copy("Map payment method", "映射付款方式").into())
+                        .on_press(move || panel.set(Some(Panel::Method(method.clone())))),
+                );
+            }
+            if c.status == Status::PossibleDuplicate
+                && let Some(t) = &c.transaction
+            {
+                let matches: Vec<_> = matching_kept(t, &d.journal).collect();
+                let mut list = view();
+                for (idx, kept) in matches.iter().enumerate() {
+                    let account_label = kept
+                        .own_postings()
+                        .map(|p| {
+                            format!(
+                                "{} {}",
+                                selected_account_label(&p.account),
+                                crate::ui::currency::signed(p.amount, p.account.currency())
+                            )
+                        })
+                        .collect::<Vec<_>>()
+                        .join(" · ");
+                    let categories = kept
+                        .postings
+                        .iter()
+                        .filter(|p| {
+                            matches!(
+                                p.account.kind(),
+                                AccountKind::Expenses | AccountKind::Income
+                            )
+                        })
+                        .map(|p| super::finance::category_label(&p.account))
+                        .collect::<Vec<_>>()
+                        .join(" · ");
+                    if idx > 0 {
+                        list = list.child(hairline(0.0));
+                    }
+                    list = list.child(
+                        view()
+                            .py_2()
+                            .gap_1()
+                            .child(
+                                text(if kept.payee.is_empty() {
+                                    kept.note.clone()
+                                } else {
+                                    kept.payee.clone()
+                                })
+                                .typo(Type::Headline)
+                                .text_color(color::INK),
+                            )
+                            .child(
+                                text(kept.at.to_string())
+                                    .typo(Type::Caption)
+                                    .tabular_nums()
+                                    .text_color(color::MUTED),
+                            )
+                            .child(
+                                text(account_label)
+                                    .typo(Type::Body)
+                                    .tabular_nums()
+                                    .text_color(color::INK),
+                            )
+                            .child((!categories.is_empty()).then(|| {
+                                text(categories)
+                                    .typo(Type::Caption)
+                                    .text_color(color::MUTED)
+                            })),
+                    );
+                }
+                body = body.child(detail_kit::group(tr::copy("Existing records", "已有的记录"), list))
+                    .child(text(tr::copy("Same own account, amount and day or neighbouring day. Select Import anyway only if these are different transactions.", "同一自有账户、相同金额、相隔一天以内。确认不是同一笔后再选择仍然导入。")).typo(Type::Subhead).text_color(color::MUTED));
+            }
+            let mut types = view().flex_row().flex_wrap().gap_2();
+            for (kind, label) in [
                 (Kind::Expense, s().spending),
                 (Kind::Income, s().income),
                 (Kind::Refund, tr::refund()),
                 (Kind::TransferIn, tr::incoming()),
                 (Kind::TransferOut, tr::outgoing()),
-            ]
-            .into_iter()
-            .enumerate()
-            {
+            ] {
                 let active = c.row.kind == kind;
-                if idx > 0 {
-                    kind_list = kind_list.child(hairline(0.0));
-                }
-                kind_list = kind_list.child(
-                    row_button(move || {
-                        haptic(Haptic::Selection);
-                        fail(
-                            error,
-                            data::update(|d| {
-                                let category = if kind == Kind::Income {
-                                    defaults::other_income()
-                                } else {
-                                    defaults::other_expense()
-                                }
-                                .in_currency(source_currency);
-                                d.corrections.insert(
-                                    i,
-                                    Correction {
-                                        kind,
-                                        category,
-                                        other: None,
-                                    },
-                                );
-                                d.selected.remove(&i);
-                            }),
-                        );
-                        if matches!(kind, Kind::TransferIn | Kind::TransferOut) {
-                            panel.set(Some(Panel::Other(i)));
+                let original_category = c.category.clone();
+                types = types.child(choice_chip(label.into(), active, move || {
+                    haptic(Haptic::Selection);
+                    let result = data::update(|d| {
+                        let target = if kind == Kind::Income {
+                            AccountKind::Income
                         } else {
-                            panel.set(Some(Panel::Row(i)));
-                        }
-                    })
-                    .mx(px(-PRESS_BLEED))
-                    .px(px(PRESS_BLEED))
-                    .min_h(px(52.0))
-                    .py_2()
-                    .rounded(px(radius::FIELD))
-                    .child(text(label).flex_1().typo(Type::Body).text_color(if active {
-                        color::ACCENT_INK
-                    } else {
-                        color::INK
-                    }))
-                    .child(active.then(|| icon(Icon::Check, 18.0, color::ACCENT_INK))),
-                );
-            }
-            body = body.child(kind_list);
-            if matches!(c.row.kind, Kind::TransferIn | Kind::TransferOut) {
-                body = body.child(Btn::tonal().label(|| tr::other().into()).on_press(move || {
-                    let _ = data::update(|d| {
-                        d.corrections.entry(i).or_insert(Correction {
-                            kind: c.row.kind,
-                            category: c.category.clone(),
-                            other: None,
-                        });
+                            AccountKind::Expenses
+                        };
+                        let category = if original_category.kind() == target {
+                            original_category.clone()
+                        } else if target == AccountKind::Income {
+                            defaults::other_income().in_currency(source_currency)
+                        } else {
+                            defaults::other_expense().in_currency(source_currency)
+                        };
+                        let other = d
+                            .corrections
+                            .get(&i)
+                            .filter(|edit| edit.kind == kind)
+                            .and_then(|edit| edit.other.clone());
+                        d.corrections.insert(
+                            i,
+                            Correction {
+                                kind,
+                                category,
+                                other,
+                            },
+                        );
                     });
-                    panel.set(Some(Panel::Other(i)))
+                    if result.is_ok() && matches!(kind, Kind::TransferIn | Kind::TransferOut) {
+                        panel.set(Some(Panel::Other(i)));
+                    }
+                    fail(error, result);
                 }));
-            } else {
-                let remember_payee = signal(false);
-                if c.row.payee.is_some() {
-                    body = body.child(switch_row(remember_payee, || {
-                        tr::copy(
-                            "Remember category for this payee",
-                            "选择分类时记住此交易对方",
-                        )
-                        .into()
+            }
+            body = body
+                .child(
+                    text(tr::copy("Type", "交易类型"))
+                        .typo(Type::Subhead)
+                        .text_color(color::MUTED),
+                )
+                .child(types);
+            if matches!(c.row.kind, Kind::TransferIn | Kind::TransferOut) {
+                let kind = c.row.kind;
+                let category = c.category.clone();
+                let other = d.corrections.get(&i).and_then(|edit| edit.other.as_ref());
+                body = body
+                    .child((other.is_some()).then(|| {
+                        text(format!(
+                            "{} · {}",
+                            tr::other(),
+                            other.map(selected_account_label).unwrap_or_default()
+                        ))
+                        .typo(Type::Body)
+                        .text_color(color::INK)
+                    }))
+                    .child(Btn::tonal().label(|| tr::other().into()).on_press(move || {
+                        match data::update(|d| {
+                            d.corrections.entry(i).or_insert(Correction {
+                                kind,
+                                category: category.clone(),
+                                other: None,
+                            });
+                        }) {
+                            Ok(()) => panel.set(Some(Panel::Other(i))),
+                            Err(_) => error.set(Some(tr::failed().into())),
+                        }
                     }));
-                }
-                body = body.child(
-                    text(tr::copy("Category", "分类"))
-                        .typo(Type::Label)
-                        .text_color(color::MUTED)
-                        .pt_1(),
-                );
+            } else if c.row.kind != Kind::NeedsDirection {
+                let remember = signal(false);
                 let target_kind = if c.row.kind == Kind::Income {
                     AccountKind::Income
                 } else {
@@ -667,67 +1327,130 @@ fn edit_panel(
                     .map(|a| a.in_currency(source_currency))
                     .filter(|a| a.kind() == target_kind)
                     .collect();
-                for custom in finance::accounts_snapshot()
-                    .iter()
-                    .filter(|a| a.kind() == target_kind && a.currency() == source_currency)
-                    .cloned()
-                {
-                    categories.insert(custom);
-                }
-                let mut cat_list = view();
-                for (idx, category) in categories.into_iter().enumerate() {
+                categories.extend(
+                    finance::accounts_snapshot()
+                        .iter()
+                        .filter(|a| a.kind() == target_kind && a.currency() == source_currency)
+                        .cloned(),
+                );
+                let mut chips = view().flex_row().flex_wrap().gap_2();
+                for category in categories {
                     let active = c.category == category;
                     let label = super::finance::category_label(&category);
                     let kind = c.row.kind;
                     let payee = c.row.payee.clone();
-                    if idx > 0 {
-                        cat_list = cat_list.child(hairline(0.0));
-                    }
-                    cat_list = cat_list.child(
-                        row_button(move || {
-                            haptic(Haptic::Selection);
-                            let remember = remember_payee.get_untracked();
-                            let payee = payee.clone();
-                            fail(
-                                error,
-                                data::update(|d| {
-                                    if remember && let Some(p) = payee.as_deref() {
-                                        d.rules.remember_payee(p, category.clone());
-                                    }
-                                    d.corrections.insert(
-                                        i,
-                                        Correction {
-                                            kind,
-                                            category: category.clone(),
-                                            other: None,
-                                        },
-                                    );
-                                }),
-                            );
-                            panel.set(None)
-                        })
-                        .mx(px(-PRESS_BLEED))
-                        .px(px(PRESS_BLEED))
-                        .min_h(px(52.0))
-                        .py_2()
-                        .rounded(px(radius::FIELD))
-                        .child(text(label).flex_1().typo(Type::Body).text_color(if active {
-                            color::ACCENT_INK
-                        } else {
-                            color::INK
-                        }))
-                        .child(active.then(|| icon(Icon::Check, 18.0, color::ACCENT_INK))),
-                    );
+                    chips = chips.child(choice_chip(label, active, move || {
+                        haptic(Haptic::Selection);
+                        fail(
+                            error,
+                            data::update(|d| {
+                                if remember.get_untracked()
+                                    && let Some(p) = payee.as_deref()
+                                {
+                                    d.rules.remember_payee(p, category.clone());
+                                }
+                                d.corrections.insert(
+                                    i,
+                                    Correction {
+                                        kind,
+                                        category: category.clone(),
+                                        other: None,
+                                    },
+                                );
+                            }),
+                        );
+                    }));
                 }
-                body = body.child(cat_list);
+                body = body
+                    .child(
+                        text(tr::copy("Category", "分类"))
+                            .typo(Type::Subhead)
+                            .text_color(color::MUTED),
+                    )
+                    .child(c.row.payee.is_some().then(|| {
+                        switch_row(remember, || {
+                            tr::copy(
+                                "Remember category for this payee",
+                                "选择分类时记住此交易对方",
+                            )
+                            .into()
+                        })
+                    }))
+                    .child(chips);
+                if c.row.payee.is_some() {
+                    body = body.child(text(tr::copy("Remembered categories apply to this payee in later imports after confirmation.", "确认导入后会记住交易对方的分类，用于以后导入。" )).typo(Type::Caption).text_color(color::MUTED));
+                }
             }
         }
     }
     body
 }
+
+#[cfg(feature = "extensions")]
+fn enrichment_panel(index: usize, error: Signal<Option<String>>) -> impl IntoElement {
+    use crate::data::extensions::{self, EnrichmentCard};
+    let busy = signal(false);
+    let result = signal(None::<Result<Vec<EnrichmentCard>, String>>);
+    view().gap_2()
+        .child(Btn::tonal().label(||tr::copy("Get extension suggestions","获取扩展建议").into()).busy(move||busy.get()).on_press(move||{
+            if busy.get_untracked(){return;}
+            busy.set(true);result.set(None);
+            tasks::spawn_app(async move {
+                let outcome=extensions::enrich_row(index).await;
+                result.try_set(Some(outcome));busy.try_set(false);
+            });
+        }))
+        .child(dynamic(move||{
+            let Some(outcome)=result.get()else{return view().into_element();};
+            let cards=match outcome {
+                Err(problem)=>return text(problem).typo(Type::Caption).text_color(color::DANGER).into_element(),
+                Ok(cards) if cards.is_empty()=>return text(tr::copy("No applicable extension suggestions for this row.","此账单行暂无可用扩展建议。")).typo(Type::Caption).text_color(color::MUTED).into_element(),
+                Ok(cards)=>cards,
+            };
+            view().gap_2().children(cards.into_iter().enumerate().map(|(i,card_value)|{
+                let chosen=card_value.clone();
+                let mut fields=Vec::new();
+                if let Some(payee)=card_value.payee.as_ref(){fields.push(format!("{} → {payee}",tr::copy("Merchant","商户")));}
+                if let Some(category)=card_value.category.as_ref(){fields.push(format!("{} → {}",tr::copy("Category","分类"),super::finance::category_label(category)));}
+                card().test_id(&format!("import-enrichment-suggestion-{i}")).p_3().gap_1()
+                    .children(fields.into_iter().map(|field|text(field).typo(Type::Body).text_color(color::INK)))
+                    .child(text(format!("{} {} · {}",tr::copy("Suggested by","建议来自"),card_value.name,card_value.reason)).typo(Type::Caption).text_color(color::MUTED))
+                    .child(Btn::tonal().label(||tr::copy("Apply suggestion","应用建议").into()).on_press(move||{
+                        match extensions::apply_enrichment(&chosen){Ok(())=>{error.set(None);result.set(None);},Err(problem)=>error.set(Some(problem))}
+                    }))
+            })).child(text(tr::copy("Applies to this draft row only. Confirm the import separately to write records.","仅修改当前草稿行；账单仍需单独确认后才写入。")).typo(Type::Caption).text_color(color::MUTED)).into_element()
+        }))
+}
+
+fn choice_chip(label: String, active: bool, press: impl Fn() + 'static) -> impl IntoElement {
+    row_button(press)
+        .min_h(px(44.0))
+        .px_3()
+        .py_2()
+        .rounded_full()
+        .border(px(0.5))
+        .border_color(if active {
+            color::ACCENT
+        } else {
+            color::LINE_STRONG
+        })
+        .bg(if active {
+            color::ACCENT_SOFT
+        } else {
+            AdaptiveColor::TRANSPARENT
+        })
+        .child(active.then(|| icon(Icon::Check, 14.0, color::ACCENT_INK)))
+        .child(text(label).typo(Type::Subhead).text_color(if active {
+            color::ACCENT_INK
+        } else {
+            color::INK
+        }))
+}
+
 fn new_account(
     currencies: Vec<Currency>,
     excluded: Option<Account>,
+    purpose_hint: Option<AccountPurpose>,
     save: impl Fn(Account, Option<AccountPurpose>) + 'static,
 ) -> View {
     use crate::ui::segmented::{Segment, segmented};
@@ -735,13 +1458,14 @@ fn new_account(
         return view();
     };
     let name = signal(String::new());
-    let purpose = signal(AccountPurpose::Bank);
+    let purpose = signal(purpose_hint.unwrap_or(AccountPurpose::Bank));
     let currency = signal(first);
     let candidate = computed(move || {
         Account::new_in(purpose.get().kind(), &name.get(), currency.get())
             .ok()
             .filter(|a| {
                 a.is_cash()
+                    && purpose_hint.is_none_or(|hint| a.kind() == hint.kind())
                     && Some(a) != excluded.as_ref()
                     && !finance::archived_accounts().contains(a)
             })

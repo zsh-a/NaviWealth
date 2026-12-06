@@ -28,7 +28,7 @@ fn share_in(dir: &Path, text: &str, files: Vec<(&Path, &str, &str)>) -> Headless
         .map(|(path, name, mime)| json!({"path": path, "name": name, "mime": mime}))
         .collect();
     naviwealth_app::disable_live_market_data();
-    naviwealth_app::use_host_capture_transport();
+    naviwealth_app::use_host_model_transport();
     let network = Arc::new(StubNetwork::new(Vec::<(String, StubResponse)>::new()));
     let mut config = EngineConfig::new(Root::of::<App>());
     config.data_dir = Some(dir.to_owned());
@@ -130,7 +130,7 @@ fn a_shared_statement_opens_its_review_and_other_files_are_declined() -> Result<
         "",
         vec![(&statement, "alipay.csv", "text/csv")],
     );
-    app.wait_for("alipay.csv")?;
+    app.wait_for("text:/^alipay.csv · /")?;
     eventually_gone(&statement);
     drop(app);
 
@@ -141,7 +141,7 @@ fn a_shared_statement_opens_its_review_and_other_files_are_declined() -> Result<
     eventually_gone(&second);
     app.press("label:Records")?;
     app.press("Import statement")?;
-    app.wait_for("alipay.csv")?;
+    app.wait_for("text:/^alipay.csv · /")?;
     assert!(!app.shows("second.csv"));
     drop(app);
 
@@ -149,6 +149,181 @@ fn a_shared_statement_opens_its_review_and_other_files_are_declined() -> Result<
     let (_dir, mut app) = share("", vec![(&pdf, "bill.pdf", "application/pdf")]);
     app.wait_for("text:/^Can't open what was shared/")?;
     eventually_gone(&pdf);
+    Ok(())
+}
+
+#[test]
+fn statement_review_selects_exact_rows_confirms_and_undoes_only_the_batch() -> Result<(), String> {
+    use navi_finance::{
+        account::{Account, AccountPurpose, defaults},
+        import::Rules,
+        journal::{self, Entry, Source},
+        repository,
+        statement::Provider,
+    };
+    let data = tempfile::tempdir().unwrap();
+    let source = tempfile::tempdir().unwrap();
+    let db = prepared_db(data.path());
+    let wallet = Account::parse("资产:Wallet").unwrap();
+    let credit = Account::parse("负债:Credit wallet").unwrap();
+    let existing = journal::spend(
+        Entry {
+            id: "kept-purchase".into(),
+            at: "2026-12-05T08:10:00".parse().unwrap(),
+            payee: "Kept cafe".into(),
+            note: String::new(),
+            source: Source::Manual,
+        },
+        &wallet,
+        &defaults::expense("餐饮"),
+        3150,
+    )
+    .unwrap();
+    repository::save(&db, &existing).unwrap();
+    let mut rules = Rules::default();
+    rules.remember_method(Provider::Alipay, "余额", wallet.clone());
+    repository::save_rules(&db, &rules).unwrap();
+    let file = copy(
+        source.path(),
+        "s1",
+        include_bytes!("fixtures/statement-v5.csv"),
+    );
+    let mut app = share_in(data.path(), "", vec![(&file, "review.csv", "text/csv")]);
+    app.wait_for("text:/^review.csv · /")?;
+    app.wait_for("id:import-summary >> text:Selected 2")?;
+    app.press("text:Skipped 1")?;
+    app.wait_for("Not completed / refunded purchase")?;
+    app.press("text:Duplicates 1")?;
+    app.press("label:Select Duplicate cafe")?;
+    app.wait_for("task-sheet >> text:Existing records")?;
+    app.wait_for("task-sheet >> text:Kept cafe")?;
+    app.press("task-sheet >> text:Keep unselected")?;
+    app.wait_for_gone("task-sheet", GONE)?;
+    app.wait_for("id:import-summary >> text:Selected 2")?;
+    app.press("label:Map 花呗")?;
+    app.wait_for("task-sheet >> label:Account name")?;
+    app.type_text("task-sheet >> label:Account name", "Credit wallet")?;
+    app.press("task-sheet >> text:Use account")?;
+    app.wait_for("id:import-summary >> text:Selected 3")?;
+    assert_eq!(
+        repository::transactions(&db).unwrap(),
+        vec![existing.clone()]
+    );
+    assert!(!repository::accounts(&db).unwrap().contains(&credit));
+    app.press("text:All 6")?;
+    app.press("label:Review Fresh groceries")?;
+    app.press("task-sheet >> text:Remember category for this payee")?;
+    app.press("task-sheet >> text:Shopping")?;
+    app.press("task-sheet >> text:Done")?;
+    app.press("label:Back")?;
+    app.press("label:Records")?;
+    app.press("Import statement")?;
+    app.wait_for("id:import-summary >> text:Selected 3")?;
+    app.press("text:Duplicates 1")?;
+    app.press("label:Select Duplicate cafe")?;
+    app.wait_for("task-sheet >> text:Kept cafe")?;
+    app.press("task-sheet >> text:Import anyway")?;
+    app.wait_for("id:import-summary >> text:Selected 4")?;
+    app.wait_for("id:import-summary >> text:Spending ¥156.80")?;
+    app.wait_for("id:import-summary >> text:Income ¥100.00")?;
+    app.press("id:import-summary >> text:Import 4")?;
+    app.wait_for("task-sheet >> text:Includes 3 selected records outside this filter.")?;
+    assert_eq!(
+        repository::transactions(&db).unwrap(),
+        vec![existing.clone()]
+    );
+    app.press("task-sheet >> text:Confirm import")?;
+    app.wait_for("4 records saved")?;
+    let saved = repository::transactions(&db).unwrap();
+    assert_eq!(saved.len(), 5);
+    assert_eq!(
+        saved
+            .iter()
+            .find(|t| t.payee == "Fresh groceries")
+            .unwrap()
+            .amount_in(&defaults::expense("购物")),
+        8250
+    );
+    assert_eq!(
+        saved
+            .iter()
+            .find(|t| t.payee == "Credit lunch")
+            .unwrap()
+            .amount_in(&credit),
+        -4280
+    );
+    assert_eq!(
+        repository::account_purposes(&db).unwrap().get(&credit),
+        Some(&AccountPurpose::Credit)
+    );
+    let kept_rules = repository::rules(&db).unwrap();
+    assert_eq!(
+        kept_rules.payees.get("Fresh groceries"),
+        Some(&defaults::expense("购物"))
+    );
+    app.press("Undo import")?;
+    app.wait_for("label:Records")?;
+    assert_eq!(repository::transactions(&db).unwrap(), vec![existing]);
+    assert_eq!(repository::rules(&db).unwrap(), kept_rules);
+    assert!(repository::accounts(&db).unwrap().contains(&credit));
+    Ok(())
+}
+
+#[test]
+fn credit_statement_uses_settled_values_and_reviews_repayment_as_transfer() -> Result<(), String> {
+    use navi_finance::{
+        account::{Account, AccountPurpose, defaults},
+        import::Rules,
+        repository,
+        statement::Provider,
+    };
+    let data = tempfile::tempdir().unwrap();
+    let source = tempfile::tempdir().unwrap();
+    let db = prepared_db(data.path());
+    let bank = Account::parse("资产:Bank").unwrap();
+    let card = Account::parse("负债:Card").unwrap();
+    repository::create_account(&db, &bank).unwrap();
+    repository::create_account(&db, &card).unwrap();
+    repository::set_account_purpose(&db, &card, Some(AccountPurpose::Credit)).unwrap();
+    let mut rules = Rules::default();
+    rules.remember_method(
+        Provider::CmbCreditCard,
+        "招商银行信用卡(1234)",
+        card.clone(),
+    );
+    repository::save_rules(&db, &rules).unwrap();
+    let file = copy(
+        source.path(),
+        "s1",
+        include_bytes!(
+            "../../../crates/navi-finance/tests/fixtures/cmb_credit_card_representative.txt"
+        ),
+    );
+    let mut app = share_in(data.path(), "", vec![(&file, "card.txt", "text/plain")]);
+    app.wait_for("CMB credit card statement")?;
+    app.wait_for("id:import-summary >> text:Selected 5")?;
+    app.wait_for("id:import-summary >> text:Spending ¥376.10")?;
+    app.press("text:Pending 1")?;
+    app.press("label:Review 还款入账")?;
+    app.press("task-sheet >> text:Transfer into this account")?;
+    app.wait_for("task-sheet >> label:/^Bank, /")?;
+    app.press("task-sheet >> label:/^Bank, /")?;
+    app.wait_for("task-sheet >> text:Done")?;
+    app.press("task-sheet >> text:Done")?;
+    app.wait_for("id:import-summary >> text:Selected 6")?;
+    app.wait_for("id:import-summary >> text:Spending ¥376.10")?;
+    app.wait_for("id:import-summary >> text:1 transfers (not income or spending)")?;
+    app.press("id:import-summary >> text:Import 6")?;
+    app.press("task-sheet >> text:Confirm import")?;
+    app.wait_for("6 records saved")?;
+    let entries = repository::transactions(&db).unwrap();
+    let foreign = entries.iter().find(|t| t.payee == "EXAMPLE STORE").unwrap();
+    assert_eq!(foreign.amount_in(&card), -9120);
+    assert_eq!(foreign.amount_in(&defaults::other_expense()), 9120);
+    let repayment = entries.iter().find(|t| t.payee == "还款入账").unwrap();
+    assert_eq!(repayment.amount_in(&card), 100000);
+    assert_eq!(repayment.amount_in(&bank), -100000);
+    assert_eq!(repayment.postings.len(), 2);
     Ok(())
 }
 

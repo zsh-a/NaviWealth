@@ -12,8 +12,14 @@ pub enum ExtError {
     Script(String),
     #[error("the extension returned an invalid result: {0}")]
     InvalidOutput(String),
+    #[error("invalid extension input: {0}")]
+    InvalidInput(String),
+    #[error("extension capability is not granted or declared")]
+    CapabilityUnavailable,
     #[error("the extension is not installed")]
     NotInstalled,
+    #[error("an extension dependency is unavailable")]
+    DependencyUnavailable,
     #[error("the extension was disabled after repeated failures")]
     Disabled,
     #[error("the extension host has stopped")]

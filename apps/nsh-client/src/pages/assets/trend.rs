@@ -26,7 +26,7 @@ pub fn history_page(comparison: Option<(Day, Day)>) -> nsh_core::element::NavPag
         signal(comparison.map_or(Window::Month, |(from, to)| Window::Comparison { from, to }));
     let explain = signal(comparison.is_some());
     let selected = signal(None::<Date>);
-    let edit = signal(None::<String>);
+    let edit = crate::pages::finance::record_signal();
     // Keep the long-range subscription outside the estimate content. A new
     // batch of prices redraws the figures without resubmitting the same dates.
     let earliest = computed(|| {
@@ -125,8 +125,7 @@ pub fn history_page(comparison: Option<(Day, Day)>) -> nsh_core::element::NavPag
                                 ),
                             ),
                     ),
-                )
-                .child(super::super::finance::finance_editor(edit)),
+                ),
         )
 }
 

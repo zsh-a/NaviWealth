@@ -8,12 +8,17 @@ description = "NaviWealth app extensions: manifests, the sandboxed script engine
 
 [workspace]
 
+[features]
+default = ["runtime"]
+runtime = ["dep:rquickjs"]
+
 [dependencies]
 # The same QuickJS NSH's hosts embed (its `js` feature), pinned to NSH 0.8.0's version so the app
 # links one engine; the API is rquickjs's.
-rquickjs = { package = "quickjs-jit", version = "=0.14.2" }
+rquickjs = { package = "quickjs-jit", version = "=0.14.2", optional = true }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+jiff = { version = "1.0", default-features = false, features = ["std"] }
 thiserror = "2"
 
 [lints.rust]

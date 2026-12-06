@@ -1,0 +1,365 @@
+//! The real model loop receives only checked, explicitly granted extension
+//! tools. Revocation changes the next registration and rejects a stale call.
+#![cfg(feature = "extensions")]
+mod common;
+use common::{provider::*, *};
+use navi_extensions::{EventValue, RecordKind, StoredEvent, ValueSpec};
+
+const TOOL: &str = "ext_caffeine_today-estimate";
+const GRANT: &str = "Allow assistant to call read-only tools";
+const PAIR: &str = "Read from 通用事件";
+const CAFFEINE: &[u8] = include_bytes!("../../../crates/navi-extensions/examples/caffeine.nwx");
+
+fn pick(app: &mut Headless, package: &[u8]) {
+    let bytes = package.to_vec();
+    app.on_pick(move |_| {
+        vec![PickedFile::new(
+            "extension.nwx",
+            "application/json",
+            ImageData::new(bytes.clone()),
+        )]
+    });
+}
+fn manager(app: &mut Headless) -> Result<(), String> {
+    app.press("label:Settings")?;
+    app.scroll("text:Connections", nsh_core::geometry::Points(500.0))?;
+    app.press("text:Extensions")
+}
+fn caffeine_detail(app: &mut Headless) -> Result<(), String> {
+    manager(app)?;
+    app.press("text:咖啡因估算")?;
+    app.wait_for("text:v1.3.0 · Local package")
+}
+fn leave_detail(app: &mut Headless) -> Result<(), String> {
+    for _ in 0..3 {
+        app.press("label:Back")?;
+    }
+    Ok(())
+}
+fn install(app: &mut Headless, package: &[u8], label: &str) -> Result<(), String> {
+    manager(app)?;
+    pick(app, package);
+    app.press("Import from file")?;
+    app.wait_for("text:Review extension")?;
+    app.press("Install and enable")?;
+    app.wait_for(label)?;
+    app.press("label:Back")?;
+    app.press("label:Back")
+}
+fn ask(app: &mut Headless, question: &str, answer: &str) -> Result<(), String> {
+    app.press("label:Conversation")?;
+    send(app, question)?;
+    app.wait_for(answer)?;
+    app.wait_for_gone("text:Stop", GONE)?;
+    app.press("label:Back")
+}
+fn advertised(request: &Value, name: &str) -> bool {
+    request["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|tool| tool["function"]["name"] == name)
+}
+fn result(request: &Value, id: &str) -> String {
+    request["messages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|message| message["role"] == "tool" && message["tool_call_id"] == id)
+        .unwrap()["content"]
+        .as_str()
+        .unwrap()
+        .to_owned()
+}
+fn grant(db: &rusqlite::Connection) -> bool {
+    db.query_row(
+        "SELECT granted FROM ext_grants WHERE ext='caffeine' AND permission='assistant-tools'",
+        [],
+        |r| r.get(0),
+    )
+    .unwrap()
+}
+fn audit(db: &rusqlite::Connection, event: &str) -> i64 {
+    db.query_row(
+        "SELECT count(*) FROM ext_audit WHERE ext='caffeine' AND event=?1",
+        [event],
+        |r| r.get(0),
+    )
+    .unwrap()
+}
+fn seed_other_day(db: &rusqlite::Connection) {
+    let previous = StoredEvent {
+        id: "00000000000000000000000000000001".into(),
+        extension_id: "events".into(),
+        extension_name: "通用事件".into(),
+        kind: RecordKind {
+            id: "coffee".into(),
+            name: "咖啡".into(),
+            value: ValueSpec::Quantity {
+                unit: "杯".into(),
+                step: 1,
+            },
+            pinned: true,
+        },
+        day: today().plus_days(-1).to_string(),
+        at_ms: jiff::Timestamp::now().as_millisecond() - 86_400_000,
+        value: EventValue::Quantity(8),
+    };
+    db.execute(
+        "INSERT INTO ext_events VALUES(?1,'events',?2)",
+        rusqlite::params![previous.id, serde_json::to_string(&previous).unwrap()],
+    )
+    .unwrap();
+    db.execute(
+        "INSERT INTO ext_storage VALUES('events',?1)",
+        [json!({"secret":"OTHER-PRIVATE-DATA"}).to_string()],
+    )
+    .unwrap();
+}
+
+#[test]
+fn caffeine_is_opt_in_and_returns_exact_owner_parameters_on_today_only() -> Result<(), String> {
+    let model = Provider::new(vec![
+        Reply::Text("No registered caffeine tool."),
+        Reply::Text("No granted shared coffee data."),
+        Reply::Tool("call-caffeine", TOOL, json!({})),
+        Reply::Text("Your recorded estimate is 200 mg."),
+    ]);
+    let dir = tempfile::tempdir().unwrap();
+    let db = prepared_db(dir.path());
+    seed_other_day(&db);
+    let (mut app, storage) = start_in(Some(dir.path()), model.account(), None);
+    app.wait_for("text:咖啡 +1 杯")?;
+    app.press("text:咖啡 +1 杯")?;
+    app.wait_for("text:Logged · 咖啡 +1 杯")?;
+    app.press("text:咖啡 +1 杯")?;
+    install(&mut app, CAFFEINE, "text:咖啡因估算")?;
+    assert!(!grant(&db));
+    ask(&mut app, "Caffeine today?", "No registered caffeine tool.")?;
+    assert!(!advertised(&model.requests()[0], TOOL));
+    caffeine_detail(&mut app)?;
+    app.press(format!("text:{GRANT}").as_str())?;
+    assert!(grant(&db));
+    leave_detail(&mut app)?;
+    ask(&mut app, "Caffeine now?", "No granted shared coffee data.")?;
+    assert!(!advertised(&model.requests()[1], TOOL));
+    caffeine_detail(&mut app)?;
+    app.press(format!("text:{PAIR}").as_str())?;
+    app.wait_for("id:extension-control-mgPerCup >> text:95 mg")?;
+    app.press("label:Increase 每杯咖啡因")?;
+    app.press("label:Increase 每日个人上限")?;
+    app.wait_for("id:extension-control-limitMg >> text:275 mg")?;
+    leave_detail(&mut app)?;
+    app.wait_for("text:200 mg")?;
+    ask(
+        &mut app,
+        "What is my recorded caffeine estimate?",
+        "Your recorded estimate is 200 mg.",
+    )?;
+    let requests = model.requests();
+    assert_eq!(requests.len(), 4);
+    assert!(advertised(&requests[2], TOOL));
+    let raw = result(&requests[3], "call-caffeine");
+    let data: Value = serde_json::from_str(&raw).unwrap();
+    assert_eq!(data["extension_id"], "caffeine");
+    assert_eq!(data["version"], "1.3.0");
+    assert_eq!(data["as_of"], today().to_string());
+    let fact = |id: &str| {
+        data["facts"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|f| f["id"] == id)
+            .unwrap()
+            .clone()
+    };
+    assert_eq!(fact("coffee-cups")["value"], 2);
+    assert_eq!(fact("estimated-caffeine")["value"], 200);
+    assert_eq!(fact("estimated-caffeine")["unit"], "milligrams");
+    assert_eq!(fact("personal-limit")["value"], 275);
+    assert_eq!(fact("caffeine-per-cup")["value"], 100);
+    assert_eq!(fact("caffeine-per-cup")["unit"], "milligrams_per_cup");
+    assert!(!raw.contains("OTHER-PRIVATE-DATA"));
+    assert!(!raw.contains("synthetic-owner-key"));
+    assert_eq!(
+        db.query_row("SELECT count(*) FROM ext_events", [], |r| r
+            .get::<_, i64>(0))
+            .unwrap(),
+        3
+    );
+    assert_eq!(audit(&db, "assistant-tool-requested"), 1);
+    assert_eq!(audit(&db, "assistant-tool-ran"), 1);
+    let kept = storage.entries().into_iter().collect();
+    drop(app);
+    let (mut app, _) = start_in(Some(dir.path()), kept, None);
+    app.press("label:Conversation")?;
+    app.wait_for("Your recorded estimate is 200 mg.")?;
+    settle();
+    assert_eq!(
+        model.requests().len(),
+        4,
+        "restart never repeats tool/model calls"
+    );
+    assert_eq!(audit(&db, "assistant-tool-ran"), 1);
+    Ok(())
+}
+
+#[test]
+fn a_revoked_then_regranted_pair_invalidates_the_running_turn() -> Result<(), String> {
+    let (release, gate) = std::sync::mpsc::channel();
+    let model = Provider::new(vec![
+        Reply::AfterSignal(
+            Box::new(Reply::Tool("stale-caffeine", TOOL, json!({}))),
+            gate,
+        ),
+        Reply::Text("Extension data is unavailable."),
+        Reply::Text("Tool is no longer registered."),
+    ]);
+    let dir = tempfile::tempdir().unwrap();
+    let (mut app, _) = start_in(Some(dir.path()), model.account(), None);
+    install(&mut app, CAFFEINE, "text:咖啡因估算")?;
+    caffeine_detail(&mut app)?;
+    app.press(format!("text:{GRANT}").as_str())?;
+    app.press(format!("text:{PAIR}").as_str())?;
+    app.wait_for("id:extension-control-limitMg >> text:250 mg")?;
+    leave_detail(&mut app)?;
+    app.press("label:Conversation")?;
+    send(&mut app, "Read my coffee estimate")?;
+    model.wait_for_requests(1)?;
+    assert!(advertised(&model.requests()[0], TOOL));
+    app.press("label:Back")?;
+    caffeine_detail(&mut app)?;
+    app.press(format!("text:{PAIR}").as_str())?;
+    app.wait_for("text:Waiting for dependency")?;
+    // Even when the identical permission is granted again, the registration
+    // captured before revocation is stale and cannot run.
+    app.press(format!("text:{PAIR}").as_str())?;
+    app.wait_for("id:extension-control-limitMg >> text:250 mg")?;
+    leave_detail(&mut app)?;
+    release.send(()).unwrap();
+    app.press("label:Conversation")?;
+    app.wait_for("Extension data is unavailable.")?;
+    app.wait_for_gone("text:Stop", GONE)?;
+    let requests = model.requests();
+    assert_eq!(requests.len(), 2);
+    let raw = result(&requests[1], "stale-caffeine");
+    assert!(raw.contains("extension_tool_unavailable"), "{raw}");
+    assert!(!raw.contains("estimated-caffeine"), "{raw}");
+    let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
+    assert_eq!(
+        audit(&db, "assistant-tool-requested"),
+        0,
+        "revoked tool never dispatched"
+    );
+    app.press("label:Back")?;
+    caffeine_detail(&mut app)?;
+    app.press(format!("text:{GRANT}").as_str())?;
+    assert!(!grant(&db));
+    leave_detail(&mut app)?;
+    app.press("label:Conversation")?;
+    send(&mut app, "Can you read it now?")?;
+    app.wait_for("Tool is no longer registered.")?;
+    assert!(!advertised(&model.requests()[2], TOOL));
+    Ok(())
+}
+
+#[test]
+fn published_fact_tool_reads_today_publications_not_the_selected_review_period()
+-> Result<(), String> {
+    let model = Provider::new(vec![
+        Reply::Text("Only Review has access."),
+        Reply::Tool("fact-call", "read_extension_facts", json!({})),
+        Reply::Text("Current publication read."),
+    ]);
+    let dir = tempfile::tempdir().unwrap();
+    let mut entries = model.account();
+    entries.extend(pasta_today());
+    let (mut app, _) = start_in(Some(dir.path()), entries, None);
+    let package = json!({"manifest":{"id":"scope-facts","name":"Scope fact fixture","version":"1.0.0","api":"1","slots":["today-cards","review-sections"],"permissions":["publish-facts","assistant-tools"],"tools":[{"id":"summary","label":"Summary","description":"Fixture summary"}]},
+        "script":"function today(){return {views:[{slot:'today-cards',view:{type:'text',text:'Today publication'}}],facts:[{id:'total',label:'Today fixture',value:10,unit:'count'}]};} function review(){return {views:[{slot:'review-sections',view:{type:'text',text:'Review publication'}}],facts:[{id:'total',label:'Review fixture',value:999,unit:'count'}]};} function assistantTool(api,id){return {text:'Synthetic fixture',facts:[]};}",
+        "tool_samples":[{"tool_id":"summary","inputs":{"today":"2026-12-05","scope":{"type":"today"},"storage":{}},"expected":{"text":"Synthetic fixture","facts":[]}}]});
+    install(
+        &mut app,
+        package.to_string().as_bytes(),
+        "text:Scope fact fixture",
+    )?;
+    app.wait_for("text:Today publication")?;
+    ask(
+        &mut app,
+        "What facts are available?",
+        "Only Review has access.",
+    )?;
+    assert!(!advertised(&model.requests()[0], "read_extension_facts"));
+    manager(&mut app)?;
+    app.press("text:Scope fact fixture")?;
+    app.press(format!("text:{GRANT}").as_str())?;
+    leave_detail(&mut app)?;
+    app.press("label:Review")?;
+    app.press("text:This week")?;
+    app.wait_for("text:Review publication")?;
+    ask(
+        &mut app,
+        "What is currently published?",
+        "Current publication read.",
+    )?;
+    let requests = model.requests();
+    assert!(advertised(&requests[1], "read_extension_facts"));
+    let raw = result(&requests[2], "fact-call");
+    let data: Value = serde_json::from_str(&raw).unwrap();
+    assert_eq!(data["scope"], "today-slot");
+    let own = data["providers"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|p| p["extension_id"] == "scope-facts")
+        .unwrap();
+    assert_eq!(own["facts"][0]["value"], 10);
+    assert_eq!(own["facts"][0]["label"], "Today fixture");
+    assert!(!raw.contains("Review fixture"));
+    Ok(())
+}
+
+#[test]
+fn ai_authored_tool_preview_is_inert_until_review_and_separate_grant() -> Result<(), String> {
+    let package = json!({
+        "manifest":{"id":"fixture-tool","name":"Fixture tool","version":"1.0.0","api":"1","slots":[],
+            "permissions":["assistant-tools"],"tools":[{"id":"summary","label":"Sample summary","description":"Read the synthetic fixture value"}]},
+        "script":"function assistantTool(api,id){return {text:'Synthetic sample only',facts:[{id:'fixture',label:'Fixture value',value:42,unit:'count'}]};}",
+        "tool_samples":[{"tool_id":"summary","inputs":{"today":"2026-12-05","scope":{"type":"today"},"storage":{}},"expected":{"text":"Synthetic sample only","facts":[{"id":"fixture","label":"Fixture value","value":42,"unit":"count"}]}}]
+    });
+    let model = Provider::new(vec![
+        Reply::Tool(
+            "create-tool",
+            "propose_extension",
+            json!({"summary":"A read-only tool on sample data.","package_json":package.to_string()}),
+        ),
+        Reply::Text("The tool is not granted."),
+    ]);
+    let dir = tempfile::tempdir().unwrap();
+    let (mut app, _) = start_in(Some(dir.path()), model.account(), None);
+    app.press("label:Conversation")?;
+    send(&mut app, "Create a sample read-only assistant tool")?;
+    app.wait_for("text:Assistant tool sample")?;
+    app.wait_for("text:Fixture value · 42")?;
+    app.wait_for("text:Read-only assistant tools")?;
+    app.wait_for_gone("text:Stop", GONE)?;
+    assert_eq!(model.requests().len(), 1);
+    let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
+    let installed = || {
+        db.query_row("SELECT EXISTS(SELECT 1 FROM ext_packages WHERE ext='fixture-tool' AND body IS NOT NULL)",[],|r|r.get::<_,bool>(0)).unwrap()
+    };
+    assert!(!installed());
+    app.press("text:Review extension")?;
+    app.wait_for("text:Install and enable")?;
+    app.press("text:Install and enable")?;
+    app.wait_for("text:Extension confirmed")?;
+    assert!(installed());
+    assert!(!db.query_row("SELECT granted FROM ext_grants WHERE ext='fixture-tool' AND permission='assistant-tools'",[],|r|r.get::<_,bool>(0)).unwrap());
+    send(&mut app, "Call the fixture tool")?;
+    app.wait_for("The tool is not granted.")?;
+    assert!(!advertised(
+        &model.requests()[1],
+        "ext_fixture-tool_summary"
+    ));
+    Ok(())
+}

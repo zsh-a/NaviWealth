@@ -27,8 +27,9 @@ AI capture drafts and a general assistant using the owner's model account.
 - **Conversation:** one native full-screen page combines recording and assistance.
   It inherits the canvas, typography, controls and safe-area behavior. Back,
   a clearly labelled New conversation action and Conversations history are
-  visible. Reopening resumes the last selected session. Memory & search lives
-  inside history rather than competing with the composer.
+  visible. Reopening resumes the last selected session. History offers a shortcut
+  to the same Saved memories page as Settings; Web search belongs only to
+  Connections.
   Owner messages indent slightly, assistant Markdown uses the content width,
   and sent images remain beside their message. Remote model-supplied images
   never fetch automatically. The thread follows output near its end; scrolling
@@ -37,11 +38,11 @@ AI capture drafts and a general assistant using the owner's model account.
   record from Today or Records loads its message beyond that window when needed,
   positions the card in view and briefly highlights it with the accent soft fill.
   The bottom composer grows from 48 to 120 pt, accepts text or up to four images,
-  and stays above the keyboard. A quiet attachment button offers photos, manual
-  meal/money/weight entry and favorites. Manual actions work without a model.
+  and stays above the keyboard. A quiet attachment button offers photos and favorites. Contextual starters
+  fill the unsent composer on an empty thread; they never send a request.
   Favorite meals opens a compact sheet with the existing reusable meals and
   edit controls; logging keeps the conversation's unsent input and offers Undo.
-  Without model setup, the empty state explicitly points to these manual options.
+  Without model setup, the empty state opens the model settings.
   Send accepts an image-only message; Stop replaces it during a bounded task.
   Unsent content is saved locally as it changes. Back does not show a discard
   dialog for a durable conversation draft. New conversation preserves the old
@@ -73,26 +74,21 @@ AI capture drafts and a general assistant using the owner's model account.
   Memory proposals require a separate Save memory action. Saved memory controls
   expose edit and confirmed deletion. Conversation deletion also asks for
   confirmation and preserves saved business records and approved memories.
-  Older capture drafts open in a conversation. The former bounded capture
-  sheet remains a compatibility component with its own headless harness; it is
-  not a second production entry. Its detailed recognition failure states still
-  identify stage, safe diagnostic code, HTTP status when available and version.
+  Older unified capture drafts open in a conversation without replaying model
+  calls. The former bounded capture sheet and its separate harness are retired.
+  Historical single-meal drafts remain recoverable.
 - **Task sheets:** header and actions stay fixed; only the body scrolls.
-  Manage, account creation and holding creation share one native sheet;
-  changing panels does not replay its entrance. Nested pickers return to the
+  Changing panels does not replay the native sheet entrance. Nested pickers return to the
   entered draft before Back leaves the task. Closing retains the mounted
   scope until the native exit completes. Initial focus follows the native
   Open event and a committed frame, rather than racing the entrance.
-  Back (the button or the system back) returns to the invoking surface. A form
-  opened directly from empty Assets returns there, and one opened through
-  Manage returns to its menu. Back from a lookup opened in Manage also restores
-  the menu. A swipe down
+  Back (the button or the system back) returns to the invoking surface. Assets Add opens the conversation or statement review. A swipe down
   or a backdrop press leaves the whole task, after the panel's discard
   guard. Saving closes the shared sheet before its panel resets, so the
   sheet leaves with the form rather than swapping the menu in.
-  The legacy capture component uses a content-sized entry sheet, then expands to 92% of the window
-  less the visible keyboard. Android Back dismisses the keyboard first. The management
-  menu and compact account editor also fit their content. Other task
+  Android Back dismisses the keyboard first. Saved-record details use the available
+  screen; entering an edit panel reserves keyboard space. The compact account
+  editor fits its content. Other task
   editors retain `task_sheet`'s filled height, capped at 540 pt. The holding
   trade form uses the space above the visible keyboard for its fields and
   fixed cash preview. Its listing search and other text-first editors plan
@@ -104,15 +100,19 @@ AI capture drafts and a general assistant using the owner's model account.
   floating a keyboard's height above it (`panel_bottom` in `src/ui/sheet.rs`,
   `tests/keyboard_sheet.rs`); hosts that do not shrink the root keep the lift. The panel, scroll area and actions keep their size until
   a keyboard exceeds the planned height. Toasts belong to the active sheet while
-  it is open, so Undo cannot be covered by its backdrop. Opening capture clears
+  it is open; the task footer reserves the toast's actual height rather than
+  overlaying the scroll body or controls. Undo keeps its original deadline.
+  Opening capture clears
   old informational notices and saved receipts; Undo messages keep their normal
-  lifetime. A receipt's View cannot navigate behind a newly opened draft.
-- **Manual money:** amount, account/category (or from/to), a calendar date,
-  optional details. Pickers replace the body in the same sheet; Back returns
+  lifetime. A receipt's View opens the saved record or the batch it names.
+- **Saved money records:** a read-only detail sheet shows the identity, exact signed
+  native-currency postings, date and provenance, account links, category, and
+  nearby meal records. Edit opens the explicit-save amount, account/category
+  (or from/to), calendar and details form. Pickers replace the body in the same sheet; Back returns
   to the draft. Time, payee and note live in Details. Successful saves alone
   update remembered account/category choices. Existing records expose Delete
   in the fixed header, including when the simple editor cannot edit their
-  postings. New entries have no Delete action. A confirmation names the saved
+  postings. A confirmation names the saved
   record, date and account amounts; cancelling preserves the draft. Balance
   receipts expose Revoke in the same header position. Successful deletion
   offers Undo; temporary Undo failures keep a retry action, while identity or
@@ -209,25 +209,24 @@ AI capture drafts and a general assistant using the owner's model account.
   provenance in the row's accessible label). Unchecked
   accounts keep a visible label (caution-tinted when an unchecked asset balance is negative); ordinary last-check dates live in account
   details and remain in the row's accessible description. Internal holding
-  cost accounts stay out of the account list. Manage opens one bottom sheet
-  with aligned outline icons and labelled Add and Prices & archives groups separated by a hairline.
-  Add account, Add holding and Prices & rates are always available. Closed
+  cost accounts stay out of the account list. The top-bar Add action opens
+  the conversation or statement import. Prices & rates, inactive accounts and
+  closed holdings are available from list-foot links. Closed
   holdings shows its count when there are fully sold positions. Inactive accounts
   appears with its count when any accounts are deactivated. An inactive account
   with a remaining balance also stays in its overview group, labelled Inactive.
   No accounts or holdings
-  shows a short empty state with Add account as the main action and Add holding
-  as a quiet alternative. The global conversation button remains the
+  shows a short empty state with Add as the main action. The global conversation button remains the
   main record entry.
 - **Holdings:** flat overview rows show name, value, unrealized gain/percentage when priced,
   and manual/stale/cost-fallback price status; quantity
   and average unit cost live in details. Closed positions remain accessible
-  through Manage → Closed holdings, ordered by most recent closing sale with
+  through the Closed holdings list-foot link, ordered by most recent closing sale with
   the date alongside the security name. Their history and trade actions remain available;
   buying again returns a position to the overview automatically. A row opens
-  a detail page with the shared baseline valuation hero, Trade action, unrealized gain
-  readout, a compact metrics grid (quantity, unit cost, cost basis, plus realized gain and
-  dividends when nonzero), pricing/listing controls, and newest-first activity.
+  a detail page with the shared identity and valuation hero, Record trade and Update
+  price actions, unrealized gain, a titled glass holding facts group, pricing/listing
+  controls and newest-first activity.
   An unpriced open holding labels its cost fallback in caution ink.
   A single dated price has a compact value and source line; unlinked single-price
   holdings omit empty chart period controls.
@@ -238,24 +237,21 @@ AI capture drafts and a general assistant using the owner's model account.
   an existing manual price (recording a `manual_retracted` audit entry).
   At large text sizes the price actions stack. Unrealized gain shows its signed
   amount and one-decimal percentage of cost when the cost is positive. Realized gain and dividends
-  appear when nonzero; unpriced unrealized gain is a dash. Opening a holding
-  needs name, quantity and unit cost. Buy/sell use quantity, price and a cash
-  account. Dividends use amount and a cash account. The fixed footer shows the
+  appear when nonzero; unpriced unrealized gain is a dash. Opening a holding in conversation needs name, quantity and unit cost. Buy/sell
+  use quantity, price and a cash account. Dividends use amount and a cash account. The fixed footer shows the
   account’s net debit or credit including fees above Save. Price history opens
   on the source of the displayed price. Optional fees and date
   sit under Details. Dividend amounts and trade unit prices have separate draft
-  values. The cash picker can create an account in the trade currency and
-  return it to the draft. Saving the trade is a separate action. Date and
+  values. The cash picker selects an existing account in the trade currency. Saving the trade is a separate action. Date and
   cash pickers share the sheet body and Back preserves the trade. Unsaved trade input has a discard guard. Prices
   have their own compact amount-and-date sheet. Activity opens a receipt
   with Edit trade (atomic recalculation of cost, gains and cash postings) and
   confirmed Delete trade with guarded Undo.
-- **Own accounts:** creation leads with the name and compact type/currency
-  choices. The type selector groups Cash, Bank account, Digital wallet and
-  Brokerage cash under assets, and Consumer credit and Loan under debts.
-  Editing offers the types belonging to the existing side. Older accounts
-  display their broad accounting type until the owner chooses a purpose.
-  A dated opening balance or opening debt is optional. Creation stays on Assets.
+- **Own accounts:** conversation proposals create accounts and may include a dated
+  opening balance. Editing changes the name or purpose; the type selector offers
+  Cash, Bank account, Digital wallet and Brokerage cash for assets, and Consumer
+  credit and Loan for debts. Older accounts display their broad accounting type
+  until the owner chooses a purpose.
   Accounts without activity or a balance
   observation offer Set opening balance in their row. The account name opens
   its details. After a first check, a confirmed zero is displayed like any
@@ -317,16 +313,18 @@ AI capture drafts and a general assistant using the owner's model account.
   beneath it with the number of days that have a usable total. A quiet closing note header pairs its
   title with the entry date, accepts up to 280 characters (counter for the final
   20) and retains failed autosaves with a retry action.
-- **Settings keep every change as it is made; there is no Save.** Recognition
-  model / 识别模型 has its own page with one continuous form for API protocol,
+- **Settings:** the status-first index leads with needs-attention and data flow. Model
+  account / 模型账户 has its own page with one continuous form for API protocol,
   base URL, model and key. The protocol field shows the current choice;
   its native select opens an anchored desktop list or an Android touch picker
   containing Anthropic, OpenAI Chat and OpenAI Responses. Endpoint paths appear
   only in that list. Keep full labels, accessible selection state and field-sized
-  touch targets at narrow widths and larger text. Test connection follows the
-  fields; the device-storage note is a quiet footer. Protocol changes preserve
-  custom connection fields and require recognition consent again; Test
-  connection follows the chosen endpoint. Settings groups related rows under
+  touch targets at narrow widths and larger text. The status hero reports the
+  saved account or the current draft test outcome. Test connection follows the
+  chosen endpoint; changing fields cancels the stale test. It checks text connectivity,
+  not model image capability. Credentials save explicitly only after validation.
+  A changed target clears per-conversation send exemptions; removing the account
+  requires confirmation, revokes its consent and returns to Settings attention. Settings groups related rows under
   Health profile & goals, Devices & connections, Recognition & consent, Data
   & backups, and About. Body profile opens a dedicated editor and the index
   shows completion status. The scale opens that editor directly when needed.
@@ -374,12 +372,15 @@ AI capture drafts and a general assistant using the owner's model account.
   only valid composition is labelled complete. Late timers cannot overwrite
   completed, cancelled or reopened reviews.
   The shared `size::TOUCH` is 48 pt; icon controls, compact-button hit areas
-  disclosures and segmented choices keep that minimum. All touch actions are at least 48 pt. Backup & restore shows automatic backup status
-  and the last outcome. Its page leads with the passphrase every backup uses,
-  then Backup file (Include meal photos, Export backup file as the primary
-  action, Restore from file… beside it, Last exported), then the WebDAV
-  folder and WebDAV backups. A missing passphrase is said before any sheet
-  or picker opens; a dismissed share sheet says nothing. About displays the installed version before opening
+  disclosures and segmented choices keep that minimum. All touch actions are at least 48 pt. Backup & restore leads with status,
+  Back up now and the automatic-backup toggle. New or changed passphrases use
+  two matching masked entries and explicit Save; older backup files still need
+  their original key. File export uses only the saved key. Local and WebDAV
+  restore share a task sheet: chosen file, restore key, actual verification
+  results and impact, acknowledgement, then destructive Replace and restore.
+  Verification writes only scratch copies; the live database revision is checked
+  again before replacement, which keeps an encrypted safety copy. A cancelled
+  restore or share sheet changes neither saved credentials nor business records. About displays the installed version before opening
   update details. A changed model account requires consent again before
   sending text, images and account names.
 
@@ -585,6 +586,13 @@ V5 alignment (2026-12-06, matching the prototype's screens):
   bands.
 - **Assets:** a plain + action; net worth with its change and percentage; a taller ink area
   chart; the allocation ribbon and a compact totals line; the lists in one glass sheet.
+- **Record details:** money and meals share the root sheet hosts, with nearby
+  records linked across the two; transaction and meal edits are entered explicitly.
+  Meals show their local photo, identity, calories, nutrition ribbon and foods,
+  with favorite and undoable delete actions. Body records show the dated weight,
+  exact-day composition and original scale evidence, with separate Edit and Undoable
+  Delete; an older weight can be edited without creating a new record. Account and holding details use the
+  shared identity tile, change line, glass action row and titled facts groups.
 - **Review:** three period tabs with dates; a figures row; the reading card; a glass ask pill
   with suggestion chips; Finance and Body folded into a glass sheet, each opening its page
   with the Week/Month switch and a stepper.
@@ -620,15 +628,14 @@ usually Undo), `spinner`, `shimmer` + `skeleton`, `badge`, `empty_state`,
 `appear`, `stat` with `counted` (a figure easing to its new value),
 `macro_ribbon` (shared across Today, Meal review and Review), the energy `ring` (an accent arc that turns `CAUTION` past 100%), and one
 icon family (24 pt line glyphs, plus four filled tab glyphs for the dock).
-Settings index rows use a 24 pt borderless icon column, 6 pt semantic status
+Settings index rows use a 36 pt circular glass icon well, 6 pt semantic status
 dots (`POSITIVE`, `CAUTION`, `DANGER`), title-aligned indented hairlines and
 `FAINT` 15 pt chevrons. Exclusive filter choices use accent text and a sliding
 2 pt underline anchored on a 0.5 pt `LINE` baseline rail. Tabs keep 48 pt
 minimum touch heights and labels can wrap. Disclosure chevrons rotate smoothly
 over `motion::FAST` (instant with reduced motion). Flat canvas list rows use an
 8 pt horizontal press bleed with rounded field corners. Primary icon buttons
-share the quiet `SUNKEN`/`FAINT` disabled state of primary buttons. New account
-forms label the account type and currency separately. Compact choices such as
+share the quiet `SUNKEN`/`FAINT` disabled state of primary buttons. Account details label the account purpose and currency separately. Compact choices such as
 food portions and chart ranges use an accent fill on the current value. Portion
 shortcuts wrap in groups of three when space is tight. Pushed pages use
 light-surface `ToolbarIcon` / `toolbar_cluster` header controls and a centered

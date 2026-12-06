@@ -1,68 +1,44 @@
-import { test, open, expect } from "nsh/test";
-test("Finance native Android visual and interaction flow", async () => {
- const app = await open("..", {colorScheme:"light", reducedMotion:true});
- await app.waitFor("id:open-record");
- await app.screenshot("/home/zs/workspace/NaviWealth/.impeccable/review/phone-android-empty.png");
- await app.press("id:tab-accounts");
- await app.press("id:open-account-form");
- await app.type("id:account-name", "日常银行卡");
- await app.type("id:account-opening", "12800");
- await app.screenshot("/home/zs/workspace/NaviWealth/.impeccable/review/phone-android-account-editor.png");
- await app.press("id:account-save");
- await app.waitFor("text:日常银行卡");
- await app.press("id:open-account-form");
- await app.type("id:account-name", "储蓄账户");
- await app.press("id:account-save");
- await app.waitFor("text:储蓄账户");
- await app.press("text:日常银行卡");
- await app.screenshot("/home/zs/workspace/NaviWealth/.impeccable/review/phone-android-account-detail.png");
- await app.press("id:account-detail-back");
- await app.press("id:tab-ledger");
- await app.press("id:open-record");
- await app.waitFor("id:record-ready");
- await app.press("id:record-kind-收入");
- await app.type("id:record-amount", "8500");
- await app.type("id:record-payee", "每月工资");
- await app.press("id:record-account");
- await app.screenshot("/home/zs/workspace/NaviWealth/.impeccable/review/phone-android-account-choice.png");
- await app.press("role:button[日常银行卡 · CNY]");
- await app.screenshot("/home/zs/workspace/NaviWealth/.impeccable/review/phone-android-income-editor.png");
- await app.press("id:record-save");
- await app.waitFor("text:每月工资");
- await app.press("id:open-record");
- await app.waitFor("id:record-ready");
- await app.type("id:record-amount", "68.5");
- await app.type("id:record-payee", "日常咖啡");
- await app.press("id:record-account");
- await app.press("role:button[日常银行卡 · CNY]");
- await app.screenshot("/home/zs/workspace/NaviWealth/.impeccable/review/phone-android-expense-editor.png");
- await app.press("id:record-save");
- await app.waitFor("text:日常咖啡");
- await app.press("id:open-record");
- await app.waitFor("id:record-ready");
- await app.press("id:record-kind-转账");
- await app.type("id:record-amount", "2000");
- await app.press("id:record-account");
- await app.press("role:button[日常银行卡 · CNY]");
- await app.press("id:record-destination");
- await app.press("role:button[储蓄账户 · CNY]");
- await app.screenshot("/home/zs/workspace/NaviWealth/.impeccable/review/phone-android-transfer-editor.png");
- await app.press("id:record-save");
- await app.screenshot("/home/zs/workspace/NaviWealth/.impeccable/review/phone-android-ledger.png");
- await app.press("text:日常咖啡");
- await app.press("id:record-delete");
- await app.screenshot("/home/zs/workspace/NaviWealth/.impeccable/review/phone-android-delete-guard.png");
- await app.press("id:record-delete-cancel");
- await app.press("id:record-detail-close");
- await app.press("id:ledger-account");
- await app.screenshot("/home/zs/workspace/NaviWealth/.impeccable/review/phone-android-filter.png");
- await app.back();
- await app.press("id:open-record");
- await app.waitFor("id:record-ready");
- await app.type("id:record-amount", "123");
- await app.press("id:record-cancel");
- await app.screenshot("/home/zs/workspace/NaviWealth/.impeccable/review/phone-android-dirty-guard.png");
- await app.press("id:record-discard");
- await app.setColorScheme("dark");
- await app.screenshot("/home/zs/workspace/NaviWealth/.impeccable/review/phone-android-dark.png");
-}, 180000);
+import { expect, open, test } from "nsh/test";
+
+// Desktop visual acceptance with the app's synthetic, private preview ledger:
+// NW_PREVIEW=finance,assets,holdings,meals nsh test --target linux tests/finance-native.test.ts
+// Accounting and edit/undo assertions live in the Rust headless suites.
+test("V5 native record and asset details", async () => {
+  for (const colorScheme of ["light", "dark"] as const) {
+    const app = await open("..", {
+      locale: "en-US",
+      width: colorScheme === "light" ? 390 : 360,
+      height: colorScheme === "light" ? 844 : 640,
+      colorScheme,
+      reducedMotion: true,
+      network: {},
+      host: { params: { testMode: true } },
+    });
+    await app.press("label:Records");
+    await app.waitFor("label:/^Lunch, −¥31.50/");
+    await app.press("label:/^Lunch, −¥31.50/");
+    await app.waitFor("task-sheet >> text:Details");
+    expect(app.shows("label:Amount")).toBe(false);
+    await app.screenshot(`.nsh/v5-money-${colorScheme}.png`);
+    await app.press("task-sheet >> text:Edit");
+    await app.waitFor("label:Amount");
+    await app.press("task-sheet >> text:Cancel");
+    await app.waitFor("task-sheet", { state: "gone" });
+    await app.press("label:Beef noodle soup, 572 kcal");
+    await app.waitFor("task-sheet >> text:Nutrition");
+    await app.screenshot(`.nsh/v5-meal-${colorScheme}.png`);
+    await app.press("task-sheet >> label:Close");
+    await app.waitFor("task-sheet", { state: "gone" });
+    await app.press("label:Assets");
+    await app.waitFor("text:Holdings");
+    await app.scroll("text:Net worth", 360);
+    await app.press("label:/^Wallet, ¥/");
+    await app.waitFor("text:Info");
+    await app.screenshot(`.nsh/v5-account-${colorScheme}.png`);
+    await app.press("label:Back");
+    await app.waitFor("text:Holdings");
+    await app.press("label:/^CSI 300 ETF, ¥/");
+    await app.waitFor("text:Record trade");
+    await app.screenshot(`.nsh/v5-holding-${colorScheme}.png`);
+  }
+});

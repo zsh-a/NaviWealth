@@ -1,4 +1,10 @@
-# Statement importer example
+# Generated extension examples
+
+These `.nwx` files are installation artifacts. The editable TypeScript source
+packages, API types and NSH build commands are in the
+[extension development guide](../../../extensions/README.md).
+
+## Statement importer example
 
 `ccb-import.nwx` is an installable **建设银行导入** example for the extension-enabled client. Import the package from Settings → AI & extensions → Extensions, review its packaged sample checks, and explicitly grant the file-import permission before enabling it. Then open Import statement, choose 建设银行导入, and select a matching UTF-8 CSV. No extension reads a file merely because it is installed or because a file is shared to the app.
 
@@ -6,7 +12,7 @@
 
 The five valid rows total CNY 806.40 spending and CNY 12,003.12 income. With a new checking account mapped to the card, importing them increases its balance by CNY 11,196.72. Undo removes only the unchanged imported rows, not the mapping or account.
 
-# Caffeine estimate example
+## Caffeine estimate example
 
 `caffeine.nwx` is an installable sample, not a default enabled extension. It asks for the exact `events` → `coffee` kind, limited to today. The owner must grant this dependency pair after installing it. The Today card uses recorded coffee cups multiplied by the editable estimate (default 95 mg per cup), compared with the owner's personal limit (default 250 mg). This is an estimate, not a medical recommendation. The Settings and extension page use bounded native steppers to change those two private settings.
 

@@ -7,12 +7,13 @@ use std::{fs, path::Path};
 use navi_finance::statement::{self, Kind, Provider};
 use serde_json::Value;
 
-fn provider_name(provider: Provider) -> &'static str {
+fn provider_name(provider: &Provider) -> &'static str {
     match provider {
         Provider::Alipay => "alipay",
         Provider::WechatPay => "wechatPay",
         Provider::CmbCreditCard => "bank",
         Provider::Generic => "generic",
+        Provider::Extension(_) => panic!("corpus uses native readers only"),
     }
 }
 
@@ -41,7 +42,7 @@ fn every_fixture_matches_its_manifest() {
         let expected = &manifest["expected"];
 
         assert_eq!(
-            provider_name(report.provider),
+            provider_name(&report.provider),
             expected["provider"],
             "{fixture}"
         );
@@ -86,7 +87,10 @@ fn every_fixture_matches_its_manifest() {
             };
             assert_eq!(kind, want["kind"], "{fixture}");
             assert_eq!(
-                row.category_hint.map(Value::from).unwrap_or(Value::Null),
+                row.category_hint
+                    .as_deref()
+                    .map(Value::from)
+                    .unwrap_or(Value::Null),
                 want["categoryHint"],
                 "{fixture}"
             );

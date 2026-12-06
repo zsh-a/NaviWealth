@@ -72,6 +72,7 @@ fn today_summarizes_spending_with_its_records_at_large_text() -> Result<(), Stri
     // a finger would after a small scroll.
     app.scroll("label:/^Groceries, −¥1,234.56/", Points(120.0))?;
     app.press("label:/^Groceries, −¥1,234.56/")?;
+    app.press("text:编辑")?;
     app.wait_for("label:金额")?;
     app.wait_for("1234.56")?;
     Ok(())
@@ -83,19 +84,16 @@ fn long_date(day: Day) -> String {
 }
 
 #[test]
-fn a_meal_logged_late_lands_on_its_day_in_records() -> Result<(), String> {
+fn moving_a_saved_meal_changes_its_day_in_records() -> Result<(), String> {
     let dir = tempfile::tempdir().unwrap();
-    let (mut app, _) = start_legacy_in(Some(dir.path()), pasta_today(), None);
-    app.wait_for("text:300")?;
-
-    open_manual(&mut app, "Manual meal")?;
-    app.wait_for("text:e.g. Beef noodle soup")?;
-    app.type_text("text:e.g. Beef noodle soup", "Rice")?;
-    app.type_text("label:Amount eaten", "200")?;
-    app.type_text("label:Energy", "130")?;
-    app.press("Done")?;
-    app.wait_for_gone("text:Nutrition per 100 g", GONE)?;
-    app.wait_for("text:Rice")?;
+    let mut seed = decode_meals(&pasta_today()[0].1);
+    seed.push(food_meal(
+        "Rice",
+        200.0,
+        Nutrients::new(130.0, 0.0, 0.0, 0.0),
+    ));
+    let (mut app, _) = start_in(Some(dir.path()), meal_entries(&seed), None);
+    open_meal_editor(&mut app, "label:Rice, 260 kcal")?;
     // Today unless moved: the chip opens the last four weeks.
     app.press("label:/^Day, /")?;
     let yesterday = today().plus_days(-1);
@@ -123,27 +121,29 @@ fn a_meal_logged_late_lands_on_its_day_in_records() -> Result<(), String> {
 }
 
 #[test]
-fn records_fold_weight_into_summary_and_weight_filter_opens_editor() -> Result<(), String> {
+fn records_fold_weight_into_summary_and_weight_filter_opens_detail() -> Result<(), String> {
     let dir = tempfile::tempdir().unwrap();
+    let (app, _) = start_in(Some(dir.path()), pasta_today(), None);
+    drop(app);
+    seed_weight(dir.path(), 70.0);
     let (mut app, _) = start_in(Some(dir.path()), pasta_today(), None);
-    app.press("text:Log weight")?;
-    app.type_text("label:Weight", "70")?;
-    app.press("Save weight")?;
-    app.wait_for("label:/^Body metrics, 70.0 kg, /")?;
 
     app.press("label:Records")?;
     app.wait_for("text:300 kcal")?;
     app.wait_for("text:70.0 kg")?;
     assert!(!app.shows("label:Weight, 70.0 kg"));
-    app.wait_for("label:/^Edit weight, /")?;
+    app.wait_for("label:/^Body metrics, /")?;
     app.wait_for("label:Tomato pasta, 300 kcal")?;
 
     app.press("Body")?;
     app.wait_for_gone("label:Tomato pasta, 300 kcal", GONE)?;
     app.wait_for("label:Weight, 70.0 kg")?;
     app.press("label:Weight, 70.0 kg")?;
+    app.wait_for("text:Details")?;
+    app.press("Edit weight")?;
     app.wait_for("Save weight")?;
     app.press("Save weight")?;
+    app.press("label:Back")?;
 
     app.press("Meals")?;
     app.wait_for("label:Tomato pasta, 300 kcal")?;
@@ -151,7 +151,7 @@ fn records_fold_weight_into_summary_and_weight_filter_opens_editor() -> Result<(
 
     // A row opens its record.
     app.press("label:Tomato pasta, 300 kcal")?;
-    app.wait_for("Edit meal")?;
+    app.wait_for("text:Nutrition")?;
     Ok(())
 }
 
@@ -165,15 +165,16 @@ fn records_without_any_entry_say_so() -> Result<(), String> {
 
 #[test]
 fn weight_only_day_has_a_summary_that_opens_its_editor() -> Result<(), String> {
-    let (mut app, _) = start(Vec::new(), None);
-    app.press("text:Log weight")?;
-    app.type_text("label:Weight", "72.9")?;
-    app.press("Save weight")?;
+    let dir = tempfile::tempdir().unwrap();
+    let (app, _) = start_in(Some(dir.path()), Vec::new(), None);
+    drop(app);
+    seed_weight(dir.path(), 72.9);
+    let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
     app.press("label:Records")?;
     app.wait_for("text:72.9 kg")?;
     assert!(!app.shows("label:Weight, 72.9 kg"));
-    app.press("label:/^Edit weight, /")?;
-    app.wait_for("Save weight")?;
+    app.press("label:/^Body metrics, /")?;
+    app.wait_for("text:Details")?;
     app.press("Delete")?;
     app.wait_for("Nothing recorded yet")?;
     Ok(())
@@ -252,14 +253,14 @@ fn weight_only_runs_expand_to_visible_daily_editors() -> Result<(), String> {
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
     app.press("label:Records")?;
     app.wait_for("text:/3 weight-only days · 74.0 → 72.7 kg/")?;
-    assert!(!app.shows("label:/^Edit weight, /"));
+    assert!(!app.shows("label:/^Body metrics, /"));
     app.press("label:/Show daily records$/")?;
     app.wait_for("label:/Collapse daily records$/")?;
-    app.press("label:/^Edit weight, .*72.7 kg$/")?;
-    app.wait_for("label:Weight")?;
+    app.press("label:/^Body metrics, .*72.7 kg$/")?;
+    app.wait_for("text:Details")?;
     app.press("label:Back")?;
     app.press("label:/Collapse daily records$/")?;
-    assert!(!app.shows("label:/^Edit weight, /"));
+    assert!(!app.shows("label:/^Body metrics, /"));
     app.press("text:Body")?;
     assert!(!app.shows("label:/Show daily records$/"));
     Ok(())
@@ -365,7 +366,7 @@ fn dense_day_recycles_meal_rows_and_opens_the_scrolled_record() -> Result<(), St
     app.wait_for("label:Lunch 0, 300 kcal")?;
     assert!(!app.shows("label:Lunch 47, 300 kcal"));
     app.press("label:Lunch 0, 300 kcal")?;
-    app.wait_for("Edit meal")?;
+    app.wait_for("text:Nutrition")?;
     app.wait_for("text:Pasta 0")?;
     Ok(())
 }
@@ -392,7 +393,7 @@ fn records_empty_state_opens_unified_conversation() -> Result<(), String> {
     app.press("label:Records")?;
     app.wait_for("Nothing recorded yet")?;
     app.press("text:New entry")?;
-    app.wait_for("A place for your day")?;
+    app.wait_for("Start with a sentence")?;
     Ok(())
 }
 
@@ -432,5 +433,63 @@ fn tapping_spent_today_opens_todays_transactions_in_records() -> Result<(), Stri
     app.wait_for("text:All days")?;
     app.wait_for("text:Coffee")?;
     assert!(!app.shows("text:Tomato pasta"));
+    Ok(())
+}
+
+#[test]
+fn meal_and_money_detail_sheets_link_nearby_records_without_editing() -> Result<(), String> {
+    use navi_finance::{
+        account::{Account, defaults},
+        journal::{self, Entry, Source},
+        repository,
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let seed = pasta_today();
+    let meal = decode_meals(&seed[0].1).remove(0);
+    let at = jiff::Timestamp::from_millisecond(meal.logged_at_ms)
+        .unwrap()
+        .to_zoned_datetime(jiff::tz::TimeZone::UTC)
+        .datetime();
+    let (app, _) = start_in(Some(dir.path()), seed, None);
+    drop(app);
+    let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
+    let cash = Account::parse("资产:Cash").unwrap();
+    let transaction = journal::spend(
+        Entry {
+            id: "lunch-payment".into(),
+            at,
+            payee: "Lunch payment".into(),
+            note: String::new(),
+            source: Source::Manual,
+        },
+        &cash,
+        &defaults::expense("餐饮"),
+        4800,
+    )
+    .unwrap();
+    repository::save(&db, &transaction).unwrap();
+    let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
+    app.press("label:Records")?;
+    app.press("label:/^Lunch payment, −¥48.00/")?;
+    app.wait_for("task-sheet >> text:Around the same time")?;
+    assert!(!app.shows("label:Amount"));
+    let detail = app
+        .screen()
+        .layout_nodes()
+        .into_iter()
+        .find(|n| n.test_id.as_deref() == Some("task-sheet"))
+        .unwrap();
+    assert!(
+        detail.bounds.size.height.0 > 500.0,
+        "read-only details use the screen without reserving a keyboard: {:?}",
+        detail.bounds
+    );
+    app.press("task-sheet >> text:Tomato pasta")?;
+    app.wait_for("task-sheet >> text:Nutrition")?;
+    app.press("task-sheet >> text:Lunch payment")?;
+    app.wait_for("task-sheet >> text:Details")?;
+    assert!(!app.shows("label:Amount"));
+    assert_eq!(repository::transactions(&db).unwrap(), [transaction]);
+    assert_eq!(stored_meals(dir.path()).len(), 1);
     Ok(())
 }

@@ -19,6 +19,8 @@ use crate::{
 enum Record {
     Meal(Meal),
     Transaction(Transaction),
+    #[cfg(feature = "extensions")]
+    Event(crate::data::extensions::EventRecord),
 }
 
 impl Record {
@@ -26,6 +28,8 @@ impl Record {
         match self {
             Self::Meal(m) => format!("meal:{}", m.id),
             Self::Transaction(t) => format!("transaction:{}", t.id),
+            #[cfg(feature = "extensions")]
+            Self::Event(e) => format!("event:{}:{}", e.extension_id, e.id),
         }
     }
 }
@@ -45,10 +49,18 @@ pub fn meal_list(day: impl Fn() -> Day + Copy + 'static) -> impl IntoElement {
                     .map(Record::Transaction),
             )
             .collect();
+        #[cfg(feature = "extensions")]
+        records.extend(
+            crate::data::extensions::events_on(day())
+                .into_iter()
+                .map(Record::Event),
+        );
         records.sort_by_key(|r| {
             std::cmp::Reverse(match r {
                 Record::Meal(m) => clock::zoned(m.logged_at_ms).time(),
                 Record::Transaction(t) => t.at.time(),
+                #[cfg(feature = "extensions")]
+                Record::Event(e) => clock::zoned(e.at_ms).time(),
             })
         });
         records
@@ -69,6 +81,8 @@ pub fn meal_list(day: impl Fn() -> Day + Copy + 'static) -> impl IntoElement {
                 .filter_map(|r| match r {
                     Record::Meal(m) => m.photo.clone(),
                     Record::Transaction(_) => None,
+                    #[cfg(feature = "extensions")]
+                    Record::Event(_) => None,
                 })
                 .collect()
         });
@@ -120,6 +134,8 @@ pub fn meal_list(day: impl Fn() -> Day + Copy + 'static) -> impl IntoElement {
                                             })
                                             .into_element()
                                         }
+                                        #[cfg(feature = "extensions")]
+                                        Record::Event(e) => crate::ui::ext_view::event_row(e),
                                     };
                                     view()
                                         .child(has_divider.then(|| divider(text_inset(width))))

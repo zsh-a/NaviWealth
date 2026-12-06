@@ -88,32 +88,10 @@ pub fn get(id: &str) -> Option<Meal> {
 
 /// Adds `meal`, or replaces the one with its id.
 pub fn save(meal: Meal) -> Result<(), String> {
-    save_review(meal, None)
-}
-
-/// A legacy recognition review consumes its draft in the same transaction as
-/// the confirmed meal, just like unified capture.
-pub fn save_review(meal: Meal, pending_id: Option<&str>) -> Result<(), String> {
-    db::with(|connection| -> Result<(), String> {
-        let tx = connection
-            .unchecked_transaction()
-            .map_err(|e| e.to_string())?;
-        store::save_meal(&tx, &meal).map_err(|e| e.to_string())?;
-        if let Some(id) = pending_id {
-            let removed = tx
-                .execute("DELETE FROM meal_drafts WHERE id=?1", [id])
-                .map_err(|e| e.to_string())?;
-            if removed != 1 {
-                return Err("draft no longer exists".into());
-            }
-        }
-        tx.commit().map_err(|e| e.to_string())
-    })
-    .ok_or("the database is not open")??;
+    db::with(|connection| store::save_meal(connection, &meal))
+        .ok_or("the database is not open")?
+        .map_err(|error| error.to_string())?;
     reflect(meal);
-    if let Some(id) = pending_id {
-        super::pending::forget(id);
-    }
     Ok(())
 }
 
@@ -127,7 +105,11 @@ pub fn remove(id: &str) -> Result<Option<Meal>, String> {
 }
 
 pub fn restore(meal: Meal) -> Result<(), String> {
-    save(meal)
+    db::with(|connection| store::insert_meal(connection, &meal))
+        .ok_or("the database is not open")?
+        .map_err(|error| error.to_string())?;
+    reflect(meal);
+    Ok(())
 }
 
 /// The most recently eaten foods, one per name (case-insensitive), newest

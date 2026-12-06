@@ -21,6 +21,7 @@ use std::{
 mod automatic;
 mod fx;
 pub(super) use automatic::generation;
+pub(crate) use automatic::retry_quotes;
 pub use automatic::start;
 pub(super) use fx::set_rate_status;
 use fx::{FetchRates, fetch_fx};
@@ -33,6 +34,25 @@ pub(crate) fn retry_fx(currency: Currency) {
     super::tasks::spawn_app(async move {
         fx::refresh(fetch_fx, vec![currency], day, epoch, false).await;
     });
+}
+
+/// State of the actual foreground quote request. Saved observations stay in
+/// the ledger even while refreshing or after a partial provider failure.
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) enum QuoteRefresh {
+    #[default]
+    Idle,
+    Loading,
+    Failed,
+    Ready,
+}
+
+pub(crate) fn quote_refresh() -> QuoteRefresh {
+    global::<QuoteRefresh>().get()
+}
+
+pub(super) fn set_quote_refresh(state: QuoteRefresh) {
+    global::<QuoteRefresh>().set(state);
 }
 
 #[derive(Clone, Default, PartialEq, Eq)]
@@ -115,6 +135,7 @@ pub fn load() -> Result<(), String> {
         .map_err(|e| e.to_string())?;
     publish_quotes(quotes);
     fx::reset();
+    set_quote_refresh(QuoteRefresh::Idle);
     automatic::invalidate();
     Ok(())
 }
@@ -335,9 +356,13 @@ async fn update(
         return;
     }
     let mut changed = false;
-    if !quotes.is_empty() {
+    let mut quote_result = None;
+    if !quotes.is_empty() && live_enabled() {
+        set_quote_refresh(QuoteRefresh::Loading);
+        let requested = quotes.len();
         match blocking(move || fetch(quotes)).await {
             Ok(Ok(rows)) if generation() == epoch => {
+                let mut failed = rows.len() != requested;
                 for (binding, result) in rows {
                     match result.and_then(|q| {
                         db::with(|c| market::save(c, &q, jiff::Timestamp::now()))
@@ -345,11 +370,22 @@ async fn update(
                             .map_err(|e| e.to_string())
                     }) {
                         Ok(saved) => changed |= saved,
-                        Err(e) => log::warn!("quote {}: {e}", binding.symbol),
+                        Err(e) => {
+                            failed = true;
+                            log::warn!("quote {}: {e}", binding.symbol);
+                        }
                     }
                 }
+                quote_result = Some(if failed {
+                    QuoteRefresh::Failed
+                } else {
+                    QuoteRefresh::Ready
+                });
             }
-            _ => log::debug!("quote update unavailable or superseded"),
+            _ => {
+                log::debug!("quote update unavailable or superseded");
+                quote_result = Some(QuoteRefresh::Failed);
+            }
         }
     }
     if !currencies.is_empty() && generation() == epoch {
@@ -359,6 +395,12 @@ async fn update(
         && let Err(e) = reload_prices()
     {
         log::warn!("market: cannot publish prices: {e}");
+        quote_result = Some(QuoteRefresh::Failed);
+    }
+    if generation() == epoch
+        && let Some(state) = quote_result
+    {
+        set_quote_refresh(state);
     }
 }
 

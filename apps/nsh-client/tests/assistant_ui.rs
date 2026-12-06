@@ -8,9 +8,9 @@ use nsh_testing::DialogAnswer;
 fn assistant_opens_without_a_model_and_keeps_the_four_home_tabs() -> Result<(), String> {
     let (mut app, _) = start(Vec::new(), None);
     app.press("label:Conversation")?;
-    app.wait_for("A place for your day")?;
+    app.wait_for("Start with a sentence")?;
     app.wait_for("Set up model")?;
-    app.press("text:Conversations")?;
+    app.press("label:Conversations")?;
     app.wait_for("No conversations yet.")?;
     app.press("label:Back")?;
     app.wait_for("label:Message")?;
@@ -23,12 +23,34 @@ fn assistant_opens_without_a_model_and_keeps_the_four_home_tabs() -> Result<(), 
 }
 
 #[test]
+fn empty_conversation_suggestions_follow_the_tab_and_preserve_unsent_text() -> Result<(), String> {
+    let (mut app, _) = start(account(true), None);
+    app.press("label:Assets")?;
+    app.press("label:Conversation")?;
+    app.wait_for("What would you like to add?")?;
+    app.press("text:Log a buy")?;
+    assert_eq!(app.screen().input_text("label:Message")?, Some("I bought "));
+    app.press("label:Back")?;
+    app.press("label:Review")?;
+    app.press("label:Conversation")?;
+    app.wait_for("Ask about your records")?;
+    assert_eq!(app.screen().input_text("label:Message")?, Some("I bought "));
+    app.clear("label:Message")?;
+    app.press("text:Where did my money go?")?;
+    assert_eq!(
+        app.screen().input_text("label:Message")?,
+        Some("Where did my money go?")
+    );
+    Ok(())
+}
+
+#[test]
 fn saved_memories_survive_restart_and_deletion_requires_confirmation() -> Result<(), String> {
     let dir = tempfile::tempdir().unwrap();
     let (mut app, storage) = start_in(Some(dir.path()), Vec::new(), None);
     app.press("label:Conversation")?;
-    app.press("text:Conversations")?;
-    app.press("text:Memory & search")?;
+    app.press("label:Conversations")?;
+    app.press("text:Saved memories")?;
     app.type_text("label:Memory text", "Prefer walking to short taxi rides.")?;
     app.press("text:Save memory")?;
     app.wait_for("Prefer walking to short taxi rides.")?;
@@ -47,8 +69,8 @@ fn saved_memories_survive_restart_and_deletion_requires_confirmation() -> Result
     drop(app);
     let (mut app, _) = start_in(Some(dir.path()), entries, None);
     app.press("label:Conversation")?;
-    app.press("text:Conversations")?;
-    app.press("text:Memory & search")?;
+    app.press("label:Conversations")?;
+    app.press("text:Saved memories")?;
     app.wait_for("Prefer walking for trips under 2 km.")?;
     app.on_dialog(|_| DialogAnswer::Press("Cancel".into()));
     app.press("label:Delete memory")?;
@@ -99,14 +121,17 @@ fn memory_count(dir: &Path) -> i64 {
 #[test]
 fn search_key_is_saved_separately_from_chat_data() -> Result<(), String> {
     let (mut app, storage) = start(Vec::new(), None);
-    app.press("label:Conversation")?;
-    app.press("text:Conversations")?;
-    app.press("text:Memory & search")?;
-    app.type_text("label:Search API key", "test-brave-secret")?;
+    app.press("label:Settings")?;
+    app.press("label:/^Web search, /")?;
+    app.type_text("label:Brave Search API key", "test-brave-secret")?;
+    app.press("label:Back")?;
+    app.press("label:/^Saved memories, /")?;
     app.type_text("label:Memory text", "A local note")?;
     app.press("label:Back")?;
-    app.press("text:Conversations")?;
-    app.press("text:Memory & search")?;
+    app.press("label:Back")?;
+    app.press("label:Conversation")?;
+    app.press("label:Conversations")?;
+    app.press("text:Saved memories")?;
     assert_eq!(
         app.screen().input_text("label:Memory text")?,
         Some("A local note")
@@ -140,7 +165,7 @@ fn composer_survives_back_restart_and_new_conversation_keeps_old_draft() -> Resu
         app.screen().input_text("label:Message")?,
         Some("Lunch to record later")
     );
-    app.press("text:New conversation")?;
+    app.press("label:New conversation")?;
     assert_eq!(app.screen().input_text("label:Message")?, Some(""));
     let entries = storage.entries().into_iter().collect();
     drop(app);
@@ -194,7 +219,7 @@ fn photos_are_staged_locally_without_a_model_and_can_be_removed() -> Result<(), 
 fn conversation_settings_keep_unsent_input_local_and_hide_typing_previews() -> Result<(), String> {
     let (mut app, _) = start(account(true), None);
     app.press("label:Settings")?;
-    app.press("label:/^Recognition model, /")?;
+    app.press("label:/^Model account, /")?;
     app.wait_for("Use recent records and favorites")?;
     assert!(!app.shows("Preview as I type"));
     assert!(!app.shows("Preview model (optional)"));

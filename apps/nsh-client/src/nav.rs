@@ -9,15 +9,8 @@ use crate::domain::meal::Day;
 /// A page over Today.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Route {
-    /// A new meal on `day`, from the picked photo `capture` or by hand.
-    NewMeal {
-        day: Day,
-        capture: Option<u64>,
-    },
     /// The saved meal with this id.
     EditMeal(String),
-    /// The recognition draft with this id.
-    Pending(String),
     /// Snapshot of the records committed together, in their reviewed order.
     SavedBatch {
         id: String,
@@ -39,6 +32,14 @@ pub enum Route {
     BodyProfile,
     /// The vision model account, from Settings.
     ModelSettings,
+    /// Public web search configuration.
+    SearchSettings,
+    /// Confirmed local assistant memories.
+    SavedMemories,
+    /// Read-only Garmin Personal API.
+    GarminSettings,
+    /// The local Bluetooth scale.
+    ScaleSettings,
     /// Backup and restore, from Settings.
     BackupSettings,
     /// What each connection sends and receives, from Settings.
@@ -48,7 +49,17 @@ pub enum Route {
     /// The monthly budget, from Review's budget line.
     EditBudget,
     /// Installed extensions and their permissions, from Settings.
+    #[cfg(feature = "extensions")]
     Extensions,
+    #[cfg(feature = "extensions")]
+    ExtensionDetail(String),
+    #[cfg(feature = "extensions")]
+    ExtensionPage(String),
+    #[cfg(feature = "extensions")]
+    ExtensionProposal {
+        session_id: String,
+        proposal_id: String,
+    },
     /// Review's Finance and Body pages, for the period chosen on the tab.
     ReviewFinance,
     ReviewBody,
@@ -136,6 +147,11 @@ impl Route {
         match self {
             Self::SavedBatch { id, .. } => format!("saved-batch:{id}"),
             Self::SavedObservation { id, .. } => format!("saved-observation:{id}"),
+            #[cfg(feature = "extensions")]
+            Self::ExtensionProposal {
+                session_id,
+                proposal_id,
+            } => format!("extension-proposal:{session_id}:{proposal_id}"),
             _ => format!("{self:?}"),
         }
     }

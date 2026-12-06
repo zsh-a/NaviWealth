@@ -46,6 +46,7 @@ pub fn model_page() -> NavPage {
     let api_key = signal(account.api_key.clone());
     let show_key = signal(false);
     let test = signal(Test::Idle);
+    let save_error = signal(None::<String>);
     let running = stored(None::<Spawned<()>>);
 
     let draft = move || ModelAccount {
@@ -67,7 +68,13 @@ pub fn model_page() -> NavPage {
     // A typed change invalidates an earlier test result.
     effect(move || {
         draft();
-        untracked(|| test.set(Test::Idle));
+        untracked(|| {
+            if let Some(task) = running.replace(None) {
+                task.cancel();
+            }
+            test.set(Test::Idle);
+            save_error.set(None);
+        });
     });
     // A problem shows once its field has text (an empty field says nothing
     // until Test connection is pressed).
@@ -106,7 +113,10 @@ pub fn model_page() -> NavPage {
         }
         test.set(Test::Testing);
         running.replace(Some(spawn(async move {
-            let result = vision::ping(account).await;
+            let result = vision::ping(account.clone()).await;
+            if untracked(draft) != account {
+                return;
+            }
             test.set(match result {
                 Ok((model, seconds)) => Test::Passed(s().connected(&model, seconds)),
                 Err(failure) => {
@@ -123,6 +133,7 @@ pub fn model_page() -> NavPage {
     let url = field(
         || s().base_url,
         text_input(base_url)
+            .label(|| s().base_url)
             .keyboard_type(KeyboardType::Url)
             .auto_capitalize(AutoCapitalize::None)
             .auto_correct(false)
@@ -136,6 +147,7 @@ pub fn model_page() -> NavPage {
     let model_field = field(
         || s().model,
         text_input(model)
+            .label(|| s().model)
             .auto_capitalize(AutoCapitalize::None)
             .auto_correct(false)
             .placeholder(|| s().model_placeholder.to_owned())
@@ -144,7 +156,11 @@ pub fn model_page() -> NavPage {
     .child(note(
         move || model_error().then(|| s().error_model.into()),
         || true,
-    ));
+    ))
+    .child(text(|| crate::i18n::catalog::copy(
+        "Photo recording requires image support. Test connection checks the text endpoint, not image capability.",
+        "照片记录需要模型支持图片输入。连接测试只校验文字接口，不验证图片能力。"
+    )).typo(Type::Caption).text_color(color::MUTED));
     let key = field(
         || s().api_key,
         view()
@@ -153,6 +169,7 @@ pub fn model_page() -> NavPage {
             .gap_2()
             .child(
                 text_input(api_key)
+                    .label(|| s().api_key)
                     .masked(move || !show_key.get())
                     .auto_capitalize(AutoCapitalize::None)
                     .auto_correct(false)
@@ -244,22 +261,32 @@ pub fn model_page() -> NavPage {
                             tested.set(true);
                             let account = untracked(normalized);
                             if account.is_ready() {
-                                settings::save_account(account);
-                                crate::ui::toast::show_toast(
-                                    crate::i18n::catalog::copy("Model account saved", "模型账户已保存"),
-                                    None,
-                                );
+                                match settings::save_account(account) {
+                                    Ok(()) => {
+                                        save_error.set(None);
+                                        crate::ui::toast::show_toast(
+                                            crate::i18n::catalog::copy("Model account saved", "模型账户已保存"), None
+                                        );
+                                    }
+                                    Err(problem) => save_error.set(Some(problem)),
+                                }
                             }
                         }),
                 )
                 .child(note(
                     move || {
                         changed().then(|| {
-                            crate::i18n::catalog::copy(
-                                "Not saved yet: the app keeps using the saved account until you press Save.",
-                                "尚未保存：按下保存之前，应用仍使用已保存的账户。",
-                            )
-                            .into()
+                            if settings::ready_account().is_some() {
+                                crate::i18n::catalog::copy(
+                                    "Not saved yet: the app keeps using the saved account until you press Save.",
+                                    "尚未保存：按下保存之前，应用仍使用已保存的账户。",
+                                )
+                            } else {
+                                crate::i18n::catalog::copy(
+                                    "Save a valid account to use AI features.",
+                                    "保存有效账户后即可使用 AI 功能。",
+                                )
+                            }.into()
                         })
                     },
                     || false,
@@ -269,7 +296,78 @@ pub fn model_page() -> NavPage {
             text(|| s().key_note)
                 .typo(Type::Caption)
                 .text_color(color::MUTED),
-        );
+        )
+        .child(when(move || save_error.get().is_some(), move || {
+            text(move || save_error.get().unwrap_or_default()).typo(Type::Subhead).text_color(color::DANGER)
+        }));
+    let remove = when(
+        || settings::current().account.is_some(),
+        move || {
+            card().p(px(space::CARD)).gap_2()
+            .child(Btn::new(crate::ui::Variant::Danger)
+                .label(|| crate::i18n::catalog::copy("Remove model account", "移除模型账户").into())
+                .disabled(crate::data::assistant::busy)
+                .on_press(move || {
+                    spawn(async move {
+                        if crate::ui::confirm::destructive(
+                            crate::i18n::catalog::copy("Remove model account?", "移除模型账户？"),
+                            crate::i18n::catalog::copy("Conversation and AI readings become unavailable until a model is configured again. Saved records and statement import remain available.", "重新配置模型之前，对话与 AI 解读暂不可用。已保存的记录和账单导入不受影响。"),
+                            s().cancel, crate::i18n::catalog::copy("Remove", "移除"),
+                        ).await {
+                            if let Some(task) = running.replace(None) { task.cancel(); }
+                            match settings::remove_account() {
+                                Ok(()) => nav::pop(),
+                                Err(problem) => save_error.set(Some(problem)),
+                            }
+                        }
+                    });
+                }))
+        },
+    );
+    let hero = dynamic(move || {
+        let state = test.get();
+        let draft = draft();
+        let saved = settings::ready_account();
+        let (status, tint) = match state {
+            Test::Testing => (
+                crate::i18n::catalog::copy("Testing connection…", "正在测试连接…"),
+                color::MUTED,
+            ),
+            Test::Passed(_) => (
+                crate::i18n::catalog::copy("Connection passed", "连接测试通过"),
+                color::POSITIVE,
+            ),
+            Test::Failed(_) => (
+                crate::i18n::catalog::copy("Connection failed", "连接失败"),
+                color::DANGER,
+            ),
+            Test::Idle if saved.is_none() => (
+                crate::i18n::catalog::copy("Not set up", "未设置"),
+                color::MUTED,
+            ),
+            Test::Idle if changed() => (
+                crate::i18n::catalog::copy("Unsaved account changes", "账户修改尚未保存"),
+                color::CAUTION,
+            ),
+            Test::Idle => (
+                crate::i18n::catalog::copy("Model configured", "模型已配置"),
+                color::POSITIVE,
+            ),
+        };
+        untracked(move || {
+            view()
+                .gap_2()
+                .child(super::detail_kit::identity(
+                    Icon::Server,
+                    provider_label(draft.provider).into(),
+                    draft.model,
+                ))
+                .child(super::settings_connections::status(
+                    move || status.into(),
+                    move || tint,
+                ))
+        })
+    });
     nav_page()
         .title(|| SharedString::from(s().vision_model))
         .header_visible(false)
@@ -290,13 +388,13 @@ pub fn model_page() -> NavPage {
                                 .pt_2()
                                 .pb(move || px(safe_area().bottom.0 + 32.0))
                                 .gap_3()
+                                .child(hero)
                                 .child(form)
-                                .child(dynamic(move || {
-                                    let account = draft();
-                                    account
-                                        .is_ready()
-                                        .then(|| untracked(|| capture_preferences(account)))
-                                })),
+                                .child(dynamic(|| {
+                                    settings::ready_account()
+                                        .map(|account| untracked(|| capture_preferences(account)))
+                                }))
+                                .child(remove),
                         ),
                 ),
         )
@@ -354,73 +452,32 @@ fn test_row(test: Signal<Test>, run: impl Fn() + 'static) -> impl IntoElement {
 fn capture_preferences(account: ModelAccount) -> impl IntoElement {
     use crate::i18n::capture_options::copy;
     use crate::ui::toggle::bound_switch;
-    let legacy = use_context::<crate::LegacyCaptureMode>().is_some();
     let account = stored(account);
     let options = move || account.with(|a| settings::capture_options(a));
-    let typed = signal(options().preview_model);
-    let invalid = move || {
-        typed.with(|v| v.trim().chars().any(char::is_whitespace) || v.trim().chars().count() > 200)
-    };
     card()
         .p(px(space::CARD))
         .gap_2()
         .child(
-            text(move || if legacy { copy().options } else { crate::i18n::catalog::copy("Conversation", "对话") })
+            text(|| crate::i18n::catalog::copy("Conversation", "对话"))
                 .typo(Type::Headline)
                 .text_color(color::INK),
         )
-        .child(legacy.then(|| view()
-        .child(bound_switch(
-            move || options().live_text,
-            move |on| account.with(|a| settings::save_capture_options(a, |o| o.live_text = on)),
-            || copy().live.into(),
-        ))
         .child(
-            text(move || {
-                let model = options().preview_model;
-                account.with(|a| {
-                    format!(
-                        "{} · {} · {}",
-                        copy().live_note,
-                        a.host(),
-                        if model.is_empty() { &a.model } else { &model }
-                    )
-                })
-            })
+            text(|| crate::i18n::catalog::copy(
+                "Unsent messages and photos stay on this device. They are sent only when you press Send.",
+                "未发送的消息和照片保留在本机，只有点击发送才会发送给模型。",
+            ))
             .typo(Type::Caption)
             .text_color(color::MUTED),
         )
-        .child(field(
-            || copy().fast,
-            text_input(typed)
-                .auto_capitalize(AutoCapitalize::None)
-                .auto_correct(false)
-                .label(|| copy().fast)
-                .placeholder(|| copy().fast_default),
-        ))
-        .child(when(
-            move || typed.get().trim() != options().preview_model,
-            move || {
-                Btn::tonal()
-                    .size(Size::Small)
-                    .label(|| s().done.into())
-                    .disabled(invalid)
-                    .on_press(move || {
-                        let model = typed.get_untracked().trim().to_string();
-                        account.with(|a| {
-                            settings::save_capture_options(a, |o| {
-                                o.preview_model = model;
-                                o.live_text = false;
-                            })
-                        });
-                    })
-            },
-        ))
-))
-        .child((!legacy).then(|| text(|| crate::i18n::catalog::copy(
-            "Unsent messages and photos stay on this device. They are sent only when you press Send.",
-            "未发送的消息和照片保留在本机，只有点击发送才会发送给模型。"
-        )).typo(Type::Caption).text_color(color::MUTED)))
+        .child(
+            text(|| crate::i18n::catalog::copy(
+                "Submitted text and photos, account context, records read by tools and approved memories may be sent to this exact provider, address and model.",
+                "已发送的文字与图片、账户上下文、按需读取的记录和已批准的记忆可发送至这一服务协议、地址和模型。",
+            ))
+            .typo(Type::Caption)
+            .text_color(color::MUTED),
+        )
         .child(bound_switch(
             move || options().recent_context,
             move |on| {

@@ -52,7 +52,7 @@ struct Detail {
 }
 
 pub fn net_worth_section(days: Memo<Vec<Day>>) -> impl IntoElement {
-    let edit = signal(None::<String>);
+    let edit = crate::pages::finance::record_signal();
     // The change figure lives above the rebuild boundary so a confirmed
     // entry rolls the number instead of jumping it.
     let change = computed(move || {
@@ -62,51 +62,49 @@ pub fn net_worth_section(days: Memo<Vec<Day>>) -> impl IntoElement {
         })
     });
     let shown = counted(move || change.get().map(|v| v as f64).unwrap_or(0.0));
-    view()
-        .child(dynamic(move || {
-            let days = days.get();
-            let outcome = period_outcome(&days);
-            let from = days[0];
-            let to = Day(days[days.len() - 1].0.min(clock::today().0));
-            let start_day = from.plus_days(-1);
-            untracked(move || match outcome {
-                None => view().into_element(),
-                Some(Outcome::Missing(missing)) => {
-                    let first_missing = missing.first().copied();
-                    frame()
+    view().child(dynamic(move || {
+        let days = days.get();
+        let outcome = period_outcome(&days);
+        let from = days[0];
+        let to = Day(days[days.len() - 1].0.min(clock::today().0));
+        let start_day = from.plus_days(-1);
+        untracked(move || match outcome {
+            None => view().into_element(),
+            Some(Outcome::Missing(missing)) => {
+                let first_missing = missing.first().copied();
+                frame()
+                    .child(
+                        row_button(move || {
+                            crate::nav::push(match first_missing {
+                                Some(currency) => crate::nav::Route::ExchangeRate(currency),
+                                None => crate::nav::Route::PricesAndRates(None),
+                            });
+                        })
+                        .mx(px(-PRESS_BLEED))
+                        .px(px(PRESS_BLEED))
+                        .min_h(px(48.0))
+                        .py_2()
+                        .rounded(px(radius::FIELD))
                         .child(
-                            row_button(move || {
-                                crate::nav::push(match first_missing {
-                                    Some(currency) => crate::nav::Route::ExchangeRate(currency),
-                                    None => crate::nav::Route::PricesAndRates(None),
-                                });
-                            })
-                            .mx(px(-PRESS_BLEED))
-                            .px(px(PRESS_BLEED))
-                            .min_h(px(48.0))
-                            .py_2()
-                            .rounded(px(radius::FIELD))
-                            .child(
-                                text(s().net_worth_missing(&missing))
-                                    .flex_1()
-                                    .min_w(px(0.0))
-                                    .typo(Type::Subhead)
-                                    .text_color(color::CAUTION),
-                            )
-                            .child(icon(
-                                Icon::ChevronRight,
-                                15.0,
-                                color::FAINT,
-                            )),
+                            text(s().net_worth_missing(&missing))
+                                .flex_1()
+                                .min_w(px(0.0))
+                                .typo(Type::Subhead)
+                                .text_color(color::CAUTION),
                         )
-                        .into_element()
-                }
-                Some(Outcome::Complete(a)) => {
-                    complete(a, start_day, (from, to), edit, shown).into_element()
-                }
-            })
-        }))
-        .child(super::finance::finance_editor(edit))
+                        .child(icon(
+                            Icon::ChevronRight,
+                            15.0,
+                            color::FAINT,
+                        )),
+                    )
+                    .into_element()
+            }
+            Some(Outcome::Complete(a)) => {
+                complete(a, start_day, (from, to), edit, shown).into_element()
+            }
+        })
+    }))
 }
 
 fn frame() -> View {

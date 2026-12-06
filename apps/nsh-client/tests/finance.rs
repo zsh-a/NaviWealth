@@ -1,7 +1,11 @@
 //! Financial entry flows across the editor, timeline, restart and disk failures.
 mod common;
 use common::*;
-use navi_finance::{account::Account, journal, money, repository};
+use navi_finance::{
+    account::{Account, AccountPurpose, defaults},
+    journal::{self, Entry, Source},
+    money, repository,
+};
 use nsh_testing::DialogAnswer;
 
 fn stored(dir: &Path) -> Vec<journal::Transaction> {
@@ -9,57 +13,74 @@ fn stored(dir: &Path) -> Vec<journal::Transaction> {
     repository::transactions(&db).unwrap()
 }
 
-fn open_new(app: &mut Headless) -> Result<(), String> {
-    open_manual(app, "Log transaction")?;
-    app.wait_for("Save transaction")?;
-    assert!(!app.shows("id:task-header >> label:Delete transaction"));
-    Ok(())
+fn seed_expense(dir: &Path, more: bool) {
+    let (app, _) = start_in(
+        Some(dir),
+        if more { pasta_today() } else { Vec::new() },
+        None,
+    );
+    drop(app);
+    let db = rusqlite::Connection::open(database_in(dir)).unwrap();
+    let cash = Account::parse("资产:Cash").unwrap();
+    let card = Account::parse("负债:Card").unwrap();
+    let entry = |id: &str, payee: &str| Entry {
+        id: id.into(),
+        at: today().0.at(12, 0, 0, 0),
+        payee: payee.into(),
+        note: String::new(),
+        source: Source::Manual,
+    };
+    repository::save(
+        &db,
+        &journal::spend(
+            entry("lunch", "Lunch shop"),
+            &cash,
+            &defaults::other_expense(),
+            3150,
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    if more {
+        repository::save(
+            &db,
+            &journal::receive(
+                entry("income", "Employer"),
+                &cash,
+                &defaults::other_income(),
+                9900,
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        repository::save(
+            &db,
+            &journal::transfer(entry("transfer", ""), &cash, &card, 2000).unwrap(),
+        )
+        .unwrap();
+        repository::set_account_purpose(&db, &card, Some(AccountPurpose::Credit)).unwrap();
+    }
 }
 
-fn first_expense(app: &mut Headless) -> Result<(), String> {
-    open_new(app)?;
-    app.type_text("label:Amount", "31.50")?;
-    app.press("Details")?;
-    app.type_text("label:Payee / payer (optional)", "Lunch shop")?;
-    app.press("Done")?;
-    app.press("Account")?;
-    app.press("Add account")?;
-    app.type_text("label:Account name", "Cash")?;
-    app.press("Done")?;
-    app.press("Save transaction")?;
-    app.wait_for_gone("Save transaction", GONE)?;
-    app.conversation_home()?;
-    app.wait_for("label:/^Lunch shop, −¥31.50/")?;
+fn open_expense(app: &mut Headless) -> Result<(), String> {
+    app.press("label:/^Lunch shop, −¥31.50/")?;
+    app.press("text:Edit")?;
+    app.wait_for("Save transaction")?;
+    assert!(!app.shows("Add account"));
     Ok(())
 }
 
 #[test]
 fn expense_income_and_transfer_share_one_balanced_persistent_journal() -> Result<(), String> {
     let dir = tempfile::tempdir().unwrap();
-    let (mut app, _) = start_legacy_in(Some(dir.path()), pasta_today(), None);
-    first_expense(&mut app)?;
-    open_new(&mut app)?;
-    app.press("Income")?;
+    seed_expense(dir.path(), true);
+    let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
+    app.press(r"label:/^Employer, \+¥99.00/")?;
+    app.press("text:Edit")?;
+    app.clear("label:Amount")?;
     app.type_text("label:Amount", "100.00")?;
-    app.press("Details")?;
-    app.type_text("label:Payee / payer (optional)", "Employer")?;
-    app.press("Done")?;
     app.press("Save transaction")?;
     app.wait_for_gone("Save transaction", GONE)?;
-    app.conversation_home()?;
-
-    open_new(&mut app)?;
-    app.press("Transfer")?;
-    app.type_text("label:Amount", "20.00")?;
-    app.press("To account")?;
-    app.press("Add account")?;
-    app.press("label:Account type, Bank account")?;
-    app.press("label:Consumer credit")?;
-    app.type_text("label:Account name", "Card")?;
-    app.press("Done")?;
-    app.press("Save transaction")?;
-    app.wait_for_gone("Save transaction", GONE)?;
-    app.conversation_home()?;
     let entries = stored(dir.path());
     assert_eq!(entries.len(), 3);
     let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
@@ -87,45 +108,41 @@ fn expense_income_and_transfer_share_one_balanced_persistent_journal() -> Result
     app.wait_for("label:Tomato pasta, 300 kcal")?;
     app.wait_for_gone("label:/^Lunch shop, /", GONE)?;
     drop(app);
-    let (mut again, _) = start_legacy_in(Some(dir.path()), Vec::new(), None);
+    let (mut again, _) = start_in(Some(dir.path()), Vec::new(), None);
     again.wait_for("label:/^Lunch shop, −¥31.50/")?;
     assert_eq!(stored(dir.path()), entries);
     Ok(())
 }
 
 #[test]
-fn invalid_money_does_not_write_and_cancel_discards_new_accounts() -> Result<(), String> {
+fn invalid_money_does_not_change_saved_record_and_cancel_discards_edits() -> Result<(), String> {
     let dir = tempfile::tempdir().unwrap();
-    let (mut app, _) = start_legacy_in(Some(dir.path()), Vec::new(), None);
-    open_new(&mut app)?;
+    seed_expense(dir.path(), false);
+    let original = stored(dir.path());
+    let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
+    open_expense(&mut app)?;
+    app.clear("label:Amount")?;
     app.type_text("label:Amount", "1.005")?;
     app.press("Account")?;
-    app.press("Add account")?;
-    app.type_text("label:Account name", "Unsaved account")?;
-    app.press("Done")?;
+    assert!(!app.shows("Add account"));
+    app.press("label:Cash, Asset account · CNY")?;
     app.press("Save transaction")?;
     assert!(app.shows("Save transaction"));
-    assert!(stored(dir.path()).is_empty());
+    assert_eq!(stored(dir.path()), original);
     app.on_dialog(|_| DialogAnswer::Press("Discard".into()));
     app.press("Cancel")?;
     app.wait_for_gone("Save transaction", GONE)?;
-    app.conversation_home()?;
-    let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
-    assert!(
-        !repository::accounts(&db)
-            .unwrap()
-            .iter()
-            .any(|a| a.name() == "Unsaved account")
-    );
+    assert_eq!(stored(dir.path()), original);
     Ok(())
 }
 
 #[test]
 fn edited_date_is_reachable_from_calendar_and_delete_can_be_undone() -> Result<(), String> {
     let dir = tempfile::tempdir().unwrap();
-    let (mut app, _) = start_legacy_in(Some(dir.path()), Vec::new(), None);
-    first_expense(&mut app)?;
+    seed_expense(dir.path(), false);
+    let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
     app.press("label:/^Lunch shop, −¥31.50/")?;
+    app.press("text:Edit")?;
     let previous = today().plus_days(-1);
     app.press("Date")?;
     app.press("Yesterday")?;
@@ -133,7 +150,6 @@ fn edited_date_is_reachable_from_calendar_and_delete_can_be_undone() -> Result<(
     app.type_text("label:Amount", "42.25")?;
     app.press("Save transaction")?;
     app.wait_for_gone("Save transaction", GONE)?;
-    app.conversation_home()?;
     assert!(!app.shows("label:/^Lunch shop, /"));
     assert_eq!(stored(dir.path())[0].at.date(), previous.0);
     app.press("label:Records")?;
@@ -145,7 +161,8 @@ fn edited_date_is_reachable_from_calendar_and_delete_can_be_undone() -> Result<(
     app.press(&format!("label:{}", previous.0.strftime("%A, %B %-d")))?;
     app.wait_for("All days")?;
     app.press("label:/^Lunch shop, −¥42.25/")?;
-    app.press("Details")?;
+    app.wait_for("text:Details")?;
+    assert!(!app.shows("label:Amount"));
     app.on_dialog(|_| DialogAnswer::Press("Delete transaction".into()));
     app.press("Delete transaction")?;
     app.wait_for("Undo")?;
@@ -160,9 +177,10 @@ fn edited_date_is_reachable_from_calendar_and_delete_can_be_undone() -> Result<(
 fn delete_is_visible_above_the_keyboard_and_cancel_keeps_unsaved_changes() -> Result<(), String> {
     use nsh_core::geometry::{Points, Size};
     let dir = tempfile::tempdir().unwrap();
-    let (mut app, _) = start_legacy_in(Some(dir.path()), Vec::new(), None);
-    first_expense(&mut app)?;
+    seed_expense(dir.path(), false);
+    let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
     app.press("label:/^Lunch shop, −¥31.50/")?;
+    app.press("text:Edit")?;
     app.set_viewport(Size::new(Points(360.0), Points(640.0)))?;
     app.set_environment("large text with keyboard", |env| {
         env.font_scale = 1.3;
@@ -195,7 +213,6 @@ fn delete_is_visible_above_the_keyboard_and_cancel_keeps_unsaved_changes() -> Re
     })?;
     app.press("Save transaction")?;
     app.wait_for_gone("Save transaction", GONE)?;
-    app.conversation_home()?;
     assert_eq!(stored(dir.path())[0].postings[0].amount.abs(), 4225);
     Ok(())
 }
@@ -203,12 +220,13 @@ fn delete_is_visible_above_the_keyboard_and_cancel_keeps_unsaved_changes() -> Re
 #[test]
 fn failed_delete_and_failed_undo_can_retry_without_partial_postings() -> Result<(), String> {
     let dir = tempfile::tempdir().unwrap();
-    let (mut app, _) = start_legacy_in(Some(dir.path()), Vec::new(), None);
-    first_expense(&mut app)?;
+    seed_expense(dir.path(), false);
+    let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
     let original = stored(dir.path());
     let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
     db.execute_batch("CREATE TRIGGER reject_delete BEFORE DELETE ON finance_postings WHEN OLD.position=1 BEGIN SELECT RAISE(ABORT,'full disk'); END;").unwrap();
     app.press("label:/^Lunch shop, −¥31.50/")?;
+    app.press("text:Edit")?;
     app.on_dialog(|_| DialogAnswer::Press("Delete transaction".into()));
     app.press("id:task-header >> label:Delete transaction")?;
     app.wait_for("Could not delete this record. Please try again.")?;
@@ -232,10 +250,11 @@ fn failed_delete_and_failed_undo_can_retry_without_partial_postings() -> Result<
 #[test]
 fn undo_refuses_to_overwrite_a_newer_transaction_with_the_same_identity() -> Result<(), String> {
     let dir = tempfile::tempdir().unwrap();
-    let (mut app, _) = start_legacy_in(Some(dir.path()), Vec::new(), None);
-    first_expense(&mut app)?;
+    seed_expense(dir.path(), false);
+    let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
     let mut newer = stored(dir.path())[0].clone();
     app.press("label:/^Lunch shop, −¥31.50/")?;
+    app.press("text:Edit")?;
     app.on_dialog(|_| DialogAnswer::Press("Delete transaction".into()));
     app.press("id:task-header >> label:Delete transaction")?;
     app.wait_for("Transaction deleted")?;
@@ -253,7 +272,7 @@ fn unreadable_database_blocks_capture_instead_of_saving_to_memory() -> Result<()
     let dir = tempfile::tempdir().unwrap();
     // First find the runtime's private data directory, then replace the DB with
     // known invalid bytes while it is closed. Startup must preserve those bytes.
-    let (app, _) = start_legacy_in(Some(dir.path()), Vec::new(), None);
+    let (app, _) = start_in(Some(dir.path()), Vec::new(), None);
     let path = database_in(dir.path());
     drop(app);
     std::fs::write(&path, b"not a SQLite database").unwrap();
@@ -270,37 +289,29 @@ fn unreadable_database_blocks_capture_instead_of_saving_to_memory() -> Result<()
 #[test]
 fn failed_save_keeps_editor_open_and_retry_writes_exactly_once() -> Result<(), String> {
     let dir = tempfile::tempdir().unwrap();
-    let (mut app, _) = start_legacy_in(Some(dir.path()), Vec::new(), None);
+    seed_expense(dir.path(), false);
+    let original = stored(dir.path());
+    let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
     let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
     db.execute_batch("CREATE TRIGGER reject_second_posting BEFORE INSERT ON finance_postings WHEN NEW.position = 1 BEGIN SELECT RAISE(ABORT, 'simulated full disk'); END;").unwrap();
-    open_new(&mut app)?;
+    open_expense(&mut app)?;
+    app.clear("label:Amount")?;
     app.type_text("label:Amount", "12.34")?;
-    app.press("Account")?;
-    app.press("Add account")?;
-    app.type_text("label:Account name", "Retry wallet")?;
-    app.press("Done")?;
     app.press("Save transaction")?;
     app.wait_for("Could not save changes. Check device storage and try again.")?;
     assert!(app.shows("Save transaction"));
-    assert!(stored(dir.path()).is_empty());
-    assert!(
-        !repository::accounts(&db)
-            .unwrap()
-            .iter()
-            .any(|a| a.name() == "Retry wallet")
-    );
-    let count: i64 = db
-        .query_row("SELECT COUNT(*) FROM finance_postings", [], |r| r.get(0))
-        .unwrap();
-    assert_eq!(count, 0);
+    assert_eq!(stored(dir.path()), original);
     db.execute_batch("DROP TRIGGER reject_second_posting;")
         .unwrap();
     app.press("Save transaction")?;
     app.wait_for_gone("Save transaction", GONE)?;
-    app.conversation_home()?;
     let entries = stored(dir.path());
     assert_eq!(entries.len(), 1);
     assert_eq!(entries[0].postings.len(), 2);
+    assert_eq!(
+        entries[0].amount_in(&Account::parse("资产:Cash").unwrap()),
+        -1234
+    );
     assert_eq!(entries[0].validate(), Ok(()));
     Ok(())
 }

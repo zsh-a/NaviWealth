@@ -1,10 +1,12 @@
 //! Field-level provenance and explicit acceptance of a proposed funding account.
-use super::*;
 use crate::{
-    domain::capture::Record,
+    data::capture,
+    domain::capture::{Draft, Record, Status},
     domain::capture_evidence::{EvidenceSource, FieldEvidence},
-    i18n::catalog::copy,
+    i18n::{catalog::copy, s},
+    ui::{Btn, Type, Typo, color},
 };
+use nsh_core::prelude::*;
 
 fn source_label(source: &EvidenceSource) -> &'static str {
     match source {

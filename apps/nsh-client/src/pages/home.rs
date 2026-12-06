@@ -10,20 +10,15 @@ use nsh_core::{
 };
 
 use super::{
-    capture::capture_editor,
     dock::{self, tab_index, tab_name},
-    finance::finance_editor,
     parts::status_bar,
     records::records_tab,
     records_jump::jump_sheet,
-    today::{body_overview, garmin_sheet, setup_sheet, today_tab, weight_editor},
+    today::{body_overview, garmin_sheet, today_tab, weight_editor},
     week_review::review_tab,
 };
 use crate::{
-    data::{
-        clock,
-        incoming::{self, Opened},
-    },
+    data::incoming::{self, Opened},
     domain::meal::Day,
     i18n::s,
     nav::{self, Route, Tab},
@@ -51,9 +46,6 @@ pub(crate) fn dock_top_inset() -> f32 {
 /// The sheets the home owns, for its tabs to open (context).
 #[derive(Clone, Copy)]
 pub struct Sheets {
-    pub capture: Signal<bool>,
-    pub capture_draft: Signal<Option<String>>,
-    pub setup: Signal<bool>,
     /// The day whose weight the editor shows.
     pub weight: Signal<Option<Day>>,
     /// Today opens an overview before editing an individual day's weight.
@@ -73,9 +65,7 @@ pub struct Sheets {
 impl Sheets {
     /// Whether a home sheet is showing (tracked); it may hold unsaved input.
     pub(super) fn any_open(&self) -> bool {
-        self.capture.get()
-            || self.setup.get()
-            || self.weight.with(Option::is_some)
+        self.weight.with(Option::is_some)
             || self.body.with(Option::is_some)
             || self.finance.with(Option::is_some)
             || self.garmin.with(Option::is_some)
@@ -88,14 +78,6 @@ impl Sheets {
     pub fn get() -> Self {
         use_context::<Sheets>().expect("the home provides its sheets")
     }
-
-    /// A new meal by hand, today.
-    pub fn manual(self) {
-        nav::push(Route::NewMeal {
-            day: clock::today(),
-            capture: None,
-        });
-    }
 }
 
 /// Shows what another app shared. A statement opens its review at once;
@@ -103,7 +85,6 @@ impl Sheets {
 /// show on the home, so they wait until no page or home sheet covers it:
 /// nothing unsaved is closed and every notice is seen.
 fn open_shared(sheets: Sheets) {
-    let legacy = use_context::<crate::LegacyCaptureMode>().is_some();
     effect(move || {
         let Some(opened) = incoming::request() else {
             return;
@@ -116,11 +97,6 @@ fn open_shared(sheets: Sheets) {
             match opened {
                 Opened::Statement => nav::push(Route::StatementImport),
                 Opened::Capture(id) => {
-                    if legacy {
-                        sheets.capture_draft.set(Some(id));
-                        sheets.capture.set(true);
-                        return;
-                    }
                     if let Err(problem) = crate::data::assistant::open_capture_session(&id) {
                         show_toast(problem, None);
                     }
@@ -134,31 +110,18 @@ fn open_shared(sheets: Sheets) {
 
 pub fn home_page() -> NavPage {
     let sheets = Sheets {
-        capture: signal(false),
-        capture_draft: signal(None),
-        setup: signal(false),
         weight: signal(None),
         body: signal(None),
-        finance: signal(None),
+        finance: crate::pages::finance::record_signal(),
         garmin: signal(None),
         jump: signal(false),
         jump_to: signal(None),
         jump_transactions: signal(None),
     };
     provide_context(sheets);
-    let flights = super::capture::flight::provide();
     open_shared(sheets);
-    // Keep the departing editor's budget until its native host unmounts;
-    // setting weight=None alone must not expand it during the exit slide.
-    let body_editing = signal(false);
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
-    crate::preview::home_opened(
-        sheets.capture,
-        sheets.capture_draft,
-        sheets.jump,
-        sheets.jump_to,
-        sheets.finance,
-    );
+    crate::preview::home_opened(sheets.jump, sheets.jump_to, sheets.finance);
     nav_page()
         .title(|| SharedString::from(tab_name(nav::tab())))
         .header_visible(false)
@@ -172,8 +135,7 @@ pub fn home_page() -> NavPage {
                 .child(pane(Tab::Records, records_tab()))
                 .child(pane(Tab::Assets, super::assets::assets_tab()))
                 .child(pane(Tab::Review, review_tab()))
-                .child(dock::dock(sheets, flights.tabs))
-                .child(super::capture::flight::layer(flights))
+                .child(dock::dock(sheets))
                 .child(
                     view()
                         .absolute()
@@ -181,8 +143,11 @@ pub fn home_page() -> NavPage {
                         .pointer_events(PointerEvents::BoxNone)
                         .style_when(
                             move || {
-                                sheets.capture.get()
-                                    || sheets.finance.get().is_some()
+                                #[cfg(feature = "extensions")]
+                                if crate::ui::ext_view::event_sheet_open() {
+                                    return true;
+                                }
+                                sheets.finance.get().is_some()
                                     || sheets.body.get().is_some()
                                     || sheets.weight.get().is_some()
                             },
@@ -190,39 +155,7 @@ pub fn home_page() -> NavPage {
                         )
                         .child(toast_host(|| dock_top_inset() + 12.0)),
                 )
-                .child(capture_editor(sheets))
-                .child(setup_sheet(sheets))
-                .child(finance_editor(sheets.finance))
-                .child(task_host_with_keyboard(
-                    move || sheets.weight.get().is_some() || sheets.body.get().is_some(),
-                    move || {
-                        sheets.weight.set(None);
-                        sheets.body.set(None);
-                    },
-                    move || body_editing.get(),
-                    move || {
-                        retained(
-                            move || {
-                                sheets
-                                    .weight
-                                    .get()
-                                    .map(BodyPanel::Edit)
-                                    .or_else(|| sheets.body.get().map(BodyPanel::Overview))
-                            },
-                            move |panel| match panel {
-                                BodyPanel::Edit(_) => {
-                                    body_editing.set(true);
-                                    weight_editor(sheets.weight, sheets.body).into_element()
-                                }
-                                BodyPanel::Overview(day) => {
-                                    body_editing.set(false);
-                                    body_overview(day).into_element()
-                                }
-                            },
-                        )
-                        .into_element()
-                    },
-                ))
+                .child(body_sheet(sheets.body, sheets.weight))
                 .child(bottom_sheet(
                     move || sheets.garmin.with(Option::is_some),
                     move || sheets.garmin.set(None),
@@ -234,6 +167,44 @@ pub fn home_page() -> NavPage {
                     jump_sheet(sheets),
                 )),
         )
+}
+
+/// Read-first exact-day body details and their explicit edit share one native host.
+pub(in crate::pages) fn body_sheet(
+    body: Signal<Option<Day>>,
+    weight: Signal<Option<Day>>,
+) -> impl IntoElement {
+    // Keep the departing editor's keyboard budget until the native exit completes.
+    let editing = signal(false);
+    task_host_with_keyboard(
+        move || weight.get().is_some() || body.get().is_some(),
+        move || {
+            weight.set(None);
+            body.set(None);
+        },
+        move || editing.get(),
+        move || {
+            retained(
+                move || {
+                    weight
+                        .get()
+                        .map(BodyPanel::Edit)
+                        .or_else(|| body.get().map(BodyPanel::Overview))
+                },
+                move |panel| match panel {
+                    BodyPanel::Edit(_) => {
+                        editing.set(true);
+                        weight_editor(weight, body).into_element()
+                    }
+                    BodyPanel::Overview(day) => {
+                        editing.set(false);
+                        body_overview(day, body, weight).into_element()
+                    }
+                },
+            )
+            .into_element()
+        },
+    )
 }
 
 /// A tab's content, laid out only while it is chosen. Content scrolls

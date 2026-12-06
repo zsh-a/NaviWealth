@@ -1,4 +1,4 @@
-//! Logging, correcting or deleting a day's weight, in a sheet.
+//! Correcting or deleting an existing day's weight, in a sheet.
 
 use std::rc::Rc;
 
@@ -91,20 +91,17 @@ fn scale_details(day: Day, typed: impl Fn() -> Option<f64> + Copy + 'static) -> 
     )
 }
 
-/// Logs or corrects `day`'s weight; deletes it with Undo.
+/// Corrects an existing day's weight; deletes it with Undo.
 pub fn weight_editor(open: Signal<Option<Day>>, overview: Signal<Option<Day>>) -> impl IntoElement {
     retained(
-        move || open.get(),
+        move || open.get().filter(|day| weights::on(*day).is_some()),
         move |day| editor(day, open, overview).into_element(),
     )
 }
 
 fn editor(day: Day, open: Signal<Option<Day>>, overview: Signal<Option<Day>>) -> impl IntoElement {
-    let existing = weights::on(day);
-    let start = existing
-        .or_else(|| weights::latest_until(day))
-        .map(|entry| field_number(entry.kg))
-        .unwrap_or_default();
+    let existing = weights::on(day).expect("only saved weights open the editor");
+    let start = field_number(existing.kg);
     let initial = stored(start.clone());
     let value = signal(start);
     let asking = signal(false);
@@ -130,7 +127,7 @@ fn editor(day: Day, open: Signal<Option<Day>>, overview: Signal<Option<Day>>) ->
     let save = move || {
         attempted.set(true);
         if let Some(kg) = untracked(parsed).filter(|kg| valid_kg(*kg)) {
-            if weights::set(day, kg) {
+            if weights::on(day).is_some() && weights::set(day, kg) {
                 open.set(None);
             } else {
                 write_error.set(Some(s().error_transaction_storage));
@@ -212,39 +209,9 @@ fn editor(day: Day, open: Signal<Option<Day>>, overview: Signal<Option<Day>>) ->
                     }
                 })
         }));
-    let actions = view()
-        .flex_row()
-        .style_when(|| font_scale() > 1.2, |s| s.flex_col())
-        .gap_3()
-        .child(existing.map(|_| {
-            Btn::new(Variant::Danger)
-                .label(|| s().delete_weight.into())
-                .on_press(move || {
-                    if let Some(removed) = weights::remove(day) {
-                        close(true);
-                        show_toast(
-                            s().weight_deleted,
-                            Some((
-                                s().undo.into(),
-                                Rc::new(move || {
-                                    undo_weight(removed);
-                                }),
-                            )),
-                        );
-                    } else {
-                        write_error.set(Some(s().error_transaction_delete));
-                    }
-                })
-                .flex_1()
-                .style_when(|| font_scale() > 1.2, |s| s.flex_grow(0.0).basis(auto()))
-        }))
-        .child(
-            Btn::primary()
-                .label(|| s().save_weight.into())
-                .on_press(save)
-                .flex_1()
-                .style_when(|| font_scale() > 1.2, |s| s.flex_grow(0.0).basis(auto())),
-        );
+    let actions = Btn::primary()
+        .label(|| s().save_weight.into())
+        .on_press(save);
     task_sheet(
         move || open.get().is_some(),
         move || leave(false),
@@ -254,7 +221,7 @@ fn editor(day: Day, open: Signal<Option<Day>>, overview: Signal<Option<Day>>) ->
     )
 }
 
-fn undo_weight(weight: crate::domain::weight::Weight) {
+pub(super) fn undo_weight(weight: crate::domain::weight::Weight) {
     match weights::restore_removed(weight) {
         Ok(true) => {}
         Ok(false) => show_toast(

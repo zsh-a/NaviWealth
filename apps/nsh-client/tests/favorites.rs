@@ -1,5 +1,5 @@
 //! Favorites: saving a meal, logging it again with one tap (and Undo),
-//! removing it in Edit (and Undo), and keeping it across a restart and the
+//! removing it from the conversation menu (and Undo), and keeping it across a restart and the
 //! deletion of the meal it came from.
 
 mod common;
@@ -7,7 +7,15 @@ mod common;
 use common::*;
 
 const TILE: &str = "id:favorites >> label:Tomato pasta, 300 kcal";
-const OPEN: &str = "label:New entry";
+const OPEN: &str = "label:Conversation";
+
+fn open_favorites(app: &mut Headless) -> Result<(), String> {
+    app.press(OPEN)?;
+    app.press("label:Add to conversation")?;
+    app.press("text:Favorite meals")?;
+    app.wait_for("text:Favorites")?;
+    Ok(())
+}
 
 fn stored_favorites(dir: &Path) -> Vec<Value> {
     let connection = rusqlite::Connection::open(database_in(dir)).expect("the database opens");
@@ -23,7 +31,7 @@ fn stored_favorites(dir: &Path) -> Vec<Value> {
 fn save_pasta(app: &mut Headless) -> Result<(), String> {
     app.wait_for("text:300")?;
     app.press("Tomato pasta")?;
-    app.wait_for("Edit meal")?;
+    app.wait_for("text:Nutrition")?;
     app.press("label:Save as favorite")?;
     app.wait_for("label:Remove from favorites")?;
     Ok(())
@@ -32,7 +40,7 @@ fn save_pasta(app: &mut Headless) -> Result<(), String> {
 #[test]
 fn a_favorite_outlives_its_meal_and_logs_with_one_tap() -> Result<(), String> {
     let dir = tempfile::tempdir().unwrap();
-    let (mut app, _) = start_legacy_in(Some(dir.path()), pasta_today(), None);
+    let (mut app, _) = start_in(Some(dir.path()), pasta_today(), None);
     save_pasta(&mut app)?;
     let kept = stored_favorites(dir.path());
     assert_eq!(kept.len(), 1);
@@ -43,11 +51,12 @@ fn a_favorite_outlives_its_meal_and_logs_with_one_tap() -> Result<(), String> {
     app.press("label:Delete meal")?;
     app.wait_for("Nothing recorded today")?;
 
-    app.press(OPEN)?;
+    open_favorites(&mut app)?;
     app.wait_for("text:Favorites")?;
     app.wait_for("text:Edit")?;
     app.press(TILE)?;
     app.wait_for("Logged Tomato pasta")?;
+    app.conversation_home()?;
     app.wait_for("text:1 meal")?;
     let meals = stored_meals(dir.path());
     assert_eq!(meals.len(), 1);
@@ -64,8 +73,8 @@ fn a_favorite_outlives_its_meal_and_logs_with_one_tap() -> Result<(), String> {
     assert!(stored_meals(dir.path()).is_empty());
     drop(app);
 
-    let (mut app, _) = start_legacy_in(Some(dir.path()), Vec::new(), None);
-    app.press(OPEN)?;
+    let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
+    open_favorites(&mut app)?;
     app.wait_for(TILE)?;
     Ok(())
 }
@@ -73,12 +82,12 @@ fn a_favorite_outlives_its_meal_and_logs_with_one_tap() -> Result<(), String> {
 #[test]
 fn edit_removes_a_favorite_with_undo_and_no_long_press() -> Result<(), String> {
     let dir = tempfile::tempdir().unwrap();
-    let (mut app, _) = start_legacy_in(Some(dir.path()), pasta_today(), None);
+    let (mut app, _) = start_in(Some(dir.path()), pasta_today(), None);
     save_pasta(&mut app)?;
-    app.press("label:Back")?;
+    app.press("task-sheet >> label:Close")?;
     app.wait_for(OPEN)?;
 
-    app.press(OPEN)?;
+    open_favorites(&mut app)?;
     app.wait_for(TILE)?;
     assert!(!app.shows("text:Tap to log · Hold for more"));
     app.press("text:Edit")?;
@@ -98,7 +107,7 @@ fn edit_removes_a_favorite_with_undo_and_no_long_press() -> Result<(), String> {
 #[test]
 fn a_favorite_can_be_removed_from_its_meal() -> Result<(), String> {
     let dir = tempfile::tempdir().unwrap();
-    let (mut app, _) = start_legacy_in(Some(dir.path()), pasta_today(), None);
+    let (mut app, _) = start_in(Some(dir.path()), pasta_today(), None);
     save_pasta(&mut app)?;
     app.press("label:Remove from favorites")?;
     app.wait_for("label:Save as favorite")?;
@@ -109,7 +118,7 @@ fn a_favorite_can_be_removed_from_its_meal() -> Result<(), String> {
 #[test]
 fn failed_favorite_writes_preserve_the_bookmark_and_allow_retry() -> Result<(), String> {
     let dir = tempfile::tempdir().unwrap();
-    let (mut app, _) = start_legacy_in(Some(dir.path()), pasta_today(), None);
+    let (mut app, _) = start_in(Some(dir.path()), pasta_today(), None);
     let dialogs = storage_dialogs(&mut app);
     let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
     db.execute_batch("CREATE TRIGGER reject_favorite BEFORE INSERT ON saved_meals BEGIN SELECT RAISE(ABORT,'full disk'); END;").unwrap();
@@ -136,14 +145,14 @@ fn failed_favorite_writes_preserve_the_bookmark_and_allow_retry() -> Result<(), 
 #[test]
 fn logging_a_favorite_rolls_back_the_meal_when_last_use_cannot_commit() -> Result<(), String> {
     let dir = tempfile::tempdir().unwrap();
-    let (mut app, _) = start_legacy_in(Some(dir.path()), pasta_today(), None);
+    let (mut app, _) = start_in(Some(dir.path()), pasta_today(), None);
     save_pasta(&mut app)?;
     let before = stored_favorites(dir.path());
-    app.press("label:Back")?;
+    app.press("task-sheet >> label:Close")?;
     let dialogs = storage_dialogs(&mut app);
     let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
     db.execute_batch("CREATE TRIGGER reject_last_use BEFORE UPDATE ON saved_meals BEGIN SELECT RAISE(ABORT,'full disk'); END;").unwrap();
-    app.press(OPEN)?;
+    open_favorites(&mut app)?;
     app.press(TILE)?;
     assert_eq!(dialogs.load(std::sync::atomic::Ordering::Relaxed), 1);
     assert_eq!(stored_meals(dir.path()).len(), 1);
@@ -152,6 +161,7 @@ fn logging_a_favorite_rolls_back_the_meal_when_last_use_cannot_commit() -> Resul
     db.execute_batch("DROP TRIGGER reject_last_use").unwrap();
     app.press(TILE)?;
     app.wait_for("Logged Tomato pasta")?;
+    app.conversation_home()?;
     app.wait_for("text:2 meals")?;
     assert_eq!(stored_meals(dir.path()).len(), 2);
     Ok(())

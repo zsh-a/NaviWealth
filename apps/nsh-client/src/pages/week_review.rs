@@ -44,7 +44,58 @@ pub(super) fn locate(day: Day) {
     global::<RequestedWeek>().set(RequestedWeek(Some(day)));
 }
 
+/// Review also includes dated balance checks and positions which need not
+/// create a transaction in the Records timeline.
+pub(super) fn has_review_data() -> bool {
+    super::records::has_records()
+        || !finance::checks_snapshot().is_empty()
+        || !finance::holdings_snapshot().trades.is_empty()
+}
+
 /// The Review tab's content.
+fn extension_review(days: Memo<Vec<Day>>, before: Memo<Vec<Day>>) -> Option<AnyElement> {
+    #[cfg(feature = "extensions")]
+    return Some(
+        dynamic(move || {
+            let days = days.get();
+            let before = before.get();
+            let Some((&from, &last)) = days.first().zip(days.last()) else {
+                return view().into_element();
+            };
+            let Some((&previous_from, &previous_to)) = before.first().zip(before.last()) else {
+                return view().into_element();
+            };
+            let to = Day(last.0.min(clock::today().0));
+            if from > to {
+                return view().into_element();
+            }
+            view()
+                .gap_4()
+                .child(crate::ui::ext_view::event_review(
+                    from,
+                    to,
+                    previous_from,
+                    previous_to,
+                ))
+                .child(crate::ui::ext_view::mounted_slot(
+                    navi_extensions::Slot::ReviewSections,
+                    move || navi_extensions::Scope::Review {
+                        from: from.to_string(),
+                        to: to.to_string(),
+                    },
+                    None,
+                ))
+                .into_element()
+        })
+        .into_element(),
+    );
+    #[cfg(not(feature = "extensions"))]
+    {
+        let _ = (days, before);
+        None
+    }
+}
+
 pub fn review_tab() -> impl IntoElement {
     let period = signal(Period::Week);
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
@@ -130,8 +181,11 @@ pub fn review_tab() -> impl IntoElement {
                                 .text_color(color::INK)
                                 .role(AccessibilityRole::Header),
                         )
+                        .child(crate::ui::feedback::offline_notice())
                         .child(super::review_v5::period_tabs(period, back))
-                        .child(super::review_v5::figures(days, selected_currency))
+                        .child(when(has_review_data, move || {
+                            super::review_v5::figures(days, selected_currency)
+                        }))
                         .child(super::review_reading::reading_section(
                             period,
                             back,
@@ -140,7 +194,12 @@ pub fn review_tab() -> impl IntoElement {
                             selected_currency,
                         ))
                         .child(super::review_reading::ask_bar(days))
-                        .child(super::review_v5::domains(period, days, selected_currency))
+                        .child(when(has_review_data, move || {
+                            view()
+                                .gap_5()
+                                .child(super::review_v5::domains(period, days, selected_currency))
+                                .children(extension_review(days, before))
+                        }))
                         // Closing reflection note.
                         .child(super::review_note::note_editor(days)),
                 ),

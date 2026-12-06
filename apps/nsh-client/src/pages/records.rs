@@ -49,6 +49,8 @@ enum Filter {
     Meals,
     Body,
     Transactions,
+    #[cfg(feature = "extensions")]
+    Events,
 }
 
 /// One row of a day.
@@ -56,6 +58,21 @@ enum Filter {
 enum Entry {
     Meal(Rc<Meal>),
     Transaction(Rc<Transaction>),
+    #[cfg(feature = "extensions")]
+    Event(Rc<crate::data::extensions::EventRecord>),
+}
+
+impl Filter {
+    fn accepts(self, entry: &Entry) -> bool {
+        match (self, entry) {
+            (Self::All, _)
+            | (Self::Meals, Entry::Meal(_))
+            | (Self::Transactions, Entry::Transaction(_)) => true,
+            #[cfg(feature = "extensions")]
+            (Self::Events, Entry::Event(_)) => true,
+            _ => false,
+        }
+    }
 }
 
 /// A day with entries, newest entry first.
@@ -83,6 +100,27 @@ struct DayHeader {
 }
 
 impl DayRecords {
+    fn empty(day: Day) -> Self {
+        Self {
+            day,
+            kcal: 0.0,
+            meals: 0,
+            weight: None,
+            garmin: None,
+            spending: None,
+            foreign_spending: Vec::new(),
+            entries: Vec::new(),
+        }
+    }
+
+    fn matches(&self, filter: Filter, weights_only: bool) -> bool {
+        match filter {
+            Filter::All => true,
+            Filter::Body => self.weight.is_some() || (!weights_only && self.garmin.is_some()),
+            _ => self.entries.iter().any(|e| filter.accepts(e)),
+        }
+    }
+
     fn header(&self, filter: Filter, focused: bool) -> DayHeader {
         let money = matches!(filter, Filter::All | Filter::Transactions);
         let meals = matches!(filter, Filter::All | Filter::Meals);
@@ -102,6 +140,19 @@ impl DayRecords {
     }
 }
 
+/// Whether the timeline has any confirmed data, across enabled record kinds.
+pub(super) fn has_records() -> bool {
+    #[cfg(feature = "extensions")]
+    let has_events = !crate::data::extensions::events().is_empty();
+    #[cfg(not(feature = "extensions"))]
+    let has_events = false;
+    !meals::all().is_empty()
+        || !weights::all().is_empty()
+        || !finance::transactions_snapshot().is_empty()
+        || garmin::all().iter().any(|(_, summary)| !summary.is_empty())
+        || has_events
+}
+
 pub fn records_tab() -> impl IntoElement {
     let filter = signal(Filter::All);
     let weights_only = signal(false);
@@ -109,13 +160,23 @@ pub fn records_tab() -> impl IntoElement {
     let search_open = signal(false);
     let query = signal(String::new());
     let days = computed(move || {
-        group(
+        let grouped = group(
             meals::all(),
             weights::all(),
             garmin::all(),
             finance::transactions(),
             &clock::zone(),
-        )
+        );
+        #[cfg(feature = "extensions")]
+        let grouped =
+            data::merge_events(grouped, crate::data::extensions::events(), &clock::zone());
+        grouped
+    });
+    #[cfg(feature = "extensions")]
+    effect(move || {
+        if !crate::data::extensions::has_event_kinds() && filter.get() == Filter::Events {
+            filter.set(Filter::All);
+        }
     });
     let has_both_body_sources = computed(move || {
         days.with(|all| {
@@ -150,6 +211,11 @@ pub fn records_tab() -> impl IntoElement {
                                     || t.postings.iter().any(|p| {
                                         p.account.as_str().to_lowercase().contains(&needle)
                                     })
+                            }
+                            #[cfg(feature = "extensions")]
+                            Entry::Event(e) => {
+                                e.name.to_lowercase().contains(&needle)
+                                    || e.extension_name.to_lowercase().contains(&needle)
                             }
                         })
                         .cloned()
@@ -326,6 +392,7 @@ pub fn records_tab() -> impl IntoElement {
                             },
                         )),
                 )
+                .child(crate::ui::feedback::offline_notice())
                 .child(
                     when(
                         move || focus.get().is_some(),
@@ -334,19 +401,33 @@ pub fn records_tab() -> impl IntoElement {
                     .otherwise(move || {
                         view()
                             .gap_3()
-                            .child(segmented(
-                                vec![
+                            .child(dynamic(move || {
+                                let segments = vec![
                                     Segment::new(Filter::All, || s().all_records.into()),
                                     Segment::new(Filter::Transactions, || s().transactions.into()),
                                     Segment::new(Filter::Meals, || s().meals.into()),
                                     Segment::new(Filter::Body, || copy("Body", "身体").into()),
-                                ],
-                                move || filter.get(),
-                                move |f| {
-                                    expanded.update(BTreeSet::clear);
-                                    filter.set(f);
-                                },
-                            ))
+                                ];
+                                #[cfg(feature = "extensions")]
+                                let segments = {
+                                    let mut segments = segments;
+                                    if crate::data::extensions::has_event_kinds() {
+                                        segments.push(Segment::new(Filter::Events, || {
+                                            copy("Events", "事件").into()
+                                        }));
+                                    }
+                                    segments
+                                };
+                                segmented(
+                                    segments,
+                                    move || filter.get(),
+                                    move |f| {
+                                        expanded.update(BTreeSet::clear);
+                                        filter.set(f);
+                                    },
+                                )
+                                .into_element()
+                            }))
                             .child(when(
                                 move || filter.get() == Filter::Body && has_both_body_sources.get(),
                                 move || {
@@ -372,21 +453,13 @@ pub fn records_tab() -> impl IntoElement {
                     when(
                         move || timeline.with(|t| t.rows.is_empty()),
                         move || {
-                            let legacy = use_context::<crate::LegacyCaptureMode>().is_some();
                             // The header's 导入账单 already names the import path;
                             // the empty state offers the one universal entry.
-                            empty_state(Icon::List, || s().no_records.into()).action(
-                                Btn::primary()
-                                    .label(|| s().new_entry.into())
-                                    .on_press(move || {
-                                        if legacy {
-                                            sheets.capture_draft.set(None);
-                                            sheets.capture.set(true);
-                                        } else {
-                                            crate::nav::push(crate::nav::Route::Assistant);
-                                        }
-                                    }),
-                            )
+                            crate::ui::surface::card().child(empty_state(Icon::List, || s().no_records.into())
+                                .body(|| copy("Meals, spending, body metrics and events appear here in order. You can also import a statement.", "餐食、支出、身体指标与事件会按时间显示在这里，也可以导入账单。").into())
+                                .action(view().gap_2().w_full()
+                                    .child(Btn::primary().label(|| s().new_entry.into()).on_press(|| crate::nav::push(crate::nav::Route::Assistant)))
+                                    .child(Btn::secondary().label(|| crate::i18n::statement_import::title().into()).on_press(|| crate::nav::push(crate::nav::Route::StatementImport)))))
                         },
                     )
                     .otherwise(move || {
@@ -462,19 +535,13 @@ fn focus_bar(
     days: Memo<Vec<DayRecords>>,
 ) -> impl IntoElement {
     // Days are newest first: the next index is the earlier day.
-    let matches_filter = |r: &DayRecords, f: Filter| match f {
-        Filter::All => true,
-        Filter::Transactions => r.entries.iter().any(|e| matches!(e, Entry::Transaction(_))),
-        Filter::Meals => r.meals > 0,
-        Filter::Body => r.weight.is_some() || r.garmin.is_some(),
-    };
     let step = move |earlier: bool| {
         let day = focus.get()?;
         let active_filter = filter.get();
         days.with(|d| {
             let matching: Vec<Day> = d
                 .iter()
-                .filter(|r| r.day == day || matches_filter(r, active_filter))
+                .filter(|r| r.day == day || r.matches(active_filter, false))
                 .map(|r| r.day)
                 .collect();
             let at = matching.iter().position(|d| *d == day)?;
@@ -537,7 +604,7 @@ fn day_header(records: &DayHeader) -> impl IntoElement + use<> {
         .map(|kcal| format!("{} {}", format::kcal(kcal), s().kcal));
     let weight = records.weight.map(|w| {
         button()
-            .on_press(move || sheets.weight.set(Some(w.day)))
+            .on_press(move || sheets.body.set(Some(w.day)))
             .flex_row()
             .items_center()
             .gap(px(4.0))
@@ -555,7 +622,7 @@ fn day_header(records: &DayHeader) -> impl IntoElement + use<> {
             .accessibility_label({
                 let label = format!(
                     "{}, {}, {} kg",
-                    s().edit_weight,
+                    s().body_metrics,
                     s().long_date(w.day),
                     s().kg(w.kg)
                 );

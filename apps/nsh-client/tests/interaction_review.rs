@@ -29,6 +29,7 @@ fn seed(dir: &Path, later_messages: usize) -> Draft {
         transcript: vec![],
         status: Status::Ready,
         model: String::new(),
+        legacy_meal: None,
     };
     let mut messages = vec![
         json!({"id":"review-card", "role":"assistant", "text":"Your pending records", "capture_id":draft.id, "created_at_ms":1}),
@@ -192,7 +193,7 @@ fn favorite_meals_are_available_without_a_model_and_keep_unsent_text() -> Result
     let (mut app, _) = start_in(Some(dir.path()), pasta_today(), Some(network.clone()));
     app.press("Tomato pasta")?;
     app.press("label:Save as favorite")?;
-    app.press("label:Back")?;
+    app.press("task-sheet >> label:Close")?;
     app.press("label:Conversation")?;
     app.type_text("label:Message", "A note for later")?;
     app.press("label:Add to conversation")?;

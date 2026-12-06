@@ -9,7 +9,7 @@ use crate::{
     i18n::s,
     nav::{self, Route},
     ui::{
-        Btn, Icon, IconBtn, Type, Typo, Variant, color,
+        Btn, Icon, Type, Typo, Variant, color,
         field::note,
         surface::{hairline, row_button},
         toast::{show_toast, toast_view},
@@ -17,7 +17,6 @@ use crate::{
     },
 };
 pub(in crate::pages) use editor::trade_edit_editor;
-pub use editor::trade_editor;
 pub(crate) use list::closed_holdings;
 pub use list::{closed_page, section};
 use navi_finance::{
@@ -149,7 +148,6 @@ pub fn holding_page(id: &str) -> NavPage {
 
 pub(crate) fn holding_page_with_receipt(id: &str, initial_trade: Option<String>) -> NavPage {
     let id = stored(id.to_owned());
-    let trade = signal(None::<String>);
     let edit_trade = signal(None::<holdings::Trade>);
     let edit_holding = signal(false);
     let price = signal(false);
@@ -160,7 +158,7 @@ pub(crate) fn holding_page_with_receipt(id: &str, initial_trade: Option<String>)
     let from_receipt = initial_trade.is_some();
     let receipt = signal(initial_trade);
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
-    crate::preview::holding_detail_opened(trade, price);
+    crate::preview::holding_detail_opened(price);
     let security = move || {
         id.with(|id| {
             finance::holdings()
@@ -232,8 +230,6 @@ pub(crate) fn holding_page_with_receipt(id: &str, initial_trade: Option<String>)
                                             crate::ui::currency::unit_price(q.price, currency)
                                         });
                                     let unrealized = unrealized_display(&p, currency);
-                                    let stacked_grid =
-                                        || font_scale() > 1.2 || window().width.0 < 350.0;
                                     view()
                                         .gap_4()
                                         .pt_3()
@@ -242,6 +238,23 @@ pub(crate) fn holding_page_with_receipt(id: &str, initial_trade: Option<String>)
                                             currency,
                                             unrealized,
                                             &p,
+                                            (
+                                                sec.name.clone(),
+                                                match binding.as_ref() {
+                                                    Some(b) => format!(
+                                                        "{} · {} {}",
+                                                        b.symbol,
+                                                        holdings::format_units(p.quantity),
+                                                        s().quantity
+                                                    ),
+                                                    None => format!(
+                                                        "{} {}",
+                                                        holdings::format_units(p.quantity),
+                                                        s().quantity
+                                                    ),
+                                                },
+                                            ),
+                                            (p.quantity > 0).then_some(price),
                                             {
                                                 let name = sec.name.clone();
                                                 move || {
@@ -254,25 +267,14 @@ pub(crate) fn holding_page_with_receipt(id: &str, initial_trade: Option<String>)
                                         .child(
                                             (p.quantity > 0 || p.realized != 0 || p.dividends != 0)
                                                 .then(|| {
-                                                    view()
-                                                        .py_3()
-                                                        .gap_3()
-                                                        .border_t(px(crate::ui::surface::HAIRLINE))
-                                                        .border_b(px(crate::ui::surface::HAIRLINE))
-                                                        .border_color(color::LINE)
-                                                        .child((p.quantity > 0).then(|| {
-                                                            view()
-                                                        .flex_row()
-                                                        .gap_3()
-                                                        .style_when(stacked_grid, |s| {
-                                                            s.flex_col().gap_2()
-                                                        })
-                                                        .child(metric_cell(
-                                                            s().quantity,
+                                                    let mut rows = Vec::new();
+                                                    if p.quantity > 0 {
+                                                        rows.push((
+                                                            s().quantity.to_owned(),
                                                             holdings::format_units(p.quantity),
-                                                        ))
-                                                        .child(metric_cell(
-                                                            s().unit_cost,
+                                                        ));
+                                                        rows.push((
+                                                            s().unit_cost.to_owned(),
                                                             p.average()
                                                                 .map(|v| {
                                                                     crate::ui::currency::unit_price(
@@ -280,52 +282,37 @@ pub(crate) fn holding_page_with_receipt(id: &str, initial_trade: Option<String>)
                                                                     )
                                                                 })
                                                                 .unwrap_or_else(|| "—".into()),
-                                                        ))
-                                                        .child(metric_cell(
-                                                            s().holding_cost,
+                                                        ));
+                                                        rows.push((
+                                                            s().holding_cost.to_owned(),
                                                             crate::ui::currency::format(
                                                                 p.cost, currency,
                                                             ),
-                                                        ))
-                                                        }))
-                                                        .child(
-                                                            (p.realized != 0 || p.dividends != 0)
-                                                                .then(|| {
-                                                                    view()
-                                                                        .flex_row()
-                                                                        .gap_3()
-                                                                        .style_when(
-                                                                            stacked_grid,
-                                                                            |s| {
-                                                                                s.flex_col().gap_2()
-                                                                            },
-                                                                        )
-                                                                        .child(
-                                                                            (p.realized != 0).then(
-                                                                                || {
-                                                                                    metric_cell(
-                                                                    s().realized,
-                                                                    crate::ui::currency::signed(
-                                                                        p.realized, currency,
-                                                                    ),
-                                                                )
-                                                                                },
-                                                                            ),
-                                                                        )
-                                                                        .child(
-                                                                            (p.dividends != 0)
-                                                                                .then(|| {
-                                                                                    metric_cell(
-                                                                    s().dividends,
-                                                                    crate::ui::currency::format(
-                                                                        p.dividends,
-                                                                        currency,
-                                                                    ),
-                                                                )
-                                                                                }),
-                                                                        )
-                                                                }),
-                                                        )
+                                                        ));
+                                                    }
+                                                    if p.dividends != 0 {
+                                                        rows.push((
+                                                            s().dividends.to_owned(),
+                                                            crate::ui::currency::format(
+                                                                p.dividends,
+                                                                currency,
+                                                            ),
+                                                        ));
+                                                    }
+                                                    if p.realized != 0 {
+                                                        rows.push((
+                                                            s().realized.to_owned(),
+                                                            crate::ui::currency::signed(
+                                                                p.realized, currency,
+                                                            ),
+                                                        ));
+                                                    }
+                                                    crate::pages::detail_kit::facts(
+                                                        crate::i18n::catalog::copy(
+                                                            "Holding", "持仓",
+                                                        ),
+                                                        rows,
+                                                    )
                                                 }),
                                         )
                                         .child(
@@ -339,7 +326,7 @@ pub(crate) fn holding_page_with_receipt(id: &str, initial_trade: Option<String>)
                                                 .child(price_controls(
                                                     single_price,
                                                     quote,
-                                                    (p.quantity > 0).then_some(price),
+                                                    None,
                                                     move || {
                                                         nav::push(Route::PricesAndRates(Some(
                                                             id.get(),
@@ -362,6 +349,7 @@ pub(crate) fn holding_page_with_receipt(id: &str, initial_trade: Option<String>)
                                         .into_element()
                                 })
                             }))
+                            .children(holding_extensions(id))
                             .child(
                                 crate::ui::surface::section()
                                     .gap_2()
@@ -472,8 +460,7 @@ pub(crate) fn holding_page_with_receipt(id: &str, initial_trade: Option<String>)
                         .pointer_events(PointerEvents::BoxNone)
                         .style_when(
                             move || {
-                                trade.get().is_some()
-                                    || edit_trade.get().is_some()
+                                edit_trade.get().is_some()
                                     || edit_holding.get()
                                     || price.get()
                                     || receipt.get().is_some()
@@ -519,7 +506,6 @@ pub(crate) fn holding_page_with_receipt(id: &str, initial_trade: Option<String>)
                         });
                     },
                 ))
-                .child(trade_editor(trade))
                 .child(editor::trade_edit_editor(edit_trade))
                 .child(editor::holding_editor(edit_holding, security))
                 .child(editor::price_editor(price, security))
@@ -564,28 +550,13 @@ fn unrealized_display(position: &holdings::Position, currency: Currency) -> Stri
     format!("{amount} · {sign}{}.{:01}%", tenths / 10, tenths % 10)
 }
 
-fn metric_cell(label: &'static str, value: String) -> impl IntoElement {
-    view()
-        .flex_1()
-        .min_w(px(0.0))
-        .gap(px(2.0))
-        .child(text(label).typo(Type::Caption).text_color(color::MUTED))
-        .child(
-            text(value)
-                .typo(Type::Headline)
-                .tabular_nums()
-                .text_color(color::INK)
-                .number_of_lines(1)
-                .shrink_to_fit(0.65)
-                .min_w(px(0.0)),
-        )
-}
-
 fn valuation_header(
     value_minor: i64,
     currency: Currency,
     unrealized: String,
     position: &holdings::Position,
+    identity: (String, String),
+    price: Option<Signal<bool>>,
     record_trade: impl Fn() + 'static,
 ) -> impl IntoElement {
     let closed = position.quantity == 0;
@@ -613,53 +584,25 @@ fn valuation_header(
         }
         parts.join(" · ")
     });
+    // V5 (detail-holding.png): identity, the figure and its P&L, then two glass actions.
     view()
         .gap(px(6.0))
+        .child(crate::pages::detail_kit::identity(
+            Icon::Chart,
+            identity.0,
+            identity.1,
+        ))
         .child(
-            view()
-                .flex_row()
-                .items_center()
-                .gap_2()
-                .child(
-                    view()
-                        .flex_row()
-                        .items_center()
-                        .gap_2()
-                        .flex_1()
-                        .child(
-                            text(move || {
-                                if closed {
-                                    crate::i18n::catalog::copy("Realized return", "累计实现收益")
-                                } else {
-                                    s().market_value
-                                }
-                            })
-                            .typo(Type::Caption)
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(color::MUTED),
-                        )
-                        .child(closed.then(|| {
-                            view()
-                                .px(px(7.0))
-                                .py(px(2.0))
-                                .rounded_full()
-                                .bg(color::SURFACE_2)
-                                .child(
-                                    text(|| crate::i18n::catalog::copy("Closed", "已清仓"))
-                                        .typo(Type::Label)
-                                        .text_color(color::MUTED),
-                                )
-                        })),
-                )
-                .child(
-                    Btn::primary()
-                        .size(crate::ui::Size::Small)
-                        .icon(Icon::Plus)
-                        .label(|| s().holding_trade_action.into())
-                        .on_press(record_trade)
-                        .min_h(px(48.0))
-                        .accessibility_label(|| Some(s().record_trade.into())),
-                ),
+            text(move || {
+                if closed {
+                    crate::i18n::catalog::copy("Realized return", "累计实现收益")
+                } else {
+                    s().market_value
+                }
+            })
+            .typo(Type::Caption)
+            .text_color(color::MUTED)
+            .pt_2(),
         )
         .child(crate::pages::assets::money_hero(
             if closed { total_realized } else { value_minor },
@@ -706,6 +649,27 @@ fn valuation_header(
                 .typo(Type::Caption)
                 .text_color(color::CAUTION)
         }))
+        .child(
+            view()
+                .flex_row()
+                .style_when(|| font_scale() > 1.2, |s| s.flex_col())
+                .gap_3()
+                .pt_3()
+                .child(crate::pages::detail_kit::action(
+                    Icon::Conversation,
+                    || s().record_trade.into(),
+                    true,
+                    record_trade,
+                ))
+                .children(price.map(|price| {
+                    crate::pages::detail_kit::action(
+                        Icon::Pencil,
+                        || s().update_price.into(),
+                        false,
+                        move || price.set(true),
+                    )
+                })),
+        )
 }
 
 fn price_trend(
@@ -853,4 +817,18 @@ fn listing_link(
         )
         .child(crate::ui::icon(Icon::ChevronRight, 14.0, color::FAINT))
         .into_element()
+}
+
+fn holding_extensions(id: Stored<String>) -> Option<AnyElement> {
+    #[cfg(feature = "extensions")]
+    return Some(crate::ui::ext_view::mounted_slot(
+        navi_extensions::Slot::HoldingDetails,
+        move || navi_extensions::Scope::Holding { id: id.get() },
+        None,
+    ));
+    #[cfg(not(feature = "extensions"))]
+    {
+        let _ = id;
+        None
+    }
 }

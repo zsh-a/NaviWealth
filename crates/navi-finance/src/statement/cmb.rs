@@ -73,6 +73,7 @@ pub(super) fn parse(
             s => {
                 let description = m[5].trim().to_owned();
                 rows.push(Row {
+                    line: Some(index + 1),
                     at: day.at(0, 0, 0, 0),
                     has_time: false,
                     payee: Some(description.clone()),

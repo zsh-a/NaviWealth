@@ -18,9 +18,9 @@ use crate::{
         icon,
         segmented::{Segment, pill_segmented},
         space,
-        surface::{HAIRLINE, card, group_label, hairline, inset_hairline, row_button},
+        surface::{card, group_label, hairline, inset_hairline, row_button},
         theme::motion,
-        toggle::switch_row,
+        toggle::bound_switch,
     },
 };
 
@@ -51,44 +51,50 @@ pub fn settings_page() -> NavPage {
                                     || s().body_and_weight,
                                     card()
                                         .overflow_hidden()
-                                        .child(super::settings_body::profile_row())
-                                        .child(row_divider())
-                                        .child(goal())
-                                        .child(row_divider())
-                                        .child(super::settings_body::goal_weight())
-                                        .child(row_divider())
-                                        .child(monthly_budget()),
+                                        .child(super::settings_body::profile_row()),
                                 ))
                                 .child(settings_group(
                                     || s().settings_connections,
-                                    view()
-                                        .gap_3()
-                                        .child(recognition())
-                                        .child(
-                                            card()
-                                                .overflow_hidden()
-                                                .child(super::settings_body::scale_row().map(
-                                                    |row| view().child(row).child(row_divider()),
-                                                ))
-                                                .child(super::settings_garmin::garmin_section()),
-                                        )
+                                    card()
+                                        .overflow_hidden()
+                                        .child(model_row())
+                                        .child(row_divider())
+                                        .child(super::settings_connections::search_row())
+                                        .child(row_divider())
+                                        .child(super::settings_garmin::garmin_row())
+                                        .child(row_divider())
+                                        .child(super::settings_connections::scale_row())
+                                        .child(row_divider())
                                         .child(super::settings_backup::backup_row())
-                                        .child(super::settings_status::data_flow_row())
-                                        .child(cfg!(feature = "extensions").then(|| {
-                                            entry_row(
-                                                Icon::Bolt,
-                                                || crate::i18n::catalog::copy("Extensions", "扩展"),
-                                                || {
-                                                    crate::i18n::catalog::copy(
-                                                        "What each may read and show",
-                                                        "每个扩展可读取和显示什么",
-                                                    )
-                                                    .into()
-                                                },
-                                                || color::MUTED,
-                                                || nav::push(Route::Extensions),
-                                            )
-                                        })),
+                                        .child(row_divider())
+                                        .child(super::settings_status::data_flow_row()),
+                                ))
+                                .child(settings_group(
+                                    || crate::i18n::catalog::copy("AI & extensions", "AI 与扩展"),
+                                    card()
+                                        .overflow_hidden()
+                                        .child(consent_controls())
+                                        .child(row_divider())
+                                        .child(entry_list_row(
+                                            Icon::Conversation,
+                                            || {
+                                                crate::i18n::catalog::copy(
+                                                    "Saved memories",
+                                                    "已保存的记忆",
+                                                )
+                                            },
+                                            || {
+                                                let count =
+                                                    crate::data::assistant::memories().len();
+                                                format!(
+                                                    "{count} {}",
+                                                    crate::i18n::catalog::copy("memories", "条")
+                                                )
+                                            },
+                                            || color::MUTED,
+                                            || nav::push(Route::SavedMemories),
+                                        ))
+                                        .child(extensions_row()),
                                 ))
                                 .child(settings_group(
                                     || s().settings_about,
@@ -100,7 +106,11 @@ pub fn settings_page() -> NavPage {
                                                 .child(group_label(|| s().appearance))
                                                 .child(appearance_group()),
                                         )
-                                        .child(super::settings_updates::updates_section()),
+                                        .child(super::settings_updates::updates_section())
+                                        .child(card().p(px(space::CARD)).gap_2()
+                                            .child(text("NaviWealth").typo(Type::Headline).text_color(color::INK))
+                                            .child(text(|| crate::i18n::catalog::copy("Personal and local-first. No NaviWealth account, server or sync.", "个人、本地优先 · 无 NaviWealth 账号、服务器或同步。"))
+                                                .typo(Type::Subhead).text_color(color::MUTED))),
                                 ))
                                 .child(keyboard_diagnostics()),
                         ),
@@ -115,11 +125,11 @@ fn settings_group(
     view().gap_2().child(group_label(title)).child(content)
 }
 
-/// Leading inset matching `space::CARD + icon column (24) + gap (12)` so row
+/// Leading inset matching `space::CARD + icon well (36) + gap (12)` so row
 /// dividers align cleanly to each row's title text.
-const ROW_DIVIDER_INSET: f32 = space::CARD + 24.0 + 12.0;
+const ROW_DIVIDER_INSET: f32 = space::CARD + 36.0 + 12.0;
 
-fn row_divider() -> impl IntoElement {
+pub(super) fn row_divider() -> impl IntoElement {
     inset_hairline(ROW_DIVIDER_INSET, space::CARD)
 }
 
@@ -139,31 +149,22 @@ fn appearance_group() -> impl IntoElement {
     )
 }
 
-/// A crisp 24 pt leading icon column without a boxed well, matching Assets and
-/// Today's flat Instrument row grammar.
+/// V5 settings rows lead with a 36 pt circular glass icon well.
 pub(super) fn icon_well(glyph: Icon) -> impl IntoElement {
-    view()
-        .w(px(24.0))
-        .flex_shrink_0()
-        .items_center()
-        .justify_center()
-        .child(icon(glyph, 20.0, color::MUTED))
+    crate::ui::material::glass_card(
+        view()
+            .w(px(36.0))
+            .h(px(36.0))
+            .rounded_full()
+            .flex_shrink_0()
+            .items_center()
+            .justify_center(),
+    )
+    .child(icon(glyph, 18.0, color::INK))
 }
 
 /// A row that opens another page: 20 pt line icon, name, status-tinted summary,
 /// and quiet FAINT chevron.
-pub(super) fn entry_row(
-    glyph: Icon,
-    title: impl Fn() -> &'static str + Copy + 'static,
-    summary: impl Fn() -> String + Copy + 'static,
-    tint: impl Fn() -> AdaptiveColor + Copy + 'static,
-    press: impl Fn() + 'static,
-) -> impl IntoElement {
-    card()
-        .overflow_hidden()
-        .child(entry_list_row(glyph, title, summary, tint, press))
-}
-
 pub(super) fn entry_list_row(
     glyph: Icon,
     title: impl Fn() -> &'static str + Copy + 'static,
@@ -283,27 +284,8 @@ pub(super) fn setting_details_row(
         )
 }
 
-/// The model account's row (its own page) and asking before each photo.
-fn recognition() -> impl IntoElement {
-    let account = move || settings::current().account;
-    let ask = signal(untracked(|| {
-        account().is_none_or(|a| !settings::all_recognition_trusted(&a))
-    }));
-    // Follows the kept account: a changed account is asked about again.
-    effect(move || {
-        let asks = account().is_none_or(|a| !settings::all_recognition_trusted(&a));
-        if untracked(|| ask.get()) != asks {
-            untracked(|| ask.set(asks));
-        }
-    });
-    effect(move || {
-        let asks = ask.get();
-        if let Some(account) = untracked(account)
-            && untracked(|| settings::all_recognition_trusted(&account)) == asks
-        {
-            untracked(|| settings::set_all_recognition_trusted(&account, !asks));
-        }
-    });
+/// The model account has its own explicit-save page.
+fn model_row() -> impl IntoElement {
     let summary = move || match settings::ready_account() {
         Some(a) => {
             let provider = match a.provider {
@@ -322,123 +304,50 @@ fn recognition() -> impl IntoElement {
             color::CAUTION
         }
     };
-    let ask_send = signal(untracked(settings::ask_before_send));
-    effect(move || {
-        let on = ask_send.get();
-        if untracked(settings::ask_before_send) != on {
-            untracked(|| settings::save_ask_before_send(on));
-        }
-    });
-    let search_key = signal(untracked(crate::data::assistant::search_key));
-    let show_search_key = signal(false);
-    let search_error = signal(None::<String>);
-    card()
-        .overflow_hidden()
-        .child(entry_list_row(
-            Icon::Server,
-            || s().vision_model,
-            summary,
-            tint,
-            || nav::push(Route::ModelSettings),
-        ))
-        .child(
-            view()
-                .border_t(px(HAIRLINE))
-                .border_color(color::LINE)
-                .child(setting_details_row(
-                    Icon::Search,
-                    || crate::i18n::catalog::copy("Web search", "网页搜索"),
-                    || {
-                        if crate::data::assistant::search_configured() {
-                            crate::i18n::catalog::copy("Ready", "已就绪").into()
-                        } else {
-                            s().not_set_up.into()
-                        }
-                    },
-                    || {
-                        if crate::data::assistant::search_configured() {
-                            color::POSITIVE
-                        } else {
-                            color::MUTED
-                        }
-                    },
-                    signal(false),
-                    view()
-                        .gap_2()
-                        .child(
-                            view()
-                                .flex_row()
-                                .items_center()
-                                .gap_2()
-                                .child(
-                                    crate::ui::field::text_input(search_key)
-                                        .label(|| {
-                                            crate::i18n::catalog::copy(
-                                                "Brave Search API key",
-                                                "Brave Search API key",
-                                            )
-                                        })
-                                        .placeholder(|| {
-                                            crate::i18n::catalog::copy(
-                                                "Optional Brave Search API key",
-                                                "可选 · 填写 Brave Search API key",
-                                            )
-                                            .to_owned()
-                                        })
-                                        .masked(move || !show_search_key.get())
-                                        .on_change(move |raw: &str| {
-                                            search_key.set(raw.to_owned());
-                                            search_error.set(
-                                                crate::data::assistant::set_search_key(raw).err(),
-                                            );
-                                        })
-                                        .flex_1()
-                                        .min_w(px(0.0)),
-                                )
-                                .child(dynamic(move || {
-                                    let shown = show_search_key.get();
-                                    untracked(|| {
-                                        crate::ui::IconBtn::new(
-                                            if shown { Icon::EyeOff } else { Icon::Eye },
-                                            move || {
-                                                if shown { s().hide_key } else { s().show_key }
-                                                    .into()
-                                            },
-                                        )
-                                        .on_press(move || show_search_key.set(!shown))
-                                    })
-                                })),
-                        )
-                        .child(note(
-                            move || {
-                                Some(
-                                    search_error
-                                        .get()
-                                        .map(SharedString::from)
-                                        .unwrap_or_else(|| {
-                                            crate::i18n::catalog::copy(
-                                                "Used by the assistant for public web search. Kept only on this device and excluded from backups.",
-                                                "供助手执行公开网页搜索使用，仅保存在本机且不进入备份。",
-                                            )
-                                            .into()
-                                        }),
-                                )
-                            },
-                            move || search_error.get().is_some(),
-                        )),
-                )),
-        )
-        .child(
-            view()
+    entry_list_row(
+        Icon::Server,
+        || s().vision_model,
+        summary,
+        tint,
+        || nav::push(Route::ModelSettings),
+    )
+}
+
+#[cfg(feature = "extensions")]
+fn extensions_row() -> Option<AnyElement> {
+    use crate::i18n::catalog::copy;
+    Some(
+        view()
+            .child(row_divider())
+            .child(entry_list_row(
+                Icon::Bolt,
+                || copy("Extensions", "扩展"),
+                || {
+                    let running = crate::data::extensions::installed()
+                        .iter()
+                        .filter(|e| e.enabled && e.ready)
+                        .count();
+                    format!("{running} {}", copy("running", "个运行中"))
+                },
+                || color::MUTED,
+                || nav::push(Route::Extensions),
+            ))
+            .into_element(),
+    )
+}
+
+#[cfg(not(feature = "extensions"))]
+fn extensions_row() -> Option<AnyElement> {
+    None
+}
+
+fn consent_controls() -> impl IntoElement {
+    view()
                 .px(px(space::CARD))
                 .pt_2()
                 .pb_3()
                 .gap_1()
-                .border_t(px(HAIRLINE))
-                .border_color(color::LINE)
-                .child(switch_row(ask, || s().ask_each_photo.into()))
-                .child(note(|| Some(s().ask_each_photo_note.into()), || false))
-                .child(switch_row(ask_send, || {
+                .child(bound_switch(settings::ask_before_send, settings::save_ask_before_send, || {
                     crate::i18n::catalog::copy("Ask before sending messages", "发送消息前询问").into()
                 }))
                 .child(note(
@@ -452,12 +361,11 @@ fn recognition() -> impl IntoElement {
                         )
                     },
                     || false,
-                )),
-        )
+                ))
 }
 
 /// The optional daily goal, kept once it is a goal in range or empty.
-fn goal() -> impl IntoElement {
+pub(super) fn goal() -> impl IntoElement {
     let text_of = signal(
         untracked(settings::goal)
             .map(field_number)
@@ -519,7 +427,7 @@ fn goal() -> impl IntoElement {
 }
 
 /// Optional single monthly CNY spending budget (Product Scope).
-fn monthly_budget() -> impl IntoElement {
+pub(super) fn monthly_budget() -> impl IntoElement {
     use crate::i18n::statement_import::copy;
     let text_of = signal(
         untracked(settings::monthly_budget)

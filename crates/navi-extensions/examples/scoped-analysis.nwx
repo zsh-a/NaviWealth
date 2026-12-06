@@ -1,0 +1,22 @@
+{
+  "manifest": {
+    "id": "scoped-preview",
+    "name": "Scoped analysis",
+    "version": "1.0.0",
+    "api": "1",
+    "slots": [
+      "review-sections",
+      "holding-details",
+      "record-details"
+    ],
+    "inputs": {
+      "transactions_days": 90
+    },
+    "permissions": [
+      "read-finance",
+      "read-holdings",
+      "publish-facts"
+    ]
+  },
+  "script": "\"use strict\";\nfunction review(api) {\n    if (api.scope.type !== \"review\" || !api.can(\"read-finance\"))\n        return {};\n    const n = api.query.transactions().length;\n    return {\n        views: [\n            {\n                slot: \"review-sections\",\n                view: {\n                    type: \"card\",\n                    title: \"Selected period\",\n                    children: [\n                        {\n                            type: \"metric\",\n                            value: String(n),\n                            caption: \"CNY income and expense records\",\n                        },\n                        { type: \"text\", text: api.scope.from + \" → \" + api.scope.to },\n                    ],\n                },\n            },\n        ],\n        facts: api.can(\"publish-facts\")\n            ? [{ id: \"period-rows\", label: \"Selected period records\", value: n }]\n            : [],\n    };\n}\nfunction holding(api) {\n    let h;\n    try {\n        h = api.query.holding();\n    }\n    catch {\n        return {};\n    }\n    return {\n        views: [\n            {\n                slot: \"holding-details\",\n                view: {\n                    type: \"card\",\n                    title: \"Position snapshot\",\n                    children: [\n                        { type: \"text\", text: h.name },\n                        {\n                            type: \"text\",\n                            text: \"Quantity (millionths): \" + h.quantity_scaled,\n                        },\n                        {\n                            type: \"text\",\n                            text: \"Cost (minor units): \" + h.cost_minor + \" \" + h.currency,\n                        },\n                    ],\n                },\n            },\n        ],\n    };\n}\nfunction record(api) {\n    if (!api.can(\"read-finance\"))\n        return {};\n    const rows = api.query.transactions();\n    if (!rows.length)\n        return {};\n    const t = rows[0];\n    return {\n        views: [\n            {\n                slot: \"record-details\",\n                view: {\n                    type: \"card\",\n                    title: \"Confirmed expense\",\n                    children: [\n                        { type: \"text\", text: t.payee },\n                        { type: \"text\", text: \"CNY minor units: \" + t.minor },\n                    ],\n                },\n            },\n        ],\n    };\n}\n"
+}

@@ -2,7 +2,6 @@
 //! only when a heading, disclosure or individual record enters its window.
 use super::*;
 use crate::{
-    data::body_metrics,
     i18n::statement_import::copy,
     pages::rows::{ICON_COLUMN, garmin_row},
     ui::surface::row_button,
@@ -41,6 +40,8 @@ impl Row {
             Self::Entry { entry, .. } => match entry {
                 Entry::Meal(m) => format!("meal:{}", m.id),
                 Entry::Transaction(t) => format!("transaction:{}", t.id),
+                #[cfg(feature = "extensions")]
+                Entry::Event(e) => format!("event:{}:{}", e.extension_id, e.id),
             },
             Self::Weight(w) => format!("weight:{}", w.day),
             Self::Garmin { day, .. } => format!("garmin:{day}"),
@@ -74,6 +75,8 @@ impl Row {
                         })
                         .into_element()
                     }
+                    #[cfg(feature = "extensions")]
+                    Entry::Event(e) => crate::ui::ext_view::event_row(e.as_ref().clone()),
                 };
                 view()
                     .pt(if *first { px(12.0) } else { px(0.0) })
@@ -86,13 +89,7 @@ impl Row {
                 let day = w.day;
                 view()
                     .pt_2()
-                    .child(weight_row(*w, move || {
-                        if body_metrics::on(day).is_some() {
-                            sheets.body.set(Some(day));
-                        } else {
-                            sheets.weight.set(Some(day));
-                        }
-                    }))
+                    .child(weight_row(*w, move || sheets.body.set(Some(day))))
                     .into_element()
             }
             Self::Garmin {
@@ -152,21 +149,9 @@ pub(super) fn project(
     shown: usize,
     expanded: &BTreeSet<Day>,
 ) -> Timeline {
-    let mut matching = days.iter().filter(|d| {
-        focus.is_none_or(|day| d.day == day)
-            && match filter {
-                Filter::All => true,
-                Filter::Transactions => d.entries.len() > d.meals,
-                Filter::Meals => d.meals > 0,
-                Filter::Body => {
-                    if weights_only {
-                        d.weight.is_some()
-                    } else {
-                        d.weight.is_some() || d.garmin.is_some()
-                    }
-                }
-            }
-    });
+    let mut matching = days
+        .iter()
+        .filter(|d| focus.is_none_or(|day| d.day == day) && d.matches(filter, weights_only));
     let page: Vec<_> = matching.by_ref().take(shown).collect();
     let oldest_shown = page.last().map(|d| d.day);
     let collapse = filter == Filter::All && focus.is_none();
@@ -251,10 +236,7 @@ fn append_day(rows: &mut Vec<Row>, day: &DayRecords, filter: Filter, focused: bo
     );
     let mut first = true;
     for entry in &day.entries {
-        if matches!(
-            (filter, entry),
-            (Filter::Meals, Entry::Transaction(_)) | (Filter::Transactions, Entry::Meal(_))
-        ) {
+        if !filter.accepts(entry) {
             continue;
         }
         rows.push(Row::Entry {

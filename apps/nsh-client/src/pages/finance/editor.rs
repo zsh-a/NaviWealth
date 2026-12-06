@@ -1,9 +1,7 @@
-//! The manual entry sheet: one compact editor for a new or saved expense,
-//! income or transfer, with in-sheet panels and a guarded dismissal.
+//! The record detail sheet and editor for a saved expense, income or
+//! transfer, with in-sheet panels and a guarded dismissal.
 //! Investment entries open their trade receipt and balance entries their
 //! summary instead.
-
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use jiff::civil::Time;
 use navi_finance::{
@@ -15,17 +13,38 @@ use nsh_core::prelude::*;
 
 use super::{delete::*, form::*, main_panel::*, panels::*};
 use crate::{
-    data::{clock, finance, settings},
+    data::{finance, settings},
     i18n::s,
     ui::{
         Btn, Size, Type, Typo, color,
         field::note,
-        sheet::{initial_focus, retained, task_sheet},
+        sheet::{record_task_sheet, retained, sheet_close},
     },
 };
 
-/// Owns its sheet, including dirty dismissal. `Some("")` starts a new entry.
-pub fn finance_editor(open: Signal<Option<String>>) -> impl IntoElement {
+#[derive(Clone, Default, PartialEq)]
+struct RecordEditor(Option<Signal<Option<String>>>);
+
+/// All saved transaction entry points share one sheet host at the app root.
+pub(crate) fn record_signal() -> Signal<Option<String>> {
+    global::<RecordEditor>()
+        .get_untracked()
+        .0
+        .expect("record editor is mounted by the shell")
+}
+
+pub(crate) fn open_record(id: String) {
+    record_signal().set(Some(id));
+}
+
+pub(crate) fn host() -> impl IntoElement {
+    let open = signal(None);
+    global::<RecordEditor>().set(RecordEditor(Some(open)));
+    finance_editor(open)
+}
+
+/// Owns the detail and edit sheet, including dirty dismissal.
+fn finance_editor(open: Signal<Option<String>>) -> impl IntoElement {
     let edit_trade = signal(None::<navi_finance::holdings::Trade>);
     view()
         .child(retained(
@@ -35,15 +54,16 @@ pub fn finance_editor(open: Signal<Option<String>>) -> impl IntoElement {
         .child(crate::pages::holdings::trade_edit_editor(edit_trade))
 }
 
-static NEXT: AtomicU64 = AtomicU64::new(0);
-
 fn editor(
     id: String,
     open: Signal<Option<String>>,
     edit_trade: Signal<Option<navi_finance::holdings::Trade>>,
 ) -> impl IntoElement {
-    let existing = finance::transactions().into_iter().find(|t| t.id == id);
-    if let Some(Source::Investment { trade_id }) = existing.as_ref().map(|t| &t.source) {
+    let Some(existing) = finance::transactions().into_iter().find(|t| t.id == id) else {
+        open.set(None);
+        return view().into_element();
+    };
+    if let Source::Investment { trade_id } = &existing.source {
         return crate::pages::holdings::trade_receipt(
             trade_id,
             move || open.set(None),
@@ -53,14 +73,11 @@ fn editor(
             },
         );
     }
-    if let Some(entry) = existing
-        .as_ref()
-        .filter(|t| crate::pages::assets::balance_title(t).is_some())
-    {
-        return crate::pages::assets::balance_entry(entry.clone(), open);
+    if crate::pages::assets::balance_title(&existing).is_some() {
+        return crate::pages::assets::balance_entry(existing, open);
     }
-    let parsed = existing.as_ref().and_then(parts);
-    let editable = id.is_empty() || parsed.is_some();
+    let parsed = parts(&existing);
+    let editable = parsed.is_some();
     let preferences = settings::current().ledger;
     let accounts = finance::active_accounts();
     let valid = |value: &Option<String>| {
@@ -69,19 +86,14 @@ fn editor(
             .and_then(|v| Account::parse(v).ok())
             .filter(|a| accounts.contains(a))
     };
-    let own_accounts: Vec<_> = accounts.iter().filter(|a| a.is_cash()).cloned().collect();
-    let first_own = valid(&preferences.own)
-        .filter(|a| a.is_cash())
-        .or_else(|| (own_accounts.len() == 1).then(|| own_accounts[0].clone()));
-    let now = clock::zoned(clock::now_ms()).datetime();
-    let at = existing.as_ref().map_or(now, |t| t.at);
+    let at = existing.at;
     let kind = parsed.as_ref().map_or(Kind::Expense, |p| p.0);
     let form = Form {
         kind: signal(kind),
         received: signal(
             existing
-                .as_ref()
-                .and_then(|t| t.own_postings().find(|p| p.amount > 0))
+                .own_postings()
+                .find(|p| p.amount > 0)
                 .map(|p| money::format(p.amount))
                 .unwrap_or_default(),
         ),
@@ -92,12 +104,12 @@ fn editor(
                 .unwrap_or_default(),
         ),
         day: signal(at.date().to_string()),
-        time: signal(if existing.is_some() && at.second() != 0 {
+        time: signal(if at.second() != 0 {
             at.time().to_string()
         } else {
             format!("{:02}:{:02}", at.hour(), at.minute())
         }),
-        own: Own::new(parsed.as_ref().map(|p| p.1.clone()).or(first_own)),
+        own: Own::new(parsed.as_ref().map(|p| p.1.clone())),
         other: Own::new(
             parsed
                 .as_ref()
@@ -117,18 +129,8 @@ fn editor(
                         .to_string()
                 }),
         ),
-        payee: signal(
-            existing
-                .as_ref()
-                .map(|t| t.payee.clone())
-                .unwrap_or_default(),
-        ),
-        memo: signal(
-            existing
-                .as_ref()
-                .map(|t| t.note.clone())
-                .unwrap_or_default(),
-        ),
+        payee: signal(existing.payee.clone()),
+        memo: signal(existing.note.clone()),
     };
     let last_expense = signal(if kind == Kind::Expense {
         form.category.get_untracked()
@@ -146,8 +148,7 @@ fn editor(
             .clone()
             .unwrap_or_else(|| defaults::other_income().to_string())
     });
-    let panel = signal(Panel::Main);
-    let autofocus = stored(id.is_empty());
+    let panel = signal(Panel::Detail);
     let initial = stored(form.values());
     let error = signal(None::<String>);
     let asking = signal(false);
@@ -155,12 +156,12 @@ fn editor(
         if asking.get_untracked() {
             return;
         }
+        if panel.get_untracked() == Panel::Detail {
+            open.set(None);
+            return;
+        }
         if panel.get_untracked() != Panel::Main {
-            panel.set(match panel.get_untracked() {
-                Panel::NewOwn => Panel::Own,
-                Panel::NewOther => Panel::Other,
-                _ => Panel::Main,
-            });
+            panel.set(Panel::Main);
             dismiss_keyboard();
             return;
         }
@@ -170,31 +171,16 @@ fn editor(
         }
         crate::ui::feedback::confirm_discard(asking, move || open.set(None));
     };
-    let kept = stored(existing.clone());
-    let delete = move || {
-        if let Some(entry) = kept.with(|t| t.clone()) {
-            confirm_delete(entry, open, error, asking);
-        }
-    };
+    let kept = stored(existing);
+    let delete = move || confirm_delete(kept.with(|t| t.clone()), open, error, asking);
     let save = move || {
         if !editable {
             return;
         }
-        let id = kept
-            .with(|t| t.as_ref().map(|t| t.id.clone()))
-            .unwrap_or_else(|| {
-                format!(
-                    "manual:{}:{}",
-                    clock::now_ms(),
-                    NEXT.fetch_add(1, Ordering::Relaxed)
-                )
-            });
-        let source = kept
-            .with(|t| t.as_ref().map(|t| t.source.clone()))
-            .unwrap_or(Source::Manual);
+        let (id, source) = kept.with(|t| (t.id.clone(), t.source.clone()));
         match untracked(|| form.build(id, source)) {
             Err(message) => error.set(Some(message.to_owned())),
-            Ok(t) => match finance::save_with_purposes(t, &form.pending_purposes()) {
+            Ok(t) => match finance::save(t) {
                 Ok(()) => {
                     let mut defaults = settings::current().ledger;
                     defaults.own = form.own.account().map(|a| a.to_string());
@@ -222,19 +208,19 @@ fn editor(
         .gap_3()
         .child(
             text(move || match panel.get() {
-                Panel::Main => {
-                    if kept.with(|t| t.is_some()) {
-                        s().edit_transaction
+                Panel::Detail => {
+                    if editable {
+                        kind.label(s())
                     } else {
-                        s().log_transaction
+                        s().transactions
                     }
                 }
+                Panel::Main => s().edit_transaction,
                 Panel::Own => s().own_account,
                 Panel::Other => s().to_account,
                 Panel::Category => s().category,
                 Panel::Date => s().transaction_date,
                 Panel::Details => s().transaction_details,
-                Panel::NewOwn | Panel::NewOther => s().add_account,
             })
             .typo(Type::Title)
             .text_color(color::INK)
@@ -243,7 +229,7 @@ fn editor(
             .role(AccessibilityRole::Header),
         )
         .child(when(
-            move || panel.get() == Panel::Main && kept.with(|t| t.is_some()),
+            move || panel.get() == Panel::Main,
             move || {
                 Btn::new(crate::ui::Variant::Danger)
                     .size(Size::Small)
@@ -254,41 +240,41 @@ fn editor(
             },
         ))
         .child(
-            Btn::ghost()
-                .size(Size::Small)
-                .label(move || {
-                    if panel.get() == Panel::Main {
-                        s().cancel
-                    } else {
-                        s().back
-                    }
-                    .into()
-                })
-                .disabled(move || asking.get())
-                .on_press(close),
+            when(
+                move || panel.get() == Panel::Detail,
+                move || sheet_close(|| s().close.into(), close),
+            )
+            .otherwise(move || {
+                Btn::ghost()
+                    .size(Size::Small)
+                    .label(move || {
+                        if panel.get() == Panel::Main {
+                            s().cancel
+                        } else {
+                            s().back
+                        }
+                        .into()
+                    })
+                    .disabled(move || asking.get())
+                    .on_press(close)
+            }),
         );
     let body = dynamic(move || {
         let selected = panel.get();
         untracked(move || match selected {
+            Panel::Detail => {
+                super::detail::body(kept.with(|t| t.clone()), open, panel, editable).into_element()
+            }
             Panel::Main => {
-                let focus = if autofocus.replace(false) {
-                    initial_focus()
-                } else {
-                    element_ref()
-                };
+                let focus = element_ref();
                 main_panel(form, panel, (last_expense, last_income), focus, editable).into_element()
             }
             Panel::Own | Panel::Other => {
                 accounts_panel(form, panel, selected == Panel::Other).into_element()
             }
-            Panel::NewOwn | Panel::NewOther => {
-                new_account(form, panel, selected == Panel::NewOther).into_element()
-            }
             Panel::Category => category_panel(form, panel).into_element(),
             Panel::Date => date_picker(form.day, move || panel.set(Panel::Main)).into_element(),
-            Panel::Details => {
-                details_panel(form, kept.with(|t| t.is_some()), asking, delete).into_element()
-            }
+            Panel::Details => details_panel(form).into_element(),
         })
     });
     effect(move || {
@@ -309,6 +295,10 @@ fn editor(
     let actions = view()
         .gap_2()
         .child(note(move || error.get().map(Into::into), || true))
+        .child(when(
+            move || panel.get() == Panel::Detail,
+            move || super::detail::actions(delete, asking),
+        ))
         .child(
             when(
                 move || panel.get() == Panel::Main,
@@ -335,5 +325,13 @@ fn editor(
                     .style_when(move || panel.get() != Panel::Details, |s| s.hidden())
             }),
         );
-    task_sheet(move || open.get().is_some(), close, header, body, actions).into_element()
+    record_task_sheet(
+        move || open.get().is_some(),
+        close,
+        move || panel.get() != Panel::Detail,
+        header,
+        body,
+        actions,
+    )
+    .into_element()
 }

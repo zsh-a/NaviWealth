@@ -2,8 +2,8 @@
 //! component, so extensions inherit the themes, type scale and touch targets and can never
 //! inject markup (every string is text). A slot is one call in a page.
 
-use navi_extensions::{Slot, View as Node};
-use nsh_core::prelude::*;
+use navi_extensions::{BarItem, Scope, Slot, View as Node};
+use nsh_core::{AccessibilityValue, prelude::*};
 
 use super::{
     Typo,
@@ -12,22 +12,164 @@ use super::{
 };
 use crate::data::extensions;
 
+mod charts;
+mod controls;
+mod events;
+mod hooks;
+pub use events::{
+    event_host, event_review, event_row, event_sheet_open, manage_event_kinds, quick_log,
+};
+
 /// Everything extensions contributed to `slot`; each contribution names its extension and is
 /// isolated, so one that fails to render disappears alone.
 pub fn slot(slot: Slot) -> AnyElement {
+    mounted_slot(slot, || Scope::Today, None)
+}
+
+/// The mount supplies its actual page scope. Only that scope's accepted
+/// result can render; a different object or period never inherits it.
+pub fn mounted_slot(
+    slot: Slot,
+    scope: impl Fn() -> Scope + Clone + 'static,
+    only: Option<String>,
+) -> AnyElement {
+    let request_scope = scope.clone();
+    let only_id = only.clone();
+    effect(move || {
+        let context = request_scope();
+        let active = match &context {
+            Scope::Account { id } => {
+                matches!(crate::nav::open().last(),Some(crate::nav::Route::Account(active)|crate::nav::Route::AccountCheck(active)) if active==id)
+            }
+            Scope::Holding { id } => {
+                matches!(crate::nav::open().last(),Some(crate::nav::Route::Holding(active)|crate::nav::Route::SavedTrade{security:active,..}) if active==id)
+            }
+            Scope::Settings => {
+                matches!(crate::nav::open().last(),Some(crate::nav::Route::ExtensionDetail(active)) if only_id.as_ref()==Some(active))
+            }
+            Scope::Page => {
+                matches!(crate::nav::open().last(),Some(crate::nav::Route::ExtensionPage(active)) if only_id.as_ref()==Some(active))
+            }
+            _ => true,
+        };
+        if active {
+            extensions::request_slot(slot, context, only_id.as_deref());
+        } else {
+            extensions::release_slot(slot, &context, only_id.as_deref());
+        }
+    });
     dynamic(move || {
-        extensions::views(slot)
+        let context = scope();
+        extensions::scoped_views(slot, &context, only.as_deref())
             .into_iter()
-            .map(|(name, node)| catch_error(move || frame(name.clone(), &node), |_, _| ()))
+            .map(|(id, name, node)| {
+                let mount = matches!(slot, Slot::Settings | Slot::ExtensionPage)
+                    .then(|| extensions::accepted_ticket(&id, slot, &context))
+                    .flatten()
+                    .map(|ticket| controls::Mount {
+                        id: id.clone(),
+                        slot,
+                        scope: context.clone(),
+                        ticket,
+                    });
+                catch_error(
+                    move || {
+                        frame(
+                            name.clone(),
+                            &node,
+                            mount.as_ref(),
+                            (!matches!(
+                                slot,
+                                Slot::ExtensionPage | Slot::RecordDetails | Slot::Settings
+                            ) && extensions::get(&id).is_some_and(|ext| {
+                                ext.manifest().slots.contains(&Slot::ExtensionPage)
+                            }) && extensions::dependencies_available(&id))
+                            .then_some(id.clone()),
+                        )
+                    },
+                    |_, _| (),
+                )
+            })
             .collect::<Vec<_>>()
     })
 }
 
-fn frame(name: String, node: &Node) -> AnyElement {
+pub fn suggestions() -> AnyElement {
+    dynamic(|| {
+        extensions::suggestions()
+            .into_iter()
+            .map(|(id, name, item)| {
+                let key = item.key.clone();
+                let page = (extensions::get(&id)
+                    .is_some_and(|ext| ext.manifest().slots.contains(&Slot::ExtensionPage))
+                    && extensions::dependencies_available(&id))
+                .then_some(id.clone());
+                card()
+                    .p(px(space::GUTTER))
+                    .gap_2()
+                    .child(
+                        view()
+                            .flex_row()
+                            .gap_3()
+                            .items_center()
+                            .child(crate::ui::icon(
+                                crate::ui::Icon::Calendar,
+                                18.0,
+                                color::MUTED,
+                            ))
+                            .child(
+                                view()
+                                    .flex_1()
+                                    .child(text(item.title).typo(Type::Body).text_color(color::INK))
+                                    .child(
+                                        text(item.subtitle)
+                                            .typo(Type::Subhead)
+                                            .text_color(color::MUTED),
+                                    ),
+                            )
+                            .child(text(name).typo(Type::Caption).text_color(color::MUTED)),
+                    )
+                    .child(
+                        crate::ui::Btn::ghost()
+                            .label(|| crate::i18n::catalog::copy("Dismiss", "知道了").into())
+                            .on_press(move || {
+                                if let Err(error) = extensions::dismiss_suggestion(&id, &key) {
+                                    crate::ui::toast::show_toast(error, None);
+                                }
+                            }),
+                    )
+                    .children(page.map(|id| {
+                        crate::ui::Btn::tonal()
+                            .label(|| {
+                                crate::i18n::catalog::copy("Open extension page", "打开扩展页面")
+                                    .into()
+                            })
+                            .on_press(move || {
+                                crate::nav::push(crate::nav::Route::ExtensionPage(id.clone()))
+                            })
+                    }))
+                    .into_element()
+            })
+            .chain(hooks::cards())
+            .collect::<Vec<_>>()
+    })
+}
+
+fn frame(
+    name: String,
+    node: &Node,
+    mount: Option<&controls::Mount>,
+    page: Option<String>,
+) -> AnyElement {
     card()
         .p(px(space::GUTTER))
         .gap_2()
-        .child(render(node))
+        .child(render_inner(node, mount))
+        .children(page.map(|id| {
+            crate::ui::Btn::tonal()
+                .label(|| crate::i18n::catalog::copy("Open extension page", "打开扩展页面").into())
+                .on_press(move || crate::nav::push(crate::nav::Route::ExtensionPage(id.clone())))
+        }))
         .child(
             text(format!("由扩展「{name}」提供"))
                 .typo(Type::Subhead)
@@ -37,7 +179,12 @@ fn frame(name: String, node: &Node) -> AnyElement {
         .into_element()
 }
 
-fn render(node: &Node) -> AnyElement {
+pub(crate) fn render(node: &Node) -> AnyElement {
+    // Install/review previews are sample data and cannot change storage.
+    render_inner(node, None)
+}
+
+fn render_inner(node: &Node, mount: Option<&controls::Mount>) -> AnyElement {
     match node {
         Node::Card { title, children } => view()
             .gap_2()
@@ -47,7 +194,16 @@ fn render(node: &Node) -> AnyElement {
                     .text_color(color::INK)
                     .role(AccessibilityRole::Header),
             )
-            .children(children.iter().map(render).collect::<Vec<_>>())
+            .children(
+                children
+                    .iter()
+                    .map(|node| render_inner(node, mount))
+                    .collect::<Vec<_>>(),
+            )
+            .into_element(),
+        Node::Stack { children } => view()
+            .gap_2()
+            .children(children.iter().map(|node| render_inner(node, mount)))
             .into_element(),
         Node::Metric { value, caption } => view()
             .gap_1()
@@ -98,9 +254,367 @@ fn render(node: &Node) -> AnyElement {
                     .collect::<Vec<_>>(),
             )
             .into_element(),
+        Node::Bars { items } => view()
+            .gap_3()
+            .children(items.iter().cloned().map(bar))
+            .into_element(),
+        Node::Progress {
+            label, value, max, ..
+        } => {
+            let current = number(value);
+            let maximum = number(max);
+            let over = current > maximum;
+            let exact = format!("{value} / {max}");
+            let spoken = if over {
+                format!(
+                    "{exact} · {}",
+                    crate::i18n::catalog::copy("Over limit", "已超出上限")
+                )
+            } else {
+                exact.clone()
+            };
+            view()
+                .gap_2()
+                .accessible(true)
+                .role(AccessibilityRole::Progressbar)
+                .label(SharedString::from(label.clone()))
+                .accessibility_value(Some(AccessibilityValue {
+                    min: Some(0.0),
+                    max: Some(maximum as f32),
+                    now: Some(current.min(maximum) as f32),
+                    text: Some(spoken.into()),
+                }))
+                .child(
+                    view()
+                        .accessibility_elements_hidden(true)
+                        .gap_2()
+                        .child(data_heading(
+                            label.clone(),
+                            exact,
+                            if over { color::CAUTION } else { color::INK },
+                        ))
+                        .child(track(
+                            (current / maximum).min(1.0),
+                            if over { color::CAUTION } else { color::INK },
+                        )),
+                )
+                .into_element()
+        }
+        Node::DotsHead { days } => dots_head(days.clone()),
+        Node::Dots {
+            label,
+            values,
+            days,
+            unit,
+            show_count,
+            summary,
+            vs,
+        } => dots(
+            label.clone(),
+            values.clone(),
+            days.clone(),
+            unit.clone(),
+            *show_count,
+            summary.clone(),
+            vs.clone(),
+        ),
+        Node::Control { control } => controls::render(control, mount),
+        Node::Sparkline {
+            label,
+            unit,
+            points,
+        } => charts::sparkline(label, unit.as_deref(), points),
+        Node::CalendarHeatmap {
+            label,
+            unit,
+            start,
+            values,
+            max,
+        } => charts::heatmap(label, unit.as_deref(), start, values, max),
+        Node::Sankey {
+            label,
+            unit,
+            columns,
+            links,
+        } => charts::flow(label, unit, columns, links),
         Node::Text { text: t } => text(t.clone())
             .typo(Type::Body)
             .text_color(color::BODY)
             .into_element(),
     }
+}
+
+// The vocabulary is checked before any of its nodes reach the renderer.
+fn number(value: &serde_json::Number) -> f64 {
+    value.as_f64().expect("validated chart number")
+}
+
+fn compact() -> bool {
+    // A 390-point phone leaves about 310 points inside the card. Reserve
+    // the horizontal arrangement for screens that fit seven day labels.
+    window().width.0 < 440.0 || font_scale() > 1.2
+}
+
+fn track(fraction: f64, tint: AdaptiveColor) -> impl IntoElement {
+    view()
+        .test_id("extension-chart-track")
+        .h(px(6.0))
+        .rounded_full()
+        .bg(color::TRACK)
+        .overflow_hidden()
+        .child(
+            view()
+                .test_id("extension-chart-fill")
+                .h_full()
+                .rounded_full()
+                .w(relative(fraction as f32))
+                .bg(tint),
+        )
+}
+
+fn data_heading(label: String, value: String, tint: AdaptiveColor) -> impl IntoElement {
+    view()
+        .flex_row()
+        .flex_wrap()
+        .justify_between()
+        .items_baseline()
+        .gap_1()
+        .child(text(label).typo(Type::Subhead).text_color(color::BODY))
+        .child(
+            text(value)
+                .typo(Type::Subhead)
+                .tabular_nums()
+                .text_color(tint),
+        )
+}
+
+fn bar(item: BarItem) -> AnyElement {
+    let value = number(&item.value);
+    let max = number(&item.max);
+    let spoken = format!(
+        "{}, {}, {} / {}",
+        item.label, item.display, item.value, item.max
+    );
+    let label = item.label;
+    let display = item.display;
+    dynamic(move || {
+        let stacked = compact() || label.chars().count() > 16 || display.chars().count() > 18;
+        let label = label.clone();
+        let display = display.clone();
+        let spoken = spoken.clone();
+        untracked(move || {
+            let content = if stacked {
+                view()
+                    .gap_1()
+                    .child(data_heading(label, display, color::INK))
+                    .child(track(value / max, color::ALLOCATION[1]))
+                    .into_element()
+            } else {
+                view()
+                    .flex_row()
+                    .items_center()
+                    .gap_2()
+                    .child(
+                        text(label)
+                            .typo(Type::Subhead)
+                            .text_color(color::BODY)
+                            .w(px(88.0)),
+                    )
+                    .child(
+                        view()
+                            .flex_1()
+                            .min_w(px(0.0))
+                            .child(track(value / max, color::ALLOCATION[1])),
+                    )
+                    .child(
+                        text(display)
+                            .typo(Type::Subhead)
+                            .tabular_nums()
+                            .text_color(color::INK),
+                    )
+                    .into_element()
+            };
+            view()
+                .accessible(true)
+                .role(AccessibilityRole::Image)
+                .label(SharedString::from(spoken))
+                .child(view().accessibility_elements_hidden(true).child(content))
+                .into_element()
+        })
+    })
+    .into_element()
+}
+
+const DOT_LABEL: f32 = 64.0;
+const DOT_SUMMARY: f32 = 68.0;
+
+fn dot_columns(cells: Vec<AnyElement>) -> impl IntoElement {
+    view().flex_row().gap(px(4.0)).children(cells)
+}
+
+fn dots_head(days: Vec<String>) -> AnyElement {
+    dynamic(move || {
+        let stacked = compact();
+        let days = days.clone();
+        untracked(move || {
+            let spoken = days.join(", ");
+            let cells = dot_columns(
+                days.into_iter()
+                    .map(|day| {
+                        view()
+                            .flex_1()
+                            .min_w(px(0.0))
+                            .child(
+                                text(day)
+                                    .typo(Type::Caption)
+                                    .text_color(color::MUTED)
+                                    .text_center(),
+                            )
+                            .into_element()
+                    })
+                    .collect(),
+            );
+            if stacked {
+                view()
+                    .accessible(true)
+                    .role(AccessibilityRole::Text)
+                    .label(SharedString::from(spoken))
+                    .child(cells)
+                    .into_element()
+            } else {
+                view()
+                    .flex_row()
+                    .items_center()
+                    .gap_2()
+                    .accessible(true)
+                    .role(AccessibilityRole::Text)
+                    .label(SharedString::from(spoken))
+                    .child(view().w(px(DOT_LABEL)))
+                    .child(view().flex_1().min_w(px(0.0)).child(cells))
+                    .child(view().w(px(DOT_SUMMARY)))
+                    .into_element()
+            }
+        })
+    })
+    .into_element()
+}
+
+fn dots(
+    label: String,
+    values: Vec<u8>,
+    days: Option<Vec<String>>,
+    unit: Option<String>,
+    show_count: bool,
+    summary: String,
+    vs: Option<String>,
+) -> AnyElement {
+    let day_values = values
+        .iter()
+        .enumerate()
+        .map(|(i, number)| {
+            let day = days
+                .as_ref()
+                .map_or_else(|| (i + 1).to_string(), |days| days[i].clone());
+            let unit = unit.as_deref().unwrap_or_default();
+            format!("{day}: {number} {unit}").trim_end().to_owned()
+        })
+        .collect::<Vec<_>>()
+        .join(", ");
+    let spoken = format!(
+        "{label}, {summary}, {day_values}{}",
+        vs.as_ref().map_or(String::new(), |v| format!(", {v}"))
+    );
+    dynamic(move || {
+        let stacked = compact();
+        let label = label.clone();
+        let summary = summary.clone();
+        let vs = vs.clone();
+        let values = values.clone();
+        let spoken = spoken.clone();
+        let row_height = 22.0 * font_scale().max(1.0);
+        untracked(move || {
+            let cells = dot_columns(
+                values
+                    .into_iter()
+                    .map(|value| {
+                        let active = value > 0;
+                        view()
+                            .flex_1()
+                            .min_w(px(0.0))
+                            .min_h(px(row_height))
+                            .rounded(px(7.0))
+                            .border(px(0.5))
+                            .border_color(if active {
+                                color::ACCENT
+                            } else {
+                                color::LINE_STRONG
+                            })
+                            .bg(if active {
+                                color::ACCENT_SOFT
+                            } else {
+                                color::SURFACE_2
+                            })
+                            .items_center()
+                            .justify_center()
+                            .child((active && show_count).then(|| {
+                                text(value.to_string())
+                                    .typo(Type::Caption)
+                                    .tabular_nums()
+                                    .text_color(color::ACCENT_INK)
+                            }))
+                            .into_element()
+                    })
+                    .collect(),
+            );
+            let name = text(label).typo(Type::Subhead).text_color(color::BODY);
+            let totals = view()
+                .items_end()
+                .gap_1()
+                .child(
+                    text(summary)
+                        .typo(Type::Subhead)
+                        .tabular_nums()
+                        .text_color(color::INK)
+                        .text_right(),
+                )
+                .child(vs.map(|value| {
+                    text(value)
+                        .typo(Type::Caption)
+                        .text_color(color::MUTED)
+                        .text_right()
+                }));
+            let content = if stacked {
+                view()
+                    .gap_2()
+                    .child(
+                        view()
+                            .flex_row()
+                            .flex_wrap()
+                            .justify_between()
+                            .items_start()
+                            .gap_1()
+                            .child(name)
+                            .child(totals),
+                    )
+                    .child(cells)
+                    .into_element()
+            } else {
+                view()
+                    .flex_row()
+                    .items_center()
+                    .gap_2()
+                    .child(view().w(px(DOT_LABEL)).child(name))
+                    .child(view().flex_1().min_w(px(0.0)).child(cells))
+                    .child(view().w(px(DOT_SUMMARY)).child(totals))
+                    .into_element()
+            };
+            view()
+                .accessible(true)
+                .role(AccessibilityRole::Image)
+                .label(SharedString::from(spoken))
+                .child(view().accessibility_elements_hidden(true).child(content))
+                .into_element()
+        })
+    })
+    .into_element()
 }

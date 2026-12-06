@@ -14,8 +14,8 @@ pub fn search() -> &'static str {
 }
 pub fn empty() -> &'static str {
     copy(
-        "No matching listings. Try another code or enter a holding manually.",
-        "未找到匹配证券。可更换代码搜索，或手动填写持仓。",
+        "No matching listings. Try another code or name.",
+        "未找到匹配证券。请更换代码或名称搜索。",
     )
 }
 pub fn hint() -> &'static str {
@@ -29,12 +29,6 @@ pub fn unsupported() -> &'static str {
         "Currency or instrument not supported",
         "暂不支持此币种或证券类型",
     )
-}
-pub fn choose() -> &'static str {
-    copy("Search securities", "搜索证券")
-}
-pub fn manual() -> &'static str {
-    copy("Enter manually", "手动填写")
 }
 pub fn bind() -> &'static str {
     copy("Link a listed security", "关联证券代码")

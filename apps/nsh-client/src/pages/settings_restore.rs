@@ -1,49 +1,238 @@
-//! Staged restore (V5, R2): the chosen backup is fetched, opened with the passphrase and checked
-//! as a dry run first; its impact is shown against what this phone holds; the owner acknowledges
-//! that everything is replaced; then a safety copy is kept and the data is replaced atomically.
+//! One staged restore for both WebDAV and local files. No settings or records
+//! change during verification; the final replacement requires acknowledgement.
+use std::rc::Rc;
 
 use nsh_core::prelude::*;
 
-use super::settings_backup::{Note, failure_copy};
+use super::settings_backup::{Note, failure_copy, secure_field};
 use crate::{
     data::{
         backup::{self, Preview},
+        backup_file,
         db::Contents,
         tasks,
     },
+    domain::backup::MIN_PASSPHRASE,
     i18n::{catalog::copy, s},
-    ui::{Btn, Size, Type, Typo, Variant, color, surface::card, toggle::checkbox_row},
+    ui::{
+        Btn, Icon, Type, Typo, Variant, color, icon,
+        sheet::{record_task_sheet, sheet_header},
+        surface::card,
+        toggle::checkbox_row,
+    },
 };
 
-/// Starts stage one for `name`: nothing changes until the preview is confirmed.
-pub(super) fn stage(
-    name: String,
-    staged: Signal<Option<Preview>>,
-    checking: Signal<bool>,
-    message: Signal<Option<Note>>,
-) {
-    checking.set(true);
-    message.set(None);
-    tasks::spawn_app(async move {
-        let result = backup::preview(name).await;
-        checking.try_set(false);
-        match result {
-            Ok(preview) => {
-                staged.try_set(Some(preview));
-            }
-            Err(failure) => {
-                message.try_set(Some(Note {
-                    text: failure_copy(failure),
-                    ok: false,
-                }));
-            }
+#[derive(Clone, PartialEq)]
+enum Source {
+    Remote(String),
+    Local { name: String, bytes: Rc<Vec<u8>> },
+}
+impl Source {
+    fn name(&self) -> &str {
+        match self {
+            Self::Remote(name) | Self::Local { name, .. } => name,
         }
-    });
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct RestoreFlow {
+    source: Signal<Option<Source>>,
+    phrase: Signal<String>,
+    preview: Signal<Option<Preview>>,
+    checking: Signal<bool>,
+    restoring: Signal<bool>,
+    understood: Signal<bool>,
+    error: Signal<Option<String>>,
+    message: Signal<Option<Note>>,
+}
+
+impl RestoreFlow {
+    pub(super) fn new(message: Signal<Option<Note>>) -> Self {
+        Self {
+            source: signal(None),
+            phrase: signal(String::new()),
+            preview: signal(None),
+            checking: signal(false),
+            restoring: signal(false),
+            understood: signal(false),
+            error: signal(None),
+            message,
+        }
+    }
+
+    fn open(self, source: Source) {
+        if self.checking.get_untracked() || self.restoring.get_untracked() {
+            return;
+        }
+        self.phrase.set(String::new());
+        self.preview.set(None);
+        self.understood.set(false);
+        self.error.set(None);
+        self.message.set(None);
+        self.source.set(Some(source));
+    }
+
+    pub(super) fn remote(self, name: String) {
+        self.open(Source::Remote(name));
+    }
+    pub(super) fn local(self, name: String, bytes: Vec<u8>) {
+        self.open(Source::Local {
+            name,
+            bytes: Rc::new(bytes),
+        });
+    }
+
+    fn close(self) {
+        if self.checking.get_untracked() || self.restoring.get_untracked() {
+            return;
+        }
+        self.source.set(None);
+        self.preview.set(None);
+        self.phrase.set(String::new());
+        self.error.set(None);
+    }
+
+    fn verify(self) {
+        let Some(source) = self.source.get_untracked() else {
+            return;
+        };
+        if self.checking.get_untracked() || self.restoring.get_untracked() {
+            return;
+        }
+        self.error.set(None);
+        let typed = self.phrase.get_untracked();
+        if (!typed.is_empty() || !backup::has_passphrase())
+            && typed.chars().count() < MIN_PASSPHRASE
+        {
+            self.error
+                .set(Some(failure_copy(backup::Failure::NoPassphrase)));
+            return;
+        }
+        dismiss_keyboard();
+        self.checking.set(true);
+        tasks::spawn_app(async move {
+            let result = match source {
+                Source::Remote(name) => backup::preview(name, typed).await,
+                Source::Local { bytes, .. } => backup_file::preview((*bytes).clone(), typed).await,
+            };
+            self.checking.try_set(false);
+            match result {
+                Ok(preview) => {
+                    self.phrase.try_set(String::new());
+                    self.understood.try_set(false);
+                    self.preview.try_set(Some(preview));
+                }
+                Err(failure) => {
+                    self.error.try_set(Some(failure_copy(failure)));
+                }
+            };
+        });
+    }
+
+    fn restore(self) {
+        let Some(preview) = self.preview.get_untracked() else {
+            return;
+        };
+        if !self.understood.get_untracked() || self.restoring.get_untracked() {
+            return;
+        }
+        self.restoring.set(true);
+        self.error.set(None);
+        tasks::spawn_app(async move {
+            let result = backup::restore_previewed(preview).await;
+            self.restoring.try_set(false);
+            match result {
+                Ok(safety) => {
+                    self.source.try_set(None);
+                    self.preview.try_set(None);
+                    self.phrase.try_set(String::new());
+                    let text = format!(
+                        "{} {} {safety}",
+                        s().restored,
+                        copy(
+                            "The previous data was kept as a safety copy on this phone:",
+                            "恢复前的数据已作为安全副本保存在本机："
+                        )
+                    );
+                    self.message.try_set(Some(Note { text, ok: true }));
+                }
+                Err(failure) => {
+                    if failure == backup::Failure::ChangedSinceCheck {
+                        self.preview.try_set(None);
+                    }
+                    self.understood.try_set(false);
+                    self.error.try_set(Some(failure_copy(failure)));
+                }
+            }
+        });
+    }
+
+    pub(super) fn sheet(self) -> impl IntoElement {
+        let show_key = signal(false);
+        // Reopening the sheet always masks the key.
+        effect(move || {
+            if self.source.get().is_some() {
+                show_key.set(false);
+            }
+        });
+        let close = move || self.close();
+        record_task_sheet(
+            move || self.source.with(Option::is_some), close,
+            move || self.preview.with(Option::is_none) && !self.checking.get(),
+            sheet_header(|| s().restore_title.into(), None, || s().close.into(), close),
+            view().gap_4()
+                .child(dynamic(move || {
+                    let name = self.source.get().map(|source| source.name().to_owned()).unwrap_or_default();
+                    text(name).typo(Type::Subhead).text_color(color::MUTED)
+                }))
+                .child(dynamic(move || match self.preview.get() {
+                    Some(preview) => untracked(|| review(preview, self.understood).into_element()),
+                    None => view().gap_3()
+                        .child(text(copy(
+                            "Restore replaces the covered records. The backup's exact contents are available only after decryption and verification.",
+                            "恢复会替换备份涵盖的记录。备份的确切内容需解密并校验后才能读取。"
+                        )).typo(Type::Body).text_color(color::BODY))
+                        .child(secure_field(|| copy("Restore passphrase", "恢复口令"), self.phrase, show_key,
+                            || if backup::has_passphrase() {
+                                    copy("Leave empty to use the saved passphrase", "留空使用已保存的口令").to_owned()
+                                } else { String::new() },
+                            || false))
+                        .child(text(copy(
+                            "For older backups, enter the passphrase used when that backup was created. This never changes your saved passphrase.",
+                            "旧备份需要创建它时的口令。这不会更改已保存的口令。"
+                        )).typo(Type::Caption).text_color(color::MUTED))
+                        .child(when(move || self.checking.get(), || {
+                            text(copy("Opening and checking the backup…", "正在解密并校验备份…")).typo(Type::Subhead).text_color(color::MUTED)
+                        }))
+                        .into_element()
+                }))
+                .child(when(move || self.error.get().is_some(), move || {
+                    text(move || self.error.get().unwrap_or_default()).typo(Type::Subhead).text_color(color::DANGER)
+                })),
+            view().flex_row().gap_2().items_center()
+                .child(Btn::ghost().label(|| s().cancel.into()).disabled(move || self.checking.get() || self.restoring.get()).on_press(close))
+                .child(view().flex_1().child(dynamic(move || {
+                    if self.preview.with(Option::is_some) {
+                        Btn::new(Variant::Danger)
+                            .label(|| s().restore_confirm.into())
+                            .busy(move || self.restoring.get())
+                            .disabled(move || !self.understood.get() || self.restoring.get())
+                            .on_press(move || self.restore()).into_element()
+                    } else {
+                        Btn::primary().label(|| copy("Verify backup", "校验备份").into())
+                            .busy(move || self.checking.get())
+                            .on_press(move || self.verify()).into_element()
+                    }
+                }))),
+        )
+    }
 }
 
 fn row(label: &'static str, backup: i64, current: i64) -> impl IntoElement {
     view()
         .flex_row()
+        .items_baseline()
         .gap_2()
         .child(
             text(label)
@@ -52,7 +241,7 @@ fn row(label: &'static str, backup: i64, current: i64) -> impl IntoElement {
                 .flex_1(),
         )
         .child(
-            text(format!("{backup}"))
+            text(backup.to_string())
                 .typo(Type::Subhead)
                 .tabular_nums()
                 .text_color(color::INK)
@@ -60,7 +249,7 @@ fn row(label: &'static str, backup: i64, current: i64) -> impl IntoElement {
                 .text_right(),
         )
         .child(
-            text(format!("{current}"))
+            text(current.to_string())
                 .typo(Type::Subhead)
                 .tabular_nums()
                 .text_color(color::MUTED)
@@ -70,15 +259,16 @@ fn row(label: &'static str, backup: i64, current: i64) -> impl IntoElement {
 }
 
 fn impact(backup: Contents, current: Contents) -> impl IntoElement {
-    view()
-        .gap_1()
+    card()
+        .p_3()
+        .gap_2()
         .child(
             view()
                 .flex_row()
                 .gap_2()
                 .child(view().flex_1())
                 .child(
-                    text(copy("Backup", "备份"))
+                    text(copy("After restore", "恢复后"))
                         .typo(Type::Label)
                         .text_color(color::MUTED)
                         .w(px(72.0))
@@ -115,96 +305,28 @@ fn impact(backup: Contents, current: Contents) -> impl IntoElement {
         ))
 }
 
-/// The impact card for a checked backup, with the acknowledgement and the final action.
-pub(super) fn review(
-    preview: Preview,
-    staged: Signal<Option<Preview>>,
-    listed: Signal<Option<Vec<String>>>,
-    message: Signal<Option<Note>>,
-) -> impl IntoElement {
-    let understood = signal(false);
-    let restoring = signal(false);
-    let (backup_contents, current) = (preview.backup, preview.current);
-    let restore = move || {
-        let Some(preview) = staged.get_untracked() else {
-            return;
-        };
-        restoring.set(true);
-        tasks::spawn_app(async move {
-            let result = backup::restore_previewed(preview).await;
-            restoring.try_set(false);
-            staged.try_set(None);
-            match result {
-                Ok(safety) => {
-                    listed.try_set(None);
-                    message.try_set(Some(Note {
-                        text: format!(
-                            "{} {} {safety}",
-                            s().restored,
-                            copy(
-                                "The previous data was kept as a safety copy on this phone:",
-                                "恢复前的数据已作为安全副本保存在本机："
-                            )
-                        ),
-                        ok: true,
-                    }));
-                }
-                Err(failure) => {
-                    message.try_set(Some(Note {
-                        text: failure_copy(failure),
-                        ok: false,
-                    }));
-                }
-            }
-        });
-    };
-    card()
-        .test_id("restore-review")
-        .p_4()
-        .gap_3()
+fn review(preview: Preview, understood: Signal<bool>) -> impl IntoElement {
+    view().test_id("restore-review").gap_3()
         .child(text(copy("Check before restoring", "恢复前确认")).typo(Type::Headline).text_color(color::INK))
-        .child(
-            text(copy(
-                "The backup opened with your passphrase and passed its checks. Restoring replaces everything on this phone with it.",
-                "备份已用你的口令打开并通过检查。恢复会用它替换本机上的全部数据。",
-            ))
-            .typo(Type::Subhead)
-            .text_color(color::BODY),
-        )
-        .child(impact(backup_contents, current))
-        .child(
-            text(copy(
-                "Before replacing, a copy of the current data is kept on this phone.",
-                "替换前，会在本机保留一份当前数据的副本。",
-            ))
-            .typo(Type::Caption)
-            .text_color(color::MUTED),
-        )
-        .child(checkbox_row(understood, || {
-            copy(
-                "I understand the data on this phone will be replaced",
-                "我了解本机数据将被替换",
-            )
-            .into()
-        }))
-        .child(
-            view()
-                .flex_row()
-                .flex_wrap()
-                .gap_2()
-                .child(
-                    Btn::new(Variant::Danger)
-                        .size(Size::Small)
-                        .label(|| s().restore_confirm.into())
-                        .busy(move || restoring.get())
-                        .disabled(move || !understood.get())
-                        .on_press(restore),
-                )
-                .child(
-                    Btn::ghost()
-                        .size(Size::Small)
-                        .label(|| s().cancel.into())
-                        .on_press(move || staged.set(None)),
-                ),
-        )
+        .child(impact(preview.backup, preview.current))
+        // These rows are rendered only after the actual authenticated
+        // decryption + integrity + migration/validation dry-run has succeeded.
+        .child(card().p_3().gap_2().children([
+            copy("Decrypt backup", "解密备份"),
+            copy("Check integrity", "校验完整性"),
+            copy("Check version compatibility", "检查版本兼容"),
+            copy("Dry run · no writes", "预演恢复 · 不写入"),
+        ].into_iter().map(|label| {
+            view().flex_row().items_center().gap_2()
+                .child(icon(Icon::Check, 16.0, color::POSITIVE))
+                .child(text(label).typo(Type::Subhead).text_color(color::INK).flex_1())
+                .child(text(copy("Passed", "通过")).typo(Type::Caption).text_color(color::POSITIVE))
+        })))
+        .child(text(copy(
+            "Before replacing, a safety copy of the current data is kept on this phone. Older backups may cover only some data.",
+            "替换前，会在本机保留一份当前数据的安全副本。旧版备份可能仅涵盖部分数据。"
+        )).typo(Type::Caption).text_color(color::MUTED))
+        .child(card().p_3().child(checkbox_row(understood, || copy(
+            "I understand the data on this phone will be replaced", "我了解本机数据将被替换"
+        ).into())))
 }

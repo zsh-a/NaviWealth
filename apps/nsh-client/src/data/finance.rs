@@ -193,25 +193,15 @@ fn reflect(saved: navi_finance::holdings::store::Saved) {
         started.elapsed().as_secs_f64() * 1000.0
     );
 }
+/// The production proposal path commits trades as part of a reviewed batch.
+/// Preview and unit fixtures can seed a standalone trade.
+#[cfg(any(test, not(any(target_os = "android", target_os = "ios"))))]
 pub fn add_trade(
     security: Option<&navi_finance::holdings::Security>,
     trade: &navi_finance::holdings::Trade,
 ) -> Result<(), navi_finance::holdings::Error> {
-    add_trade_bound(security, trade, None)
-}
-pub fn add_trade_bound(
-    security: Option<&navi_finance::holdings::Security>,
-    trade: &navi_finance::holdings::Trade,
-    binding: Option<&navi_finance::catalog::SecurityBinding>,
-) -> Result<(), navi_finance::holdings::Error> {
     let saved = db::with(|c| {
-        navi_finance::holdings::store::add_trade_bound(
-            c,
-            security,
-            trade,
-            super::clock::today().0,
-            binding,
-        )
+        navi_finance::holdings::store::add_trade(c, security, trade, super::clock::today().0)
     })
     .ok_or(navi_finance::holdings::Error::Invalid)??;
     reflect(saved);
@@ -288,49 +278,6 @@ pub fn create_account(own: Account) -> Result<(), repository::Error> {
     update(|s| {
         Rc::make_mut(&mut s.accounts).push(own);
         Rc::make_mut(&mut s.accounts).sort();
-    });
-    Ok(())
-}
-
-pub fn create_account_with_purpose(
-    own: Account,
-    purpose: AccountPurpose,
-) -> Result<(), repository::Error> {
-    create_typed(own, purpose, None)
-}
-
-pub fn create_account_with_opening_and_purpose(
-    check: repository::BalanceCheck,
-    purpose: AccountPurpose,
-) -> Result<(), repository::Error> {
-    create_typed(check.account.clone(), purpose, Some(check))
-}
-
-fn create_typed(
-    own: Account,
-    purpose: AccountPurpose,
-    opening: Option<repository::BalanceCheck>,
-) -> Result<(), repository::Error> {
-    let (accounts, entry) = db::with(|c| -> Result<_, repository::Error> {
-        let tx = c.unchecked_transaction()?;
-        if !repository::create_if_new_with_purpose(&tx, &own, purpose)? {
-            return Err(repository::Error::AccountExists);
-        }
-        let entry = match &opening {
-            Some(check) => repository::confirm_balance_in_transaction(&tx, check, 0)?,
-            None => None,
-        };
-        let accounts = repository::accounts(&tx)?;
-        tx.commit()?;
-        Ok((accounts, entry))
-    })
-    .ok_or(repository::Error::Invalid("database unavailable"))??;
-    update(|s| {
-        s.accounts = accounts.into();
-        Rc::make_mut(&mut s.purposes).insert(own, purpose);
-        if let Some(check) = opening {
-            publish_check(s, check, entry);
-        }
     });
     Ok(())
 }
@@ -481,41 +428,17 @@ fn replace_purpose(
     }
 }
 
-#[cfg(any(test, not(any(target_os = "android", target_os = "ios"))))]
 pub fn save(entry: Transaction) -> Result<(), String> {
-    save_with_purposes(entry, &[])
-}
-
-pub fn save_with_purposes(
-    entry: Transaction,
-    pending: &[(Account, AccountPurpose)],
-) -> Result<(), String> {
     let started = Instant::now();
-    let purposes = db::with(|c| -> Result<_, repository::Error> {
-        let tx = c.unchecked_transaction()?;
-        for (own, purpose) in pending {
-            if entry.own_postings().any(|p| &p.account == own) {
-                repository::create_if_new_with_purpose(&tx, own, *purpose)?;
-            }
-        }
-        repository::save_in_transaction(&tx, &entry)?;
-        let purposes = (!pending.is_empty())
-            .then(|| repository::account_purposes(&tx))
-            .transpose()?;
-        tx.commit()?;
-        Ok(purposes)
-    })
-    .ok_or("the database is not open")?
-    .map_err(|error| {
-        log::error!("finance: save failed: {error}");
-        error.to_string()
-    })?;
+    db::with(|c| repository::save(c, &entry))
+        .ok_or("the database is not open")?
+        .map_err(|error| {
+            log::error!("finance: save failed: {error}");
+            error.to_string()
+        })?;
     // Derive the mirror from the committed mutation; a second database read
     // cannot make a successful commit appear to have failed.
     update(|s| {
-        if let Some(purposes) = purposes {
-            s.purposes = purposes.into();
-        }
         let mut added = false;
         for p in &entry.postings {
             if !s.accounts.contains(&p.account) {
@@ -626,13 +549,23 @@ mod tests {
                 load().unwrap();
                 let own = Account::parse("资产:钱包").unwrap();
                 let day = jiff::civil::date(2026,11,14);
+                // Accounts now enter through a confirmed proposal. Seed the typed account,
+                // then check the real opening action on an existing account.
+                db::with(|c| {
+                    let tx = c.unchecked_transaction().unwrap();
+                    assert!(repository::create_if_new_with_purpose(&tx, &own, AccountPurpose::Wallet).unwrap());
+                    tx.commit().unwrap();
+                }).unwrap();
+                load().unwrap();
                 let check = repository::BalanceCheck { id: "opening".into(), account: own.clone(), actual: 900, day, checked_at: day.at(11,0,0,0) };
                 db::with(|c| c.execute_batch("CREATE TRIGGER fail_opening BEFORE INSERT ON finance_balance_checks BEGIN SELECT RAISE(ABORT,'full'); END;")).unwrap().unwrap();
-                assert!(create_account_with_opening_and_purpose(check.clone(), AccountPurpose::Wallet).is_err());
-                assert!(!accounts().contains(&own));
+                assert!(confirm_opening(check.clone()).is_err());
+                assert!(accounts().contains(&own));
+                assert!(checks_snapshot().is_empty());
+                assert!(transactions_snapshot().is_empty());
                 assert_mirrors_match_disk();
                 db::with(|c| c.execute_batch("DROP TRIGGER fail_opening")).unwrap().unwrap();
-                create_account_with_opening_and_purpose(check, AccountPurpose::Wallet).unwrap();
+                confirm_opening(check).unwrap();
                 assert_eq!(account_purpose(&own), Some(AccountPurpose::Wallet));
                 let new = Account::parse("资产:储蓄卡").unwrap();
                 assert!(edit_account(&own, &new, Some(AccountPurpose::Loan)).is_err());
@@ -642,14 +575,12 @@ mod tests {
                 let card = Account::parse("负债:信用卡").unwrap();
                 let expense = journal::spend(Entry { id:"expense".into(), at:day.at(18,0,0,0), payee:String::new(), note:String::new(), source:Source::Manual }, &card, &defaults::other_expense(), 200).unwrap();
                 db::with(|c| c.execute_batch("CREATE TRIGGER fail_write BEFORE INSERT ON finance_postings BEGIN SELECT RAISE(ABORT,'full'); END;")).unwrap().unwrap();
-                let pending = [(card.clone(), AccountPurpose::Credit)];
-                assert!(save_with_purposes(expense.clone(), &pending).is_err());
+                assert!(save(expense.clone()).is_err());
                 assert!(!accounts().contains(&card));
                 assert_mirrors_match_disk();
                 db::with(|c| c.execute_batch("DROP TRIGGER fail_write")).unwrap().unwrap();
-                save_with_purposes(expense.clone(), &pending).unwrap();
-                save_with_purposes(expense, &[(card.clone(), AccountPurpose::Loan)]).unwrap();
-                assert_eq!(account_purpose(&card), Some(AccountPurpose::Credit));
+                save(expense).unwrap();
+                assert!(accounts().contains(&card));
                 load().unwrap();
                 assert_eq!(account_purpose(&new), Some(AccountPurpose::Bank));
                 assert_mirrors_match_disk();
@@ -658,7 +589,7 @@ mod tests {
     }
 
     #[test]
-    fn purposes_commit_atomically_with_opening_rename_and_inline_postings() {
+    fn purposes_commit_atomically_with_opening_rename_and_postings() {
         let mut app =
             Headless::start(EngineConfig::new(Root::of::<AccountPurposeProbe>())).unwrap();
         app.wait_for("ready").unwrap();

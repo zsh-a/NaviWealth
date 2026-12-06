@@ -231,6 +231,14 @@ pub fn reading_section(
         .p_4()
         .gap_3()
         .child(dynamic(move || {
+            if !super::week_review::has_review_data() {
+                return crate::ui::feedback::empty_state(Icon::Chart, || copy("Build a week of records", "从记录一周开始").into())
+                    .body(|| copy("Review compares spending, intake, weight and net worth across periods.", "回顾会比较各期的支出、摄入、体重和净资产变化。").into())
+                    .action(view().w_full().items_center().gap_2()
+                        .child(view().w_full().h(px(6.0)).rounded_full().bg(color::TRACK))
+                        .child(text(|| copy("0 of 7 days logged", "已记录 0 / 7 天")).typo(Type::Caption).text_color(color::MUTED)))
+                    .into_element();
+            }
             let (p, b, d) = (period.get(), back.get(), days.get());
             if p == Period::Week && b == 0 {
                 return view()
@@ -242,12 +250,19 @@ pub fn reading_section(
             let k = key(p, &d);
             let label = name(p, &d);
             let status = review_reading::status(&k);
+            let awaiting=super::review_facts::pending(&d);
             let facts = move || {
                 untracked(|| super::review_facts::facts(&days.get(), &before.get(), currency.get()))
             };
             let regenerate = {
                 let (k, label) = (k.clone(), label.clone());
-                move || start(k.clone(), label.clone(), facts())
+                move || {
+                    if untracked(||super::review_facts::pending(&days.get())) {
+                        show_toast(copy("Preparing extension figures…","正在准备扩展数字…"),None);
+                        return;
+                    }
+                    start(k.clone(), label.clone(), facts())
+                }
             };
             untracked(move || match status {
                 Status::Running => view()
@@ -273,7 +288,8 @@ pub fn reading_section(
                 Status::Idle => view()
                     .gap_2()
                     .child(text(if p == Period::Month { copy("Let AI read this month and say what changed.", "让 AI 读一读这一月，说说哪里变了。") } else { copy("Let AI read this week and say what changed.", "让 AI 读一读这一周，说说哪里变了。") }).typo(Type::Body).text_color(color::INK))
-                    .child(Btn::new(Variant::Tonal).icon(Icon::Bolt).label(|| copy("Generate reading", "生成解读").into()).on_press(regenerate).self_start())
+                    .child(Btn::new(Variant::Tonal).icon(Icon::Bolt).label(|| copy("Generate reading", "生成解读").into()).disabled(move||awaiting).on_press(regenerate).self_start())
+                    .children(awaiting.then(||text(copy("Preparing extension figures…","正在准备扩展数字…")).typo(Type::Caption).text_color(color::MUTED)))
                     .child(text(|| copy("Sends summary figures only, never individual records or photos. Figures in the reading always come from your records.", "只发送汇总数字，不含逐条记录或照片。解读中的数字始终来自你的记录。")).typo(Type::Caption).text_color(color::MUTED))
                     .into_element(),
             })
@@ -347,7 +363,7 @@ pub fn ask_bar(days: Memo<Vec<Day>>) -> impl IntoElement {
     view()
         .gap_3()
         .child(pill)
-        .child(
+        .child(when(super::week_review::has_review_data, move || {
             view()
                 .flex_row()
                 .flex_wrap()
@@ -362,6 +378,6 @@ pub fn ask_bar(days: Memo<Vec<Day>>) -> impl IntoElement {
                         .rounded_full()
                         .style_with(crate::ui::material::glass_card)
                         .child(text(q).typo(Type::Subhead).text_color(color::INK))
-                })),
-        )
+                }))
+        }))
 }

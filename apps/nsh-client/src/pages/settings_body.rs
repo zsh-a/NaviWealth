@@ -14,7 +14,7 @@ use crate::{
         format::{field_number, parse_number},
         meal::Day,
     },
-    i18n::s,
+    i18n::{catalog::copy, s},
     nav::{self, Route},
     ui::{
         Icon, Type, Typo, color,
@@ -22,7 +22,7 @@ use crate::{
         icon,
         segmented::{Segment, segmented},
         space,
-        surface::{card, row_button},
+        surface::{card, group_label},
     },
 };
 use navi_health::bodycomp::Sex;
@@ -41,14 +41,29 @@ pub(super) fn profile_row() -> impl IntoElement {
     };
     super::settings::entry_list_row(
         Icon::Profile,
-        || s().body_profile,
+        || copy("Body profile · Goals · Budget", "身体档案 · 目标 · 预算"),
         move || {
-            if is_complete() {
-                s().body_profile_complete
-            } else {
-                s().body_profile_incomplete
+            let mut parts = vec![
+                if is_complete() {
+                    s().body_profile_complete
+                } else {
+                    s().body_profile_incomplete
+                }
+                .to_owned(),
+            ];
+            if let Some(goal) = settings::goal() {
+                parts.push(format!("{} kcal", field_number(goal)));
             }
-            .into()
+            if let Some(kg) = settings::goal_kg() {
+                parts.push(format!("{} kg", field_number(kg)));
+            }
+            if let Some(budget) = settings::monthly_budget() {
+                parts.push(crate::ui::currency::format(
+                    budget,
+                    navi_finance::currency::Currency::CNY,
+                ));
+            }
+            parts.join(" · ")
         },
         move || {
             if is_complete() {
@@ -61,30 +76,10 @@ pub(super) fn profile_row() -> impl IntoElement {
     )
 }
 
-/// The scale sheet launches as a task from the device group.
-pub(super) fn scale_row() -> Option<impl IntoElement> {
-    crate::scale::launch_action().map(|open| {
-        let label = crate::scale::launch_label;
-        row_button(open)
-            .min_h(px(58.0))
-            .py(px(11.0))
-            .accessibility_label(move || Some(label().into()))
-            .child(super::settings::icon_well(Icon::Scale))
-            .child(
-                text(label)
-                    .flex_1()
-                    .min_w(px(0.0))
-                    .typo(Type::Headline)
-                    .text_color(color::INK),
-            )
-            .child(icon(Icon::ChevronRight, 15.0, color::FAINT))
-    })
-}
-
-/// Height, birth date and sex, kept when valid or empty.
+/// One page for profile, goals and budget; settings remain auto-saved when valid.
 pub(crate) fn body_profile_page() -> NavPage {
     nav_page()
-        .title(|| SharedString::from(s().body_profile))
+        .title(|| SharedString::from(s().body_and_weight))
         .header_visible(false)
         .status_bar(status_bar)
         .child(
@@ -92,7 +87,7 @@ pub(crate) fn body_profile_page() -> NavPage {
                 .flex_1()
                 .bg(color::CANVAS)
                 .child(crate::ui::surface::light_field())
-                .child(top_bar(|| s().body_profile.into(), nav::pop, None))
+                .child(top_bar(|| s().body_and_weight.into(), nav::pop, None))
                 .child(
                     scroll()
                         .flex_1()
@@ -103,8 +98,18 @@ pub(crate) fn body_profile_page() -> NavPage {
                                 .pt_2()
                                 .pb(move || px(safe_area().bottom.0 + 32.0))
                                 .gap_3()
+                                .child(group_label(|| s().body_profile))
                                 .child(card().p(px(space::CARD)).child(profile_form()))
-                                .child(algorithm_settings()),
+                                .child(algorithm_settings())
+                                .child(group_label(|| copy("Goals", "目标")))
+                                .child(card().overflow_hidden()
+                                    .child(super::settings::goal())
+                                    .child(super::settings::row_divider())
+                                    .child(goal_weight()))
+                                .child(group_label(|| copy("Budget", "预算")))
+                                .child(card().overflow_hidden().child(super::settings::monthly_budget()))
+                                .child(text(|| copy("You can also edit the calorie goal on Today and the monthly budget in Review.", "也可在今日修改热量目标，在回顾修改月度预算。"))
+                                    .typo(Type::Subhead).text_color(color::MUTED)),
                         ),
                 ),
         )

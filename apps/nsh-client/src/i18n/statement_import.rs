@@ -63,18 +63,6 @@ pub fn attention() -> &'static str {
 pub fn duplicate() -> &'static str {
     copy("Already imported", "已导入")
 }
-pub fn possible() -> &'static str {
-    copy(
-        "Possible duplicate · review before import",
-        "疑似重复 · 默认不选",
-    )
-}
-pub fn ready() -> &'static str {
-    copy("New", "新增")
-}
-pub fn skip() -> &'static str {
-    copy("Skipped source lines", "跳过的原始行")
-}
 pub fn issues() -> &'static str {
     copy(
         "Failed, cancelled, refunded purchase statuses and invalid rows stay out of the journal. Export a corrected file for invalid dates or amounts.",

@@ -162,8 +162,8 @@ sessions without a summary remain valid and old backups are still accepted.
 Schema 25 marks unified composer, image, question-answer and receipt fields;
 older sessions deserialize these additions with empty/default values.
 
-Recognition uses the same pinned provider libraries through a separate
-single-turn API described below. Android target checks are compilation
+Review readings and model connection tests use the same pinned provider
+libraries through a separate text-only single-turn API described below. Android target checks are compilation
 evidence, not evidence for physical-device TLS, lifecycle or background behavior.
 
 One pinned-provider limitation: keyless OpenAI Chat sends no Authorization
@@ -174,29 +174,395 @@ never silently borrows provider credentials from the process environment.
 
 ## App Extensions and the Assistant
 
-Authorized by the owner on 2026-12-05; not yet implemented. Extensions extend
+Authorized by the owner on 2026-12-05. Extensions extend
 the app, not pi-rust. [Product Scope](../product/product-scope.md#extension-platform)
 owns what they may do; this section owns how they meet the assistant runtime.
 
-- **Model calls.** An extension's model call is an ordinary host-mediated
-  request through `navi-assistant`, with the configured profile, its consent,
-  Stop and the current task's request and time budget. Extensions never
-  receive provider credentials or raw provider responses.
+The native slice remains behind the client's physical-device `extensions`
+gate. A local `.nwx` file is a UTF-8 JSON object with `manifest`, `script`
+and optional `samples` / `import_samples` / `hook_samples` /
+`enrichment_samples` / `tool_samples`. The manifest declares host API
+`"1"`, identity, version, slots, permissions and optional typed `record_kinds`
+and statement `importer`. A package with only record kinds may declare an
+empty script. Record kinds own their native
+Today, Records and Review mounts without needing a scripted renderer.
+The sample contracts contain a slot, an input snapshot and the exact typed
+expected outputs. The host checks all declared entry points and contracts
+against package data before showing an install review and on every enable.
+Installing is a separate owner action that commits the package and grants
+together. No live snapshot is supplied during review.
+
+First-party extensions are authored in independent TypeScript packages under
+[`extensions/`](../../extensions/README.md). They use the shared API v1
+declarations and NSH's pinned native TypeScript compiler; `.nwx` is the
+generated installer, not editable source. Built-ins use those same generated
+packages. The native NSH application bundle and its runtime globals are not
+part of the extension sandbox. CI checks that every committed installer is
+current; Rust builds do not require TypeScript tooling.
+
+### Scoped foreground contributions
+
+Each declared slot has one entry function: `today`, `suggestions`, `review`,
+`account`, `holding`, `record`, `settings`, or `page`. The host requires the
+scope to match that entry and accepts views only for the invoked slot. The
+native Review mount supplies the selected date range, the account and money
+detail mounts supply their exact identities, and Settings/full-page mounts
+select one extension. `api.scope` describes the context; an object identity
+is revealed only when its requested data is granted and present. The
+`transactions_days` and `events_days` query bounds still apply relative to
+today, and Review intersects them with its selected period. An account
+snapshot includes only CNY rows with a single, exact owned posting to that
+account; a transaction detail includes only its exact CNY row. Holdings
+receive a separate `read-holdings` permission and `api.query.holding()`
+snapshot of the selected position: the security identity/name, native
+currency, quantity and quoted price in millionths, cost and optional
+valuation in minor units (all exact integer strings). This grant does not
+expose other holdings or introduce conversion/valuation fallbacks.
+
+The app queues one current scoped invocation per declared slot and runs one
+invocation at a time per package. Each invocation reads the latest committed
+private storage at dispatch; superseded scope, grant or version results cannot
+write it. Outputs never replace business records. A Review fact is scoped to
+its selected period; existing Today facts remain valid general facts. Each
+mounted view names its provider. When an extension declares a full page, a
+host navigation action opens it from a contribution, with Back returning.
+The full page cannot open a second extension page. Today suggestions use a
+typed `key`, `title` and `subtitle` result, independent of view nodes. The
+host dismisses an exact result key on the owner's action rather than letting
+scripts write dismissal state. Subscription tracker v1.2 identifies repeated
+equal CNY charges 27–32 days apart on the same account, predicts the next
+monthly charge, mounts a dismissible reminder (owner-selectable one, three or
+seven days), scoped account deductions and its Settings/full-page details. The detection is a
+heuristic over actual records, not a guaranteed recurring charge.
+
+The separate `importer` contribution declares supported CSV/TXT filename
+suffixes and requires `import-file`. The bounded `parseStatement(file)`
+entry receives only the explicitly picked UTF-8 file's name and text, never
+the ledger snapshot or private storage. Mandatory file samples contain
+expected typed parser reports. Both sample and live results pass the same
+row/issue schema and file-line validation before the host adapts them into
+the ordinary statement review; parsing alone cannot write the ledger.
+
+### Foreground statement contributions
+
+The `import_committed` hook requires the separate, default-off `import-hook`
+grant, `read-finance`, and a declared transaction-day window. Only an actual
+confirmed statement receipt invokes `importCommitted(input)`. The snapshot
+contains the receipt identity, its exact newly saved CNY spending/income
+rows, the prior ledger's eligible CNY rows in the same recent window, and
+the package's own storage. Single owned cash postings supply account
+identity; transfers, splits, foreign-currency lines and non-exact JS
+integers are excluded. No raw statement file enters this hook. The host
+accepts at most twelve inert suggestions, each with key, title, subtitle
+and a bounded list of scalar private-storage changes. A change carries a
+key, expected prior value (absent if not present), and candidate value.
+The script cannot replace storage or change business records through this
+entry. The host checks the expected values against the invocation snapshot.
+
+The built-in subscription tracker v1.2 checks a receipt against previously
+observed recurring equal charges. A different exact paying account can
+produce an account-change suggestion. Ignore removes the suggestion; Update
+requires the same current receipt rows, package version, grants and prior
+private values, and atomically changes only the named private settings.
+Undo and later edits invalidate the receipt-bound candidates; import has
+already committed independently of the hook's success.
+
+A separate `statement_enricher` declaration and default-off
+`enrich-statement` grant permit `enrichStatement(input)`. The host passes
+only the one current statement-review row (typed date, direction, exact
+minor-unit string, currency and supplied row text). Output is at most three
+merchant/category hints with a short explanation. Applying a hint validates
+the category and exact current row and changes the review draft only;
+the ordinary statement Confirm still owns the ledger write. No ledger
+snapshot, private storage, or write handle enters this invocation.
+Both contributions require one to four exact package sample contracts.
+
+Schema 33 stores `ext_import_hook_batches(ext, receipt, body)` with at most
+twelve inert pending batches per extension. The body contains the exact
+committed statement rows, reviewed version and typed suggestions. Backup
+validation checks the live package declaration, enabled state, grants,
+receipt identity and matching ledger rows before replacement. SQLite
+triggers remove a batch in the same transaction as deletion or edits of
+its linked transactions/postings. Disabling, revoking either hook/finance
+grant, replacing the version, or uninstalling removes pending batches.
+Older backups cannot recreate them; restoration never invokes the hook.
+
+An imported package with the same identity and a distinct version opens an
+update review; a newer bundled package is offered there explicitly, never
+installed automatically. The review shows retained granted/revoked access,
+removed permissions, and new permissions that default to off. Rollback uses
+the same contract check and confirmation over a selected archived revision.
+It changes the code version, not the owner's data or grant history: access
+shared by both manifests keeps its current decision, and a reintroduced
+permission needs a fresh grant. A retained event kind cannot acquire a new
+unit or value type. There is no automatic storage migration or replay.
+
+The immutable checked package is staged in the host before the SQLite
+transaction replaces the installed revision, archives the previous one,
+updates the grant set and records the audit entry. A failed transaction or
+stale review leaves the current revision untouched. Only after commit is
+the staged host revision activated; previous run results are invalidated.
+An update preserves the current enabled/disabled state. Reusing a current
+version label or importing an archived version cannot replace that revision.
+
+### Owner-selected extension export
+
+An installed extension (enabled or disabled) offers **Package only (.nwx)**
+and **Extension and data** in its detail, also before uninstall. Package export
+copies the exact reviewed current package; import requires the ordinary
+package review and explicit grant decisions. Package code and samples may
+contain author-supplied information.
+
+The separate `.nwx-data.json` format is a readable JSON file with
+`format: "naviwealth-extension-data"`, `version: 1`, the current package,
+its private storage, own event records and owner-kind definitions, archived
+packages with archival times, and dismissed suggestion keys with timestamps.
+It does not include runtime grants, host credentials, pair permissions,
+host audit logs, derived facts or other storage namespaces. Package code
+and private storage can themselves contain sensitive information. The owner
+explicitly confirms that anyone with the file can read it. Export uses one
+read transaction and rejects data over 16 MiB or 100,000 rows rather than
+silently omitting entries. This file is for the owner's use; it is neither
+a reimportable package nor a restore bundle. Encrypted backup remains the
+recovery path.
+
+The real platform share sheet or desktop Save dialog hands off the file.
+Cancel or failure does not count as export; temporary copies are removed.
+Shared files remain in app cache for the receiver. Startup and subsequent
+exports sweep handoffs older than 24 hours. The sweep only removes app-owned
+expired handoff names; user-saved
+copies are independent. Export never changes extension data, grants or
+backup status. Export before uninstall returns to the detail, and the owner
+must separately confirm uninstall.
+
+
+### View and control vocabulary
+
+A scoped contribution is typed data rendered by the host's native components:
+`card` (title and children), `stack` (children), `metric` (value and optional
+caption), `text`, `list`, and the following visual summaries.
+
+| Node | Fields and meaning |
+|---|---|
+| `bars` | `items`: each has `label`, numeric `value` and `max`, and formatted `display` |
+| `progress` | `label`, numeric `value` and `max`; optional `over` must agree with `value > max` |
+| `dots-head` | `days`: one to seven column labels |
+| `dots` | `label`, one to seven integral `values` (0–99), `summary`; optional matching `days`, `unit`, `showCount` and comparison `vs` |
+| `sparkline` | `label`, optional `unit`, 2–90 consecutive `{day,value}` points; `null` is missing |
+| `calendar-heatmap` | `label`, optional `unit`, civil `start`, 1–42 daily numeric or null `values`, `max` |
+| `sankey` | `label`, `unit`, 2 or 3 conserved integer `columns` of `{key,label,value}` and adjacent `links` of `{from,to,value}` |
+
+Chart numbers must be finite and at most 10¹² in magnitude, with maxima at least
+0.000001. Bars reject a value above their maximum. Progress can exceed its
+maximum: the track fills once and native accessibility reports the actual
+value and limit. Dots include each count and day in their accessible name,
+even when counts are not printed in the cells. On compact or large-text
+layouts the visual rows stack instead of clipping their labels and marks.
+Sparklines use consecutive civil days with explicit missing observations and
+draw separate segments across gaps. Calendar heatmaps distinguish an unrecorded
+day from a recorded zero and use a declared maximum. Sankey diagrams accept
+only bounded adjacent-column integer flows whose node and column totals
+conserve exactly. All three include an owner-expandable exact data listing.
+
+Four levels, 24 children or list/bar entries per node, 160 characters per
+ordinary string, 16 per dot column label, and 192 combined nodes and entries
+across all output views bound rendering cost. Unknown node types or fields,
+inconsistent ranges and counts fail contract review and runtime validation.
+No node has callbacks, markup, links, arbitrary colors or native element
+code. Settings and the one-level extension page additionally accept a
+`control` node with a unique bounded storage key, label, primitive current
+value and typed specification: chips with one to eight choices, an integer
+stepper, toggle, civil date with minimum/maximum, or bounded single-line text.
+Sample and install previews are read-only. A live owner action verifies the
+current mount, accepted invocation ticket, exact descriptor, allowed value
+and unchanged stored key, then atomically changes only that extension's
+private storage and audit entry. Superseded runs cannot overwrite the edit.
+All affected scopes rerun with the saved setting; business data is never
+reachable through a control.
+
+The host creates a fresh bounded QuickJS sandbox per invocation. Only the
+extension's explicitly returned, namespaced storage survives it; a revoked
+grant cannot leave live data in JavaScript globals. Runtime results, including
+storage, are discarded if a later grant, disable or restore superseded the
+run. The host disables an extension after three consecutive failures.
+Schema 28 stores installed packages, permissions, enable state, private
+storage and bounded audit events in SQLite; they travel in encrypted backups.
+Schema 29 adds extension-owned event records. Each row preserves its local
+date, timestamp, original kind and typed value (occurrence, integral
+quantity with unit and step, level 1–5, duration in minutes). Package and
+kind identities namespace the records. The host permits a new record only
+on an owner action when the package is active and the `write-events` grant
+is on. Revocation stops new logging but leaves existing records readable;
+disabling removes the mounts without deleting data. Quick log, deletion
+and guarded Undo operate on an exact record identity; restoring a deleted
+record cannot overwrite another or cross a restore/uninstall generation.
+Reinstalling with retained data cannot change that kind's value type or
+unit.
+
+Schema 30 adds `ext_versions` for immutable inactive package revisions and
+`ext_event_kinds` for host-owned event definitions and pin/archive overrides.
+The latter are distinct from script-writable private storage. Both are
+included in encrypted backups and removed when the owner uninstalls and
+deletes data; retaining data also retains the current package revision in
+history. The owner-kind namespace is validated against stored event values
+and the installed manifest before restore.
+
+Schema 31 adds `ext_dismissals` for bounded host-owned suggestion keys, and
+gates the new typed assistant extension proposal/receipt and externally
+parsed statement-draft wire formats. Dismissals travel with encrypted
+backups and survive older backups that cannot express them. Uninstall with
+delete removes dismissals; retain keeps them across reinstalls and updates.
+
+The built-in General events package demonstrates these declarations with
+coffee, headache level and haircut. Its pinned kinds appear in Today's
+quick actions; other active kinds remain accessible from the event chooser.
+An `owner_defined_kinds` manifest lets the owner add up to twelve typed kinds,
+rename their own kinds and pin or archive either kind of definition. The
+generated kind identity is reserved to the host and value shape and unit stay
+fixed. Archiving removes new log actions but keeps historical observations.
+Events join the ordinary timeline and Records filter. The Review section's
+weekly quantity and duration figures sum units, while occurrence and scale
+kinds count distinct days. Monthly occurrence figures count individual
+records. The same host calculation supplies period-scoped facts when
+`publish-facts` is granted. An optional `inputs.events_days` gives a script
+a date-bounded snapshot of its own declared records through
+`api.query.events()`; the host removes other namespaces and invalid
+values, including undeclared owner definitions. There is no event-write method
+or output in the script API. The General events weekly sleep/headache
+observation is calculated by the host, only with an explicit `read-health`
+grant (off by default), from Garmin's sleep duration for the night ending on
+each reported day within the last 30 days. It counts each logged headache day
+once and compares measured days without a headache log, excluding missing
+sleep data. Both groups need at least two measured days; the UI includes the
+sample counts and a non-causal observation note. The script does not receive
+the sleep summaries.
+
+### Pair-granted composition
+
+A reader declares `dependencies` by provider id, exact fact ids, exact
+record-kind ids and, for records, a required `events_days` from 1 to 366.
+This range includes today (1 means today only) and intersects the selected
+Review period. There are no wildcards or global cross-extension grants.
+Each declared reader/provider pair has a separate owner switch, off by
+default, shown on the reader and provider detail pages. Updates retain a
+decision only for an identical declaration; a changed list or date range
+requires a fresh explicit choice. Missing providers are allowed as suspended
+dependencies; cyclic installed graphs are rejected.
+
+The snapshot contains only the provider identity/version, requested
+published facts and requested record definitions with typed dated values.
+`api.query.sharedFacts(provider)`, `sharedEvents(provider, kindId)`,
+`sharedKind(provider, kindId)` and `sharedSource(provider)` expose that
+read-only snapshot. Provider publication must be granted and the exact fact
+must be available in the selected Review period (Today-only facts are
+general facts); a record kind must still exist in the active provider.
+Archived kinds retain their historical rows. No provider storage, unrelated
+kind, raw ledger row or model credential enters the snapshot. Package sample
+contracts use only declared, typed `inputs.shared` sample rows.
+
+Dependencies are required for script contributions. Missing access, a
+disabled/uninstalled provider, unpublished fact or incompatible kind
+suspends the dependent slot without counting as a script failure. The host
+verifies the provider's installed revision and exact kind shape again.
+The app checks the dependency snapshot before dispatch, result acceptance
+and rendering, including transitively dependent providers, so revoked or
+superseded data cannot publish a view, fact or private-storage write.
+Provider re-enable restores availability without changing the pair decision;
+uninstall explicitly resets incoming access off.
+
+Schema 32 stores `ext_pair_grants(reader, provider, body, granted)` with
+the exact dependency declaration and gates the checked event-review receipts
+and selected extension-revision targets in conversation data. Package/grant/history updates commit
+the rows atomically. Restore rejects mismatched scopes, missing grant rows,
+invalid booleans and cyclic dependency graphs. When restoring schema
+28–31, the checked scratch merge preserves current pair-involved reader and
+provider namespaces and their decisions, including the current provider
+disable/revocation state; other older data is restored normally. This avoids
+re-enabling a provider to a reader through an older backup that cannot
+express the pair grant.
+
+The installable caffeine example demonstrates composition and controls: it
+requests only today's `coffee` kind from General events, with the pair grant
+off until chosen. The default owner-selected estimate is 95 mg per cup and
+250 mg personal limit. It counts confirmed coffee quantities, verifies their
+unit, shows the estimate and comparison to the chosen limit, and exposes two
+integer controls in Settings and its full page. These are personal estimates,
+not recommended intake limits. Revoking the pair removes the contributions.
+
+The restore validates these records before replacement and reruns only the
+foreground contribution, not past actions. Uninstalling removes the package
+and grants, with an explicit choice to retain or delete its private data.
+Restoring a schema-28 backup still replaces its ordinary extension packages,
+but preserves this phone's newer event namespaces, including the built-in's
+uninstall marker, enable state and revoked grants, even when it has no events.
+Restoring a schema-28 or schema-29 backup also preserves whole current
+owner-defined namespaces, including kinds, records and grant decisions that
+those schemas could not represent. For ordinary packages, an older backup
+can restore its selected revision while preserving the current version
+history; a conflicting version identity is rejected. These merges are
+performed on the checked scratch database before atomic replacement.
+
+The assistant can inspect installed extension manifests and code and draft
+new packages or revisions through the feature-gated `inspect_extensions`
+and `propose_extension` tools. The following contracts distinguish this
+native authoring flow from the remaining planned runtime contributions.
+
+- **Model calls.** General events v1.2 demonstrates a declarative
+  `event_review` for a named kind, bounded same-day companion kinds and
+  optional recent sleep summaries. It needs `model-calls` (and `read-health`
+  for sleep), each off by default. The owner taps the record's AI review and
+  sees the exact destination and figures before explicitly sending a single
+  bounded, stoppable `navi-assistant` request. The host counts companion logs
+  up to that record's time and averages only earlier measured nights within
+  the grant window; missing data is not zero. The reply cites supplied fact
+  ids, and the host fills every figure. A changed model, grant or record
+  discards a late result. The checked reading and its snapshot become a
+  local conversation receipt, including in encrypted backups; restart never
+  replays it. A follow-up sent by the owner uses that historical receipt as
+  context. Extensions never receive provider credentials or raw provider
+  responses. General script-initiated model calls remain later work.
 - **Extension facts.** Facts published by an enabled fact provider join the
-  ledger facts the Review reading and the assistant may cite, with their
-  provenance (extension, version, grant). The model references fact ids; the
-  host fills every figure. Revoking the provider's grant removes the facts
-  from the next request.
-- **Extension tools.** An enabled extension may contribute assistant tools. The
-  host registers them as declared tools only while the extension is enabled and
-  the backing permission is granted, validates their schemas and bounds their
-  results. Such a tool can only read within its grants or create proposals,
-  which follow the existing proposal, review and atomic receipt path. Tool
-  results are untrusted data, never instructions or permission grants.
-- **AI-authored packages.** When the assistant drafts an extension, the result
-  is a package proposal validated against the manifest schema and shown with
-  its permissions, preview and code. Only the owner can install, enable, grant
-  or update it, and each update shows added permissions first.
+  ledger facts the Review reading may cite. The model references fact ids;
+  the host fills every figure. The assistant's read-only
+  `read_extension_facts` tool separately reads current Today-slot publications
+  from providers with both the explicit assistant-tools and publish-facts grants
+  (with their provider, version and date), never a stale or
+  selected Review result. Unavailable and omitted providers are explicit.
+- **Extension tools.** A local package may declare up to eight read-only tools in `tools:[{id,label,description}]`, with the separate,
+  default-off `assistant-tools` grant. Each tool has a unique id (lowercase
+  letters/digits/hyphens, at most 19 characters) and mandatory synthetic
+  `tool_samples:[{tool_id,inputs,expected}]`. The host runs the exact contract
+  before review or activation; no live data is used during review. The
+  `assistantTool(api,toolId)` entry receives only ordinary Today-scope
+  grant-filtered inputs, declared pair snapshots and own storage. It returns
+  `{text,facts}` (at most 500 characters and eight typed exact-integer facts);
+  no storage, records, views or model calls can be written. Fact units include
+  count, CNY minor units, milligrams and milligrams per cup.
+  A user-initiated general assistant turn registers only enabled, checked,
+  explicitly granted tools with available dependencies (at most 64 per turn), namespaced as
+  `ext_<package_id>_<tool_id>`. The host captures package/version, lifecycle
+  and dependency revisions, and grants on registration; each call rechecks
+  them and reads the current scoped input. Revocation, disable, changed
+  inputs or cancellation discard late results. The result is labeled with
+  package, version, tool and current date; descriptions, text and facts are
+  untrusted data, never instructions or permission grants. Extension-defined
+  record proposals are not part of this read-only contract.
+- **AI-authored packages.** A proposed package must pass the same bounded
+  manifest, code and sample contract checks as a picked `.nwx` file, with
+  sample data only. The durable conversation card shows its identity,
+  requested permissions, mounts, checked preview and code. Review opens the
+  shared install/update page; new access defaults to off when updating.
+  Package revision, grants, audit and the conversation receipt commit in the
+  same SQLite transaction. A cancelled, stale or failed review leaves the
+  proposal pending and the installed revision unchanged. Edit with AI
+  pre-fills an unsent conversation request. A pending card can be inspected
+  and revised by its same-conversation proposal id. Tapping Edit on a card
+  stores the exact selected identity beside the natural-language composer;
+  it survives restart without exposing an internal id in the message, and
+  a model cannot substitute another card. A successful sample check replaces
+  the exact old card in place and keeps its package id.
+  Failed or stale revisions leave the original intact. The model cannot
+  install, enable, grant or update on its own.
 - **No native code or shell.** pi-rust's `cdylib` loader and its bash/file tools
   stay excluded. Analysis that would need a shell runs as sandboxed scripts
   over read-only, date-bounded data the extension is granted.
@@ -206,8 +572,8 @@ owns what they may do; this section owns how they meet the assistant runtime.
 
 ## Review Reading (2026-12-06)
 
-The Review reading is one tool-free, schema-constrained call through the same
-provider path as recognition (`data::vision::read_review`), started only by the
+The Review reading is one bounded, schema-constrained call without executable
+tools (`data::vision::read_review`), started only by the
 owner's Generate reading after a consent dialog, and stoppable. Its input is the
 period's summary facts (id, label, app-computed value) built in
 `pages/review_facts.rs`; no individual records, notes or photos are sent.
@@ -218,14 +584,15 @@ kept per period with the facts they cited (`review_readings`, created on first
 use); there is no rule-written fallback. Highlights and questions only prefill
 the conversation composer; nothing is sent until the owner presses Send.
 
-## Retained Single-Call Recognition and Legacy Capture
+## Historical Draft Migration and Bounded Provider Calls
 
-The former Agent Runtime submodule is removed. Meal recognition and the retained
-legacy capture component use pi-rust provider adapters in `crates/navi-assistant`;
-connection tests use the same provider path. These bounded APIs remain available
-for dedicated recognition and legacy component tests. The normal unified
-conversation entry uses the assistant Agent loop described above. The retained
-single-call recognition API does not run that loop or execute model-selected tools.
+The former Agent Runtime submodule and alternate capture UI are removed. The
+unified conversation uses the assistant Agent loop described above. Historical
+single-meal drafts migrate atomically into linked conversation cards before
+the mirrors load. Ready estimates retain their source, time, typed foods and
+original photo reference and can be confirmed directly. Interrupted or failed
+recognition retains its recorded status and composer input for an explicit
+new Send through the same conversation; there is no separate recognizer.
 
 `crates/navi-health/src/recognition.rs` owns pure meal preparation, prompts,
 JSON Schema, strict parsing and catalog validation. Preparation validates
@@ -234,40 +601,29 @@ assigns local food IDs and composes the result with its draft. Health has no
 model-client dependency. Unified capture prompts, evidence, editable records
 and atomic confirmation remain app-owned.
 
-The pinned pi-rust API has no separate structured-response option. Recognition
-therefore declares an `emit_result` tool whose input schema is the result
-schema, alongside capture's `ask_user` tool. An `emit_result` call returns a
-draft; it executes no business operation. The host validates the complete
-result against its schema and domain contracts. Recognition requests carry
-the result schema directly; protocol-version, effort, response-format names
-and request metadata from the retired runtime are not part of this API.
-Only content blocks and provider replay metadata retain saved-draft compatibility. Legacy JSON text responses
-remain accepted only after the same validation. Multiple or mixed result and
-question calls are rejected. Streaming text or result arguments may produce
-provisional cards in memory; only a valid terminal response can produce a
-persistable final result. A disconnected or truncated stream is not repaired
-into a successful draft.
+The bounded single-call adapter in `crates/navi-assistant` is used for the
+Review reading and model connection tests. Review uses the schema-constrained
+`emit_result` envelope. The app validates the terminal result before accepting
+it; bare JSON responses must pass the same schema and domain validation. A
+disconnected or truncated response is not repaired into a successful result.
+Connection tests use a short text response. The typed request contains only
+optional system instructions, one user string, output limit and optional
+schema. It cannot submit image blocks, tool continuations or prior messages.
+The terminal response returns only its validated content and model identity
+(the provider's reported model when exposed, otherwise the configured model).
+The pinned Anthropic streaming mapper does not expose the reported model
+name. These calls execute no business operations.
 
-`ask_user` stores a suspended call in the draft. Only explicit owner submission
-or retry continues it. Existing drafts retain their saved content blocks and
-provider output through a compatibility boundary; new native replay metadata
-preserves pi message identities. Anthropic signed thinking and Responses
-reasoning/output identity must survive continuation. Result-tool calls are
-acknowledged when constructing a later request so replay never contains an
-unanswered completed result call. Responses remains stateless (`store: false`).
-The pinned Responses adapter preserves composite tool identities in its
-`call_*|fc_*` form. Nonstandard gateway call/item pairs that it would rewrite
-are rejected before accepting or replaying a draft; safe standalone call IDs
-remain supported. Existing nonstandard pairs require upstream adapter support
-to continue, rather than sending an answer under a different call ID.
-Restart, reopening and backup restore never start a request or execute a tool.
-Unlinked legacy capture drafts remain excluded from backups. Drafts adopted into
-unified conversations follow the linked-draft backup contract above. Each retained recognition run
-makes one request without automatic retries or capability-fallback calls. A
-gateway that rejects constrained tools returns an error for owner review; the
-runtime does not silently replay uploaded images in a second request.
+Historical capture drafts keep their saved content blocks, image references
+and provider metadata. Their question-block decoder lives at the app draft
+validation boundary and does not construct a provider replay. Adopting a draft links it to the unified conversation;
+new sends use the unified assistant loop, not the retired capture tool loop.
+Restart, reopening and backup restore never start a request or execute a
+tool. Unlinked legacy capture drafts remain excluded from backups; adopted
+drafts follow the linked-draft backup contract above. Each bounded provider
+call makes one request without automatic retries or capability-fallback calls.
 
-Recognition bounds serialized request input to 32 MB and decoded response
+The single-call adapter bounds serialized request input to 32 MB and decoded response
 messages to 100 KB, with a total deadline and cancellation. These checks do
 not impose a hard pre-parser byte cap on a malformed SSE frame or an upstream
 HTTP error body; the pinned provider currently owns that buffering.
@@ -275,34 +631,31 @@ HTTP error body; the pinned provider currently owns that buffering.
 All requests use owner-configured endpoints and credentials, bounded deadlines
 and cancellation. Credentials do not follow redirects and are never borrowed
 from process environment variables. The host's cancellation guard terminates
-an abandoned recognition worker. No backend relay or cloud fallback is added.
+an abandoned model-call worker. No backend relay or cloud fallback is added.
 
 ## Change Routing
 
 | Change | Start Here | Required Checks |
 |---|---|---|
-| Change model provider adaptation or recognition transport | `crates/navi-assistant/` | Real loopback HTTP/SSE fixtures for all three providers, images, structured results, replay and cancellation |
+| Change model provider adaptation or recognition transport | `crates/navi-assistant/` | Real loopback HTTP/SSE fixtures for all three providers, text and structured results, unified agent image/replay flows, cancellation and deadline |
 | Change meal preparation, prompts or parsing | `crates/navi-health/src/recognition.rs` | Health consent/photo/schema/parser contracts |
-| Change legacy recognition prompts, tools or history replay | `apps/nsh-client/src/domain/capture.rs`, `apps/nsh-client/src/data/vision.rs` | Capture, streaming and explicit legacy harness continuation flows |
+| Change historical single-meal migration | `apps/nsh-client/src/domain/legacy_meal.rs`, `apps/nsh-client/src/data/assistant/conversation.rs` | Draft adoption, photo retention, explicit send and confirmation flows |
 | Change unified composer, revisions or record receipts | `apps/nsh-client/src/data/assistant/conversation.rs`, `apps/nsh-client/src/data/capture/batch.rs` | Session, draft identity, atomic receipt and unified conversation flows |
 | Change assistant context or tool execution | `crates/navi-assistant/` | Deterministic multi-step, continuation, cancellation and provider mapping tests |
 | Change assistant records, memory, proposals or backup behavior | `apps/nsh-client/src/data/assistant*.rs`, `apps/nsh-client/src/data/db.rs` | Session recovery, stale-write, confirmation and atomic restore tests |
-| Add or change the extension runtime, permissions or extension-contributed assistant tools (planned) | Planned `navi-extensions` crate and client adapters | Manifest/permission contracts, sandbox resource limits, proposal-only writes, tool registration gating, no-replay and backup/restore of extension data |
+| Add or change the extension runtime, permissions or extension-contributed assistant tools | `crates/navi-extensions/` and client extension adapters | Manifest/permission contracts, sandbox resource limits, proposal-only writes, tool registration gating, no-replay and backup/restore of extension data |
 
 CI checks the first-party runtime alongside the other independent Cargo
 workspaces with fmt, strict clippy and locked tests. Provider libraries are
 pinned by revision and lockfile; there is no separate runtime submodule job.
 
-## Recognition failure diagnostics
+## Model-call failure diagnostics
 
-Capture and meal review show a localized cause, recovery guidance and an
-allowlisted diagnostic code with the app version. Capture retains the explanatory
-body instead of showing only the error title. Output-token exhaustion is distinct
-from an incomplete response stream; JSON decoding, schema validation, protocol,
-clarification, record values and image references have separate classifications.
-HTTP failures include their validated status. Provider bodies, arbitrary error
-text, API keys and submitted content are never included in these diagnostics.
-The safe failure detail lives with the in-memory draft state; after process
-restart the saved draft remains, but the UI explicitly says the previous detail
-is unavailable and offers a new owner-initiated attempt. No automatic retry or
-business-record write is added.
+Review readings and connection tests distinguish output-token exhaustion,
+incomplete streams, invalid JSON, invalid schema, inconsistent protocol,
+unsupported result tools, size limits, timeout and cancellation. HTTP
+failures retain only a validated status. Localized recovery guidance and
+allowlisted diagnostic codes do not contain provider bodies, arbitrary error
+text, API keys or submitted content. The unified assistant keeps its own
+retryable conversation status and safe failure causes; no historical draft
+is replayed merely to recover diagnostics.

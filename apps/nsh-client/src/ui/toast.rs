@@ -28,7 +28,6 @@ type Action = (SharedString, Rc<dyn Fn()>);
 struct Message {
     text: SharedString,
     action: Option<Action>,
-    view: Option<Action>,
     shown_at: Instant,
     motion: ToastMotion,
 }
@@ -37,7 +36,6 @@ struct Message {
 struct State {
     manager: ToastManager<u64, Message>,
     next: u64,
-    hide_view: bool,
 }
 
 impl Default for State {
@@ -45,7 +43,6 @@ impl Default for State {
         Self {
             manager: ToastManager::new(toast_motion()),
             next: 0,
-            hide_view: false,
         }
     }
 }
@@ -72,16 +69,6 @@ fn state() -> Signal<State> {
 
 /// Shows `text`, with an optional action.
 pub fn show_toast(text: impl Into<SharedString>, action: Option<Action>) {
-    show(text, action, None);
-}
-
-/// Capture offers Undo and a shortcut to the saved records. Starting another
-/// draft retires the navigation shortcut while preserving the Undo action.
-pub fn show_capture_receipt(text: impl Into<SharedString>, undo: Action, view: Action) {
-    show(text, Some(undo), Some(view));
-}
-
-fn show(text: impl Into<SharedString>, action: Option<Action>, view: Option<Action>) {
     let text = text.into();
     // The home surface remains mounted while a modal mirrors the toast. Announce
     // on creation, rather than on each Toast mount, to read this message once.
@@ -90,14 +77,12 @@ fn show(text: impl Into<SharedString>, action: Option<Action>, view: Option<Acti
         let motion = toast_motion();
         let shown_at = now();
         s.next += 1;
-        s.hide_view = false;
         s.manager = ToastManager::new(motion);
         s.manager.push(
             s.next,
             Message {
                 text,
                 action,
-                view,
                 shown_at,
                 motion,
             },
@@ -109,11 +94,10 @@ fn show(text: impl Into<SharedString>, action: Option<Action>, view: Option<Acti
     });
 }
 
-/// Opening a new task clears a notice and a receipt's View shortcut; Undo
+/// Opening a new task clears a notice; Undo
 /// keeps the manager's existing deadline, including while drawn in a sheet.
 pub fn clear_notice() {
     state().update(|s| {
-        s.hide_view = true;
         if s.manager
             .iter()
             .next()
@@ -161,30 +145,11 @@ struct Visible {
     id: u64,
     text: SharedString,
     action: Option<SharedString>,
-    view: Option<SharedString>,
     status: ToastTransitionStatus,
 }
 
 /// Mirrors the manager into a modal; it never owns a lifetime timer.
 pub fn toast_view(bottom: impl Fn() -> f32 + 'static) -> impl IntoElement {
-    let shown = computed(|| {
-        state().with(|s| {
-            s.manager
-                .iter()
-                .map(|(id, m, status)| Visible {
-                    id: *id,
-                    text: m.text.clone(),
-                    action: m.action.as_ref().map(|(label, _)| label.clone()),
-                    view: if s.hide_view {
-                        None
-                    } else {
-                        m.view.as_ref().map(|(label, _)| label.clone())
-                    },
-                    status,
-                })
-                .collect::<Vec<_>>()
-        })
-    });
     view()
         .absolute()
         .left_0()
@@ -193,24 +158,53 @@ pub fn toast_view(bottom: impl Fn() -> f32 + 'static) -> impl IntoElement {
         .items_center()
         .px_4()
         .pointer_events(PointerEvents::BoxNone)
-        .child(
-            toast_stack()
-                .placement(Anchor::BottomCenter)
-                .motion(toast_motion())
-                .close_on_escape(false)
-                .w_full()
+        .child(message_stack())
+}
+
+/// The task-sheet footer participates in layout. A retained Undo must not
+/// float across a short picker or cover its buttons while the owner starts
+/// another task. Its lifetime is still owned by the page's manager.
+pub fn toast_inline() -> impl IntoElement {
+    view()
+        .items_center()
+        .pointer_events(PointerEvents::BoxNone)
+        .child(message_elements())
+}
+
+fn message_stack() -> impl IntoElement {
+    toast_stack()
+        .placement(Anchor::BottomCenter)
+        .motion(toast_motion())
+        .close_on_escape(false)
+        .w_full()
+        .pointer_events(PointerEvents::BoxNone)
+        .child(message_elements())
+}
+
+fn message_elements() -> impl IntoElement {
+    let shown = computed(|| {
+        state().with(|s| {
+            s.manager
+                .iter()
+                .map(|(id, m, status)| Visible {
+                    id: *id,
+                    text: m.text.clone(),
+                    action: m.action.as_ref().map(|(label, _)| label.clone()),
+                    status,
+                })
+                .collect::<Vec<_>>()
+        })
+    });
+    each(
+        shown,
+        |message: &Visible| message.id,
+        |message, _| {
+            view()
+                .items_center()
                 .pointer_events(PointerEvents::BoxNone)
-                .child(each(
-                    shown,
-                    |message: &Visible| message.id,
-                    |message, _| {
-                        view()
-                            .items_center()
-                            .pointer_events(PointerEvents::BoxNone)
-                            .child(bubble(message))
-                    },
-                )),
-        )
+                .child(bubble(message))
+        },
+    )
 }
 
 fn bubble(message: ReadSignal<Visible>) -> impl IntoElement {
@@ -251,25 +245,16 @@ fn bubble(message: ReadSignal<Visible>) -> impl IntoElement {
                 .min_w(px(0.0))
                 .flex_shrink(1.0),
         )
-        .child(when(
-            move || message.get().view.is_some(),
-            move || action_button(id, message.get_untracked().view.unwrap_or_default(), true),
-        ))
-        .child(initial.action.map(|label| action_button(id, label, false)))
+        .child(initial.action.map(|label| action_button(id, label)))
 }
 
-fn action_button(id: u64, label: SharedString, view: bool) -> impl IntoElement {
+fn action_button(id: u64, label: SharedString) -> impl IntoElement {
     button()
         .flex_shrink_0()
         .on_press(move || {
             let run = state().with_untracked(|s| {
                 let message = s.manager.get(&id)?;
-                if view {
-                    (!s.hide_view).then_some(message.view.as_ref()).flatten()
-                } else {
-                    message.action.as_ref()
-                }
-                .map(|(_, run)| run.clone())
+                message.action.as_ref().map(|(_, run)| run.clone())
             });
             // Clear before calling: an action can show a new retry message.
             if run.is_some() {
@@ -283,13 +268,14 @@ fn action_button(id: u64, label: SharedString, view: bool) -> impl IntoElement {
         .min_h(px(40.0))
         .justify_center()
         .rounded_full()
+        .bg(color::ACCENT_SOFT)
         .hit_slop(EdgeInsets::all(px(4.0)))
         .active(|s| s.opacity(0.6))
-        .focus_visible(|s| s.outline(px(2.0)).outline_color(color::ON_ACTION))
+        .focus_visible(|s| s.outline(px(2.0)).outline_color(color::ACCENT_INK))
         .child(
             text(label)
                 .typo(Type::Headline)
-                .text_color(color::ON_ACTION),
+                .text_color(color::ACCENT_INK),
         )
 }
 
