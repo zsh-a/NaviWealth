@@ -49,6 +49,9 @@ pub const VALUATION_MAINTENANCE: &[u8] = include_bytes!("../examples/valuation-m
 /// 净值快照: installable immutable net-worth history and captured-input details.
 pub const RECORDED_NET_WORTH: &[u8] = include_bytes!("../examples/recorded-net-worth.nwx");
 
+/// 资产估算历史: independently selected complete period estimates and exact change details.
+pub const ASSET_HISTORY: &[u8] = include_bytes!("../examples/asset-history.nwx");
+
 pub const BUILT_INS: [&[u8]; 4] = [
     SUBSCRIPTIONS,
     GENERAL_EVENTS,
@@ -58,7 +61,7 @@ pub const BUILT_INS: [&[u8]; 4] = [
 
 #[cfg(test)]
 mod tests {
-    const GENERATED: [&[u8]; 22] = [
+    const GENERATED: [&[u8]; 23] = [
         super::SUBSCRIPTIONS,
         super::GENERAL_EVENTS,
         super::BUDGET_SPENDING,
@@ -75,6 +78,7 @@ mod tests {
         super::TODAY_OVERVIEW,
         super::VALUATION_MAINTENANCE,
         super::RECORDED_NET_WORTH,
+        super::ASSET_HISTORY,
         include_bytes!("../examples/caffeine.nwx"),
         include_bytes!("../examples/ccb-import.nwx"),
         include_bytes!("../examples/typed-charts.nwx"),
@@ -243,12 +247,12 @@ mod tests {
         assert!(out.storage.is_none());
         assert_eq!(out.views.len(), 1);
         let crate::View::Stack { children } = &out.views[0].view else {
-            panic!("Portfolio denial preserves only access to the independently granted history");
+            panic!("Portfolio denial shows only the grant explanation");
         };
         assert!(
             matches!(&children[0], crate::View::Text { text } if text.contains("允许读取资产概览"))
         );
-        assert_eq!(out.views[0].view.button_actions(), vec!["open-history"]);
+        assert!(out.views[0].view.button_actions().is_empty());
     }
 
     #[cfg(feature = "runtime")]

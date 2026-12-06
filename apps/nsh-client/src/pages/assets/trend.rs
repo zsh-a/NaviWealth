@@ -18,12 +18,20 @@ use nsh_core::{element::Rows, prelude::*};
 use std::collections::BTreeMap;
 
 pub fn history_page(comparison: Option<(Day, Day)>) -> nsh_core::element::NavPage {
+    history_page_with_window(comparison, None)
+}
+
+pub(crate) fn history_page_with_window(
+    comparison: Option<(Day, Day)>,
+    initial: Option<Window>,
+) -> nsh_core::element::NavPage {
     use crate::data::{clock, finance, history};
     use crate::nav;
     let basis = signal(false);
     let comparison = comparison.map(|(from, to)| (from.0, to.0));
-    let estimates_window =
-        signal(comparison.map_or(Window::Month, |(from, to)| Window::Comparison { from, to }));
+    let estimates_window = signal(initial.unwrap_or_else(|| {
+        comparison.map_or(Window::Month, |(from, to)| Window::Comparison { from, to })
+    }));
     let explain = signal(comparison.is_some());
     let selected = signal(None::<Date>);
     let edit = crate::pages::finance::record_signal();
@@ -36,9 +44,13 @@ pub fn history_page(comparison: Option<(Day, Day)>) -> nsh_core::element::NavPag
             .min()
     });
     let request = computed(move || {
-        if lifecycle() != nsh_core::platform::Lifecycle::Active
-            || !matches!(nav::open().last(), Some(nav::Route::AssetHistory { .. }))
-        {
+        let active = match nav::open().last() {
+            Some(nav::Route::AssetHistory { .. }) => true,
+            #[cfg(feature = "extensions")]
+            Some(nav::Route::NativeAssetHistory { .. }) => true,
+            _ => false,
+        };
+        if lifecycle() != nsh_core::platform::Lifecycle::Active || !active {
             return None;
         }
         let today = clock::today().0;

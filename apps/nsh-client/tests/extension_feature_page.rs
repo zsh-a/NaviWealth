@@ -220,8 +220,7 @@ fn asset_provider_discloses_missing_fx_and_opens_exact_native_objects() -> Resul
 }
 
 #[test]
-fn portfolio_provider_pages_complete_values_and_estimates_history_with_separate_grant()
--> Result<(), String> {
+fn portfolio_provider_pages_complete_values_and_opens_history_recovery() -> Result<(), String> {
     use navi_finance::{
         currency::{self, FxRate},
         holdings::{self, Kind, Security, Trade, store},
@@ -340,41 +339,32 @@ fn portfolio_provider_pages_complete_values_and_estimates_history_with_separate_
     app.wait_for("Paging holding 34")?;
     app.wait_for("Paging account 34")?;
     app.press("查看资产估算历史")?;
-    app.wait_for("text:/^允许读取资产估算历史/")?;
+    // The independently selected history provider has not been installed;
+    // the same native entry opens the recovery page with exact domain data.
+    app.wait_for("text:Asset changes")?;
+    app.wait_for(&format!(
+        "Missing USD rate · {first} – {}",
+        first.tomorrow().unwrap()
+    ))?;
     app.press("label:Back")?;
     app.wait_for("Paging holding 34")?;
-    manager(&mut app, "asset-overview", "资产概览")?;
-    app.press("text:/^Read estimated portfolio history/")?;
-    for _ in 0..3 {
-        app.press("label:Back")?;
-    }
-    app.press("label:Assets")?;
-    app.wait_for("CNY 4,440.00")?;
-    app.press("查看资产估算历史")?;
-    app.wait_for("text:CNY 4,440.00")?;
-    app.press("近 7 天")?;
-    app.wait_for("text:/.*缺少 USD 汇率.*/")?;
-    app.wait_for("text:/.*无法估值.*/")?;
-    app.press("label:Back")?;
     app.wait_for("CNY 4,440.00")?;
     app.press("价格与汇率")?;
     app.wait_for("text:Prices & rates")?;
     app.press("label:Back")?;
     app.wait_for("CNY 4,440.00")?;
-    // Historical aggregates are a separate read capability: revoking the
-    // current portfolio removes object rows and native maintenance links but
-    // leaves the separately approved historical feature available.
+    // Revoking the current portfolio removes its object rows and all native
+    // maintenance links; the independent history provider has its own grant.
     manager(&mut app, "asset-overview", "资产概览")?;
     app.press("text:Read current portfolio (account balances and holdings)")?;
     for _ in 0..3 {
         app.press("label:Back")?;
     }
     app.press("label:Assets")?;
-    app.wait_for("查看资产估算历史")?;
+    app.wait_for("text:/^允许读取资产概览/")?;
     assert!(!app.shows("Paging account 01"));
     assert!(!app.shows("价格与汇率"));
-    app.press("查看资产估算历史")?;
-    app.wait_for("text:CNY 4,440.00")?;
+    assert!(!app.shows("查看资产估算历史"));
     assert_eq!(repository::transactions(&db).unwrap().len(), 69);
     Ok(())
 }

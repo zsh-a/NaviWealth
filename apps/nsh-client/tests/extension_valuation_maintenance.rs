@@ -160,7 +160,7 @@ fn standalone_valuation_provider_has_exact_pages_and_native_rate_task() -> Resul
     assert!(!db.query_row("SELECT granted FROM ext_grants WHERE ext='valuation-maintenance' AND permission='read-valuation-records'",[],|r|r.get::<_,bool>(0)).unwrap());
     app.press("Use for prices and rates")?;
     app.wait_for("Restore native prices and rates")?;
-    assert!(storage.entries()["extension.entry-providers.v2"].contains("valuation-maintenance"));
+    assert!(storage.entries()["extension.providers.v3"].contains("valuation-maintenance"));
     back_to_assets(&mut app)?;
     app.press("label:/^Valuation source/")?;
     app.wait_for("text:Prices & rates")?;

@@ -58,9 +58,7 @@ fn mounted(target: &ControlTarget) -> bool {
                 params: active_params,
             }),
         ) => extension == &target.id && active == route && active_params == params,
-        (Slot::ExtensionPage, Scope::Tab { tab }, _) => {
-            super::tab_provider::active(*tab, &target.id)
-        }
+        (Slot::ExtensionPage, Scope::Tab { tab }, _) => super::providers::active(*tab, &target.id),
         _ => false,
     }
 }

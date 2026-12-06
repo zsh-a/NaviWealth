@@ -428,6 +428,7 @@ fn extension_flow() -> Option<AnyElement> {
                                     "当前资产与账户余额",
                                 ),
                                 Permission::ReadValuationRecords
+                                | Permission::ReadAssetHistory
                                 | Permission::ReadValuationSnapshots
                                 | Permission::ReadHoldingDetails
                                 | Permission::ReadAccountDetails

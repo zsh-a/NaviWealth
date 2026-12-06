@@ -170,7 +170,7 @@ fn recorded_net_worth_keeps_immutable_details_and_independent_native_recovery() 
     assert!(!db.query_row("SELECT granted FROM ext_grants WHERE ext='recorded-net-worth' AND permission='read-valuation-snapshots'", [], |r| r.get::<_, bool>(0)).unwrap());
     app.press("Use for net worth snapshots")?;
     app.wait_for("Restore native net worth snapshots")?;
-    assert!(storage.entries()["extension.entry-providers.v2"].contains("recorded-net-worth"));
+    assert!(storage.entries()["extension.providers.v3"].contains("recorded-net-worth"));
     back_to_assets(&mut app)?;
     native_entry(&mut app)?;
     app.wait_for("text:Recorded net worth")?;

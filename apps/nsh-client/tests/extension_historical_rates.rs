@@ -134,7 +134,7 @@ fn historical_valuation_family_preserves_review_period_and_owner_editor() -> Res
     app.press("text:估值维护")?;
     app.press("Use for prices and rates")?;
     app.wait_for("Restore native prices and rates")?;
-    let choice = &storage.entries()["extension.entry-providers.v2"];
+    let choice = &storage.entries()["extension.providers.v3"];
     assert!(choice.contains("valuation-maintenance") && !choice.contains("historical-rate"));
     assert!(!db.query_row("SELECT granted FROM ext_grants WHERE ext='valuation-maintenance' AND permission='read-valuation-records'",[],|r|r.get::<_,bool>(0)).unwrap());
     back_to_home(&mut app)?;

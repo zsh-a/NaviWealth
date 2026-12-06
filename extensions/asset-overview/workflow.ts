@@ -1,9 +1,6 @@
-import { shiftDay } from "../sdk/dates";
 import { ALLOCATION_PAGE_SIZE, AllocationPage, slices } from "./allocation";
-import { HISTORY_PAGE_SIZE, HistoryDenied, HistoryPage } from "./history";
 import { PortfolioDenied, PortfolioPage } from "./portfolio";
 
-type Period = "week" | "month" | "quarter";
 const PAGE_SIZE = 8;
 const ASSET_TOOLS: readonly NaviExtension.AssetTool[] = [
   "new-entry",
@@ -15,7 +12,7 @@ const ASSET_TOOLS: readonly NaviExtension.AssetTool[] = [
   "asset-snapshots",
 ];
 
-function offset(value: NaviExtension.Json | undefined): number {
+export function offset(value: NaviExtension.Json | undefined): number {
   return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : 0;
 }
 
@@ -32,7 +29,7 @@ function portfolioQuery(accounts: number, holdings: number, debts: number): Navi
   };
 }
 
-function payload(
+export function payload(
   event: NaviExtension.Interaction | null,
 ): Record<string, NaviExtension.Json> | null {
   if (
@@ -70,72 +67,7 @@ export function nativeCommand(api: NaviExtension.API): NaviExtension.Command | n
   return null;
 }
 
-function historyQuery(today: string, period: Period): NaviExtension.Effect {
-  const days = period === "week" ? 7 : period === "quarter" ? 90 : 30;
-  return {
-    type: "query",
-    id: "history",
-    query: { type: "portfolio-history", from: shiftDay(today, 1 - days), to: today },
-  };
-}
-
-export function historyOutput(
-  api: NaviExtension.API,
-  slot: NaviExtension.Slot,
-): NaviExtension.Output {
-  const event = api.event;
-  if (!api.can("read-portfolio-history")) {
-    return { views: [{ slot, view: HistoryDenied() }] };
-  }
-  let period: Period =
-    api.state["history-period"] === "week"
-      ? "week"
-      : api.state["history-period"] === "quarter"
-        ? "quarter"
-        : "month";
-  if (event?.type === "action") {
-    if (
-      event.id === "history-week" ||
-      event.id === "history-month" ||
-      event.id === "history-quarter"
-    ) {
-      period =
-        event.id === "history-week" ? "week" : event.id === "history-quarter" ? "quarter" : "month";
-      return {
-        effect: historyQuery(api.today, period),
-        state: { ...api.state, "history-period": period, "history-offset": 0 },
-      };
-    }
-    if (event.id === "history-newer" || event.id === "history-older") {
-      return {
-        effect: historyQuery(api.today, period),
-        state: { ...api.state, "history-offset": offset(payload(event)?.offset) },
-      };
-    }
-  }
-  if (
-    event?.type === "query-result" &&
-    event.query === "portfolio-history" &&
-    event.id === "history"
-  ) {
-    const data = event.value;
-    const detailOffset = Math.min(
-      offset(api.state["history-offset"]),
-      Math.max(0, Math.floor((data.points.length - 1) / HISTORY_PAGE_SIZE) * HISTORY_PAGE_SIZE),
-    );
-    return {
-      views: [
-        {
-          slot,
-          view: HistoryPage({ data, detailOffset, canReadPortfolio: api.can("read-portfolio") }),
-        },
-      ],
-    };
-  }
-  return { effect: historyQuery(api.today, period) };
-}
-
-function validOffset(page: NaviExtension.Page<unknown>): number {
+export function validOffset(page: NaviExtension.Page<unknown>): number {
   return Math.min(page.offset, Math.max(0, Math.floor((page.total - 1) / page.limit) * page.limit));
 }
 
@@ -144,11 +76,6 @@ export function portfolioOutput(
   slot: NaviExtension.Slot,
 ): NaviExtension.Output {
   const event = api.event;
-  if (event?.type === "action" && event.id === "open-history") {
-    return {
-      effect: { type: "command", command: { type: "open-page", route: "history", params: {} } },
-    };
-  }
   if (!api.can("read-portfolio")) {
     return { views: [{ slot, view: PortfolioDenied() }] };
   }
@@ -238,11 +165,6 @@ export function allocationOutput(
   api: NaviExtension.API,
   slot: NaviExtension.Slot,
 ): NaviExtension.Output {
-  if (api.event?.type === "action" && api.event.id === "open-history") {
-    return {
-      effect: { type: "command", command: { type: "open-page", route: "history", params: {} } },
-    };
-  }
   if (!api.can("read-portfolio")) {
     return { views: [{ slot, view: PortfolioDenied() }] };
   }

@@ -8,6 +8,7 @@
 
 mod account_detail;
 mod actions;
+mod asset_history;
 mod effects;
 #[cfg(feature = "runtime")]
 mod engine;
@@ -47,6 +48,11 @@ pub use actions::{
     EnrichmentInput, EnrichmentOutput, EnrichmentSample, EnrichmentSuggestion, HookInput,
     HookOutput, HookSample, HookSuggestion, MAX_HOOK_BATCH_BYTES, MAX_HOOK_BATCHES, StorageChange,
     StoredHookBatch, ToolOutput, ToolSample, ToolSpec, valid_hook_receipt,
+};
+pub use asset_history::{
+    AssetArchiveKind, AssetArchiveResult, AssetArchiveRow, AssetHistoryAction,
+    AssetHistoryBreakdownResult, AssetHistoryDetail, AssetHistoryGap, AssetHistoryPeriod,
+    AssetHistoryResult, asset_history_params,
 };
 pub use effects::{AssetTool, Command, Effect, Interaction, Query, QueryKind};
 #[cfg(feature = "runtime")]

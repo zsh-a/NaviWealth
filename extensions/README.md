@@ -904,8 +904,8 @@ native. The `holding-contributions` node mounts independently authorized
 HoldingDetails providers for the exact security, without sharing their
 data with the parent script.
 
-The `history` feature route independently requests `portfolio-history` with
-the separate default-off `read-portfolio-history` grant and an inclusive
+The generic `portfolio-history` query independently uses the separate
+default-off `read-portfolio-history` grant and an inclusive
 `inputs.portfolio_history_days` bound. Each request covers at most 90 days,
 with explicit complete, missing-FX and unavailable statuses. Values are
 estimated historical valuations, not recorded net value snapshots. The
@@ -913,6 +913,36 @@ extension preserves exact decimal strings for display, only plots safe
 numeric chart geometry, and keeps out-of-scope or unavailable values as gaps.
 Page offsets and period choices are view state; no asset or history data is
 stored by the package.
+
+### Complete estimated asset history and archived objects
+
+`asset-history` is a separately selectable feature, with default-off
+`read-asset-history`, `extension-page` and the semantic entry
+`{kind:"asset-history",route:"history"}`. Its route declares exactly
+`{from:"text",to:"text"}`: both empty for ordinary navigation, or both
+canonical dates for the invoking Assets or Review comparison. The owner
+chooses **Use for asset history** independently of the Assets tab.
+
+Query `asset-history {period,page,gaps}` accepts the six standard periods
+or `comparison` for the original comparison dates. The full response
+contains actual daily estimate pages, a bounded sample of complete
+observations, exact baseline/latest/change and pages of contiguous missing
+FX/error intervals. Estimates use stored dated observations and complete
+domain calculations, not immutable snapshots. `asset-history-breakdown
+{period,end,page}` attributes the selected actual day against the period
+baseline and returns exact totals and holding/correction detail pages.
+Owner `asset-history-action` targets are `native-detail`, `refresh`,
+`historical-rate`, `open-holding`, `open-transaction` and `snapshots`.
+The host derives dates and validates selected gap/detail membership;
+the query never fetches or writes.
+
+Assets-tab providers may declare `archived-accounts` and `closed-holdings`
+semantic entries with zero route parameters. They share the Assets tab
+choice and `read-portfolio`; `asset-archive {kind,page}` returns the
+complete account or holding page, including exact balances or closed dates.
+`open-account` and `open-holding` resolve the correct object detail after
+checking current membership. `open-native-asset-archive {kind}` opens the
+native list without recursive semantic navigation.
 
 ### Independently selected valuation maintenance
 
@@ -1144,7 +1174,8 @@ use the ordinary capture editor and never commit without confirmation.
 | `activity-journal` | Installable foreground metadata observer with reviewed receipt summaries in private tables |
 | `valuation-maintenance` | Independently selectable prices/rates, source versions and audit archive |
 | `recorded-net-worth` | Independently selectable historical snapshot archive, immutable detail and missing-FX gaps |
-| `asset-overview` | Built-in paginated portfolio, estimated history and native maintenance; optional Assets tab provider |
+| `asset-overview` | Built-in paginated portfolio, object details, archived accounts and closed holdings; optional Assets tab provider |
+| `asset-history` | Independently selectable full estimated asset history, exact comparisons and attribution |
 | `budget-spending` | Built-in spending page, live ledger query and budget proposal; optional Review tab provider |
 | `caffeine` | Coffee event estimate, private settings, assistant tool |
 | `ccb-import` | Exact CCB CSV statement reader |

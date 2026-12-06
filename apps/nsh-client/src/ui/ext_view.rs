@@ -99,7 +99,7 @@ pub fn mounted_slot(
         }),
         Scope::Tab { tab } => only_id
             .as_ref()
-            .is_some_and(|id| extensions::tab_provider::active(tab, id)),
+            .is_some_and(|id| extensions::providers::active(tab, id)),
         _ => false,
     }
     };

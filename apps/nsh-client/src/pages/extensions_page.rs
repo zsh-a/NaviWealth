@@ -71,6 +71,9 @@ mod enabled {
                 copy("Read selected holding details", "读取所选持仓详情")
             }
             Permission::ReadValuationRecords => copy("Read valuation records", "读取估值记录"),
+            Permission::ReadAssetHistory => {
+                copy("Read full estimated asset history", "读取完整资产估算历史")
+            }
             Permission::ReadValuationSnapshots => copy("Read recorded net worth", "读取净值快照"),
             Permission::ReadPortfolioHistory => {
                 copy("Read estimated portfolio history", "读取历史资产估值")
@@ -321,6 +324,16 @@ mod enabled {
 
     /// Disclose the actual requested window and categories, not just the grant name.
     pub(crate) fn permission_description(manifest: &Manifest, p: Permission) -> String {
+        if p == Permission::ReadAssetHistory {
+            return format!(
+                "{}\n{}",
+                permission_label(p),
+                copy(
+                    "All saved dates of recalculated net worth, missing rates and attributed change details. Native refresh and record navigation require your tap.",
+                    "全部留存日期的重新估算净值、缺失汇率和变化归因明细。原生刷新与记录导航须你点击。"
+                )
+            );
+        }
         if p == Permission::ReadValuationSnapshots {
             return format!(
                 "{}\n{}",
@@ -622,68 +635,75 @@ mod enabled {
             PageTab::Review => copy("Review", "回顾"),
         }
     }
-    fn tab_choice(
-        tab: navi_extensions::PageTab,
+    fn provider_choice(
+        key: extensions::providers::ProviderKey,
         id: String,
         error: Signal<Option<String>>,
+        title: impl Fn(bool) -> String + 'static,
     ) -> AnyElement {
-        use extensions::tab_provider;
-        let chosen = tab_provider::selected(tab).as_deref() == Some(&id);
-        let title = if chosen {
-            copy("Restore default page", "恢复默认页面").to_owned()
-        } else {
-            format!(
-                "{} · {}",
-                copy("Use as main page", "设为主页"),
-                tab_label(tab)
-            )
-        };
+        use extensions::providers;
+        let label_id = id.clone();
         Btn::secondary()
-            .label(move || title.clone().into())
+            .label(move || title(providers::selected(key).as_deref() == Some(&label_id)).into())
             .on_press(move || {
                 let next =
-                    (tab_provider::selected(tab).as_deref() != Some(&id)).then_some(id.as_str());
-                if let Err(problem) = tab_provider::choose(tab, next) {
+                    (providers::selected(key).as_deref() != Some(&id)).then_some(id.as_str());
+                if let Err(problem) = providers::choose(key, next) {
                     error.set(Some(problem));
                 }
             })
             .into_element()
     }
-    fn entry_choice(
-        kind: navi_extensions::EntryPointKind,
+    fn tab_choice(
+        tab: navi_extensions::PageTab,
         id: String,
         error: Signal<Option<String>>,
     ) -> AnyElement {
-        use extensions::entry_provider;
-        let label_id = id.clone();
-        Btn::secondary()
-            .label(move || {
-                let chosen = entry_provider::selected(kind).as_deref() == Some(&label_id);
-                match kind {
-                    navi_extensions::EntryPointKind::ValuationMaintenance if chosen => {
-                        copy("Restore native prices and rates", "恢复原生价格与汇率")
-                    }
-                    navi_extensions::EntryPointKind::ValuationMaintenance => {
-                        copy("Use for prices and rates", "用于价格与汇率")
-                    }
-                    navi_extensions::EntryPointKind::NetWorthSnapshots if chosen => {
-                        copy("Restore native net worth snapshots", "恢复原生净值快照")
-                    }
-                    navi_extensions::EntryPointKind::NetWorthSnapshots => {
-                        copy("Use for net worth snapshots", "用于净值快照")
-                    }
-                    _ => unreachable!("standalone entry choice"),
+        provider_choice(
+            extensions::providers::ProviderKey::tab(tab),
+            id,
+            error,
+            move |chosen| {
+                if chosen {
+                    copy("Restore default page", "恢复默认页面").to_owned()
+                } else {
+                    format!(
+                        "{} · {}",
+                        copy("Use as main page", "设为主页"),
+                        tab_label(tab)
+                    )
                 }
-                .into()
-            })
-            .on_press(move || {
-                let next =
-                    (entry_provider::selected(kind).as_deref() != Some(&id)).then_some(id.as_str());
-                if let Err(problem) = entry_provider::choose(kind, next) {
-                    error.set(Some(problem));
+            },
+        )
+    }
+    fn entry_choice(
+        key: extensions::providers::ProviderKey,
+        id: String,
+        error: Signal<Option<String>>,
+    ) -> AnyElement {
+        use extensions::providers::ProviderKey;
+        provider_choice(key, id, error, move |chosen| {
+            match key {
+                ProviderKey::ValuationMaintenance if chosen => {
+                    copy("Restore native prices and rates", "恢复原生价格与汇率")
                 }
-            })
-            .into_element()
+                ProviderKey::ValuationMaintenance => {
+                    copy("Use for prices and rates", "用于价格与汇率")
+                }
+                ProviderKey::NetWorthSnapshots if chosen => {
+                    copy("Restore native net worth snapshots", "恢复原生净值快照")
+                }
+                ProviderKey::NetWorthSnapshots => {
+                    copy("Use for net worth snapshots", "用于净值快照")
+                }
+                ProviderKey::AssetHistory if chosen => {
+                    copy("Restore native asset history", "恢复原生资产变化")
+                }
+                ProviderKey::AssetHistory => copy("Use for asset history", "用于资产变化"),
+                _ => unreachable!("standalone feature choice"),
+            }
+            .to_owned()
+        })
     }
     fn mounts(manifest: &Manifest, effective_pins: Option<usize>) -> Vec<(String, String)> {
         let mut rows: Vec<_> = manifest
@@ -1609,7 +1629,7 @@ mod enabled {
             .child(Btn::tonal().icon(Icon::Conversation).label(||copy("Edit with AI","用 AI 修改").into()).on_press(move||crate::pages::assistant::ask(&format!("{} {ai_id} v{ai_version}. ",copy("Revise extension", "修改扩展")))))
             .child(dynamic(move || view().children((can_open_page && extensions::dependencies_available(&open_id)).then(|| { let page_id=open_id.clone(); Btn::tonal().label(||copy("Open extension page","打开扩展页面").into()).on_press(move||if let Err(error) = nav::open_extension_root(&page_id) { crate::ui::toast::show_toast(error, None); }) }))))
             .children(manifest.page_tab.map(|tab| tab_choice(tab, id.clone(), error)))
-            .children(manifest.entry_points.iter().filter(|entry| extensions::entry_provider::selectable(entry.kind)).map(|entry| entry_choice(entry.kind, id.clone(), error)))
+            .children(manifest.entry_points.iter().filter_map(|entry| extensions::providers::selectable_entry(entry.kind)).map(|key| entry_choice(key, id.clone(), error)))
             .child(dynamic(move || view().children(extensions::bundled_update(&bundled_id).map(|version| {
                 let bundled_id = bundled_id.clone();
                 view().gap_2()

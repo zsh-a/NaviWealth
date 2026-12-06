@@ -1,0 +1,1016 @@
+//! Exact, paginated estimates for the owner's selected Assets history period.
+//! The native ledger supplies observations and attribution, never the script.
+use std::collections::{BTreeMap, BTreeSet};
+
+use jiff::{
+    Span,
+    civil::{Date, DateTime},
+};
+use serde::{Deserialize, Serialize};
+
+use crate::{
+    EntryPointKind, HoldingPeriod, Manifest, Page, PortfolioHistoryPoint, ReviewContributions,
+    RouteParam, Scope,
+    holding_detail::valid_holding_detail_id,
+    io::{civil, exact_integer, required_nullable},
+    portfolio::valid_portfolio_id,
+    record_query::own_account,
+};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum AssetHistoryPeriod {
+    Week,
+    Month,
+    Quarter,
+    YearToDate,
+    Year,
+    All,
+    Comparison,
+}
+
+impl AssetHistoryPeriod {
+    pub fn bounds(
+        self,
+        today: Date,
+        first_record: Option<Date>,
+        comparison: Option<(Date, Date)>,
+    ) -> Option<(Date, Date)> {
+        let period = match self {
+            Self::Week => HoldingPeriod::Week,
+            Self::Month => HoldingPeriod::Month,
+            Self::Quarter => HoldingPeriod::Quarter,
+            Self::YearToDate => HoldingPeriod::YearToDate,
+            Self::Year => HoldingPeriod::Year,
+            Self::All => return Some((first_record.unwrap_or(today).min(today), today)),
+            Self::Comparison => return comparison.filter(|(from, to)| from <= to && *to <= today),
+        };
+        Some((period.expected_start(today)?, today))
+    }
+
+    pub(crate) fn check_day(
+        self,
+        today: Date,
+        comparison: Option<(Date, Date)>,
+        day: Date,
+    ) -> Result<(), String> {
+        // Actual first-record date is native truth; All has no earlier bound
+        // at the wire boundary, but all supplied dates still end at today.
+        let (from, to) = self
+            .bounds(today, Some(Date::MIN), comparison)
+            .ok_or("history comparison requires exact invocation range")?;
+        if !(from..=to).contains(&day) {
+            return Err("history day exceeds selected period".into());
+        }
+        Ok(())
+    }
+}
+
+pub(crate) fn asset_history_route_params(
+    params: &BTreeMap<String, RouteParam>,
+) -> Option<Option<(Date, Date)>> {
+    if params.len() != 2 {
+        return None;
+    }
+    let (RouteParam::Text(from), RouteParam::Text(to)) = (params.get("from")?, params.get("to")?)
+    else {
+        return None;
+    };
+    if from.is_empty() && to.is_empty() {
+        return Some(None);
+    }
+    let (from, to) = (civil(from)?, civil(to)?);
+    (from <= to).then_some(Some((from, to)))
+}
+
+pub fn asset_history_params(
+    params: &BTreeMap<String, RouteParam>,
+    today: Date,
+) -> Option<Option<(Date, Date)>> {
+    asset_history_route_params(params).filter(|span| span.is_none_or(|(_, to)| to <= today))
+}
+
+pub(crate) fn asset_history_scope(
+    manifest: &Manifest,
+    scope: &Scope,
+    today: Date,
+) -> Option<Option<(Date, Date)>> {
+    let Scope::Feature { route, params } = scope else {
+        return None;
+    };
+    if manifest.entry_point(EntryPointKind::AssetHistory) != Some(route.as_str()) {
+        return None;
+    }
+    asset_history_params(params, today)
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AssetHistoryGap {
+    pub kind: String,
+    #[serde(deserialize_with = "required_nullable")]
+    pub currency: Option<String>,
+    pub from: String,
+    pub to: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AssetHistoryResult {
+    pub day: String,
+    pub period: AssetHistoryPeriod,
+    pub from: String,
+    pub to: String,
+    #[serde(deserialize_with = "required_nullable")]
+    pub first_record: Option<String>,
+    pub points: Page<PortfolioHistoryPoint>,
+    pub trend: Vec<PortfolioHistoryPoint>,
+    #[serde(deserialize_with = "required_nullable")]
+    pub baseline: Option<PortfolioHistoryPoint>,
+    #[serde(deserialize_with = "required_nullable")]
+    pub latest: Option<PortfolioHistoryPoint>,
+    #[serde(deserialize_with = "required_nullable")]
+    pub change_minor: Option<String>,
+    pub complete_days: u32,
+    pub gaps: Page<AssetHistoryGap>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AssetHistoryDetail {
+    pub kind: String,
+    #[serde(deserialize_with = "required_nullable")]
+    pub id: Option<String>,
+    pub name: String,
+    #[serde(deserialize_with = "required_nullable")]
+    pub day: Option<String>,
+    pub minor: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AssetHistoryBreakdownResult {
+    pub from: String,
+    pub to: String,
+    pub status: String,
+    pub missing_currencies: Vec<String>,
+    #[serde(deserialize_with = "required_nullable")]
+    pub start_minor: Option<String>,
+    #[serde(deserialize_with = "required_nullable")]
+    pub end_minor: Option<String>,
+    #[serde(deserialize_with = "required_nullable")]
+    pub change_minor: Option<String>,
+    #[serde(deserialize_with = "required_nullable")]
+    pub contributions: Option<ReviewContributions>,
+    pub details: Page<AssetHistoryDetail>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "kebab-case", deny_unknown_fields)]
+pub enum AssetHistoryAction {
+    NativeDetail {
+        period: AssetHistoryPeriod,
+    },
+    Refresh {
+        period: AssetHistoryPeriod,
+    },
+    HistoricalRate {
+        period: AssetHistoryPeriod,
+        currency: String,
+        from: String,
+        to: String,
+    },
+    OpenHolding {
+        period: AssetHistoryPeriod,
+        end: String,
+        id: String,
+    },
+    OpenTransaction {
+        period: AssetHistoryPeriod,
+        end: String,
+        id: String,
+        day: String,
+    },
+    Snapshots {},
+}
+
+fn text(value: &str, max: usize) -> bool {
+    !value.trim().is_empty() && value.chars().count() <= max && !value.chars().any(char::is_control)
+}
+fn foreign(value: &str) -> bool {
+    matches!(value, "HKD" | "USD")
+}
+fn missing(values: &[String]) -> bool {
+    let mut seen = BTreeSet::new();
+    values
+        .iter()
+        .all(|value| foreign(value) && seen.insert(value))
+}
+fn amount(value: &str) -> Result<i64, String> {
+    if !exact_integer(value) {
+        return Err("invalid exact history amount".into());
+    }
+    value.parse().map_err(|_| "invalid history amount".into())
+}
+fn delta(start: Option<&str>, end: Option<&str>) -> Option<String> {
+    end?.parse::<i64>()
+        .ok()?
+        .checked_sub(start?.parse::<i64>().ok()?)
+        .map(|n| n.to_string())
+}
+fn point_day(point: &PortfolioHistoryPoint, from: Date, to: Date) -> Result<Date, String> {
+    let day = civil(&point.day)
+        .filter(|day| (from..=to).contains(day))
+        .ok_or("history observation outside period")?;
+    let valid = match point.status.as_str() {
+        "complete" => {
+            point.net_minor.as_deref().is_some_and(exact_integer)
+                && point.missing_currencies.is_empty()
+        }
+        "missing-fx" => point.net_minor.is_none() && !point.missing_currencies.is_empty(),
+        "unavailable" => point.net_minor.is_none() && point.missing_currencies.is_empty(),
+        _ => false,
+    };
+    if !valid || !missing(&point.missing_currencies) {
+        return Err("invalid history observation status".into());
+    }
+    Ok(day)
+}
+
+fn day_count(from: Date, to: Date) -> Result<u32, String> {
+    let days = from
+        .until(to)
+        .map_err(|_| "invalid history interval")?
+        .get_days();
+    u32::try_from(days)
+        .map_err(|_| "invalid history day count".into())
+        .and_then(|days| {
+            days.checked_add(1)
+                .ok_or("history day count overflow".into())
+        })
+}
+impl AssetHistoryResult {
+    pub fn check(&self, today: &str, comparison: Option<(Date, Date)>) -> Result<(), String> {
+        let today = civil(today).ok_or("invalid host day")?;
+        let first_record = self
+            .first_record
+            .as_deref()
+            .map(|date| {
+                civil(date)
+                    .filter(|day| *day <= today)
+                    .ok_or("invalid first record date")
+            })
+            .transpose()?;
+        let (from, to) = self
+            .period
+            .bounds(today, first_record, comparison)
+            .ok_or("invalid history period")?;
+        if self.day != today.to_string()
+            || self.from != from.to_string()
+            || self.to != to.to_string()
+        {
+            return Err("history result exceeds exact period".into());
+        }
+        self.points.check()?;
+        self.gaps.check()?;
+        let first = first_record
+            .map(|day| day.max(from))
+            .filter(|day| *day <= to);
+        let total = first
+            .map(|day| day_count(day, to))
+            .transpose()?
+            .unwrap_or(0);
+        if self.points.total != total
+            || self.complete_days > total
+            || self.trend.len() != self.complete_days.min(90) as usize
+            || self.gaps.total > total.saturating_sub(self.complete_days).saturating_mul(2)
+        {
+            return Err("history observation counts do not match interval".into());
+        }
+        let actual_day = first.unwrap_or(from);
+        let mut known = BTreeMap::<Date, &PortfolioHistoryPoint>::new();
+        let mut previous = None;
+        for (i, point) in self.points.items.iter().enumerate() {
+            let day = point_day(point, actual_day, to)?;
+            let index = i64::from(self.points.offset) + i as i64;
+            if to.checked_sub(Span::new().days(index)).ok() != Some(day) {
+                return Err("history page not in exact newest-first order".into());
+            }
+            known.insert(day, point);
+        }
+        for point in &self.trend {
+            let day = point_day(point, actual_day, to)?;
+            if point.status != "complete"
+                || previous.is_some_and(|previous| previous >= day)
+                || known.get(&day).is_some_and(|prior| *prior != point)
+            {
+                return Err("history trend is not actual ascending complete observations".into());
+            }
+            previous = Some(day);
+            known.insert(day, point);
+        }
+        if self.period == AssetHistoryPeriod::YearToDate {
+            if self.baseline.as_ref() != self.trend.first() {
+                return Err("YTD baseline is not first complete observation".into());
+            }
+        } else if self.baseline.as_ref().map(|p| p.day.clone()) != first.map(|day| day.to_string())
+        {
+            return Err("history baseline is not actual opening day".into());
+        }
+        if self.latest.as_ref().map(|p| p.day.clone()) != first.map(|_| to.to_string()) {
+            return Err("history latest is not selected ending day".into());
+        }
+        for point in [&self.baseline, &self.latest].into_iter().flatten() {
+            let day = point_day(point, actual_day, to)?;
+            if known.get(&day).is_some_and(|prior| *prior != point) {
+                return Err("history endpoints disagree with page or trend".into());
+            }
+            known.insert(day, point);
+        }
+        if self.change_minor
+            != delta(
+                self.baseline.as_ref().and_then(|p| p.net_minor.as_deref()),
+                self.latest.as_ref().and_then(|p| p.net_minor.as_deref()),
+            )
+            || known
+                .values()
+                .filter(|point| point.status == "complete")
+                .count()
+                > self.complete_days as usize
+        {
+            return Err("history change or complete count is invalid".into());
+        }
+        // Samples include the first and last complete observations, even
+        // when the entire multi-year series does not fit in the trend.
+        if known.values().find(|point| point.status == "complete") != self.trend.first().as_ref()
+            || known
+                .values()
+                .rev()
+                .find(|point| point.status == "complete")
+                != self.trend.last().as_ref()
+        {
+            return Err("history trend endpoints omit known complete observations".into());
+        }
+        let mut ranges = BTreeMap::<Option<&str>, Date>::new();
+        let mut gap_spans = Vec::new();
+        for gap in &self.gaps.items {
+            let (start, end) = civil(&gap.from)
+                .zip(civil(&gap.to))
+                .ok_or("invalid history gap")?;
+            let currency = gap.currency.as_deref();
+            if start < actual_day
+                || end > to
+                || start > end
+                || total == 0
+                || !matches!(
+                    (gap.kind.as_str(), currency),
+                    ("missing-fx", Some("HKD" | "USD")) | ("unavailable", None)
+                )
+                || ranges.get(&currency).is_some_and(|previous| {
+                    start <= *previous || previous.tomorrow().ok() == Some(start)
+                })
+            {
+                return Err("invalid or overlapping history gap".into());
+            }
+            for (_, point) in known.range(start..=end) {
+                if currency
+                    .is_some_and(|value| !point.missing_currencies.iter().any(|c| c == value))
+                    || currency.is_none() && point.status != "unavailable"
+                {
+                    return Err("history gap disagrees with actual observation".into());
+                }
+            }
+            if gap_spans
+                .iter()
+                .any(|(start2, end2, currency2): &(Date, Date, Option<&str>)| {
+                    start <= *end2 && *start2 <= end && (currency.is_none() || currency2.is_none())
+                })
+            {
+                return Err("unavailable and missing-FX gap spans overlap".into());
+            }
+            gap_spans.push((start, end, currency));
+            ranges.insert(currency, end);
+        }
+        if self.gaps.offset == 0 && self.gaps.total == self.gaps.items.len() as u32 {
+            // Union overlapping currency gaps without double counting days or
+            // allocating every calendar day of a potentially long history.
+            gap_spans.sort_unstable_by_key(|(from, _, _)| *from);
+            let mut union: Vec<(Date, Date)> = Vec::new();
+            for (start, end, _) in &gap_spans {
+                if let Some((_, last)) = union.last_mut()
+                    && (*start <= *last || last.tomorrow().ok() == Some(*start))
+                {
+                    *last = (*last).max(*end);
+                } else {
+                    union.push((*start, *end));
+                }
+            }
+            let missing_days = union.into_iter().try_fold(0u32, |count, (start, end)| {
+                let days = day_count(start, end)?;
+                count
+                    .checked_add(days)
+                    .ok_or_else(|| "history gap day count overflow".to_owned())
+            })?;
+            if missing_days != total - self.complete_days {
+                return Err("history gap total does not match missing observations".into());
+            }
+            for (day, point) in known {
+                if point.status == "unavailable"
+                    && !gap_spans.iter().any(|(start, end, currency)| {
+                        currency.is_none() && (*start..=*end).contains(&day)
+                    })
+                    || point.missing_currencies.iter().any(|missing| {
+                        !gap_spans.iter().any(|(start, end, currency)| {
+                            *currency == Some(missing.as_str()) && (*start..=*end).contains(&day)
+                        })
+                    })
+                {
+                    return Err("history gap list omits a known missing day".into());
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+impl AssetHistoryBreakdownResult {
+    pub fn check(&self, today: Date) -> Result<(), String> {
+        let (from, to) = civil(&self.from)
+            .zip(civil(&self.to))
+            .ok_or("invalid breakdown span")?;
+        if from > to || to > today || !missing(&self.missing_currencies) {
+            return Err("invalid breakdown interval or currencies".into());
+        }
+        self.details.check()?;
+        for value in [&self.start_minor, &self.end_minor, &self.change_minor]
+            .into_iter()
+            .flatten()
+        {
+            amount(value)?;
+        }
+        match self.status.as_str() {
+            "complete" => {
+                let contribution = self
+                    .contributions
+                    .as_ref()
+                    .ok_or("missing breakdown contributions")?;
+                let values = [
+                    &contribution.income_minor,
+                    &contribution.spending_minor,
+                    &contribution.investment_minor,
+                    &contribution.openings_minor,
+                    &contribution.adjustments_minor,
+                    &contribution.exchange_minor,
+                ];
+                let sum = values.into_iter().try_fold(0i128, |sum, value| {
+                    Ok::<_, String>(sum + i128::from(amount(value)?))
+                })?;
+                if from >= to
+                    || !self.missing_currencies.is_empty()
+                    || self.change_minor.is_none()
+                    || self.change_minor
+                        != delta(self.start_minor.as_deref(), self.end_minor.as_deref())
+                    || sum != i128::from(amount(self.change_minor.as_deref().unwrap())?)
+                {
+                    return Err("breakdown contribution totals disagree".into());
+                }
+            }
+            "opening" => {
+                if from != to
+                    || self.start_minor.is_none()
+                    || self.start_minor != self.end_minor
+                    || self.change_minor.as_deref() != Some("0")
+                    || self.contributions.is_some()
+                    || self.details.total != 0
+                    || !self.missing_currencies.is_empty()
+                {
+                    return Err("invalid opening observation".into());
+                }
+            }
+            "missing-fx" | "unavailable" => {
+                if self.change_minor.is_some()
+                    || self.contributions.is_some()
+                    || self.details.total != 0
+                    || (self.status == "missing-fx") == self.missing_currencies.is_empty()
+                {
+                    return Err("incomplete breakdown cannot disclose attribution".into());
+                }
+            }
+            _ => return Err("unknown breakdown status".into()),
+        }
+        let mut seen = BTreeSet::new();
+        for detail in &self.details.items {
+            amount(&detail.minor)?;
+            let valid = match detail.kind.as_str() {
+                "holding" => {
+                    detail.id.as_deref().is_none_or(valid_holding_detail_id) && detail.day.is_none()
+                }
+                "opening" | "adjustment" => {
+                    detail.id.as_deref().is_some_and(valid_portfolio_id)
+                        && detail
+                            .day
+                            .as_deref()
+                            .and_then(civil)
+                            .is_some_and(|day| day > from && day <= to)
+                }
+                _ => false,
+            };
+            if !valid || !text(&detail.name, 160) || !seen.insert((&detail.kind, &detail.id)) {
+                return Err("invalid breakdown detail".into());
+            }
+        }
+        Ok(())
+    }
+}
+
+impl AssetHistoryAction {
+    pub(crate) fn check(&self) -> Result<(), String> {
+        match self {
+            Self::Refresh {
+                period: AssetHistoryPeriod::Week | AssetHistoryPeriod::Month,
+            } => Err("short history refresh not supported".into()),
+            Self::HistoricalRate {
+                currency, from, to, ..
+            } if !foreign(currency)
+                || civil(from)
+                    .zip(civil(to))
+                    .is_none_or(|(first, last)| first > last) =>
+            {
+                Err("invalid historical rate gap".into())
+            }
+            Self::OpenHolding { id, end, .. }
+                if !valid_holding_detail_id(id) || civil(end).is_none() =>
+            {
+                Err("invalid history holding target".into())
+            }
+            Self::OpenTransaction { id, day, end, .. }
+                if !valid_portfolio_id(id)
+                    || civil(day)
+                        .zip(civil(end))
+                        .is_none_or(|(day, end)| day > end) =>
+            {
+                Err("invalid history transaction target".into())
+            }
+            _ => Ok(()),
+        }
+    }
+
+    pub(crate) fn check_scope(
+        &self,
+        today: Date,
+        comparison: Option<(Date, Date)>,
+    ) -> Result<(), String> {
+        match self {
+            Self::Snapshots {} => Ok(()),
+            Self::NativeDetail { period } | Self::Refresh { period } => period
+                .bounds(today, None, comparison)
+                .map(|_| ())
+                .ok_or("comparison has no exact scope".into()),
+            Self::HistoricalRate {
+                period, from, to, ..
+            } => {
+                period.check_day(today, comparison, civil(from).ok_or("invalid gap date")?)?;
+                period.check_day(today, comparison, civil(to).ok_or("invalid gap date")?)
+            }
+            Self::OpenHolding { period, end, .. } => {
+                period.check_day(today, comparison, civil(end).ok_or("invalid end date")?)
+            }
+            Self::OpenTransaction {
+                period, end, day, ..
+            } => {
+                period.check_day(
+                    today,
+                    comparison,
+                    civil(day).ok_or("invalid transaction day")?,
+                )?;
+                period.check_day(today, comparison, civil(end).ok_or("invalid end date")?)
+            }
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum AssetArchiveKind {
+    ArchivedAccounts,
+    ClosedHoldings,
+}
+impl AssetArchiveKind {
+    pub(crate) fn entry(self) -> EntryPointKind {
+        match self {
+            Self::ArchivedAccounts => EntryPointKind::ArchivedAccounts,
+            Self::ClosedHoldings => EntryPointKind::ClosedHoldings,
+        }
+    }
+    pub(crate) fn scope(self, manifest: &Manifest, scope: &Scope) -> bool {
+        matches!(scope,Scope::Feature{route,params} if params.is_empty() && manifest.entry_point(self.entry())==Some(route.as_str()))
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "kebab-case", deny_unknown_fields)]
+pub enum AssetArchiveRow {
+    Account {
+        id: String,
+        name: String,
+        currency: String,
+        #[serde(deserialize_with = "required_nullable")]
+        balance_minor: Option<String>,
+        kind: String,
+        purpose: String,
+    },
+    Holding {
+        id: String,
+        name: String,
+        currency: String,
+        closed_at: String,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AssetArchiveResult {
+    pub kind: AssetArchiveKind,
+    pub page: Page<AssetArchiveRow>,
+}
+impl AssetArchiveResult {
+    pub fn check(&self, today: &str) -> Result<(), String> {
+        let today = civil(today).ok_or("invalid host day")?;
+        self.page.check()?;
+        let mut seen = BTreeSet::new();
+        let mut previous = None;
+        for row in &self.page.items {
+            match row {
+                AssetArchiveRow::Account {
+                    id,
+                    name,
+                    currency,
+                    balance_minor,
+                    kind,
+                    purpose,
+                } if self.kind == AssetArchiveKind::ArchivedAccounts => {
+                    if !own_account(id, currency)
+                        || !text(name, 40)
+                        || !text(purpose, 160)
+                        || id.split_once(':').is_none_or(|(prefix, account)| {
+                            account != name
+                                || !matches!(
+                                    (prefix.starts_with("资产"), kind.as_str()),
+                                    (true, "asset") | (false, "liability")
+                                )
+                        })
+                        || balance_minor
+                            .as_deref()
+                            .is_some_and(|value| !exact_integer(value))
+                        || !seen.insert(id)
+                    {
+                        return Err("invalid archived account".into());
+                    }
+                }
+                AssetArchiveRow::Holding {
+                    id,
+                    name,
+                    currency,
+                    closed_at,
+                } if self.kind == AssetArchiveKind::ClosedHoldings => {
+                    let closed = closed_at
+                        .parse::<DateTime>()
+                        .map_err(|_| "invalid closed holding date")?;
+                    if !valid_holding_detail_id(id)
+                        || !text(name, 40)
+                        || !matches!(currency.as_str(), "CNY" | "USD" | "HKD")
+                        || closed.to_string() != *closed_at
+                        || closed.date() > today
+                        || previous.is_some_and(|prior| prior < closed)
+                        || !seen.insert(id)
+                    {
+                        return Err("invalid closed holding".into());
+                    }
+                    previous = Some(closed);
+                }
+                _ => return Err("archive row does not match selected kind".into()),
+            }
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        Command, Effect, Inputs, Interaction, PageRequest, Permission, Query, QueryKind, Slot,
+    };
+    use serde_json::json;
+
+    fn manifest() -> Manifest {
+        Manifest::parse(r#"{
+            "id":"asset-test","name":"Asset Test","version":"1","api":"2",
+            "slots":["extension-page"],"page_tab":"assets",
+            "permissions":["read-asset-history","read-portfolio"],
+            "entry_points":[{"kind":"asset-history","route":"history"},{"kind":"archived-accounts","route":"archive"},{"kind":"closed-holdings","route":"closed"}],
+            "routes":[{"id":"history","title":"History","params":{"from":"text","to":"text"}},{"id":"archive","title":"Archive","params":{}},{"id":"closed","title":"Closed","params":{}}]
+        }"#).unwrap()
+    }
+    fn history_scope(from: &str, to: &str) -> Scope {
+        Scope::Feature {
+            route: "history".into(),
+            params: BTreeMap::from([
+                ("from".into(), RouteParam::Text(from.into())),
+                ("to".into(), RouteParam::Text(to.into())),
+            ]),
+        }
+    }
+    fn archive_scope(route: &str) -> Scope {
+        Scope::Feature {
+            route: route.into(),
+            params: BTreeMap::new(),
+        }
+    }
+    fn inputs(scope: Scope) -> Inputs {
+        Inputs {
+            today: "2026-12-06".into(),
+            scope,
+            ..Default::default()
+        }
+    }
+    fn page() -> PageRequest {
+        PageRequest {
+            offset: 0,
+            limit: 16,
+        }
+    }
+    fn effect(query: Query) -> Effect {
+        Effect::Query {
+            id: "q".into(),
+            query,
+        }
+    }
+    fn owner_action(
+        command: Command,
+        manifest: &Manifest,
+        grants: &[Permission],
+        inputs: &Inputs,
+    ) -> Result<(), String> {
+        Effect::Command { command }.check_context(
+            manifest,
+            grants,
+            inputs,
+            Some(&Interaction::Action {
+                id: "open".into(),
+                payload: None,
+            }),
+        )
+    }
+
+    #[test]
+    fn semantic_entries_require_declared_grants_and_distinct_routes() {
+        let mut manifest = manifest();
+        manifest
+            .permissions
+            .retain(|p| *p != Permission::ReadAssetHistory);
+        assert!(manifest.check().is_err());
+        let mut manifest = self::manifest();
+        manifest.entry_points[2].route = manifest.entry_points[1].route.clone();
+        assert!(manifest.check().is_err());
+        let mut manifest = self::manifest();
+        manifest.page_tab = None;
+        assert!(manifest.check().is_err());
+    }
+
+    #[test]
+    fn history_is_separately_granted_and_requires_exact_semantic_scope() {
+        let manifest = manifest();
+        let grant = [Permission::ReadAssetHistory];
+        let comparison = effect(Query::AssetHistory {
+            period: AssetHistoryPeriod::Comparison,
+            page: page(),
+            gaps: page(),
+        });
+        let standard = effect(Query::AssetHistory {
+            period: AssetHistoryPeriod::All,
+            page: page(),
+            gaps: page(),
+        });
+        for (scope, valid, has_comparison) in [
+            (history_scope("", ""), true, false),
+            (history_scope("2026-01-02", "2026-12-03"), true, true),
+            (history_scope("2026-01-02", "2026-12-07"), false, false),
+            (history_scope("", "2026-12-06"), false, false),
+            (history_scope("2026-12-06", "2026-12-05"), false, false),
+            (archive_scope("archive"), false, false),
+            (Scope::Page, false, false),
+        ] {
+            let inputs = inputs(scope);
+            assert_eq!(
+                standard
+                    .check_context(&manifest, &grant, &inputs, None)
+                    .is_ok(),
+                valid
+            );
+            assert_eq!(
+                comparison
+                    .check_context(&manifest, &grant, &inputs, None)
+                    .is_ok(),
+                has_comparison
+            );
+            assert!(
+                standard
+                    .check_context(&manifest, &[Permission::ReadPortfolio], &inputs, None)
+                    .is_err()
+            );
+        }
+        let inputs = inputs(history_scope("2026-12-02", "2026-12-04"));
+        let bad = effect(Query::AssetHistoryBreakdown {
+            period: AssetHistoryPeriod::Comparison,
+            end: "2026-12-05".into(),
+            page: page(),
+        });
+        assert!(bad.check_context(&manifest, &grant, &inputs, None).is_err());
+        let target = AssetHistoryAction::HistoricalRate {
+            period: AssetHistoryPeriod::Comparison,
+            currency: "USD".into(),
+            from: "2026-12-01".into(),
+            to: "2026-12-04".into(),
+        };
+        assert!(
+            owner_action(
+                Command::AssetHistoryAction { target },
+                &manifest,
+                &grant,
+                &inputs
+            )
+            .is_err()
+        );
+        assert!(
+            owner_action(
+                Command::AssetHistoryAction {
+                    target: AssetHistoryAction::Snapshots {}
+                },
+                &manifest,
+                &grant,
+                &inputs
+            )
+            .is_ok()
+        );
+        assert!(
+            Effect::Command {
+                command: Command::AssetHistoryAction {
+                    target: AssetHistoryAction::Snapshots {}
+                }
+            }
+            .check_context(&manifest, &grant, &inputs, None)
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn estimate_pages_keep_missing_opening_and_actual_complete_dates() {
+        // A daily estimate can be incomplete without discarding later usable
+        // values, and cannot substitute a partial sum for missing FX.
+        let sample = json!({
+            "day":"2026-12-06","period":"comparison","from":"2026-12-02","to":"2026-12-04","first_record":"2026-12-03",
+            "points":{"offset":0,"limit":16,"total":2,"items":[
+                {"day":"2026-12-04","net_minor":"9007199254740993","missing_currencies":[],"status":"complete"},
+                {"day":"2026-12-03","net_minor":null,"missing_currencies":["USD"],"status":"missing-fx"}
+            ]},
+            "trend":[{"day":"2026-12-04","net_minor":"9007199254740993","missing_currencies":[],"status":"complete"}],
+            "baseline":{"day":"2026-12-03","net_minor":null,"missing_currencies":["USD"],"status":"missing-fx"},
+            "latest":{"day":"2026-12-04","net_minor":"9007199254740993","missing_currencies":[],"status":"complete"},
+            "change_minor":null,"complete_days":1,
+            "gaps":{"offset":0,"limit":16,"total":1,"items":[{"kind":"missing-fx","currency":"USD","from":"2026-12-03","to":"2026-12-03"}]}
+        });
+        let comparison = Some(("2026-12-02".parse().unwrap(), "2026-12-04".parse().unwrap()));
+        let result: AssetHistoryResult = serde_json::from_value(sample.clone()).unwrap();
+        result.check("2026-12-06", comparison).unwrap();
+        assert!(result.check("2026-12-06", None).is_err());
+        for (pointer, value) in [
+            ("/points/items/1/net_minor", json!("100")),
+            ("/points/items/1/day", json!("2026-12-02")),
+            ("/change_minor", json!("0")),
+            ("/gaps/items/0/currency", json!("HKD")),
+            ("/first_record", json!("2026-12-02")),
+            ("/complete_days", json!(2)),
+            ("/baseline", sample["latest"].clone()),
+            ("/gaps", json!({"offset":0,"limit":16,"total":0,"items":[]})),
+        ] {
+            let mut changed = sample.clone();
+            *changed.pointer_mut(pointer).unwrap() = value;
+            let result: AssetHistoryResult = serde_json::from_value(changed).unwrap();
+            assert!(result.check("2026-12-06", comparison).is_err(), "{pointer}");
+        }
+    }
+
+    #[test]
+    fn breakdown_checks_exact_conserved_change_and_detail_members() {
+        let sample = json!({
+            "from":"2026-12-01","to":"2026-12-04","status":"complete","missing_currencies":[],
+            "start_minor":"9007199254740993","end_minor":"9007199254741003","change_minor":"10",
+            "contributions":{"income_minor":"20","spending_minor":"-10","investment_minor":"2","openings_minor":"0","adjustments_minor":"-2","exchange_minor":"0"},
+            "details":{"offset":0,"limit":16,"total":2,"items":[
+                {"kind":"holding","id":"holding-a","name":"Fund","day":null,"minor":"2"},
+                {"kind":"adjustment","id":"record-a","name":"Correction","day":"2026-12-04","minor":"-2"}
+            ]}
+        });
+        let today = "2026-12-06".parse().unwrap();
+        let result: AssetHistoryBreakdownResult = serde_json::from_value(sample.clone()).unwrap();
+        result.check(today).unwrap();
+        for (pointer, value) in [
+            ("/change_minor", json!("0")),
+            ("/contributions/income_minor", json!("9007199254741003")),
+            ("/details/items/1/day", json!("2026-12-01")),
+            ("/status", json!("unavailable")),
+        ] {
+            let mut changed = sample.clone();
+            *changed.pointer_mut(pointer).unwrap() = value;
+            let result: AssetHistoryBreakdownResult = serde_json::from_value(changed).unwrap();
+            assert!(result.check(today).is_err(), "{pointer}");
+        }
+    }
+
+    #[test]
+    fn archives_are_exact_features_and_owner_navigation_preserves_category() {
+        let manifest = manifest();
+        let grant = [Permission::ReadPortfolio];
+        let archive = inputs(archive_scope("archive"));
+        let closed = inputs(archive_scope("closed"));
+        let archived = effect(Query::AssetArchive {
+            kind: AssetArchiveKind::ArchivedAccounts,
+            page: page(),
+        });
+        assert!(
+            archived
+                .check_context(&manifest, &grant, &archive, None)
+                .is_ok()
+        );
+        assert!(
+            archived
+                .check_context(&manifest, &grant, &closed, None)
+                .is_err()
+        );
+        assert!(
+            archived
+                .check_context(&manifest, &[Permission::ReadAssetHistory], &archive, None)
+                .is_err()
+        );
+        assert!(
+            owner_action(
+                Command::OpenNativeAssetArchive {
+                    kind: AssetArchiveKind::ArchivedAccounts
+                },
+                &manifest,
+                &grant,
+                &archive
+            )
+            .is_ok()
+        );
+        assert!(
+            owner_action(
+                Command::OpenNativeAssetArchive {
+                    kind: AssetArchiveKind::ArchivedAccounts
+                },
+                &manifest,
+                &grant,
+                &closed
+            )
+            .is_err()
+        );
+        assert!(
+            owner_action(
+                Command::OpenHolding {
+                    id: "holding-a".into()
+                },
+                &manifest,
+                &grant,
+                &archive
+            )
+            .is_err()
+        );
+        assert!(
+            owner_action(
+                Command::OpenAccount {
+                    id: "资产:Wallet".into()
+                },
+                &manifest,
+                &grant,
+                &closed
+            )
+            .is_err()
+        );
+        let reply = Interaction::QueryResult {
+            id: "q".into(),
+            query: QueryKind::AssetArchive,
+            value: json!({
+                "kind":"archived-accounts","page":{"offset":0,"limit":16,"total":1,"items":[{"type":"account","id":"负债/HKD:Card","name":"Card","currency":"HKD","balance_minor":"-9007199254740993","kind":"liability","purpose":"Credit card"}]}
+            }),
+        };
+        reply
+            .check(&manifest, &grant, &archive, Slot::ExtensionPage)
+            .unwrap();
+        assert!(
+            reply
+                .check(&manifest, &grant, &closed, Slot::ExtensionPage)
+                .is_err()
+        );
+    }
+}

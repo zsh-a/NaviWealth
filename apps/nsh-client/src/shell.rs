@@ -112,6 +112,13 @@ pub fn shell() -> impl IntoElement {
                                     Some(trade),
                                 )
                             }
+                            #[cfg(feature = "extensions")]
+                            Route::NativeAssetHistory { comparison, window } => {
+                                crate::pages::assets::history_page_with_window(
+                                    comparison,
+                                    Some(window),
+                                )
+                            }
                             Route::AssetHistory { comparison } => {
                                 crate::pages::assets::history_page(comparison)
                             }

@@ -15,6 +15,8 @@ use navi_finance::{account::Account, review};
 use serde_json::{Value, json};
 
 mod account_detail;
+mod asset_archive;
+mod asset_history;
 mod holding_detail;
 mod valuation;
 pub(super) use valuation::{ValuationFreshness, freshness as valuation_freshness};
@@ -270,6 +272,18 @@ pub(super) async fn query(
             .map_err(|error| error.to_string()),
         Query::PortfolioHistory { from, to } => {
             serde_json::to_value(portfolio::history(from, to)?).map_err(|error| error.to_string())
+        }
+        Query::AssetHistory { period, page, gaps } => {
+            serde_json::to_value(asset_history::history(&inputs.scope, *period, page, gaps)?)
+                .map_err(|error| error.to_string())
+        }
+        Query::AssetHistoryBreakdown { period, end, page } => {
+            serde_json::to_value(asset_history::breakdown(&inputs.scope, *period, end, page)?)
+                .map_err(|error| error.to_string())
+        }
+        Query::AssetArchive { kind, page } => {
+            serde_json::to_value(asset_archive::query(*kind, page)?)
+                .map_err(|error| error.to_string())
         }
         Query::Health { from, to } => health(from, to, manifest, inputs),
         Query::TodaySummary {} => {
@@ -562,13 +576,30 @@ pub(super) fn command(
         Command::AccountAction { id, target } => account_detail::action(id, target),
         Command::HoldingAction { id, target } => holding_detail::action(id, target),
         Command::ValuationAction { target } => valuation::action(scope, target),
+        Command::AssetHistoryAction { target } => asset_history::action(scope, target),
+        Command::OpenNativeAssetArchive { kind } => {
+            nav::open_native_asset_archive(*kind);
+            Ok(())
+        }
         Command::OpenNativeSnapshots {} => {
             nav::open_native_snapshots();
             Ok(())
         }
         Command::OpenAccount { id } => {
             let account = Account::parse(id).map_err(|_| "invalid account identity")?;
-            if account.as_str() != id || !portfolio::account_available(&account) {
+            let archived = super::get(extension).is_some_and(|ext| {
+                super::providers::granted_scope(
+                    &ext,
+                    scope,
+                    navi_extensions::EntryPointKind::ArchivedAccounts,
+                )
+            });
+            let available = if archived {
+                asset_archive::account_available(&account)
+            } else {
+                portfolio::account_available(&account)
+            };
+            if account.as_str() != id || !available {
                 return Err("account is no longer available".into());
             }
             nav::push(Route::Account(id.clone()));
@@ -591,12 +622,24 @@ pub(super) fn command(
         }
         Command::OpenHolding { id } => {
             let book = finance::holdings_snapshot();
-            if !book.securities.iter().any(|security| {
-                security.id == *id
-                    && book
-                        .position(security, clock::today().0)
-                        .is_ok_and(|position| position.quantity != 0)
-            }) {
+            let closed = super::get(extension).is_some_and(|ext| {
+                super::providers::granted_scope(
+                    &ext,
+                    scope,
+                    navi_extensions::EntryPointKind::ClosedHoldings,
+                )
+            });
+            let available = if closed {
+                asset_archive::holding_available(id)
+            } else {
+                book.securities.iter().any(|security| {
+                    security.id == *id
+                        && book
+                            .position(security, clock::today().0)
+                            .is_ok_and(|position| position.quantity != 0)
+                })
+            };
+            if !available {
                 return Err("holding is no longer available".into());
             }
             nav::push(Route::Holding(id.clone()));

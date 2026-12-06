@@ -256,8 +256,12 @@ fn tab_content<E: IntoElement + 'static>(tab: Tab, native: impl Fn() -> E + 'sta
     }
     #[cfg(feature = "extensions")]
     {
-        let page_tab = crate::data::extensions::tab_provider::from_tab(tab);
-        let selected = computed(move || crate::data::extensions::tab_provider::available(page_tab));
+        let page_tab = crate::data::extensions::providers::from_tab(tab);
+        let selected = computed(move || {
+            crate::data::extensions::providers::available(
+                crate::data::extensions::providers::ProviderKey::tab(page_tab),
+            )
+        });
         dynamic(move || match selected.get() {
             Some(id) => extension_tab(tab, page_tab, id),
             None => native().into_element(),
@@ -269,7 +273,7 @@ fn tab_content<E: IntoElement + 'static>(tab: Tab, native: impl Fn() -> E + 'sta
 #[cfg(feature = "extensions")]
 fn extension_tab(tab: Tab, page_tab: navi_extensions::PageTab, id: String) -> AnyElement {
     use crate::{
-        data::extensions::{self, tab_provider},
+        data::extensions::{self, providers},
         i18n::catalog::copy,
         ui::{Btn, Icon, Type, Typo, space, toolbar::ToolbarIcon},
     };
@@ -326,7 +330,9 @@ fn extension_tab(tab: Tab, page_tab: navi_extensions::PageTab, id: String) -> An
                     Btn::ghost()
                         .label(|| copy("Use default page", "恢复默认页面").into())
                         .on_press(move || {
-                            if let Err(error) = tab_provider::choose(page_tab, None) {
+                            if let Err(error) =
+                                providers::choose(providers::ProviderKey::tab(page_tab), None)
+                            {
                                 show_toast(error, None);
                             }
                         }),

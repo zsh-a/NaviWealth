@@ -212,6 +212,8 @@ const MIGRATIONS: &[&str] = &[
     "SELECT 1;",
     // 53: exact historical rate entry in the valuation feature family.
     "SELECT 1;",
+    // 54: full asset-history provider and archive feature routes.
+    "SELECT 1;",
 ];
 
 #[derive(Clone, Default)]
@@ -1737,6 +1739,16 @@ mod tests {
                 .permissions
                 .contains(&Permission::ReadHoldingDetails)
         );
+        assert_eq!(
+            package
+                .manifest
+                .entry_point(EntryPointKind::ArchivedAccounts),
+            Some("archived-accounts")
+        );
+        assert_eq!(
+            package.manifest.entry_point(EntryPointKind::ClosedHoldings),
+            Some("closed-holdings")
+        );
         let encoded = package.encode().unwrap();
         source
             .execute(
@@ -1744,7 +1756,7 @@ mod tests {
                 [&encoded],
             )
             .unwrap();
-        source.execute_batch("INSERT INTO ext_state VALUES('asset-overview',1); INSERT INTO ext_grants VALUES('asset-overview','read-portfolio',1),('asset-overview','read-portfolio-history',0),('asset-overview','read-account-details',0),('asset-overview','read-holding-details',1);").unwrap();
+        source.execute_batch("INSERT INTO ext_state VALUES('asset-overview',1); INSERT INTO ext_grants VALUES('asset-overview','read-portfolio',1),('asset-overview','read-account-details',0),('asset-overview','read-holding-details',1);").unwrap();
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("assets-provider.sqlite");
         snapshot_file(&source, &path).unwrap();
@@ -1759,7 +1771,6 @@ mod tests {
         assert_eq!(restored, encoded);
         for (permission, granted) in [
             ("read-portfolio", true),
-            ("read-portfolio-history", false),
             ("read-account-details", false),
             ("read-holding-details", true),
         ] {
@@ -1784,6 +1795,12 @@ mod tests {
                 EntryPointKind::NetWorthSnapshots,
                 "snapshots",
                 Permission::ReadValuationSnapshots,
+            ),
+            (
+                examples::ASSET_HISTORY,
+                EntryPointKind::AssetHistory,
+                "history",
+                Permission::ReadAssetHistory,
             ),
         ];
         let mut expected = Vec::new();

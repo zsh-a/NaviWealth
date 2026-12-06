@@ -1463,6 +1463,31 @@ Strict Clippy, all twenty-two installers and TypeScript checks across 102
 files pass.
 Physical-device acceptance remains open.
 
+Assets completion (schema 54) replaces the partial 7/30/90-day first-party
+history page with the independent Asset History 1.0.0 provider. It uses all
+six calendar windows, the original precise Review/Assets comparison,
+complete actual date and missing-FX/error pages, bounded chart sampling,
+native comparison baselines, exact attributed change and holding/correction
+member pages. Refresh, native recovery and snapshot navigation are owner
+actions; the native fallback preserves the selected period. Asset Overview
+2.3.0 owns paged inactive accounts and closed holdings, including original
+account purpose, unknown versus confirmed-zero balance, closed date and
+native object recovery. Row actions require current archive membership.
+The owner selection registry now stores tabs and independent feature
+families together under `extension.providers.v3`; related subroutes resolve
+the same preference, declaration, grant and lifecycle checks. Native recovery
+remains available. The generic bounded portfolio-history query remains a
+separate authoring capability; it is no longer the first-party history page.
+The generated installer flows verify the exact native Review comparison,
+multi-year complete history, missing-rate drill-down, native YTD recovery,
+account archive paging and reactivation, closed-position paging and object
+detail. The extension-enabled client passes 301 library and focused
+integration cases, including the prior tab and feature provider flows;
+the default build passes 255 (three ignored in each configuration).
+Strict Clippy passes in both builds. Kernel passes 182 runtime and 135 no-runtime cases; all
+twenty-three installers (eight history and fourteen Asset Overview samples)
+and TypeScript checks across 106 files pass.
+
 The first native R4 slice (2026-12-05) ran on the QuickJS already embedded in
 NSH's hosts (`quickjs-jit` 0.14.2), so the app links one engine. Emulator
 (Android 16, x86_64) evidence for that slice: crate tests on device, sandbox
@@ -1505,10 +1530,10 @@ AI authoring description, permissions and integration tests.
    editor and refresh remain shared. Recorded net-worth snapshots now use
    their own selected semantic provider with immutable list/detail queries.
    Exact historical Review rate entry uses the valuation family and shared
-   bounded native correction. Recalculated asset history still needs its
-   complete calendar windows and exact Review comparison entry; the archived
-   account and closed-position lists remain native. Exit: a complete Assets
-   feature can
+   bounded native correction. Recalculated asset history owns the complete
+   calendar windows and exact Review comparison entry. The archived account
+   and closed-position lists belong to the selected Assets provider, using
+   the unified owner registry. Exit: a complete Assets feature can
    be authored on the SDK and used as the normal tab provider without losing
    in-scope behavior; permission, stale-result, missing-data and cancellation
    contracts pass. Native recovery remains available.

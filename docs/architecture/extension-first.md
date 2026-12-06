@@ -628,7 +628,10 @@ not delivery order and does not authorize additional product features.
 The initial API 2 proofs, `budget-spending` and `asset-overview`, validate
 full-tab ownership and the native effect boundary. Assets now owns the
 grouped cash/holding/debt overview, full subtotals and allocation dimension
-and paged member presentation. Native valuation and asset-entry confirmation remain shared workflows.
+and paged member presentation, archived accounts and closed holdings.
+The independent `asset-history` provider owns all estimated valuation periods,
+exact Review comparisons, missing-rate and attributed change detail pages.
+Native valuation and asset-entry confirmation remain shared workflows.
 An independently selected `valuation-maintenance` provider owns prices,
 rates, exact historical Review/missing-date intervals, dated revisions and
 audit presentation. Related semantic entries share one feature-family
@@ -650,7 +653,7 @@ domain aggregates, latest dated body evidence, pending confirmation, event
 quick logging, independent Today contributions and hardware/settings actions.
 These remain selectable until their feature/device acceptance gates pass. The
 installable health overview exercises date-scoped health queries and weight
-proposals. All twenty-two package installers use the same SDK and validation.
+proposals. All twenty-three package installers use the same SDK and validation.
 Further migrations must close actual capability gaps through the shared
 platform rather than obtain private access to app internals.
 

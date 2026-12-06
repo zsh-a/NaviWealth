@@ -82,7 +82,7 @@ function PortfolioTotals({ data }: { data: Portfolio }): JSX.Element {
         />
       )}
       <text text="没有报价的持仓按成本估值，明细标明估值依据。" />
-      <button label="查看资产估算历史" action="open-history" />
+      <ToolButton tool="asset-history" label="查看资产估算历史" />
     </card>
   );
 }
@@ -262,7 +262,6 @@ export function PortfolioPage({ data }: { data: Portfolio }): JSX.Element {
           <ToolButton tool="closed-holdings" label={`清仓记录（${data.closed_holding_count}）`} />
         )}
         <ToolButton tool="prices-and-rates" label="价格与汇率" />
-        <ToolButton tool="asset-history" label="原生资产变化" />
         <ToolButton tool="asset-snapshots" label="净值快照" />
       </card>
     </stack>
@@ -273,7 +272,6 @@ export function PortfolioDenied(): JSX.Element {
   return (
     <stack>
       <text text="允许读取资产概览后，即可查看账本的净资产、账户与持仓。权限可在扩展详情中更改。" />
-      <button label="查看资产估算历史" action="open-history" />
     </stack>
   );
 }

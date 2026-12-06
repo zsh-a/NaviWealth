@@ -15,8 +15,12 @@ mod trend;
 pub use allocation::allocation_page;
 pub use lifecycle::archived_accounts_page;
 #[cfg(feature = "extensions")]
+pub(crate) use lifecycle::archived_rows;
+#[cfg(feature = "extensions")]
 pub(crate) use overview::ask_to_add;
 pub use overview::assets_tab;
+#[cfg(feature = "extensions")]
+pub(crate) use trend::history_page_with_window;
 pub use trend::{history_page, snapshots_page};
 
 use crate::{

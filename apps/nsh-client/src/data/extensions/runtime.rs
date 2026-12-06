@@ -325,12 +325,14 @@ fn native_inputs(ext: &super::Extension, scope: &Scope) -> NativeInputs {
     );
     use navi_extensions::EntryPointKind;
     let valuation =
-        super::entry_provider::granted_scope(ext, scope, EntryPointKind::ValuationMaintenance);
+        super::providers::granted_scope(ext, scope, EntryPointKind::ValuationMaintenance);
     let historical_rate =
-        super::entry_provider::granted_scope(ext, scope, EntryPointKind::HistoricalRate);
+        super::providers::granted_scope(ext, scope, EntryPointKind::HistoricalRate);
     let valuation_snapshots =
-        super::entry_provider::granted_scope(ext, scope, EntryPointKind::NetWorthSnapshots);
+        super::providers::granted_scope(ext, scope, EntryPointKind::NetWorthSnapshots);
+    let asset_history = super::providers::granted_scope(ext, scope, EntryPointKind::AssetHistory);
     let portfolio = valuation
+        || asset_history
         || (general
             && (ext.granted.contains(&Permission::ReadPortfolio)
                 || ext.granted.contains(&Permission::ReadPortfolioHistory)))

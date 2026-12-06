@@ -57,10 +57,20 @@ including closed positions; price/trade pages and actual-date sparse charts
 are extension-owned, native editors, binding and explicit refresh remain
 authoritative. Native unsent asset entry, import, archived accounts,
 closed holdings, prices/rates and valuation history/snapshots remain available
-from the extension. The declared history page separately requires
-`read-portfolio-history` and renders 7, 30 or 90 days of recalculated estimates
-with explicit gaps, not immutable snapshots. The TSX extension stores no
-portfolio data and is a selectable Assets provider.
+from the extension. Version 2.3.0 owns the complete archived-account and
+closed-holding lists with exact paged rows and native object detail actions.
+The estimated history action resolves the independent `asset-history`
+provider. The TSX extension stores no portfolio data and is a selectable
+Assets provider.
+
+## Estimated asset history
+
+`asset-history.nwx` is the independently selectable **资产估算历史**
+provider. Approve `read-asset-history` and choose **Use for asset history**.
+It uses all six calendar periods and the exact original comparison, bounded
+chart samples and complete daily/gap pages. The attributed-change detail
+uses native exact totals, dated holding/correction rows and owner actions.
+Historic estimates and the immutable snapshots provider stay distinct.
 
 ## Valuation maintenance
 

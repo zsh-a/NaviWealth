@@ -35,6 +35,7 @@ declare namespace NaviExtension {
     | "read-valuation-records"
     | "read-valuation-snapshots"
     | "read-portfolio-history"
+    | "read-asset-history"
     | "read-records"
     | "observe-events"
     | "publish-services"
@@ -217,6 +218,9 @@ declare namespace NaviExtension {
     "snapshot-history": SnapshotHistoryResult;
     "snapshot-detail": SnapshotDetailResult;
     "portfolio-history": PortfolioHistory;
+    "asset-history": AssetHistoryResult;
+    "asset-history-breakdown": AssetHistoryBreakdownResult;
+    "asset-archive": AssetArchiveResult;
     health: HealthSummary;
     records: RecordsResult;
     "record-days": RecordDaysResult;
@@ -294,6 +298,14 @@ declare namespace NaviExtension {
         page: PageRequest;
       }
     | { type: "portfolio-history"; from: string; to: string }
+    | { type: "asset-history"; period: AssetHistoryPeriod; page: PageRequest; gaps: PageRequest }
+    | {
+        type: "asset-history-breakdown";
+        period: AssetHistoryPeriod;
+        end: string;
+        page: PageRequest;
+      }
+    | { type: "asset-archive"; kind: AssetArchiveKind; page: PageRequest }
     | { type: "account-detail"; id: string; transactions: PageRequest; checks: PageRequest }
     | {
         type: "holding-detail";
@@ -414,6 +426,8 @@ declare namespace NaviExtension {
   type DraftKind = RecordProposal["kind"];
   type Command =
     | { type: "valuation-action"; target: ValuationActionTarget }
+    | { type: "asset-history-action"; target: AssetHistoryAction }
+    | { type: "open-native-asset-archive"; kind: AssetArchiveKind }
     | { type: "open-native-snapshots" }
     | { type: "today-action"; target: TodayAction }
     | { type: "propose-records"; records: RecordProposal[] }
@@ -1114,6 +1128,71 @@ declare namespace NaviExtension {
     basis: "estimated";
     points: PortfolioHistoryPoint[];
   };
+  type AssetHistoryPeriod = HoldingPeriod | "comparison";
+  type AssetHistoryGap = {
+    kind: "missing-fx" | "unavailable";
+    currency: string | null;
+    from: string;
+    to: string;
+  };
+  type AssetHistoryResult = {
+    day: string;
+    period: AssetHistoryPeriod;
+    from: string;
+    to: string;
+    first_record: string | null;
+    points: Page<PortfolioHistoryPoint>;
+    trend: PortfolioHistoryPoint[];
+    baseline: PortfolioHistoryPoint | null;
+    latest: PortfolioHistoryPoint | null;
+    change_minor: string | null;
+    complete_days: number;
+    gaps: Page<AssetHistoryGap>;
+  };
+  type AssetHistoryDetail = {
+    kind: "holding" | "opening" | "adjustment";
+    id: string | null;
+    name: string;
+    day: string | null;
+    minor: string;
+  };
+  type AssetHistoryBreakdownResult = {
+    from: string;
+    to: string;
+    status: "complete" | "missing-fx" | "unavailable" | "opening";
+    missing_currencies: string[];
+    start_minor: string | null;
+    end_minor: string | null;
+    change_minor: string | null;
+    contributions: Extract<ReviewNetWorth, { status: "complete" }>["contributions"] | null;
+    details: Page<AssetHistoryDetail>;
+  };
+  type AssetHistoryAction =
+    | { type: "native-detail" | "refresh"; period: AssetHistoryPeriod }
+    | {
+        type: "historical-rate";
+        period: AssetHistoryPeriod;
+        currency: string;
+        from: string;
+        to: string;
+      }
+    | { type: "open-holding"; period: AssetHistoryPeriod; end: string; id: string }
+    | { type: "open-transaction"; period: AssetHistoryPeriod; end: string; id: string; day: string }
+    | { type: "snapshots" };
+  type AssetHistoryActionTarget = AssetHistoryAction;
+  type AssetArchiveKind = "archived-accounts" | "closed-holdings";
+  type AssetArchiveRow =
+    | {
+        type: "account";
+        id: string;
+        name: string;
+        currency: string;
+        balance_minor: string | null;
+        kind: "asset" | "liability";
+        purpose: string;
+      }
+    | { type: "holding"; id: string; name: string; currency: string; closed_at: string };
+  type AssetArchiveResult = { kind: AssetArchiveKind; page: Page<AssetArchiveRow> };
   /** Inclusive query interval; only declared series and measured days are returned. */
   type HealthSummary = { from: string; to: string; series: HealthInput };
   // User-visible timeline rows. Drafts disclose status/count, not their transcript.
@@ -1585,7 +1664,10 @@ declare namespace NaviExtension {
         | "holding-detail"
         | "valuation-maintenance"
         | "historical-rate"
-        | "net-worth-snapshots";
+        | "net-worth-snapshots"
+        | "asset-history"
+        | "archived-accounts"
+        | "closed-holdings";
       route: string;
     }[];
     private_data?: PrivateSchema;

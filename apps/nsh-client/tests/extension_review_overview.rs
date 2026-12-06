@@ -226,8 +226,8 @@ fn native_today_and_review_calendar_use_the_selected_records_day_entry_and_recov
     let (mut app, storage) = start_in_with_clock(
         Some(dir.path()),
         vec![(
-            "extension.tab-providers.v2".into(),
-            json!([null, "records-overview", null, null]).to_string(),
+            "extension.providers.v3".into(),
+            json!({"records":"records-overview"}).to_string(),
         )],
         None,
         clock,
@@ -279,9 +279,8 @@ fn native_today_and_review_calendar_use_the_selected_records_day_entry_and_recov
     assert!(!app.screen().matches("text:Semantic lunch")?);
     app.press("All days")?;
     app.wait_for("text:/^允许读取记录后/")?;
-    let choice: Value =
-        serde_json::from_str(&storage.entries()["extension.tab-providers.v2"]).unwrap();
-    assert_eq!(choice[1], "records-overview");
+    let choice: Value = serde_json::from_str(&storage.entries()["extension.providers.v3"]).unwrap();
+    assert_eq!(choice["records"], "records-overview");
     Ok(())
 }
 

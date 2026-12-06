@@ -8,9 +8,10 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 use crate::{
-    AccountAction, AccountDetailResult, DraftKind, HealthInput, HistoricalRatesResult,
-    HoldingAction, HoldingDetailResult, HoldingPeriod, Inputs, Manifest, PageRequest,
-    PendingDraftsResult, Permission, PortfolioAllocationResult, PortfolioDimension,
+    AccountAction, AccountDetailResult, AssetArchiveKind, AssetArchiveResult, AssetHistoryAction,
+    AssetHistoryBreakdownResult, AssetHistoryPeriod, AssetHistoryResult, DraftKind, HealthInput,
+    HistoricalRatesResult, HoldingAction, HoldingDetailResult, HoldingPeriod, Inputs, Manifest,
+    PageRequest, PendingDraftsResult, Permission, PortfolioAllocationResult, PortfolioDimension,
     PortfolioHistoryResult, PortfolioResult, PrivateOperation, PrivateRowsResult, RecordAction,
     RecordDaysResult, RecordRef, RecordRow, RecordType, RecordUtility, RecordsResult, ReviewArea,
     ReviewBodyDetail, ReviewBodyTarget, ReviewEventDetail, ReviewEventQuery, ReviewEventRef,
@@ -19,6 +20,7 @@ use crate::{
     SnapshotDetailResult, SnapshotHistoryResult, SourceInput, SourceResult, TextFile, TodayAction,
     TodaySummary, ValuationAction, ValuationChangesResult, ValuationCloseKey,
     ValuationCloseVersionsResult, ValuationClosesResult, ValuationRatesResult,
+    asset_history::asset_history_scope,
     io::{civil, recent_range},
     portfolio::valid_portfolio_id,
     record_query::{checked_day_interval, checked_interval, valid_kinds},
@@ -292,6 +294,28 @@ impl Interaction {
                             .map_err(|error| error.to_string())?;
                         result.check(&inputs.today)
                     }
+                    QueryKind::AssetHistory => {
+                        let result: AssetHistoryResult = serde_json::from_value(value.clone())
+                            .map_err(|error| error.to_string())?;
+                        let today = civil(&inputs.today).ok_or("invalid history day")?;
+                        let scope = asset_history_scope(manifest, &inputs.scope, today)
+                            .ok_or("asset history needs exact feature scope")?;
+                        result.check(&inputs.today, scope)
+                    }
+                    QueryKind::AssetHistoryBreakdown => {
+                        let result: AssetHistoryBreakdownResult =
+                            serde_json::from_value(value.clone())
+                                .map_err(|error| error.to_string())?;
+                        result.check(civil(&inputs.today).ok_or("invalid history day")?)
+                    }
+                    QueryKind::AssetArchive => {
+                        let result: AssetArchiveResult = serde_json::from_value(value.clone())
+                            .map_err(|error| error.to_string())?;
+                        if !result.kind.scope(manifest, &inputs.scope) {
+                            return Err("asset archive result outside exact selected kind".into());
+                        }
+                        result.check(&inputs.today)
+                    }
                     QueryKind::PortfolioHistory => {
                         let result: PortfolioHistoryResult = serde_json::from_value(value.clone())
                             .map_err(|error| error.to_string())?;
@@ -496,6 +520,20 @@ pub enum Query {
         key: Option<String>,
         page: PageRequest,
     },
+    AssetHistory {
+        period: AssetHistoryPeriod,
+        page: PageRequest,
+        gaps: PageRequest,
+    },
+    AssetHistoryBreakdown {
+        period: AssetHistoryPeriod,
+        end: String,
+        page: PageRequest,
+    },
+    AssetArchive {
+        kind: AssetArchiveKind,
+        page: PageRequest,
+    },
     PortfolioHistory {
         from: String,
         to: String,
@@ -563,6 +601,9 @@ pub enum QueryKind {
     Portfolio,
     PortfolioAllocation,
     PortfolioHistory,
+    AssetHistory,
+    AssetHistoryBreakdown,
+    AssetArchive,
     Health,
     Records,
     RecordDays,
@@ -577,6 +618,12 @@ pub enum QueryKind {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "kebab-case", deny_unknown_fields)]
 pub enum Command {
+    AssetHistoryAction {
+        target: AssetHistoryAction,
+    },
+    OpenNativeAssetArchive {
+        kind: AssetArchiveKind,
+    },
     OpenNativeSnapshots {},
     ValuationAction {
         target: ValuationAction,
@@ -878,6 +925,9 @@ impl Query {
             Self::Portfolio { .. } => QueryKind::Portfolio,
             Self::PortfolioAllocation { .. } => QueryKind::PortfolioAllocation,
             Self::PortfolioHistory { .. } => QueryKind::PortfolioHistory,
+            Self::AssetHistory { .. } => QueryKind::AssetHistory,
+            Self::AssetHistoryBreakdown { .. } => QueryKind::AssetHistoryBreakdown,
+            Self::AssetArchive { .. } => QueryKind::AssetArchive,
             Self::Health { .. } => QueryKind::Health,
             Self::Records { .. } => QueryKind::Records,
             Self::RecordDays { .. } => QueryKind::RecordDays,
@@ -907,6 +957,15 @@ impl Query {
 
     fn check_shape(&self, manifest: &Manifest) -> Result<(), String> {
         match self {
+            Self::AssetHistory { page, gaps, .. } => {
+                page.check()?;
+                gaps.check()?;
+            }
+            Self::AssetHistoryBreakdown { end, page, .. } => {
+                civil(end).ok_or("invalid history breakdown day")?;
+                page.check()?;
+            }
+            Self::AssetArchive { page, .. } => page.check()?,
             Self::SnapshotHistory { page, gaps, .. } => {
                 page.check()?;
                 gaps.check()?;
@@ -1106,6 +1165,24 @@ impl Query {
         self.kind().check_scope(manifest, granted, inputs)?;
         self.check_shape(manifest)?;
         match self {
+            Self::AssetHistory { period, .. } | Self::AssetHistoryBreakdown { period, .. } => {
+                let today = civil(&inputs.today).ok_or("invalid history day")?;
+                let comparison = asset_history_scope(manifest, &inputs.scope, today)
+                    .ok_or("asset history needs exact feature scope")?;
+                if period.bounds(today, None, comparison).is_none() {
+                    return Err("comparison requires exact history span".into());
+                }
+                if let Self::AssetHistoryBreakdown { end, .. } = self {
+                    period.check_day(
+                        today,
+                        comparison,
+                        civil(end).ok_or("invalid breakdown day")?,
+                    )?;
+                }
+            }
+            Self::AssetArchive { kind, .. } if !kind.scope(manifest, &inputs.scope) => {
+                return Err("asset archive query outside exact selected kind".into());
+            }
             Self::ValuationRates { .. } => check_valuation_scope(manifest, inputs, None)?,
             Self::ValuationCloses { security, .. }
             | Self::ValuationCloseVersions { security, .. }
@@ -1201,6 +1278,16 @@ fn check_valuation_scope(
 impl QueryKind {
     fn check_permission(self, manifest: &Manifest, granted: &[Permission]) -> Result<(), String> {
         match self {
+            Self::AssetHistory | Self::AssetHistoryBreakdown
+                if has(manifest, granted, Permission::ReadAssetHistory) =>
+            {
+                Ok(())
+            }
+            Self::AssetHistory | Self::AssetHistoryBreakdown => {
+                Err("asset history requires read-asset-history".into())
+            }
+            Self::AssetArchive if has(manifest, granted, Permission::ReadPortfolio) => Ok(()),
+            Self::AssetArchive => Err("asset archive requires read-portfolio".into()),
             Self::SnapshotHistory | Self::SnapshotDetail
                 if has(manifest, granted, Permission::ReadValuationSnapshots) =>
             {
@@ -1369,6 +1456,12 @@ impl QueryKind {
     ) -> Result<(), String> {
         self.check_permission(manifest, granted)?;
         match self {
+            Self::AssetHistory | Self::AssetHistoryBreakdown if civil(&inputs.today)
+                .is_some_and(|today|asset_history_scope(manifest,&inputs.scope,today).is_some()) => Ok(()),
+            Self::AssetHistory | Self::AssetHistoryBreakdown => Err("asset history requires exact semantic scope".into()),
+            Self::AssetArchive if civil(&inputs.today).is_some() &&
+                [AssetArchiveKind::ArchivedAccounts,AssetArchiveKind::ClosedHoldings].into_iter().any(|kind|kind.scope(manifest,&inputs.scope)) => Ok(()),
+            Self::AssetArchive => Err("asset archive requires exact semantic scope".into()),
             Self::SnapshotHistory | Self::SnapshotDetail
                 if civil(&inputs.today).is_some() && snapshot_scope(manifest, &inputs.scope) => Ok(()),
             Self::SnapshotHistory | Self::SnapshotDetail => {
@@ -1437,6 +1530,13 @@ impl QueryKind {
 impl Command {
     fn check_permission(&self, manifest: &Manifest, granted: &[Permission]) -> Result<(), String> {
         match self {
+            Self::AssetHistoryAction { target } => {
+                QueryKind::AssetHistory.check_permission(manifest, granted)?;
+                target.check()?;
+            }
+            Self::OpenNativeAssetArchive { .. } => {
+                QueryKind::AssetArchive.check_permission(manifest, granted)?
+            }
             Self::OpenNativeSnapshots {} => {
                 QueryKind::SnapshotDetail.check_permission(manifest, granted)?
             }
@@ -1729,6 +1829,29 @@ impl Effect {
                     return Err("host command needs a current owner button action".into());
                 }
                 match command {
+                    Command::AssetHistoryAction { target } => {
+                        command.check_permission(manifest, granted)?;
+                        let today = civil(&inputs.today).ok_or("invalid history day")?;
+                        let comparison = asset_history_scope(manifest, &inputs.scope, today)
+                            .ok_or("asset history action requires exact feature scope")?;
+                        target.check_scope(today, comparison)?;
+                    }
+                    Command::OpenNativeAssetArchive { kind } => {
+                        QueryKind::AssetArchive.check_scope(manifest, granted, inputs)?;
+                        if !kind.scope(manifest, &inputs.scope) {
+                            return Err("native archive action requires exact archive kind".into());
+                        }
+                    }
+                    Command::OpenAccount { .. }
+                        if AssetArchiveKind::ClosedHoldings.scope(manifest, &inputs.scope) =>
+                    {
+                        return Err("cannot open account from closed holdings archive".into());
+                    }
+                    Command::OpenHolding { .. }
+                        if AssetArchiveKind::ArchivedAccounts.scope(manifest, &inputs.scope) =>
+                    {
+                        return Err("cannot open holding from archived account scope".into());
+                    }
                     Command::OpenNativeSnapshots {} => {
                         QueryKind::SnapshotDetail.check_scope(manifest, granted, inputs)?;
                     }

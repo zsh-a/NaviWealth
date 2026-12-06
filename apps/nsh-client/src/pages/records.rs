@@ -233,7 +233,10 @@ pub(super) fn jump_to_day(sheets: Sheets, day: Day, filter: crate::nav::RecordsF
     nav::truncate(0);
     nav::select(Tab::Records);
     #[cfg(feature = "extensions")]
-    if crate::data::extensions::tab_provider::selected(navi_extensions::PageTab::Records).is_some()
+    if crate::data::extensions::providers::selected(
+        crate::data::extensions::providers::ProviderKey::Records,
+    )
+    .is_some()
     {
         sheets.jump_to.set(None);
         sheets.jump_transactions.set(None);

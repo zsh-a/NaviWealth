@@ -102,6 +102,11 @@ pub enum Route {
     AssetHistory {
         comparison: Option<(Day, Day)>,
     },
+    #[cfg(feature = "extensions")]
+    NativeAssetHistory {
+        comparison: Option<(Day, Day)>,
+        window: crate::ui::trend::Window,
+    },
     AssetSnapshots,
     AssetAllocation,
     ClosedHoldings,
@@ -294,6 +299,44 @@ pub fn push(route: Route) {
             open_historical_rate(currency, from, to);
             return;
         }
+        Route::AssetHistory { comparison } => {
+            let params = std::collections::BTreeMap::from([
+                (
+                    "from".into(),
+                    navi_extensions::RouteParam::Text(
+                        comparison.map_or(String::new(), |(from, _)| from.to_string()),
+                    ),
+                ),
+                (
+                    "to".into(),
+                    navi_extensions::RouteParam::Text(
+                        comparison.map_or(String::new(), |(_, to)| to.to_string()),
+                    ),
+                ),
+            ]);
+            if !open_semantic_feature(navi_extensions::EntryPointKind::AssetHistory, params) {
+                open_native_asset_history(comparison);
+            }
+            return;
+        }
+        Route::ArchivedAccounts => {
+            if !open_semantic_feature(
+                navi_extensions::EntryPointKind::ArchivedAccounts,
+                Default::default(),
+            ) {
+                push_native(Route::ArchivedAccounts);
+            }
+            return;
+        }
+        Route::ClosedHoldings => {
+            if !open_semantic_feature(
+                navi_extensions::EntryPointKind::ClosedHoldings,
+                Default::default(),
+            ) {
+                push_native(Route::ClosedHoldings);
+            }
+            return;
+        }
         Route::AssetSnapshots => {
             if !open_semantic_feature(
                 navi_extensions::EntryPointKind::NetWorthSnapshots,
@@ -411,25 +454,24 @@ pub fn open_extension_page(
 #[cfg(feature = "extensions")]
 pub fn open_records_day(day: Day, filter: RecordsFocus) {
     use crate::data::{clock, extensions};
-    use navi_extensions::{EntryPointKind, PageTab, Permission, RouteParam};
+    use navi_extensions::{EntryPointKind, RouteParam};
     use std::collections::BTreeMap;
 
-    let provider = extensions::tab_provider::available(PageTab::Records)
+    let in_window = extensions::providers::available_entry(EntryPointKind::RecordsDay)
         .and_then(|id| extensions::get(&id))
-        .filter(|ext| ext.granted.contains(&Permission::ReadRecords))
-        .and_then(|ext| {
-            let manifest = ext.manifest();
-            let spec = manifest.inputs.records.as_ref()?;
-            let today = clock::today();
-            if !spec.day_index
-                || !(today.plus_days(1 - i32::from(spec.days))..=today).contains(&day)
-            {
-                return None;
-            }
-            let route = manifest.entry_point(EntryPointKind::RecordsDay)?;
-            Some((manifest.id.clone(), route.to_owned()))
+        .is_some_and(|extension| {
+            extension
+                .manifest()
+                .inputs
+                .records
+                .as_ref()
+                .is_some_and(|spec| {
+                    let today = clock::today();
+                    spec.day_index
+                        && (today.plus_days(1 - i32::from(spec.days))..=today).contains(&day)
+                })
         });
-    if let Some((id, route)) = provider {
+    if in_window {
         let params = BTreeMap::from([
             ("day".into(), RouteParam::Text(day.to_string())),
             (
@@ -443,7 +485,7 @@ pub fn open_records_day(day: Day, filter: RecordsFocus) {
                 ),
             ),
         ]);
-        if open_extension_page(&id, &route, &params).is_ok() {
+        if open_semantic_feature(EntryPointKind::RecordsDay, params) {
             return;
         }
     }
@@ -454,33 +496,13 @@ pub fn open_records_day(day: Day, filter: RecordsFocus) {
 /// editors and explicit native recovery bypass this semantic dispatch.
 #[cfg(feature = "extensions")]
 fn open_asset_detail(kind: AssetDetail, id: String) {
-    use crate::data::extensions;
-    use navi_extensions::{PageTab, Permission, RouteParam};
-    let provider = extensions::tab_provider::available(PageTab::Assets)
-        .and_then(|provider| extensions::get(&provider))
-        .filter(|ext| {
-            ext.granted.contains(&Permission::ReadPortfolio) && ext.granted.contains(&kind.grant())
-        })
-        .and_then(|ext| {
-            let manifest = ext.manifest();
-            Some((
-                manifest.id.clone(),
-                manifest.entry_point(kind.entry())?.to_owned(),
-            ))
-        });
-    if let Some((extension, route)) = provider {
-        let params =
-            std::collections::BTreeMap::from([("id".into(), RouteParam::Text(id.clone()))]);
-        let feature = Route::ExtensionFeature {
-            extension: extension.clone(),
-            route: route.clone(),
-            params: params.clone(),
-        };
-        if open().contains(&feature) || open_extension_page(&extension, &route, &params).is_ok() {
-            return;
-        }
+    let params = std::collections::BTreeMap::from([(
+        "id".into(),
+        navi_extensions::RouteParam::Text(id.clone()),
+    )]);
+    if !open_semantic_feature(kind.entry(), params) {
+        push_native(kind.native(id));
     }
-    push_native(kind.native(id));
 }
 
 #[cfg(feature = "extensions")]
@@ -533,7 +555,7 @@ fn open_semantic_feature(
     params: std::collections::BTreeMap<String, navi_extensions::RouteParam>,
 ) -> bool {
     use crate::data::extensions;
-    let Some(id) = extensions::entry_provider::available(kind) else {
+    let Some(id) = extensions::providers::available_entry(kind) else {
         return false;
     };
     let Some(extension) = extensions::get(&id) else {
@@ -548,6 +570,42 @@ fn open_semantic_feature(
         params: params.clone(),
     };
     open().contains(&feature) || open_extension_page(&id, route, &params).is_ok()
+}
+
+#[cfg(feature = "extensions")]
+pub(crate) fn open_native_asset_history(comparison: Option<(Day, Day)>) {
+    push_native(Route::AssetHistory { comparison });
+}
+#[cfg(feature = "extensions")]
+pub(crate) fn open_native_asset_history_period(
+    comparison: Option<(Day, Day)>,
+    period: navi_extensions::AssetHistoryPeriod,
+) {
+    use crate::ui::trend::Window;
+    use navi_extensions::AssetHistoryPeriod as P;
+    let window = match period {
+        P::Week => Window::Week,
+        P::Month => Window::Month,
+        P::Quarter => Window::Quarter,
+        P::YearToDate => Window::YearToDate,
+        P::Year => Window::Year,
+        P::All => Window::All,
+        P::Comparison => {
+            let (from, to) = comparison.expect("validated comparison");
+            Window::Comparison {
+                from: from.0,
+                to: to.0,
+            }
+        }
+    };
+    push_native(Route::NativeAssetHistory { comparison, window });
+}
+#[cfg(feature = "extensions")]
+pub(crate) fn open_native_asset_archive(kind: navi_extensions::AssetArchiveKind) {
+    push_native(match kind {
+        navi_extensions::AssetArchiveKind::ArchivedAccounts => Route::ArchivedAccounts,
+        navi_extensions::AssetArchiveKind::ClosedHoldings => Route::ClosedHoldings,
+    });
 }
 
 #[cfg(feature = "extensions")]

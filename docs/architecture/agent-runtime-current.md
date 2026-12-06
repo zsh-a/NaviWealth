@@ -293,9 +293,11 @@ for the selected supported period and security; reading never fetches.
 A `holding-contributions` node composes independently granted exact-scope
 providers without exposing their data to the parent.
 
-Standalone semantic entries have an independent owner preference
-(`extension.entry-providers.v2`); they are not tied to the selected main
-tab. `valuation-maintenance` uses the `read-valuation-records` grant and
+All selected providers use one device-local registry (`extension.providers.v3`),
+keyed by the four tabs and independent feature families. Semantic subroutes
+resolve the same owner's choice, validate their declarations and required
+grants, and otherwise fall back to native recovery. `valuation-maintenance`
+uses the `read-valuation-records` grant and
 exact `security/currency/section` feature parameters. The native resolver
 handles global valuation source, holding price history and current FX
 links with native recovery if the provider is absent or unauthorized.
@@ -337,6 +339,23 @@ calculation inputs never enter the script. All amounts are exact strings,
 including partial known net worth. Accepted results track the snapshot
 revision rather than current ledger/market edits. An owner tap can open
 native recovery with `open-native-snapshots`.
+
+The independent `asset-history` provider has default-off `read-asset-history`
+and the exact `{from,to}` route (both empty for ordinary navigation, or the
+original comparison dates). Its six complete calendar windows and exact
+comparison use `Book::valuation_range`: no pre-record dates or partial
+net worth are invented. `asset-history` supplies bounded sampled complete
+trends, actual daily pages, exact baseline/latest/change, and paged missing
+FX/error spans. `asset-history-breakdown` attributes the selected actual day
+against the native period baseline, with exact contribution/member pages.
+Owner actions open validated native rate, holding and correction workflows,
+refresh the selected history range, or navigate to immutable snapshots.
+Native recovery preserves the selected period and comparison.
+Archived accounts and closed holdings are semantic subroutes of the selected
+Assets tab using `read-portfolio`; `asset-archive` pages the complete respective
+list, including unknown balances and closed dates. Row actions verify current
+archive membership before resolving the existing object detail and native
+editor; native list recovery remains available.
 
 `portfolio-history` requires the independent default-off
 `read-portfolio-history` grant and `inputs.portfolio_history_days` (1–366

@@ -78,27 +78,60 @@ pub fn archived_accounts_page() -> NavPage {
         )
 }
 
-fn archived_list() -> AnyElement {
+/// One exact projection for the native recovery list and the paginated
+/// extension. An unobserved account stays unknown, unlike a checked zero.
+pub(crate) fn archived_rows() -> Result<Vec<(Account, Option<i64>)>, String> {
     let accounts = finance::archived_accounts();
+    let entries = finance::transactions_snapshot();
+    let today = clock::today().0;
+    let balances = journal::own_balances_checked(entries.iter().filter(|t| t.at.date() <= today))
+        .map_err(|_| "account balance exceeds native money range")?;
+    let checks = finance::checks_snapshot();
+    let checked = current::checked_days(&checks, today);
+    accounts
+        .iter()
+        .map(|account| {
+            let balance = balances
+                .get(account)
+                .copied()
+                .or_else(|| checked.contains_key(account).then_some(0));
+            let displayed = balance
+                .map(|value| {
+                    if account.kind() == AccountKind::Liabilities {
+                        value
+                            .checked_neg()
+                            .ok_or("account balance exceeds native money range")
+                    } else {
+                        Ok(value)
+                    }
+                })
+                .transpose()?;
+            Ok((account.clone(), displayed))
+        })
+        .collect()
+}
+
+fn archived_list() -> AnyElement {
+    let accounts = match archived_rows() {
+        Ok(rows) => rows,
+        Err(_) => {
+            return text(s().error_transaction_storage)
+                .typo(Type::Body)
+                .text_color(color::MUTED)
+                .into_element();
+        }
+    };
     if accounts.is_empty() {
         return text(copy("No inactive accounts", "暂无已停用账户"))
             .typo(Type::Body)
             .text_color(color::MUTED)
             .into_element();
     }
-    let entries = finance::transactions_snapshot();
-    let today = clock::today().0;
-    let balances = journal::balances(entries.iter().filter(|t| t.at.date() <= today));
-    let checks = finance::checks_snapshot();
     let last_index = accounts.len() - 1;
     view()
-        .children(accounts.iter().enumerate().map(|(index, a)| {
-            let balance = balances
-                .get(a)
-                .copied()
-                .or_else(|| latest_checked_day(&checks, a).map(|_| 0));
+        .children(accounts.iter().enumerate().map(|(index, (a, balance))| {
             let value = balance
-                .map(|v| crate::ui::currency::format(assets::displayed(a, v), a.currency()))
+                .map(|v| crate::ui::currency::format(v, a.currency()))
                 .unwrap_or_else(|| "—".into());
             let purpose = crate::ui::account_purpose::description(a, finance::account_purpose(a));
             let glyph = account_icon(a, finance::account_purpose(a));

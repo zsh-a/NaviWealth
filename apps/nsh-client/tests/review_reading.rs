@@ -125,8 +125,8 @@ fn select_review_provider(dir: &Path, entries: &mut Vec<(String, String)>) {
     )
     .unwrap();
     entries.push((
-        "extension.tab-providers.v2".into(),
-        json!([null, null, null, "review-overview"]).to_string(),
+        "extension.providers.v3".into(),
+        json!({"review":"review-overview"}).to_string(),
     ));
 }
 

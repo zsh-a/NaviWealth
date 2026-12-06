@@ -2,7 +2,7 @@
   "manifest": {
     "id": "asset-overview",
     "name": "资产概览",
-    "version": "2.2.0",
+    "version": "2.3.0",
     "api": "2",
     "slots": [
       "extension-page"
@@ -10,16 +10,10 @@
     "page_tab": "assets",
     "permissions": [
       "read-portfolio",
-      "read-portfolio-history",
       "read-account-details",
       "read-holding-details"
     ],
     "routes": [
-      {
-        "id": "history",
-        "title": "资产估算历史",
-        "params": {}
-      },
       {
         "id": "allocation",
         "title": "资产分布",
@@ -38,11 +32,18 @@
         "params": {
           "id": "text"
         }
+      },
+      {
+        "id": "archived-accounts",
+        "title": "已停用账户",
+        "params": {}
+      },
+      {
+        "id": "closed-holdings",
+        "title": "清仓持仓",
+        "params": {}
       }
     ],
-    "inputs": {
-      "portfolio_history_days": 90
-    },
     "entry_points": [
       {
         "kind": "account-detail",
@@ -51,6 +52,14 @@
       {
         "kind": "holding-detail",
         "route": "holding"
+      },
+      {
+        "kind": "archived-accounts",
+        "route": "archived-accounts"
+      },
+      {
+        "kind": "closed-holdings",
+        "route": "closed-holdings"
       }
     ]
   },
@@ -416,8 +425,11 @@
                     },
                     {
                       "label": "查看资产估算历史",
-                      "action": "open-history",
-                      "type": "button"
+                      "action": "tool-asset-history",
+                      "type": "button",
+                      "payload": {
+                        "tool": "asset-history"
+                      }
                     }
                   ]
                 },
@@ -1088,14 +1100,6 @@
                       "action": "tool-prices-and-rates",
                       "payload": {
                         "tool": "prices-and-rates"
-                      },
-                      "type": "button"
-                    },
-                    {
-                      "label": "原生资产变化",
-                      "action": "tool-asset-history",
-                      "payload": {
-                        "tool": "asset-history"
                       },
                       "type": "button"
                     },
@@ -2234,239 +2238,6 @@
                         "offset": 5
                       },
                       "type": "button"
-                    }
-                  ]
-                }
-              ]
-            }
-          }
-        ]
-      }
-    },
-    {
-      "slot": "extension-page",
-      "inputs": {
-        "today": "2026-12-05",
-        "scope": {
-          "type": "feature",
-          "route": "history",
-          "params": {}
-        },
-        "storage": {},
-        "state": {
-          "history-period": "week"
-        }
-      },
-      "event": {
-        "type": "query-result",
-        "id": "history",
-        "query": "portfolio-history",
-        "value": {
-          "from": "2026-11-29",
-          "to": "2026-12-05",
-          "currency": "CNY",
-          "basis": "estimated",
-          "points": [
-            {
-              "day": "2026-11-29",
-              "net_minor": null,
-              "missing_currencies": [],
-              "status": "unavailable"
-            },
-            {
-              "day": "2026-11-30",
-              "net_minor": null,
-              "missing_currencies": [],
-              "status": "unavailable"
-            },
-            {
-              "day": "2026-12-01",
-              "net_minor": "10000",
-              "missing_currencies": [],
-              "status": "complete"
-            },
-            {
-              "day": "2026-12-02",
-              "net_minor": null,
-              "missing_currencies": [
-                "USD"
-              ],
-              "status": "missing-fx"
-            },
-            {
-              "day": "2026-12-03",
-              "net_minor": "12000",
-              "missing_currencies": [],
-              "status": "complete"
-            },
-            {
-              "day": "2026-12-04",
-              "net_minor": "13000",
-              "missing_currencies": [],
-              "status": "complete"
-            },
-            {
-              "day": "2026-12-05",
-              "net_minor": "14000",
-              "missing_currencies": [],
-              "status": "complete"
-            }
-          ]
-        }
-      },
-      "expected": {
-        "views": [
-          {
-            "slot": "extension-page",
-            "view": {
-              "type": "stack",
-              "children": [
-                {
-                  "type": "card",
-                  "title": "资产估算历史",
-                  "children": [
-                    {
-                      "type": "text",
-                      "text": "2026-11-29 — 2026-12-05"
-                    },
-                    {
-                      "type": "button",
-                      "label": "近 7 天",
-                      "action": "history-week"
-                    },
-                    {
-                      "type": "button",
-                      "label": "近 30 天",
-                      "action": "history-month"
-                    },
-                    {
-                      "type": "button",
-                      "label": "近 90 天",
-                      "action": "history-quarter"
-                    },
-                    {
-                      "type": "metric",
-                      "value": "CNY 140.00",
-                      "caption": "最近完整估值 · 2026-12-05"
-                    },
-                    {
-                      "type": "sparkline",
-                      "label": "估算净资产",
-                      "unit": "CNY",
-                      "points": [
-                        {
-                          "day": "2026-11-29",
-                          "value": null
-                        },
-                        {
-                          "day": "2026-11-30",
-                          "value": null
-                        },
-                        {
-                          "day": "2026-12-01",
-                          "value": 100
-                        },
-                        {
-                          "day": "2026-12-02",
-                          "value": null
-                        },
-                        {
-                          "day": "2026-12-03",
-                          "value": 120
-                        },
-                        {
-                          "day": "2026-12-04",
-                          "value": 130
-                        },
-                        {
-                          "day": "2026-12-05",
-                          "value": 140
-                        }
-                      ]
-                    },
-                    {
-                      "type": "text",
-                      "text": "部分日期缺少 USD 汇率。"
-                    },
-                    {
-                      "type": "text",
-                      "text": "1 日缺少汇率 · 2 日无法估值。"
-                    },
-                    {
-                      "type": "text",
-                      "text": "缺少汇率或无法估值的日期留空，不填零。依据账本、已有日期报价及汇率估算；无报价持仓按成本，不是已保存的净值快照。"
-                    }
-                  ]
-                },
-                {
-                  "type": "card",
-                  "title": "每日估值",
-                  "children": [
-                    {
-                      "type": "list",
-                      "items": [
-                        {
-                          "title": "2026-12-05",
-                          "sub": "估算",
-                          "value": "CNY 140.00"
-                        },
-                        {
-                          "title": "2026-12-04",
-                          "sub": "估算",
-                          "value": "CNY 130.00"
-                        },
-                        {
-                          "title": "2026-12-03",
-                          "sub": "估算",
-                          "value": "CNY 120.00"
-                        },
-                        {
-                          "title": "2026-12-02",
-                          "sub": "缺少 USD 汇率",
-                          "value": "—"
-                        },
-                        {
-                          "title": "2026-12-01",
-                          "sub": "估算",
-                          "value": "CNY 100.00"
-                        },
-                        {
-                          "title": "2026-11-30",
-                          "sub": "无法估值",
-                          "value": "—"
-                        },
-                        {
-                          "title": "2026-11-29",
-                          "sub": "无法估值",
-                          "value": "—"
-                        }
-                      ]
-                    },
-                    {
-                      "type": "text",
-                      "text": "第 1–7 日 / 共 7 日"
-                    }
-                  ]
-                },
-                {
-                  "type": "card",
-                  "title": "净值快照与明细",
-                  "children": [
-                    {
-                      "type": "button",
-                      "label": "原生资产变化",
-                      "action": "tool-asset-history",
-                      "payload": {
-                        "tool": "asset-history"
-                      }
-                    },
-                    {
-                      "type": "button",
-                      "label": "净值快照",
-                      "action": "tool-asset-snapshots",
-                      "payload": {
-                        "tool": "asset-snapshots"
-                      }
                     }
                   ]
                 }
@@ -4394,6 +4165,571 @@
               "type": "refresh-prices",
               "period": "year"
             }
+          }
+        }
+      }
+    },
+    {
+      "slot": "extension-page",
+      "inputs": {
+        "today": "2026-12-05",
+        "scope": {
+          "type": "feature",
+          "route": "archived-accounts",
+          "params": {}
+        },
+        "storage": {}
+      },
+      "expected": {
+        "effect": {
+          "type": "query",
+          "id": "archive",
+          "query": {
+            "type": "asset-archive",
+            "kind": "archived-accounts",
+            "page": {
+              "offset": 0,
+              "limit": 8
+            }
+          }
+        }
+      }
+    },
+    {
+      "slot": "extension-page",
+      "inputs": {
+        "today": "2026-12-05",
+        "scope": {
+          "type": "feature",
+          "route": "archived-accounts",
+          "params": {}
+        },
+        "storage": {}
+      },
+      "event": {
+        "type": "query-result",
+        "id": "archive",
+        "query": "asset-archive",
+        "value": {
+          "kind": "archived-accounts",
+          "page": {
+            "offset": 0,
+            "limit": 8,
+            "total": 9,
+            "items": [
+              {
+                "type": "account",
+                "id": "负债:信用卡",
+                "name": "信用卡",
+                "currency": "CNY",
+                "balance_minor": "-12345",
+                "kind": "liability",
+                "purpose": "消费信用"
+              },
+              {
+                "type": "account",
+                "id": "资产/USD:海外账户",
+                "name": "海外账户",
+                "currency": "USD",
+                "balance_minor": "5000",
+                "kind": "asset",
+                "purpose": "银行账户"
+              },
+              {
+                "type": "account",
+                "id": "资产:停用账户 1",
+                "name": "停用账户 1",
+                "currency": "CNY",
+                "balance_minor": "9007199254740993",
+                "kind": "asset",
+                "purpose": "现金"
+              },
+              {
+                "type": "account",
+                "id": "资产:停用账户 2",
+                "name": "停用账户 2",
+                "currency": "CNY",
+                "balance_minor": "200",
+                "kind": "asset",
+                "purpose": "现金"
+              },
+              {
+                "type": "account",
+                "id": "资产:停用账户 3",
+                "name": "停用账户 3",
+                "currency": "CNY",
+                "balance_minor": "300",
+                "kind": "asset",
+                "purpose": "现金"
+              },
+              {
+                "type": "account",
+                "id": "资产:停用账户 4",
+                "name": "停用账户 4",
+                "currency": "CNY",
+                "balance_minor": "400",
+                "kind": "asset",
+                "purpose": "现金"
+              },
+              {
+                "type": "account",
+                "id": "资产:未观察账户",
+                "name": "未观察账户",
+                "currency": "CNY",
+                "balance_minor": null,
+                "kind": "asset",
+                "purpose": "资产账户"
+              },
+              {
+                "type": "account",
+                "id": "资产:核对零账户",
+                "name": "核对零账户",
+                "currency": "CNY",
+                "balance_minor": "0",
+                "kind": "asset",
+                "purpose": "银行账户"
+              }
+            ]
+          }
+        }
+      },
+      "expected": {
+        "views": [
+          {
+            "slot": "extension-page",
+            "view": {
+              "title": "已停用账户",
+              "type": "card",
+              "children": [
+                {
+                  "type": "stack",
+                  "children": [
+                    {
+                      "label": "信用卡",
+                      "action": "account-0",
+                      "payload": {
+                        "id": "负债:信用卡"
+                      },
+                      "type": "button"
+                    },
+                    {
+                      "items": [
+                        {
+                          "title": "负债余额",
+                          "sub": "消费信用 · CNY",
+                          "value": "CNY −123.45"
+                        }
+                      ],
+                      "type": "list"
+                    }
+                  ]
+                },
+                {
+                  "type": "stack",
+                  "children": [
+                    {
+                      "label": "海外账户",
+                      "action": "account-1",
+                      "payload": {
+                        "id": "资产/USD:海外账户"
+                      },
+                      "type": "button"
+                    },
+                    {
+                      "items": [
+                        {
+                          "title": "资产余额",
+                          "sub": "银行账户 · USD",
+                          "value": "USD 50.00"
+                        }
+                      ],
+                      "type": "list"
+                    }
+                  ]
+                },
+                {
+                  "type": "stack",
+                  "children": [
+                    {
+                      "label": "停用账户 1",
+                      "action": "account-2",
+                      "payload": {
+                        "id": "资产:停用账户 1"
+                      },
+                      "type": "button"
+                    },
+                    {
+                      "items": [
+                        {
+                          "title": "资产余额",
+                          "sub": "现金 · CNY",
+                          "value": "CNY 90,071,992,547,409.93"
+                        }
+                      ],
+                      "type": "list"
+                    }
+                  ]
+                },
+                {
+                  "type": "stack",
+                  "children": [
+                    {
+                      "label": "停用账户 2",
+                      "action": "account-3",
+                      "payload": {
+                        "id": "资产:停用账户 2"
+                      },
+                      "type": "button"
+                    },
+                    {
+                      "items": [
+                        {
+                          "title": "资产余额",
+                          "sub": "现金 · CNY",
+                          "value": "CNY 2.00"
+                        }
+                      ],
+                      "type": "list"
+                    }
+                  ]
+                },
+                {
+                  "type": "stack",
+                  "children": [
+                    {
+                      "label": "停用账户 3",
+                      "action": "account-4",
+                      "payload": {
+                        "id": "资产:停用账户 3"
+                      },
+                      "type": "button"
+                    },
+                    {
+                      "items": [
+                        {
+                          "title": "资产余额",
+                          "sub": "现金 · CNY",
+                          "value": "CNY 3.00"
+                        }
+                      ],
+                      "type": "list"
+                    }
+                  ]
+                },
+                {
+                  "type": "stack",
+                  "children": [
+                    {
+                      "label": "停用账户 4",
+                      "action": "account-5",
+                      "payload": {
+                        "id": "资产:停用账户 4"
+                      },
+                      "type": "button"
+                    },
+                    {
+                      "items": [
+                        {
+                          "title": "资产余额",
+                          "sub": "现金 · CNY",
+                          "value": "CNY 4.00"
+                        }
+                      ],
+                      "type": "list"
+                    }
+                  ]
+                },
+                {
+                  "type": "stack",
+                  "children": [
+                    {
+                      "label": "未观察账户",
+                      "action": "account-6",
+                      "payload": {
+                        "id": "资产:未观察账户"
+                      },
+                      "type": "button"
+                    },
+                    {
+                      "items": [
+                        {
+                          "title": "资产余额",
+                          "sub": "资产账户 · CNY",
+                          "value": "尚无确认余额"
+                        }
+                      ],
+                      "type": "list"
+                    }
+                  ]
+                },
+                {
+                  "type": "stack",
+                  "children": [
+                    {
+                      "label": "核对零账户",
+                      "action": "account-7",
+                      "payload": {
+                        "id": "资产:核对零账户"
+                      },
+                      "type": "button"
+                    },
+                    {
+                      "items": [
+                        {
+                          "title": "资产余额",
+                          "sub": "银行账户 · CNY",
+                          "value": "CNY 0.00"
+                        }
+                      ],
+                      "type": "list"
+                    }
+                  ]
+                },
+                {
+                  "text": "第 1–8 个 / 共 9 个账户",
+                  "type": "text"
+                },
+                {
+                  "label": "下一页",
+                  "action": "archive-next",
+                  "payload": {
+                    "offset": 8
+                  },
+                  "type": "button"
+                },
+                {
+                  "label": "打开原生列表",
+                  "action": "archive-native",
+                  "type": "button"
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "slot": "extension-page",
+      "inputs": {
+        "today": "2026-12-05",
+        "scope": {
+          "type": "feature",
+          "route": "archived-accounts",
+          "params": {}
+        },
+        "storage": {}
+      },
+      "event": {
+        "type": "action",
+        "id": "archive-next",
+        "payload": {
+          "offset": 8
+        }
+      },
+      "expected": {
+        "effect": {
+          "type": "query",
+          "id": "archive",
+          "query": {
+            "type": "asset-archive",
+            "kind": "archived-accounts",
+            "page": {
+              "offset": 8,
+              "limit": 8
+            }
+          }
+        },
+        "state": {
+          "archive-offset": 8
+        }
+      }
+    },
+    {
+      "slot": "extension-page",
+      "inputs": {
+        "today": "2026-12-05",
+        "scope": {
+          "type": "feature",
+          "route": "archived-accounts",
+          "params": {}
+        },
+        "storage": {}
+      },
+      "event": {
+        "type": "action",
+        "id": "account-0",
+        "payload": {
+          "id": "负债:信用卡"
+        }
+      },
+      "expected": {
+        "effect": {
+          "type": "command",
+          "command": {
+            "type": "open-account",
+            "id": "负债:信用卡"
+          }
+        }
+      }
+    },
+    {
+      "slot": "extension-page",
+      "inputs": {
+        "today": "2026-12-05",
+        "scope": {
+          "type": "feature",
+          "route": "closed-holdings",
+          "params": {}
+        },
+        "storage": {}
+      },
+      "event": {
+        "type": "query-result",
+        "id": "archive",
+        "query": "asset-archive",
+        "value": {
+          "kind": "closed-holdings",
+          "page": {
+            "offset": 0,
+            "limit": 8,
+            "total": 2,
+            "items": [
+              {
+                "type": "holding",
+                "id": "closed-fund",
+                "name": "已清仓基金",
+                "currency": "CNY",
+                "closed_at": "2026-12-04T15:00:00"
+              },
+              {
+                "type": "holding",
+                "id": "closed-overseas",
+                "name": "海外股票",
+                "currency": "USD",
+                "closed_at": "2026-11-11T13:00:00"
+              }
+            ]
+          }
+        }
+      },
+      "expected": {
+        "views": [
+          {
+            "slot": "extension-page",
+            "view": {
+              "title": "清仓持仓",
+              "type": "card",
+              "children": [
+                {
+                  "type": "stack",
+                  "children": [
+                    {
+                      "label": "已清仓基金",
+                      "action": "holding-0",
+                      "payload": {
+                        "id": "closed-fund"
+                      },
+                      "type": "button"
+                    },
+                    {
+                      "items": [
+                        {
+                          "title": "清仓日期",
+                          "sub": "CNY",
+                          "value": "2026-12-04"
+                        }
+                      ],
+                      "type": "list"
+                    }
+                  ]
+                },
+                {
+                  "type": "stack",
+                  "children": [
+                    {
+                      "label": "海外股票",
+                      "action": "holding-1",
+                      "payload": {
+                        "id": "closed-overseas"
+                      },
+                      "type": "button"
+                    },
+                    {
+                      "items": [
+                        {
+                          "title": "清仓日期",
+                          "sub": "USD",
+                          "value": "2026-11-11"
+                        }
+                      ],
+                      "type": "list"
+                    }
+                  ]
+                },
+                {
+                  "text": "第 1–2 个 / 共 2 个持仓",
+                  "type": "text"
+                },
+                {
+                  "label": "打开原生列表",
+                  "action": "archive-native",
+                  "type": "button"
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "slot": "extension-page",
+      "inputs": {
+        "today": "2026-12-05",
+        "scope": {
+          "type": "feature",
+          "route": "closed-holdings",
+          "params": {}
+        },
+        "storage": {}
+      },
+      "event": {
+        "type": "action",
+        "id": "holding-0",
+        "payload": {
+          "id": "closed-fund"
+        }
+      },
+      "expected": {
+        "effect": {
+          "type": "command",
+          "command": {
+            "type": "open-holding",
+            "id": "closed-fund"
+          }
+        }
+      }
+    },
+    {
+      "slot": "extension-page",
+      "inputs": {
+        "today": "2026-12-05",
+        "scope": {
+          "type": "feature",
+          "route": "closed-holdings",
+          "params": {}
+        },
+        "storage": {}
+      },
+      "event": {
+        "type": "action",
+        "id": "archive-native"
+      },
+      "expected": {
+        "effect": {
+          "type": "command",
+          "command": {
+            "type": "open-native-asset-archive",
+            "kind": "closed-holdings"
           }
         }
       }

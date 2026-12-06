@@ -39,6 +39,8 @@ pub enum Permission {
     ReadValuationSnapshots,
     /// Read bounded estimated portfolio history on civil dates.
     ReadPortfolioHistory,
+    /// Read all estimated native asset history and attribution, with explicit separate grant.
+    ReadAssetHistory,
     /// Read explicitly declared native record kinds within the granted dates.
     ReadRecords,
     /// Read the declared aggregate native Review sections.
@@ -90,6 +92,7 @@ impl Permission {
             Self::ReadValuationRecords => "read-valuation-records",
             Self::ReadValuationSnapshots => "read-valuation-snapshots",
             Self::ReadPortfolioHistory => "read-portfolio-history",
+            Self::ReadAssetHistory => "read-asset-history",
             Self::ReadRecords => "read-records",
             Self::ReadReview => "read-review",
             Self::ReadToday => "read-today",
@@ -326,6 +329,9 @@ pub enum EntryPointKind {
     ValuationMaintenance,
     HistoricalRate,
     NetWorthSnapshots,
+    AssetHistory,
+    ArchivedAccounts,
+    ClosedHoldings,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -441,6 +447,11 @@ impl Manifest {
             && crate::valuation::historical_rate_route_params(params).is_none()
         {
             return Err("invalid historical-rate route parameters".into());
+        }
+        if self.entry_point(EntryPointKind::AssetHistory) == Some(route)
+            && crate::asset_history::asset_history_route_params(params).is_none()
+        {
+            return Err("invalid asset history route parameters".into());
         }
         Ok(spec)
     }
@@ -769,13 +780,40 @@ impl Manifest {
         for (index, entry) in m.entry_points.iter().enumerate() {
             if m.entry_points[..index]
                 .iter()
-                .any(|previous| previous.kind == entry.kind)
+                .any(|previous| previous.kind == entry.kind || previous.route == entry.route)
             {
                 return Err(ManifestError::Invalid(
-                    "duplicate semantic entry point".into(),
+                    "duplicate semantic entry kind or route".into(),
                 ));
             }
             match entry.kind {
+                EntryPointKind::AssetHistory => {
+                    let route = m.routes.iter().find(|route| route.id == entry.route);
+                    if !m.slots.contains(&Slot::ExtensionPage)
+                        || !m.permissions.contains(&Permission::ReadAssetHistory)
+                        || !route.is_some_and(|route| {
+                            route.params.len() == 2
+                                && ["from", "to"].iter().all(|field| {
+                                    route.params.get(*field) == Some(&RouteParamKind::Text)
+                                })
+                        })
+                    {
+                        return Err(ManifestError::Invalid(
+                            "asset-history requires separate history grant and exact from/to route"
+                                .into(),
+                        ));
+                    }
+                }
+                EntryPointKind::ArchivedAccounts | EntryPointKind::ClosedHoldings => {
+                    let route = m.routes.iter().find(|route| route.id == entry.route);
+                    if m.page_tab != Some(PageTab::Assets)
+                        || !m.slots.contains(&Slot::ExtensionPage)
+                        || !m.permissions.contains(&Permission::ReadPortfolio)
+                        || !route.is_some_and(|route| route.params.is_empty())
+                    {
+                        return Err(ManifestError::Invalid("asset archive entry requires Assets tab, portfolio grant and exact zero-parameter route".into()));
+                    }
+                }
                 EntryPointKind::NetWorthSnapshots => {
                     let route = m.routes.iter().find(|route| route.id == entry.route);
                     if !m.slots.contains(&Slot::ExtensionPage)
@@ -864,6 +902,13 @@ impl Manifest {
                     }
                 }
             }
+        }
+        if m.permissions.contains(&Permission::ReadAssetHistory)
+            && m.entry_point(EntryPointKind::AssetHistory).is_none()
+        {
+            return Err(ManifestError::Invalid(
+                "read-asset-history requires asset-history semantic entry".into(),
+            ));
         }
         if m.permissions.contains(&Permission::ReadValuationSnapshots)
             && m.entry_point(EntryPointKind::NetWorthSnapshots).is_none()
