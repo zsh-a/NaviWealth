@@ -5,12 +5,9 @@ use super::summary::net_summary;
 use super::*;
 use crate::{
     i18n::catalog::copy,
-    ui::{
-        sheet::{
-            action_menu_group, action_menu_row, fitted_task_sheet, sheet_header,
-            task_host_with_keyboard,
-        },
-        toolbar::ToolbarPill,
+    ui::sheet::{
+        action_menu_group, action_menu_row, fitted_task_sheet, sheet_header,
+        task_host_with_keyboard,
     },
 };
 
@@ -61,16 +58,14 @@ pub fn assets_tab() -> impl IntoElement {
                                     .role(AccessibilityRole::Header),
                             )
                             .child(
-                                ToolbarPill::new(|| copy("Add", "添加").into())
-                                    .icon(Icon::Plus)
-                                    .accessibility_label(|| {
-                                        copy(
-                                            "Add an account, holding or statement",
-                                            "添加账户、持仓或账单",
-                                        )
-                                        .into()
-                                    })
-                                    .on_press(move || menu.set(true)),
+                                crate::ui::toolbar::ToolbarIcon::new(Icon::Plus, || {
+                                    copy(
+                                        "Add an account, holding or statement",
+                                        "添加账户、持仓或账单",
+                                    )
+                                    .into()
+                                })
+                                .on_press(move || menu.set(true)),
                             ),
                     )
                     .child(dynamic(move || {
@@ -191,6 +186,11 @@ pub fn assets_tab() -> impl IntoElement {
                                         )
                                         .into_element()
                                 })
+                                // V5: the lists sit together in one glass sheet.
+                                .child(
+                                    crate::ui::surface::card()
+                                        .p(px(space::CARD))
+                                        .gap_5()
                                 .child(account_group(
                                     AccountKind::Assets,
                                     &accounts,
@@ -225,7 +225,8 @@ pub fn assets_tab() -> impl IntoElement {
                                     today,
                                     &overview.excluded,
                                     &overview.debt_subtotal,
-                                ))
+                                )),
+                                )
                                 .into_element()
                         })
                     })),

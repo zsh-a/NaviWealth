@@ -33,8 +33,28 @@ pub(super) fn net_summary(
     let expanded = signal(false);
     let count = overview.at_cost.len();
     let net = &overview.net;
-    let stacked = || font_scale() > 1.2 || window().width.0 < 350.0;
-    // Net worth is the page's headline figure: flat on the canvas, not in a card.
+    // V5 (assets.png): the headline figure with its change beneath, then the chart.
+    let change_line = comparison.map(|(from, _, delta)| {
+        let base = net.net - delta;
+        let pct = (base != 0).then(|| {
+            let tenths = (i128::from(delta) * 1000) / i128::from(base.abs());
+            format!(
+                " · {}{}.{}%",
+                if tenths < 0 { "−" } else { "+" },
+                tenths.abs() / 10,
+                tenths.abs() % 10
+            )
+        });
+        (
+            format!(
+                "{}{}",
+                crate::ui::currency::signed(delta, Currency::CNY),
+                pct.unwrap_or_default()
+            ),
+            delta,
+            format!("{} {}", copy("since", "自"), s().short_date(from)),
+        )
+    });
     view()
         .pt_1()
         .gap_4()
@@ -51,16 +71,84 @@ pub(super) fn net_summary(
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(color::MUTED),
                 )
-                .child(money_hero(net.net, Currency::CNY)),
+                .child(money_hero(net.net, Currency::CNY))
+                .children(change_line.map(|(amount, delta, since)| {
+                    view()
+                        .flex_row()
+                        .items_baseline()
+                        .justify_between()
+                        .gap_3()
+                        .child(text(amount).typo(Type::Subhead).tabular_nums().text_color(
+                            if delta > 0 {
+                                color::POSITIVE
+                            } else if delta < 0 {
+                                color::DANGER
+                            } else {
+                                color::MUTED
+                            },
+                        ))
+                        .child(
+                            text(since)
+                                .typo(Type::Caption)
+                                .tabular_nums()
+                                .text_color(color::MUTED),
+                        )
+                })),
         )
         .child(
+            row_button(move || {
+                nav::push(Route::AssetHistory {
+                    comparison: comparison.map(|(from, to, _)| (from, to)),
+                })
+            })
+            .accessibility_label(move || Some(history_label.clone().into()))
+            .mx(px(-PRESS_BLEED))
+            .px(px(PRESS_BLEED))
+            .py_1()
+            .rounded(px(radius::FIELD))
+            .flex_col()
+            .items_stretch()
+            .gap_2()
+            .child(super::mini::sparkline(&history))
+            .child(
+                view()
+                    .flex_row()
+                    .items_center()
+                    .justify_between()
+                    .gap_2()
+                    .child(
+                        text(match &delta_parts {
+                            Some((label, _)) => label.clone(),
+                            None => basis.to_owned(),
+                        })
+                        .typo(Type::Caption)
+                        .tabular_nums()
+                        .text_color(color::MUTED),
+                    )
+                    .child(
+                        view()
+                            .flex_row()
+                            .items_center()
+                            .gap(px(2.0))
+                            .child(
+                                text(|| s().asset_history)
+                                    .typo(Type::Subhead)
+                                    .text_color(color::MUTED),
+                            )
+                            .child(icon(Icon::ChevronRight, 15.0, color::FAINT)),
+                    ),
+            ),
+        )
+        .child(super::allocation::ribbon(
+            &super::allocation::Allocation::compute(),
+        ))
+        .child(
             view()
-                .border_t(px(crate::ui::surface::HAIRLINE))
-                .border_b(px(crate::ui::surface::HAIRLINE))
-                .border_color(color::LINE)
                 .flex_row()
+                .flex_wrap()
                 .items_stretch()
-                .style_when(stacked, |s| s.flex_col())
+                .justify_between()
+                .gap_3()
                 .child(total(
                     if partial {
                         copy("Included assets", "已计入资产")
@@ -70,19 +158,6 @@ pub(super) fn net_summary(
                     net.assets,
                     false,
                 ))
-                .child(
-                    view()
-                        .w(px(crate::ui::surface::HAIRLINE))
-                        .my(px(10.0))
-                        .mx(px(12.0))
-                        .style_when(stacked, |s| {
-                            s.w_full()
-                                .h(px(crate::ui::surface::HAIRLINE))
-                                .my(px(0.0))
-                                .mx(px(0.0))
-                        })
-                        .bg(color::LINE),
-                )
                 .child(total(
                     if partial {
                         copy("Included debt", "已计入负债")
@@ -93,9 +168,6 @@ pub(super) fn net_summary(
                     net.debt == 0 && !partial,
                 )),
         )
-        .child(super::allocation::ribbon(
-            &super::allocation::Allocation::compute(),
-        ))
         .children(
             overview
                 .excluded
@@ -152,80 +224,6 @@ pub(super) fn net_summary(
                     },
                 ))
         }))
-        .child(
-            view().gap_1().child(hairline(0.0)).child(
-                row_button(move || {
-                    nav::push(Route::AssetHistory {
-                        comparison: comparison.map(|(from, to, _)| (from, to)),
-                    })
-                })
-                .accessibility_label(move || Some(history_label.clone().into()))
-                .mx(px(-PRESS_BLEED))
-                .px(px(PRESS_BLEED))
-                .py_2()
-                .rounded(px(radius::FIELD))
-                .min_h(px(48.0))
-                .flex_col()
-                .items_stretch()
-                .gap_2()
-                .child(super::mini::sparkline(&history))
-                .child(
-                    view()
-                        .flex_row()
-                        .items_center()
-                        .gap_2()
-                        .style_when(stacked, |s| s.flex_col().items_start().gap_1())
-                        .child(
-                            view()
-                                .flex_1()
-                                .min_w(px(0.0))
-                                .flex_row()
-                                .flex_wrap()
-                                .items_baseline()
-                                .gap_x(px(6.0))
-                                .gap_y(px(2.0))
-                                .style_when(stacked, |s| s.w_full().flex_grow(0.0).basis(auto()))
-                                .child(match delta_parts {
-                                    Some((label, delta)) => view()
-                                        .flex_row()
-                                        .flex_wrap()
-                                        .items_baseline()
-                                        .gap_x(px(6.0))
-                                        .child(
-                                            text(delta)
-                                                .typo(Type::Subhead)
-                                                .font_weight(FontWeight::SEMIBOLD)
-                                                .tabular_nums()
-                                                .text_color(color::INK),
-                                        )
-                                        .child(
-                                            text(label)
-                                                .typo(Type::Caption)
-                                                .tabular_nums()
-                                                .text_color(color::MUTED),
-                                        )
-                                        .into_element(),
-                                    None => text(basis)
-                                        .typo(Type::Caption)
-                                        .text_color(color::MUTED)
-                                        .into_element(),
-                                }),
-                        )
-                        .child(
-                            view()
-                                .flex_row()
-                                .items_center()
-                                .gap(px(2.0))
-                                .child(
-                                    text(|| s().asset_history)
-                                        .typo(Type::Subhead)
-                                        .text_color(color::MUTED),
-                                )
-                                .child(icon(Icon::ChevronRight, 15.0, color::FAINT)),
-                        ),
-                ),
-            ),
-        )
 }
 
 fn missing_pair(currency: Currency, group: &Excluded) -> impl IntoElement + use<> {
@@ -267,25 +265,18 @@ fn missing_pair(currency: Currency, group: &Excluded) -> impl IntoElement + use<
         .child(icon(Icon::ChevronRight, 15.0, color::FAINT))
 }
 
+/// One side of the totals line: its label and amount on one baseline (V5).
 fn total(label: &'static str, value: i64, quiet: bool) -> impl IntoElement {
     view()
-        .flex_1()
+        .flex_row()
+        .items_baseline()
+        .gap(px(8.0))
         .min_w(px(0.0))
-        .py(px(12.0))
-        .gap(px(4.0))
-        .child(
-            text(label)
-                .typo(Type::Caption)
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(color::MUTED),
-        )
+        .child(text(label).typo(Type::Subhead).text_color(color::MUTED))
         .child(
             text(crate::ui::currency::format(value, Currency::CNY))
-                .typo(Type::Figure)
+                .typo(Type::Headline)
                 .number_of_lines(1)
-                .shrink_to_fit(0.65)
-                .min_w(px(0.0))
-                .flex_shrink(1.0_f32)
                 .tabular_nums()
                 .text_color(if quiet { color::MUTED } else { color::INK }),
         )

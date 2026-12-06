@@ -87,69 +87,6 @@ fn vertical_slop() -> EdgeInsets {
     }
 }
 
-/// A compact 40 pt (48 pt touch) light-surface pill button for a single named
-/// page-header action (for example Assets' Manage button).
-pub struct ToolbarPill {
-    glyph: Option<Icon>,
-    label: Label,
-    a11y: Option<Label>,
-}
-
-impl ToolbarPill {
-    pub fn new(label: impl Fn() -> SharedString + 'static) -> Self {
-        Self {
-            glyph: None,
-            label: Rc::new(label),
-            a11y: None,
-        }
-    }
-
-    pub fn icon(mut self, glyph: Icon) -> Self {
-        self.glyph = Some(glyph);
-        self
-    }
-
-    pub fn accessibility_label(mut self, label: impl Fn() -> SharedString + 'static) -> Self {
-        self.a11y = Some(Rc::new(label));
-        self
-    }
-
-    pub fn on_press(self, press: impl Fn() + 'static) -> ButtonElement {
-        let Self { glyph, label, a11y } = self;
-        let scale = animated_value(1.0);
-        let a11y_label = a11y.unwrap_or_else(|| label.clone());
-        toolbar_surface(
-            button()
-                .accessibility_label(move || Some(a11y_label()))
-                .on_press_down(move || press_motion(scale, true, motion::PRESS_SCALE))
-                .on_press_up(move || press_motion(scale, false, motion::PRESS_SCALE))
-                .on_press(press)
-                .bind_scale(&scale)
-                .min_h(px(BAR_CONTROL))
-                .hit_slop(vertical_slop())
-                .px(px(14.0))
-                .flex_row()
-                .items_center()
-                .justify_center()
-                .gap(px(6.0))
-                .rounded_full()
-                .transition_colors()
-                .duration(motion::INSTANT)
-                .hover(|s| s.bg(color::SURFACE_2))
-                .active(|s| s.bg(color::SUNKEN))
-                .focus_visible(|s| s.outline(px(2.0)).outline_color(color::INK)),
-        )
-        .child(glyph.map(|g| icon(g, 16.0, color::BODY)))
-        .child(
-            text(move || label())
-                .typo(Type::Subhead)
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(color::INK)
-                .number_of_lines(1),
-        )
-    }
-}
-
 /// A shared light-surface capsule joining two or more related header actions
 /// separated by crisp 0.5 pt vertical hairlines. Scales cleanly across pages
 /// without scattering loose ghost controls across the top-right corner.

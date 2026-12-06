@@ -23,7 +23,7 @@ pub(super) fn sparkline(history: &super::trend::NetWorthHistory) -> Option<AnyEl
         .is_some_and(|run| run.len() == 1 && run[0].0 == last_day.unwrap_or(run[0].0));
     Some(
         plot()
-            .h(px(44.0))
+            .h(px(120.0))
             .interactive(false)
             .x_scale(Scale::Linear {
                 domain: Some([0.0, f64::from(span) + x_pad]),
@@ -50,8 +50,8 @@ pub(super) fn sparkline(history: &super::trend::NetWorthHistory) -> Option<AnyEl
                                 .curve(Curve::Linear)
                                 .background_style(|s| {
                                     s.bg_linear_to_b()
-                                        .gradient_from(color::ACCENT.opacity(0.16))
-                                        .gradient_to(color::ACCENT.opacity(0.0))
+                                        .gradient_from(color::INK.opacity(0.14))
+                                        .gradient_to(color::INK.opacity(0.0))
                                 })
                                 .into_element(),
                             line()
@@ -61,7 +61,7 @@ pub(super) fn sparkline(history: &super::trend::NetWorthHistory) -> Option<AnyEl
                                 .curve(Curve::Linear)
                                 .dot(run.len() == 1)
                                 .stroke_width(px(1.75))
-                                .text_color(color::ACCENT)
+                                .text_color(color::INK)
                                 .into_element(),
                         ]
                     }),
@@ -81,7 +81,7 @@ pub(super) fn sparkline(history: &super::trend::NetWorthHistory) -> Option<AnyEl
                             .y(Some(RowAccessor::from("value")))
                             .dot(true)
                             .stroke_width(px(1.75))
-                            .text_color(color::ACCENT)
+                            .text_color(color::INK)
                     }),
             )
             .into_element(),
