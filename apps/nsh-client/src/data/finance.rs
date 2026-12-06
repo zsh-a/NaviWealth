@@ -109,7 +109,10 @@ pub fn load() -> Result<(), String> {
         log::error!("finance: cannot load ledger: {error}");
         error.to_string()
     })?;
-    publish(loaded);
+    batch(|| {
+        publish(loaded);
+        super::market::provenance_changed();
+    });
     log::debug!(
         "finance load and publish: {:.2}ms",
         started.elapsed().as_secs_f64() * 1000.0
@@ -183,10 +186,13 @@ fn reflect(saved: navi_finance::holdings::store::Saved) {
     let book = db::with(|c| navi_finance::market::valued_book(c, saved.book.clone()))
         .and_then(Result::ok)
         .unwrap_or(saved.book);
-    update(|s| {
-        s.holdings = book.into();
-        s.transactions = saved.entries.into();
-        s.accounts = saved.accounts.into();
+    batch(|| {
+        update(|s| {
+            s.holdings = book.into();
+            s.transactions = saved.entries.into();
+            s.accounts = saved.accounts.into();
+        });
+        super::market::provenance_changed();
     });
     log::debug!(
         "finance reflect: {:.2}ms",

@@ -29,6 +29,8 @@ pub enum Permission {
     ProposeRecords,
     /// Read the owner's current portfolio and open its native object details.
     ReadPortfolio,
+    /// Read bounded estimated portfolio history on civil dates.
+    ReadPortfolioHistory,
     /// Publish facts the Review reading may cite.
     PublishFacts,
     /// Add a record declared by this extension, only on the owner's action.
@@ -59,6 +61,7 @@ impl Permission {
             Self::ReadFinance => "read-finance",
             Self::ProposeRecords => "propose-records",
             Self::ReadPortfolio => "read-portfolio",
+            Self::ReadPortfolioHistory => "read-portfolio-history",
             Self::PublishFacts => "publish-facts",
             Self::WriteEvents => "write-events",
             Self::ReadHealth => "read-health",
@@ -96,6 +99,9 @@ pub struct InputSpec {
     /// Days of transactions before today (needs [`Permission::ReadFinance`]).
     #[serde(default)]
     pub transactions_days: Option<u16>,
+    /// Inclusive history window ending today; requires ReadPortfolioHistory.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub portfolio_history_days: Option<u16>,
     /// Days of this package's own event records; never another namespace.
     #[serde(default)]
     pub events_days: Option<u16>,
@@ -489,6 +495,17 @@ impl Manifest {
                     "transactions need the read-finance permission".into(),
                 ));
             }
+        }
+        if m.inputs.portfolio_history_days.is_some()
+            != m.permissions.contains(&Permission::ReadPortfolioHistory)
+            || m.inputs
+                .portfolio_history_days
+                .is_some_and(|days| !(1..=366).contains(&days))
+        {
+            return Err(ManifestError::Invalid(
+                "portfolio_history_days requires read-portfolio-history and 1–366 inclusive days"
+                    .into(),
+            ));
         }
         if m.inputs.health.is_some() != m.permissions.contains(&Permission::ReadHealthSeries) {
             return Err(ManifestError::Invalid(

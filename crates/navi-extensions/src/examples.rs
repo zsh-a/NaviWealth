@@ -68,9 +68,13 @@ mod tests {
         assert!(out.effect.is_none());
         assert!(out.storage.is_none());
         assert_eq!(out.views.len(), 1);
+        let crate::View::Stack { children } = &out.views[0].view else {
+            panic!("Portfolio denial preserves only access to the independently granted history");
+        };
         assert!(
-            matches!(&out.views[0].view, crate::View::Text { text } if text.contains("允许读取资产概览"))
+            matches!(&children[0], crate::View::Text { text } if text.contains("允许读取资产概览"))
         );
+        assert_eq!(out.views[0].view.button_actions(), vec!["open-history"]);
     }
 
     #[cfg(feature = "runtime")]

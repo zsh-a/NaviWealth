@@ -6,12 +6,11 @@ use crate::{
     nav::{self, Route},
 };
 use jiff::civil::Date;
-use navi_extensions::{Command, Inputs, Manifest, Query};
-use navi_finance::{
-    account::{Account, AccountKind},
-    assets, journal, review,
-};
+use navi_extensions::{AssetTool, Command, Inputs, Manifest, Query};
+use navi_finance::{account::Account, review};
 use serde_json::{Value, json};
+
+mod portfolio;
 
 /// The kernel has already validated the requested capability and exact date
 /// range. Read the complete journal, not a filtered transaction projection.
@@ -76,7 +75,13 @@ fn propose_records(extension: &str, records: &[Value]) -> Result<(), String> {
 pub(super) fn query(query: &Query, manifest: &Manifest, inputs: &Inputs) -> Result<Value, String> {
     match query {
         Query::Spending { from, to } => spending(from, to),
-        Query::Portfolio => portfolio(),
+        Query::Portfolio { accounts, holdings } => {
+            serde_json::to_value(portfolio::current(accounts, holdings)?)
+                .map_err(|error| error.to_string())
+        }
+        Query::PortfolioHistory { from, to } => {
+            serde_json::to_value(portfolio::history(from, to)?).map_err(|error| error.to_string())
+        }
         Query::Health { from, to } => health(from, to, manifest, inputs),
     }
 }
@@ -87,13 +92,21 @@ pub(super) fn command(extension: &str, command: &Command) -> Result<(), String> 
         Command::OpenPage { route, params } => nav::open_extension_page(extension, route, params),
         Command::OpenAccount { id } => {
             let account = Account::parse(id).map_err(|_| "invalid account identity")?;
-            if account.as_str() != id
-                || !account.is_cash()
-                || !finance::active_accounts().contains(&account)
-            {
+            if account.as_str() != id || !portfolio::account_available(&account) {
                 return Err("account is no longer available".into());
             }
             nav::push(Route::Account(id.clone()));
+            Ok(())
+        }
+        Command::OpenAssetTool { tool } => {
+            nav::push(match tool {
+                AssetTool::StatementImport => Route::StatementImport,
+                AssetTool::ArchivedAccounts => Route::ArchivedAccounts,
+                AssetTool::ClosedHoldings => Route::ClosedHoldings,
+                AssetTool::PricesAndRates => Route::PricesAndRates(None),
+                AssetTool::AssetHistory => Route::AssetHistory { comparison: None },
+                AssetTool::AssetSnapshots => Route::AssetSnapshots,
+            });
             Ok(())
         }
         Command::OpenHolding { id } => {
@@ -110,55 +123,4 @@ pub(super) fn command(extension: &str, command: &Command) -> Result<(), String> 
             Ok(())
         }
     }
-}
-
-/// The portfolio query uses the same domain valuation as the native asset
-/// headline. Native-currency detail lists are bounded, their total counts
-/// disclose truncation, and missing FX / unquoted positions are explicit.
-fn portfolio() -> Result<Value, String> {
-    let day = clock::today().0;
-    let entries = finance::transactions_snapshot();
-    let book = finance::holdings_snapshot();
-    let rates = finance::rates_snapshot();
-    let overview = book
-        .overview_with_rates(&entries, day, &rates)
-        .map_err(|error| error.to_string())?;
-    let balances = journal::balances(entries.iter().filter(|entry| entry.at.date() <= day));
-    let account_ids = finance::active_accounts()
-        .into_iter()
-        .filter(Account::is_cash)
-        .collect::<Vec<_>>();
-    let accounts = account_ids.iter().take(32).map(|account| json!({
-        "id": account.as_str(), "name": account.name(), "currency": account.currency().to_string(),
-        "balance_minor": assets::displayed(account, balances.get(account).copied().unwrap_or_default()).to_string(),
-        "kind": if account.kind() == AccountKind::Liabilities { "liability" } else { "asset" },
-    })).collect::<Vec<_>>();
-    let mut holdings = Vec::new();
-    let mut holding_count = 0usize;
-    for security in &book.securities {
-        let position = book
-            .position(security, day)
-            .map_err(|error| error.to_string())?;
-        if position.quantity == 0 {
-            continue;
-        }
-        holding_count += 1;
-        if holdings.len() >= 32 {
-            continue;
-        }
-        holdings.push(json!({
-            "id": security.id, "name": security.name, "currency": security.currency().to_string(),
-            "quantity_scaled": position.quantity.to_string(), "cost_minor": position.cost.to_string(),
-            "value_minor": position.value.unwrap_or(position.cost).to_string(),
-            "quote_day": position.quote.as_ref().map(|quote| quote.day.to_string()),
-            "price_scaled": position.quote.as_ref().map(|quote| quote.price.to_string()),
-            "basis": if position.value.is_some() { "quote" } else { "cost" },
-        }));
-    }
-    Ok(json!({
-        "day": day.to_string(), "currency":"CNY", "net_minor": overview.snapshot.net.to_string(),
-        "assets_minor": overview.snapshot.assets.to_string(), "debt_minor": overview.snapshot.debt.to_string(),
-        "missing_currencies": overview.missing.iter().map(ToString::to_string).collect::<Vec<_>>(),
-        "accounts":accounts, "account_count":account_ids.len(), "holdings":holdings, "holding_count":holding_count,
-    }))
 }

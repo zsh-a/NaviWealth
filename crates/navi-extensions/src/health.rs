@@ -1,8 +1,9 @@
 //! Typed, read-only local health data. A day with no recorded measurement
 //! is absent; neither the wire nor the host fabricates zero observations.
 use crate::{
-    EventValue, Manifest, Permission, RecordKind, Scope, SharedInput, is_owner_kind_id,
-    valid_extension_id,
+    EventValue, Manifest, Permission, RecordKind, Scope, SharedInput,
+    io::{civil as day, recent_range},
+    is_owner_kind_id, valid_extension_id,
 };
 use jiff::civil::Date;
 use serde::{Deserialize, Serialize};
@@ -66,10 +67,6 @@ impl HealthRecordSpec {
         }
         Ok(())
     }
-}
-fn day(value: &str) -> Option<Date> {
-    let parsed: Date = value.parse().ok()?;
-    (parsed.to_string() == value).then_some(parsed)
 }
 fn finite(v: f64, min: f64, max: f64) -> bool {
     v.is_finite() && (min..=max).contains(&v)
@@ -467,22 +464,23 @@ impl RecordInput {
                 },
             ) if id == selected && owner == expected => {
                 if owner == &manifest.id {
-                    manifest
-                        .inputs
-                        .events_days
-                        .is_some_and(|days| in_range(day, window(today, days.saturating_add(1))))
-                        && (manifest
-                            .record_kinds
-                            .iter()
-                            .any(|declared| declared.id == kind.id && declared.value == kind.value)
-                            || (manifest.owner_defined_kinds && is_owner_kind_id(&kind.id)))
+                    manifest.inputs.events_days.is_some_and(|days| {
+                        in_range(
+                            day,
+                            recent_range(today, &Scope::Today, days.saturating_add(1)),
+                        )
+                    }) && (manifest
+                        .record_kinds
+                        .iter()
+                        .any(|declared| declared.id == kind.id && declared.value == kind.value)
+                        || (manifest.owner_defined_kinds && is_owner_kind_id(&kind.id)))
                 } else {
                     manifest.dependencies.iter().any(|dep| {
                         dep.provider == *owner
                             && dep.record_kinds.contains(&kind.id)
-                            && dep
-                                .events_days
-                                .is_some_and(|days| in_range(day, window(today, days)))
+                            && dep.events_days.is_some_and(|days| {
+                                in_range(day, recent_range(today, &Scope::Today, days))
+                            })
                     }) && shared_grants.is_none_or(|grants| grants.contains(owner))
                         && shared.iter().any(|provider| {
                             provider.provider == *owner
@@ -508,28 +506,10 @@ fn health_record_allowed(
             .permissions
             .contains(&Permission::ReadHealthRecords)
         && manifest.inputs.health_records.as_ref().is_some_and(|spec| {
-            spec.kinds.contains(&kind) && in_range(day, window(today, spec.days))
+            spec.kinds.contains(&kind)
+                && in_range(day, recent_range(today, &Scope::Today, spec.days))
         })
-}
-fn window(today: &str, days: u16) -> Option<(Date, Date)> {
-    let end = day(today)?;
-    let start = end
-        .checked_sub(jiff::Span::new().days(i64::from(days.checked_sub(1)?)))
-        .ok()?;
-    Some((start, end))
 }
 fn in_range(value: &str, range: Option<(Date, Date)>) -> bool {
     range.is_some_and(|(from, to)| day(value).is_some_and(|date| date >= from && date <= to))
-}
-pub(crate) fn series_range(today: &str, scope: &Scope, days: u16) -> Option<(Date, Date)> {
-    let (mut from, mut to) = window(today, days)?;
-    if let Scope::Review {
-        from: first,
-        to: last,
-    } = scope
-    {
-        from = from.max(day(first)?);
-        to = to.min(day(last)?);
-    }
-    Some((from, to))
 }

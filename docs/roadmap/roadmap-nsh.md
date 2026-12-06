@@ -915,7 +915,7 @@ contract previews and encrypted backup/restore remain part of the baseline.
 | Capability family | Implemented on API 2 | Remaining to satisfy the target |
 |---|---|---|
 | UI, navigation and state | Typed native view tree and TSX components, controls, accepted action IDs/payloads, tab providers, current object navigation, scoped transient state, declared typed same-package page routes, bounded query continuation | Reusable feature layouts, sheet routes and complete multi-step feature workflows |
-| Query and Command | Grant-filtered snapshots; spending/portfolio/health effects; native detail commands and generic scoped record-draft batches | Broader exact domain queries/computations, paging and provenance, remaining record edit/delete and navigation commands |
+| Query and Command | Grant-filtered snapshots; spending/health effects, typed paged portfolio with valuation provenance and separately granted history; native detail/asset maintenance commands, generic scoped record-draft batches | Broader exact domain queries/computations, record paging and provenance, remaining record edit/delete and navigation commands |
 | Private data | Namespaced JSON, typed event records, versions, backup/export/restore | Arbitrary declared private tables and indexes, bounded queries, atomic schema migration and rollback |
 | Events | Current UI/action/query-result events and import-committed hook | General scoped foreground subscriptions and receipt-bound acceptance |
 | AI and external effects | AI package proposals, read-only extension assistant tools, specific event model review and picked-file readers | General model effects and allowed foreground network/file capability contracts |
@@ -951,6 +951,21 @@ extension-enabled client library plus ten integration suites passed 243 tests
 replacement, persisted preferences, disposal/restart, independent page state,
 Back restoration, duplicate/depth limits and ordinary draft confirmation.
 All eleven generated installers and the documentation checks passed.
+
+The next domain-capability increment replaces the portfolio's truncated lists
+with independent typed pages, complete totals and dated provenance. A separate
+date-bounded history grant provides 7/30/90-day recalculated estimates with
+explicit missing-FX and unavailable observations. Assets provider 1.1.0 uses
+TSX, scoped page offsets and a declared history route; six fixed native
+maintenance commands keep existing import, archived/closed records, pricing and
+snapshot workflows accessible. Native detailed workflows are not yet ported.
+The kernel passed 63 runtime and 36 no-runtime tests, and the Assets extension
+headless suite passed all three flows, including paging through 35 accounts
+and 34 holdings beyond the prior host limit of 32, unchanged exact totals,
+separate grant revocation, Back and missing-date behavior. The client library
+and seven other affected suites passed another 254 tests (three ignored),
+including native assets, holdings, valuation and extension lifecycle. All
+eleven installers and the documentation checks passed.
 
 The first native R4 slice (2026-12-05) ran on the QuickJS already embedded in
 NSH's hosts (`quickjs-jit` 0.14.2), so the app links one engine. Emulator

@@ -7,7 +7,13 @@ use jiff::{Span, civil::Date};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::{DraftKind, HealthInput, Inputs, Manifest, Permission, Scope, valid_extension_id};
+use crate::{
+    DraftKind, HealthInput, Inputs, Manifest, PageRequest, Permission, PortfolioHistoryResult,
+    PortfolioResult, Scope,
+    io::{civil, recent_range},
+    portfolio::valid_portfolio_id,
+    valid_extension_id,
+};
 
 /// The host supplies an event only for a current owner action or a response
 /// to the extension's own checked query. Render calls have no event.
@@ -61,10 +67,27 @@ impl Interaction {
                 // Never feed query data back into JS after either its grant
                 // or its invocation scope has ceased to authorize that kind.
                 query.check_scope(manifest, granted, inputs)?;
-                if *query == QueryKind::Health {
-                    HealthResult::parse(value)?.check(manifest, granted, inputs)?;
+                match query {
+                    QueryKind::Health => {
+                        HealthResult::parse(value)?.check(manifest, granted, inputs)
+                    }
+                    QueryKind::Portfolio => {
+                        let result: PortfolioResult = serde_json::from_value(value.clone())
+                            .map_err(|error| error.to_string())?;
+                        result.check(&inputs.today)
+                    }
+                    QueryKind::PortfolioHistory => {
+                        let result: PortfolioHistoryResult = serde_json::from_value(value.clone())
+                            .map_err(|error| error.to_string())?;
+                        result.check()?;
+                        Query::PortfolioHistory {
+                            from: result.from,
+                            to: result.to,
+                        }
+                        .check_context(manifest, granted, inputs)
+                    }
+                    QueryKind::Spending => Ok(()),
                 }
-                Ok(())
             }
             _ => Err("invalid or oversized interaction".into()),
         }
@@ -90,7 +113,14 @@ pub enum Query {
         to: String,
     },
     /// Today's portfolio, not the balance at a historical Review date.
-    Portfolio,
+    Portfolio {
+        accounts: PageRequest,
+        holdings: PageRequest,
+    },
+    PortfolioHistory {
+        from: String,
+        to: String,
+    },
     Health {
         from: String,
         to: String,
@@ -102,6 +132,7 @@ pub enum Query {
 pub enum QueryKind {
     Spending,
     Portfolio,
+    PortfolioHistory,
     Health,
 }
 
@@ -119,10 +150,25 @@ pub enum Command {
     OpenHolding {
         id: String,
     },
+    OpenAssetTool {
+        tool: AssetTool,
+    },
     OpenPage {
         route: String,
         params: BTreeMap<String, crate::RouteParam>,
     },
+}
+
+/// Fixed native asset utilities, never a raw route or arbitrary command.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum AssetTool {
+    StatementImport,
+    ArchivedAccounts,
+    ClosedHoldings,
+    PricesAndRates,
+    AssetHistory,
+    AssetSnapshots,
 }
 
 pub(crate) fn valid_action_payload(payload: Option<&Value>) -> bool {
@@ -131,11 +177,6 @@ pub(crate) fn valid_action_payload(payload: Option<&Value>) -> bool {
 
 fn has(manifest: &Manifest, granted: &[Permission], permission: Permission) -> bool {
     manifest.permissions.contains(&permission) && granted.contains(&permission)
-}
-
-fn civil(value: &str) -> Option<Date> {
-    let date = value.parse::<Date>().ok()?;
-    (date.to_string() == value).then_some(date)
 }
 
 fn general_scope(scope: &Scope) -> bool {
@@ -185,9 +226,22 @@ fn health_range(manifest: &Manifest, inputs: &Inputs) -> Result<(Date, Date), St
         .as_ref()
         .ok_or("health query needs a declared health spec")?
         .days;
-    crate::health::series_range(&inputs.today, &inputs.scope, days)
+    recent_range(&inputs.today, &inputs.scope, days)
         .filter(|(first, last)| first <= last)
         .ok_or_else(|| "empty or invalid health query window".into())
+}
+
+fn portfolio_history_range(manifest: &Manifest, inputs: &Inputs) -> Result<(Date, Date), String> {
+    if !general_scope(&inputs.scope) {
+        return Err("portfolio history needs a general scope".into());
+    }
+    let days = manifest
+        .inputs
+        .portfolio_history_days
+        .ok_or("portfolio history needs portfolio_history_days")?;
+    recent_range(&inputs.today, &inputs.scope, days)
+        .filter(|(first, last)| first <= last)
+        .ok_or_else(|| "empty or invalid portfolio history window".into())
 }
 
 #[derive(Deserialize)]
@@ -239,9 +293,18 @@ impl Query {
     pub const fn kind(&self) -> QueryKind {
         match self {
             Self::Spending { .. } => QueryKind::Spending,
-            Self::Portfolio => QueryKind::Portfolio,
+            Self::Portfolio { .. } => QueryKind::Portfolio,
+            Self::PortfolioHistory { .. } => QueryKind::PortfolioHistory,
             Self::Health { .. } => QueryKind::Health,
         }
+    }
+
+    fn check_shape(&self) -> Result<(), String> {
+        if let Self::Portfolio { accounts, holdings } = self {
+            accounts.check()?;
+            holdings.check()?;
+        }
+        Ok(())
     }
 
     fn check_context(
@@ -251,6 +314,7 @@ impl Query {
         inputs: &Inputs,
     ) -> Result<(), String> {
         self.kind().check_scope(manifest, granted, inputs)?;
+        self.check_shape()?;
         if let Self::Spending { from, to } = self {
             let (first, last) = spending_range(manifest, inputs)?;
             let from = civil(from).ok_or("invalid spending query start")?;
@@ -273,6 +337,22 @@ impl Query {
                 return Err("health query exceeds authorized dates or 31 inclusive days".into());
             }
         }
+        if let Self::PortfolioHistory { from, to } = self {
+            let (first, last) = portfolio_history_range(manifest, inputs)?;
+            let from = civil(from).ok_or("invalid portfolio history start")?;
+            let to = civil(to).ok_or("invalid portfolio history end")?;
+            if from < first
+                || to > last
+                || from > to
+                || from
+                    .checked_add(Span::new().days(89))
+                    .is_ok_and(|cap| to > cap)
+            {
+                return Err(
+                    "portfolio history exceeds authorized dates or 90 inclusive days".into(),
+                );
+            }
+        }
         Ok(())
     }
 }
@@ -287,6 +367,12 @@ impl QueryKind {
                 Ok(())
             }
             Self::Portfolio if has(manifest, granted, Permission::ReadPortfolio) => Ok(()),
+            Self::PortfolioHistory
+                if has(manifest, granted, Permission::ReadPortfolioHistory)
+                    && manifest.inputs.portfolio_history_days.is_some() =>
+            {
+                Ok(())
+            }
             Self::Health
                 if has(manifest, granted, Permission::ReadHealthSeries)
                     && manifest.inputs.health.is_some() =>
@@ -297,6 +383,9 @@ impl QueryKind {
                 Err("spending query needs finance grant and transactions_days".into())
             }
             Self::Portfolio => Err("portfolio query needs the read-portfolio grant".into()),
+            Self::PortfolioHistory => Err(
+                "portfolio history needs read-portfolio-history and portfolio_history_days".into(),
+            ),
             Self::Health => {
                 Err("health query needs granted health series and a health spec".into())
             }
@@ -313,6 +402,7 @@ impl QueryKind {
         match self {
             Self::Spending => spending_range(manifest, inputs).map(|_| ()),
             Self::Health => health_range(manifest, inputs).map(|_| ()),
+            Self::PortfolioHistory => portfolio_history_range(manifest, inputs).map(|_| ()),
             Self::Portfolio
                 if general_scope(&inputs.scope)
                     && !matches!(inputs.scope, Scope::Review { .. }) =>
@@ -357,12 +447,13 @@ impl Command {
                 }
                 // Account IDs are canonical account/currency names and may
                 // contain Unicode. The native domain validates actual identity.
-                if id.is_empty()
-                    || id.len() > 180
-                    || id.trim() != id
-                    || id.chars().any(char::is_control)
-                {
+                if !valid_portfolio_id(id) {
                     return Err("invalid portfolio object identity".into());
+                }
+            }
+            Self::OpenAssetTool { .. } => {
+                if !has(manifest, granted, Permission::ReadPortfolio) {
+                    return Err("opening an asset utility needs the read-portfolio grant".into());
                 }
             }
         }
@@ -382,7 +473,8 @@ impl Effect {
                 if !valid_extension_id(id) {
                     return Err("invalid query identity".into());
                 }
-                query.kind().check_permission(manifest, granted)
+                query.kind().check_permission(manifest, granted)?;
+                query.check_shape()
             }
             Self::Command { command } => command.check_permission(manifest, granted),
         }
@@ -419,6 +511,28 @@ mod tests {
         Manifest::parse(
             r#"{"id":"test","name":"Test","version":"1","api":"2","slots":["extension-page","review-sections","record-details"],"inputs":{"transactions_days":10},"permissions":["read-finance","propose-records"],"draft_kinds":["budget"]}"#,
         ).unwrap()
+    }
+
+    fn portfolio_query() -> Query {
+        Query::Portfolio {
+            accounts: PageRequest {
+                offset: 0,
+                limit: 16,
+            },
+            holdings: PageRequest {
+                offset: 0,
+                limit: 16,
+            },
+        }
+    }
+
+    fn portfolio_value(day: &str) -> Value {
+        json!({
+            "day":day,"currency":"CNY","net_minor":"0","assets_minor":"0","debt_minor":"0",
+            "missing_currencies":[],"archived_account_count":0,"closed_holding_count":0,
+            "accounts":{"offset":0,"limit":16,"total":0,"items":[]},
+            "holdings":{"offset":0,"limit":16,"total":0,"items":[]}
+        })
     }
 
     fn review() -> Inputs {
@@ -739,7 +853,7 @@ mod tests {
                 from: "2026-12-01".into(),
                 to: "2026-12-06".into(),
             },
-            Query::Portfolio,
+            portfolio_query(),
         ] {
             let effect = Effect::Query {
                 id: "query".into(),
@@ -803,9 +917,9 @@ mod tests {
         manifest.permissions.push(Permission::ReadPortfolio);
         let effect = Effect::Query {
             id: "portfolio".into(),
-            query: Query::Portfolio,
+            query: portfolio_query(),
         };
-        assert_eq!(Query::Portfolio.kind(), QueryKind::Portfolio);
+        assert_eq!(portfolio_query().kind(), QueryKind::Portfolio);
         let parse = |grant: &[Permission]| {
             Outputs::parse(
                 &json!({"effect":effect}).to_string(),
@@ -819,7 +933,7 @@ mod tests {
         let response = Interaction::QueryResult {
             id: "portfolio".into(),
             query: QueryKind::Portfolio,
-            value: json!({}),
+            value: portfolio_value("2026-12-06"),
         };
         let mut inputs = review();
         assert!(
@@ -902,6 +1016,221 @@ mod tests {
                 )
                 .is_err()
         );
+    }
+
+    #[test]
+    fn portfolio_page_request_breaks_old_unit_shape_and_restricts_limit() {
+        let mut manifest = manifest();
+        manifest.permissions.push(Permission::ReadPortfolio);
+        let parse = |query: Value| {
+            Outputs::parse(
+                &json!({"effect":{"type":"query","id":"portfolio","query":query}}).to_string(),
+                &manifest,
+                &manifest.permissions,
+                Slot::ExtensionPage,
+            )
+        };
+        assert!(parse(json!({"type":"portfolio"})).is_err());
+        for offset in [0, u32::MAX] {
+            assert!(
+                parse(
+                    json!({"type":"portfolio","accounts":{"offset":offset,"limit":16},
+                "holdings":{"offset":0,"limit":1}})
+                )
+                .is_ok()
+            );
+        }
+        for limit in [0, 17, 255] {
+            assert!(
+                parse(
+                    json!({"type":"portfolio","accounts":{"offset":0,"limit":limit},
+                "holdings":{"offset":0,"limit":1}})
+                )
+                .is_err()
+            );
+            assert!(
+                parse(json!({"type":"portfolio","accounts":{"offset":0,"limit":1},
+                "holdings":{"offset":0,"limit":limit}}))
+                .is_err()
+            );
+        }
+    }
+
+    #[test]
+    fn portfolio_history_authorization_is_independent_and_civil_date_bounded() {
+        let mut manifest = manifest();
+        manifest.permissions.push(Permission::ReadPortfolioHistory);
+        assert!(manifest.check().is_err());
+        manifest.inputs.portfolio_history_days = Some(0);
+        assert!(manifest.check().is_err());
+        manifest.inputs.portfolio_history_days = Some(367);
+        assert!(manifest.check().is_err());
+        manifest.inputs.portfolio_history_days = Some(100);
+        assert!(manifest.check().is_ok());
+        let query = |from: &str, to: &str| Effect::Query {
+            id: "history".into(),
+            query: Query::PortfolioHistory {
+                from: from.into(),
+                to: to.into(),
+            },
+        };
+        let mut inputs = Inputs {
+            scope: Scope::Page,
+            ..review()
+        };
+        assert_eq!(
+            Query::PortfolioHistory {
+                from: "2026-12-06".into(),
+                to: "2026-12-06".into()
+            }
+            .kind(),
+            QueryKind::PortfolioHistory
+        );
+        // 100 inclusive authorized days end on 2026-12-06; 90 is the per-request cap.
+        assert!(
+            query("2026-08-29", "2026-08-29")
+                .check_context(&manifest, &manifest.permissions, &inputs, None)
+                .is_ok()
+        );
+        for (from, to) in [
+            ("2026-08-28", "2026-08-28"),
+            ("2026-09-07", "2026-12-06"), // 91 days
+            ("2026-12-07", "2026-12-07"),
+            ("2026-12-06", "2026-12-05"),
+            ("2026-12-1", "2026-12-06"),
+        ] {
+            assert!(
+                query(from, to)
+                    .check_context(&manifest, &manifest.permissions, &inputs, None)
+                    .is_err()
+            );
+        }
+        assert!(
+            query("2026-09-08", "2026-12-06")
+                .check_context(
+                    &manifest,
+                    &[Permission::ReadPortfolioHistory],
+                    &inputs,
+                    None
+                )
+                .is_ok()
+        );
+        assert!(
+            query("2026-12-06", "2026-12-06")
+                .check_context(&manifest, &[Permission::ReadPortfolio], &inputs, None)
+                .is_err()
+        );
+        inputs.scope = review().scope;
+        assert!(
+            query("2026-12-01", "2026-12-05")
+                .check_context(&manifest, &manifest.permissions, &inputs, None)
+                .is_ok()
+        );
+        assert!(
+            query("2026-11-30", "2026-12-05")
+                .check_context(&manifest, &manifest.permissions, &inputs, None)
+                .is_err()
+        );
+        assert!(
+            query("2026-12-01", "2026-12-06")
+                .check_context(&manifest, &manifest.permissions, &inputs, None)
+                .is_err()
+        );
+        let result = |day: &str| Interaction::QueryResult {
+            id: "history".into(),
+            query: QueryKind::PortfolioHistory,
+            value: json!({"from":day,"to":day,"currency":"CNY","basis":"estimated",
+                "points":[{"day":day,"net_minor":null,"missing_currencies":[],"status":"unavailable"}]}),
+        };
+        assert!(
+            result("2026-12-04")
+                .check(
+                    &manifest,
+                    &[Permission::ReadPortfolioHistory],
+                    &inputs,
+                    Slot::ReviewSections
+                )
+                .is_ok()
+        );
+        assert!(
+            result("2026-12-06")
+                .check(
+                    &manifest,
+                    &[Permission::ReadPortfolioHistory],
+                    &inputs,
+                    Slot::ReviewSections
+                )
+                .is_err()
+        );
+        assert!(
+            result("2026-12-04")
+                .check(
+                    &manifest,
+                    &[Permission::ReadPortfolio],
+                    &inputs,
+                    Slot::ReviewSections
+                )
+                .is_err()
+        );
+        inputs.scope = Scope::Holding {
+            id: "holding".into(),
+        };
+        assert!(
+            query("2026-12-04", "2026-12-04")
+                .check_context(&manifest, &manifest.permissions, &inputs, None)
+                .is_err()
+        );
+        manifest
+            .permissions
+            .retain(|p| *p != Permission::ReadPortfolioHistory);
+        assert!(manifest.check().is_err());
+    }
+
+    #[test]
+    fn native_asset_tools_are_closed_enum_and_require_owner_action_and_portfolio_grant() {
+        let mut manifest = manifest();
+        manifest.permissions.push(Permission::ReadPortfolio);
+        let inputs = Inputs {
+            scope: Scope::Page,
+            ..review()
+        };
+        let parse = |tool: &str, granted: &[Permission]| {
+            Outputs::parse(
+            &json!({"effect":{"type":"command","command":{"type":"open-asset-tool","tool":tool}}}).to_string(),
+            &manifest,granted,Slot::ExtensionPage,
+        )
+        };
+        for tool in [
+            "statement-import",
+            "archived-accounts",
+            "closed-holdings",
+            "prices-and-rates",
+            "asset-history",
+            "asset-snapshots",
+        ] {
+            let effect = parse(tool, &manifest.permissions).unwrap().effect.unwrap();
+            assert!(parse(tool, &[Permission::ReadPortfolioHistory]).is_err());
+            assert!(
+                effect
+                    .check_context(&manifest, &manifest.permissions, &inputs, None)
+                    .is_err()
+            );
+            assert!(
+                effect
+                    .check_context(
+                        &manifest,
+                        &manifest.permissions,
+                        &inputs,
+                        Some(&Interaction::Action {
+                            id: "open".into(),
+                            payload: None
+                        })
+                    )
+                    .is_ok()
+            );
+        }
+        assert!(parse("settings", &manifest.permissions).is_err());
+        assert!(parse("route:assistant", &manifest.permissions).is_err());
     }
 
     #[test]

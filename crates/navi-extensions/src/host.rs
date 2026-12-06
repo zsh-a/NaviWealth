@@ -662,7 +662,7 @@ fn filtered_inputs(
         })?;
         health.filter(
             spec,
-            crate::health::series_range(&inputs.today, &inputs.scope, spec.days),
+            crate::io::recent_range(&inputs.today, &inputs.scope, spec.days),
         )
     });
     // Sample invocations have only their packaged snapshots. Live runs must

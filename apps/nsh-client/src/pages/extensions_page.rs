@@ -63,6 +63,9 @@ mod enabled {
                 "Read current portfolio (account balances and holdings)",
                 "读取当前资产（账户余额与持仓）",
             ),
+            Permission::ReadPortfolioHistory => {
+                copy("Read estimated portfolio history", "读取历史资产估值")
+            }
             Permission::ProposeRecords => copy(
                 "Prepare record drafts (confirmation required)",
                 "发起记录草稿（须你确认）",
@@ -135,6 +138,14 @@ mod enabled {
             );
         }
         let scope = match p {
+            Permission::ReadPortfolioHistory => {
+                manifest.inputs.portfolio_history_days.map(|days| {
+                    (
+                        days,
+                        vec![copy("Dated net worth estimates", "逐日净资产估算")],
+                    )
+                })
+            }
             Permission::ReadHealthSeries => manifest.inputs.health.as_ref().map(|spec| {
                 (
                     spec.days,

@@ -187,3 +187,153 @@ fn asset_provider_discloses_missing_fx_and_opens_exact_native_objects() -> Resul
     assert_eq!(repository::transactions(&db).unwrap().len(), 4);
     Ok(())
 }
+
+#[test]
+fn portfolio_provider_pages_complete_values_and_estimates_history_with_separate_grant()
+-> Result<(), String> {
+    use navi_finance::{
+        currency::{self, FxRate},
+        holdings::{self, Kind, Security, Trade, store},
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let db = prepared_db(dir.path());
+    let first = today().plus_days(-2).0;
+    for i in 1..=34 {
+        let account = Account::parse(&format!("资产:Paging account {i:02}")).unwrap();
+        repository::save(
+            &db,
+            &journal::opening(
+                journal::Entry {
+                    id: format!("account-{i:02}"),
+                    at: first.at(9, 0, 0, 0),
+                    payee: String::new(),
+                    note: String::new(),
+                    source: journal::Source::Manual,
+                },
+                &account,
+                10_000,
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        if i == 34 {
+            repository::set_account_archived(&db, &account, true).unwrap();
+        }
+        let security =
+            Security::new(&format!("paging-{i:02}"), &format!("Paging holding {i:02}")).unwrap();
+        store::add_trade(
+            &db,
+            Some(&security),
+            &Trade {
+                id: format!("trade-{i:02}"),
+                security: security.id.clone(),
+                at: first.at(10, 0, 0, 0),
+                kind: Kind::Opening,
+                quantity: holdings::SCALE,
+                price: 10 * holdings::SCALE,
+                amount: 0,
+                fee: 0,
+                cash: None,
+            },
+            today().0,
+        )
+        .unwrap();
+    }
+    let foreign = Account::parse("资产/USD:Paging dollar").unwrap();
+    repository::save(
+        &db,
+        &journal::opening(
+            journal::Entry {
+                id: "dollar-opening".into(),
+                at: first.at(11, 0, 0, 0),
+                payee: String::new(),
+                note: String::new(),
+                source: journal::Source::Manual,
+            },
+            &foreign,
+            10_000,
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    currency::save_rate(
+        &db,
+        &FxRate {
+            currency: Currency::USD,
+            day: today().0,
+            rate: 7 * currency::RATE_SCALE,
+            source: "manual".into(),
+        },
+    )
+    .unwrap();
+    let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
+    manager(&mut app, "asset-overview", "资产概览")?;
+    app.press("Use as main page · Assets")?;
+    app.press("text:Read current portfolio (account balances and holdings)")?;
+    for _ in 0..3 {
+        app.press("label:Back")?;
+    }
+    app.press("label:Assets")?;
+    app.wait_for("text:CNY 4,440.00")?;
+    app.wait_for("Paging account 01")?;
+    assert!(!app.shows("Paging account 34"));
+    for page in 1..=4 {
+        app.press("下一页账户")?;
+        app.wait_for(&format!("Paging account {:02}", page * 8))?;
+        app.wait_for("text:CNY 4,440.00")?;
+    }
+    app.wait_for("Paging account 34")?;
+    app.wait_for("text:CNY 4,440.00")?;
+    app.wait_for("Paging holding 01")?;
+    for page in 1..=4 {
+        app.press("下一页持仓")?;
+        app.wait_for(&format!("Paging holding {:02}", page * 8 + 1))?;
+        app.wait_for("text:CNY 4,440.00")?;
+    }
+    app.wait_for("Paging holding 34")?;
+    app.wait_for("Paging account 34")?;
+    app.wait_for("text:CNY 4,440.00")?;
+    app.press("Paging holding 34")?;
+    app.wait_for("Record trade")?;
+    app.press("label:Back")?;
+    app.wait_for("Paging holding 34")?;
+    app.wait_for("Paging account 34")?;
+    app.press("查看资产估算历史")?;
+    app.wait_for("text:/^允许读取资产估算历史/")?;
+    app.press("label:Back")?;
+    app.wait_for("Paging holding 34")?;
+    manager(&mut app, "asset-overview", "资产概览")?;
+    app.press("text:/^Read estimated portfolio history/")?;
+    for _ in 0..3 {
+        app.press("label:Back")?;
+    }
+    app.press("label:Assets")?;
+    app.wait_for("CNY 4,440.00")?;
+    app.press("查看资产估算历史")?;
+    app.wait_for("text:CNY 4,440.00")?;
+    app.press("近 7 天")?;
+    app.wait_for("text:/.*缺少 USD 汇率.*/")?;
+    app.wait_for("text:/.*无法估值.*/")?;
+    app.press("label:Back")?;
+    app.wait_for("CNY 4,440.00")?;
+    app.press("价格与汇率")?;
+    app.wait_for("text:Prices & rates")?;
+    app.press("label:Back")?;
+    app.wait_for("CNY 4,440.00")?;
+    // Historical aggregates are a separate read capability: revoking the
+    // current portfolio removes object rows and native maintenance links but
+    // leaves the separately approved historical feature available.
+    manager(&mut app, "asset-overview", "资产概览")?;
+    app.press("text:Read current portfolio (account balances and holdings)")?;
+    for _ in 0..3 {
+        app.press("label:Back")?;
+    }
+    app.press("label:Assets")?;
+    app.wait_for("查看资产估算历史")?;
+    assert!(!app.shows("Paging account 01"));
+    assert!(!app.shows("价格与汇率"));
+    app.press("查看资产估算历史")?;
+    app.wait_for("text:CNY 4,440.00")?;
+    assert_eq!(repository::transactions(&db).unwrap().len(), 69);
+    Ok(())
+}

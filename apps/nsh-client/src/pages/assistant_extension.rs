@@ -88,6 +88,9 @@ fn proposal_details(draft: &ExtensionDraft) -> impl IntoElement {
             "完整资产与账户余额",
         ));
     }
+    if !matches("read-portfolio-history") {
+        excludes.push(copy("Historical portfolio estimates", "历史资产估值"));
+    }
     if !matches("import-file") {
         excludes.push(copy("Picked statement files", "所选账单文件"));
     }

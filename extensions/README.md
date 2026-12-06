@@ -141,11 +141,36 @@ The destination has its own transient state and can issue its own queries.
 
 ### Host query and command examples
 
-`asset-overview` uses the same query/command bus: it requests a `portfolio`
-query under the separate `read-portfolio` grant, and its account and holding
-buttons include a host-bound object identity. An accepted tap can issue an
-`open-account` or `open-holding` command to the ordinary native details. It
-never keeps a copy of portfolio data in storage and can provide the Assets tab.
+`asset-overview` requests the current `portfolio` under the `read-portfolio`
+grant. Pass two independent page requests, each with an offset and a limit
+from 1 to 16. The host returns both pages and their complete counts, plus the
+complete CNY totals (not a subtotal of the displayed rows):
+
+```ts
+return { effect: { type: "query", id: "portfolio", query: {
+  type: "portfolio",
+  accounts: { offset: accountOffset, limit: 8 },
+  holdings: { offset: holdingOffset, limit: 8 },
+} } };
+```
+
+Each page includes dated quote, FX and account-check provenance. Unknown
+balances remain null rather than zero. The account and holding buttons carry
+an exact host-bound object identity; `open-account` and `open-holding` open
+the native details. `open-asset-tool` can open statement import, archived
+accounts, closed holdings, prices and rates, native asset history, or net
+value snapshots. Those commands require `read-portfolio` and a direct owner
+button tap. The extension can provide the Assets tab itself.
+
+The `history` feature route independently requests `portfolio-history` with
+the separate default-off `read-portfolio-history` grant and an inclusive
+`inputs.portfolio_history_days` bound. Each request covers at most 90 days,
+with explicit complete, missing-FX and unavailable statuses. Values are
+estimated historical valuations, not recorded net value snapshots. The
+extension preserves exact decimal strings for display, only plots safe
+numeric chart geometry, and keeps out-of-scope or unavailable values as gaps.
+Page offsets and period choices are view state; no asset or history data is
+stored by the package.
 
 `health-overview` is an installable full-page extension. It declares the
 31-day `read-health-series` scope (nutrition and weight) and requests an
@@ -166,7 +191,7 @@ use the ordinary capture editor and never commit without confirmation.
 
 | Source package | Example |
 |---|---|
-| `asset-overview` | Built-in portfolio page, asset/holding detail actions; optional Assets tab provider |
+| `asset-overview` | Built-in paginated portfolio, estimated history and native maintenance; optional Assets tab provider |
 | `budget-spending` | Built-in spending page, live ledger query and budget proposal; optional Review tab provider |
 | `caffeine` | Coffee event estimate, private settings, assistant tool |
 | `ccb-import` | Exact CCB CSV statement reader |

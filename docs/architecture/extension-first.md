@@ -193,10 +193,12 @@ silently substitute cost, zero or a historical observation for missing data.
 Scripts may compute feature-specific deterministic analyses over granted
 inputs, but must not invent a competing definition of domain truth.
 
-Current API 2 on-demand queries are `spending`, `portfolio` and date-bounded
-`health`. Broader query families are added as feature migrations need them,
-with contract tests
-for complete calculations, exact money and authorization. A successful model
+Current API 2 on-demand queries are `spending`, paginated `portfolio`,
+`portfolio-history` and date-bounded `health`. Portfolio pages share a typed
+page contract, exact totals and dated quote/FX provenance. Historical estimates
+use their own bounded grant and preserve missing dates as null. Broader query
+families are added as feature migrations need them, with contract tests for
+complete calculations, exact money and authorization. A successful model
 request does not replace a domain query or produce authoritative figures.
 
 ### Command And Drafts
@@ -218,7 +220,8 @@ or proposal, never an autonomous business write or an unexpected navigation.
 Only explicit confirmation commits core business changes atomically with the
 normal receipt and Undo. Repeating a stale tap, resuming a task, retrying a
 query, restoring a backup or restarting cannot duplicate a confirmed write.
-Current `propose-records`, `open-account` and `open-holding` commands exercise
+Current `propose-records`, `open-account`, `open-holding`, `open-page` and
+`open-asset-tool` commands exercise
 these boundaries. The generic proposal command shares the assistant record
 parser, limits the permission to manifest-declared record kinds and records
 package provenance. Existing record-edit/delete and other navigation

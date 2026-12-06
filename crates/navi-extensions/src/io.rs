@@ -2,6 +2,7 @@
 
 use std::collections::BTreeMap;
 
+use jiff::{Span, civil::Date};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
@@ -162,6 +163,32 @@ impl Scope {
             Slot::ExtensionPage => Self::Page,
         }
     }
+}
+
+/// A canonical civil date, with no alternative formatting accepted.
+pub(crate) fn civil(value: &str) -> Option<Date> {
+    let date: Date = value.parse().ok()?;
+    (date.to_string() == value).then_some(date)
+}
+
+/// Recent inclusive date window intersected with the selected Review period.
+/// An empty (reversed) intersection lets callers distinguish no observations
+/// from an invalid date. The spending projection intentionally keeps its
+/// separate legacy preceding-days convention.
+pub(crate) fn recent_range(today: &str, scope: &Scope, days: u16) -> Option<(Date, Date)> {
+    let mut to = civil(today)?;
+    let mut from = to
+        .checked_sub(Span::new().days(i64::from(days.checked_sub(1)?)))
+        .ok()?;
+    if let Scope::Review {
+        from: first,
+        to: last,
+    } = scope
+    {
+        from = from.max(civil(first)?);
+        to = to.min(civil(last)?);
+    }
+    Some((from, to))
 }
 
 /// The snapshot an extension runs on. Absent fields were not granted (or not asked for).

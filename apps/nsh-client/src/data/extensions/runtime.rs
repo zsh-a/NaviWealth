@@ -35,6 +35,7 @@ struct NativeInputs {
 }
 #[derive(Clone, PartialEq)]
 struct PortfolioInputs {
+    price_provenance_revision: u64,
     accounts: Rc<Vec<navi_finance::account::Account>>,
     archived: Rc<Vec<navi_finance::account::Account>>,
     purposes: Rc<
@@ -311,13 +312,16 @@ fn native_inputs(ext: &super::Extension, scope: &Scope) -> NativeInputs {
             | Scope::Tab { .. }
             | Scope::Feature { .. }
     );
-    let portfolio = general && ext.granted.contains(&Permission::ReadPortfolio);
+    let portfolio = general
+        && (ext.granted.contains(&Permission::ReadPortfolio)
+            || ext.granted.contains(&Permission::ReadPortfolioHistory));
     let spending = general
         && ext.granted.contains(&Permission::ReadFinance)
         && ext.manifest().inputs.transactions_days.is_some();
     NativeInputs {
         ledger: (portfolio || spending).then(finance::transactions_snapshot),
         portfolio: portfolio.then(|| PortfolioInputs {
+            price_provenance_revision: crate::data::market::price_provenance_revision(),
             accounts: finance::accounts_snapshot(),
             archived: finance::archived_accounts(),
             purposes: finance::purposes_snapshot(),
@@ -1607,6 +1611,14 @@ mod tests {
             ext_inputs::build(ext.manifest(), &ext.granted, Scope::Page)
         );
         assert!(!valid(&portfolio));
+        let same_values = latest();
+        let before = finance::holdings_snapshot();
+        crate::data::market::reload_prices().unwrap();
+        assert_eq!(before, finance::holdings_snapshot());
+        assert!(
+            !valid(&same_values),
+            "source publication invalidates an equal-valued result"
+        );
         text("Native effect snapshots invalidate stale results")
     }
 

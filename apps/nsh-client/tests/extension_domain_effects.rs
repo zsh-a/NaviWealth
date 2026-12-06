@@ -199,8 +199,8 @@ fn transient_state_is_staged_and_scoped_to_the_mounted_page() -> Result<(), Stri
       const state = a.state;
       const count = state.count ?? 0;
       if (a.event?.type === 'action') {
-        if (a.event.id === 'advance') return {state:{...state,count:count+1},effect:{type:'query',id:'next',query:{type:'portfolio'}}};
-        if (a.event.id === 'fail') return {state:{...state,count:99},effect:{type:'query',id:'bad',query:{type:'portfolio'}}};
+        if (a.event.id === 'advance') return {state:{...state,count:count+1},effect:{type:'query',id:'next',query:{type:'portfolio',accounts:{offset:0,limit:8},holdings:{offset:0,limit:8}}}};
+        if (a.event.id === 'fail') return {state:{...state,count:99},effect:{type:'query',id:'bad',query:{type:'portfolio',accounts:{offset:0,limit:8},holdings:{offset:0,limit:8}}}};
       }
       if (a.event?.type === 'query-result' && a.event.id === 'bad') throw new Error('failed continuation');
       return {views:[

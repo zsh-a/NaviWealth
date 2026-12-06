@@ -24,7 +24,8 @@ declare namespace NaviExtension {
     | "enrich-statement"
     | "assistant-tools"
     | "propose-records"
-    | "read-portfolio";
+    | "read-portfolio"
+    | "read-portfolio-history";
   type Slot =
     | "today-cards"
     | "today-suggestions"
@@ -158,10 +159,13 @@ declare namespace NaviExtension {
   type Interaction =
     | { type: "action"; id: string; payload?: Json }
     | { type: "query-result"; id: string; query: QueryKind; value: Json };
-  type QueryKind = "spending" | "portfolio" | "health";
+  type QueryKind = "spending" | "portfolio" | "portfolio-history" | "health";
+  type PageRequest = { offset: number; limit: number };
+  type Page<T> = PageRequest & { total: number; items: T[] };
   type Query =
     | { type: "spending"; from: string; to: string }
-    | { type: "portfolio" }
+    | { type: "portfolio"; accounts: PageRequest; holdings: PageRequest }
+    | { type: "portfolio-history"; from: string; to: string }
     | { type: "health"; from: string; to: string };
   type CurrencyCode = "CNY" | "HKD" | "USD";
   /** Amounts are exact major-currency decimal strings; quantities and prices
@@ -219,7 +223,10 @@ declare namespace NaviExtension {
     | { type: "propose-records"; records: RecordProposal[] }
     | { type: "open-account"; id: string }
     | { type: "open-holding"; id: string }
-    | { type: "open-page"; route: string; params: RouteParams };
+    | { type: "open-page"; route: string; params: RouteParams }
+    | { type: "open-asset-tool"; tool: AssetTool };
+  type AssetTool = "statement-import" | "archived-accounts" | "closed-holdings"
+    | "prices-and-rates" | "asset-history" | "asset-snapshots";
   /** Requests executed by the host after permission and scope validation.
    * A record draft requires a declared kind, a direct owner action and ordinary confirmation.
    */
@@ -238,9 +245,34 @@ declare namespace NaviExtension {
     category_count: number;
     categories: { name: string; minor: string }[];
   };
-  /** The host values the complete portfolio in CNY on a dated basis. Missing
-   * currencies are excluded from the CNY aggregate, but native account/holding
-   * amounts remain available. The lists are bounded; counts are complete. */
+  type PortfolioAccount = {
+    id: string;
+    name: string;
+    currency: string;
+    /** Null when there is no observed balance; not zero. */
+    balance_minor: string | null;
+    kind: "asset" | "liability";
+    archived: boolean;
+    checked_day: string | null;
+    fx_day: string | null;
+    fx_source: string | null;
+  };
+  type PortfolioHolding = {
+    id: string;
+    name: string;
+    currency: string;
+    quantity_scaled: string;
+    cost_minor: string;
+    value_minor: string;
+    quote_day: string | null;
+    price_scaled: string | null;
+    quote_source: string | null;
+    basis: "quote" | "cost";
+    fx_day: string | null;
+    fx_source: string | null;
+  };
+  /** Complete CNY totals, independent of the paginated native-currency lists.
+   * Missing currencies are excluded from aggregates and explicitly reported. */
   type PortfolioSummary = {
     day: string;
     currency: "CNY";
@@ -248,26 +280,24 @@ declare namespace NaviExtension {
     assets_minor: string;
     debt_minor: string;
     missing_currencies: string[];
-    accounts: {
-      id: string;
-      name: string;
-      currency: string;
-      balance_minor: string;
-      kind: "asset" | "liability";
-    }[];
-    holdings: {
-      id: string;
-      name: string;
-      currency: string;
-      quantity_scaled: string;
-      cost_minor: string;
-      value_minor: string;
-      quote_day: string | null;
-      price_scaled: string | null;
-      basis: "quote" | "cost";
-    }[];
-    account_count: number;
-    holding_count: number;
+    accounts: Page<PortfolioAccount>;
+    holdings: Page<PortfolioHolding>;
+    archived_account_count: number;
+    closed_holding_count: number;
+  };
+  type PortfolioHistoryPoint = {
+    day: string;
+    net_minor: string | null;
+    missing_currencies: string[];
+    status: "complete" | "missing-fx" | "unavailable";
+  };
+  /** Estimated daily valuation, not an immutable net value snapshot. */
+  type PortfolioHistory = {
+    from: string;
+    to: string;
+    currency: "CNY";
+    basis: "estimated";
+    points: PortfolioHistoryPoint[];
   };
   /** Inclusive query interval; only declared series and measured days are returned. */
   type HealthSummary = { from: string; to: string; series: HealthInput };
@@ -490,6 +520,8 @@ declare namespace NaviExtension {
     routes?: FeatureRoute[];
     inputs?: {
       transactions_days?: number;
+      /** Inclusive authorized history window, at most 366 days. Each query is <=90. */
+      portfolio_history_days?: number;
       events_days?: number;
       health?: HealthSpec;
       health_records?: HealthRecordSpec;

@@ -239,10 +239,33 @@ new capabilities do not introduce another callback or execution lifecycle.
 `spending` returns complete signed CNY spending total and at most 64 largest
 category sums from `navi-finance`, full category count, exact integer strings,
 within the declared transaction window and current Review interval. `portfolio`
-requires `read-portfolio` (default-off), returns native current-day valuation,
-missing conversion currencies and bounded native-currency account/holding detail
-with full counts and explicit cost fallback. `open-account` and `open-holding`
-commands require a direct owner action and validate the live object identity.
+requires `read-portfolio` (default-off). The request carries independent
+`accounts` and `holdings` page requests `{offset,limit}` (limit 1–16, u32
+nonnegative offset). The reply carries complete native current-day CNY totals,
+missing conversion currencies, archived/closed counts and two typed pages
+`{offset,limit,total,items}` in stable identity order. Out-of-range offsets
+return an empty page with the actual total. Page rows retain native currency,
+exact integer-string quantities and amounts, nullable balance/check date,
+archive status, quote/cost basis and dated FX/quote sources. Missing balance
+or provenance is explicitly null. Totals never depend on which page is read.
+`open-account`, `open-holding` and `open-asset-tool` commands require a current
+owner action and `read-portfolio`. The former validate current object identity;
+the latter opens only a declared native asset utility (statement import,
+archived accounts, closed holdings, prices and rates, history or snapshots).
+It does not write records or read files automatically.
+
+`portfolio-history` requires the independent default-off
+`read-portfolio-history` grant and `inputs.portfolio_history_days` (1–366
+inclusive calendar days); widening the declaration requires fresh approval.
+An individual query is at most 90 days within that window, intersected with
+Review dates. Its typed response returns every requested date with
+`basis: "estimated"`, `currency: "CNY"`, `net_minor` as an exact integer
+string on complete valuations and null on `missing-fx` or `unavailable` days.
+Missing currencies are explicit. The native calculation uses the complete
+ledger, dated quotes and rates available on each day; dates before the first
+record are unavailable, not zero. The query uses stored observations and does
+not start market-data retrieval. Recalculated estimates remain separate from
+immutable recorded valuation snapshots, accessible through the native tool.
 The `health` query requires `read-health-series` and the declared inclusive
 health series window. It accepts at most 31 requested days inside the grant and
 selected Review interval, returns `{from,to,series}` with the same validated
@@ -268,8 +291,10 @@ cheap read path, not a parallel compatibility runtime.
 
 The bundled `budget-spending` TypeScript package demonstrates query results,
 period changes and budget proposals on an extension page or selected Review tab;
-`asset-overview` demonstrates native portfolio valuation and payload-bound detail
-navigation on the selected Assets tab. Both native pages remain available.
+`asset-overview` composes paginated accounts and holdings, a declared history
+feature page, native detail and maintenance navigation on the selected Assets
+tab. Independent page offsets and history period use transient state. Both
+native tabs remain available; the portfolio maintenance/detail UI remains native.
 The installable `health-overview` package exercises date-scoped health queries
 a user-entered weight proposal, and a declared day detail page using a fresh
 query. It uses TSX components and transient period/form state; it does not

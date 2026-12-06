@@ -58,6 +58,13 @@ fn retains_grant(old: &Manifest, new: &Manifest, permission: Permission) -> bool
             .draft_kinds
             .iter()
             .all(|kind| old.draft_kinds.contains(kind)),
+        Permission::ReadPortfolioHistory => match (
+            old.inputs.portfolio_history_days,
+            new.inputs.portfolio_history_days,
+        ) {
+            (Some(old), Some(new)) => new <= old,
+            _ => false,
+        },
         Permission::ReadHealthSeries => match (&old.inputs.health, &new.inputs.health) {
             (Some(old), Some(new)) => {
                 new.days <= old.days && new.series.iter().all(|kind| old.series.contains(kind))
@@ -542,6 +549,31 @@ pub async fn commit_with_pairs<T>(
 mod tests {
     use super::*;
     use navi_extensions::DraftKind;
+
+    #[test]
+    fn extending_portfolio_history_requires_a_fresh_grant() {
+        let narrow = Manifest::parse(r#"{"id":"history","name":"History","version":"1","api":"2","slots":["extension-page"],"permissions":["read-portfolio-history"],"inputs":{"portfolio_history_days":30}}"#).unwrap();
+        let mut wide = narrow.clone();
+        wide.inputs.portfolio_history_days = Some(90);
+        assert!(!super::super::default_install_grant(
+            Permission::ReadPortfolioHistory
+        ));
+        assert!(retains_grant(
+            &narrow,
+            &narrow,
+            Permission::ReadPortfolioHistory
+        ));
+        assert!(!retains_grant(
+            &narrow,
+            &wide,
+            Permission::ReadPortfolioHistory
+        ));
+        assert!(retains_grant(
+            &wide,
+            &narrow,
+            Permission::ReadPortfolioHistory
+        ));
+    }
 
     #[test]
     fn widening_or_changing_record_draft_kinds_requires_a_fresh_grant() {

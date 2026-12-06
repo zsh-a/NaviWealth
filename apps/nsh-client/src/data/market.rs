@@ -65,6 +65,20 @@ fn publish_quotes(quotes: Vec<MarketQuote>) {
     }
 }
 
+/// Saved quote provenance may change without changing its amount or date.
+/// Publish this revision with the committed finance/market snapshots so
+/// consumers cannot retain the old provider label on an equal-price edit.
+#[derive(Clone, Default, PartialEq, Eq)]
+struct PriceProvenance(u64);
+
+pub(crate) fn price_provenance_revision() -> u64 {
+    global::<PriceProvenance>().get().0
+}
+
+pub(super) fn provenance_changed() {
+    global::<PriceProvenance>().update(|revision| revision.0 = revision.0.wrapping_add(1));
+}
+
 /// Resolve visible price labels from one set of bindings and sampled quotes per list.
 pub struct PriceSources {
     bindings: Vec<catalog::SecurityBinding>,
@@ -83,6 +97,7 @@ pub enum PriceSource {
 
 impl PriceSources {
     pub fn current() -> Self {
+        price_provenance_revision();
         Self {
             bindings: super::catalog::bindings(),
             quotes: global::<Quotes>().with(|s| s.0.clone()),
@@ -133,7 +148,10 @@ pub fn load() -> Result<(), String> {
     let quotes = db::with(market::load)
         .ok_or("database unavailable")?
         .map_err(|e| e.to_string())?;
-    publish_quotes(quotes);
+    batch(|| {
+        publish_quotes(quotes);
+        provenance_changed();
+    });
     fx::reset();
     set_quote_refresh(QuoteRefresh::Idle);
     automatic::invalidate();
@@ -162,6 +180,7 @@ pub(crate) fn reload_prices() -> Result<(), String> {
     batch(|| {
         publish_quotes(quotes);
         finance::publish_prices(book, rates);
+        provenance_changed();
     });
     Ok(())
 }

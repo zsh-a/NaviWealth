@@ -282,8 +282,9 @@ connectivity, credentials, storage, model transport and backup.
   accepted. Current support includes scoped read snapshots, interactive typed
   Query/Command effects and private JSON storage, through one typed
   `handle(request)` entry for executable contributions. Current effects query
-  exact CNY spending, current portfolio valuation and scoped health series,
-  open native account or holding details and declared same-package pages, and
+  exact CNY spending, paged current portfolio valuation, separately granted
+  dated portfolio estimates and scoped health series, open native account or
+  holding details, asset maintenance and declared same-package pages, and
   prepare ordinary record review batches of declared kinds. The target platform also
   permits broader domain queries and draft commands, structured private
   tables and migrations, general foreground events, service composition,

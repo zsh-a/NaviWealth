@@ -425,7 +425,7 @@ fn extension_flow() -> Option<AnyElement> {
                                     "Current portfolio and account balances",
                                     "当前资产与账户余额",
                                 ),
-                                Permission::ProposeRecords => {
+                                Permission::ReadPortfolioHistory | Permission::ProposeRecords => {
                                     return crate::pages::extensions_page::permission_description(
                                         e.manifest(),
                                         *p,

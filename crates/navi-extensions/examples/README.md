@@ -41,10 +41,15 @@ sample contracts exercise the interactive protocol without live device data.
 `read-portfolio`. Its complete CNY portfolio totals come from the native
 valuation service; missing exchange rates explicitly exclude the affected
 currencies from those totals, and cost-based holding values are labeled.
-Accounts and holdings retain their native currencies, with up to eight of
-each shown alongside the full count. Tapping a visible account or holding
-opens its native detail through a host-validated button identity and payload.
-The extension stores no portfolio data and is a selectable Assets provider.
+Accounts and holdings retain their native currencies and dated sources. The
+two lists have independent eight-row pages, with complete totals and previous/next
+navigation; a missing opening balance is not a zero balance. Tapping a visible
+account or holding opens its native detail. Native import, archived accounts,
+closed holdings, prices/rates and valuation history/snapshots remain available
+from the extension. The declared history page separately requires
+`read-portfolio-history` and renders 7, 30 or 90 days of recalculated estimates
+with explicit gaps, not immutable snapshots. The TSX extension stores no
+portfolio data and is a selectable Assets provider.
 
 ## Health observation example
 
