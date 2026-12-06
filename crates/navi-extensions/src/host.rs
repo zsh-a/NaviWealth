@@ -706,7 +706,7 @@ fn run(
         .check_interaction(event)
         .map_err(ExtError::InvalidOutput)?;
     outputs
-        .check_view_context(&inputs)
+        .check_view_context(manifest, &inputs)
         .map_err(ExtError::InvalidOutput)?;
     outputs
         .check_control_bindings(&inputs)
@@ -887,7 +887,12 @@ fn filtered_inputs(
         serde_json::to_value(&*inputs).map_err(|e| ExtError::InvalidOutput(e.to_string()))?;
     let reveal_id = match &inputs.scope {
         Scope::Holding { .. } => holding,
-        Scope::Account { .. } | Scope::Record { .. } => {
+        Scope::Account { .. } => {
+            (granted.contains(&Permission::ReadPortfolio)
+                && granted.contains(&Permission::ReadAccountDetails))
+                || (finance && inputs.transactions.as_ref().is_some_and(|t| !t.is_empty()))
+        }
+        Scope::Record { .. } => {
             finance && inputs.transactions.as_ref().is_some_and(|t| !t.is_empty())
         }
         Scope::Meal { .. } | Scope::Body { .. } | Scope::Garmin { .. } | Scope::Event { .. } => {
@@ -1285,6 +1290,132 @@ mod tests {
         io::Txn,
         view::{Slot, View},
     };
+
+    #[test]
+    fn account_detail_reader_gets_only_granted_scope_identity_and_exact_query() {
+        use serde_json::json;
+        let wire = json!({
+            "manifest":{"id":"account-reader","name":"Account reader","version":"1","api":"2","slots":["account-details"],"permissions":["read-portfolio","read-account-details"]},
+            "script":r#"
+                function handle({slot,api}) {
+                    let raw=false;
+                    try { api.query.transactions(); raw=true; } catch {}
+                    if(raw) throw new Error("raw transactions leaked");
+                    if(api.can('read-portfolio')&&api.can('read-account-details'))
+                        return {effect:{type:'query',id:'account',query:{type:'account-detail',id:api.scope.id,transactions:{offset:0,limit:1},checks:{offset:0,limit:1}}}};
+                    return {views:[{slot,view:{type:'text',text:api.scope.id||'hidden'}}]};
+                }"#,
+            "samples":[{"slot":"account-details","inputs":{"today":"2026-12-06","scope":{"type":"account","id":"资产:银行卡"},"storage":{}},"expected":{"effect":{"type":"query","id":"account","query":{"type":"account-detail","id":"资产:银行卡","transactions":{"offset":0,"limit":1},"checks":{"offset":0,"limit":1}}}}}]
+        });
+        let package = Package::parse(wire.to_string().as_bytes()).unwrap();
+        let host = Host::start(Limits::default());
+        let manifest = package.manifest.clone();
+        host.activate(package).wait().unwrap().unwrap();
+        let grants = [Permission::ReadPortfolio, Permission::ReadAccountDetails];
+        let inputs = Inputs {
+            today: "2026-12-06".into(),
+            scope: Scope::Account {
+                id: "资产:银行卡".into(),
+            },
+            transactions: Some(vec![Txn {
+                day: "2026-12-06".into(),
+                payee: "private".into(),
+                minor: -10,
+                account: Some("资产:银行卡".into()),
+                id: Some("txn".into()),
+            }]),
+            ..Default::default()
+        };
+        let output = host
+            .run(
+                "account-reader",
+                Slot::AccountDetails,
+                inputs.clone(),
+                &grants,
+            )
+            .wait()
+            .unwrap()
+            .unwrap();
+        assert!(
+            matches!(output.effect,Some(crate::Effect::Query{query:crate::Query::AccountDetail{id,..},..}) if id=="资产:银行卡")
+        );
+        for denied in [&[][..], &grants[..1], &grants[1..]] {
+            let output = host
+                .run(
+                    "account-reader",
+                    Slot::AccountDetails,
+                    inputs.clone(),
+                    denied,
+                )
+                .wait()
+                .unwrap()
+                .unwrap();
+            assert!(output.effect.is_none());
+            assert_eq!(
+                output.views[0].view,
+                View::Text {
+                    text: "hidden".into()
+                }
+            );
+        }
+        let invalid = run(
+            &manifest,
+            "function handle() {return {effect:{type:'query',id:'account',query:{type:'account-detail',id:'资产:另一账户',transactions:{offset:0,limit:1},checks:{offset:0,limit:1}}}};}",
+            Invocation {
+                slot: Slot::AccountDetails,
+                event: None,
+            },
+            inputs,
+            &grants,
+            None,
+            Limits::default(),
+        );
+        assert!(matches!(invalid, Err(ExtError::InvalidOutput(_))));
+    }
+
+    #[test]
+    fn account_contributions_preview_and_runtime_keep_exact_feature_scope() {
+        let wire = serde_json::json!({
+            "manifest":crate::account_detail::tests::manifest(),
+            "script":"function handle({slot,api}) {if(api.scope.type==='feature'||api.state.force)return {views:[{slot,view:{type:'account-contributions'}}]};return {};}",
+            "samples":[{"slot":"extension-page","inputs":{"today":"2026-12-06","scope":{"type":"feature","route":"account","params":{"id":"资产:银行卡"}},"storage":{}},"expected":{"views":[{"slot":"extension-page","view":{"type":"account-contributions"}}]}}]
+        });
+        let pkg = Package::parse(wire.to_string().as_bytes()).unwrap();
+        let mut invalid = wire.clone();
+        invalid["samples"][0]["inputs"]["scope"] =
+            serde_json::json!({"type":"feature","route":"other","params":{"id":"资产:银行卡"}});
+        assert!(Package::parse(invalid.to_string().as_bytes()).is_err());
+        let host = Host::start(Limits::default());
+        let preview = host.check(pkg.clone()).wait().unwrap().unwrap();
+        assert!(preview.previews().contains(&pkg.samples[0].expected));
+        let input = pkg.samples[0].inputs.clone();
+        host.activate(pkg).wait().unwrap().unwrap();
+        let grants = [Permission::ReadPortfolio, Permission::ReadAccountDetails];
+        let output = host
+            .run_scoped("asset", Slot::ExtensionPage, input, &grants, &[])
+            .wait()
+            .unwrap()
+            .unwrap();
+        assert!(matches!(
+            output.views[0].view,
+            View::AccountContributions {}
+        ));
+        let invalid = Inputs {
+            today: "2026-12-06".into(),
+            scope: Scope::Page,
+            state: serde_json::json!({"force":true})
+                .as_object()
+                .unwrap()
+                .clone(),
+            ..Default::default()
+        };
+        assert!(matches!(
+            host.run_scoped("asset", Slot::ExtensionPage, invalid, &grants, &[])
+                .wait()
+                .unwrap(),
+            Err(ExtError::InvalidOutput(_))
+        ));
+    }
 
     #[test]
     fn today_contributions_preview_is_inert_and_runtime_rejects_other_tab() {

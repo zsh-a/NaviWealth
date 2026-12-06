@@ -87,6 +87,11 @@ pub enum Route {
     /// An own financial account.
     Account(String),
     AccountCheck(String),
+    #[cfg(feature = "extensions")]
+    AccountTask {
+        id: String,
+        task: AccountTask,
+    },
     ArchivedAccounts,
     Holding(String),
     AssetHistory {
@@ -109,6 +114,15 @@ pub enum Route {
         category: Option<String>,
         currency: navi_finance::currency::Currency,
     },
+}
+
+/// Native editor workflow opened from a selected account detail provider.
+#[cfg(feature = "extensions")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AccountTask {
+    CheckBalance,
+    BackfillOpening,
+    EditAccount,
 }
 
 /// The home's tabs.
@@ -199,6 +213,15 @@ pub fn open() -> Vec<Route> {
 
 /// Opens `route`; a second press while it is open opens nothing more.
 pub fn push(route: Route) {
+    #[cfg(feature = "extensions")]
+    if let Route::Account(id) = route {
+        open_account(id);
+        return;
+    }
+    push_native(route);
+}
+
+fn push_native(route: Route) {
     routes().update(|routes| {
         if !routes.0.contains(&route) {
             routes.0.push(route);
@@ -338,6 +361,91 @@ pub fn open_records_day(day: Day, filter: RecordsFocus) {
         }
     }
     push(Route::RecordsDay { day, filter });
+}
+
+/// Resolve the selected Assets provider's exact account entry. System
+/// editors and explicit native recovery bypass this semantic dispatch.
+#[cfg(feature = "extensions")]
+fn open_account(id: String) {
+    use crate::data::extensions;
+    use navi_extensions::{EntryPointKind, PageTab, Permission, RouteParam};
+    let provider = extensions::tab_provider::available(PageTab::Assets)
+        .and_then(|provider| extensions::get(&provider))
+        .filter(|ext| {
+            ext.granted.contains(&Permission::ReadPortfolio)
+                && ext.granted.contains(&Permission::ReadAccountDetails)
+        })
+        .and_then(|ext| {
+            let manifest = ext.manifest();
+            Some((
+                manifest.id.clone(),
+                manifest
+                    .entry_point(EntryPointKind::AccountDetail)?
+                    .to_owned(),
+            ))
+        });
+    if let Some((extension, route)) = provider {
+        let params =
+            std::collections::BTreeMap::from([("id".into(), RouteParam::Text(id.clone()))]);
+        let feature = Route::ExtensionFeature {
+            extension: extension.clone(),
+            route: route.clone(),
+            params: params.clone(),
+        };
+        if open().contains(&feature) || open_extension_page(&extension, &route, &params).is_ok() {
+            return;
+        }
+    }
+    open_native_account(id);
+}
+
+#[cfg(feature = "extensions")]
+pub fn open_native_account(id: String) {
+    push_native(Route::Account(id));
+}
+
+/// The existing native editor can rename the account. Retarget the exact
+/// originating semantic page only after its saved identity changes.
+#[cfg(feature = "extensions")]
+pub(crate) fn finish_account_task(old: &str, new: &str) {
+    use navi_extensions::{EntryPointKind, RouteParam};
+    let stack = open();
+    if !matches!(stack.last(), Some(Route::AccountTask { id, .. }) if id == old) {
+        return;
+    }
+    let replacement = if old != new {
+        match stack.iter().rev().nth(1) {
+            Some(Route::ExtensionFeature {
+                extension,
+                route,
+                params,
+            }) if params.get("id") == Some(&RouteParam::Text(old.into()))
+                && crate::data::extensions::get(extension).is_some_and(|ext| {
+                    ext.manifest().entry_point(EntryPointKind::AccountDetail)
+                        == Some(route.as_str())
+                }) =>
+            {
+                let mut params = params.clone();
+                params.insert("id".into(), RouteParam::Text(new.into()));
+                Some(Route::ExtensionFeature {
+                    extension: extension.clone(),
+                    route: route.clone(),
+                    params,
+                })
+            }
+            _ => None,
+        }
+    } else {
+        None
+    };
+    routes().update(|routes| {
+        routes.0.pop();
+        if let Some(replacement) = replacement
+            && let Some(parent) = routes.0.last_mut()
+        {
+            *parent = replacement;
+        }
+    });
 }
 
 /// Closes the top page.

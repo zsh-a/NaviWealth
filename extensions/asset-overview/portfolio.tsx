@@ -2,6 +2,7 @@ import { formatNativeAmount } from "../sdk/format";
 // biome-ignore lint/correctness/noUnusedImports: NSH transforms native JSX into NaviUI.h calls.
 import * as NaviUI from "../sdk/ui";
 import { AllocationOverview } from "./allocation";
+import { signedNativeAmount } from "./format";
 
 type Account = NaviExtension.PortfolioAccount;
 type Holding = NaviExtension.PortfolioHolding;
@@ -116,10 +117,6 @@ function Subtotal({
     </stack>
   );
 }
-function signedAmount(minor: string, currency: string): string {
-  const amount = formatNativeAmount(minor, currency);
-  return BigInt(minor) > 0n ? `${currency} +${amount.slice(currency.length + 1)}` : amount;
-}
 function Unrealized({ data }: { data: Portfolio }): JSX.Element {
   const { minor, unavailable_count: unavailable } = data.unrealized;
   return (
@@ -128,7 +125,7 @@ function Unrealized({ data }: { data: Portfolio }): JSX.Element {
         items={[
           {
             title: unavailable > 0 ? "已知未实现盈亏" : "未实现盈亏",
-            value: minor === null ? "—" : signedAmount(minor, "CNY"),
+            value: minor === null ? "—" : signedNativeAmount(minor, "CNY"),
           },
         ]}
       />
@@ -212,7 +209,7 @@ function HoldingRow({ row, index }: { row: Holding; index: number }): JSX.Elemen
             value:
               row.unrealized_minor === null
                 ? "—"
-                : signedAmount(row.unrealized_minor, row.currency),
+                : signedNativeAmount(row.unrealized_minor, row.currency),
           },
         ]}
       />

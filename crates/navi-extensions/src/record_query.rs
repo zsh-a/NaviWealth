@@ -302,7 +302,7 @@ fn provenance(value: Option<&str>) -> bool {
 
 /// Canonical own account identity. Category and equity postings are not
 /// part of this projection; the native domain determines the rows.
-fn own_account(value: &str, currency: &str) -> bool {
+pub(crate) fn own_account(value: &str, currency: &str) -> bool {
     if !identity(value) {
         return false;
     }

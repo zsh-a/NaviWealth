@@ -64,6 +64,9 @@ mod enabled {
                 "Read current portfolio (account balances and holdings)",
                 "读取当前资产（账户余额与持仓）",
             ),
+            Permission::ReadAccountDetails => {
+                copy("Read selected account details", "读取所选账户详情")
+            }
             Permission::ReadPortfolioHistory => {
                 copy("Read estimated portfolio history", "读取历史资产估值")
             }
@@ -313,6 +316,16 @@ mod enabled {
 
     /// Disclose the actual requested window and categories, not just the grant name.
     pub(crate) fn permission_description(manifest: &Manifest, p: Permission) -> String {
+        if p == Permission::ReadAccountDetails {
+            return format!(
+                "{}\n{}",
+                permission_label(p),
+                copy(
+                    "Selected account only: opening and current balance, 30-day trend, complete paged transaction amounts, titles and note excerpts, balance-check history and correction identities. Native edit and recording require your tap.",
+                    "仅所选账户：期初及当前余额、30 天趋势、完整分页流水金额、名称和备注摘要、核对历史及关联凭证标识。编辑与记录须你点击。",
+                )
+            );
+        }
         if p == Permission::ReadToday {
             return format!(
                 "{}\n{}",

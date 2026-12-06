@@ -5,7 +5,7 @@ use crate::{
     ui::{
         Btn, Type, Typo, account_purpose, color,
         field::{field, note, text_input},
-        sheet::{fitted_task_sheet, initial_focus, retained},
+        sheet::{fitted_task_sheet, initial_focus, retained_after_close},
         surface::row_button,
         toast::show_toast,
     },
@@ -126,7 +126,15 @@ fn guarded(
 /// Edit the name and purpose of an existing account. Its accounting side and
 /// currency are fixed; opening and reconciliation use the balance sheet.
 pub fn account_editor(open: Signal<bool>, own: Signal<Account>) -> impl IntoElement {
-    retained(
+    account_editor_after_close(open, own, || {})
+}
+
+pub(super) fn account_editor_after_close(
+    open: Signal<bool>,
+    own: Signal<Account>,
+    after_close: impl Fn() + 'static,
+) -> impl IntoElement {
+    retained_after_close(
         move || open.get().then_some(()),
         move |_| {
             crate::ui::toast::clear_notice();
@@ -332,6 +340,7 @@ pub fn account_editor(open: Signal<bool>, own: Signal<Account>) -> impl IntoElem
                 fitted_task_sheet(move || open.get(), close, header, body, actions).into_element()
             })
         },
+        after_close,
     )
 }
 
@@ -347,7 +356,16 @@ pub fn balance_editor(
     own: Signal<Account>,
     opening: Signal<bool>,
 ) -> impl IntoElement {
-    retained(
+    balance_editor_after_close(open, own, opening, || {})
+}
+
+pub(super) fn balance_editor_after_close(
+    open: Signal<bool>,
+    own: Signal<Account>,
+    opening: Signal<bool>,
+    after_close: impl Fn() + 'static,
+) -> impl IntoElement {
+    retained_after_close(
         move || open.get().then_some(()),
         move |_| {
             untracked(move || {
@@ -370,11 +388,17 @@ pub fn balance_editor(
                 if let Some(actual) = crate::preview::balance_value() {
                     value.set(money::format(actual));
                     let a = own.get_untracked();
-                    preview.set(Some(Preview {
-                        day: latest,
-                        book: journal::balance_on(&finance::transactions(), &a, latest.0),
-                        actual,
-                    }));
+                    if let Ok(book) = journal::balance_on_checked(
+                        &*finance::transactions_snapshot(),
+                        &a,
+                        latest.0,
+                    ) {
+                        preview.set(Some(Preview {
+                            day: latest,
+                            book,
+                            actual,
+                        }));
+                    }
                 }
                 let error = signal(None::<String>);
                 let discard = guarded_close(open, move || !value.get_untracked().trim().is_empty());
@@ -564,9 +588,17 @@ pub fn balance_editor(
                                     error.set(Some(s().error_transaction_date.into()));
                                     return;
                                 }
-                                let book =
-                                    journal::balance_on(&finance::transactions(), &a, selected.0);
-                                if actual.checked_sub(book).is_none_or(|d| d == i64::MIN) {
+                                let Ok(book) = journal::balance_on_checked(
+                                    &*finance::transactions_snapshot(),
+                                    &a,
+                                    selected.0,
+                                ) else {
+                                    error.set(Some(amount_error().into()));
+                                    return;
+                                };
+                                if (a.kind() == AccountKind::Liabilities && book == i64::MIN)
+                                    || actual.checked_sub(book).is_none_or(|d| d == i64::MIN)
+                                {
                                     error.set(Some(amount_error().into()));
                                     return;
                                 }
@@ -590,6 +622,7 @@ pub fn balance_editor(
                 .into_element()
             })
         },
+        after_close,
     )
 }
 

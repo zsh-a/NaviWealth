@@ -29,6 +29,8 @@ pub enum Permission {
     ProposeRecords,
     /// Read the owner's current portfolio and open its native object details.
     ReadPortfolio,
+    /// Read the exact selected account, including native transaction/check history.
+    ReadAccountDetails,
     /// Read bounded estimated portfolio history on civil dates.
     ReadPortfolioHistory,
     /// Read explicitly declared native record kinds within the granted dates.
@@ -77,6 +79,7 @@ impl Permission {
             Self::ReadFinance => "read-finance",
             Self::ProposeRecords => "propose-records",
             Self::ReadPortfolio => "read-portfolio",
+            Self::ReadAccountDetails => "read-account-details",
             Self::ReadPortfolioHistory => "read-portfolio-history",
             Self::ReadRecords => "read-records",
             Self::ReadReview => "read-review",
@@ -309,6 +312,7 @@ impl RouteSpec {
 #[serde(rename_all = "kebab-case")]
 pub enum EntryPointKind {
     RecordsDay,
+    AccountDetail,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -749,6 +753,20 @@ impl Manifest {
                 ));
             }
             match entry.kind {
+                EntryPointKind::AccountDetail => {
+                    let route = m.routes.iter().find(|route| route.id == entry.route);
+                    let valid = m.page_tab == Some(PageTab::Assets)
+                        && m.slots.contains(&Slot::ExtensionPage)
+                        && m.permissions.contains(&Permission::ReadPortfolio)
+                        && m.permissions.contains(&Permission::ReadAccountDetails)
+                        && route.is_some_and(|route| {
+                            route.params.len() == 1
+                                && route.params.get("id") == Some(&RouteParamKind::Text)
+                        });
+                    if !valid {
+                        return Err(ManifestError::Invalid("account-detail entry requires Assets tab, both account read grants and exact id route".into()));
+                    }
+                }
                 EntryPointKind::RecordsDay => {
                     let route = m.routes.iter().find(|route| route.id == entry.route);
                     let valid = m.page_tab == Some(PageTab::Records)
@@ -770,6 +788,13 @@ impl Manifest {
                     }
                 }
             }
+        }
+        if m.permissions.contains(&Permission::ReadAccountDetails)
+            && (!m.permissions.contains(&Permission::ReadPortfolio)
+                || (!m.slots.contains(&Slot::AccountDetails)
+                    && m.entry_point(EntryPointKind::AccountDetail).is_none()))
+        {
+            return Err(ManifestError::Invalid("read-account-details requires read-portfolio and an exact account detail contribution or semantic entry".into()));
         }
         if m.permissions.contains(&Permission::ProposeRecords) == m.draft_kinds.is_empty()
             || m.draft_kinds
@@ -805,6 +830,36 @@ mod tests {
 
     const OK: &str = r#"{"id":"subs","name":"订阅追踪","version":"1.0.0","api":"2","slots":["today-cards"],
         "inputs":{"transactions_days":90},"permissions":["read-finance","publish-facts"]}"#;
+
+    #[test]
+    fn semantic_account_entry_requires_assets_route_and_both_permissions() {
+        use serde_json::{Value, json};
+        let wire = json!({"api":"2","id":"accounts","name":"Accounts","version":"1","slots":["extension-page"],"page_tab":"assets","permissions":["read-portfolio","read-account-details"],
+            "routes":[{"id":"account","title":"Account","params":{"id":"text"}}],"entry_points":[{"kind":"account-detail","route":"account"}]});
+        let manifest = Manifest::parse(&wire.to_string()).unwrap();
+        assert_eq!(
+            manifest.entry_point(EntryPointKind::AccountDetail),
+            Some("account")
+        );
+        for (pointer, bad) in [
+            ("/page_tab", json!("records")),
+            ("/page_tab", Value::Null),
+            ("/permissions", json!(["read-portfolio"])),
+            ("/permissions", json!(["read-account-details"])),
+            ("/routes/0/params", json!({"id":"day"})),
+            ("/routes/0/params", json!({"id":"text","extra":"text"})),
+            ("/entry_points/0/route", json!("unknown")),
+        ] {
+            let mut changed = wire.clone();
+            *changed.pointer_mut(pointer).unwrap() = bad;
+            assert!(Manifest::parse(&changed.to_string()).is_err(), "{pointer}");
+        }
+        let mut no_entry = wire;
+        no_entry["entry_points"] = json!([]);
+        assert!(Manifest::parse(&no_entry.to_string()).is_err());
+        no_entry["slots"] = json!(["account-details", "extension-page"]);
+        assert!(Manifest::parse(&no_entry.to_string()).is_ok());
+    }
 
     #[test]
     fn semantic_records_day_entry_requires_exact_tab_route_and_confirmed_grant() {

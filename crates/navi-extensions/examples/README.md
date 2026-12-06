@@ -46,8 +46,13 @@ cash accounts, holdings and liabilities have independent eight-row pages,
 complete group totals and previous/next navigation; an unobserved opening
 balance is not zero. The allocation page switches type/currency and pages
 exact positive convertible members; liabilities and missing FX are excluded
-from shares. Native quote-only gain remains distinct from cost fallback. Tapping a visible
-account or holding opens its native detail. Native unsent asset entry, import, archived accounts,
+from shares. Native quote-only gain remains distinct from cost fallback.
+Tapping an account opens the selected semantic account page when the
+independent `read-account-details` grant is approved; otherwise it opens
+native recovery. Account balance trends, dated check/transaction pages and
+independently mounted account contributions are extension-owned; the native
+editors and original receipt workflows remain authoritative. Holdings still
+open their native detail. Native unsent asset entry, import, archived accounts,
 closed holdings, prices/rates and valuation history/snapshots remain available
 from the extension. The declared history page separately requires
 `read-portfolio-history` and renders 7, 30 or 90 days of recalculated estimates

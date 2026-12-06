@@ -516,6 +516,55 @@ fn today_contributions(mount: Option<&controls::Mount>) -> AnyElement {
     .into_element()
 }
 
+/// Preserve native account contributions at the exact semantic object.
+fn account_contributions(mount: Option<&controls::Mount>) -> AnyElement {
+    use navi_extensions::{EntryPointKind, RouteParam};
+    let Some(parent) = mount else {
+        return text(crate::i18n::catalog::copy(
+            "Enabled account contributions appear here for the selected account.",
+            "已启用的账户贡献将在此显示所选账户的内容。",
+        ))
+        .typo(Type::Body)
+        .text_color(color::BODY)
+        .into_element();
+    };
+    let (Some(owner), Scope::Feature { route, params }) =
+        (parent.action_owner.clone(), &parent.scope)
+    else {
+        return view().into_element();
+    };
+    let Some(RouteParam::Text(account)) = params.get("id") else {
+        return view().into_element();
+    };
+    let account = account.clone();
+    let route = route.clone();
+    let id = parent.id.clone();
+    let ticket = parent.ticket;
+    let scope = parent.scope.clone();
+    let slot = parent.slot;
+    let active = move || {
+        slot == Slot::ExtensionPage
+            && owner.visible(&scope)
+            && extensions::accepted_ticket(&id, slot, &scope) == Some(ticket)
+            && extensions::get(&id).is_some_and(|ext| {
+                ext.enabled
+                    && ext.ready
+                    && ext.granted.contains(&Permission::ReadPortfolio)
+                    && ext.granted.contains(&Permission::ReadAccountDetails)
+                    && ext.manifest().entry_point(EntryPointKind::AccountDetail)
+                        == Some(route.as_str())
+            })
+    };
+    tracked_slot(
+        Slot::AccountDetails,
+        move || Scope::Account {
+            id: account.clone(),
+        },
+        None,
+        active,
+    )
+}
+
 fn render_inner(node: &Node, mount: Option<&controls::Mount>) -> AnyElement {
     match node {
         Node::Card { title, children } => view()
@@ -740,6 +789,7 @@ fn render_inner(node: &Node, mount: Option<&controls::Mount>) -> AnyElement {
         } => charts::flow(label, unit, columns, links, *currency),
         Node::ReviewContributions { selection } => review_contributions(*selection, mount),
         Node::TodayContributions {} => today_contributions(mount),
+        Node::AccountContributions {} => account_contributions(mount),
         Node::Text { text: t } => text(t.clone())
             .typo(Type::Body)
             .text_color(color::BODY)

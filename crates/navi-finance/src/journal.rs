@@ -332,6 +332,24 @@ pub fn own_balances_checked<'a>(
         .collect()
 }
 
+/// The exact end-of-day book balance for native confirmation and receipts.
+/// Keep intermediate transaction splits wide, then refuse a balance outside
+/// the native Minor range instead of clipping it.
+pub fn balance_on_checked<'a>(
+    transactions: impl IntoIterator<Item = &'a Transaction>,
+    account: &Account,
+    day: Date,
+) -> Result<Minor, std::num::TryFromIntError> {
+    let sum: i128 = transactions
+        .into_iter()
+        .filter(|t| t.at.date() <= day)
+        .flat_map(|t| &t.postings)
+        .filter(|p| &p.account == account)
+        .map(|p| i128::from(p.amount))
+        .sum();
+    Minor::try_from(sum)
+}
+
 /// `account`'s balance at the end of `day`.
 pub fn balance_on<'a>(
     transactions: impl IntoIterator<Item = &'a Transaction>,

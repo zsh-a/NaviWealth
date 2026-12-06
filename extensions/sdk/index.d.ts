@@ -30,6 +30,7 @@ declare namespace NaviExtension {
     | "assistant-tools"
     | "propose-records"
     | "read-portfolio"
+    | "read-account-details"
     | "read-portfolio-history"
     | "read-records"
     | "observe-events"
@@ -203,6 +204,7 @@ declare namespace NaviExtension {
     "today-summary": TodaySummary;
     portfolio: PortfolioSummary;
     "portfolio-allocation": PortfolioAllocationResult;
+    "account-detail": AccountDetailResult;
     "portfolio-history": PortfolioHistory;
     health: HealthSummary;
     records: RecordsResult;
@@ -263,6 +265,7 @@ declare namespace NaviExtension {
         page: PageRequest;
       }
     | { type: "portfolio-history"; from: string; to: string }
+    | { type: "account-detail"; id: string; transactions: PageRequest; checks: PageRequest }
     | { type: "health"; from: string; to: string }
     | { type: "review-summary"; selection: ReviewSelection }
     | { type: "review-body-detail"; selection: ReviewSelection; days: 30 | 90 }
@@ -377,6 +380,7 @@ declare namespace NaviExtension {
     | { type: "today-action"; target: TodayAction }
     | { type: "propose-records"; records: RecordProposal[] }
     | { type: "open-account"; id: string }
+    | { type: "account-action"; id: string; target: AccountActionTarget }
     | { type: "open-holding"; id: string }
     | { type: "open-page"; route: string; params: RouteParams }
     | { type: "open-asset-tool"; tool: AssetTool }
@@ -767,6 +771,40 @@ declare namespace NaviExtension {
     fx_day: string | null;
     fx_source: string | null;
   };
+  type AccountPurpose = "cash" | "bank" | "wallet" | "brokerage" | "credit" | "loan";
+  type AccountTransactionRow = {
+    id: string;
+    day: string;
+    time: string;
+    title: string;
+    note: string;
+    minor: string;
+  };
+  type AccountCheckCorrection = { id: string; day: string; minor: string };
+  type AccountCheckRow = {
+    id: string;
+    day: string;
+    checked_at: string;
+    actual_minor: string;
+  } & (
+    | { status: "matched" | "unavailable"; correction: null }
+    | { status: "adjusted"; correction: AccountCheckCorrection }
+  );
+  /** Exact native-currency ledger/check evidence scoped to the account route. */
+  type AccountDetailResult = {
+    day: string;
+    account: PortfolioAccount;
+    purpose: AccountPurpose | null;
+    opening: { day: string; minor: string } | null;
+    change_30d_minor: string | null;
+    trend: { day: string; minor: string | null }[];
+    can_backfill: boolean;
+    transactions: Page<AccountTransactionRow>;
+    checks: Page<AccountCheckRow>;
+  };
+  type AccountActionTarget =
+    | { type: "check-balance" | "backfill-opening" | "edit-account" | "record" | "native-detail" }
+    | { type: "open-transaction"; id: string; day: string };
   type PortfolioHolding = {
     id: string;
     name: string;
@@ -1096,6 +1134,8 @@ declare namespace NaviExtension {
     | { type: "review-contributions"; selection: ReviewSelection }
     /** Native Today quick log, cards and suggestions, with each contributor’s own grant. */
     | { type: "today-contributions" }
+    /** Native account-detail contribution mount bound to this route identity. */
+    | { type: "account-contributions" }
     | { type: "button"; label: string; action: string; payload?: Json }
     | {
         type: "bars";
@@ -1316,8 +1356,8 @@ declare namespace NaviExtension {
     page_tab?: PageTab;
     /** Feature pages use extension-page views and typed route parameters. */
     routes?: FeatureRoute[];
-    /** Native semantic records-day navigation resolves to this declared route. */
-    entry_points?: { kind: "records-day"; route: string }[];
+    /** Native semantic navigation resolves to these declared typed routes. */
+    entry_points?: { kind: "records-day" | "account-detail"; route: string }[];
     private_data?: PrivateSchema;
     /** Exact event kinds tied to the separate observe-events grant. */
     subscriptions?: ForegroundEventKind[];

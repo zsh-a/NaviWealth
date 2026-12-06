@@ -88,6 +88,10 @@ pub fn shell() -> impl IntoElement {
                             Route::AccountCheck(name) => {
                                 crate::pages::assets::account_page(&name, true)
                             }
+                            #[cfg(feature = "extensions")]
+                            Route::AccountTask { id, task } => {
+                                crate::pages::assets::account_task_page(&id, task)
+                            }
                             Route::ArchivedAccounts => {
                                 crate::pages::assets::archived_accounts_page()
                             }

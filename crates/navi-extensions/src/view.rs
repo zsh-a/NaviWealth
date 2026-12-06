@@ -55,6 +55,9 @@ pub enum View {
     /// Host-rendered Today cards for independently enabled contributors.
     #[serde(rename = "today-contributions")]
     TodayContributions {},
+    /// Independent native contributions for the exact selected account.
+    #[serde(rename = "account-contributions")]
+    AccountContributions {},
     Metric {
         value: String,
         #[serde(default)]
@@ -635,6 +638,16 @@ fn sankey(columns: &[Vec<FlowNode>], links: &[FlowLink], budget: &mut usize) -> 
 }
 
 impl View {
+    pub(crate) fn account_contributions(&self) -> usize {
+        match self {
+            Self::AccountContributions {} => 1,
+            Self::Card { children, .. } | Self::Stack { children } => {
+                children.iter().map(Self::account_contributions).sum()
+            }
+            _ => 0,
+        }
+    }
+
     pub(crate) fn today_contributions(&self) -> usize {
         match self {
             Self::TodayContributions {} => 1,
@@ -759,7 +772,7 @@ impl View {
                     children_check(children, depth, budget)
                 }
                 View::Stack { children } => children_check(children, depth, budget),
-                View::TodayContributions {} => Ok(()),
+                View::TodayContributions {} | View::AccountContributions {} => Ok(()),
                 View::ReviewContributions { selection } => {
                     if selection.back > 120 {
                         return Err("invalid Review contribution selection".into());

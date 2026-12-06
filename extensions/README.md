@@ -822,6 +822,49 @@ accounts, closed holdings, prices and rates, native asset history, or net
 value snapshots. Those commands require `read-portfolio` and a direct owner
 button tap. The extension can provide the Assets tab itself.
 
+### Account detail and semantic object entry
+
+An Assets provider can declare a separate `read-account-details` grant with
+`read-portfolio` and a native account entry:
+
+```json
+"entry_points": [{ "kind": "account-detail", "route": "account" }],
+"routes": [{ "id": "account", "title": "Account detail",
+             "params": { "id": "text" } }]
+```
+
+The app resolves native account links to the selected, authorized Assets
+provider and passes the exact canonical account ID. Without the additional
+grant or a matching entry, it opens the native detail. Query only that account:
+
+```ts
+return { effect: { type: "query", id: "account", query: {
+  type: "account-detail", id: accountId,
+  transactions: { offset: transactionOffset, limit: 8 },
+  checks: { offset: checkOffset, limit: 8 },
+} } };
+```
+
+The response contains current balance and purpose, opening observation,
+exact 30-day change, 31 dated balance points with an explicit null prefix,
+backfill availability and independent complete transaction/check pages.
+Notes and titles are bounded excerpts; the original transaction and
+correction receipts remain native. A check distinguishes matched, adjusted
+and unavailable correction, including the actual observation and dated
+receipt identity. Account history is independently approved, not implicit
+in the current portfolio grant.
+
+Account actions use `{type:"account-action",id:accountId,target:{type:"check-balance"}}`
+and the same accepted owner-tap contract. Other targets are
+`backfill-opening`, `edit-account`, `record`, `native-detail` and
+`open-transaction` with exact transaction ID and date belonging to the account.
+The native editor owns confirmation, cancellation, errors and rename
+identity. Recording opens an unsent conversation, not a direct write.
+One `{type:"account-contributions"}` node mounts the independent native
+AccountDetails providers against the exact account; their contents never
+return to the parent script. A read-only account contribution can use
+`account-detail` with its own approved grants in its exact account scope.
+
 The `history` feature route independently requests `portfolio-history` with
 the separate default-off `read-portfolio-history` grant and an inclusive
 `inputs.portfolio_history_days` bound. Each request covers at most 90 days,

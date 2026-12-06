@@ -391,12 +391,32 @@ impl Outputs {
         let mut button_actions = std::collections::BTreeSet::new();
         let mut has_review_contributions = false;
         let mut today_contributions = 0usize;
+        let mut account_contributions = 0usize;
         for v in &out.views {
             if v.slot != slot || !manifest.slots.contains(&v.slot) {
                 return Err(format!("view outside current slot {:?}", v.slot));
             }
             v.view.check_with_budget(&mut budget)?;
             v.view.check_controls(slot, &mut control_keys)?;
+            account_contributions += v.view.account_contributions();
+            if account_contributions > 0
+                && (account_contributions > 1
+                    || slot != Slot::ExtensionPage
+                    || !granted.contains(&Permission::ReadPortfolio)
+                    || !manifest.permissions.contains(&Permission::ReadPortfolio)
+                    || !granted.contains(&Permission::ReadAccountDetails)
+                    || !manifest
+                        .permissions
+                        .contains(&Permission::ReadAccountDetails)
+                    || manifest
+                        .entry_point(crate::EntryPointKind::AccountDetail)
+                        .is_none())
+            {
+                return Err(
+                    "account contributions require one authorized semantic account page mount"
+                        .into(),
+                );
+            }
             today_contributions += v.view.today_contributions();
             if today_contributions > 0
                 && (today_contributions > 1
@@ -523,7 +543,23 @@ impl Outputs {
         }
         Ok(out)
     }
-    pub(crate) fn check_view_context(&self, inputs: &Inputs) -> Result<(), String> {
+    pub(crate) fn check_view_context(
+        &self,
+        manifest: &Manifest,
+        inputs: &Inputs,
+    ) -> Result<(), String> {
+        if (crate::account_detail::account_feature_id(manifest, &inputs.scope).is_none()
+            || civil(&inputs.today).is_none())
+            && self
+                .views
+                .iter()
+                .any(|view| view.view.account_contributions() > 0)
+        {
+            return Err(
+                "account contributions require exact current semantic account feature scope".into(),
+            );
+        }
+
         if (!crate::today::today_scope(&inputs.scope) || civil(&inputs.today).is_none())
             && self
                 .views
@@ -595,6 +631,105 @@ mod tests {
         Manifest::parse(
             r#"{"id":"state-test","name":"State","version":"1","api":"2","slots":["today-cards","review-sections","settings","extension-page"],"permissions":["read-finance"],"inputs":{"transactions_days":7},"routes":[{"id":"detail","title":"Detail","params":{}}]}"#,
         ).unwrap()
+    }
+
+    #[test]
+    fn account_contributions_mount_requires_single_exact_semantic_feature() {
+        let manifest = crate::account_detail::tests::manifest();
+        let grants = [Permission::ReadPortfolio, Permission::ReadAccountDetails];
+        let node = json!({"type":"account-contributions"});
+        let parse = |manifest: &Manifest, granted: &[Permission], slot: Slot, view: Value| {
+            Outputs::parse(
+                &json!({"views":[{"slot":slot,"view":view}]}).to_string(),
+                manifest,
+                granted,
+                slot,
+            )
+        };
+        let output = parse(&manifest, &grants, Slot::ExtensionPage, node.clone()).unwrap();
+        assert!(parse(&manifest, &grants[..1], Slot::ExtensionPage, node.clone()).is_err());
+        assert!(parse(&manifest, &grants[1..], Slot::ExtensionPage, node.clone()).is_err());
+        assert!(parse(&manifest, &grants, Slot::AccountDetails, node.clone()).is_err());
+        let mut independent = manifest.clone();
+        independent.entry_points.clear();
+        assert!(parse(&independent, &grants, Slot::ExtensionPage, node.clone()).is_err());
+        assert!(
+            parse(
+                &manifest,
+                &grants,
+                Slot::ExtensionPage,
+                json!({"type":"account-contributions","id":"资产:X"})
+            )
+            .is_err()
+        );
+        assert!(
+            parse(
+                &manifest,
+                &grants,
+                Slot::ExtensionPage,
+                json!({"type":"stack","children":[node.clone(),node.clone()]})
+            )
+            .is_err()
+        );
+        let duplicate = json!({"views":[{"slot":"extension-page","view":node.clone()},{"slot":"extension-page","view":node}]});
+        assert!(
+            Outputs::parse(
+                &duplicate.to_string(),
+                &manifest,
+                &grants,
+                Slot::ExtensionPage
+            )
+            .is_err()
+        );
+        for (scope, allowed) in [
+            (
+                Scope::Feature {
+                    route: "account".into(),
+                    params: [("id".into(), crate::RouteParam::Text("资产:银行卡".into()))]
+                        .into_iter()
+                        .collect(),
+                },
+                true,
+            ),
+            (
+                Scope::Feature {
+                    route: "other".into(),
+                    params: [("id".into(), crate::RouteParam::Text("资产:银行卡".into()))]
+                        .into_iter()
+                        .collect(),
+                },
+                false,
+            ),
+            (
+                Scope::Feature {
+                    route: "account".into(),
+                    params: [(
+                        "id".into(),
+                        crate::RouteParam::Text("not-an-account".into()),
+                    )]
+                    .into_iter()
+                    .collect(),
+                },
+                false,
+            ),
+            (
+                Scope::Account {
+                    id: "资产:银行卡".into(),
+                },
+                false,
+            ),
+            (Scope::Page, false),
+        ] {
+            let inputs = Inputs {
+                today: "2026-12-06".into(),
+                scope,
+                ..Default::default()
+            };
+            assert_eq!(
+                output.check_view_context(&manifest, &inputs).is_ok(),
+                allowed
+            );
+        }
     }
 
     #[test]
@@ -679,7 +814,10 @@ mod tests {
                 scope,
                 ..Default::default()
             };
-            assert_eq!(output.check_view_context(&inputs).is_ok(), allowed);
+            assert_eq!(
+                output.check_view_context(&manifest, &inputs).is_ok(),
+                allowed
+            );
         }
     }
 
@@ -757,7 +895,10 @@ mod tests {
                 scope,
                 ..Default::default()
             };
-            assert_eq!(output.check_view_context(&inputs).is_ok(), allowed);
+            assert_eq!(
+                output.check_view_context(&manifest, &inputs).is_ok(),
+                allowed
+            );
         }
     }
 

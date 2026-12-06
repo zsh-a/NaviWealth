@@ -14,6 +14,7 @@ use navi_extensions::{
 use navi_finance::{account::Account, review};
 use serde_json::{Value, json};
 
+mod account_detail;
 mod portfolio;
 mod records;
 mod review_summary;
@@ -203,6 +204,12 @@ pub(super) async fn query(
             .map_err(|error| error.to_string())
         }
         Query::Spending { from, to } => spending(from, to),
+        Query::AccountDetail {
+            id,
+            transactions,
+            checks,
+        } => serde_json::to_value(account_detail::query(id, transactions, checks)?)
+            .map_err(|error| error.to_string()),
         Query::Portfolio {
             accounts,
             holdings,
@@ -501,6 +508,7 @@ pub(super) fn command(
             review_summary::reading_target(owner.manifest(), *selection, target, active)
         }
         Command::OpenPage { route, params } => nav::open_extension_page(extension, route, params),
+        Command::AccountAction { id, target } => account_detail::action(id, target),
         Command::OpenAccount { id } => {
             let account = Account::parse(id).map_err(|_| "invalid account identity")?;
             if account.as_str() != id || !portfolio::account_available(&account) {

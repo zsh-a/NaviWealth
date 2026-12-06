@@ -275,7 +275,8 @@ fn confirm_balance_against(
     if archived_accounts(tx)?.contains(&check.account) {
         return Err(Error::Invalid("archived account"));
     }
-    let book = crate::journal::balance_on(entries, &check.account, check.day);
+    let book = crate::journal::balance_on_checked(entries, &check.account, check.day)
+        .map_err(|_| Error::Invalid("balance overflow"))?;
     if book != expected {
         return Err(Error::BalanceChanged);
     }
@@ -835,6 +836,20 @@ mod tests {
             balance_checks(db).unwrap(),
             accounts(db).unwrap(),
         )
+    }
+
+    #[test]
+    fn balance_confirmation_rejects_an_unrepresentable_book_without_writing_receipt() {
+        let db = removal_db();
+        save(&db, &entry("max", i64::MAX)).unwrap();
+        save(&db, &entry("extra", 2)).unwrap();
+        let before = ledger_snapshot(&db);
+        let observed = check("bad-check", i64::MIN);
+        assert!(matches!(
+            confirm_balance(&db, &observed, i64::MIN),
+            Err(Error::Invalid("balance overflow"))
+        ));
+        assert_eq!(ledger_snapshot(&db), before);
     }
 
     #[test]

@@ -628,8 +628,10 @@ not delivery order and does not authorize additional product features.
 The initial API 2 proofs, `budget-spending` and `asset-overview`, validate
 full-tab ownership and the native effect boundary. Assets now owns the
 grouped cash/holding/debt overview, full subtotals and allocation dimension
-and paged member presentation. Native valuation, account/holding object
-details, asset entry confirmation and maintenance remain shared workflows. The dedicated
+and paged member presentation. Native valuation, asset entry confirmation and maintenance remain shared
+workflows. Account detail uses the exact semantic account entry, independently
+approved history and native editor actions. Holding detail remains native.
+The dedicated
 `review-overview` owns the Review presentation chapters, while
 `records-overview` owns the timeline, calendar, focused day, filters,
 complete daily totals, pinned drafts and shared native record actions.

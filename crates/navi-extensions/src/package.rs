@@ -238,7 +238,9 @@ impl Package {
                 sample.slot,
             )?;
             sample.expected.check_interaction(sample.event.as_ref())?;
-            sample.expected.check_view_context(&sample.inputs)?;
+            sample
+                .expected
+                .check_view_context(&self.manifest, &sample.inputs)?;
             sample.expected.check_control_bindings(&sample.inputs)?;
             if let Some(event) = &sample.event {
                 event.check(

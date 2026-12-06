@@ -1,5 +1,6 @@
 //! Assets answers what the recorded ledger says the owner owns. Account
 //! details and balance observations use the same journal as Today/Records.
+pub(crate) mod account_data;
 pub(crate) mod allocation;
 mod allocation_flow;
 pub(crate) mod current;
@@ -316,6 +317,46 @@ fn backfill_row(open: impl Fn() + 'static) -> impl IntoElement {
         )
 }
 
+/// A task-only native route from an extension detail. The existing guarded
+/// editor owns all forms, previews, writes and dismissal; the feature page
+/// remains below it and receives the exact committed account identity on Back.
+#[cfg(feature = "extensions")]
+pub(crate) fn account_task_page(id: &str, task: crate::nav::AccountTask) -> NavPage {
+    use crate::nav::AccountTask;
+    let old = id.to_owned();
+    let own = signal(Account::parse(id).expect("validated account task"));
+    let open = signal(true);
+    let finish = move || nav::finish_account_task(&old, own.get_untracked().as_str());
+    let editor = match task {
+        AccountTask::EditAccount => {
+            editor::account_editor_after_close(open, own, finish).into_element()
+        }
+        AccountTask::CheckBalance | AccountTask::BackfillOpening => {
+            let account = own.get_untracked();
+            let initial_opening = editor::opening_date(&account).is_some()
+                && !account_data::observed(
+                    &account,
+                    &finance::transactions_snapshot(),
+                    &finance::checks_snapshot(),
+                    clock::today().0,
+                );
+            let opening = signal(task == AccountTask::BackfillOpening || initial_opening);
+            editor::balance_editor_after_close(open, own, opening, finish).into_element()
+        }
+    };
+    nav_page()
+        .title(move || own.with(|account| account.name().to_owned()))
+        .header_visible(false)
+        .status_bar(super::parts::status_bar)
+        .child(
+            view()
+                .flex_1()
+                .bg(color::CANVAS)
+                .child(crate::ui::surface::light_field())
+                .child(editor),
+        )
+}
+
 pub fn account_page(name: &str, check_on_open: bool) -> NavPage {
     let own = signal(Account::parse(name).expect("account route created from a valid account"));
     let archived = computed(move || finance::archived_accounts().contains(&own.get()));
@@ -325,12 +366,12 @@ pub fn account_page(name: &str, check_on_open: bool) -> NavPage {
     let needs_opening = computed(move || {
         let account = own.get();
         let today = clock::today().0;
-        !finance::checks_snapshot()
-            .iter()
-            .any(|c| c.account == account)
-            && !finance::transactions_snapshot()
-                .iter()
-                .any(|t| t.at.date() <= today && t.postings.iter().any(|p| p.account == account))
+        !account_data::observed(
+            &account,
+            &finance::transactions_snapshot(),
+            &finance::checks_snapshot(),
+            today,
+        )
     });
     let rename = signal(false);
     let transaction = crate::pages::finance::record_signal();
@@ -371,38 +412,18 @@ pub fn account_page(name: &str, check_on_open: bool) -> NavPage {
                                         let a = own.get();
                                         let entries = finance::transactions_snapshot();
                                         let today = clock::today().0;
-                                        let book = journal::balance_on(entries.iter(), &a, today);
                                         let purpose = finance::account_purpose(&a);
-                                        // V5 (detail-account.png): identity, figure, change, trend.
-                                        let first_day = entries.iter()
-                                            .filter(|t| t.postings.iter().any(|p| p.account == a))
-                                            .map(|t| t.at.date())
-                                            .chain(finance::checks_snapshot().iter().filter(|c| c.account == a).map(|c| c.day))
-                                            .min();
-                                        let series: Vec<f64> = (0..=30)
-                                            .rev()
-                                            .filter_map(|back| today.checked_sub(jiff::Span::new().days(back)).ok())
-                                            .filter(|d| first_day.is_some_and(|first| *d >= first))
-                                            .map(|d| {
-                                                assets::displayed(&a, journal::balance_on(entries.iter(), &a, d))
-                                                    as f64
-                                                    / 100.0
-                                            })
-                                            .collect();
-                                        let before = today
-                                            .checked_sub(jiff::Span::new().days(30))
-                                            .ok()
-                                            .filter(|d| first_day.is_some_and(|first| *d >= first))
-                                            .map(|d| journal::balance_on(entries.iter(), &a, d));
-                                        let last_check = finance::checks_snapshot()
-                                            .iter()
-                                            .filter(|c| c.account == a)
-                                            .map(|c| c.day)
-                                            .max();
-                                        let change = before.map(|b| {
-                                            let delta = navi_finance::money::saturate(i128::from(assets::displayed(&a, book)) - i128::from(assets::displayed(&a, b)));
-                                            let tone = if a.kind() == AccountKind::Liabilities { delta.saturating_neg() } else { delta };
-                                            (crate::ui::currency::signed(delta, a.currency()), tone)
+                                        let Ok(observation) = account_data::observation(&a, &entries, &finance::checks_snapshot(), today) else {
+                                            return text(crate::i18n::catalog::copy("Balance unavailable", "余额暂不可用")).typo(Type::Body).text_color(color::CAUTION).into_element();
+                                        };
+                                        let series = observation.trend.iter().filter_map(|(_, value)| value.map(|value| value as f64 / 100.0)).collect::<Vec<_>>();
+                                        let last_check = observation.checked_day;
+                                        let change = observation.change_30d.map(|delta| {
+                                            let written = crate::ui::currency::format_wide(delta, a.currency());
+                                            let written = if delta > 0 { format!("+{written}") } else { written };
+                                            let sign = delta.signum() as i64;
+                                            let tone = if a.kind() == AccountKind::Liabilities { -sign } else { sign };
+                                            (written, tone)
                                         });
                                         let flat = series.windows(2).all(|w| w[0] == w[1]);
                                         view()
@@ -416,16 +437,7 @@ pub fn account_page(name: &str, check_on_open: bool) -> NavPage {
                                                     a.currency()
                                                 ),
                                             ))
-                                            .child(if needs_opening.get() {
-                                                text(crate::i18n::catalog::copy(
-                                                    "Opening balance not set",
-                                                    "未设置起始余额",
-                                                ))
-                                                .typo(Type::Title)
-                                                .text_color(color::INK)
-                                                .pt_1()
-                                                .into_element()
-                                            } else {
+                                            .child(if let Some(balance) = observation.balance {
                                                 view()
                                                     .gap(px(4.0))
                                                     .child(
@@ -437,7 +449,7 @@ pub fn account_page(name: &str, check_on_open: bool) -> NavPage {
                                                         .typo(Type::Caption)
                                                         .text_color(color::MUTED),
                                                     )
-                                                    .child(money_hero(assets::displayed(&a, book), a.currency()))
+                                                    .child(money_hero(balance, a.currency()))
                                                     .child(crate::pages::detail_kit::change_line(
                                                         if change.is_some() { crate::i18n::catalog::copy("vs 30 days ago", "较 30 天前").to_owned() } else { crate::i18n::catalog::copy("No 30-day comparison", "暂无 30 天前对比").to_owned() },
                                                         change,
@@ -450,6 +462,15 @@ pub fn account_page(name: &str, check_on_open: bool) -> NavPage {
                                                         }),
                                                     ))
                                                     .into_element()
+                                            } else {
+                                                text(crate::i18n::catalog::copy(
+                                                    "Opening balance not set",
+                                                    "未设置起始余额",
+                                                ))
+                                                .typo(Type::Title)
+                                                .text_color(color::INK)
+                                                .pt_1()
+                                                .into_element()
                                             })
                                             .children((!flat).then(|| crate::pages::detail_kit::sparkline(series)).flatten())
                                             .into_element()
@@ -472,7 +493,7 @@ pub fn account_page(name: &str, check_on_open: bool) -> NavPage {
                                                     },
                                                     true,
                                                     move || {
-                                                        opening_mode.set(needs_opening.get_untracked());
+                                                        opening_mode.set(needs_opening.get_untracked() && editor::opening_date(&own.get_untracked()).is_some());
                                                         balance.set(true);
                                                     },
                                                 ))
@@ -496,24 +517,14 @@ pub fn account_page(name: &str, check_on_open: bool) -> NavPage {
                             )
                             .child(dynamic(move || {
                                 let a = own.get();
-                                let mut checks: Vec<_> = finance::checks_snapshot()
-                                    .iter()
-                                    .filter(|c| c.account == a)
-                                    .cloned()
-                                    .collect();
-                                checks.sort_by_key(|c| c.day);
-                                let money = |v: i64| crate::ui::currency::format(assets::displayed(&a, v), a.currency());
                                 let entries = finance::transactions_snapshot();
-                                let equity = defaults::opening().in_currency(a.currency());
-                                let opening = entries.iter().filter(|t| t.amount_in(&a) != 0 && t.postings.iter().any(|p| p.account == equity))
-                                    .min_by_key(|t| t.at)
-                                    .map(|t| (t.amount_in(&a), t.at.date()))
-                                    .or_else(|| checks.first().filter(|c| c.actual == 0 && entries.iter().filter(|t| t.amount_in(&a) != 0).all(|t| t.at.date() > c.day)).map(|c| (c.actual, c.day)))
-                                    .map_or_else(|| crate::i18n::catalog::copy("Not set", "未设置").to_owned(), |(amount, day)| format!("{} · {}", money(amount), s().short_date(Day(day))));
-                                let last = checks.last().map_or_else(
-                                    || crate::i18n::catalog::copy("Never", "从未").to_owned(),
-                                    |c| s().short_date(Day(c.day)),
-                                );
+                                let checks = finance::checks_snapshot();
+                                let observation = account_data::observation(&a, &entries, &checks, clock::today().0);
+                                let opening = match &observation {
+                                    Ok(obs) => obs.opening.map_or_else(|| crate::i18n::catalog::copy("Not set", "未设置").to_owned(), |(day,amount)| format!("{} · {}", crate::ui::currency::format(amount, a.currency()), s().short_date(Day(day)))),
+                                    Err(_) => crate::i18n::catalog::copy("Unavailable", "暂不可用").to_owned(),
+                                };
+                                let last = account_data::checks(&a, &checks, clock::today().0).first().map_or_else(|| crate::i18n::catalog::copy("Never", "从未").to_owned(), |c| s().short_date(Day(c.day)));
                                 untracked(move || {
                                     crate::pages::detail_kit::facts(
                                         crate::i18n::catalog::copy("Info", "信息"),
@@ -563,11 +574,8 @@ pub fn account_page(name: &str, check_on_open: bool) -> NavPage {
                                     ))
                                     .child(dynamic(move || {
                                         let a = own.get();
-                                        let mut entries: Vec<_> = finance::transactions()
-                                            .into_iter()
-                                            .filter(|t| t.postings.iter().any(|p| p.account == a))
-                                            .collect();
-                                        entries.reverse();
+                                        let all_entries = finance::transactions_snapshot();
+                                        let mut entries = account_data::activity(&a, &all_entries, clock::today().0).into_iter().cloned().collect::<Vec<_>>();
                                         let more = entries.len() > shown.get();
                                         entries.truncate(shown.get());
                                         let last_index = entries.len().saturating_sub(1);
@@ -583,8 +591,13 @@ pub fn account_page(name: &str, check_on_open: bool) -> NavPage {
                                                 .children(entries.into_iter().enumerate().map(
                                                     |(index, t)| {
                                                         let id = t.id.clone();
-                                                        let value =
-                                                            assets::displayed(&a, t.amount_in(&a));
+                                                        let (amount, spoken_amount) = match account_data::amount(&t, &a) {
+                                                            Ok(value) => (crate::ui::currency::signed(value, a.currency()), crate::ui::currency::format(value, a.currency())),
+                                                            Err(_) => {
+                                                                let unavailable = crate::i18n::catalog::copy("Unavailable", "暂不可用").to_owned();
+                                                                (unavailable.clone(), unavailable)
+                                                            }
+                                                        };
                                                         let caption = format!(
                                                             "{} · {}",
                                                             s().long_date(Day(t.at.date())),
@@ -592,13 +605,7 @@ pub fn account_page(name: &str, check_on_open: bool) -> NavPage {
                                                         );
                                                         let title =
                                                             super::finance::transaction_title(&t);
-                                                        let label = format!(
-                                                            "{title}, {}",
-                                                            crate::ui::currency::format(
-                                                                value,
-                                                                a.currency()
-                                                            )
-                                                        );
+                                                        let label = format!("{title}, {spoken_amount}");
                                                         view()
                                                             .child(
                                                                 row_button(move || {
@@ -650,10 +657,7 @@ pub fn account_page(name: &str, check_on_open: bool) -> NavPage {
                                                                         ),
                                                                 )
                                                                 .child(
-                                                                    text(crate::ui::currency::signed(
-                                                                        value,
-                                                                        a.currency(),
-                                                                    ))
+                                                                    text(amount)
                                                                     .typo(Type::Headline)
                                                                     .number_of_lines(1)
                                                                     .shrink_to_fit(0.65)
@@ -710,7 +714,7 @@ fn latest_checked_day(
 ) -> Option<Day> {
     checks
         .iter()
-        .filter(|c| &c.account == account)
+        .filter(|c| &c.account == account && c.day <= clock::today().0)
         .map(|c| Day(c.day))
         .max()
 }
@@ -755,12 +759,7 @@ fn check_history(own: Signal<Account>, entry: Signal<Option<String>>) -> AnyElem
                         .map(|t| (t.id.as_str(), t))
                         .collect::<std::collections::HashMap<_, _>>();
                     let limit = shown.get();
-                    let mut rows = checks
-                        .iter()
-                        .rev()
-                        .filter(|c| c.account == account)
-                        .collect::<Vec<_>>();
-                    rows.sort_by_key(|c| std::cmp::Reverse((c.day, c.checked_at)));
+                    let mut rows = account_data::checks(&account, &checks, clock::today().0);
                     let more = rows.len() > limit;
                     rows.truncate(limit);
                     view()
@@ -787,8 +786,9 @@ fn check_row(
 ) -> AnyElement {
     use crate::i18n::catalog::copy;
     let account = &check.account;
-    let observation =
-        crate::ui::currency::format(assets::displayed(account, check.actual), account.currency());
+    let observation = account_data::check_amount(check)
+        .map(|value| crate::ui::currency::format(value, account.currency()))
+        .unwrap_or_else(|_| copy("Unavailable", "暂不可用").to_owned());
     let effective = s().long_date(Day(check.day));
     let time = clock::clock_time(
         check.checked_at.hour() as u8,
@@ -803,21 +803,23 @@ fn check_row(
             s().axis_date(Day(check.checked_at.date()), true)
         )
     };
-    let linked = transaction.filter(|t| {
-        matches!(t.source, journal::Source::BalanceCheck)
-            && t.postings.iter().any(|p| &p.account == account)
-    });
-    let outcome = if let Some(t) = linked {
-        let delta = assets::displayed(account, t.amount_in(account));
-        format!(
-            "{} {}",
-            balance_title(t).unwrap_or(s().balance_adjustment),
-            crate::ui::currency::signed(delta, account.currency())
-        )
-    } else if transaction.is_some() {
-        copy("Original correction unavailable", "原核对凭证不可用").to_owned()
-    } else {
-        copy("Matched at the time", "核对时相符").to_owned()
+    let outcome = account_data::check_outcome(check, transaction, clock::today().0);
+    let (linked, outcome) = match outcome {
+        Ok(account_data::CheckOutcome::Adjusted { entry, minor }) => (
+            Some(entry),
+            format!(
+                "{} {}",
+                balance_title(entry).unwrap_or(s().balance_adjustment),
+                crate::ui::currency::signed(minor, account.currency())
+            ),
+        ),
+        Ok(account_data::CheckOutcome::Matched) => {
+            (None, copy("Matched at the time", "核对时相符").to_owned())
+        }
+        _ => (
+            None,
+            copy("Original correction unavailable", "原核对凭证不可用").to_owned(),
+        ),
     };
     let label = format!("{stamp}, {observation}, {outcome}");
     let scaled = || font_scale() > 1.2 || window().width.0 < 350.0;

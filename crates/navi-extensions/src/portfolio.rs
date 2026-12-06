@@ -254,7 +254,7 @@ fn identity(id: &str, name: &str, currency_code: &str) -> bool {
 }
 
 impl PortfolioAccount {
-    fn check(&self, day: Date) -> Result<(), String> {
+    pub(crate) fn check(&self, day: Date) -> Result<(), String> {
         if !identity(&self.id, &self.name, &self.currency)
             || !self.balance_minor.as_deref().is_none_or(exact_integer)
             || !matches!(self.kind.as_str(), "asset" | "liability")

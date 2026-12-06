@@ -1336,6 +1336,30 @@ ignored in each configuration). Physical-device acceptance and
 extension-owned object detail presentation
 remain open.
 
+Asset Overview 2.1.0 (schema 49) moves account details into the selected
+Assets provider's semantic `account-detail` route. The separately approved
+`read-account-details` grant supplies the exact account's opening and
+current balance, 31 dated points and signed 30-day change, independent
+transaction and check pages, and matched/adjusted/unavailable receipt
+provenance. Native account and extension entry links share one resolution
+path and recover natively without that grant. Native balance preview and
+atomic confirmation reject out-of-range book balances rather than
+saturating. The existing editor forms are mounted as native task workflows:
+cancel returns untouched and confirmed rename retargets the semantic
+account route. The node `account-contributions` mounts independent
+AccountDetails packages for that exact account; both read grants are
+required to reveal its identity through the new capability.
+
+The generated account page passes the actual installation/selection,
+independent grant and exact-account contribution query, transaction/check
+paging, native correction receipt, cancelled and confirmed balance check,
+rename retarget and unsent recording flow. Native account and asset
+regressions preserve the original accessibility labels and editor behavior.
+Kernel tests pass 153 runtime and 111 no-runtime cases; Finance passes 106,
+and 273 extension-enabled client cases pass (three ignored). The twenty
+installers, TypeScript quality and strict Clippy pass. Holding detail and
+physical-device acceptance remain open.
+
 The first native R4 slice (2026-12-05) ran on the QuickJS already embedded in
 NSH's hosts (`quickjs-jit` 0.14.2), so the app links one engine. Emulator
 (Android 16, x86_64) evidence for that slice: crate tests on device, sandbox
@@ -1369,8 +1393,9 @@ AI authoring description, permissions and integration tests.
    timeline data, paging/provenance, multi-step interaction, typed domain
    drafts, native confirmation and Undo. Assets now owns separate cash,
    holdings and debt pages and complete group subtotals, gain and allocation
-   by type/currency with paged members. Its native object detail and
-   valuation-maintenance navigation remain available. Exit: a complete Assets feature can
+   by type/currency with paged members. Account detail has a semantic
+   exact-account route with separately granted history and native editor
+   tasks. Holding detail and valuation-maintenance navigation remain native. Exit: a complete Assets feature can
    be authored on the SDK and used as the normal tab provider without losing
    in-scope behavior; permission, stale-result, missing-data and cancellation
    contracts pass. Native recovery remains available.

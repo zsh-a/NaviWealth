@@ -147,6 +147,7 @@ pub fn default_install_grant(permission: Permission) -> bool {
             | Permission::ReadHealthRecords
             | Permission::ProposeRecords
             | Permission::ReadPortfolio
+            | Permission::ReadAccountDetails
             | Permission::ReadPortfolioHistory
             | Permission::ReadRecords
             | Permission::ReadReview

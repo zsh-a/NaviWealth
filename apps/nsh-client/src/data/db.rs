@@ -202,6 +202,8 @@ const MIGRATIONS: &[&str] = &[
     "SELECT 1;",
     // 48: grouped portfolio pages and exact allocation projections.
     "SELECT 1;",
+    // 49: exact account detail entry, record/check history and native editor tasks.
+    "SELECT 1;",
 ];
 
 #[derive(Clone, Default)]
@@ -1687,7 +1689,9 @@ mod tests {
 
     #[test]
     fn grouped_asset_provider_restores_its_declared_route_and_read_grants() {
-        use navi_extensions::{Package, PageTab, Permission, examples::ASSET_OVERVIEW};
+        use navi_extensions::{
+            EntryPointKind, Package, PageTab, Permission, examples::ASSET_OVERVIEW,
+        };
         let source = navi_storage::memory(MIGRATIONS).unwrap();
         let target = navi_storage::memory(MIGRATIONS).unwrap();
         let package = Package::parse(ASSET_OVERVIEW).unwrap();
@@ -1705,6 +1709,16 @@ mod tests {
                 .iter()
                 .any(|route| route.id == "allocation")
         );
+        assert_eq!(
+            package.manifest.entry_point(EntryPointKind::AccountDetail),
+            Some("account")
+        );
+        assert!(
+            package
+                .manifest
+                .permissions
+                .contains(&Permission::ReadAccountDetails)
+        );
         let encoded = package.encode().unwrap();
         source
             .execute(
@@ -1712,7 +1726,7 @@ mod tests {
                 [&encoded],
             )
             .unwrap();
-        source.execute_batch("INSERT INTO ext_state VALUES('asset-overview',1); INSERT INTO ext_grants VALUES('asset-overview','read-portfolio',1),('asset-overview','read-portfolio-history',0);").unwrap();
+        source.execute_batch("INSERT INTO ext_state VALUES('asset-overview',1); INSERT INTO ext_grants VALUES('asset-overview','read-portfolio',1),('asset-overview','read-portfolio-history',0),('asset-overview','read-account-details',0);").unwrap();
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("assets-provider.sqlite");
         snapshot_file(&source, &path).unwrap();
@@ -1725,7 +1739,11 @@ mod tests {
             )
             .unwrap();
         assert_eq!(restored, encoded);
-        for (permission, granted) in [("read-portfolio", true), ("read-portfolio-history", false)] {
+        for (permission, granted) in [
+            ("read-portfolio", true),
+            ("read-portfolio-history", false),
+            ("read-account-details", false),
+        ] {
             assert_eq!(target.query_row("SELECT granted FROM ext_grants WHERE ext='asset-overview' AND permission=?1", [permission], |row| row.get::<_, bool>(0)).unwrap(), granted);
         }
     }

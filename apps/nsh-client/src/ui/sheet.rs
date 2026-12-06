@@ -49,8 +49,19 @@ pub fn retained<T: Clone + PartialEq + 'static>(
     requested: impl Fn() -> Option<T> + 'static,
     render: impl Fn(T) -> AnyElement + 'static,
 ) -> impl IntoElement {
+    retained_after_close(requested, render, || {})
+}
+
+/// A standalone task route may finish its navigation after the actual native
+/// sheet Close event. Keep the sheet's animation owner until then.
+pub(crate) fn retained_after_close<T: Clone + PartialEq + 'static>(
+    requested: impl Fn() -> Option<T> + 'static,
+    render: impl Fn(T) -> AnyElement + 'static,
+    after_close: impl Fn() + 'static,
+) -> impl IntoElement {
     let requested = Rc::new(requested);
     let render = Rc::new(render);
+    let after_close = Rc::new(after_close);
     let mounted = signal(None::<T>);
     let watch = requested.clone();
     let host = use_context::<TaskHost>();
@@ -69,6 +80,7 @@ pub fn retained<T: Clone + PartialEq + 'static>(
         };
         let requested = requested.clone();
         let render = render.clone();
+        let after_close = after_close.clone();
         untracked(move || {
             if !embedded {
                 provide_context(Lifecycle {
@@ -76,6 +88,7 @@ pub fn retained<T: Clone + PartialEq + 'static>(
                     closed: Rc::new(move || {
                         if requested().is_none() {
                             mounted.set(None);
+                            after_close();
                         }
                     }),
                 });

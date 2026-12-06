@@ -318,9 +318,12 @@ fn native_inputs(ext: &super::Extension, scope: &Scope) -> NativeInputs {
             | Scope::Tab { .. }
             | Scope::Feature { .. }
     );
-    let portfolio = general
+    let portfolio = (general
         && (ext.granted.contains(&Permission::ReadPortfolio)
-            || ext.granted.contains(&Permission::ReadPortfolioHistory));
+            || ext.granted.contains(&Permission::ReadPortfolioHistory)))
+        || (matches!(scope, Scope::Account { .. })
+            && ext.granted.contains(&Permission::ReadPortfolio)
+            && ext.granted.contains(&Permission::ReadAccountDetails));
     let spending = general
         && ext.granted.contains(&Permission::ReadFinance)
         && ext.manifest().inputs.transactions_days.is_some();

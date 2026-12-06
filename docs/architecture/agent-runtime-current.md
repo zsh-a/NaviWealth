@@ -260,6 +260,21 @@ revalidate their native targets and open the existing workflows (including
 unsent asset entry, import, archival, prices/rates and valuation history).
 Queries never trigger price retrieval or confirmed writes.
 
+The standalone `read-account-details` grant is default-off and requires
+`read-portfolio` for the exact account detail capability. The semantic Assets
+entry `account-detail` declares one text account ID parameter; native account
+links resolve the selected authorized provider, otherwise native recovery.
+The scoped `account-detail` query returns current and opening facts, 31
+dated exact balances, complete independently paged transaction and check
+history with correction provenance. It cannot substitute another account.
+An independently granted AccountDetails contribution can read only its
+native account scope. One `account-contributions` node composes those
+providers without giving their data to the parent. Owner-only
+`account-action` delegates balance/check/backfill/edit to native editors,
+unsent recording to conversation, and exact-account receipt opening to
+the native record owner. Confirmed rename retargets the semantic account
+route; cancellation returns without changing the account.
+
 `portfolio-history` requires the independent default-off
 `read-portfolio-history` grant and `inputs.portfolio_history_days` (1–366
 inclusive calendar days); widening the declaration requires fresh approval.
@@ -416,8 +431,9 @@ The bundled `budget-spending` TypeScript package demonstrates query results,
 period changes and budget proposals on an extension page or selected Review tab;
 `asset-overview` composes independent cash, open-position and debt pages,
 allocation by type/currency with paged member detail, a declared history
-feature page, native detail and maintenance navigation on the selected Assets
-tab. Page offsets, dimension and history period use transient state. Both
+feature page, native holding detail and maintenance navigation on the selected Assets
+tab. Account detail has its own scoped semantic route, timeline/check pages
+and native editor tasks. Page offsets, dimension and history period use transient state. Both
 native tabs remain available; the portfolio maintenance/detail UI remains native.
 The installable `health-overview` package exercises date-scoped health queries
 a user-entered weight proposal, and a declared day detail page using a fresh

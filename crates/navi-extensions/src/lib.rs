@@ -6,6 +6,7 @@
 //! [`Outputs`] (views, facts, persistent storage and transient page state) that the app applies. Extensions never
 //! receive a handle to app data and never write business data.
 
+mod account_detail;
 mod actions;
 mod effects;
 #[cfg(feature = "runtime")]
@@ -35,6 +36,10 @@ mod source_task;
 mod today;
 mod view;
 
+pub use account_detail::{
+    AccountAction, AccountActivity, AccountBalancePoint, AccountCheck, AccountCheckCorrection,
+    AccountDetailResult, AccountOpening,
+};
 pub use actions::{
     EnrichmentInput, EnrichmentOutput, EnrichmentSample, EnrichmentSuggestion, HookInput,
     HookOutput, HookSample, HookSuggestion, MAX_HOOK_BATCH_BYTES, MAX_HOOK_BATCHES, StorageChange,

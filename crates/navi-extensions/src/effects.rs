@@ -8,14 +8,14 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 use crate::{
-    DraftKind, HealthInput, Inputs, Manifest, PageRequest, PendingDraftsResult, Permission,
-    PortfolioAllocationResult, PortfolioDimension, PortfolioHistoryResult, PortfolioResult,
-    PrivateOperation, PrivateRowsResult, RecordAction, RecordDaysResult, RecordRef, RecordRow,
-    RecordType, RecordUtility, RecordsResult, ReviewArea, ReviewBodyDetail, ReviewBodyTarget,
-    ReviewEventDetail, ReviewEventQuery, ReviewEventRef, ReviewFinanceDetail,
-    ReviewFinanceDetailKind, ReviewFinanceTarget, ReviewReadingDetail, ReviewReadingTarget,
-    ReviewSelection, ReviewSummary, Scope, ServiceCall, ServiceCallResult, SourceInput,
-    SourceResult, TextFile, TodayAction, TodaySummary,
+    AccountAction, AccountDetailResult, DraftKind, HealthInput, Inputs, Manifest, PageRequest,
+    PendingDraftsResult, Permission, PortfolioAllocationResult, PortfolioDimension,
+    PortfolioHistoryResult, PortfolioResult, PrivateOperation, PrivateRowsResult, RecordAction,
+    RecordDaysResult, RecordRef, RecordRow, RecordType, RecordUtility, RecordsResult, ReviewArea,
+    ReviewBodyDetail, ReviewBodyTarget, ReviewEventDetail, ReviewEventQuery, ReviewEventRef,
+    ReviewFinanceDetail, ReviewFinanceDetailKind, ReviewFinanceTarget, ReviewReadingDetail,
+    ReviewReadingTarget, ReviewSelection, ReviewSummary, Scope, ServiceCall, ServiceCallResult,
+    SourceInput, SourceResult, TextFile, TodayAction, TodaySummary,
     io::{civil, recent_range},
     portfolio::valid_portfolio_id,
     record_query::{checked_day_interval, checked_interval, valid_kinds},
@@ -183,6 +183,22 @@ impl Interaction {
                     QueryKind::Health => {
                         HealthResult::parse(value)?.check(manifest, granted, inputs)
                     }
+                    QueryKind::AccountDetail => {
+                        let detail: AccountDetailResult = serde_json::from_value(value.clone())
+                            .map_err(|error| error.to_string())?;
+                        detail.check(&inputs.today)?;
+                        if !crate::account_detail::account_read_scope(
+                            manifest,
+                            &inputs.scope,
+                            &detail.account.id,
+                        ) {
+                            return Err(
+                                "account detail result is outside the exact selected account"
+                                    .into(),
+                            );
+                        }
+                        Ok(())
+                    }
                     QueryKind::PortfolioAllocation => {
                         let result: PortfolioAllocationResult =
                             serde_json::from_value(value.clone())
@@ -316,6 +332,11 @@ pub enum Effect {
 #[serde(tag = "type", rename_all = "kebab-case", deny_unknown_fields)]
 pub enum Query {
     TodaySummary {},
+    AccountDetail {
+        id: String,
+        transactions: PageRequest,
+        checks: PageRequest,
+    },
     Spending {
         from: String,
         to: String,
@@ -401,6 +422,7 @@ pub enum Query {
 #[serde(rename_all = "kebab-case")]
 pub enum QueryKind {
     TodaySummary,
+    AccountDetail,
     Spending,
     ReviewSummary,
     ReviewFinanceDetail,
@@ -424,6 +446,10 @@ pub enum QueryKind {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "kebab-case", deny_unknown_fields)]
 pub enum Command {
+    AccountAction {
+        id: String,
+        target: AccountAction,
+    },
     TodayAction {
         target: TodayAction,
     },
@@ -695,6 +721,7 @@ impl Query {
     pub const fn kind(&self) -> QueryKind {
         match self {
             Self::TodaySummary {} => QueryKind::TodaySummary,
+            Self::AccountDetail { .. } => QueryKind::AccountDetail,
             Self::Spending { .. } => QueryKind::Spending,
             Self::ReviewSummary { .. } => QueryKind::ReviewSummary,
             Self::ReviewFinanceDetail { .. } => QueryKind::ReviewFinanceDetail,
@@ -733,6 +760,17 @@ impl Query {
 
     fn check_shape(&self, manifest: &Manifest) -> Result<(), String> {
         match self {
+            Self::AccountDetail {
+                id,
+                transactions,
+                checks,
+            } => {
+                if !crate::account_detail::valid_account_detail_id(id) {
+                    return Err("invalid native account detail identity".into());
+                }
+                transactions.check()?;
+                checks.check()?;
+            }
             Self::ReviewReading { selection, page } => {
                 let spec = manifest
                     .inputs
@@ -871,6 +909,11 @@ impl Query {
     ) -> Result<(), String> {
         self.kind().check_scope(manifest, granted, inputs)?;
         self.check_shape(manifest)?;
+        if let Self::AccountDetail { id, .. } = self
+            && !crate::account_detail::account_read_scope(manifest, &inputs.scope, id)
+        {
+            return Err("account detail query is outside the exact selected account".into());
+        }
         if let Self::ReviewEventDetail {
             selection,
             detail: ReviewEventQuery::Records { day: Some(day), .. },
@@ -936,6 +979,15 @@ impl Query {
 impl QueryKind {
     fn check_permission(self, manifest: &Manifest, granted: &[Permission]) -> Result<(), String> {
         match self {
+            Self::AccountDetail
+                if has(manifest, granted, Permission::ReadPortfolio)
+                    && has(manifest, granted, Permission::ReadAccountDetails) =>
+            {
+                Ok(())
+            }
+            Self::AccountDetail => {
+                Err("account detail requires read-portfolio and read-account-details".into())
+            }
             Self::TodaySummary if has(manifest, granted, Permission::ReadToday) => Ok(()),
             Self::TodaySummary => Err("Today summary requires read-today".into()),
             Self::Spending
@@ -1062,6 +1114,11 @@ impl QueryKind {
     ) -> Result<(), String> {
         self.check_permission(manifest, granted)?;
         match self {
+            Self::AccountDetail if civil(&inputs.today).is_some() && (
+                crate::account_detail::account_feature_id(manifest,&inputs.scope).is_some()
+                || matches!(&inputs.scope,Scope::Account{id} if crate::account_detail::valid_account_detail_id(id))
+            )=>Ok(()),
+            Self::AccountDetail=>Err("account detail requires its exact semantic feature or independent account contribution".into()),
             Self::TodaySummary if today_scope(&inputs.scope) && civil(&inputs.today).is_some() => {
                 Ok(())
             }
@@ -1109,6 +1166,13 @@ impl QueryKind {
 impl Command {
     fn check_permission(&self, manifest: &Manifest, granted: &[Permission]) -> Result<(), String> {
         match self {
+            Self::AccountAction { id, target } => {
+                QueryKind::AccountDetail.check_permission(manifest, granted)?;
+                if !crate::account_detail::valid_account_detail_id(id) {
+                    return Err("invalid native account action identity".into());
+                }
+                target.check(None)?;
+            }
             Self::TodayAction { .. } => {
                 QueryKind::TodaySummary.check_permission(manifest, granted)?
             }
@@ -1380,6 +1444,19 @@ impl Effect {
                     return Err("host command needs a current owner button action".into());
                 }
                 match command {
+                    Command::AccountAction { id, target } => {
+                        command.check_permission(manifest, granted)?;
+                        if crate::account_detail::account_feature_id(manifest, &inputs.scope)
+                            != Some(id.as_str())
+                        {
+                            return Err(
+                                "account action requires exact semantic feature owner scope".into(),
+                            );
+                        }
+                        target.check(Some(
+                            civil(&inputs.today).ok_or("invalid account action date")?,
+                        ))?;
+                    }
                     Command::TodayAction { .. } => {
                         command.check_permission(manifest, granted)?;
                         QueryKind::TodaySummary.check_scope(manifest, granted, inputs)?;

@@ -33,7 +33,7 @@ fn count(length: usize) -> Result<u32, String> {
 }
 
 /// Echo the exact requested page, including empty pages beyond the end.
-fn page<T, U>(
+pub(super) fn page<T, U>(
     request: &PageRequest,
     rows: Vec<T>,
     project: impl FnMut(T) -> U,
@@ -70,6 +70,33 @@ fn fx(rates: &[FxRate], currency: Currency, day: Date) -> (Option<String>, Optio
     match currency::rate_in(rates, currency, day) {
         Some(rate) => (Some(rate.day.to_string()), Some(rate.source)),
         None => (None, None),
+    }
+}
+
+pub(super) fn account_row(
+    account: &Account,
+    archived: bool,
+    balance: Option<i64>,
+    checked_day: Option<Date>,
+    rates: &[FxRate],
+    day: Date,
+) -> PortfolioAccount {
+    let (fx_day, fx_source) = fx(rates, account.currency(), day);
+    PortfolioAccount {
+        id: account.as_str().to_owned(),
+        name: account.name().to_owned(),
+        currency: account.currency().to_string(),
+        balance_minor: balance.map(|balance| balance.to_string()),
+        kind: if account.kind() == AccountKind::Liabilities {
+            "liability"
+        } else {
+            "asset"
+        }
+        .into(),
+        archived,
+        checked_day: checked_day.map(|day| day.to_string()),
+        fx_day,
+        fx_source,
     }
 }
 
@@ -143,30 +170,21 @@ pub(super) fn current(
     )?)?;
     let checked_days = current::checked_days(&checks, day);
     let account_row = |account: &Account| {
-        let checked_day = checked_days.get(account).map(ToString::to_string);
-        let balance_minor = overview
+        let checked_day = checked_days.get(account).copied();
+        let balance = overview
             .balances
             .get(account)
             .copied()
-            .or_else(|| checked_day.as_ref().map(|_| 0))
-            .map(|balance| assets::displayed(account, balance).to_string());
-        let (fx_day, fx_source) = fx(&rates, account.currency(), day);
-        PortfolioAccount {
-            id: account.as_str().to_owned(),
-            name: account.name().to_owned(),
-            currency: account.currency().to_string(),
-            balance_minor,
-            kind: if account.kind() == AccountKind::Liabilities {
-                "liability"
-            } else {
-                "asset"
-            }
-            .into(),
-            archived: archived.contains(account),
+            .or_else(|| checked_day.map(|_| 0))
+            .map(|balance| assets::displayed(account, balance));
+        account_row(
+            account,
+            archived.contains(account),
+            balance,
             checked_day,
-            fx_day,
-            fx_source,
-        }
+            &rates,
+            day,
+        )
     };
     let ranked = |kind| {
         current::ranked_accounts(kind, &accounts, &archived, &overview.balances, &rates, day)
