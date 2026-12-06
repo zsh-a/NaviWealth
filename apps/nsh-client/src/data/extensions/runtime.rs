@@ -74,6 +74,7 @@ struct Accepted {
     ticket: u64,
     outputs: Outputs,
     storage: Map<String, Value>,
+    action_failed: bool,
 }
 fn results() -> Signal<Results> {
     global::<Results>()
@@ -450,6 +451,20 @@ pub fn run_action(target: &ActionTarget) -> Result<(), String> {
                 Some(work)
             })
             .ok_or_else(stale)?;
+        if accepted.action_failed {
+            results().update(|r| {
+                if let Some((_, _, _, accepted)) =
+                    r.0.iter_mut().find(|(id, slot, scope, accepted)| {
+                        id == &target.id
+                            && *slot == target.slot
+                            && scope == &target.scope
+                            && accepted.ticket == target.ticket
+                    })
+                {
+                    accepted.action_failed = false;
+                }
+            });
+        }
         // Keep the previous view visible while dispatching, but its old
         // ticket is no longer accepted by the button or control handlers.
         queue_changed();
@@ -550,17 +565,21 @@ fn dispatch(id: &str) {
     }
     let mut inputs = work.key.inputs.clone();
     inputs.storage = private.clone();
-    let shared_grants = untracked(|| {
-        get(id)
-            .map(|ext| {
-                pairs::decisions(ext.manifest())
-                    .into_iter()
-                    .filter(|(_, on)| *on)
-                    .map(|(dep, _)| dep.provider)
-                    .collect::<Vec<_>>()
-            })
-            .unwrap_or_default()
-    });
+    let Some((manifest, shared_grants)) = untracked(|| {
+        get(id).map(|ext| {
+            let manifest = ext.manifest().clone();
+            let shared = pairs::decisions(&manifest)
+                .into_iter()
+                .filter(|(_, on)| *on)
+                .map(|(dep, _)| dep.provider)
+                .collect::<Vec<_>>();
+            (manifest, shared)
+        })
+    }) else {
+        restore_action_view(&work);
+        finish(&work);
+        return;
+    };
     tasks::spawn_app(async move {
         let mut event = work.action.as_ref().map(|action| Interaction::Action {
             id: action.target.action.clone(),
@@ -579,7 +598,7 @@ fn dispatch(id: &str) {
             let reply = if let Some(event) = event.take() {
                 host().run_interaction(
                     &work.id,
-                    work.slot.entry(),
+                    work.slot,
                     inputs.clone(),
                     &work.key.grants,
                     &shared_grants,
@@ -588,7 +607,7 @@ fn dispatch(id: &str) {
             } else {
                 host().run_scoped(
                     &work.id,
-                    work.slot.entry(),
+                    work.slot,
                     inputs.clone(),
                     &work.key.grants,
                     &shared_grants,
@@ -614,7 +633,7 @@ fn dispatch(id: &str) {
                                 break;
                             }
                             reads += 1;
-                            match effects::query(&query) {
+                            match effects::query(&query, &manifest, &inputs) {
                                 Ok(value) => {
                                     event = Some(Interaction::QueryResult {
                                         id,
@@ -716,9 +735,31 @@ fn dispatch(id: &str) {
                 },
             );
         } else if !applied {
+            let active_failure =
+                failure.is_some() && work.action.as_ref().is_some_and(ActionRun::active);
             if let Some(error) = failure {
                 audit(&work.id, error);
-                if work.action.as_ref().is_some_and(ActionRun::active) {
+            }
+            restore_action_view(&work);
+            if active_failure {
+                if matches!(work.slot, Slot::ExtensionPage | Slot::Settings) {
+                    // The home toast is covered by a pushed extension page.
+                    // Keep an actionable error on the exact restored view.
+                    if let Some(action) = &work.action {
+                        results().update(|r| {
+                            if let Some((_, _, _, accepted)) =
+                                r.0.iter_mut().find(|(id, slot, scope, accepted)| {
+                                    id == &work.id
+                                        && *slot == work.slot
+                                        && scope == &work.key.inputs.scope
+                                        && accepted.ticket == action.target.ticket
+                                })
+                            {
+                                accepted.action_failed = true;
+                            }
+                        });
+                    }
+                } else {
                     crate::ui::toast::show_toast(
                         crate::i18n::catalog::copy(
                             "Could not complete the extension action.",
@@ -728,7 +769,6 @@ fn dispatch(id: &str) {
                     );
                 }
             }
-            restore_action_view(&work);
         }
         finish(&work);
     });
@@ -775,6 +815,7 @@ fn accept(work: &Work, outputs: Outputs, storage: Map<String, Value>) {
                 ticket: work.ticket,
                 outputs,
                 storage,
+                action_failed: false,
             },
         ));
     });
@@ -807,13 +848,13 @@ pub fn accepted_ticket(id: &str, slot: Slot, scope: &Scope) -> Option<u64> {
     }
     Some(work.ticket)
 }
-/// Full pages and settings disclose their own request state. An action in
-/// flight retains its last accepted view; loading/error here refers to a
-/// page that has no accepted result yet.
+/// Full pages and settings disclose their own request state. Failed owner
+/// actions retain the last accepted view and show a local error.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum PageStatus {
     Loading,
     Failed,
+    ActionFailed,
 }
 pub fn page_status(id: &str, slot: Slot, scope: &Scope) -> Option<PageStatus> {
     global::<QueueState>().with(|_| ());
@@ -826,11 +867,12 @@ pub fn page_status(id: &str, slot: Slot, scope: &Scope) -> Option<PageStatus> {
     {
         return None;
     }
-    if results().with(|r| {
+    if let Some(failed) = results().with(|r| {
         r.0.iter()
-            .any(|(owner, s, context, _)| owner == id && *s == slot && context == scope)
+            .find(|(owner, s, context, _)| owner == id && *s == slot && context == scope)
+            .map(|(_, _, _, accepted)| accepted.action_failed)
     }) {
-        return None;
+        return failed.then_some(PageStatus::ActionFailed);
     }
     let work = QUEUE.with(|q| q.borrow().latest.get(&(id.to_owned(), slot)).cloned());
     let Some(work) = work.filter(|work| &work.key.inputs.scope == scope && valid(work)) else {
@@ -1108,7 +1150,7 @@ mod tests {
         super::super::db::open().unwrap();
         reset();
         let provider=Package::parse(br#"{"manifest":{"id":"provider","name":"Provider","version":"1","api":"2","slots":[],"permissions":["write-events"],"record_kinds":[{"id":"water","name":"Water","value":{"type":"occurrence"}}]},"script":""}"#).unwrap();
-        let reader=Package::parse(br#"{"manifest":{"id":"reader","name":"Reader","version":"1","api":"2","slots":["today-cards"],"dependencies":[{"provider":"provider","record_kinds":["water"],"events_days":1}]},"script":"function today(){return {}}"}"#).unwrap();
+        let reader=Package::parse(br#"{"manifest":{"id":"reader","name":"Reader","version":"1","api":"2","slots":["today-cards"],"dependencies":[{"provider":"provider","record_kinds":["water"],"events_days":1}]},"script":"function handle(){return {}}"}"#).unwrap();
         let dep = reader.manifest.dependencies[0].clone();
         let extension = |package: Package| super::super::Extension {
             granted: package.manifest.permissions.clone(),
@@ -1188,7 +1230,7 @@ mod tests {
         let active = signal(true);
         let scope = signal(Scope::Settings);
         spawn(async move {
-            let package = Package::parse(br#"{"manifest":{"id":"mount-probe","name":"Mount probe","version":"1","api":"2","slots":["settings"]},"script":"function settings(){return {views:[{slot:'settings',view:{type:'text',text:'Accepted result'}}],storage:{kept:true}};}"}"#).unwrap();
+            let package = Package::parse(br#"{"manifest":{"id":"mount-probe","name":"Mount probe","version":"1","api":"2","slots":["settings"]},"script":"function handle(){return {views:[{slot:'settings',view:{type:'text',text:'Accepted result'}}],storage:{kept:true}};}"}"#).unwrap();
             super::super::activate(package.clone()).await.unwrap();
             super::super::registry().set(super::super::Registry(vec![super::super::Extension {
                 package: Rc::new(package),
@@ -1251,7 +1293,7 @@ mod tests {
         spawn(async move {
             let package = Package::parse(br#"{
                 "manifest":{"id":"action-probe","name":"Action probe","version":"1","api":"2","slots":["today-cards","settings"],"permissions":["read-finance"],"inputs":{"transactions_days":7}},
-                "script":"function today(api) { const event=api.event; const button={slot:'today-cards',view:{type:'button',label:'Increment',action:'increment',payload:{amount:1}}}; const loop={slot:'today-cards',view:{type:'button',label:'Loop',action:'loop'}}; const sum={slot:'today-cards',view:{type:'button',label:'Sum',action:'sum'}}; const count=api.storage.get('count')||0; if (event?.type==='action' && event.id==='increment') return {views:[button,loop,sum],storage:{count:count+event.payload.amount}}; if (event?.type==='action' && ['sum','loop'].includes(event.id)) return {storage:{count:count+1},effect:{type:'query',id:event.id,query:{type:'spending',from:api.today,to:api.today}}}; if (event?.type==='query-result' && event.query==='spending' && event.id==='loop') return {storage:{count:count+1},effect:{type:'query',id:'loop',query:{type:'spending',from:api.today,to:api.today}}}; if (event?.type==='query-result' && event.query==='spending' && event.id==='sum') return {views:[button,loop,sum,{slot:'today-cards',view:{type:'text',text:'Sum '+event.value.total_minor}}]}; return {views:[button,loop,sum]}; } function settings(api) { return {storage:{count:99},effect:{type:'query',id:'loop',query:{type:'spending',from:api.today,to:api.today}}}; }"}
+                "script":"function handle({slot,api}) { function today(api) { const event=api.event; const button={slot:'today-cards',view:{type:'button',label:'Increment',action:'increment',payload:{amount:1}}}; const loop={slot:'today-cards',view:{type:'button',label:'Loop',action:'loop'}}; const sum={slot:'today-cards',view:{type:'button',label:'Sum',action:'sum'}}; const count=api.storage.get('count')||0; if (event?.type==='action' && event.id==='increment') return {views:[button,loop,sum],storage:{count:count+event.payload.amount}}; if (event?.type==='action' && ['sum','loop'].includes(event.id)) return {storage:{count:count+1},effect:{type:'query',id:event.id,query:{type:'spending',from:api.today,to:api.today}}}; if (event?.type==='query-result' && event.query==='spending' && event.id==='loop') return {storage:{count:count+1},effect:{type:'query',id:'loop',query:{type:'spending',from:api.today,to:api.today}}}; if (event?.type==='query-result' && event.query==='spending' && event.id==='sum') return {views:[button,loop,sum,{slot:'today-cards',view:{type:'text',text:'Sum '+event.value.total_minor}}]}; return {views:[button,loop,sum]}; } function settings(api) { return {storage:{count:99},effect:{type:'query',id:'loop',query:{type:'spending',from:api.today,to:api.today}}}; } return slot==='today-cards' ? today(api) : settings(api); }"}
             "#).unwrap();
             super::super::activate(package.clone()).await.unwrap();
             super::super::registry().set(super::super::Registry(vec![super::super::Extension {
@@ -1387,7 +1429,7 @@ mod tests {
         super::super::db::open().unwrap();
         reset();
         finance::load().unwrap();
-        let package = Package::parse(br#"{"manifest":{"id":"native-freshness","name":"Native freshness","version":"1","api":"2","slots":["extension-page"],"permissions":["read-finance","read-portfolio"],"inputs":{"transactions_days":7}},"script":"function page(){return {}}"}"#).unwrap();
+        let package = Package::parse(br#"{"manifest":{"id":"native-freshness","name":"Native freshness","version":"1","api":"2","slots":["extension-page"],"permissions":["read-finance","read-portfolio"],"inputs":{"transactions_days":7}},"script":"function handle(){return {}}"}"#).unwrap();
         let ext = super::super::Extension {
             granted: package.manifest.permissions.clone(),
             package: Rc::new(package),

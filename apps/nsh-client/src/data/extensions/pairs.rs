@@ -301,13 +301,13 @@ mod projection_tests {
             "manifest":{"id":"provider","name":"Provider","version":"1","api":"2","slots":["record-details"],
                 "permissions":["write-events"],"owner_defined_kinds":true,"inputs":{"events_days":1},
                 "record_kinds":[{"id":"water","name":"Current water","value":{"type":"quantity","unit":"cups","step":1}}]},
-            "script":"function record(){return {}}"}"#).unwrap();
+            "script":"function handle(){return {}}"}"#).unwrap();
         let reader = Package::parse(br#"{
             "manifest":{"id":"reader","name":"Reader","version":"1","api":"2","slots":["record-details"],
                 "permissions":["write-events","read-finance"],"inputs":{"events_days":1,"transactions_days":1},
                 "record_kinds":[{"id":"other","name":"Other","value":{"type":"occurrence"}}],
                 "dependencies":[{"provider":"provider","record_kinds":["water"],"events_days":1}]},
-            "script":"function record(){return {}}"}"#).unwrap();
+            "script":"function handle(){return {}}"}"#).unwrap();
         let extension = |package: Package| super::super::Extension {
             granted: package.manifest.permissions.clone(),
             package: Rc::new(package),

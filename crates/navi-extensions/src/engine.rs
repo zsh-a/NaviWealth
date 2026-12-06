@@ -1,5 +1,5 @@
 //! One QuickJS runtime per extension, with memory, stack and time limits. The script defines
-//! entry functions that take a frozen `api` built from the snapshot and return plain data.
+//! one handle(request) entry that takes a frozen request and returns plain data.
 //! There is no host callback at all: the snapshot is the only way in.
 
 use std::{
@@ -30,10 +30,10 @@ impl Default for Limits {
     }
 }
 
-// Builds the frozen api from the snapshot and calls the entry; defined once, not writable.
+// Builds the public request from the snapshot and calls the only package entry.
 const PRELUDE: &str = r#"
-Object.defineProperty(globalThis, "__invoke", { writable: false, configurable: false, value: (entry, json) => {
-  const input = JSON.parse(json);
+Object.defineProperty(globalThis, "__invoke", { writable: false, configurable: false, value: (json) => {
+  const request = JSON.parse(json);
   const deepFreeze = value => {
     if (value !== null && typeof value === "object" && !Object.isFrozen(value)) {
       Object.values(value).forEach(deepFreeze);
@@ -41,12 +41,9 @@ Object.defineProperty(globalThis, "__invoke", { writable: false, configurable: f
     }
     return value;
   };
-  if (entry === "parseStatement" || entry === "importCommitted" || entry === "enrichStatement") {
-    const fn = globalThis[entry];
-    if (typeof fn !== "function") throw new Error("missing entry: " + entry);
-    return JSON.stringify(fn(Object.freeze(input)));
-  }
-  const api = Object.freeze({
+  const fn = globalThis.handle;
+  if (typeof fn !== "function") throw new Error("missing entry: handle");
+  const makeApi = input => Object.freeze({
     version: "2",
     event: deepFreeze(input.event || null),
     today: input.today,
@@ -98,9 +95,12 @@ Object.defineProperty(globalThis, "__invoke", { writable: false, configurable: f
     }),
     storage: Object.freeze({ get: (key) => (key in input.storage ? input.storage[key] : null) }),
   });
-  const fn = globalThis[entry];
-  if (typeof fn !== "function") throw new Error("missing entry: " + entry);
-  const out = entry === "assistantTool" ? fn(api,input.tool_id) : fn(api);
+  const prepared = request.type === "view"
+    ? Object.freeze({type: "view", slot: request.slot, api: makeApi(request.api)})
+    : request.type === "assistant-tool"
+      ? Object.freeze({type: "assistant-tool", id: request.id, api: makeApi(request.api)})
+      : deepFreeze(request);
+  const out = fn(prepared);
   return JSON.stringify(out === undefined ? {} : out);
 } });
 "#;
@@ -143,13 +143,17 @@ impl Sandbox {
         result
     }
 
-    /// Calls `entry(api)` on the snapshot `inputs_json`; returns the result as JSON text.
-    pub(crate) fn call(
-        &self,
-        entry: &str,
-        inputs_json: &str,
-        budget: Duration,
-    ) -> Result<String, ExtError> {
+    /// Explicitly verifies the executable contract even when a sample's
+    /// authorized input becomes empty before dispatch (e.g. an old import).
+    pub(crate) fn require_handler(&self, budget: Duration) -> Result<(), ExtError> {
+        self.eval(
+            "if (typeof globalThis.handle !== 'function') throw new Error('missing entry: handle');",
+            budget,
+        )
+    }
+
+    /// Calls `handle(request)` on a typed host request; returns the result as JSON text.
+    pub(crate) fn call(&self, request_json: &str, budget: Duration) -> Result<String, ExtError> {
         self.deadline.set(Some(Instant::now() + budget));
         let result = self.context.with(|ctx| {
             let invoke: rquickjs::Function = ctx
@@ -157,7 +161,7 @@ impl Sandbox {
                 .get("__invoke")
                 .map_err(|e| ExtError::Script(e.to_string()))?;
             invoke
-                .call::<_, String>((entry, inputs_json))
+                .call::<_, String>((request_json,))
                 .map_err(|_| ExtError::from_exception(caught(&ctx)))
         });
         self.deadline.set(None);
@@ -185,20 +189,58 @@ mod tests {
     }
     const BUDGET: Duration = Duration::from_millis(100);
 
+    fn request(slot: &str, api: &str) -> String {
+        format!(r#"{{"type":"view","slot":"{slot}","api":{api}}}"#)
+    }
+
     #[test]
     fn calls_an_entry_with_the_snapshot() {
         let s = sandbox(
-            "function run(api) { return { n: api.query.transactions().length, today: api.today }; }",
+            "function handle({api}) { return { n: api.query.transactions().length, today: api.today }; }",
         );
-        let out = s.call("run", r#"{"today":"2026-12-05","transactions":[{"day":"2026-12-01","payee":"x","minor":-1}],"storage":{}}"#, BUDGET).unwrap();
+        let out = s.call(&request("today-cards", r#"{"today":"2026-12-05","transactions":[{"day":"2026-12-01","payee":"x","minor":-1}],"storage":{}}"#), BUDGET).unwrap();
         assert_eq!(out, r#"{"n":1,"today":"2026-12-05"}"#);
     }
 
     #[test]
+    fn old_global_entry_is_never_called() {
+        let s = sandbox("function today() { return {legacy:true}; }");
+        let result = s.call(
+            &request("today-cards", r#"{"today":"d","storage":{}}"#),
+            BUDGET,
+        );
+        assert_eq!(
+            result,
+            Err(ExtError::Script("missing entry: handle".into()))
+        );
+        assert!(s.require_handler(BUDGET).is_err());
+    }
+
+    #[test]
+    fn unified_non_view_request_preserves_only_its_typed_payload() {
+        let s = sandbox(
+            "function handle(request) { return { type:request.type, name:request.file.name, frozen:Object.isFrozen(request.file), api:'api' in request }; }",
+        );
+        let out = s
+            .call(
+                r#"{"type":"statement-import","file":{"name":"example.csv","text":"hello"}}"#,
+                BUDGET,
+            )
+            .unwrap();
+        assert_eq!(
+            out,
+            r#"{"type":"statement-import","name":"example.csv","frozen":true,"api":false}"#
+        );
+    }
+
+    #[test]
     fn ungranted_data_is_absent_and_reading_it_throws() {
-        let s = sandbox("function run(api) { return api.query.transactions(); }");
+        let s = sandbox("function handle({api}) { return api.query.transactions(); }");
         let err = s
-            .call("run", r#"{"today":"2026-12-05","storage":{}}"#, BUDGET)
+            .call(
+                &request("today-cards", r#"{"today":"2026-12-05","storage":{}}"#),
+                BUDGET,
+            )
             .unwrap_err();
         assert_eq!(
             err,
@@ -209,14 +251,17 @@ mod tests {
     #[test]
     fn no_ambient_capabilities_and_the_api_is_frozen() {
         let s = sandbox(
-            "function run(api) { const g = ['require','fetch','XMLHttpRequest','process','std','os','WebSocket','importScripts']
+            "function handle({api}) { const g = ['require','fetch','XMLHttpRequest','process','std','os','WebSocket','importScripts']
                .filter((k) => typeof globalThis[k] !== 'undefined');
              let frozen = false; try { api.query.transactions = null; } catch (e) { frozen = true; }
              return { g, frozen: frozen && Object.isFrozen(api) }; }",
         );
         assert_eq!(
-            s.call("run", r#"{"today":"d","storage":{}}"#, BUDGET)
-                .unwrap(),
+            s.call(
+                &request("today-cards", r#"{"today":"d","storage":{}}"#),
+                BUDGET
+            )
+            .unwrap(),
             r#"{"g":[],"frozen":true}"#
         );
     }
@@ -224,37 +269,48 @@ mod tests {
     #[test]
     fn limits_stop_loops_memory_and_recursion_and_the_sandbox_survives() {
         let s = sandbox(
-            "function spin() { while (true) {} }
-             function bomb() { const a = []; while (true) a.push(new Array(100000).fill(1)); }
-             function deep() { const f = () => f() + 1; return f(); }
-             function ok() { return { fine: true }; }",
+            "function handle({slot}) {
+                if (slot === 'today-cards') while (true) {}
+                if (slot === 'settings') { const a = []; while (true) a.push(new Array(100000).fill(1)); }
+                if (slot === 'review-sections') { const f = () => f() + 1; return f(); }
+                return { fine: true };
+             }",
         );
         let input = r#"{"today":"d","storage":{}}"#;
         let t = Instant::now();
         assert_eq!(
-            s.call("spin", input, Duration::from_millis(30)),
+            s.call(&request("today-cards", input), Duration::from_millis(30)),
             Err(ExtError::Timeout)
         );
         assert!(t.elapsed() < Duration::from_millis(500));
         assert_eq!(
-            s.call("bomb", input, Duration::from_secs(5)),
+            s.call(&request("settings", input), Duration::from_secs(5)),
             Err(ExtError::OutOfMemory)
         );
         assert_eq!(
-            s.call("deep", input, Duration::from_secs(1)),
+            s.call(&request("review-sections", input), Duration::from_secs(1)),
             Err(ExtError::StackOverflow)
         );
-        assert_eq!(s.call("ok", input, BUDGET).unwrap(), r#"{"fine":true}"#);
+        assert_eq!(
+            s.call(&request("extension-page", input), BUDGET).unwrap(),
+            r#"{"fine":true}"#
+        );
     }
 
     #[test]
     fn extensions_do_not_share_globals() {
-        let a = sandbox("globalThis.secret = 42; function run() { return {}; }");
-        let b = sandbox("function run() { return { seen: typeof secret }; }");
-        let _ = a.call("run", r#"{"today":"d","storage":{}}"#, BUDGET);
+        let a = sandbox("globalThis.secret = 42; function handle() { return {}; }");
+        let b = sandbox("function handle() { return { seen: typeof secret }; }");
+        let _ = a.call(
+            &request("today-cards", r#"{"today":"d","storage":{}}"#),
+            BUDGET,
+        );
         assert_eq!(
-            b.call("run", r#"{"today":"d","storage":{}}"#, BUDGET)
-                .unwrap(),
+            b.call(
+                &request("today-cards", r#"{"today":"d","storage":{}}"#),
+                BUDGET
+            )
+            .unwrap(),
             r#"{"seen":"undefined"}"#
         );
     }

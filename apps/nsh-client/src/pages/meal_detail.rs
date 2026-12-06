@@ -74,7 +74,14 @@ fn body(meal: Meal, close: impl Fn() + Copy + 'static, active: Signal<Active>) -
     let id = meal.id.clone();
     let liked = stored(id.clone());
     let total = meal.total();
-    let source = if let Some(model) = &meal.model {
+    let source = if let Some(origin) = &meal.extension_origin {
+        format!(
+            "{} · {} v{}",
+            copy("Extension", "扩展"),
+            origin.id,
+            origin.version
+        )
+    } else if let Some(model) = &meal.model {
         format!("{} · {model}", copy("AI recognition", "AI 识别"))
     } else {
         copy("Manual record", "手动记录").to_owned()

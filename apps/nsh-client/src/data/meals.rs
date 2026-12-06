@@ -205,6 +205,7 @@ mod tests {
             photo: None,
             model: None,
             prompt_version: None,
+            extension_origin: None,
         }
     }
 

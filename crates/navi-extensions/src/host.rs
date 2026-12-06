@@ -5,7 +5,7 @@
 use std::{collections::HashMap, sync::mpsc, thread, time::Instant};
 
 use crate::{
-    Interaction,
+    Interaction, Slot,
     engine::{Limits, Sandbox},
     error::ExtError,
     io::{Inputs, Outputs, Scope},
@@ -33,7 +33,7 @@ enum Job {
     },
     Run {
         id: String,
-        entry: String,
+        slot: Slot,
         inputs: Inputs,
         granted: Vec<Permission>,
         shared_grants: Vec<String>,
@@ -164,25 +164,25 @@ impl Host {
         rx
     }
 
-    /// Runs `entry` on the snapshot; outputs are checked against the manifest and `granted`.
+    /// Runs a view request on the snapshot; outputs are checked against the manifest and grants.
     pub fn run(
         &self,
         id: &str,
-        entry: &str,
+        slot: Slot,
         inputs: Inputs,
         granted: &[Permission],
     ) -> Reply<Result<Outputs, ExtError>> {
-        self.run_scoped(id, entry, inputs, granted, &[])
+        self.run_scoped(id, slot, inputs, granted, &[])
     }
     pub fn run_scoped(
         &self,
         id: &str,
-        entry: &str,
+        slot: Slot,
         inputs: Inputs,
         granted: &[Permission],
         shared_grants: &[String],
     ) -> Reply<Result<Outputs, ExtError>> {
-        self.request_run(id, entry, inputs, granted, shared_grants, None)
+        self.request_run(id, slot, inputs, granted, shared_grants, None)
     }
 
     /// Dispatches a current owner action or a checked query response in
@@ -191,19 +191,19 @@ impl Host {
     pub fn run_interaction(
         &self,
         id: &str,
-        entry: &str,
+        slot: Slot,
         inputs: Inputs,
         granted: &[Permission],
         shared_grants: &[String],
         interaction: Interaction,
     ) -> Reply<Result<Outputs, ExtError>> {
-        self.request_run(id, entry, inputs, granted, shared_grants, Some(interaction))
+        self.request_run(id, slot, inputs, granted, shared_grants, Some(interaction))
     }
 
     fn request_run(
         &self,
         id: &str,
-        entry: &str,
+        slot: Slot,
         inputs: Inputs,
         granted: &[Permission],
         shared_grants: &[String],
@@ -212,7 +212,7 @@ impl Host {
         let (reply, rx) = reply::channel();
         let _ = self.jobs.send(Job::Run {
             id: id.into(),
-            entry: entry.into(),
+            slot,
             inputs,
             granted: granted.to_vec(),
             shared_grants: shared_grants.to_vec(),
@@ -388,7 +388,7 @@ fn serve(inbox: mpsc::Receiver<Job>, limits: Limits) {
             }
             Job::Run {
                 id,
-                entry,
+                slot,
                 inputs,
                 granted,
                 shared_grants,
@@ -415,7 +415,7 @@ fn serve(inbox: mpsc::Receiver<Job>, limits: Limits) {
                     &ext.manifest,
                     &ext.script,
                     Invocation {
-                        entry: &entry,
+                        slot,
                         event: interaction.as_ref(),
                     },
                     inputs,
@@ -516,7 +516,7 @@ fn serve(inbox: mpsc::Receiver<Job>, limits: Limits) {
 }
 
 struct Invocation<'a> {
-    entry: &'a str,
+    slot: Slot,
     event: Option<&'a Interaction>,
 }
 
@@ -532,16 +532,13 @@ fn run(
     shared_grants: Option<&[String]>,
     limits: Limits,
 ) -> Result<Outputs, ExtError> {
-    let Invocation { entry, event } = invocation;
-    let slot = manifest
-        .slots
-        .iter()
-        .copied()
-        .find(|slot| slot.entry() == entry)
-        .ok_or_else(|| ExtError::InvalidOutput("undeclared entry point".into()))?;
+    let Invocation { slot, event } = invocation;
+    if !manifest.slots.contains(&slot) {
+        return Err(ExtError::InvalidOutput("undeclared view slot".into()));
+    }
     if !inputs.scope.allowed_for(manifest, slot) {
         return Err(ExtError::InvalidOutput(
-            "scope does not match entry point".into(),
+            "scope does not match view slot".into(),
         ));
     }
     let (mut json, granted) = filtered_inputs(manifest, &mut inputs, granted, shared_grants)?;
@@ -552,7 +549,7 @@ fn run(
         json["event"] =
             serde_json::to_value(event).map_err(|err| ExtError::InvalidInput(err.to_string()))?;
     }
-    let out = invoke(script, entry, &json, limits)?;
+    let out = invoke(script, ScriptRequest::View { slot, api: &json }, limits)?;
     let outputs =
         Outputs::parse(&out, manifest, &granted, slot).map_err(ExtError::InvalidOutput)?;
     outputs
@@ -751,21 +748,39 @@ fn filtered_inputs(
     Ok((json, granted))
 }
 
-fn invoke(
-    script: &str,
-    entry: &str,
-    input: &impl serde::Serialize,
-    limits: Limits,
-) -> Result<String, ExtError> {
+/// Only these typed requests can reach the package's unified handle.
+#[derive(serde::Serialize)]
+#[serde(tag = "type", rename_all = "kebab-case")]
+enum ScriptRequest<'a> {
+    View {
+        slot: Slot,
+        api: &'a serde_json::Value,
+    },
+    StatementImport {
+        file: &'a crate::ImportFile,
+    },
+    ImportCommitted {
+        input: &'a crate::HookInput,
+    },
+    StatementEnrichment {
+        input: &'a crate::EnrichmentInput,
+    },
+    AssistantTool {
+        id: &'a str,
+        api: &'a serde_json::Value,
+    },
+}
+
+fn invoke(script: &str, request: ScriptRequest<'_>, limits: Limits) -> Result<String, ExtError> {
     let start = Instant::now();
-    let json =
-        serde_json::to_string(input).map_err(|error| ExtError::InvalidInput(error.to_string()))?;
+    let json = serde_json::to_string(&request)
+        .map_err(|error| ExtError::InvalidInput(error.to_string()))?;
     let sandbox = Sandbox::new(script, limits)?;
     let remaining = limits.run_budget.saturating_sub(start.elapsed());
     if remaining.is_zero() {
         return Err(ExtError::Timeout);
     }
-    sandbox.call(entry, &json, remaining)
+    sandbox.call(&json, remaining)
 }
 
 fn parse_statement(
@@ -781,14 +796,11 @@ fn parse_statement(
         .filter(|_| granted.contains(&Permission::ImportFile))
         .ok_or_else(|| ExtError::InvalidOutput("import-file not granted".into()))?;
     file.check(spec).map_err(ExtError::InvalidOutput)?;
-    let start = Instant::now();
-    let sandbox = Sandbox::new(script, limits)?;
-    let remaining = limits.run_budget.saturating_sub(start.elapsed());
-    if remaining.is_zero() {
-        return Err(ExtError::Timeout);
-    }
-    let json = serde_json::to_string(&file).map_err(|e| ExtError::InvalidOutput(e.to_string()))?;
-    let out = sandbox.call("parseStatement", &json, remaining)?;
+    let out = invoke(
+        script,
+        ScriptRequest::StatementImport { file: &file },
+        limits,
+    )?;
     let report = crate::ImportReport::parse(&out).map_err(ExtError::InvalidOutput)?;
     report.check_file(&file).map_err(ExtError::InvalidOutput)?;
     Ok(report)
@@ -827,7 +839,11 @@ fn run_hook(
     if input.rows.is_empty() {
         return Ok(crate::HookOutput::default());
     }
-    let out = invoke(script, "importCommitted", &input, limits)?;
+    let out = invoke(
+        script,
+        ScriptRequest::ImportCommitted { input: &input },
+        limits,
+    )?;
     let output: crate::HookOutput =
         serde_json::from_str(&out).map_err(|error| ExtError::InvalidOutput(error.to_string()))?;
     output
@@ -849,7 +865,11 @@ fn run_enricher(
         return Err(ExtError::CapabilityUnavailable);
     }
     input.check().map_err(ExtError::InvalidInput)?;
-    let out = invoke(script, "enrichStatement", &input, limits)?;
+    let out = invoke(
+        script,
+        ScriptRequest::StatementEnrichment { input: &input },
+        limits,
+    )?;
     let output: crate::EnrichmentOutput =
         serde_json::from_str(&out).map_err(|error| ExtError::InvalidOutput(error.to_string()))?;
     output.check().map_err(ExtError::InvalidOutput)?;
@@ -875,9 +895,15 @@ fn run_tool(
             "assistant tool scope must be Today".into(),
         ));
     }
-    let (mut json, _) = filtered_inputs(manifest, &mut input, granted, shared_grants)?;
-    json["tool_id"] = serde_json::json!(tool_id);
-    let out = invoke(script, "assistantTool", &json, limits)?;
+    let (json, _) = filtered_inputs(manifest, &mut input, granted, shared_grants)?;
+    let out = invoke(
+        script,
+        ScriptRequest::AssistantTool {
+            id: tool_id,
+            api: &json,
+        },
+        limits,
+    )?;
     let output: crate::ToolOutput =
         serde_json::from_str(&out).map_err(|error| ExtError::InvalidOutput(error.to_string()))?;
     output.check().map_err(ExtError::InvalidOutput)?;
@@ -886,6 +912,15 @@ fn run_tool(
 
 fn check(package: &Package, limits: Limits) -> Result<Vec<Outputs>, ExtError> {
     package.encode().map_err(ExtError::InvalidOutput)?;
+    if !package.script.is_empty() {
+        let start = Instant::now();
+        let sandbox = Sandbox::new(&package.script, limits)?;
+        let remaining = limits.run_budget.saturating_sub(start.elapsed());
+        if remaining.is_zero() {
+            return Err(ExtError::Timeout);
+        }
+        sandbox.require_handler(remaining)?;
+    }
     let mut previews = Vec::new();
     let manifest = &package.manifest;
     for &slot in &manifest.slots {
@@ -894,10 +929,7 @@ fn check(package: &Package, limits: Limits) -> Result<Vec<Outputs>, ExtError> {
             previews.push(run(
                 manifest,
                 &package.script,
-                Invocation {
-                    entry: slot.entry(),
-                    event: None,
-                },
+                Invocation { slot, event: None },
                 Inputs {
                     today: "2026-01-01".into(),
                     scope: Scope::sample(slot),
@@ -919,7 +951,7 @@ fn check(package: &Package, limits: Limits) -> Result<Vec<Outputs>, ExtError> {
                 manifest,
                 &package.script,
                 Invocation {
-                    entry: slot.entry(),
+                    slot,
                     event: sample.event.as_ref(),
                 },
                 sample.inputs.clone(),
@@ -1012,19 +1044,19 @@ mod tests {
               "manifest":{
                 "id":"interaction-test","name":"Interactive","version":"1","api":"2",
                 "slots":["extension-page"],"page_tab":"review",
-                "permissions":["read-finance","propose-budget"],
+                "permissions":["read-finance","propose-records"],"draft_kinds":["budget"],
                 "inputs":{"transactions_days":7}
               },
-              "script":"function page(api) { if (api.event?.type==='action' && Object.isFrozen(api.event.payload)) return {effect:{type:'command',command:{type:'budget',monthly_minor:api.event.payload.monthly_minor}}}; if (api.event?.type==='query-result') return {views:[{slot:'extension-page',view:{type:'stack',children:[{type:'text',text:api.version+':'+api.event.value.total_minor+':'+Object.isFrozen(api.event.value)},{type:'button',label:'Set budget',action:'set-budget',payload:{monthly_minor:'12345'}}]}}]}; return api.can('read-finance')?{effect:{type:'query',id:'period',query:{type:'spending',from:api.today,to:api.today}}}:{}; }",
+              "script":"function handle({api}) { if (api.event?.type==='action' && Object.isFrozen(api.event.payload)) return {effect:{type:'command',command:{type:'propose-records',records:[{kind:'budget',day:api.today,budget:{monthly:api.event.payload.monthly}}]}}}; if (api.event?.type==='query-result') return {views:[{slot:'extension-page',view:{type:'stack',children:[{type:'text',text:api.version+':'+api.event.value.total_minor+':'+Object.isFrozen(api.event.value)},{type:'button',label:'Set budget',action:'set-budget',payload:{monthly:'123.45'}}]}}]}; return api.can('read-finance')?{effect:{type:'query',id:'period',query:{type:'spending',from:api.today,to:api.today}}}:{}; }",
               "samples":[
                 {"slot":"extension-page","inputs":{"today":"2026-12-06","scope":{"type":"tab","tab":"review"},"storage":{}},
                  "expected":{"effect":{"type":"query","id":"period","query":{"type":"spending","from":"2026-12-06","to":"2026-12-06"}}}},
                 {"slot":"extension-page","inputs":{"today":"2026-12-06","scope":{"type":"page"},"storage":{}},
                  "event":{"type":"query-result","id":"period","query":"spending","value":{"total_minor":"799"}},
-                 "expected":{"views":[{"slot":"extension-page","view":{"type":"stack","children":[{"type":"text","text":"2:799:true"},{"type":"button","label":"Set budget","action":"set-budget","payload":{"monthly_minor":"12345"}}]}}]}},
+                 "expected":{"views":[{"slot":"extension-page","view":{"type":"stack","children":[{"type":"text","text":"2:799:true"},{"type":"button","label":"Set budget","action":"set-budget","payload":{"monthly":"123.45"}}]}}]}},
                 {"slot":"extension-page","inputs":{"today":"2026-12-06","scope":{"type":"page"},"storage":{}},
-                 "event":{"type":"action","id":"set-budget","payload":{"monthly_minor":"12345"}},
-                 "expected":{"effect":{"type":"command","command":{"type":"budget","monthly_minor":"12345"}}}}
+                 "event":{"type":"action","id":"set-budget","payload":{"monthly":"123.45"}},
+                 "expected":{"effect":{"type":"command","command":{"type":"propose-records","records":[{"kind":"budget","day":"2026-12-06","budget":{"monthly":"123.45"}}]}}}}
               ]
             }"#,
         )
@@ -1039,8 +1071,10 @@ mod tests {
         let package = interactive_package();
         let mut wrong = package.clone();
         wrong.samples[2].expected.effect = Some(Effect::Command {
-            command: Command::Budget {
-                monthly_minor: Some("1".into()),
+            command: Command::ProposeRecords {
+                records: vec![
+                    serde_json::json!({"kind":"budget","day":"2026-12-06","budget":{"monthly":"1"}}),
+                ],
             },
         });
         assert!(host.check(wrong).wait().unwrap().is_err());
@@ -1054,7 +1088,13 @@ mod tests {
             ..Default::default()
         };
         let render = host
-            .run_scoped("interaction-test", "page", inputs.clone(), &grants, &[])
+            .run_scoped(
+                "interaction-test",
+                Slot::ExtensionPage,
+                inputs.clone(),
+                &grants,
+                &[],
+            )
             .wait()
             .unwrap()
             .unwrap();
@@ -1077,9 +1117,9 @@ mod tests {
         let no_finance = host
             .run_interaction(
                 "interaction-test",
-                "page",
+                Slot::ExtensionPage,
                 inputs.clone(),
-                &[Permission::ProposeBudget],
+                &[Permission::ProposeRecords],
                 &[],
                 query_result.clone(),
             )
@@ -1089,7 +1129,7 @@ mod tests {
         let received = host
             .run_interaction(
                 "interaction-test",
-                "page",
+                Slot::ExtensionPage,
                 inputs.clone(),
                 &grants,
                 &[],
@@ -1114,7 +1154,7 @@ mod tests {
         let denied = host
             .run_interaction(
                 "interaction-test",
-                "page",
+                Slot::ExtensionPage,
                 inputs.clone(),
                 &[Permission::ReadFinance],
                 &[],
@@ -1126,7 +1166,7 @@ mod tests {
         let proposed = host
             .run_interaction(
                 "interaction-test",
-                "page",
+                Slot::ExtensionPage,
                 inputs.clone(),
                 &grants,
                 &[],
@@ -1138,8 +1178,10 @@ mod tests {
         assert_eq!(
             proposed.effect,
             Some(Effect::Command {
-                command: Command::Budget {
-                    monthly_minor: Some("12345".into())
+                command: Command::ProposeRecords {
+                    records: vec![
+                        serde_json::json!({"kind":"budget","day":"2026-12-06","budget":{"monthly":"123.45"}})
+                    ],
                 },
             })
         );
@@ -1148,10 +1190,16 @@ mod tests {
             tab: PageTab::Assets,
         };
         assert!(
-            host.run_scoped("interaction-test", "page", wrong_tab, &grants, &[])
-                .wait()
-                .unwrap()
-                .is_err()
+            host.run_scoped(
+                "interaction-test",
+                Slot::ExtensionPage,
+                wrong_tab,
+                &grants,
+                &[]
+            )
+            .wait()
+            .unwrap()
+            .is_err()
         );
     }
 
@@ -1216,7 +1264,7 @@ mod tests {
         let host = Host::start(Limits::default());
         host.activate(subscriptions()).wait().unwrap().unwrap();
         let out = host
-            .run("subs", "today", inputs(Some(charges())), GRANTED)
+            .run("subs", Slot::TodayCards, inputs(Some(charges())), GRANTED)
             .wait()
             .unwrap()
             .unwrap();
@@ -1236,7 +1284,7 @@ mod tests {
         let no_publication = host
             .run(
                 "subs",
-                "today",
+                Slot::TodayCards,
                 inputs(Some(charges())),
                 &[Permission::ReadFinance],
             )
@@ -1257,7 +1305,7 @@ mod tests {
         let out = host
             .run(
                 "subs",
-                "today",
+                Slot::TodayCards,
                 inputs(Some(charges())),
                 &[Permission::PublishFacts],
             )
@@ -1274,7 +1322,7 @@ mod tests {
     fn facts_without_the_grant_and_views_for_undeclared_slots_are_refused() {
         let host = Host::start(Limits::default());
         host.activate(package(
-            r#"function today() {
+            r#"function handle() {
             return { facts: [{ id:"monthly",label:"total",value:100 }] };
         }"#,
         ))
@@ -1284,7 +1332,7 @@ mod tests {
         let r = host
             .run(
                 "subs",
-                "today",
+                Slot::TodayCards,
                 inputs(Some(charges())),
                 &[Permission::ReadFinance],
             )
@@ -1294,12 +1342,24 @@ mod tests {
     }
 
     #[test]
+    fn executable_package_requires_handle_without_legacy_fallback() {
+        let host = Host::start(Limits::default());
+        assert_eq!(
+            host.check(package("function today() { return {}; }"))
+                .wait()
+                .unwrap()
+                .unwrap_err(),
+            ExtError::Script("missing entry: handle".into())
+        );
+    }
+
+    #[test]
     fn contract_checks_never_install_and_a_mismatch_fails() {
         let host = Host::start(Limits::default());
         let mut package = subscriptions();
         assert!(host.check(package.clone()).wait().unwrap().is_ok());
         assert_eq!(
-            host.run("subs", "today", inputs(None), GRANTED)
+            host.run("subs", Slot::TodayCards, inputs(None), GRANTED)
                 .wait()
                 .unwrap(),
             Err(ExtError::NotInstalled)
@@ -1317,16 +1377,16 @@ mod tests {
     fn staged_revision_only_replaces_the_runtime_after_commit() {
         let host = Host::start(Limits::default());
         let old = package(
-            r#"function today() { return {views:[{slot:"today-cards",view:{type:"text",text:"old"}}]}; }"#,
+            r#"function handle() { return {views:[{slot:"today-cards",view:{type:"text",text:"old"}}]}; }"#,
         );
         host.activate(old).wait().unwrap().unwrap();
         let mut new = package(
-            r#"function today() { return {views:[{slot:"today-cards",view:{type:"text",text:"new"}}]}; }"#,
+            r#"function handle() { return {views:[{slot:"today-cards",view:{type:"text",text:"new"}}]}; }"#,
         );
         new.manifest.version = "2.0.0".into();
         let checked = host.check(new).wait().unwrap().unwrap();
         let read = || {
-            host.run("subs", "today", inputs(None), GRANTED)
+            host.run("subs", Slot::TodayCards, inputs(None), GRANTED)
                 .wait()
                 .unwrap()
                 .unwrap()
@@ -1347,7 +1407,7 @@ mod tests {
         use crate::{EventInput, EventValue};
         let host = Host::start(Limits::default());
         let manifest = Manifest::parse(r#"{"id":"coffee","name":"Coffee","version":"1","api":"2","slots":["today-cards"],"permissions":["write-events"],"record_kinds":[{"id":"cup","name":"Cup","value":{"type":"quantity","unit":"cups","step":1}}],"inputs":{"events_days":7}}"#).unwrap();
-        let script = r#"function today(api) { return { views:[{slot:"today-cards", view:{type:"metric", value:String(api.query.events().length)}}] }; }"#;
+        let script = r#"function handle({api}) { return { views:[{slot:"today-cards", view:{type:"metric", value:String(api.query.events().length)}}] }; }"#;
         host.activate(Package {
             manifest: manifest.clone(),
             script: script.into(),
@@ -1370,7 +1430,7 @@ mod tests {
         let result = host
             .run(
                 "coffee",
-                "today",
+                Slot::TodayCards,
                 Inputs {
                     today: "2026-12-05".into(),
                     events: Some(vec![
@@ -1390,7 +1450,7 @@ mod tests {
         // in the app can create one.
         let invalid = Package {
             manifest,
-            script: "function today() { return {events:[]}; }".into(),
+            script: "function handle() { return {events:[]}; }".into(),
             samples: vec![],
             import_samples: vec![],
             hook_samples: vec![],
@@ -1405,7 +1465,7 @@ mod tests {
         use crate::EventInput;
         let host = Host::start(Limits::default());
         let mut manifest = Manifest::parse(r#"{"id":"coffee","name":"Coffee","version":"1","api":"2","slots":["today-cards"],"permissions":["write-events"],"owner_defined_kinds":true,"record_kinds":[{"id":"cup","name":"Cup","value":{"type":"occurrence"}}],"inputs":{"events_days":7}}"#).unwrap();
-        let script = r#"function today(api) { return { views:[{slot:"today-cards", view:{type:"metric", value:String(api.query.events().length)}}] }; }"#;
+        let script = r#"function handle({api}) { return { views:[{slot:"today-cards", view:{type:"metric", value:String(api.query.events().length)}}] }; }"#;
         let row = |ext: &str, value| EventInput {
             extension_id: ext.into(),
             kind_id: format!("owner-{}", "a".repeat(24)),
@@ -1430,7 +1490,7 @@ mod tests {
             let result = host
                 .run(
                     "coffee",
-                    "today",
+                    Slot::TodayCards,
                     Inputs {
                         today: "2026-12-05".into(),
                         events: Some(vec![
@@ -1452,7 +1512,7 @@ mod tests {
     #[test]
     fn scoped_entries_check_the_same_slot_and_only_receive_granted_object_rows() {
         let host = Host::start(Limits::default());
-        let package=Package::parse(br#"{"manifest":{"id":"scoped","name":"Scoped","version":"1","api":"2","slots":["review-sections","account-details","record-details","holding-details"],"permissions":["read-finance"],"inputs":{"transactions_days":90}},"script":"function make(api,slot){ let n=0;try{n=api.query.transactions().length}catch{}return {views:[{slot,view:{type:'text',text:n+':'+(api.scope.id||'-')}}]}; } function review(api){return make(api,'review-sections');} function account(api){return make(api,'account-details');} function record(api){return make(api,'record-details');} function holding(api){return make(api,'holding-details');}"}"#).unwrap();
+        let package=Package::parse(br#"{"manifest":{"id":"scoped","name":"Scoped","version":"1","api":"2","slots":["review-sections","account-details","record-details","holding-details"],"permissions":["read-finance"],"inputs":{"transactions_days":90}},"script":"function make(api,slot){ let n=0;try{n=api.query.transactions().length}catch{}return {views:[{slot,view:{type:'text',text:n+':'+(api.scope.id||'-')}}]}; } function handle({api,slot}){return slot==='account-details'?make(api,'account-details'):make(api,slot);}"}"#).unwrap();
         host.activate(package.clone()).wait().unwrap().unwrap();
         let txn = |day: &str, id: &str, account: &str| Txn {
             day: day.into(),
@@ -1469,7 +1529,7 @@ mod tests {
         let read = |slot: Slot, scope: Scope, granted: &[Permission]| {
             host.run(
                 "scoped",
-                slot.entry(),
+                slot,
                 Inputs {
                     today: "2026-12-05".into(),
                     scope,
@@ -1551,7 +1611,7 @@ mod tests {
     #[test]
     fn selected_holding_values_remain_exact_and_never_cross_scope_or_grant() {
         let host = Host::start(Limits::default());
-        let package=Package::parse(br#"{"manifest":{"id":"position","name":"Position","version":"1","api":"2","slots":["today-cards","holding-details"],"permissions":["read-holdings"]},"script":"function holding(api){return show(api,'holding-details')} function today(api){return show(api,'today-cards')} function show(api,slot){let v='hidden';try{v=api.query.holding().quantity_scaled}catch{}return {views:[{slot,view:{type:'text',text:v+':'+(api.scope.id||'-')}}]}}"}"#).unwrap();
+        let package=Package::parse(br#"{"manifest":{"id":"position","name":"Position","version":"1","api":"2","slots":["today-cards","holding-details"],"permissions":["read-holdings"]},"script":"function handle({api,slot}){return show(api,slot)} function show(api,slot){let v='hidden';try{v=api.query.holding().quantity_scaled}catch{}return {views:[{slot,view:{type:'text',text:v+':'+(api.scope.id||'-')}}]}}"}"#).unwrap();
         host.activate(package).wait().unwrap().unwrap();
         let input = crate::HoldingInput {
             id: "a".into(),
@@ -1563,27 +1623,27 @@ mod tests {
             quote_day: None,
             price_scaled: None,
         };
-        for (entry, scope, grants, expected) in [
+        for (slot, scope, grants, expected) in [
             (
-                "holding",
+                Slot::HoldingDetails,
                 Scope::Holding { id: "a".into() },
                 vec![Permission::ReadHoldings],
                 "9007199254740993:a",
             ),
             (
-                "holding",
+                Slot::HoldingDetails,
                 Scope::Holding { id: "b".into() },
                 vec![Permission::ReadHoldings],
                 "hidden:-",
             ),
             (
-                "holding",
+                Slot::HoldingDetails,
                 Scope::Holding { id: "a".into() },
                 vec![],
                 "hidden:-",
             ),
             (
-                "today",
+                Slot::TodayCards,
                 Scope::Today,
                 vec![Permission::ReadHoldings],
                 "hidden:-",
@@ -1592,7 +1652,7 @@ mod tests {
             let output = host
                 .run(
                     "position",
-                    entry,
+                    slot,
                     Inputs {
                         today: "2026-12-05".into(),
                         scope,
@@ -1611,8 +1671,8 @@ mod tests {
     #[test]
     fn shared_reads_require_exact_grant_provider_version_kind_and_date_without_failure_budget() {
         let host = Host::start(Limits::default());
-        let provider=Package::parse(br#"{"manifest":{"id":"provider","name":"Provider","version":"1","api":"2","slots":["today-cards"],"permissions":["write-events","publish-facts"],"record_kinds":[{"id":"coffee","name":"Coffee","value":{"type":"quantity","unit":"cups","step":1}},{"id":"private","name":"Private","value":{"type":"occurrence"}}]},"script":"function today(){return {facts:[{id:'total',label:'Total',value:7}]}}"}"#).unwrap();
-        let mut reader=Package::parse(br#"{"manifest":{"id":"reader","name":"Reader","version":"1","api":"2","slots":["today-cards"],"dependencies":[{"provider":"provider","facts":["total"],"record_kinds":["coffee"],"events_days":1}]},"script":"function today(api){try{const events=api.query.sharedEvents('provider','coffee');const f=api.query.sharedFacts('provider');let hidden=false;try{api.query.sharedEvents('provider','private')}catch{hidden=true}return {views:[{slot:'today-cards',view:{type:'text',text:events.length+':'+f[0].value+':'+hidden+':'+api.query.sharedSource('provider').version}}]}}catch{return {}}}"}"#).unwrap();
+        let provider=Package::parse(br#"{"manifest":{"id":"provider","name":"Provider","version":"1","api":"2","slots":["today-cards"],"permissions":["write-events","publish-facts"],"record_kinds":[{"id":"coffee","name":"Coffee","value":{"type":"quantity","unit":"cups","step":1}},{"id":"private","name":"Private","value":{"type":"occurrence"}}]},"script":"function handle(){return {facts:[{id:'total',label:'Total',value:7}]}}"}"#).unwrap();
+        let mut reader=Package::parse(br#"{"manifest":{"id":"reader","name":"Reader","version":"1","api":"2","slots":["today-cards"],"dependencies":[{"provider":"provider","facts":["total"],"record_kinds":["coffee"],"events_days":1}]},"script":"function handle({api}){try{const events=api.query.sharedEvents('provider','coffee');const f=api.query.sharedFacts('provider');let hidden=false;try{api.query.sharedEvents('provider','private')}catch{hidden=true}return {views:[{slot:'today-cards',view:{type:'text',text:events.length+':'+f[0].value+':'+hidden+':'+api.query.sharedSource('provider').version}}]}}catch{return {}}}"}"#).unwrap();
         let row = |day: &str| crate::EventInput {
             extension_id: "provider".into(),
             kind_id: "coffee".into(),
@@ -1649,7 +1709,7 @@ mod tests {
         assert!(host.check(reader.clone()).wait().unwrap().is_ok());
         host.activate(reader).wait().unwrap().unwrap();
         let run = |inputs: Inputs, grants: &[String]| {
-            host.run_scoped("reader", "today", inputs, &[], grants)
+            host.run_scoped("reader", Slot::TodayCards, inputs, &[], grants)
                 .wait()
                 .unwrap()
         };
@@ -1685,7 +1745,7 @@ mod tests {
         let hook_expected = serde_json::json!({"suggestions":[{"key":"account","title":"Account changed?","subtitle":"1 committed row","patch":[{"key":"account","value":"资产:Card"}]}]});
         let enrich_expected = serde_json::json!({"suggestions":[{"payee":"Shop normalized","category_hint":"Food","reason":"Selected merchant"}]});
         let tool_expected = serde_json::json!({"text":"Read-only count","facts":[{"id":"rows","label":"Rows","value":0}]});
-        let source = serde_json::json!({"manifest":{"id":"actions","name":"Actions","version":"1","api":"2","slots":[],"inputs":{"transactions_days":30},"permissions":["read-finance","import-hook","enrich-statement","assistant-tools"],"import_committed":true,"statement_enricher":true,"tools":[{"id":"count","label":"Count","description":"Read recent transaction count"}]},"script":"function importCommitted(input){return {suggestions:[{key:'account',title:'Account changed?',subtitle:input.rows.length+' committed row',patch:[{key:'account',value:input.rows[0].account}]}]}} function enrichStatement(input){return {suggestions:[{payee:input.row.payee+' normalized',category_hint:'Food',reason:'Selected merchant'}]}} function assistantTool(api,id){return {text:'Read-only count',facts:[{id:'rows',label:'Rows',value:api.can('read-finance')?api.query.transactions().length:0}]}}", "hook_samples":[{"input":input,"expected":hook_expected}],"enrichment_samples":[{"input":selected,"expected":enrich_expected}],"tool_samples":[{"tool_id":"count","inputs":{"today":"2026-12-05","transactions":[],"storage":{}},"expected":tool_expected}]});
+        let source = serde_json::json!({"manifest":{"id":"actions","name":"Actions","version":"1","api":"2","slots":[],"inputs":{"transactions_days":30},"permissions":["read-finance","import-hook","enrich-statement","assistant-tools"],"import_committed":true,"statement_enricher":true,"tools":[{"id":"count","label":"Count","description":"Read recent transaction count"}]},"script":"function handle(request){switch(request.type){case 'import-committed': { const input=request.input;return {suggestions:[{key:'account',title:'Account changed?',subtitle:input.rows.length+' committed row',patch:[{key:'account',value:input.rows[0].account}]}]}} case 'statement-enrichment': { const input=request.input;return {suggestions:[{payee:input.row.payee+' normalized',category_hint:'Food',reason:'Selected merchant'}]}} case 'assistant-tool': { const api=request.api;return {text:'Read-only count',facts:[{id:'rows',label:'Rows',value:api.can('read-finance')?api.query.transactions().length:0}]}}}}", "hook_samples":[{"input":input,"expected":hook_expected}],"enrichment_samples":[{"input":selected,"expected":enrich_expected}],"tool_samples":[{"tool_id":"count","inputs":{"today":"2026-12-05","transactions":[],"storage":{}},"expected":tool_expected}]});
         let package = Package::parse(source.to_string().as_bytes()).unwrap();
         assert!(host.check(package.clone()).wait().unwrap().is_ok());
         let input: crate::HookInput = serde_json::from_value(input).unwrap();
@@ -1808,27 +1868,27 @@ mod tests {
             ..Limits::default()
         });
         let mut spin =
-            package("function today(api) { if (api.today === '2026-12-05') while (true) {} }");
+            package("function handle({api}) { if (api.today === '2026-12-05') while (true) {} }");
         spin.manifest.id = "spin".into();
         host.activate(spin).wait().unwrap().unwrap();
         host.activate(subscriptions()).wait().unwrap().unwrap();
         for _ in 0..2 {
             assert_eq!(
-                host.run("spin", "today", inputs(None), GRANTED)
+                host.run("spin", Slot::TodayCards, inputs(None), GRANTED)
                     .wait()
                     .unwrap(),
                 Err(ExtError::Timeout)
             );
         }
         assert_eq!(
-            host.run("spin", "today", inputs(None), GRANTED)
+            host.run("spin", Slot::TodayCards, inputs(None), GRANTED)
                 .wait()
                 .unwrap(),
             Err(ExtError::Disabled)
         );
         let t = Instant::now();
         assert!(
-            host.run("subs", "today", inputs(Some(charges())), GRANTED)
+            host.run("subs", Slot::TodayCards, inputs(Some(charges())), GRANTED)
                 .wait()
                 .unwrap()
                 .is_ok()

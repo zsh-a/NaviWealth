@@ -5,7 +5,7 @@
 use serde::{Deserialize, Serialize};
 
 use super::{
-    meal::{Day, Meal, MealSlot},
+    meal::{Day, Meal, MealExtensionOrigin, MealSlot},
     nutrition::{Food, MAX_FOODS_PER_MEAL, Nutrients, total},
 };
 
@@ -26,6 +26,8 @@ pub struct Favorite {
     pub model: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub prompt_version: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub extension_origin: Option<MealExtensionOrigin>,
     pub saved_at_ms: i64,
     /// When it was last logged (or saved); orders the list.
     pub used_at_ms: i64,
@@ -43,6 +45,7 @@ impl Favorite {
             source_meal: Some(meal.id.clone()),
             model: meal.model.clone(),
             prompt_version: meal.prompt_version.clone(),
+            extension_origin: meal.extension_origin.clone(),
             saved_at_ms: now_ms,
             used_at_ms: now_ms,
         }
@@ -76,6 +79,7 @@ impl Favorite {
             photo,
             model: self.model.clone(),
             prompt_version: self.prompt_version.clone(),
+            extension_origin: self.extension_origin.clone(),
         }
     }
 
@@ -102,6 +106,14 @@ impl Favorite {
         !self.id.is_empty()
             && (1..=MAX_FOODS_PER_MEAL).contains(&self.foods.len())
             && self.foods.iter().all(|food| food.validate().is_ok())
+            && (self.extension_origin.is_some()
+                || !self
+                    .foods
+                    .iter()
+                    .any(|food| food.source == crate::nutrition::FoodSource::ExtensionEstimate))
+            && self.extension_origin.as_ref().is_none_or(|origin| {
+                origin.is_valid() && self.model.is_none() && self.prompt_version.is_none()
+            })
     }
 }
 
@@ -140,7 +152,31 @@ mod tests {
             photo: Some("m1.jpg".into()),
             model: Some("vision-1".into()),
             prompt_version: Some("p3".into()),
+            extension_origin: None,
         }
+    }
+
+    #[test]
+    fn extension_estimate_provenance_survives_favorite_and_relog() {
+        let mut source = meal();
+        source.model = None;
+        source.prompt_version = None;
+        source.foods[0].source = FoodSource::ExtensionEstimate;
+        assert!(
+            !source.is_valid(),
+            "an extension estimate needs a package origin"
+        );
+        source.extension_origin = Some(MealExtensionOrigin {
+            id: "recipe".into(),
+            version: "2.1".into(),
+        });
+        assert!(source.is_valid());
+        let favorite = Favorite::from_meal(&source, "f1".into(), None, 20);
+        assert!(favorite.is_valid());
+        let logged = favorite.to_meal("m2".into(), source.day, MealSlot::Lunch, 30, None, || 99);
+        assert_eq!(logged.extension_origin, source.extension_origin);
+        assert_eq!(logged.foods[0].source, FoodSource::ExtensionEstimate);
+        assert!(logged.is_valid() && logged.model.is_none() && logged.prompt_version.is_none());
     }
 
     #[test]

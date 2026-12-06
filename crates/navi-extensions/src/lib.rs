@@ -50,7 +50,7 @@ pub use io::{
     SharedKind, SlotView, Suggestion, Txn,
 };
 pub use manifest::{
-    API_VERSION, Dependency, InputSpec, Manifest, ManifestError, PageTab, Permission,
+    API_VERSION, Dependency, DraftKind, InputSpec, Manifest, ManifestError, PageTab, Permission,
     check_dependency_graph, valid_extension_id,
 };
 pub use package::{MAX_PACKAGE_BYTES, Package, Sample};

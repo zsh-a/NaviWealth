@@ -840,15 +840,19 @@ are implemented. Bundled `budget-spending` and `asset-overview` packages prove
 period selection, exact native spending and portfolio calculations, budget
 confirmation/Undo, native account/holding navigation and default-page recovery.
 Both are selectable partial page providers, not complete replacements for the
-native Review or Assets feature sets. The other eight source packages have
-migrated to API 2, retaining their existing contributions. General events,
-statement readers/enrichment, paired fact/event grants, assistant tools,
+native Review or Assets feature sets. All executable packages now use one
+typed `handle(request)` entry, including views, importers, receipt hooks,
+enrichment and assistant tools.
+The installable health overview exercises date-bounded health queries and
+weight draft confirmation; the generic record proposal command reuses the
+assistant domain parser and records package provenance for mixed record
+batches. Statement readers/enrichment, paired fact/event grants, assistant tools,
 contract previews and encrypted backup/restore remain part of the baseline.
 
 | Capability family | Implemented on API 2 | Remaining to satisfy the target |
 |---|---|---|
 | UI, navigation and state | Typed native view tree, controls, accepted action IDs/payloads, tab providers, current object navigation, bounded query continuation | TSX authoring, reusable feature layouts, transient state, declared feature routes and multi-step navigation |
-| Query and Command | Grant-filtered snapshots; spending/portfolio effects; native detail and budget draft commands | Broader exact domain queries/computations, paging and provenance, existing domain record commands |
+| Query and Command | Grant-filtered snapshots; spending/portfolio/health effects; native detail commands and generic scoped record-draft batches | Broader exact domain queries/computations, paging and provenance, remaining record edit/delete and navigation commands |
 | Private data | Namespaced JSON, typed event records, versions, backup/export/restore | Arbitrary declared private tables and indexes, bounded queries, atomic schema migration and rollback |
 | Events | Current UI/action/query-result events and import-committed hook | General scoped foreground subscriptions and receipt-bound acceptance |
 | AI and external effects | AI package proposals, read-only extension assistant tools, specific event model review and picked-file readers | General model effects and allowed foreground network/file capability contracts |
@@ -862,7 +866,16 @@ and 23 without it; the client library passed 215 tests with extensions and
 covered page ownership, exact ledger/portfolio results, detail navigation,
 confirmation and Undo, grants, sample previews, imports and restore. Both
 client and extension crate configurations passed strict Clippy. All ten
-TypeScript packages matched their generated `.nwx` installers.
+TypeScript packages matched their generated `.nwx` installers at that baseline.
+
+The unified invocation and record-proposal increment passed 51 extension
+contract tests with runtime and 25 without it. The extension-enabled client
+full library plus five integration suites passed 238 tests (three ignored),
+including mixed-record draft restart, confirmation and Undo, package origin,
+and health query scope and missing-day behavior. Finance and health domain
+checks passed, including preservation of extension estimates when a meal is
+saved as a favorite and logged again. All eleven generated installers match
+their TypeScript packages.
 
 The first native R4 slice (2026-12-05) ran on the QuickJS already embedded in
 NSH's hosts (`quickjs-jit` 0.14.2), so the app links one engine. Emulator

@@ -182,7 +182,7 @@ fn ai_proposal_restarts_then_confirms_package_and_receipt_in_one_transaction() -
 
 fn chart_package(expected_count: &str) -> Value {
     json!({"manifest":{"id":"transaction-count","name":"Transaction count","version":"1.0.0","api":"2","slots":["today-cards"],"permissions":["read-finance"],"inputs":{"transactions_days":7}},
-        "script":"function today(api) { return {views:[{slot:'today-cards',view:{type:'metric',value:String(api.query.transactions().length),caption:'Transaction sample count'}}]}; }",
+        "script":"function handle({api}) { return {views:[{slot:'today-cards',view:{type:'metric',value:String(api.query.transactions().length),caption:'Transaction sample count'}}]}; }",
         "samples":[{"slot":"today-cards","inputs":{"today":"2026-12-01","storage":{},"transactions":[{"day":"2026-12-01","payee":"Synthetic fixture","minor":-200}]},"expected":{"views":[{"slot":"today-cards","view":{"type":"metric","value":expected_count,"caption":"Transaction sample count"}}]}}]})
 }
 

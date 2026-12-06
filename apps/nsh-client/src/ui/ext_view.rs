@@ -193,6 +193,13 @@ fn render_slot(
                         .text_color(color::MUTED)
                         .into_element()
                 }
+                extensions::PageStatus::ActionFailed => text(copy(
+                    "Could not complete the extension action.",
+                    "未能完成扩展操作。",
+                ))
+                .typo(Type::Body)
+                .text_color(color::DANGER)
+                .into_element(),
                 extensions::PageStatus::Failed => card()
                     .p(px(space::GUTTER))
                     .gap_2()

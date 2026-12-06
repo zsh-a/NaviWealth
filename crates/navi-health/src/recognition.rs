@@ -147,6 +147,7 @@ impl MealEstimate {
                         (format!("USDA FDC {fdc_id}"), Some(fdc_id.as_str()))
                     }
                     FoodSource::Estimate => ("model_estimate".to_owned(), None),
+                    FoodSource::ExtensionEstimate => ("extension_estimate".to_owned(), None),
                     FoodSource::Manual => ("manual".to_owned(), None),
                 };
                 json!({"name":food.name,"grams":food.grams,"per_100g":food.per_100g,

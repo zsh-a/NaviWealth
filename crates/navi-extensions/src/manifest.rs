@@ -23,8 +23,8 @@ pub fn valid_extension_id(id: &str) -> bool {
 pub enum Permission {
     /// Read CNY transactions (date-bounded, read-only snapshot).
     ReadFinance,
-    /// Propose a monthly CNY spending budget through the normal review.
-    ProposeBudget,
+    /// Propose declared record kinds through the normal owner review.
+    ProposeRecords,
     /// Read the owner's current portfolio and open its native object details.
     ReadPortfolio,
     /// Publish facts the Review reading may cite.
@@ -55,7 +55,7 @@ impl Permission {
     pub const fn key(self) -> &'static str {
         match self {
             Self::ReadFinance => "read-finance",
-            Self::ProposeBudget => "propose-budget",
+            Self::ProposeRecords => "propose-records",
             Self::ReadPortfolio => "read-portfolio",
             Self::PublishFacts => "publish-facts",
             Self::WriteEvents => "write-events",
@@ -70,6 +70,21 @@ impl Permission {
             Self::AssistantTools => "assistant-tools",
         }
     }
+}
+
+/// Domain draft kinds that executable packages may ask the owner to confirm.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum DraftKind {
+    Money,
+    Meal,
+    Weight,
+    Trade,
+    Balance,
+    Price,
+    Note,
+    Account,
+    Budget,
 }
 
 /// Inputs an extension asks the host to prepare for each run.
@@ -190,6 +205,9 @@ pub struct Manifest {
     pub inputs: InputSpec,
     #[serde(default)]
     pub permissions: Vec<Permission>,
+    /// Exact record kinds the owner is asked to grant for draft proposals.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub draft_kinds: Vec<DraftKind>,
     #[serde(default)]
     pub record_kinds: Vec<RecordKind>,
     /// The owner can maintain additional kinds and pin or archive package kinds.
@@ -420,6 +438,17 @@ impl Manifest {
         {
             return Err(ManifestError::Invalid(
                 "events_days requires own record kinds and 1–366 days".into(),
+            ));
+        }
+        if m.permissions.contains(&Permission::ProposeRecords) == m.draft_kinds.is_empty()
+            || m.draft_kinds
+                .iter()
+                .enumerate()
+                .any(|(i, kind)| m.draft_kinds[..i].contains(kind))
+        {
+            return Err(ManifestError::Invalid(
+                "propose-records requires a nonempty list of unique draft kinds and vice versa"
+                    .into(),
             ));
         }
         if m.slots

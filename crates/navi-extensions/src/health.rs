@@ -218,7 +218,6 @@ fn rows_valid<T: DayRow>(rows: &Option<Vec<T>>) -> bool {
         rows.len() <= 366 && rows.iter().all(|r| r.valid() && days.insert(r.day()))
     })
 }
-#[cfg(feature = "runtime")]
 fn keep_rows<T: DayRow>(rows: &mut Option<Vec<T>>, allowed: bool, range: Option<(Date, Date)>) {
     if !allowed {
         *rows = None;
@@ -264,8 +263,9 @@ impl HealthInput {
         }
         Ok(())
     }
-    #[cfg(feature = "runtime")]
-    pub(crate) fn filter(mut self, spec: &HealthSpec, range: Option<(Date, Date)>) -> Option<Self> {
+    /// Keeps only declared series and valid observations in the inclusive
+    /// authorized date range. A missing range retains no observations.
+    pub fn filter(mut self, spec: &HealthSpec, range: Option<(Date, Date)>) -> Option<Self> {
         if let Some(rows) = &mut self.garmin {
             for row in rows {
                 row.sanitize();
@@ -521,7 +521,6 @@ fn window(today: &str, days: u16) -> Option<(Date, Date)> {
 fn in_range(value: &str, range: Option<(Date, Date)>) -> bool {
     range.is_some_and(|(from, to)| day(value).is_some_and(|date| date >= from && date <= to))
 }
-#[cfg(feature = "runtime")]
 pub(crate) fn series_range(today: &str, scope: &Scope, days: u16) -> Option<(Date, Date)> {
     let (mut from, mut to) = window(today, days)?;
     if let Scope::Review {

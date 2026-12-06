@@ -298,6 +298,7 @@ pub fn pasta_today() -> Vec<(String, String)> {
         photo: None,
         model: None,
         prompt_version: None,
+        extension_origin: None,
     };
     vec![("meals.v1".to_owned(), encode_meals(&[meal]))]
 }
@@ -322,6 +323,7 @@ pub fn food_meal(name: &str, grams: f64, per_100g: Nutrients) -> Meal {
         photo: None,
         model: None,
         prompt_version: None,
+        extension_origin: None,
     }
 }
 

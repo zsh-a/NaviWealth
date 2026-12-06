@@ -191,8 +191,9 @@ silently substitute cost, zero or a historical observation for missing data.
 Scripts may compute feature-specific deterministic analyses over granted
 inputs, but must not invent a competing definition of domain truth.
 
-The initial API 2 on-demand queries are `spending` and `portfolio`. Broader
-query families are added as feature migrations need them, with contract tests
+Current API 2 on-demand queries are `spending`, `portfolio` and date-bounded
+`health`. Broader query families are added as feature migrations need them,
+with contract tests
 for complete calculations, exact money and authorization. A successful model
 request does not replace a domain query or produce authoritative figures.
 
@@ -215,8 +216,11 @@ or proposal, never an autonomous business write or an unexpected navigation.
 Only explicit confirmation commits core business changes atomically with the
 normal receipt and Undo. Repeating a stale tap, resuming a task, retrying a
 query, restoring a backup or restarting cannot duplicate a confirmed write.
-The current `budget`, `open-account` and `open-holding` commands exercise these
-boundaries; the remaining domain commands must be implemented and tested.
+Current `propose-records`, `open-account` and `open-holding` commands exercise
+these boundaries. The generic proposal command shares the assistant record
+parser, limits the permission to manifest-declared record kinds and records
+package provenance. Existing record-edit/delete and other navigation
+capabilities still need implementation and tests.
 
 ### State And Storage
 
@@ -331,8 +335,9 @@ service contracts and dependency-version resolution still need implementation.
 Each invocation is a short deterministic step on a grant-filtered snapshot.
 The host owns effect execution and returns a typed result to the same handler;
 the script requests operations as data rather than using ambient capabilities.
-The current API event/Query/Command protocol is the starting point for the
-following target interaction model:
+All executable contributions now enter through `handle(request)`; kind-specific
+validation belongs to the host. The API event/Query/Command protocol is the
+starting point for the following target interaction model:
 
 ```text
 mount / accepted user action / authorized foreground event
@@ -417,9 +422,10 @@ The two bundled proofs on the API 2 branch, `budget-spending` and
 `asset-overview`, validate full-tab ownership and the native effect boundary.
 They are selectable partial alternatives, not yet feature-complete replacements
 for Review or Assets. Their package source and tests are the current examples;
-all ten package installers use the same SDK and validation. Further migrations
-must close actual capability gaps through the shared platform rather than
-obtain private access to app internals.
+the installable health overview exercises date-scoped health queries and
+weight proposals. All eleven package installers use the same SDK and validation.
+Further migrations must close actual capability gaps through the shared
+platform rather than obtain private access to app internals.
 
 ## Completion Criteria
 

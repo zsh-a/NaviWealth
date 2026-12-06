@@ -140,6 +140,7 @@ fn historical_photo_draft_is_adopted_without_replaying_or_losing_evidence() -> R
         ],
         status: Status::Ready,
         model: "retired-recognizer".into(),
+        extension_origin: None,
         legacy_meal: None,
     };
     db.execute(

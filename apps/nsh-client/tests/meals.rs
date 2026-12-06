@@ -177,6 +177,7 @@ fn deleting_a_meal_can_be_undone() -> Result<(), String> {
         photo: None,
         model: None,
         prompt_version: None,
+        extension_origin: None,
     };
     let (mut app, _) = start(vec![("meals.v1".to_owned(), encode_meals(&[meal]))], None);
     app.wait_for("text:300")?;
@@ -211,6 +212,7 @@ fn legacy_meals_move_into_the_database_and_survive_a_restart() -> Result<(), Str
         photo: None,
         model: None,
         prompt_version: None,
+        extension_origin: None,
     };
     let second = Meal {
         id: "m2".to_owned(),
@@ -410,6 +412,7 @@ fn a_meal_with_more_nutrition_shows_its_sums_and_editor() -> Result<(), String> 
         photo: None,
         model: None,
         prompt_version: None,
+        extension_origin: None,
     };
     let (mut app, _) = start(vec![("meals.v1".to_owned(), encode_meals(&[meal]))], None);
     app.wait_for("text:300")?;

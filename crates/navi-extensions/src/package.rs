@@ -170,6 +170,13 @@ impl Package {
                             .as_ref()
                             .is_some_and(|health| health.includes(*kind))
                     })
+                    && !self.samples.iter().any(|sample| {
+                        sample
+                            .event
+                            .as_ref()
+                            .and_then(crate::Interaction::health_sample)
+                            .is_some_and(|series| series.includes(*kind))
+                    })
                 {
                     return Err("each declared health series requires a matching sample".into());
                 }
@@ -253,7 +260,7 @@ mod tests {
     fn package_format_roundtrips_and_rejects_unknown_fields_or_permissions() {
         let bundle = br#"{
             "manifest":{"id":"hello","name":"Hello","version":"1.0.0","api":"2","slots":["today-cards"]},
-            "script":"function today() { return {}; }",
+            "script":"function handle() { return {}; }",
             "samples":[{"slot":"today-cards","inputs":{"today":"2026-12-05","storage":{}},"expected":{}}]
         }"#;
         let package = Package::parse(bundle).unwrap();

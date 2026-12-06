@@ -280,9 +280,11 @@ connectivity, credentials, storage, model transport and backup.
 - **Host API.** Extensions use the versioned, grant-checked API rather than
   core internals. API 2 is a breaking package contract; API 1 packages are not
   accepted. Current support includes scoped read snapshots, interactive typed
-  Query/Command effects and private JSON storage. The first effects query
-  exact CNY spending and current portfolio valuation, open native account or
-  holding details, and create a budget review draft. The target platform also
+  Query/Command effects and private JSON storage, through one typed
+  `handle(request)` entry for executable contributions. Current effects query
+  exact CNY spending, current portfolio valuation and scoped health series,
+  open native account or holding details, and prepare ordinary record review
+  batches of declared kinds. The target platform also
   permits broader domain queries and draft commands, structured private
   tables and migrations, general foreground events, service composition,
   model effects and allowlisted network effects. These are capability goals,

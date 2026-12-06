@@ -7,13 +7,13 @@ use common::*;
 fn v1() -> Value {
     json!({"manifest":{"id":"versioned","name":"Versioned","version":"1.0.0","api":"2",
         "slots":["today-cards"],"permissions":["read-finance","publish-facts"]},
-        "script":"function today() { return { views:[{slot:'today-cards',view:{type:'text',text:'Version one'}}], storage:{kept:7} }; }"})
+        "script":"function handle() { return { views:[{slot:'today-cards',view:{type:'text',text:'Version one'}}], storage:{kept:7} }; }"})
 }
 fn v2() -> Value {
     json!({"manifest":{"id":"versioned","name":"Versioned","version":"2.0.0","api":"2",
         "slots":["today-cards"],"permissions":["read-finance","write-events"],
         "record_kinds":[{"id":"marker","name":"Version marker","value":{"type":"occurrence"},"pinned":true}]},
-        "script":"function today(api) { return { views:[{slot:'today-cards',view:{type:'text',text:'Version two '+(api.storage.get('kept')||0)}}] }; }"})
+        "script":"function handle({api}) { return { views:[{slot:'today-cards',view:{type:'text',text:'Version two '+(api.storage.get('kept')||0)}}] }; }"})
 }
 fn pick(app: &mut Headless, package: Value) {
     let body = package.to_string().into_bytes();
@@ -169,9 +169,15 @@ fn update_and_rollback_preserve_current_grants_data_and_revision_identity() -> R
     pick(&mut app, incompatible);
     app.press("Update from file")?;
     app.wait_for("text:record kind conflicts with retained data")?;
+    let mut legacy = v2();
+    legacy["manifest"]["version"] = json!("3.0.0");
+    legacy["script"] = json!("function today() { return {}; }");
+    pick(&mut app, legacy);
+    app.press("Update from file")?;
+    app.wait_for("text:extension contract check failed")?;
     let mut broken = v2();
     broken["manifest"]["version"] = json!("3.0.0");
-    broken["script"] = json!("function today() { throw new Error('sample failed'); }");
+    broken["script"] = json!("function handle() { throw new Error('sample failed'); }");
     pick(&mut app, broken);
     app.press("Update from file")?;
     app.wait_for("text:extension contract check failed")?;

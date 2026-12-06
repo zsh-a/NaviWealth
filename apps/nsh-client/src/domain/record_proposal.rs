@@ -1,4 +1,4 @@
-//! Untrusted assistant record proposals reuse capture's domain parser and editor.
+//! Structured proposals from the assistant and extensions reuse capture's domain parser and editor.
 //! The persisted value is parsed again before review; only the owner can approve
 //! funding accounts, and opening a proposal never saves a business record.
 
@@ -216,7 +216,7 @@ fn parse_normalized(value: &Value, image_count: usize) -> Result<(Proposal, Valu
     ))
 }
 
-fn account_evidence(record: &Record) -> Vec<FieldEvidence> {
+pub(crate) fn account_evidence(record: &Record) -> Vec<FieldEvidence> {
     let fields = match record {
         Record::Money { draft, .. } => vec![
             ("account", draft.account.is_some()),
@@ -286,6 +286,7 @@ pub fn apply_with_images(
     draft.evidence = evidence;
     draft.status = Status::Ready;
     draft.model = "Assistant".into();
+    draft.extension_origin = None;
     draft.legacy_meal = None;
     Ok(())
 }

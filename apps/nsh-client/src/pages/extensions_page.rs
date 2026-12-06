@@ -53,8 +53,8 @@ mod enabled {
         },
     };
     use navi_extensions::{
-        Dependency, HealthRecordKind, HealthSeriesKind, Limits, Manifest, Permission, Slot,
-        ValueSpec,
+        Dependency, DraftKind, HealthRecordKind, HealthSeriesKind, Limits, Manifest, Permission,
+        Slot, ValueSpec,
     };
 
     pub(crate) fn permission_label(p: Permission) -> &'static str {
@@ -63,9 +63,9 @@ mod enabled {
                 "Read current portfolio (account balances and holdings)",
                 "读取当前资产（账户余额与持仓）",
             ),
-            Permission::ProposeBudget => copy(
-                "Prepare budget change drafts (confirmation required)",
-                "发起预算变更草稿（须你确认）",
+            Permission::ProposeRecords => copy(
+                "Prepare record drafts (confirmation required)",
+                "发起记录草稿（须你确认）",
             ),
             Permission::ReadFinance => copy(
                 "Read CNY transactions (recent days only)",
@@ -106,8 +106,34 @@ mod enabled {
             ),
         }
     }
+    fn draft_kind_label(kind: DraftKind) -> &'static str {
+        match kind {
+            DraftKind::Money => copy("Transactions", "收支交易"),
+            DraftKind::Meal => copy("Meals", "餐食"),
+            DraftKind::Weight => copy("Weight", "体重"),
+            DraftKind::Trade => copy("Investment trades", "投资交易"),
+            DraftKind::Balance => copy("Balance checks", "余额核对"),
+            DraftKind::Price => copy("Prices", "价格"),
+            DraftKind::Note => copy("Review notes", "回顾笔记"),
+            DraftKind::Account => copy("New accounts", "新建账户"),
+            DraftKind::Budget => copy("Monthly budget", "月度预算"),
+        }
+    }
     /// Disclose the actual requested window and categories, not just the grant name.
     pub(crate) fn permission_description(manifest: &Manifest, p: Permission) -> String {
+        if p == Permission::ProposeRecords {
+            return format!(
+                "{}\n{}",
+                permission_label(p),
+                manifest
+                    .draft_kinds
+                    .iter()
+                    .copied()
+                    .map(draft_kind_label)
+                    .collect::<Vec<_>>()
+                    .join(" · ")
+            );
+        }
         let scope = match p {
             Permission::ReadHealthSeries => manifest.inputs.health.as_ref().map(|spec| {
                 (

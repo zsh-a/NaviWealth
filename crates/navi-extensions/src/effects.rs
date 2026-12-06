@@ -2,10 +2,10 @@
 //! Effects ask the host for a capability; no JavaScript host handle exists.
 
 use jiff::{Span, civil::Date};
-use serde::{Deserialize, Deserializer, Serialize};
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::{Inputs, Manifest, Permission, Scope, valid_extension_id};
+use crate::{DraftKind, HealthInput, Inputs, Manifest, Permission, Scope, valid_extension_id};
 
 /// The host supplies an event only for a current owner action or a response
 /// to the extension's own checked query. Render calls have no event.
@@ -25,6 +25,18 @@ pub enum Interaction {
 }
 
 impl Interaction {
+    /// A health query result also supplies the declared series sample contract.
+    pub(crate) fn health_sample(&self) -> Option<HealthInput> {
+        match self {
+            Self::QueryResult {
+                query: QueryKind::Health,
+                value,
+                ..
+            } => HealthResult::parse(value).ok().map(|r| r.series),
+            _ => None,
+        }
+    }
+
     pub(crate) fn check(
         &self,
         manifest: &Manifest,
@@ -46,7 +58,11 @@ impl Interaction {
             {
                 // Never feed query data back into JS after either its grant
                 // or its invocation scope has ceased to authorize that kind.
-                query.check_scope(manifest, granted, inputs)
+                query.check_scope(manifest, granted, inputs)?;
+                if *query == QueryKind::Health {
+                    HealthResult::parse(value)?.check(manifest, granted, inputs)?;
+                }
+                Ok(())
             }
             _ => Err("invalid or oversized interaction".into()),
         }
@@ -73,6 +89,10 @@ pub enum Query {
     },
     /// Today's portfolio, not the balance at a historical Review date.
     Portfolio,
+    Health {
+        from: String,
+        to: String,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -80,6 +100,7 @@ pub enum Query {
 pub enum QueryKind {
     Spending,
     Portfolio,
+    Health,
 }
 
 /// Owner-initiated operations. Budget changes still require native review;
@@ -87,26 +108,13 @@ pub enum QueryKind {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "kebab-case", deny_unknown_fields)]
 pub enum Command {
-    Budget {
-        /// Exact CNY minor units (fen); explicit null proposes clearing it.
-        // The deserialize hook requires the field to exist, even when null.
-        #[serde(deserialize_with = "required_nullable_minor")]
-        monthly_minor: Option<String>,
-    },
-    OpenAccount {
-        id: String,
-    },
-    OpenHolding {
-        id: String,
-    },
+    ProposeRecords { records: Vec<Value> },
+    OpenAccount { id: String },
+    OpenHolding { id: String },
 }
 
 pub(crate) fn valid_action_payload(payload: Option<&Value>) -> bool {
     payload.is_none_or(|value| serde_json::to_vec(value).is_ok_and(|json| json.len() <= 1024))
-}
-
-fn required_nullable_minor<'de, D: Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
-    Option::deserialize(d)
 }
 
 fn has(manifest: &Manifest, granted: &[Permission], permission: Permission) -> bool {
@@ -150,11 +158,72 @@ fn spending_range(manifest: &Manifest, inputs: &Inputs) -> Result<(Date, Date), 
     Ok(range)
 }
 
+fn health_range(manifest: &Manifest, inputs: &Inputs) -> Result<(Date, Date), String> {
+    if !general_scope(&inputs.scope) {
+        return Err("health query needs a general scope".into());
+    }
+    let days = manifest
+        .inputs
+        .health
+        .as_ref()
+        .ok_or("health query needs a declared health spec")?
+        .days;
+    crate::health::series_range(&inputs.today, &inputs.scope, days)
+        .filter(|(first, last)| first <= last)
+        .ok_or_else(|| "empty or invalid health query window".into())
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct HealthResult {
+    from: String,
+    to: String,
+    series: HealthInput,
+}
+
+impl HealthResult {
+    fn parse(value: &Value) -> Result<Self, String> {
+        serde_json::from_value(value.clone()).map_err(|e| e.to_string())
+    }
+
+    fn check(
+        &self,
+        manifest: &Manifest,
+        granted: &[Permission],
+        inputs: &Inputs,
+    ) -> Result<(), String> {
+        Query::Health {
+            from: self.from.clone(),
+            to: self.to.clone(),
+        }
+        .check_context(manifest, granted, inputs)?;
+        let spec = manifest
+            .inputs
+            .health
+            .as_ref()
+            .ok_or("health response needs a declared health spec")?;
+        self.series.check_sample(spec)?;
+        let from = civil(&self.from).ok_or("invalid health response start")?;
+        let to = civil(&self.to).ok_or("invalid health response end")?;
+        if self
+            .series
+            .clone()
+            .filter(spec, Some((from, to)))
+            .unwrap_or_default()
+            != self.series
+        {
+            return Err("health response series exceed their authorized interval".into());
+        }
+        Ok(())
+    }
+}
+
 impl Query {
     pub const fn kind(&self) -> QueryKind {
         match self {
             Self::Spending { .. } => QueryKind::Spending,
             Self::Portfolio => QueryKind::Portfolio,
+            Self::Health { .. } => QueryKind::Health,
         }
     }
 
@@ -173,6 +242,20 @@ impl Query {
                 return Err("spending query exceeds granted date or Review scope".into());
             }
         }
+        if let Self::Health { from, to } = self {
+            let (first, last) = health_range(manifest, inputs)?;
+            let from = civil(from).ok_or("invalid health query start")?;
+            let to = civil(to).ok_or("invalid health query end")?;
+            if from < first
+                || to > last
+                || from > to
+                || from
+                    .checked_add(Span::new().days(30))
+                    .is_ok_and(|cap| to > cap)
+            {
+                return Err("health query exceeds authorized dates or 31 inclusive days".into());
+            }
+        }
         Ok(())
     }
 }
@@ -187,10 +270,19 @@ impl QueryKind {
                 Ok(())
             }
             Self::Portfolio if has(manifest, granted, Permission::ReadPortfolio) => Ok(()),
+            Self::Health
+                if has(manifest, granted, Permission::ReadHealthSeries)
+                    && manifest.inputs.health.is_some() =>
+            {
+                Ok(())
+            }
             Self::Spending => {
                 Err("spending query needs finance grant and transactions_days".into())
             }
             Self::Portfolio => Err("portfolio query needs the read-portfolio grant".into()),
+            Self::Health => {
+                Err("health query needs granted health series and a health spec".into())
+            }
         }
     }
 
@@ -203,6 +295,7 @@ impl QueryKind {
         self.check_permission(manifest, granted)?;
         match self {
             Self::Spending => spending_range(manifest, inputs).map(|_| ()),
+            Self::Health => health_range(manifest, inputs).map(|_| ()),
             Self::Portfolio
                 if general_scope(&inputs.scope)
                     && !matches!(inputs.scope, Scope::Review { .. }) =>
@@ -217,16 +310,25 @@ impl QueryKind {
 impl Command {
     fn check_permission(&self, manifest: &Manifest, granted: &[Permission]) -> Result<(), String> {
         match self {
-            Self::Budget { monthly_minor } => {
-                if !has(manifest, granted, Permission::ProposeBudget) {
-                    return Err("budget proposal needs the propose-budget grant".into());
+            Self::ProposeRecords { records } => {
+                if !has(manifest, granted, Permission::ProposeRecords) {
+                    return Err("record proposal needs the propose-records grant".into());
                 }
-                if monthly_minor.as_ref().is_some_and(|minor| {
-                    minor.parse::<i64>().map_or(true, |n| {
-                        !(1..=10_000_000_000).contains(&n) || n.to_string() != *minor
-                    })
-                }) {
-                    return Err("invalid exact monthly budget".into());
+                if !(1..=10).contains(&records.len())
+                    || !serde_json::to_vec(records).is_ok_and(|json| json.len() <= 64 * 1024)
+                {
+                    return Err("record proposal must have 1–10 records within 64 KiB".into());
+                }
+                for record in records {
+                    let kind: DraftKind = record
+                        .get("kind")
+                        .and_then(|kind| serde_json::from_value(kind.clone()).ok())
+                        .ok_or("record proposal needs a recognized draft kind")?;
+                    if !manifest.draft_kinds.contains(&kind) {
+                        return Err(
+                            "record proposal kind was not declared by this extension".into()
+                        );
+                    }
                 }
             }
             Self::OpenAccount { id } | Self::OpenHolding { id } => {
@@ -295,7 +397,7 @@ mod tests {
 
     fn manifest() -> Manifest {
         Manifest::parse(
-            r#"{"id":"test","name":"Test","version":"1","api":"2","slots":["extension-page","review-sections","record-details"],"inputs":{"transactions_days":10},"permissions":["read-finance","propose-budget"]}"#,
+            r#"{"id":"test","name":"Test","version":"1","api":"2","slots":["extension-page","review-sections","record-details"],"inputs":{"transactions_days":10},"permissions":["read-finance","propose-records"],"draft_kinds":["budget"]}"#,
         ).unwrap()
     }
 
@@ -364,7 +466,7 @@ mod tests {
     }
 
     #[test]
-    fn budget_proposals_are_exact_and_require_a_direct_current_action() {
+    fn record_proposals_are_bounded_declared_and_require_a_direct_current_action() {
         let manifest = manifest();
         let inputs = review();
         let action = Interaction::Action {
@@ -379,69 +481,206 @@ mod tests {
         let parse = |value: Value, granted: &[Permission]| {
             Outputs::parse(&value.to_string(), &manifest, granted, Slot::ReviewSections)
         };
-        for invalid in [
-            json!(0),
-            json!("0"),
-            json!("-1"),
-            json!("01"),
-            json!("+1"),
-            json!("1.5"),
-            json!("10000000001"),
-            json!(""),
+        let output = |records: Value| json!({"effect":{"type":"command","command":{"type":"propose-records","records":records}}});
+        let budget = json!({"kind":"budget","day":"2026-12-06","budget":{"monthly":"1.00"}});
+        for records in [
+            json!([]),
+            json!([{}]),
+            json!([{"kind":"unknown"}]),
+            json!([{"kind":"weight"}]),
+            json!([{"kind":null}]),
+            json!([{"kind":"budget","data":"x".repeat(64 * 1024)}]),
+            json!(vec![budget.clone(); 11]),
+            json!({"kind":"budget"}),
         ] {
-            assert!(
-                parse(
-                    json!({"effect":{"type":"command","command":{"type":"budget","monthly_minor":invalid}}}),
-                    &manifest.permissions
-                )
-                .is_err()
-            );
+            assert!(parse(output(records), &manifest.permissions).is_err());
         }
-        assert!(
-            parse(
-                json!({"effect":{"type":"command","command":{"type":"budget"}}}),
-                &manifest.permissions
-            )
-            .is_err()
-        );
-        assert!(
-            parse(
-                json!({"effect":{"type":"command","command":{"type":"budget","monthly_minor":"1"}},"storage":{}}),
-                &manifest.permissions
-            )
-            .is_err()
-        );
-        assert!(
-            parse(
-                json!({"effect":{"type":"command","command":{"type":"budget","monthly_minor":"1"}}}),
-                &[Permission::ReadFinance]
-            )
-            .is_err()
-        );
-        for valid in [json!("1"), json!("10000000000"), json!(null)] {
-            let effect = parse(
-                json!({"effect":{"type":"command","command":{"type":"budget","monthly_minor":valid}}}),
-                &manifest.permissions,
-            )
+        let mut storage = output(json!([budget]));
+        storage["storage"] = json!({});
+        assert!(parse(storage, &manifest.permissions).is_err());
+        assert!(parse(output(json!([budget])), &[Permission::ReadFinance]).is_err());
+        // The kernel validates declared kinds and size. Their owning domain
+        // parser, not this wire layer, determines semantic validity of amounts.
+        let effect = parse(output(json!([budget])), &manifest.permissions)
             .unwrap()
             .effect
             .unwrap();
+        assert!(
+            effect
+                .check_context(&manifest, &manifest.permissions, &inputs, None)
+                .is_err()
+        );
+        assert!(
+            effect
+                .check_context(&manifest, &manifest.permissions, &inputs, Some(&result))
+                .is_err()
+        );
+        assert!(
+            effect
+                .check_context(&manifest, &manifest.permissions, &inputs, Some(&action))
+                .is_ok()
+        );
+
+        let mut manifest = manifest.clone();
+        manifest.draft_kinds.clear();
+        assert!(manifest.check().is_err());
+        manifest
+            .draft_kinds
+            .extend([DraftKind::Budget, DraftKind::Budget]);
+        assert!(manifest.check().is_err());
+        manifest.draft_kinds.pop();
+        manifest
+            .permissions
+            .retain(|p| *p != Permission::ProposeRecords);
+        assert!(manifest.check().is_err());
+    }
+
+    #[test]
+    fn health_queries_and_results_respect_inclusive_window_and_declared_series() {
+        let mut manifest = manifest();
+        manifest.permissions.push(Permission::ReadHealthSeries);
+        manifest.inputs.health = Some(crate::HealthSpec {
+            days: 40,
+            series: vec![crate::HealthSeriesKind::Weight],
+        });
+        let query = |from: &str, to: &str| Effect::Query {
+            id: "health".into(),
+            query: Query::Health {
+                from: from.into(),
+                to: to.into(),
+            },
+        };
+        let mut inputs = Inputs {
+            scope: Scope::Page,
+            ..review()
+        };
+        assert_eq!(
+            Query::Health {
+                from: "2026-12-01".into(),
+                to: "2026-12-06".into()
+            }
+            .kind(),
+            QueryKind::Health
+        );
+        for (from, to) in [
+            ("2026-10-27", "2026-10-28"),
+            ("2026-11-05", "2026-12-06"), // 32 inclusive days
+            ("2026-12-07", "2026-12-08"),
+            ("2026-12-04", "2026-12-03"),
+            ("2026-12-01", "2026-12-32"),
+        ] {
             assert!(
-                effect
+                query(from, to)
                     .check_context(&manifest, &manifest.permissions, &inputs, None)
                     .is_err()
             );
+        }
+        assert!(
+            query("2026-10-28", "2026-10-28")
+                .check_context(&manifest, &manifest.permissions, &inputs, None)
+                .is_ok()
+        );
+        assert!(
+            query("2026-11-06", "2026-12-06")
+                .check_context(&manifest, &manifest.permissions, &inputs, None)
+                .is_ok()
+        );
+        assert!(
+            query("2026-12-01", "2026-12-06")
+                .check_context(&manifest, &[Permission::ReadFinance], &inputs, None)
+                .is_err()
+        );
+        inputs.scope = review().scope;
+        assert!(
+            query("2026-12-01", "2026-12-06")
+                .check_context(&manifest, &manifest.permissions, &inputs, None)
+                .is_err()
+        );
+        assert!(
+            query("2026-12-01", "2026-12-05")
+                .check_context(&manifest, &manifest.permissions, &inputs, None)
+                .is_ok()
+        );
+        let response = |series: Value| Interaction::QueryResult {
+            id: "health".into(),
+            query: QueryKind::Health,
+            value: json!({"from":"2026-12-01","to":"2026-12-05","series":series}),
+        };
+        assert!(
+            response(json!({"weight":[{"day":"2026-12-03","kg":72.0}]}))
+                .check(
+                    &manifest,
+                    &manifest.permissions,
+                    &inputs,
+                    Slot::ReviewSections
+                )
+                .is_ok()
+        );
+        assert!(
+            response(json!({}))
+                .check(
+                    &manifest,
+                    &manifest.permissions,
+                    &inputs,
+                    Slot::ReviewSections
+                )
+                .is_ok()
+        );
+        for series in [
+            json!({"weight":[{"day":"2026-12-06","kg":72.0}]}),
+            json!({"weight":[{"day":"2026-12-03","kg":0}]}),
+            json!({"nutrition":[]}),
+        ] {
             assert!(
-                effect
-                    .check_context(&manifest, &manifest.permissions, &inputs, Some(&result))
+                response(series)
+                    .check(
+                        &manifest,
+                        &manifest.permissions,
+                        &inputs,
+                        Slot::ReviewSections
+                    )
                     .is_err()
             );
-            assert!(
-                effect
-                    .check_context(&manifest, &manifest.permissions, &inputs, Some(&action))
-                    .is_ok()
-            );
         }
+        assert!(
+            response(json!({"weight":[]}))
+                .check(
+                    &manifest,
+                    &[Permission::ReadFinance],
+                    &inputs,
+                    Slot::ReviewSections
+                )
+                .is_err()
+        );
+        inputs.scope = Scope::Body {
+            day: "2026-12-06".into(),
+        };
+        assert!(
+            query("2026-12-01", "2026-12-05")
+                .check_context(&manifest, &manifest.permissions, &inputs, None)
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn healthy_query_result_samples_satisfy_declared_series_contract() {
+        let mut source = json!({
+            "manifest":{"id":"health","name":"Health","version":"1","api":"2",
+                "slots":["extension-page"],"permissions":["read-health-series"],
+                "inputs":{"health":{"days":31,"series":["weight"]}}},
+            "script":"function handle(){return {}}",
+            "samples":[{"slot":"extension-page","inputs":{"today":"2026-12-06","scope":{"type":"page"},"storage":{}},
+                "event":{"type":"query-result","id":"health","query":"health","value":{
+                    "from":"2026-12-01","to":"2026-12-06","series":{"weight":[{"day":"2026-12-06","kg":72.0}]}}},
+                "expected":{}}]
+        });
+        let parse = |value: &Value| crate::Package::parse(value.to_string().as_bytes());
+        assert!(parse(&source).is_ok());
+        source["samples"][0]["event"]["value"]["series"] = json!({});
+        assert!(parse(&source).is_err());
+        source["samples"][0]["event"]["value"]["series"] =
+            json!({"weight":[{"day":"2026-11-30","kg":72.0}]});
+        assert!(parse(&source).is_err());
     }
 
     #[test]
@@ -704,7 +943,7 @@ mod tests {
     #[test]
     fn sample_tab_claim_must_match_manifest() {
         let manifest = manifest();
-        let mut source = json!({"manifest":manifest,"script":"function page(){return {}}","samples":[
+        let mut source = json!({"manifest":manifest,"script":"function handle(){return {}}","samples":[
             {"slot":"extension-page","inputs":{"today":"2026-12-06","scope":{"type":"tab","tab":"assets"},"storage":{}},"expected":{}}
         ]});
         let parse = |value: &Value| crate::Package::parse(value.to_string().as_bytes());

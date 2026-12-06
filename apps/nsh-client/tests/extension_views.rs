@@ -12,7 +12,7 @@ fn open_extensions(app: &mut Headless) -> Result<(), String> {
 
 fn pick_package(app: &mut Headless, id: &str, name: &str, views: Vec<Value>) -> Result<(), String> {
     let script = format!(
-        "function today(api) {{ return {{views:{views}}}; }}",
+        "function handle({{api}}) {{ return {{views:{views}}}; }}",
         views = serde_json::to_string(&views).unwrap()
     );
     let package = json!({"manifest":{"id":id,"name":name,"version":"1.0.0","api":"2","slots":["today-cards"]},"script":script});

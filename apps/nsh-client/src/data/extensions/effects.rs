@@ -2,11 +2,11 @@
 //! calculates financial figures; scripted business actions prepare review cards.
 use crate::{
     data::{assistant, clock, finance},
-    domain::capture::{Record, valid_budget},
+    domain::extension_proposal::ExtensionReceipt,
     nav::{self, Route},
 };
 use jiff::civil::Date;
-use navi_extensions::{Command, Query};
+use navi_extensions::{Command, Inputs, Manifest, Query};
 use navi_finance::{
     account::{Account, AccountKind},
     assets, journal, review,
@@ -37,40 +37,53 @@ fn spending(from: &str, to: &str) -> Result<Value, String> {
     }))
 }
 
-/// Only a current owner action may reach this adapter. Confirmation remains
-/// in the existing conversation card, with the existing atomic capture/Undo.
-fn propose_budget(extension: &str, monthly_minor: Option<&str>) -> Result<(), String> {
-    let monthly = monthly_minor
-        .map(|value| {
-            value
-                .parse::<i64>()
-                .ok()
-                .filter(|minor| valid_budget(*minor))
-                .ok_or("invalid monthly budget")
-        })
-        .transpose()?;
+/// A health query projects the same validated series as the scoped snapshot,
+/// restricted to the exact requested dates. Missing days remain absent.
+fn health(from: &str, to: &str, manifest: &Manifest, inputs: &Inputs) -> Result<Value, String> {
+    let first = from.parse::<Date>().map_err(|_| "invalid health start")?;
+    let last = to.parse::<Date>().map_err(|_| "invalid health end")?;
+    let spec = manifest
+        .inputs
+        .health
+        .as_ref()
+        .ok_or("health series not declared")?;
+    let series = inputs
+        .health
+        .clone()
+        .and_then(|health| health.filter(spec, Some((first, last))))
+        .ok_or("health series not available")?;
+    Ok(json!({"from":from,"to":to,"series":series}))
+}
+
+/// Only a current owner action with the declared record kinds may reach this
+/// adapter. The generic structured draft parser and existing conversation
+/// confirmation are shared with the assistant; nothing is committed here.
+fn propose_records(extension: &str, records: &[Value]) -> Result<(), String> {
     let provider = super::get(extension).ok_or("extension is no longer installed")?;
-    assistant::conversation::open_extension_record(
-        &provider.manifest().name,
-        Record::Budget {
-            day: clock::today(),
-            monthly,
+    let manifest = provider.manifest();
+    assistant::conversation::open_extension_records(
+        ExtensionReceipt {
+            id: manifest.id.clone(),
+            name: manifest.name.clone(),
+            version: manifest.version.clone(),
         },
+        records,
     )
 }
 
 /// Domain-neutral dispatch boundary for the interaction loop. Adding a
 /// capability does not add a new scheduling, lifetime or UI action path.
-pub(super) fn query(query: &Query) -> Result<Value, String> {
+pub(super) fn query(query: &Query, manifest: &Manifest, inputs: &Inputs) -> Result<Value, String> {
     match query {
         Query::Spending { from, to } => spending(from, to),
         Query::Portfolio => portfolio(),
+        Query::Health { from, to } => health(from, to, manifest, inputs),
     }
 }
 
 pub(super) fn command(extension: &str, command: &Command) -> Result<(), String> {
     match command {
-        Command::Budget { monthly_minor } => propose_budget(extension, monthly_minor.as_deref()),
+        Command::ProposeRecords { records } => propose_records(extension, records),
         Command::OpenAccount { id } => {
             let account = Account::parse(id).map_err(|_| "invalid account identity")?;
             if account.as_str() != id

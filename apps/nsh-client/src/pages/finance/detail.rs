@@ -57,6 +57,9 @@ pub(super) fn body(
         Source::Recognition { model, .. } => {
             format!("{} · {model}", copy("AI recognition", "AI 识别"))
         }
+        Source::Extension { id, version } => {
+            format!("{} · {id} v{version}", copy("Extension", "扩展"))
+        }
         Source::BalanceCheck | Source::Investment { .. } => {
             unreachable!("special records have their own detail")
         }

@@ -72,6 +72,7 @@ fn sparse_logging_hides_the_over_goal_count() -> Result<(), String> {
         photo: None,
         model: None,
         prompt_version: None,
+        extension_origin: None,
     };
     let entries = vec![
         ("meals.v1".to_owned(), encode_meals(&[meal])),

@@ -130,7 +130,7 @@ pub fn default_install_grant(permission: Permission) -> bool {
             | Permission::EnrichStatement
             | Permission::ReadHealthSeries
             | Permission::ReadHealthRecords
-            | Permission::ProposeBudget
+            | Permission::ProposeRecords
             | Permission::ReadPortfolio
     )
 }

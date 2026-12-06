@@ -21,13 +21,16 @@ From an individual package, `nsh check` reports TypeScript errors. The build
 uses `nsh check -- --noEmit false` to emit sandbox-compatible JavaScript; no
 additional TypeScript compiler, bundler or `npm install` is required. The API
 v2 SDK [`sdk/index.d.ts`](sdk/index.d.ts) describes the host API, views, storage,
-statement readers, hooks and assistant tools. A script exposes only the entry
-functions it declares. For example:
+statement readers, hooks and assistant tools. Every executable script exposes
+one global `handle(request)` function; the request discriminant chooses the
+operation and the `slot` chooses the view contribution. For example:
 
 ```ts
-function today(api: NaviExtension.API): NaviExtension.Output {
+function handle(request: NaviExtension.Invocation): NaviExtension.InvocationResult {
+  if (request.type !== "view" || request.slot !== "today-cards")
+    throw new Error("Unsupported invocation");
   return {
-    views: [{ slot: "today-cards", view: { type: "text", text: api.today } }],
+    views: [{ slot: request.slot, view: { type: "text", text: request.api.today } }],
   };
 }
 ```
@@ -49,7 +52,10 @@ and supplies that exact payload to the same entry as an `api.event` of type
 `effect` to request a host operation, for example an exact ledger aggregate:
 
 ```ts
-function page(api: NaviExtension.API): NaviExtension.Output {
+function handle(request: NaviExtension.Invocation): NaviExtension.InvocationResult {
+  if (request.type !== "view" || request.slot !== "extension-page")
+    throw new Error("Unsupported invocation");
+  const api = request.api;
   if (!api.can("read-finance")) return {};
   if (api.event?.type === "query-result" && api.event.query === "spending") {
     const summary = api.event.value as NaviExtension.SpendingSummary;
@@ -71,9 +77,9 @@ strings; refunds can reduce the total. The full category count accompanies up
 to 64 largest categories. Contract samples can supply an `event`
 so installation validates initial renders, user actions and query-result
 renders without accessing live data. `budget-spending` shows a complete flow,
-including a `command` effect of type `budget` that requires the separate
-`propose-budget` grant, an accepted button tap and the existing confirmation
-screen before any budget changes.
+including a `command` effect of type `propose-records` that requires the
+`propose-records` grant and `draft_kinds: ["budget"]`, an accepted button tap
+and the existing confirmation screen before any budget changes.
 It also declares `page_tab: "review"`; the owner may select it as the provider
 of the Review tab.
 
@@ -83,6 +89,23 @@ buttons include a host-bound object identity. An accepted tap can issue an
 `open-account` or `open-holding` command to the ordinary native details. It
 never keeps a copy of portfolio data in storage and can provide the Assets tab.
 
+`health-overview` is an installable full-page extension. It declares the
+31-day `read-health-series` scope (nutrition and weight) and requests an
+inclusive seven- or thirty-day `health` query. It renders measured days only,
+with explicit gaps in the trend. It declares `draft_kinds: ["weight"]` and
+can propose a real owner-entered weight through the same command registry:
+
+```ts
+return { effect: { type: "command", command: {
+  type: "propose-records",
+  records: [{ kind: "weight", day: api.today, weight_kg: measuredKg }],
+} } };
+```
+
+In a draft, money amounts are exact major-currency decimal strings, not the
+queries' minor-unit strings; weights are measured kilograms. All draft kinds
+use the ordinary capture editor and never commit without confirmation.
+
 | Source package | Example |
 |---|---|
 | `asset-overview` | Built-in portfolio page, asset/holding detail actions; optional Assets tab provider |
@@ -91,6 +114,7 @@ never keeps a copy of portfolio data in storage and can provide the Assets tab.
 | `ccb-import` | Exact CCB CSV statement reader |
 | `subs` | Built-in subscription tracker, settings, post-import account-change proposal |
 | `events` | Built-in declarative event kinds and owner-authorized review (no executable script) |
+| `health-overview` | Installable health observation and owner-confirmed weight draft |
 | `merchant-rules` | Selected statement-row enrichment with an explicit merchant rule |
 | `scoped-analysis` | Scoped Review, holding and saved-record snapshot views |
 | `supplement-tracker` | Event kinds and daily progress, also used by the assistant proposal preview |

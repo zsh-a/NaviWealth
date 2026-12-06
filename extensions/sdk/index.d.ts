@@ -18,7 +18,7 @@ declare namespace NaviExtension {
     | "import-hook"
     | "enrich-statement"
     | "assistant-tools"
-    | "propose-budget"
+    | "propose-records"
     | "read-portfolio";
   type Slot =
     | "today-cards"
@@ -151,16 +151,69 @@ declare namespace NaviExtension {
   type Interaction =
     | { type: "action"; id: string; payload?: Json }
     | { type: "query-result"; id: string; query: QueryKind; value: Json };
-  type QueryKind = "spending" | "portfolio";
+  type QueryKind = "spending" | "portfolio" | "health";
   type Query =
     | { type: "spending"; from: string; to: string }
-    | { type: "portfolio" };
+    | { type: "portfolio" }
+    | { type: "health"; from: string; to: string };
+  type CurrencyCode = "CNY" | "HKD" | "USD";
+  /** Amounts are exact major-currency decimal strings; quantities and prices
+   * are unscaled decimal strings, never read API's scaled integer values. */
+  type MoneyProposal = {
+    kind: "expense" | "income" | "transfer";
+    currency: CurrencyCode;
+    amount?: string | null;
+    account?: string | null;
+    other_account?: string | null;
+    category?: string | null;
+    time?: string | null;
+    payee?: string;
+    note?: string;
+  };
+  type MealProposal = {
+    title: string;
+    foods: {
+      name: string;
+      grams: number;
+      per_100g: {
+        kcal: number; protein: number; carbs: number; fat: number;
+        fiber?: number | null; sugars?: number | null;
+        sat_fat?: number | null; sodium_mg?: number | null;
+      };
+      catalog_id?: string | null;
+      confidence?: "high" | "medium" | "low";
+    }[];
+    /** Extension proposals never include recognition images. */
+    source_image?: null;
+  };
+  type TradeProposal = {
+    security: string;
+    currency: CurrencyCode;
+    fee?: string | null;
+    cash?: string | null;
+  } & (
+    | { kind: "opening" | "buy" | "sell"; quantity: string; unit_price: string; amount?: null }
+    | { kind: "dividend"; amount: string; quantity?: null; unit_price?: null }
+  );
+  /** Only the payload matching kind is accepted by the existing capture editor. */
+  type RecordProposal = { day: string } & (
+    | { kind: "money"; money: MoneyProposal }
+    | { kind: "meal"; meal: MealProposal; slot: "breakfast" | "lunch" | "dinner" | "snack" }
+    | { kind: "weight"; weight_kg: number }
+    | { kind: "trade"; trade: TradeProposal }
+    | { kind: "balance"; balance: { account: string; actual: string } }
+    | { kind: "price"; price: { security: string; currency: CurrencyCode; unit_price: string } }
+    | { kind: "note"; note: string }
+    | { kind: "account"; account: { name: string; purpose: "cash" | "bank" | "wallet" | "brokerage" | "credit" | "loan"; currency: CurrencyCode; opening: string | null } }
+    | { kind: "budget"; budget: { monthly: string | null } }
+  );
+  type DraftKind = RecordProposal["kind"];
   type Command =
-    | { type: "budget"; monthly_minor: string | null }
+    | { type: "propose-records"; records: RecordProposal[] }
     | { type: "open-account"; id: string }
     | { type: "open-holding"; id: string };
   /** Requests executed by the host after permission and scope validation.
-   * A budget draft requires a direct owner action and ordinary confirmation.
+   * A record draft requires a declared kind, a direct owner action and ordinary confirmation.
    */
   type Effect =
     | { type: "query"; id: string; query: Query }
@@ -208,6 +261,8 @@ declare namespace NaviExtension {
     account_count: number;
     holding_count: number;
   };
+  /** Inclusive query interval; only declared series and measured days are returned. */
+  type HealthSummary = { from: string; to: string; series: HealthInput };
   interface API {
     readonly version: "2";
     readonly today: string;
@@ -401,6 +456,15 @@ declare namespace NaviExtension {
     text: string;
     facts?: Fact[];
   }
+  /** Every executable package exports one global handle(request) function.
+   * Dispatch by type and for view requests by slot; return that variant's result. */
+  type Invocation =
+    | { type: "view"; slot: Slot; api: API }
+    | { type: "statement-import"; file: ImportFile }
+    | { type: "import-committed"; input: HookInput }
+    | { type: "statement-enrichment"; input: EnrichmentInput }
+    | { type: "assistant-tool"; id: string; api: API };
+  type InvocationResult = Output | ImportReport | HookOutput | EnrichmentOutput | ToolOutput;
   interface Manifest {
     id: string;
     name: string;
@@ -416,6 +480,8 @@ declare namespace NaviExtension {
       health_records?: HealthRecordSpec;
     };
     permissions?: Permission[];
+    /** Required, nonempty kinds for the propose-records grant. */
+    draft_kinds?: DraftKind[];
     record_kinds?: RecordKind[];
     owner_defined_kinds?: boolean;
     importer?: { extensions: ("csv" | "txt")[] };

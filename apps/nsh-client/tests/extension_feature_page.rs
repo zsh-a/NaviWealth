@@ -63,7 +63,7 @@ fn bundled_feature_owns_review_only_when_selected_and_uses_native_budget_confirm
     assert!(!app.shows("Use default page"));
     manager(&mut app, "budget-spending", "消费与预算")?;
     app.press("Use as main page · Review")?;
-    app.press("text:Prepare budget change drafts (confirmation required)")?;
+    app.press("text:/^Prepare record drafts/")?;
     for _ in 0..3 {
         app.press("label:Back")?;
     }

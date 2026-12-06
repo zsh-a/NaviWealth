@@ -18,7 +18,7 @@ fn package(version: &str) -> Value {
             "slots": ["today-cards"], "permissions": ["write-events"], "owner_defined_kinds": true,
             "record_kinds": [{"id":"coffee","name":"Coffee marker","value":{"type":"occurrence"},"pinned":true}]
         },
-        "script": "function today() { return {views:[{slot:'today-cards',view:{type:'text',text:'Export test contribution'}}],storage:{memo:'OWN-PRIVATE-DATA'}}; }"
+        "script": "function handle() { return {views:[{slot:'today-cards',view:{type:'text',text:'Export test contribution'}}],storage:{memo:'OWN-PRIVATE-DATA'}}; }"
     })
 }
 

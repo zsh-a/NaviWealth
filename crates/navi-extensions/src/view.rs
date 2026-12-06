@@ -28,19 +28,6 @@ impl Slot {
             Self::TodayCards | Self::ReviewSections | Self::Settings | Self::ExtensionPage
         )
     }
-
-    pub const fn entry(self) -> &'static str {
-        match self {
-            Self::TodayCards => "today",
-            Self::TodaySuggestions => "suggestions",
-            Self::ReviewSections => "review",
-            Self::AccountDetails => "account",
-            Self::HoldingDetails => "holding",
-            Self::RecordDetails => "record",
-            Self::Settings => "settings",
-            Self::ExtensionPage => "page",
-        }
-    }
 }
 
 /// A node of an extension view. Adding a node is one variant here and one arm in the app's
@@ -946,13 +933,19 @@ mod tests {
         input.storage.insert("mgPerCup".into(), json!(100));
         input.shared[0].records[0].events[0].value = EventValue::Quantity(3);
         assert!(matches!(
-            host.run("caffeine", "today", input.clone(), &[])
+            host.run("caffeine", Slot::TodayCards, input.clone(), &[])
                 .wait()
                 .unwrap(),
             Err(crate::ExtError::DependencyUnavailable)
         ));
         let result = host
-            .run_scoped("caffeine", "today", input.clone(), &[], &["events".into()])
+            .run_scoped(
+                "caffeine",
+                Slot::TodayCards,
+                input.clone(),
+                &[],
+                &["events".into()],
+            )
             .wait()
             .unwrap()
             .unwrap();
@@ -965,7 +958,7 @@ mod tests {
         );
         input.shared[0].records[0].events[0].value = EventValue::Quantity(10001);
         let result = host
-            .run_scoped("caffeine", "today", input, &[], &["events".into()])
+            .run_scoped("caffeine", Slot::TodayCards, input, &[], &["events".into()])
             .wait()
             .unwrap()
             .unwrap();

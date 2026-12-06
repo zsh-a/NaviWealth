@@ -54,6 +54,10 @@ fn retains_grant(old: &Manifest, new: &Manifest, permission: Permission) -> bool
         return false;
     }
     match permission {
+        Permission::ProposeRecords => new
+            .draft_kinds
+            .iter()
+            .all(|kind| old.draft_kinds.contains(kind)),
         Permission::ReadHealthSeries => match (&old.inputs.health, &new.inputs.health) {
             (Some(old), Some(new)) => {
                 new.days <= old.days && new.series.iter().all(|kind| old.series.contains(kind))
@@ -532,4 +536,32 @@ pub async fn commit_with_pairs<T>(
         host().remove(&id);
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use navi_extensions::DraftKind;
+
+    #[test]
+    fn widening_or_changing_record_draft_kinds_requires_a_fresh_grant() {
+        let budget = Manifest::parse(r#"{"id":"scoped-draft","name":"Scoped draft","version":"1","api":"2","slots":["today-cards"],"permissions":["propose-records"],"draft_kinds":["budget"]}"#).unwrap();
+        let mut wider = budget.clone();
+        wider.draft_kinds.push(DraftKind::Weight);
+        assert!(retains_grant(&budget, &budget, Permission::ProposeRecords));
+        assert!(!retains_grant(&budget, &wider, Permission::ProposeRecords));
+        assert!(retains_grant(&wider, &budget, Permission::ProposeRecords));
+        let mut replacement = budget.clone();
+        replacement.draft_kinds = vec![DraftKind::Weight];
+        assert!(!retains_grant(
+            &budget,
+            &replacement,
+            Permission::ProposeRecords
+        ));
+        assert!(!retains_grant(
+            &replacement,
+            &budget,
+            Permission::ProposeRecords
+        ));
+    }
 }

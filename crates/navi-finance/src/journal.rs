@@ -34,6 +34,11 @@ pub enum Source {
         model: String,
         prompt_version: String,
     },
+    /// A record prepared by a reviewed extension revision and confirmed by the owner.
+    Extension {
+        id: String,
+        version: String,
+    },
     /// A confirmed balance-check difference.
     BalanceCheck,
     /// Cash and cost postings generated only from a confirmed investment trade.

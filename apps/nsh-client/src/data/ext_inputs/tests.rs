@@ -30,6 +30,7 @@ fn meal(id: &str, day: Day, grams: f64) -> Meal {
         photo: Some("private-photo.jpg".into()),
         model: Some("private-model".into()),
         prompt_version: Some("private-prompt".into()),
+        extension_origin: None,
     }
 }
 

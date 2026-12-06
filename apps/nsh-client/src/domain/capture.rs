@@ -370,6 +370,9 @@ pub struct Draft {
     pub transcript: Vec<Turn>,
     pub status: Status,
     pub model: String,
+    /// Reviewed package revision that authored this draft, if any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub extension_origin: Option<super::extension_proposal::ExtensionReceipt>,
     /// Exact recognition provenance from a migrated single-meal draft.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub legacy_meal: Option<super::legacy_meal::MealOrigin>,
@@ -1359,6 +1362,7 @@ mod tests {
             transcript: Vec::new(),
             status: Status::Ready,
             model: "test".into(),
+            extension_origin: None,
             legacy_meal: None,
         };
         // Round-trips through the stored body, which carries the legacy field.

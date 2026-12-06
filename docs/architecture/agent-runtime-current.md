@@ -33,7 +33,7 @@ without pulling the harness's desktop-tool dependencies or its optional
 | Read-only records, memory retrieval and proposals | `apps/nsh-client/src/data/assistant_tools.rs` |
 | Complete-period financial and health summaries | `apps/nsh-client/src/data/assistant_analysis.rs`, domain Review and attribution functions |
 | Durable composer, image selection, question staging and inline record reviews | `apps/nsh-client/src/data/assistant/conversation.rs` |
-| Structured proposal validation | `apps/nsh-client/src/domain/assistant_proposal.rs` |
+| Structured proposal validation | `apps/nsh-client/src/domain/record_proposal.rs` |
 | Optional Brave Search and bounded public-page fetch | `apps/nsh-client/src/data/assistant_web.rs` |
 | Sessions, messages, native replay history and approved memories | `apps/nsh-client/src/data/assistant_store.rs`, migrations 22–27 |
 | Conversation, history and memory UI | `apps/nsh-client/src/pages/assistant.rs` |
@@ -187,7 +187,7 @@ gate. A local `.nwx` file is a UTF-8 JSON object with `manifest`, `script`
 and optional `samples` / `import_samples` / `hook_samples` /
 `enrichment_samples` / `tool_samples`. The manifest declares host API
 `"2"`, identity, version, slots, permissions, optional `page_tab`, typed
-`record_kinds` and statement `importer`. A package with only record kinds may declare an
+`record_kinds`, optional `draft_kinds` and statement `importer`. A package with only record kinds may declare an
 empty script. Record kinds own their native
 Today, Records and Review mounts without needing a scripted renderer.
 The sample contracts contain a slot, an input snapshot, optional interaction
@@ -238,17 +238,35 @@ requires `read-portfolio` (default-off), returns native current-day valuation,
 missing conversion currencies and bounded native-currency account/holding detail
 with full counts and explicit cost fallback. `open-account` and `open-holding`
 commands require a direct owner action and validate the live object identity.
-The `budget` command requires `propose-budget` (default-off). The
-budget command creates the ordinary editable budget card and its local
-conversation atomically, without a model request or a business commit. The
-existing Confirm and save and Undo remain authoritative. Effects never replay
-on restore/restart; the general snapshot path remains a cheap read path, not a
-parallel compatibility runtime.
+The `health` query requires `read-health-series` and the declared inclusive
+health series window. It accepts at most 31 requested days inside the grant and
+selected Review interval, returns `{from,to,series}` with the same validated
+health series as native snapshots, and distinguishes missing observations from
+zero. Both the query and typed result are checked against the authorized scope.
+
+The `propose-records` command requires the default-off `propose-records`
+permission and an explicit manifest `draft_kinds` list (money, meal, weight,
+trade, balance, price, note, account, budget). Adding a kind on update or
+rollback requires fresh permission approval; a subset may retain the existing
+grant. A direct accepted owner action can propose one to ten records in a
+bounded batch. The shared structured [record proposal](../../apps/nsh-client/src/domain/record_proposal.rs)
+parser validates the same domain wire as the assistant (exact major-unit decimal
+strings for money, no attached image handles). Missing editable fields remain
+missing; inferred accounts require ordinary review. The host creates the
+editable card and its local conversation atomically, without a model request
+or a business commit. `Draft.extension_origin` names the exact reviewed package
+revision; confirmed money records use `Source::Extension`, meal records retain
+explicit extension provenance and food estimates are not labeled as model
+estimates. The existing Confirm and save and Undo remain authoritative.
+Effects never replay on restore/restart; the general snapshot path remains a
+cheap read path, not a parallel compatibility runtime.
 
 The bundled `budget-spending` TypeScript package demonstrates query results,
 period changes and budget proposals on an extension page or selected Review tab;
 `asset-overview` demonstrates native portfolio valuation and payload-bound detail
 navigation on the selected Assets tab. Both native pages remain available.
+The installable `health-overview` package exercises date-scoped health queries
+and a user-entered weight proposal; it does not replace Today.
 The two packages are partial alternative providers, not yet full replacements.
 Further feature migrations and missing capabilities follow the
 [Extension-first Architecture](extension-first.md); delivery is tracked in
@@ -256,10 +274,21 @@ Further feature migrations and missing capabilities follow the
 
 ### Scoped foreground contributions
 
-Each declared slot has one entry function: `today`, `suggestions`, `review`,
-`account`, `holding`, `record`, `settings`, or `page`. The host requires the
-scope to match that entry and accepts views only for the invoked slot. The
-native Review mount supplies the selected date range, the account and money
+All executable packages expose the single global `handle(request)` entry.
+The host dispatches typed invocations and checks the result type appropriate
+to that invocation; there are no slot-specific global functions or legacy
+handler fallback:
+
+| Request | Result contract |
+|---|---|
+| `{type:"view",slot,api}` | Scoped views, facts, suggestions, storage or a typed effect |
+| `{type:"statement-import",file}` | Checked statement report |
+| `{type:"import-committed",input}` | Receipt-bound suggestions |
+| `{type:"statement-enrichment",input}` | Checked row enrichment |
+| `{type:"assistant-tool",id,api}` | Read-only text and facts |
+
+The host requires the scope to match the declared slot and accepts views only
+for that slot. The native Review mount supplies the selected date range, the account and money
 detail mounts supply their exact identities, and Settings/full-page mounts
 select one extension. `api.scope` describes the context; an object identity
 is revealed only when its requested data is granted and present. The
@@ -290,8 +319,7 @@ seven days), scoped account deductions and its Settings/full-page details. The d
 heuristic over actual records, not a guaranteed recurring charge.
 
 The separate `importer` contribution declares supported CSV/TXT filename
-suffixes and requires `import-file`. The bounded `parseStatement(file)`
-entry receives only the explicitly picked UTF-8 file's name and text, never
+suffixes and requires `import-file`. The bounded `statement-import` invocation carries only the explicitly picked UTF-8 file's name and text, never
 the ledger snapshot or private storage. Mandatory file samples contain
 expected typed parser reports. Both sample and live results pass the same
 row/issue schema and file-line validation before the host adapts them into
@@ -301,7 +329,7 @@ the ordinary statement review; parsing alone cannot write the ledger.
 
 The `import_committed` hook requires the separate, default-off `import-hook`
 grant, `read-finance`, and a declared transaction-day window. Only an actual
-confirmed statement receipt invokes `importCommitted(input)`. The snapshot
+confirmed statement receipt invokes `handle` with `type:"import-committed"`. The snapshot
 contains the receipt identity, its exact newly saved CNY spending/income
 rows, the prior ledger's eligible CNY rows in the same recent window, and
 the package's own storage. Single owned cash postings supply account
@@ -322,7 +350,7 @@ Undo and later edits invalidate the receipt-bound candidates; import has
 already committed independently of the hook's success.
 
 A separate `statement_enricher` declaration and default-off
-`enrich-statement` grant permit `enrichStatement(input)`. The host passes
+`enrich-statement` grant permit the `statement-enrichment` invocation. The host passes
 only the one current statement-review row (typed date, direction, exact
 minor-unit string, currency and supplied row text). Output is at most three
 merchant/category hints with a short explanation. Applying a hint validates
@@ -587,7 +615,7 @@ native authoring flow from the remaining planned runtime contributions.
   letters/digits/hyphens, at most 19 characters) and mandatory synthetic
   `tool_samples:[{tool_id,inputs,expected}]`. The host runs the exact contract
   before review or activation; no live data is used during review. The
-  `assistantTool(api,toolId)` entry receives only ordinary Today-scope
+  `assistant-tool` invocation carries the declared tool id and only ordinary Today-scope
   grant-filtered inputs, declared pair snapshots and own storage. It returns
   `{text,facts}` (at most 500 characters and eight typed exact-integer facts);
   no storage, records, views or model calls can be written. Fact units include

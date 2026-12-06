@@ -28,7 +28,7 @@ retain the selection, while every opening requests fresh ledger data.
 Refunds retain their signed values; currency strings never pass through a
 floating-point conversion. The extension is also a selectable Review provider.
 
-After granting `propose-budget`, the owner sets a proposed amount with a native
+After granting `propose-records` for the declared `budget` kind, the owner sets a proposed amount with a native
 stepper and taps 预览月预算草稿. The host prepares an ordinary budget draft;
 this private amount is not the current ledger budget. The business change
 still depends on explicit confirmation. Initial request, button and response
@@ -44,6 +44,17 @@ Accounts and holdings retain their native currencies, with up to eight of
 each shown alongside the full count. Tapping a visible account or holding
 opens its native detail through a host-validated button identity and payload.
 The extension stores no portfolio data and is a selectable Assets provider.
+
+## Health observation example
+
+`health-overview.nwx` is an installable **健康记录** extension. Its full page
+requests seven or thirty days of measured weight and nutrition series. The
+weight chart leaves unmeasured dates as gaps; nutrition shows logged days,
+never zero values for missing days. The owner may separately grant
+`propose-records` for the declared `weight` kind. Enter and save a measured
+weight (in kilograms), then tap 预览体重草稿; the ordinary capture editor
+owns the final confirmation. Granting health reads alone does not enable any
+record proposal.
 
 ## Native private settings
 

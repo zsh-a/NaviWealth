@@ -10,11 +10,14 @@
     "page_tab": "review",
     "permissions": [
       "read-finance",
-      "propose-budget"
+      "propose-records"
     ],
     "inputs": {
       "transactions_days": 31
-    }
+    },
+    "draft_kinds": [
+      "budget"
+    ]
   },
   "samples": [
     {
@@ -495,8 +498,16 @@
         "effect": {
           "type": "command",
           "command": {
-            "type": "budget",
-            "monthly_minor": "350000"
+            "type": "propose-records",
+            "records": [
+              {
+                "kind": "budget",
+                "day": "2027-01-03",
+                "budget": {
+                  "monthly": "3500.00"
+                }
+              }
+            ]
           }
         }
       }

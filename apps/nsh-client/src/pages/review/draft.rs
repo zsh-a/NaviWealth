@@ -27,6 +27,7 @@ pub struct Draft {
     title: Stored<Option<String>>,
     pub model: Signal<Option<String>>,
     prompt_version: Stored<Option<String>>,
+    extension_origin: Stored<Option<navi_health::meal::MealExtensionOrigin>>,
     pub photo: Signal<Option<SharedString>>,
     pub dirty: Signal<bool>,
     pub editing: Signal<Option<Editing>>,
@@ -45,6 +46,7 @@ impl Draft {
             title: stored(meal.title.clone()),
             model: signal(meal.model.clone()),
             prompt_version: stored(meal.prompt_version.clone()),
+            extension_origin: stored(meal.extension_origin.clone()),
             photo: signal(None),
             dirty: signal(false),
             editing: signal(None),
@@ -105,6 +107,7 @@ impl Draft {
             photo: self.photo_name.get(),
             model: self.model.get_untracked(),
             prompt_version: self.prompt_version.get(),
+            extension_origin: self.extension_origin.get(),
         });
         if let Err(error) = result {
             crate::ui::feedback::storage_error(error);
