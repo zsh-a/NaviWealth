@@ -16,15 +16,12 @@ const REVIEW: &str = "Review source request";
 const KEY: &str = "source-fixture-key";
 
 fn ready(app: &mut Headless, selector: &str) -> Result<(), String> {
-    app.wait_until(selector, GONE, |screen| {
-        screen.enabled(selector).unwrap_or(false)
-    })?;
-    app.press(selector)
+    app.press_ready(selector)
 }
 
 fn enter(app: &mut Headless, query: &str) -> Result<(), String> {
     app.wait_for("label:搜索关键词")?;
-    app.type_text("label:搜索关键词", query)?;
+    app.type_ready("label:搜索关键词", query)?;
     ready(app, "Save 搜索关键词")
 }
 
@@ -60,25 +57,25 @@ fn generated_public_search_discloses_exact_query_and_returns_inert_leads() -> Re
             ImageData::new(navi_extensions::examples::PUBLIC_REFERENCE_SEARCH.to_vec()),
         )]
     });
-    app.press("label:Settings")?;
+    app.press_ready("label:Settings")?;
     app.scroll("text:Connections", nsh_core::geometry::Points(500.0))?;
-    app.press("text:Extensions")?;
-    app.press("Import from file")?;
+    app.press_ready("text:Extensions")?;
+    app.press_ready("Import from file")?;
     app.wait_for("text:Review extension")?;
-    app.press("Install and enable")?;
+    app.press_ready("Install and enable")?;
     app.wait_for("id:extension-public-reference-search")?;
-    app.press("text:公开资料查阅")?;
+    app.press_ready("text:公开资料查阅")?;
     let db = Connection::open(database_in(dir.path())).unwrap();
     assert!(!granted(&db));
-    app.press("Open extension page")?;
+    app.press_ready("Open extension page")?;
     enter(&mut app, QUERY)?;
     app.wait_for("text:请在扩展权限中允许搜索公开资料，才能发起查阅。")?;
     assert!(!app.shows(SEARCH));
     assert!(network.requests().is_empty());
-    app.press("label:Back")?;
-    app.press(GRANT)?;
+    app.press_ready("label:Back")?;
+    app.press_ready(GRANT)?;
     assert!(granted(&db));
-    app.press("Open extension page")?;
+    app.press_ready("Open extension page")?;
     enter(&mut app, QUERY)?;
     ready(&mut app, SEARCH)?;
     app.wait_for(REVIEW)?;
@@ -125,15 +122,15 @@ fn generated_public_search_discloses_exact_query_and_returns_inert_leads() -> Re
     );
 
     // A changed query clears old public leads without starting a new call.
-    app.clear("label:搜索关键词")?;
+    app.clear_ready("label:搜索关键词")?;
     enter(&mut app, "another topic")?;
     app.wait_for_gone("text:公开资料线索 · 未核验", GONE)?;
     assert!(!app.shows("text:Reflection guide"));
     assert_eq!(network.requests().len(), 1);
-    app.press("label:Back")?;
-    app.press(GRANT)?;
+    app.press_ready("label:Back")?;
+    app.press_ready(GRANT)?;
     assert!(!granted(&db));
-    app.press("Open extension page")?;
+    app.press_ready("Open extension page")?;
     enter(&mut app, QUERY)?;
     app.wait_for("text:请在扩展权限中允许搜索公开资料，才能发起查阅。")?;
     assert!(!app.shows(SEARCH));

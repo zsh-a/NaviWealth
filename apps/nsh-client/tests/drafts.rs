@@ -17,20 +17,20 @@ fn leaving_while_reading_keeps_a_draft_to_confirm_later() -> Result<(), String> 
         Duration::from_millis(800),
     )]);
     let (mut app, _) = start_in(Some(dir.path()), model.account(), None);
-    app.press("label:Conversation")?;
+    app.press_ready("label:Conversation")?;
     attach_photo(&mut app)?;
-    app.press("label:Send message")?;
+    app.press_ready("label:Send message")?;
     app.wait_for("text:Stop")?;
-    app.press("label:Back")?;
+    app.press_ready("label:Back")?;
     app.wait_for("text:尚未记录饮食")?;
     assert!(stored_meals(dir.path()).is_empty());
-    app.press("label:Records")?;
+    app.press_ready("label:Records")?;
     app.wait_for("id:extension-action-record-review-0")?;
     assert_eq!(model.requests().len(), 1);
     app.press_ready("id:extension-action-record-review-0")?;
     wait_card(&mut app)?;
     app.wait_for("text:White rice")?;
-    app.press("text:Confirm and save")?;
+    app.press_ready("text:Confirm and save")?;
     app.wait_for("Saved 1 record")?;
     let meals = stored_meals(dir.path());
     assert_eq!(meals.len(), 1);
@@ -50,15 +50,15 @@ fn a_discarded_draft_can_be_brought_back() -> Result<(), String> {
     let dir = tempfile::tempdir().unwrap();
     let model = Provider::new(vec![photo_reply()]);
     let (mut app, _) = start_in(Some(dir.path()), model.account(), None);
-    app.press("label:Conversation")?;
+    app.press_ready("label:Conversation")?;
     attach_photo(&mut app)?;
-    app.press("label:Send message")?;
+    app.press_ready("label:Send message")?;
     wait_card(&mut app)?;
     let before = records(dir.path(), "capture_drafts");
-    app.press("text:Discard draft")?;
+    app.press_ready("text:Discard draft")?;
     app.wait_for("text:/^Draft discarded/")?;
     assert!(records(dir.path(), "capture_drafts").is_empty());
-    app.press("text:Restore draft")?;
+    app.press_ready("text:Restore draft")?;
     wait_card(&mut app)?;
     assert_eq!(records(dir.path(), "capture_drafts"), before);
     assert_eq!(model.requests().len(), 1);
@@ -70,17 +70,17 @@ fn a_recognition_cut_short_by_a_restart_can_be_tried_again() -> Result<(), Strin
     let dir = tempfile::tempdir().unwrap();
     let model = Provider::new(vec![Reply::Wait, photo_reply()]);
     let (mut app, storage) = start_in(Some(dir.path()), model.account(), None);
-    app.press("label:Conversation")?;
+    app.press_ready("label:Conversation")?;
     attach_photo(&mut app)?;
-    app.press("label:Send message")?;
+    app.press_ready("label:Send message")?;
     model.wait_for_requests(1)?;
     let entries = storage.entries().into_iter().collect();
     drop(app);
     let (mut app, _) = start_in(Some(dir.path()), entries, None);
-    app.press("label:Conversation")?;
+    app.press_ready("label:Conversation")?;
     app.wait_for("text:Retry")?;
     assert_eq!(model.requests().len(), 1);
-    app.press("text:Retry")?;
+    app.press_ready("text:Retry")?;
     wait_card(&mut app)?;
     assert_eq!(model.requests().len(), 2);
     assert!(stored_meals(dir.path()).is_empty());
@@ -91,7 +91,7 @@ fn a_recognition_cut_short_by_a_restart_can_be_tried_again() -> Result<(), Strin
 fn quick_result_stays_in_the_conversation() -> Result<(), String> {
     let model = Provider::new(vec![propose(vec![meal_record()])]);
     let (mut app, _) = start(model.account(), None);
-    app.press("label:Conversation")?;
+    app.press_ready("label:Conversation")?;
     send(&mut app, "Lunch noodles")?;
     wait_card(&mut app)?;
     app.wait(Duration::from_millis(800))?;
@@ -155,7 +155,7 @@ fn historical_photo_draft_is_adopted_without_replaying_or_losing_evidence() -> R
     drop(db);
     let model = Provider::new(Vec::new());
     let (mut app, storage) = start_in(Some(dir.path()), model.account(), None);
-    app.press("label:Conversation")?;
+    app.press_ready("label:Conversation")?;
     wait_card(&mut app)?;
     app.wait_for("Old lunch photo")?;
     assert!(stored_meals(dir.path()).is_empty());
@@ -172,9 +172,9 @@ fn historical_photo_draft_is_adopted_without_replaying_or_losing_evidence() -> R
         storage.entries().into_iter().collect(),
         None,
     );
-    app.press("label:Conversation")?;
+    app.press_ready("label:Conversation")?;
     wait_card(&mut app)?;
-    app.press("text:Confirm and save")?;
+    app.press_ready("text:Confirm and save")?;
     app.wait_for("Saved 1 record")?;
     assert_eq!(stored_meals(dir.path())[0]["photo"], "legacy-photo.png");
     assert!(folder.join("legacy-photo.png").exists());
@@ -233,10 +233,10 @@ fn old_single_meal_ready_draft_moves_atomically_and_confirms_with_original_prove
     );
     assert_eq!(records(dir.path(), "capture_drafts"), drafts);
     assert_eq!(records(dir.path(), "assistant_sessions"), sessions);
-    app.press("label:Conversation")?;
+    app.press_ready("label:Conversation")?;
     wait_card(&mut app)?;
     app.wait_for("Original rice")?;
-    app.press("text:Confirm and save")?;
+    app.press_ready("text:Confirm and save")?;
     app.wait_for("Saved 1 record")?;
     let meals = stored_meals(dir.path());
     assert_eq!(meals.len(), 1);
@@ -280,7 +280,7 @@ fn old_single_meal_unfinished_drafts_keep_photo_and_explicit_continuation() -> R
             storage.entries().into_iter().collect(),
             None,
         );
-        app.press("label:Conversation")?;
+        app.press_ready("label:Conversation")?;
         app.wait_for(&format!("text:/{expected}/"))?;
         assert!(!app.screen().enabled("text:Confirm and save")?);
         assert!(
@@ -290,7 +290,7 @@ fn old_single_meal_unfinished_drafts_keep_photo_and_explicit_continuation() -> R
                 .contains("Dinner")
         );
         assert!(model.requests().is_empty());
-        app.press("label:Send message")?;
+        app.press_ready("label:Send message")?;
         wait_card(&mut app)?;
         app.wait_for("White rice")?;
         assert_eq!(model.requests().len(), 1);
@@ -298,7 +298,7 @@ fn old_single_meal_unfinished_drafts_keep_photo_and_explicit_continuation() -> R
             records(dir.path(), "capture_drafts")[0]["id"],
             "old-photo-draft"
         );
-        app.press("text:Confirm and save")?;
+        app.press_ready("text:Confirm and save")?;
         app.wait_for("Saved 1 record")?;
         let meals = stored_meals(dir.path());
         assert_eq!(meals.len(), 1);

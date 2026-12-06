@@ -11,10 +11,7 @@ const REVIEW: &str = "Review file request";
 const GRANT: &str = "text:/^Read text files you pick/";
 
 fn ready(app: &mut Headless, selector: &str) -> Result<(), String> {
-    app.wait_until(selector, GONE, |screen| {
-        screen.enabled(selector).unwrap_or(false)
-    })?;
-    app.press(selector)
+    app.press_ready(selector)
 }
 
 fn open_picker(app: &mut Headless) -> Result<(), String> {
@@ -49,16 +46,16 @@ fn explicit_pick_rejects_invalid_files_and_waits_for_current_foreground() -> Res
             ImageData::new(navi_extensions::examples::FILE_NOTE_IMPORT.to_vec()),
         )]
     });
-    app.press("label:Settings")?;
+    app.press_ready("label:Settings")?;
     app.scroll("text:Connections", nsh_core::geometry::Points(500.0))?;
-    app.press("text:Extensions")?;
-    app.press("Import from file")?;
+    app.press_ready("text:Extensions")?;
+    app.press_ready("Import from file")?;
     app.wait_for("text:Review extension")?;
-    app.press("Install and enable")?;
+    app.press_ready("Install and enable")?;
     app.wait_for("id:extension-file-note-import")?;
-    app.press("text:文件笔记导入")?;
-    app.press(GRANT)?;
-    app.press("Open extension page")?;
+    app.press_ready("text:文件笔记导入")?;
+    app.press_ready(GRANT)?;
+    app.press_ready("Open extension page")?;
     app.answer_picks_myself();
     let count = app.screen().picks().len();
     ready(&mut app, ACTION)?;

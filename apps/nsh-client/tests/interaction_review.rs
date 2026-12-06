@@ -91,14 +91,14 @@ fn discarded_batch_restores_atomically_and_preserves_new_composer_input() -> Res
     let original = seed(dir.path(), 0);
     let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
-    app.press("label:Conversation")?;
-    app.press("text:Discard draft (2)")?;
+    app.press_ready("label:Conversation")?;
+    app.press_ready("text:Discard draft (2)")?;
     app.wait_for("Restore draft")?;
     assert!(stored_draft(&db).is_none());
     assert_eq!(session(&db)["record_actions"][0]["status"], "discarded");
-    app.type_text("label:Message", "Keep this unsent message")?;
+    app.type_ready("label:Message", "Keep this unsent message")?;
     db.execute_batch("CREATE TRIGGER fail_restore BEFORE INSERT ON capture_drafts BEGIN SELECT RAISE(ABORT,'test write failure'); END;").unwrap();
-    app.press("Restore draft")?;
+    app.press_ready("Restore draft")?;
     assert!(stored_draft(&db).is_none());
     assert_eq!(
         session(&db)["record_actions"][0]["status"],
@@ -106,7 +106,7 @@ fn discarded_batch_restores_atomically_and_preserves_new_composer_input() -> Res
         "failed restore rolls back receipt removal"
     );
     db.execute_batch("DROP TRIGGER fail_restore").unwrap();
-    app.press("Restore draft")?;
+    app.press_ready("Restore draft")?;
     app.wait_for("text:Confirm and save (2)")?;
     assert_eq!(stored_draft(&db), Some(original));
     assert!(
@@ -134,14 +134,14 @@ fn removing_one_record_has_undo_and_never_overwrites_a_newer_draft() -> Result<(
     let original = seed(dir.path(), 0);
     let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
-    app.press("label:Conversation")?;
-    app.press("label:/^Remove from draft.*72.3/")?;
+    app.press_ready("label:Conversation")?;
+    app.press_ready("label:/^Remove from draft.*72.3/")?;
     app.wait_for("text:Undo")?;
     assert_eq!(stored_draft(&db).unwrap().records.len(), 1);
-    app.press("text:Undo")?;
+    app.press_ready("text:Undo")?;
     app.wait_for("text:Confirm and save (2)")?;
     assert_eq!(stored_draft(&db), Some(original));
-    app.press("label:/^Remove from draft.*72.3/")?;
+    app.press_ready("label:/^Remove from draft.*72.3/")?;
     app.wait_for("text:Undo")?;
     let mut newer = stored_draft(&db).unwrap();
     newer.correction = "A newer correction must survive".into();
@@ -150,7 +150,7 @@ fn removing_one_record_has_undo_and_never_overwrites_a_newer_draft() -> Result<(
         [serde_json::to_string(&newer).unwrap()],
     )
     .unwrap();
-    app.press("text:Undo")?;
+    app.press_ready("text:Undo")?;
     assert_eq!(stored_draft(&db), Some(newer));
     Ok(())
 }
@@ -163,15 +163,9 @@ fn opening_an_old_pending_card_loads_and_scrolls_to_it_then_returns_to_latest() 
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
     // Today summarizes the waiting drafts; they open on Records.
     let selector = "id:extension-action-records";
-    app.wait_until(selector, GONE, |screen| {
-        screen.enabled(selector).unwrap_or(false)
-    })?;
-    app.press(selector)?;
+    app.press_ready(selector)?;
     let selector = "id:extension-action-record-review-0";
-    app.wait_until(selector, GONE, |screen| {
-        screen.enabled(selector).unwrap_or(false)
-    })?;
-    app.press(selector)?;
+    app.press_ready(selector)?;
     app.wait_for("id:conversation-message-review-card")?;
     app.wait(Duration::from_millis(250))?;
     let card = app
@@ -185,11 +179,11 @@ fn opening_an_old_pending_card_loads_and_scrolls_to_it_then_returns_to_latest() 
         "target card is in the viewport: {:?}",
         card.bounds
     );
-    app.press("text:Modify this record")?;
+    app.press_ready("text:Modify this record")?;
     app.wait_for("id:conversation-composer >> text:/72.3 kg/")?;
-    app.press("text:Locate")?;
+    app.press_ready("text:Locate")?;
     app.wait(Duration::from_millis(100))?;
-    app.press("text:Back to latest")?;
+    app.press_ready("text:Back to latest")?;
     app.wait(Duration::from_millis(100))?;
     let last = app
         .screen()
@@ -210,22 +204,22 @@ fn favorite_meals_are_available_without_a_model_and_keep_unsent_text() -> Result
     let dir = tempfile::tempdir().unwrap();
     let network = Arc::new(StubNetwork::new(Vec::<(String, StubResponse)>::new()));
     let (mut app, _) = start_in(Some(dir.path()), pasta_today(), Some(network.clone()));
-    app.press("Tomato pasta")?;
-    app.press("label:Save as favorite")?;
-    app.press("task-sheet >> label:Close")?;
-    app.press("label:Conversation")?;
-    app.type_text("label:Message", "A note for later")?;
-    app.press("label:Add to conversation")?;
-    app.press("text:Favorite meals")?;
+    app.press_ready("Tomato pasta")?;
+    app.press_ready("label:Save as favorite")?;
+    app.press_ready("task-sheet >> label:Close")?;
+    app.press_ready("label:Conversation")?;
+    app.type_ready("label:Message", "A note for later")?;
+    app.press_ready("label:Add to conversation")?;
+    app.press_ready("text:Favorite meals")?;
     app.wait_for("id:favorites >> label:Tomato pasta, 300 kcal")?;
-    app.press("id:favorites >> label:Tomato pasta, 300 kcal")?;
+    app.press_ready("id:favorites >> label:Tomato pasta, 300 kcal")?;
     app.wait_for("Logged Tomato pasta")?;
     assert_eq!(stored_meals(dir.path()).len(), 2);
     assert_eq!(
         app.screen().input_text("label:Message")?,
         Some("A note for later")
     );
-    app.press("text:Undo")?;
+    app.press_ready("text:Undo")?;
     assert_eq!(stored_meals(dir.path()).len(), 1);
     assert!(network.requests().is_empty());
     Ok(())

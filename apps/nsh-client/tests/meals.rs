@@ -22,7 +22,7 @@ fn an_empty_day_explains_what_to_do() -> Result<(), String> {
 #[test]
 fn logging_without_an_account_explains_the_setup() -> Result<(), String> {
     let (mut app, _) = start(Vec::new(), None);
-    app.press("label:Conversation")?;
+    app.press_ready("label:Conversation")?;
     app.wait_for("Set up model")?;
     assert!(app.picks().is_empty());
     Ok(())
@@ -46,14 +46,14 @@ fn saved_meal_counts_toward_today_and_slot_can_be_edited() -> Result<(), String>
     ))?;
     app.set_environment("large text", |e| e.font_scale = 1.3)?;
     app.scroll("text:今日记录", nsh_core::geometry::Points(260.0))?;
-    app.press("Rice")?;
+    app.press_ready("Rice")?;
     app.wait_for("task-sheet >> text:/^Breakfast · /")?;
-    app.press("task-sheet >> text:Edit")?;
+    app.press_ready("task-sheet >> text:Edit")?;
     app.wait_for("Edit meal")?;
-    app.press("text:Dinner")?;
-    app.press("text:/^Save meal/")?;
+    app.press_ready("text:Dinner")?;
+    app.press_ready("text:/^Save meal/")?;
     app.wait_for("text:1 餐饮食记录")?;
-    app.press("Rice")?;
+    app.press_ready("Rice")?;
     app.wait_for("task-sheet >> text:/^Dinner · /")?;
     assert_eq!(stored_meals(dir.path())[0]["slot"], "dinner");
     Ok(())
@@ -69,19 +69,19 @@ fn a_photo_is_sent_only_after_consent_and_becomes_editable_foods() -> Result<(),
     let mut settings = model.account();
     settings.retain(|(key, _)| key != "assistant.consent.v2");
     let (mut app, _) = start_in(Some(dir.path()), settings, None);
-    app.press("label:Conversation")?;
+    app.press_ready("label:Conversation")?;
     attach_photo(&mut app)?;
     app.on_dialog(|dialog| {
         assert!(dialog.title.as_deref().is_some_and(|s| s.contains("Send")));
         DialogAnswer::Press("Cancel".into())
     });
-    app.press("label:Send message")?;
+    app.press_ready("label:Send message")?;
     assert!(
         model.requests().is_empty(),
         "nothing is sent before consent"
     );
     app.on_dialog(|_| DialogAnswer::Press("Agree and send".into()));
-    app.press("label:Send message")?;
+    app.press_ready("label:Send message")?;
     wait_card(&mut app)?;
     app.wait_for("text:White rice")?;
     let requests = model.requests();
@@ -103,9 +103,9 @@ fn a_photo_is_sent_only_after_consent_and_becomes_editable_foods() -> Result<(),
     );
     app.wait_for("text:637 kcal")?;
     assert!(stored_meals(dir.path()).is_empty());
-    app.press("text:Confirm and save")?;
+    app.press_ready("text:Confirm and save")?;
     app.wait_for("Saved 1 record")?;
-    app.press("label:Back")?;
+    app.press_ready("label:Back")?;
     app.wait_for("text:1 餐饮食记录")?;
     app.wait_for("text:Beef noodle soup")?;
     let saved = stored_meals(dir.path());
@@ -123,10 +123,10 @@ fn declining_consent_sends_nothing() -> Result<(), String> {
     let mut settings = model.account();
     settings.retain(|(key, _)| key != "assistant.consent.v2");
     let (mut app, _) = start(settings, None);
-    app.press("label:Conversation")?;
+    app.press_ready("label:Conversation")?;
     attach_photo(&mut app)?;
     app.on_dialog(|_| nsh_testing::DialogAnswer::Press("Cancel".into()));
-    app.press("label:Send message")?;
+    app.press_ready("label:Send message")?;
     assert!(model.requests().is_empty());
     app.wait_for("label:Remove photo")?;
     assert!(app.screen().enabled("label:Send message")?);
@@ -137,9 +137,9 @@ fn declining_consent_sends_nothing() -> Result<(), String> {
 fn a_rejected_key_shows_a_safe_retry_diagnostic() -> Result<(), String> {
     let model = Provider::new(vec![Reply::HttpError(401)]);
     let (mut app, _) = start(model.account(), None);
-    app.press("label:Conversation")?;
+    app.press_ready("label:Conversation")?;
     attach_photo(&mut app)?;
-    app.press("label:Send message")?;
+    app.press_ready("label:Send message")?;
     app.wait_for("text:Retry")?;
     app.wait_for("text:/assistant_authentication/")?;
     assert!(!app.shows("private fixture diagnostics"));
@@ -151,9 +151,9 @@ fn a_rejected_key_shows_a_safe_retry_diagnostic() -> Result<(), String> {
 fn a_failed_whole_body_fetch_is_not_automatically_replayed() -> Result<(), String> {
     let model = Provider::new(vec![Reply::Disconnect]);
     let (mut app, _) = start(model.account(), None);
-    app.press("label:Conversation")?;
+    app.press_ready("label:Conversation")?;
     attach_photo(&mut app)?;
-    app.press("label:Send message")?;
+    app.press_ready("label:Send message")?;
     app.wait_for("text:Retry")?;
     assert_eq!(model.requests().len(), 1);
     settle();
@@ -185,12 +185,12 @@ fn deleting_a_meal_can_be_undone() -> Result<(), String> {
     };
     let (mut app, _) = start(vec![("meals.v1".to_owned(), encode_meals(&[meal]))], None);
     app.wait_for("text:300 kcal")?;
-    app.press("Tomato pasta")?;
+    app.press_ready("Tomato pasta")?;
     app.wait_for("text:Nutrition")?;
-    app.press("label:Delete meal")?;
+    app.press_ready("label:Delete meal")?;
     app.wait_for("Meal deleted")?;
     app.wait_for("text:尚未记录饮食")?;
-    app.press("Undo")?;
+    app.press_ready("Undo")?;
     app.wait_for("Tomato pasta")?;
     app.wait_for_gone("Meal deleted", GONE)?;
     Ok(())
@@ -257,11 +257,11 @@ fn a_recent_food_fills_an_added_food_in_a_saved_meal() -> Result<(), String> {
     ));
     let (mut app, _) = start_in(Some(dir.path()), meal_entries(&seed), None);
     open_meal_editor(&mut app, "Rice")?;
-    app.press("Add food")?;
+    app.press_ready("Add food")?;
     app.wait_for("Recent")?;
-    app.press("text:Pasta")?;
-    app.press("Done")?;
-    app.press("text:/^Save meal/")?;
+    app.press_ready("text:Pasta")?;
+    app.press_ready("Done")?;
+    app.press_ready("text:/^Save meal/")?;
     app.wait_for("text:2 餐饮食记录")?;
     app.wait_for("text:925 kcal")?;
     let kept = stored_meals(dir.path());
@@ -278,14 +278,14 @@ fn a_recent_food_fills_an_added_food_in_a_saved_meal() -> Result<(), String> {
 #[test]
 fn the_api_key_is_kept_apart_from_the_settings() -> Result<(), String> {
     let (mut app, storage) = start(Vec::new(), None);
-    app.press("label:Settings")?;
-    app.press("label:/^Model account, /")?;
-    app.type_text("text:Paste your key", "sk-ant-secret")?;
+    app.press_ready("label:Settings")?;
+    app.press_ready("label:/^Model account, /")?;
+    app.type_ready("text:Paste your key", "sk-ant-secret")?;
     // A credential becomes active only through Save.
-    app.press("Save")?;
-    app.press("label:Back")?;
+    app.press_ready("Save")?;
+    app.press_ready("label:Back")?;
     app.wait_for("label:/^Model account, Anthropic · /")?;
-    app.press("label:Back")?;
+    app.press_ready("label:Back")?;
     app.wait_for("label:Conversation")?;
     app.wait_for_gone("Connect a model account", GONE)?;
     let entries = storage.entries();
@@ -306,15 +306,15 @@ fn the_api_key_is_kept_apart_from_the_settings() -> Result<(), String> {
 fn a_food_without_nutrition_is_not_saved_as_zero() -> Result<(), String> {
     let (mut app, _) = start(pasta_today(), None);
     open_meal_editor(&mut app, "Tomato pasta")?;
-    app.press("Add food")?;
+    app.press_ready("Add food")?;
     app.wait_for("text:e.g. Beef noodle soup")?;
-    app.type_text("text:e.g. Beef noodle soup", "Tea")?;
-    app.type_text("label:Amount eaten", "300")?;
-    app.press("Done")?;
+    app.type_ready("text:e.g. Beef noodle soup", "Tea")?;
+    app.type_ready("label:Amount eaten", "300")?;
+    app.press_ready("Done")?;
     app.wait_for("Check the values per 100 g.")?;
     assert!(app.shows("Add food"), "the editor stays open");
-    app.type_text("label:Energy", "1")?;
-    app.press("Done")?;
+    app.type_ready("label:Energy", "1")?;
+    app.press_ready("Done")?;
     app.wait_for("text:Tea")?;
     assert!(app.screen().enabled("text:/^Save meal/")?);
     Ok(())
@@ -330,15 +330,15 @@ fn more_nutrition_edits_save_and_persist() -> Result<(), String> {
     )]);
     let (mut app, _) = start_in(Some(dir.path()), seed, None);
     open_meal_editor(&mut app, "Oats")?;
-    app.press("text:Oats")?;
-    app.press("text:More nutrition")?;
-    app.type_text("label:Fiber", "10.1")?;
-    app.type_text("label:Sugars", "1")?;
-    app.type_text("label:Sodium", "6")?;
-    app.type_text("label:Sat. fat", "1.1")?;
-    app.press("Done")?;
+    app.press_ready("text:Oats")?;
+    app.press_ready("text:More nutrition")?;
+    app.type_ready("label:Fiber", "10.1")?;
+    app.type_ready("label:Sugars", "1")?;
+    app.type_ready("label:Sodium", "6")?;
+    app.type_ready("label:Sat. fat", "1.1")?;
+    app.press_ready("Done")?;
     app.wait_for("text:Fiber 10 g · Sugars 1 g · Sodium 6 mg · Sat. fat 1.1 g")?;
-    app.press("text:/^Save meal/")?;
+    app.press_ready("text:/^Save meal/")?;
     app.wait_for("text:1 餐饮食记录")?;
     let kept = stored_meals(dir.path());
     let extra = &kept[0]["foods"][0]["per_100g"]["extra"];
@@ -361,15 +361,15 @@ fn portions_keep_one_selected_factor_when_grams_round_to_the_same_value() -> Res
         nsh_core::Points(320.0),
         nsh_core::Points(640.0),
     ))?;
-    app.press("Tomato pasta")?;
-    app.press("text:Edit")?;
-    app.press("text:Pasta")?;
+    app.press_ready("Tomato pasta")?;
+    app.press_ready("text:Edit")?;
+    app.press_ready("text:Pasta")?;
     app.wait_for("text:1×")?;
     assert!(
         app.screen().accessibility_state("role:button[1×]")?.pressed
             == Some(nsh_core::Checked::True)
     );
-    app.press("text:¾×")?;
+    app.press_ready("text:¾×")?;
     assert!(
         app.screen().accessibility_state("role:button[¾×]")?.pressed
             == Some(nsh_core::Checked::True)
@@ -378,10 +378,10 @@ fn portions_keep_one_selected_factor_when_grams_round_to_the_same_value() -> Res
         app.screen().accessibility_state("role:button[1×]")?.pressed
             == Some(nsh_core::Checked::False)
     );
-    app.press("text:2×")?;
+    app.press_ready("text:2×")?;
     assert_eq!(app.screen().input_text("label:Amount eaten")?, Some("4"));
-    app.clear("label:Amount eaten")?;
-    app.type_text("label:Amount eaten", "7")?;
+    app.clear_ready("label:Amount eaten")?;
+    app.type_ready("label:Amount eaten", "7")?;
     assert!(
         app.screen().accessibility_state("role:button[2×]")?.pressed
             == Some(nsh_core::Checked::False)
@@ -420,11 +420,11 @@ fn a_meal_with_more_nutrition_shows_its_sums_and_editor() -> Result<(), String> 
     };
     let (mut app, _) = start(vec![("meals.v1".to_owned(), encode_meals(&[meal]))], None);
     app.wait_for("text:300 kcal")?;
-    app.press("Tomato pasta")?;
-    app.press("text:Edit")?;
+    app.press_ready("Tomato pasta")?;
+    app.press_ready("text:Edit")?;
     app.wait_for("Edit meal")?;
     app.wait_for("text:Fiber 6 g · Sugars 2 g · Sodium 10 mg · Sat. fat 0.4 g")?;
-    app.press("text:Pasta")?;
+    app.press_ready("text:Pasta")?;
     app.wait_for("More nutrition")?;
     // The editor's own preview counts the eaten 200 g, same numbers.
     app.wait_for("text:200 g · 300 kcal")?;
@@ -434,18 +434,18 @@ fn a_meal_with_more_nutrition_shows_its_sums_and_editor() -> Result<(), String> 
 #[test]
 fn settings_keep_the_goal_as_typed_without_save() -> Result<(), String> {
     let (mut app, storage) = start(Vec::new(), None);
-    app.press("label:Settings")?;
-    app.press("label:/^Body profile · Goals · Budget, /")?;
+    app.press_ready("label:Settings")?;
+    app.press_ready("label:/^Body profile · Goals · Budget, /")?;
     app.scroll("text:Goals", nsh_core::geometry::Points(800.0))?;
-    app.press("label:/^Daily calorie goal, /")?;
-    app.type_text("label:Daily calorie goal", "1800")?;
-    app.press("label:/^Goal weight, /")?;
-    app.type_text("label:Goal weight", "66")?;
-    app.press("label:/^Monthly budget, /")?;
-    app.type_text("label:Monthly budget", "4500")?;
-    app.press("label:Back")?;
+    app.press_ready("label:/^Daily calorie goal, /")?;
+    app.type_ready("label:Daily calorie goal", "1800")?;
+    app.press_ready("label:/^Goal weight, /")?;
+    app.type_ready("label:Goal weight", "66")?;
+    app.press_ready("label:/^Monthly budget, /")?;
+    app.type_ready("label:Monthly budget", "4500")?;
+    app.press_ready("label:Back")?;
     app.wait_for("label:/^Body profile · Goals · Budget, .*1800 kcal.*66 kg.*4,500.00/")?;
-    app.press("label:Back")?;
+    app.press_ready("label:Back")?;
     app.wait_for("label:Conversation")?;
     let settings = storage
         .entries()
@@ -461,16 +461,16 @@ fn settings_keep_the_goal_as_typed_without_save() -> Result<(), String> {
 fn body_profile_saves_in_its_own_page_and_shows_only_completion_in_settings() -> Result<(), String>
 {
     let (mut app, storage) = start(Vec::new(), None);
-    app.press("label:Settings")?;
-    app.press("label:/^Body profile · Goals · Budget, Incomplete/")?;
+    app.press_ready("label:Settings")?;
+    app.press_ready("label:/^Body profile · Goals · Budget, Incomplete/")?;
     app.wait_for("label:Height")?;
-    app.type_text("label:Height", "170")?;
-    app.type_text("label:Birth date", "1991-11-19")?;
-    app.press("Male")?;
-    app.press("label:Back")?;
+    app.type_ready("label:Height", "170")?;
+    app.type_ready("label:Birth date", "1991-11-19")?;
+    app.press_ready("Male")?;
+    app.press_ready("label:Back")?;
     app.wait_for("label:/^Body profile · Goals · Budget, Complete/")?;
     assert!(!app.shows("text:170 cm"));
-    app.press("label:/^Body profile · Goals · Budget, Complete/")?;
+    app.press_ready("label:/^Body profile · Goals · Budget, Complete/")?;
     app.wait_for("label:Height")?;
     assert_eq!(app.screen().input_text("label:Height")?, Some("170"));
     assert_eq!(
@@ -484,8 +484,8 @@ fn body_profile_saves_in_its_own_page_and_shows_only_completion_in_settings() ->
     let entries = storage.entries().into_iter().collect();
     drop(app);
     let (mut app, _) = start(entries, None);
-    app.press("label:Settings")?;
-    app.press("label:/^Body profile · Goals · Budget, Complete/")?;
+    app.press_ready("label:Settings")?;
+    app.press_ready("label:/^Body profile · Goals · Budget, Complete/")?;
     assert_eq!(
         app.screen().input_text("label:Birth date")?,
         Some("1991-11-19")
@@ -502,8 +502,8 @@ fn body_profile_requests_birth_date_without_inventing_one_from_legacy_age() -> R
         )],
         None,
     );
-    app.press("label:Settings")?;
-    app.press("label:/^Body profile · Goals · Budget, Incomplete/")?;
+    app.press_ready("label:Settings")?;
+    app.press_ready("label:/^Body profile · Goals · Budget, Incomplete/")?;
     app.wait_for("text:/^Legacy age: 35/")?;
     assert_eq!(app.screen().input_text("label:Birth date")?, Some(""));
     let original = storage.entries()["settings.v1"].clone();
@@ -514,8 +514,8 @@ fn body_profile_requests_birth_date_without_inventing_one_from_legacy_age() -> R
         "1800-01-01",
         "not a date",
     ] {
-        app.clear("label:Birth date")?;
-        app.type_text("label:Birth date", invalid)?;
+        app.clear_ready("label:Birth date")?;
+        app.type_ready("label:Birth date", invalid)?;
         app.wait_for("text:/^Enter a real birth date/")?;
         assert_eq!(
             storage.entries()["settings.v1"],
@@ -523,16 +523,16 @@ fn body_profile_requests_birth_date_without_inventing_one_from_legacy_age() -> R
             "invalid: {invalid}"
         );
     }
-    app.clear("label:Birth date")?;
-    app.type_text("label:Birth date", "2000-02-29")?;
+    app.clear_ready("label:Birth date")?;
+    app.type_ready("label:Birth date", "2000-02-29")?;
     let saved: Value = serde_json::from_str(&storage.entries()["settings.v1"]).unwrap();
     assert_eq!(saved["birth_date"], "2000-02-29");
     assert!(saved.get("age_years").is_none());
     let saved_raw = storage.entries()["settings.v1"].clone();
-    app.type_text("label:Birth date", "-bad")?;
+    app.type_ready("label:Birth date", "-bad")?;
     app.wait_for("text:/^Enter a real birth date/")?;
     assert_eq!(storage.entries()["settings.v1"], saved_raw);
-    app.clear("label:Birth date")?;
+    app.clear_ready("label:Birth date")?;
     let saved: Value = serde_json::from_str(&storage.entries()["settings.v1"]).unwrap();
     assert!(saved.get("birth_date").is_none());
     assert!(
@@ -552,8 +552,8 @@ fn body_profile_malformed_birth_date_does_not_discard_other_settings() -> Result
         )],
         None,
     );
-    app.press("label:Settings")?;
-    app.press("label:/^Body profile · Goals · Budget, Incomplete/")?;
+    app.press_ready("label:Settings")?;
+    app.press_ready("label:/^Body profile · Goals · Budget, Incomplete/")?;
     assert_eq!(app.screen().input_text("label:Height")?, Some("170"));
     assert_eq!(app.screen().input_text("label:Birth date")?, Some(""));
     app.wait_for("text:/^Legacy age: 35/")?;
@@ -578,8 +578,8 @@ fn body_profile_age_advances_at_the_local_birthday_after_resume() -> Result<(), 
     })?;
     app.set_environment("background", |e| e.lifecycle = Lifecycle::Background)?;
     app.set_environment("resume", |e| e.lifecycle = Lifecycle::Active)?;
-    app.press("label:Settings")?;
-    app.press("label:/^Body profile · Goals · Budget, Complete/")?;
+    app.press_ready("label:Settings")?;
+    app.press_ready("label:/^Body profile · Goals · Budget, Complete/")?;
     app.wait_for("text:Age · 34")?;
     app.set_environment("background", |e| e.lifecycle = Lifecycle::Background)?;
     app.set_system_time(now + Duration::from_secs(60))?;
@@ -602,22 +602,22 @@ fn body_profile_birth_date_copy_and_calendar_are_available_in_chinese() -> Resul
         e.locale = locale;
         e.locale_settings = LocaleSettings::of(locale);
     })?;
-    app.press("label:设置")?;
-    app.press("label:/^身体档案 · 目标 · 预算, 资料待补全/")?;
+    app.press_ready("label:设置")?;
+    app.press_ready("label:/^身体档案 · 目标 · 预算, 资料待补全/")?;
     app.wait_for("label:出生日期")?;
-    app.press("label:选择出生日期")?;
-    app.press("text:取消")?;
+    app.press_ready("label:选择出生日期")?;
+    app.press_ready("text:取消")?;
     assert!(
         !storage.entries().contains_key("settings.v1"),
         "opening the calendar must not save a date"
     );
-    app.type_text("label:出生日期", "2000-02-29")?;
+    app.type_ready("label:出生日期", "2000-02-29")?;
     app.wait_for("text:/^年龄 · /")?;
-    app.press("label:选择出生日期")?;
-    app.press("id:date-2000-02-28")?;
+    app.press_ready("label:选择出生日期")?;
+    app.press_ready("id:date-2000-02-28")?;
     let saved: Value = serde_json::from_str(&storage.entries()["settings.v1"]).unwrap();
     assert_eq!(saved["birth_date"], "2000-02-29");
-    app.press("text:选择 2000年2月28日")?;
+    app.press_ready("text:选择 2000年2月28日")?;
     app.wait_for_gone("text:选择 2000年2月28日", GONE)?;
     let saved: Value = serde_json::from_str(&storage.entries()["settings.v1"]).unwrap();
     assert_eq!(saved["birth_date"], "2000-02-28");
@@ -638,17 +638,17 @@ fn failed_meal_edit_preserves_the_editor_and_can_be_retried() -> Result<(), Stri
     let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
     db.execute_batch("CREATE TRIGGER reject_meal BEFORE INSERT ON meals BEGIN SELECT RAISE(ABORT,'full disk'); END;").unwrap();
     open_meal_editor(&mut app, "Rice")?;
-    app.press("text:Rice")?;
-    app.clear("label:Amount eaten")?;
-    app.type_text("label:Amount eaten", "300")?;
-    app.press("Done")?;
-    app.press("text:/^Save meal/")?;
+    app.press_ready("text:Rice")?;
+    app.clear_ready("label:Amount eaten")?;
+    app.type_ready("label:Amount eaten", "300")?;
+    app.press_ready("Done")?;
+    app.press_ready("text:/^Save meal/")?;
     assert_eq!(dialogs.load(std::sync::atomic::Ordering::Relaxed), 1);
     assert_eq!(stored_meals(dir.path()), before);
     app.wait_for("text:Rice")?;
     assert!(app.screen().enabled("text:/^Save meal/")?);
     db.execute_batch("DROP TRIGGER reject_meal").unwrap();
-    app.press("text:/^Save meal/")?;
+    app.press_ready("text:/^Save meal/")?;
     app.wait_for("text:1 餐饮食记录")?;
     assert_eq!(stored_meals(dir.path())[0]["foods"][0]["grams"], 300.0);
     Ok(())
@@ -661,13 +661,13 @@ fn failed_delete_keeps_the_meal_and_failed_undo_offers_retry() -> Result<(), Str
     let dialogs = storage_dialogs(&mut app);
     let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
     db.execute_batch("CREATE TRIGGER reject_delete BEFORE DELETE ON meals BEGIN SELECT RAISE(ABORT,'full disk'); END;").unwrap();
-    app.press("Tomato pasta")?;
-    app.press("label:Delete meal")?;
+    app.press_ready("Tomato pasta")?;
+    app.press_ready("label:Delete meal")?;
     assert_eq!(dialogs.load(std::sync::atomic::Ordering::Relaxed), 1);
     assert_eq!(stored_meals(dir.path()).len(), 1);
     app.wait_for("text:Nutrition")?;
     db.execute_batch("DROP TRIGGER reject_delete; CREATE TRIGGER reject_undo BEFORE INSERT ON meals BEGIN SELECT RAISE(ABORT,'full disk'); END;").unwrap();
-    app.press("label:Delete meal")?;
+    app.press_ready("label:Delete meal")?;
     app.wait_for("Meal deleted")?;
     assert!(stored_meals(dir.path()).is_empty());
     app.set_viewport(nsh_core::Size::new(
@@ -675,7 +675,7 @@ fn failed_delete_keeps_the_meal_and_failed_undo_offers_retry() -> Result<(), Str
         nsh_core::Points(640.0),
     ))?;
     app.set_environment("large text", |e| e.font_scale = 1.3)?;
-    app.press("Undo")?;
+    app.press_ready("Undo")?;
     app.wait_for("Could not save changes. Check device storage and try again.")?;
     for label in [
         "Could not save changes. Check device storage and try again.",
@@ -700,7 +700,7 @@ fn failed_delete_keeps_the_meal_and_failed_undo_offers_retry() -> Result<(), Str
     }
     assert!(stored_meals(dir.path()).is_empty());
     db.execute_batch("DROP TRIGGER reject_undo").unwrap();
-    app.press("Try again")?;
+    app.press_ready("Try again")?;
     app.wait_for("Tomato pasta")?;
     assert_eq!(stored_meals(dir.path()).len(), 1);
     Ok(())

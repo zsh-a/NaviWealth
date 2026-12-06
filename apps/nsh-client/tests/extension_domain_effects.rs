@@ -14,15 +14,15 @@ fn install(app: &mut Headless, id: &str, name: &str, bytes: &[u8]) -> Result<(),
             ImageData::new(bytes.clone()),
         )]
     });
-    app.press("label:Today")?;
-    app.press("label:Settings")?;
+    app.press_ready("label:Today")?;
+    app.press_ready("label:Settings")?;
     app.scroll("text:Connections", nsh_core::geometry::Points(500.0))?;
-    app.press("text:Extensions")?;
-    app.press("Import from file")?;
+    app.press_ready("text:Extensions")?;
+    app.press_ready("Import from file")?;
     app.wait_for("text:Review extension")?;
-    app.press("Install and enable")?;
+    app.press_ready("Install and enable")?;
     app.wait_for(&format!("id:extension-{id}"))?;
-    app.press(&format!("text:{name}"))?;
+    app.press_ready(&format!("text:{name}"))?;
     app.wait_for("text:Open extension page")
 }
 
@@ -54,21 +54,21 @@ fn one_record_command_prepares_and_confirms_a_cross_domain_batch_with_provenance
         "Batch proposer",
         bytes.as_bytes(),
     )?;
-    app.press("Open extension page")?;
+    app.press_ready("Open extension page")?;
     app.wait_for("Drafts need permission")?;
     assert!(!app.shows("Prepare lunch batch"));
-    app.press("label:Back")?;
-    app.press("text:/^Prepare record drafts/")?;
-    app.press("Open extension page")?;
+    app.press_ready("label:Back")?;
+    app.press_ready("text:/^Prepare record drafts/")?;
+    app.press_ready("Open extension page")?;
     app.wait_for("Prepare lunch batch")?;
     let count = |table: &str| -> i64 {
         db.query_row(&format!("SELECT count(*) FROM {table}"), [], |r| r.get(0))
             .unwrap()
     };
-    app.press("Invalid batch")?;
+    app.press_ready("Invalid batch")?;
     app.wait_for("Could not complete the extension action.")?;
     assert_eq!(count("capture_drafts"), 0);
-    app.press("Prepare lunch batch")?;
+    app.press_ready("Prepare lunch batch")?;
     app.wait_for("Confirm and save (3)")?;
     app.wait_for("label:Account, Choose account")?;
     assert!(!app.screen().enabled("Confirm and save (3)")?);
@@ -90,12 +90,12 @@ fn one_record_command_prepares_and_confirms_a_cross_domain_batch_with_provenance
     let entries = storage.entries().into_iter().collect();
     drop(app);
     let (mut app, _) = start_in(Some(dir.path()), entries, None);
-    app.press("label:Conversation")?;
+    app.press_ready("label:Conversation")?;
     app.wait_for("Confirm and save (3)")?;
     assert_eq!(count("capture_drafts"), 1);
-    app.press("label:Account, Choose account")?;
-    app.press("label:Cash, Bank account · CNY")?;
-    app.press("Confirm and save (3)")?;
+    app.press_ready("label:Account, Choose account")?;
+    app.press_ready("label:Cash, Bank account · CNY")?;
+    app.press_ready("Confirm and save (3)")?;
     app.wait_for("Saved 3 records")?;
     let entries = repository::transactions(&db).unwrap();
     assert_eq!(entries.len(), 1);
@@ -113,7 +113,7 @@ fn one_record_command_prepares_and_confirms_a_cross_domain_batch_with_provenance
     assert!(meal.model.is_none() && meal.prompt_version.is_none());
     assert_eq!(meal.foods[0].source, FoodSource::ExtensionEstimate);
     assert_eq!(count("weights"), 1);
-    app.press("Undo")?;
+    app.press_ready("Undo")?;
     app.wait_for("Save undone")?;
     assert!(repository::transactions(&db).unwrap().is_empty());
     assert_eq!(count("meals"), 0);
@@ -148,28 +148,28 @@ fn health_package_queries_exact_days_and_weight_uses_native_review() -> Result<(
         "健康记录",
         navi_extensions::examples::HEALTH_OVERVIEW,
     )?;
-    app.press("Open extension page")?;
+    app.press_ready("Open extension page")?;
     app.wait_for("text:/^允许读取健康汇总后/")?;
     assert!(!app.shows("text:70.5 kg"));
-    app.press("label:Back")?;
-    app.press("text:/^Read recent health series/")?;
-    app.press("text:/^Prepare record drafts/")?;
-    app.press("Open extension page")?;
+    app.press_ready("label:Back")?;
+    app.press_ready("text:/^Read recent health series/")?;
+    app.press_ready("text:/^Prepare record drafts/")?;
+    app.press_ready("Open extension page")?;
     app.wait_for("text:70.5 kg")?;
     app.wait_for("text:300.0 kcal")?;
     app.wait_for("text:共记录 1 天；缺测日不插值。")?;
-    app.press("近 30 天")?;
+    app.press_ready("近 30 天")?;
     app.wait_for("text:共记录 2 天；缺测日不插值。")?;
-    app.press("查看最近实测详情")?;
+    app.press_ready("查看最近实测详情")?;
     app.wait_for("text:当日健康记录")?;
     app.wait_for("text:70.5 kg")?;
-    app.press("label:Back")?;
+    app.press_ready("label:Back")?;
     app.wait_for("text:共记录 2 天；缺测日不插值。")?;
     assert!(!app.shows("预览体重草稿"));
-    app.type_text("label:实测体重（kg）", "68.4")?;
-    app.press("Save 实测体重（kg）")?;
+    app.type_ready("label:实测体重（kg）", "68.4")?;
+    app.press_ready("Save 实测体重（kg）")?;
     app.wait_for("预览体重草稿")?;
-    app.press("预览体重草稿")?;
+    app.press_ready("预览体重草稿")?;
     app.wait_for("Confirm and save")?;
     let weight = || -> f64 {
         db.query_row(
@@ -180,10 +180,10 @@ fn health_package_queries_exact_days_and_weight_uses_native_review() -> Result<(
         .unwrap()
     };
     assert_eq!(weight(), 70.5);
-    app.press("Confirm and save")?;
+    app.press_ready("Confirm and save")?;
     app.wait_for("Saved 1 record")?;
     assert_eq!(weight(), 68.4);
-    app.press("Undo")?;
+    app.press_ready("Undo")?;
     app.wait_for("Save undone")?;
     assert_eq!(weight(), 70.5);
     Ok(())
@@ -213,19 +213,19 @@ fn transient_state_is_staged_and_scoped_to_the_mounted_page() -> Result<(), Stri
     }"#;
     let bytes = json!({"format":1,"manifest":{"id":"state-probe","name":"State probe","version":"2.1","api":"2","slots":["extension-page"],"permissions":["read-portfolio"]},"script":script,"contracts":[]}).to_string();
     install(&mut app, "state-probe", "State probe", bytes.as_bytes())?;
-    app.press("text:Read current portfolio (account balances and holdings)")?;
-    app.press("Open extension page")?;
+    app.press_ready("text:Read current portfolio (account balances and holdings)")?;
+    app.press_ready("Open extension page")?;
     app.wait_for("Step 0 / none")?;
-    app.press("Advance state")?;
+    app.press_ready("Advance state")?;
     app.wait_for("Step 1 / none")?;
-    app.press("Fail state")?;
+    app.press_ready("Fail state")?;
     app.wait_for("Could not complete the extension action.")?;
     app.wait_for("Step 1 / none")?;
     assert!(!app.shows("Step 99 / none"));
-    app.type_text("label:Local filter", "coffee")?;
-    app.press("Save Local filter")?;
+    app.type_ready("label:Local filter", "coffee")?;
+    app.press_ready("Save Local filter")?;
     app.wait_for("Step 1 / coffee")?;
-    app.press("label:Increase Keep preference")?;
+    app.press_ready("label:Increase Keep preference")?;
     app.wait_for("Step 1 / coffee")?;
     let stored: String = db
         .query_row(
@@ -238,20 +238,20 @@ fn transient_state_is_staged_and_scoped_to_the_mounted_page() -> Result<(), Stri
         serde_json::from_str::<Value>(&stored).unwrap(),
         json!({"preference":1})
     );
-    app.press("label:Back")?;
-    app.press("Open extension page")?;
+    app.press_ready("label:Back")?;
+    app.press_ready("Open extension page")?;
     app.wait_for("Step 0 / none")?;
-    app.press("Advance state")?;
+    app.press_ready("Advance state")?;
     app.wait_for("Step 1 / none")?;
     let entries = storage.entries().into_iter().collect();
     drop(app);
     let (mut app, _) = start_in(Some(dir.path()), entries, None);
-    app.press("label:Today")?;
-    app.press("label:Settings")?;
+    app.press_ready("label:Today")?;
+    app.press_ready("label:Settings")?;
     app.scroll("text:Connections", nsh_core::geometry::Points(500.0))?;
-    app.press("text:Extensions")?;
-    app.press("text:State probe")?;
-    app.press("Open extension page")?;
+    app.press_ready("text:Extensions")?;
+    app.press_ready("text:State probe")?;
+    app.press_ready("Open extension page")?;
     app.wait_for("Step 0 / none")?;
     Ok(())
 }
@@ -373,27 +373,27 @@ fn records_provider_pages_all_native_kinds_and_opens_confirmed_workflows() -> Re
     )
     .unwrap();
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
-    app.press("label:Settings")?;
+    app.press_ready("label:Settings")?;
     app.scroll("text:Connections", nsh_core::geometry::Points(500.0))?;
-    app.press("text:Extensions")?;
-    app.press("text:记录总览")?;
-    app.press("text:/^Read saved records and draft summaries/")?;
+    app.press_ready("text:Extensions")?;
+    app.press_ready("text:记录总览")?;
+    app.press_ready("text:/^Read saved records and draft summaries/")?;
     for _ in 0..3 {
-        app.press("label:Back")?;
+        app.press_ready("label:Back")?;
     }
-    app.press("label:Records")?;
+    app.press_ready("label:Records")?;
     app.wait_for("text:/^允许读取记录后/")?;
     assert!(!app.shows("Ledger item 09"));
-    app.press("label:Today")?;
-    app.press("label:Settings")?;
+    app.press_ready("label:Today")?;
+    app.press_ready("label:Settings")?;
     app.scroll("text:Connections", nsh_core::geometry::Points(500.0))?;
-    app.press("text:Extensions")?;
-    app.press("text:记录总览")?;
-    app.press("text:/^Read saved records and draft summaries/")?;
+    app.press_ready("text:Extensions")?;
+    app.press_ready("text:记录总览")?;
+    app.press_ready("text:/^Read saved records and draft summaries/")?;
     for _ in 0..3 {
-        app.press("label:Back")?;
+        app.press_ready("label:Back")?;
     }
-    app.press("label:Records")?;
+    app.press_ready("label:Records")?;
     app.wait_for("Ledger item 09")?;
     app.wait_for("text:共 13 条记录")?;
     app.wait_for("text:共 1 条待审核草稿")?;
@@ -407,7 +407,7 @@ fn records_provider_pages_all_native_kinds_and_opens_confirmed_workflows() -> Re
             .iter()
             .any(|text| text.contains("SECRET_UNSENT_DRAFT"))
     );
-    app.press("下一页记录")?;
+    app.press_ready("下一页记录")?;
     app.wait_for("text:第 9–13 / 共 13 条记录")?;
     app.wait_for("text:当日符合筛选 13 条 · 全日汇总")?;
     app.wait_for("text:净支出 CNY 98.72")?;
@@ -416,28 +416,28 @@ fn records_provider_pages_all_native_kinds_and_opens_confirmed_workflows() -> Re
     app.wait_for("text:/.*(4,321|4321).*/")?;
     app.wait_for("咖啡")?;
     app.scroll("text:记录筛选", nsh_core::geometry::Points(350.0))?;
-    app.press("label:记录类型: 交易")?;
+    app.press_ready("label:记录类型: 交易")?;
     app.wait_for("Ledger item 09")?;
     app.wait_for("text:共 9 条记录")?;
     app.wait_for("text:共 1 条待审核草稿")?;
     app.scroll("text:记录筛选", nsh_core::geometry::Points(350.0))?;
-    app.type_text("label:搜索记录", "Search note 09")?;
-    app.press("Save 搜索记录")?;
+    app.type_ready("label:搜索记录", "Search note 09")?;
+    app.press_ready("Save 搜索记录")?;
     app.wait_for("text:共 1 条记录")?;
     app.wait_for("text:当日符合筛选 1 条 · 全日汇总")?;
     app.wait_for("text:共 1 条待审核草稿")?;
-    app.press("Ledger item 09")?;
+    app.press_ready("Ledger item 09")?;
     app.wait_for("text:记录详情")?;
     app.wait_for("打开原生记录")?;
-    app.press("打开原生记录")?;
+    app.press_ready("打开原生记录")?;
     app.wait_for("text:Details")?;
-    app.press("label:Close")?;
+    app.press_ready("label:Close")?;
     app.wait_for("编辑记录")?;
-    app.press("编辑记录")?;
+    app.press_ready("编辑记录")?;
     app.wait_for("label:Amount")?;
-    app.clear("label:Amount")?;
-    app.type_text("label:Amount", "14.20")?;
-    app.press("Save transaction")?;
+    app.clear_ready("label:Amount")?;
+    app.type_ready("label:Amount", "14.20")?;
+    app.press_ready("Save transaction")?;
     app.wait_until("删除记录可用 after edit", GONE, |screen| {
         screen.enabled("删除记录").unwrap_or(false)
     })?;
@@ -455,7 +455,7 @@ fn records_provider_pages_all_native_kinds_and_opens_confirmed_workflows() -> Re
     );
     app.answer_dialogs_myself();
     let dialogs = app.screen().dialogs().len();
-    app.press("删除记录")?;
+    app.press_ready("删除记录")?;
     app.wait_until("native delete confirmation", GONE, |screen| {
         screen.dialogs().len() > dialogs
     })?;
@@ -466,7 +466,7 @@ fn records_provider_pages_all_native_kinds_and_opens_confirmed_workflows() -> Re
     })?;
     assert_eq!(repository::transactions(&db).unwrap().len(), 9);
     let dialogs = app.screen().dialogs().len();
-    app.press("删除记录")?;
+    app.press_ready("删除记录")?;
     app.wait_until("native delete confirmation", GONE, |screen| {
         screen.dialogs().len() > dialogs
     })?;
@@ -476,13 +476,13 @@ fn records_provider_pages_all_native_kinds_and_opens_confirmed_workflows() -> Re
     ))?;
     app.wait_for("Undo")?;
     assert_eq!(repository::transactions(&db).unwrap().len(), 8);
-    app.press("Undo")?;
+    app.press_ready("Undo")?;
     assert_eq!(repository::transactions(&db).unwrap().len(), 9);
-    app.press("label:Back")?;
+    app.press_ready("label:Back")?;
     app.wait_for("记录筛选")?;
     app.scroll("text:记录筛选", nsh_core::geometry::Points(350.0))?;
-    app.clear("label:搜索记录")?;
-    app.press("Save 搜索记录")?;
+    app.clear_ready("label:搜索记录")?;
+    app.press_ready("Save 搜索记录")?;
     app.wait_for("text:共 9 条记录")?;
     app.wait_for("text:共 1 条待审核草稿")?;
     // Pending drafts are pinned regardless of the active transaction filter.
@@ -498,7 +498,7 @@ fn records_provider_pages_all_native_kinds_and_opens_confirmed_workflows() -> Re
         .query_row("SELECT count(*) FROM capture_drafts", [], |r| r.get(0))
         .unwrap();
     assert_eq!(drafts, 1);
-    app.press("Confirm and save")?;
+    app.press_ready("Confirm and save")?;
     app.wait_for("Saved 1 record")?;
     assert_eq!(
         db.query_row(
@@ -509,7 +509,7 @@ fn records_provider_pages_all_native_kinds_and_opens_confirmed_workflows() -> Re
         .unwrap(),
         69.2
     );
-    app.press("Undo")?;
+    app.press_ready("Undo")?;
     app.wait_for("Save undone")?;
     Ok(())
 }
@@ -650,7 +650,7 @@ fn records_provider_calendar_focus_body_and_pinned_drafts_use_native_utilities()
         e.locale_settings = LocaleSettings::of(locale);
         e.locale_settings.time_zone = nsh_core::platform::TimeZone::parse("UTC").unwrap();
     })?;
-    app.press("label:Records")?;
+    app.press_ready("label:Records")?;
     app.wait_for("text:共 4 条记录")?;
     app.wait_for("text:共 5 条待审核草稿")?;
     assert_eq!(
@@ -663,10 +663,10 @@ fn records_provider_calendar_focus_body_and_pinned_drafts_use_native_utilities()
     app.press_ready("id:extension-action-drafts-prev")?;
     app.wait_for("id:extension-action-record-review-3")?;
     app.scroll("text:记录筛选", Points(350.0))?;
-    app.press("label:记录类型: 身体")?;
+    app.press_ready("label:记录类型: 身体")?;
     app.wait_for("text:共 3 条记录")?;
     app.wait_for("text:6789 步")?;
-    app.press("text:仅有体重的日期")?;
+    app.press_ready("text:仅有体重的日期")?;
     app.wait_for("text:共 2 条记录")?;
     app.wait_for("text:体重 70.5 kg · 有 Garmin 记录")?;
     assert!(!app.screen().matches("text:6789 步")?);
@@ -730,7 +730,7 @@ fn records_provider_calendar_focus_body_and_pinned_drafts_use_native_utilities()
             "{request:?}"
         );
     }
-    app.press("label:Back")?;
+    app.press_ready("label:Back")?;
     app.wait_for("id:extension-heatmap")?;
     app.press_ready("id:extension-action-day-2026-12-05")?;
     app.wait_for("Calendar expense")?;
@@ -742,7 +742,7 @@ fn records_provider_calendar_focus_body_and_pinned_drafts_use_native_utilities()
     app.press_ready("id:extension-action-statement-import")?;
     app.wait_for("text:Import statement")?;
     app.wait_for("Choose statement file")?;
-    app.press("label:Back")?;
+    app.press_ready("label:Back")?;
     app.wait_for("id:extension-action-new-entry")?;
     app.press_ready("id:extension-action-new-entry")?;
     app.wait_for("label:Message")?;

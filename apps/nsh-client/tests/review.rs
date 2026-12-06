@@ -4,16 +4,13 @@
 mod common;
 use common::*;
 fn ready(app: &mut Headless, selector: &str) -> Result<(), String> {
-    app.wait_until(selector, GONE, |screen| {
-        screen.enabled(selector).unwrap_or(false)
-    })?;
-    app.press(selector)
+    app.press_ready(selector)
 }
 fn action(app: &mut Headless, id: &str) -> Result<(), String> {
     ready(app, &format!("id:extension-action-{id}"))
 }
 fn current_week(app: &mut Headless) -> Result<(), String> {
-    app.press("label:Review")?;
+    app.press_ready("label:Review")?;
     ready(app, "label:期间: 本周")?;
     app.wait_for("text:/^本周 · .*进行中$/")
 }
@@ -53,7 +50,7 @@ fn a_note_survives_restart_and_stays_with_its_day() -> Result<(), String> {
     let dir = tempfile::tempdir().unwrap();
     let (mut app, _) = start_in(Some(dir.path()), vec![], None);
     open_note(&mut app)?;
-    app.type_text("label:One sentence", "Dinner was lighter.")?;
+    app.type_ready("label:One sentence", "Dinner was lighter.")?;
     drop(app);
     let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
     let text: String = db
@@ -84,11 +81,11 @@ fn the_note_limit_matches_storage_and_failed_writes_can_be_retried() -> Result<(
     db.execute_batch("CREATE TRIGGER reject_note BEFORE INSERT ON review_notes BEGIN SELECT RAISE(ABORT,'fixture refuses writes'); END;").unwrap();
     open_note(&mut app)?;
     let line = "记".repeat(279) + "😀";
-    app.type_text("label:One sentence", &format!("{line}尾"))?;
+    app.type_ready("label:One sentence", &format!("{line}尾"))?;
     app.wait_for("280 / 280")?;
     app.wait_for("Could not save changes. Check device storage and try again.")?;
     assert!(!app.shows(&format!("{line}尾")));
-    app.press("label:Back")?;
+    app.press_ready("label:Back")?;
     action(&mut app, "edit-note")?;
     app.wait_for("280 / 280")?;
     assert_eq!(
@@ -96,7 +93,7 @@ fn the_note_limit_matches_storage_and_failed_writes_can_be_retried() -> Result<(
         Some(line.as_str())
     );
     db.execute("DROP TRIGGER reject_note", []).unwrap();
-    app.press("Try again")?;
+    app.press_ready("Try again")?;
     let kept: String = db
         .query_row("SELECT text FROM review_notes", [], |r| r.get(0))
         .unwrap();

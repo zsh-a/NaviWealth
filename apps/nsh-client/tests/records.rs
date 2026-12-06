@@ -7,14 +7,11 @@ use naviwealth_app::domain::meal::decode_meals;
 
 fn action(app: &mut Headless, id: &str) -> Result<(), String> {
     let selector = format!("id:extension-action-{id}");
-    app.wait_until(&selector, GONE, |screen| {
-        screen.enabled(&selector).unwrap_or(false)
-    })?;
-    app.press(&selector)
+    app.press_ready(&selector)
 }
 fn record(app: &mut Headless, title: &str) -> Result<(), String> {
     app.wait_for(title)?;
-    app.press(title)?;
+    app.press_ready(title)?;
     app.wait_for("text:记录详情")
 }
 
@@ -29,17 +26,17 @@ fn moving_a_saved_meal_changes_its_day_in_records() -> Result<(), String> {
     ));
     let (mut app, _) = start_in(Some(dir.path()), meal_entries(&seed), None);
     app.wait_for("Rice")?;
-    app.press("Rice")?;
-    app.press("task-sheet >> text:Edit")?;
+    app.press_ready("Rice")?;
+    app.press_ready("task-sheet >> text:Edit")?;
     app.wait_for("Edit meal")?;
     // Choosing a date does not change the meal before confirmation.
-    app.press("label:/^Day, /")?;
+    app.press_ready("label:/^Day, /")?;
     let yesterday = today().plus_days(-1);
-    app.press("text:Yesterday")?;
+    app.press_ready("text:Yesterday")?;
     assert!(app.screen().matches("text:/^Choose /")?);
-    app.press("text:/^Choose /")?;
+    app.press_ready("text:/^Choose /")?;
     app.wait_for("text:Yesterday")?;
-    app.press("text:/^Save meal/")?;
+    app.press_ready("text:/^Save meal/")?;
     app.wait_for_gone("text:/^Save meal/", GONE)?;
     app.conversation_home()?;
 
@@ -52,7 +49,7 @@ fn moving_a_saved_meal_changes_its_day_in_records() -> Result<(), String> {
         .unwrap();
     assert_eq!(rice["day"], yesterday.to_string());
 
-    app.press("label:Records")?;
+    app.press_ready("label:Records")?;
     app.wait_for("text:饮食 300.0 kcal")?;
     app.wait_for(&format!("text:{yesterday}"))?;
     app.wait_for("text:饮食 260.0 kcal")?;
@@ -95,21 +92,21 @@ fn body_filter_merges_weight_composition_and_garmin_with_weights_only_chip() -> 
     drop(db);
 
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
-    app.press("label:Records")?;
+    app.press_ready("label:Records")?;
     app.wait_for("text:共 3 条记录")?;
-    app.press("label:记录类型: 身体")?;
+    app.press_ready("label:记录类型: 身体")?;
     app.wait_for("Weight")?;
     record(&mut app, "Weight")?;
     action(&mut app, "record-open")?;
     app.wait_for("text:76.9%")?;
-    app.press("task-sheet >> label:Back")?;
+    app.press_ready("task-sheet >> label:Back")?;
     app.wait_for_gone("task-sheet", GONE)?;
-    app.press("label:Back")?;
+    app.press_ready("label:Back")?;
     app.wait_for("text:共 3 条记录")?;
-    app.press("text:仅有体重的日期")?;
+    app.press_ready("text:仅有体重的日期")?;
     app.wait_for("text:共 2 条记录")?;
     assert!(!app.shows("text:6500 步"));
-    app.press("text:仅有体重的日期")?;
+    app.press_ready("text:仅有体重的日期")?;
     app.wait_for("text:共 3 条记录")?;
     action(&mut app, "open-calendar")?;
     if d2.0.month() != today.0.month() {
@@ -121,9 +118,9 @@ fn body_filter_merges_weight_composition_and_garmin_with_weights_only_chip() -> 
     app.wait_for("text:记录详情")?;
     action(&mut app, "record-open")?;
     app.wait_for("text:6,500")?;
-    app.press("label:Next day")?;
+    app.press_ready("label:Next day")?;
     app.wait_for("text:9,200")?;
-    app.press("label:Close")?;
+    app.press_ready("label:Close")?;
     Ok(())
 }
 
@@ -141,9 +138,9 @@ fn dense_day_pages_meal_rows_and_opens_the_exact_last_record() -> Result<(), Str
         })
         .collect::<Vec<_>>();
     let (mut app, _) = start(vec![("meals.v1".into(), encode_meals(&meals))], None);
-    app.press("label:Records")?;
+    app.press_ready("label:Records")?;
     app.wait_for("text:共 48 条记录")?;
-    app.press("label:记录类型: 饮食")?;
+    app.press_ready("label:记录类型: 饮食")?;
     app.wait_for("Lunch 47")?;
     assert!(!app.shows("Lunch 0"));
     for _ in 0..5 {
@@ -161,7 +158,7 @@ fn dense_day_pages_meal_rows_and_opens_the_exact_last_record() -> Result<(), Str
 #[test]
 fn records_empty_state_opens_unified_conversation() -> Result<(), String> {
     let (mut app, _) = start(Vec::new(), None);
-    app.press("label:Records")?;
+    app.press_ready("label:Records")?;
     app.wait_for("text:所选区间与筛选条件下没有记录。")?;
     action(&mut app, "new-entry")?;
     app.wait_for("Start with a sentence")?;
@@ -201,7 +198,7 @@ fn meal_and_money_detail_sheets_link_nearby_records_without_editing() -> Result<
     .unwrap();
     repository::save(&db, &transaction).unwrap();
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
-    app.press("label:Records")?;
+    app.press_ready("label:Records")?;
     record(&mut app, "Lunch payment")?;
     action(&mut app, "record-open")?;
     app.wait_for("task-sheet >> text:Around the same time")?;
@@ -217,9 +214,9 @@ fn meal_and_money_detail_sheets_link_nearby_records_without_editing() -> Result<
         "read-only details use the screen without reserving a keyboard: {:?}",
         detail.bounds
     );
-    app.press("task-sheet >> text:Tomato pasta")?;
+    app.press_ready("task-sheet >> text:Tomato pasta")?;
     app.wait_for("task-sheet >> text:Nutrition")?;
-    app.press("task-sheet >> text:Lunch payment")?;
+    app.press_ready("task-sheet >> text:Lunch payment")?;
     app.wait_for("task-sheet >> text:Details")?;
     assert!(!app.shows("label:Amount"));
     assert_eq!(repository::transactions(&db).unwrap(), [transaction]);
@@ -272,7 +269,7 @@ fn extension_day_renders_all_exact_currency_totals_at_large_text() -> Result<(),
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
     app.set_viewport(Size::new(Points(360.0), Points(640.0)))?;
     app.set_environment("large text", |e| e.font_scale = 2.0)?;
-    app.press("label:Records")?;
+    app.press_ready("label:Records")?;
     for label in [
         "text:净支出 CNY 123,456,789.00",
         "text:净支出 HKD 123,456,789.00",

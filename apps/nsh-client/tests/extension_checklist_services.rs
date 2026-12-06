@@ -13,10 +13,7 @@ const OPEN: &str = "Open extension page";
 const PRIVATE_TITLE: &str = "Personal reading notes";
 
 fn ready(app: &mut Headless, selector: &str) -> Result<(), String> {
-    app.wait_until(selector, GONE, |screen| {
-        screen.enabled(selector).unwrap_or(false)
-    })?;
-    app.press(selector)
+    app.press_ready(selector)
 }
 
 fn install(app: &mut Headless, name: &str, bytes: &'static [u8]) -> Result<(), String> {
@@ -28,9 +25,9 @@ fn install(app: &mut Headless, name: &str, bytes: &'static [u8]) -> Result<(), S
             ImageData::new(bytes.to_vec()),
         )]
     });
-    app.press("Import from file")?;
+    app.press_ready("Import from file")?;
     app.wait_for("text:Review extension")?;
-    app.press("Install and enable")
+    app.press_ready("Install and enable")
 }
 
 fn publishing(db: &Connection) -> bool {
@@ -55,9 +52,9 @@ fn paired(db: &Connection) -> bool {
 fn generated_checklist_services_require_both_grants_and_return_live_counts() -> Result<(), String> {
     let dir = tempfile::tempdir().unwrap();
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
-    app.press("label:Settings")?;
+    app.press_ready("label:Settings")?;
     app.scroll("text:Connections", nsh_core::geometry::Points(500.0))?;
-    app.press("text:Extensions")?;
+    app.press_ready("text:Extensions")?;
     install(
         &mut app,
         "daily-checklist.nwx",
@@ -66,19 +63,19 @@ fn generated_checklist_services_require_both_grants_and_return_live_counts() -> 
     app.wait_for("id:extension-daily-checklist")?;
     let db = Connection::open(database_in(dir.path())).unwrap();
     assert!(!publishing(&db));
-    app.press("text:每日清单")?;
-    app.press(OPEN)?;
+    app.press_ready("text:每日清单")?;
+    app.press_ready(OPEN)?;
     app.wait_for("text:共 0 项")?;
     ready(&mut app, "id:extension-action-open-create")?;
     app.wait_for("label:事项名称")?;
-    app.type_text("label:事项名称", PRIVATE_TITLE)?;
+    app.type_ready("label:事项名称", PRIVATE_TITLE)?;
     ready(&mut app, "Save 事项名称")?;
     ready(&mut app, "id:extension-action-task-add")?;
     app.wait_for("text:该事项已在当天清单中。")?;
-    app.press("label:Back")?;
+    app.press_ready("label:Back")?;
     app.wait_for("text:共 1 项")?;
-    app.press("label:Back")?;
-    app.press("label:Back")?;
+    app.press_ready("label:Back")?;
+    app.press_ready("label:Back")?;
 
     install(
         &mut app,
@@ -87,41 +84,41 @@ fn generated_checklist_services_require_both_grants_and_return_live_counts() -> 
     )?;
     app.wait_for("id:extension-checklist-review")?;
     assert!(!paired(&db));
-    app.press("text:清单进度")?;
+    app.press_ready("text:清单进度")?;
     app.wait_for("text:Waiting for dependency")?;
     assert!(!app.shows(OPEN));
-    app.press(PAIR)?;
+    app.press_ready(PAIR)?;
     assert!(paired(&db));
     app.wait_for(UNAVAILABLE)?;
     assert!(!app.shows(OPEN));
-    app.press("label:Back")?;
-    app.press("text:每日清单")?;
-    app.press(PUBLISH)?;
+    app.press_ready("label:Back")?;
+    app.press_ready("text:每日清单")?;
+    app.press_ready(PUBLISH)?;
     assert!(publishing(&db));
-    app.press("label:Back")?;
-    app.press("text:清单进度")?;
+    app.press_ready("label:Back")?;
+    app.press_ready("text:清单进度")?;
     app.wait_for("text:Running")?;
-    app.press(OPEN)?;
+    app.press_ready(OPEN)?;
     app.wait_for("text:0 / 1")?;
     assert!(!app.shows(PRIVATE_TITLE));
     ready(&mut app, "id:extension-action-day-prev")?;
     app.wait_for("text:0 / 0")?;
     ready(&mut app, "id:extension-action-day-today")?;
     app.wait_for("text:0 / 1")?;
-    app.press("label:Back")?;
-    app.press("label:Back")?;
+    app.press_ready("label:Back")?;
+    app.press_ready("label:Back")?;
 
     // Completing a provider row changes the consumer's next read, without
     // granting access to the title or a copy of the provider database.
-    app.press("text:每日清单")?;
-    app.press(OPEN)?;
+    app.press_ready("text:每日清单")?;
+    app.press_ready(OPEN)?;
     app.wait_for(PRIVATE_TITLE)?;
     ready(&mut app, "id:extension-action-task-toggle-0")?;
     app.wait_for("重新打开")?;
-    app.press("label:Back")?;
-    app.press("label:Back")?;
-    app.press("text:清单进度")?;
-    app.press(OPEN)?;
+    app.press_ready("label:Back")?;
+    app.press_ready("label:Back")?;
+    app.press_ready("text:清单进度")?;
+    app.press_ready(OPEN)?;
     app.wait_for("text:1 / 1")?;
     assert!(!app.shows(PRIVATE_TITLE));
     assert_eq!(
@@ -144,28 +141,28 @@ fn generated_checklist_services_require_both_grants_and_return_live_counts() -> 
     if let Some(storage) = storage {
         assert_eq!(serde_json::from_str::<Value>(&storage).unwrap(), json!({}));
     }
-    app.press("label:Back")?;
-    app.press("label:Back")?;
+    app.press_ready("label:Back")?;
+    app.press_ready("label:Back")?;
 
-    app.press("text:每日清单")?;
-    app.press(PUBLISH)?;
+    app.press_ready("text:每日清单")?;
+    app.press_ready(PUBLISH)?;
     assert!(!publishing(&db));
     assert!(paired(&db));
-    app.press("label:Back")?;
-    app.press("text:清单进度")?;
+    app.press_ready("label:Back")?;
+    app.press_ready("text:清单进度")?;
     app.wait_for("text:Waiting for dependency")?;
     app.wait_for(UNAVAILABLE)?;
     assert!(!app.shows(OPEN));
-    app.press("label:Back")?;
-    app.press("text:每日清单")?;
-    app.press(PUBLISH)?;
+    app.press_ready("label:Back")?;
+    app.press_ready("text:每日清单")?;
+    app.press_ready(PUBLISH)?;
     assert!(publishing(&db));
-    app.press("label:Back")?;
-    app.press("text:清单进度")?;
-    app.press(OPEN)?;
+    app.press_ready("label:Back")?;
+    app.press_ready("text:清单进度")?;
+    app.press_ready(OPEN)?;
     app.wait_for("text:1 / 1")?;
-    app.press("label:Back")?;
-    app.press(PAIR)?;
+    app.press_ready("label:Back")?;
+    app.press_ready(PAIR)?;
     assert!(!paired(&db));
     app.wait_for("text:Waiting for dependency")?;
     assert!(!app.shows(OPEN));

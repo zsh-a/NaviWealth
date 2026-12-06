@@ -15,15 +15,15 @@ use nsh_core::{
 };
 
 fn manager(app: &mut Headless) -> Result<(), String> {
-    app.press("label:Today")?;
-    app.press("label:Settings")?;
+    app.press_ready("label:Today")?;
+    app.press_ready("label:Settings")?;
     app.scroll("text:Connections", Points(500.0))?;
-    app.press("text:Extensions")
+    app.press_ready("text:Extensions")
 }
 
 fn back_to_home(app: &mut Headless) -> Result<(), String> {
     for _ in 0..3 {
-        app.press("label:Back")?;
+        app.press_ready("label:Back")?;
     }
     Ok(())
 }
@@ -34,10 +34,7 @@ fn action(app: &mut Headless, id: &str) -> Result<(), String> {
 }
 
 fn ready(app: &mut Headless, selector: &str) -> Result<(), String> {
-    app.wait_until(selector, GONE, |screen| {
-        screen.enabled(selector).unwrap_or(false)
-    })?;
-    app.press(selector)
+    app.press_ready(selector)
 }
 
 fn seed(dir: &Path) -> rusqlite::Connection {
@@ -111,7 +108,7 @@ fn historical_valuation_family_preserves_review_period_and_owner_editor() -> Res
         environment.locale_settings = LocaleSettings::of(locale);
     })?;
     assert!(db.query_row("SELECT granted FROM ext_grants WHERE ext='valuation-maintenance' AND permission='read-valuation-records'",[],|r|r.get::<_,bool>(0)).unwrap());
-    app.press("label:Review")?;
+    app.press_ready("label:Review")?;
     app.wait_for("text:上周 · 2026-11-23 — 2026-11-29")?;
     app.scroll("id:extension-action-open-finance", Points(300.0))?;
     action(&mut app, "open-finance")?;
@@ -125,8 +122,8 @@ fn historical_valuation_family_preserves_review_period_and_owner_editor() -> Res
     assert!(!app.shows("text:HKD → CNY"));
     assert!(!app.shows("id:extension-action-edit-historical-rate-0"));
     assert!(!app.shows("id:extension-action-native-detail"));
-    app.press("label:Back")?;
-    app.press("label:Back")?;
+    app.press_ready("label:Back")?;
+    app.press_ready("label:Back")?;
     ready(&mut app, "label:期间: 本周")?;
     app.wait_for("text:本周 · 2026-11-30 — 2026-12-05 · 进行中")?;
     app.scroll("id:extension-action-open-finance", Points(300.0))?;
@@ -137,13 +134,13 @@ fn historical_valuation_family_preserves_review_period_and_owner_editor() -> Res
     action(&mut app, "edit-historical-rate")?;
     app.wait_for("label:Exchange rate")?;
     assert_eq!(app.screen().input_text("label:Exchange rate")?, Some(""));
-    app.press("text:Sunday, November 29")?;
+    app.press_ready("text:Sunday, November 29")?;
     app.wait_for("id:date-2026-11-28")?;
     assert!(!app.screen().enabled("id:date-2026-11-28")?);
     assert!(app.screen().enabled("id:date-2026-11-29")?);
-    app.press("Cancel")?;
+    app.press_ready("Cancel")?;
     app.wait_for("label:Exchange rate")?;
-    app.press("Close")?;
+    app.press_ready("Close")?;
     app.wait_for_gone("task-sheet", GONE)?;
     app.wait_for("text:缺少汇率 · 2026-11-29 — 2026-12-02")?;
     assert!(
@@ -156,8 +153,8 @@ fn historical_valuation_family_preserves_review_period_and_owner_editor() -> Res
     );
     action(&mut app, "edit-historical-rate")?;
     app.wait_for("label:Exchange rate")?;
-    app.type_text("label:Exchange rate", "7.000001")?;
-    app.press("Save rate")?;
+    app.type_ready("label:Exchange rate", "7.000001")?;
+    app.press_ready("Save rate")?;
     app.wait_for_gone("task-sheet", GONE)?;
     app.wait_for("text:7.000001")?;
     assert!(!app.shows("text:/^缺少汇率 ·/"));
@@ -171,10 +168,10 @@ fn historical_valuation_family_preserves_review_period_and_owner_editor() -> Res
         .rate,
         7_000_001
     );
-    app.press("label:Back")?;
+    app.press_ready("label:Back")?;
     app.wait_for("text:净资产变化（CNY）")?;
     app.wait_for_gone("id:extension-action-open-fx-usd", GONE)?;
-    app.press("label:Back")?;
+    app.press_ready("label:Back")?;
     ready(&mut app, "label:期间: 上月")?;
     app.wait_for("text:上月 · 2026-11-01 — 2026-11-30")?;
     app.scroll("id:extension-action-open-finance", Points(300.0))?;
@@ -187,13 +184,13 @@ fn historical_valuation_family_preserves_review_period_and_owner_editor() -> Res
     app.wait_for("text:第 9–12 / 共 12 个汇率")?;
     app.wait_for("text:0.9")?;
     assert!(!app.shows("text:USD → CNY"));
-    app.press("label:Back")?;
-    app.press("label:Back")?;
+    app.press_ready("label:Back")?;
+    app.press_ready("label:Back")?;
     manager(&mut app)?;
-    app.press("text:估值维护")?;
-    app.press("text:/^Read valuation records/")?;
+    app.press_ready("text:估值维护")?;
+    app.press_ready("text:/^Read valuation records/")?;
     back_to_home(&mut app)?;
-    app.press("label:Review")?;
+    app.press_ready("label:Review")?;
     app.wait_for("label:期间: 上月")?;
     if !app.shows("text:上月 · 2026-11-01 — 2026-11-30") {
         ready(&mut app, "label:期间: 上月")?;
@@ -203,10 +200,10 @@ fn historical_valuation_family_preserves_review_period_and_owner_editor() -> Res
     action(&mut app, "open-fx-hkd")?;
     app.wait_for("id:provider-unavailable")?;
     assert!(!app.shows("text:缺少汇率 · 2026-10-31 — 2026-11-04"));
-    app.press("Manage extension")?;
-    app.press("text:/^Read valuation records/")?;
-    app.press("label:Back")?;
-    app.press("Try again")?;
+    app.press_ready("Manage extension")?;
+    app.press_ready("text:/^Read valuation records/")?;
+    app.press_ready("label:Back")?;
+    app.press_ready("Try again")?;
     app.wait_for("text:2026-10-31 — 2026-11-30")?;
     app.wait_for("text:缺少汇率 · 2026-10-31 — 2026-11-04")?;
     Ok(())

@@ -29,37 +29,37 @@ fn transfer_completion_excludes_its_source_and_view_reveals_a_multi_day_batch() 
         ],
     );
     let (mut app, _) = start_in(Some(dir.path()), model.account(), None);
-    app.press("label:Records")?;
+    app.press_ready("label:Records")?;
     app.wait_for("text:饮食")?;
-    app.press("text:饮食")?;
-    app.press("label:Conversation")?;
+    app.press_ready("text:饮食")?;
+    app.press_ready("label:Conversation")?;
     // Keep this account/batch contract on the normal viewport. The compact
     // composer test below owns small-screen/IME coverage; simulating an IME
     // here leaves native sheet hit-test geometry stale during account picking.
-    app.type_text(
+    app.type_ready(
         "label:Message",
         "Transfer 20 yuan and yesterday's weight 74.2 kg",
     )?;
-    app.press("label:Send message")?;
+    app.press_ready("label:Send message")?;
     wait_card(&mut app)?;
     app.wait_for("Which account was used?")?;
-    app.press("label:From account, Choose account")?;
-    app.press("label:Cash, Bank account · CNY")?;
+    app.press_ready("label:From account, Choose account")?;
+    app.press_ready("label:Cash, Bank account · CNY")?;
     app.wait_for("label:From account, Cash")?;
-    app.press("label:To account, Choose account")?;
+    app.press_ready("label:To account, Choose account")?;
     assert!(
         !app.shows("label:Cash, Bank account · CNY"),
         "transfer destination excludes its source"
     );
-    app.press("label:Bank, Bank account · CNY")?;
+    app.press_ready("label:Bank, Bank account · CNY")?;
     app.wait_for("label:To account, Bank")?;
-    app.press("label:To account, Bank")?;
-    app.press("Swap accounts")?;
-    app.press("label:From account, Bank")?;
-    app.press("Swap accounts")?;
-    app.press("Confirm and save (2)")?;
+    app.press_ready("label:To account, Bank")?;
+    app.press_ready("Swap accounts")?;
+    app.press_ready("label:From account, Bank")?;
+    app.press_ready("Swap accounts")?;
+    app.press_ready("Confirm and save (2)")?;
     app.wait_for("Saved 2 records")?;
-    app.press("View")?;
+    app.press_ready("View")?;
     app.wait_for("text:74.2 kg")?;
     let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
     let entries = navi_finance::repository::transactions(&db).unwrap();
@@ -92,15 +92,15 @@ fn account_completion_is_local_durable_and_never_posts_before_confirmation() -> 
         )],
     );
     let (mut app, storage) = start_in(Some(dir.path()), model.account(), None);
-    app.press("label:Conversation")?;
-    app.type_text("label:Message", "Lunch 32 yuan")?;
-    app.press("label:Send message")?;
+    app.press_ready("label:Conversation")?;
+    app.type_ready("label:Message", "Lunch 32 yuan")?;
+    app.press_ready("label:Send message")?;
     wait_card(&mut app)?;
     app.wait_for("Which account was used?")?;
     let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
     db.execute_batch("CREATE TRIGGER reject_draft BEFORE UPDATE ON capture_drafts BEGIN SELECT RAISE(ABORT,'disk failure'); END;").unwrap();
-    app.press("label:Account, Choose account")?;
-    app.press("label:Cash, Bank account · CNY")?;
+    app.press_ready("label:Account, Choose account")?;
+    app.press_ready("label:Cash, Bank account · CNY")?;
     app.wait_for("Could not save changes. Check device storage and try again.")?;
     assert!(
         navi_finance::repository::transactions(&db)
@@ -119,15 +119,15 @@ fn account_completion_is_local_durable_and_never_posts_before_confirmation() -> 
         "failed selection did not change the stored draft"
     );
     db.execute_batch("DROP TRIGGER reject_draft").unwrap();
-    app.press("label:Cash, Bank account · CNY")?;
+    app.press_ready("label:Cash, Bank account · CNY")?;
     app.wait_for("label:Account, Cash")?;
-    app.press("Edit amount")?;
-    app.clear("label:Amount")?;
-    app.type_text("label:Amount", "35.05")?;
-    app.press("Done")?;
+    app.press_ready("Edit amount")?;
+    app.clear_ready("label:Amount")?;
+    app.type_ready("label:Amount", "35.05")?;
+    app.press_ready("Done")?;
     app.wait_for("text:−¥35.05")?;
     assert!(app.screen().enabled("Confirm and save")?);
-    app.press("label:Back")?;
+    app.press_ready("label:Back")?;
     assert_eq!(
         model.requests().len(),
         1,
@@ -146,15 +146,15 @@ fn account_completion_is_local_durable_and_never_posts_before_confirmation() -> 
         None,
     );
     // View must reveal the saved transaction even after a meal-only filter.
-    app.press("label:Records")?;
+    app.press_ready("label:Records")?;
     app.wait_for("text:饮食")?;
-    app.press("text:饮食")?;
+    app.press_ready("text:饮食")?;
     app.wait_for("id:extension-action-record-review-0")?;
     app.press_ready("id:extension-action-record-review-0")?;
     app.wait_for("label:Account, Cash")?;
-    app.press("Confirm and save")?;
+    app.press_ready("Confirm and save")?;
     app.wait_for("Saved 1 record")?;
-    app.press("View")?;
+    app.press_ready("View")?;
     app.wait_for("text:Details")?;
     app.wait_for("text:−¥35.05")?;
     assert_eq!(
@@ -189,13 +189,13 @@ fn same_named_debit_and_credit_require_an_explicit_funding_choice() -> Result<()
     }
     let model = Provider::new(vec![propose(vec![money_record("32.00")])]);
     let (mut app, _) = start_in(Some(dir.path()), model.account(), None);
-    app.press("label:Conversation")?;
-    app.type_text("label:Message", "Lunch 32 yuan from Cash")?;
-    app.press("label:Send message")?;
+    app.press_ready("label:Conversation")?;
+    app.type_ready("label:Message", "Lunch 32 yuan from Cash")?;
+    app.press_ready("label:Send message")?;
     wait_card(&mut app)?;
     app.wait_for("Use this account · Cash · Asset account")?;
     assert!(!app.screen().enabled("text:/^Confirm and save/")?);
-    app.press("label:Account, Cash · Asset account")?;
+    app.press_ready("label:Account, Cash · Asset account")?;
     app.wait_for("label:Cash, Asset account · CNY")?;
     app.wait_for("label:Z wallet, Digital wallet · CNY")?;
     app.wait_for("label:A broker, Brokerage cash · CNY")?;
@@ -218,8 +218,8 @@ fn same_named_debit_and_credit_require_an_explicit_funding_choice() -> Result<()
         option_top("Z wallet") < option_top("A broker"),
         "expense options put daily spending accounts first"
     );
-    app.press("label:Cash, Liability account · CNY")?;
-    app.press("Confirm and save")?;
+    app.press_ready("label:Cash, Liability account · CNY")?;
+    app.press_ready("Confirm and save")?;
     app.wait_for("View")?;
     assert_eq!(
         repository::transactions(&db).unwrap()[0].amount_in(&credit),
@@ -234,14 +234,14 @@ fn inferred_funding_requires_a_tap_and_undo_reverts_the_whole_batch() -> Result<
     seed_accounts(dir.path(), &[("资产:Cash", None)]);
     let model = Provider::new(vec![propose(vec![money_record("32.00"), meal_record()])]);
     let (mut app, _) = start_in(Some(dir.path()), model.account(), None);
-    app.press("label:Conversation")?;
-    app.type_text("label:Message", "Lunch was 32 yuan. I ate noodles.")?;
-    app.press("label:Send message")?;
+    app.press_ready("label:Conversation")?;
+    app.type_ready("label:Message", "Lunch was 32 yuan. I ate noodles.")?;
+    app.press_ready("label:Send message")?;
     wait_card(&mut app)?;
     app.wait_for("label:Account · Inferred")?;
     assert!(!app.screen().enabled("text:/^Confirm and save/")?);
-    app.press("label:Account · Inferred")?;
-    app.press("Use this account · Cash")?;
+    app.press_ready("label:Account · Inferred")?;
+    app.press_ready("Use this account · Cash")?;
     app.wait_for("Confirm and save (2)")?;
     let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
     assert!(
@@ -250,7 +250,7 @@ fn inferred_funding_requires_a_tap_and_undo_reverts_the_whole_batch() -> Result<
             .is_empty()
     );
     assert!(stored_meals(dir.path()).is_empty());
-    app.press("Confirm and save (2)")?;
+    app.press_ready("Confirm and save (2)")?;
     app.wait_for("Saved 2 records")?;
     assert_eq!(
         navi_finance::repository::transactions(&db).unwrap().len(),
@@ -258,7 +258,7 @@ fn inferred_funding_requires_a_tap_and_undo_reverts_the_whole_batch() -> Result<
     );
     assert_eq!(stored_meals(dir.path()).len(), 1);
     db.execute_batch("CREATE TRIGGER reject_undo BEFORE DELETE ON meals BEGIN SELECT RAISE(ABORT,'disk failure'); END;").unwrap();
-    app.press("Undo")?;
+    app.press_ready("Undo")?;
     app.wait_for("text:/^Could not undo this save/")?;
     assert_eq!(stored_meals(dir.path()).len(), 1);
     assert_eq!(
@@ -266,7 +266,7 @@ fn inferred_funding_requires_a_tap_and_undo_reverts_the_whole_batch() -> Result<
         1
     );
     db.execute_batch("DROP TRIGGER reject_undo").unwrap();
-    app.press("text:Undo")?;
+    app.press_ready("text:Undo")?;
     app.wait_for("Save undone")?;
     assert!(
         navi_finance::repository::transactions(&db)
@@ -336,12 +336,12 @@ fn holding_balance_price_and_note_cards_share_one_review() -> Result<(), String>
         row("note", json!("Stayed on budget")),
     ])]);
     let (mut app, _) = start_in(Some(dir.path()), model.account(), None);
-    app.press("label:Conversation")?;
-    app.type_text("label:Message", "Bought two Fund A with Cash, then checked Cash at 91.40. Closing price 4.125005. Note: Stayed on budget.")?;
-    app.press("label:Send message")?;
+    app.press_ready("label:Conversation")?;
+    app.type_ready("label:Message", "Bought two Fund A with Cash, then checked Cash at 91.40. Closing price 4.125005. Note: Stayed on budget.")?;
+    app.press_ready("label:Send message")?;
     wait_card(&mut app)?;
     app.wait_for("Confirm and save (4)")?;
-    app.press("label:Settlement account, Cash · Asset account")?;
+    app.press_ready("label:Settlement account, Cash · Asset account")?;
     for excluded in [
         "Cash, Liability account · CNY",
         "Foreign, Asset account · USD",
@@ -350,9 +350,9 @@ fn holding_balance_price_and_note_cards_share_one_review() -> Result<(), String>
     ] {
         assert!(!app.shows(&format!("label:{excluded}")));
     }
-    app.press("label:Cash, Asset account · CNY")?;
-    app.press("label:Account, Cash · Asset account")?;
-    app.press("label:Cash, Asset account · CNY")?;
+    app.press_ready("label:Cash, Asset account · CNY")?;
+    app.press_ready("label:Account, Cash · Asset account")?;
+    app.press_ready("label:Cash, Asset account · CNY")?;
     for label in [
         "text:Buy",
         "text:Balance check",
@@ -365,12 +365,12 @@ fn holding_balance_price_and_note_cards_share_one_review() -> Result<(), String>
     assert_eq!(store::load(&db).unwrap().trades.len(), 1);
     assert!(repository::balance_checks(&db).unwrap().is_empty());
     app.scroll("label:Edit review note", nsh_core::geometry::Points(700.0))?;
-    app.press("label:Edit review note")?;
-    app.clear("label:One sentence")?;
-    app.type_text("label:One sentence", "Skipped an impulse purchase")?;
-    app.press("Done")?;
+    app.press_ready("label:Edit review note")?;
+    app.clear_ready("label:One sentence")?;
+    app.type_ready("label:One sentence", "Skipped an impulse purchase")?;
+    app.press_ready("Done")?;
     app.wait_for("text:Skipped an impulse purchase")?;
-    app.press("Confirm and save (4)")?;
+    app.press_ready("Confirm and save (4)")?;
     app.wait_for("Saved 4 records")?;
     let book = store::load(&db).unwrap();
     assert_eq!(book.trades.len(), 2);
@@ -381,7 +381,7 @@ fn holding_balance_price_and_note_cards_share_one_review() -> Result<(), String>
             .unwrap(),
         "Skipped an impulse purchase"
     );
-    app.press("Undo")?;
+    app.press_ready("Undo")?;
     app.wait_for("Save undone")?;
     assert_eq!(store::load(&db).unwrap().trades, vec![opening]);
     assert!(store::load(&db).unwrap().quotes.is_empty());
@@ -405,27 +405,27 @@ fn batch_view_returns_to_both_records_and_opens_a_note_on_its_own_day() -> Resul
     for records in [vec![note.clone(), meal_record()], vec![meal_record(), note]] {
         let model = Provider::new(vec![propose(records)]);
         let (mut app, _) = start(model.account(), None);
-        app.press("label:Conversation")?;
-        app.type_text("label:Message", "Lunch today and last week's walk")?;
-        app.press("label:Send message")?;
+        app.press_ready("label:Conversation")?;
+        app.type_ready("label:Message", "Lunch today and last week's walk")?;
+        app.press_ready("label:Send message")?;
         wait_card(&mut app)?;
-        app.press("Confirm and save (2)")?;
+        app.press_ready("Confirm and save (2)")?;
 
         app.wait_for("View")?;
-        app.press("View")?;
+        app.press_ready("View")?;
         app.wait_for(saved_note)?;
-        app.press(saved_note)?;
+        app.press_ready(saved_note)?;
         app.wait_for("Evening walk")?;
-        app.press("label:Back")?;
+        app.press_ready("label:Back")?;
         app.wait_for(saved_meal)?;
-        app.press(saved_meal)?;
+        app.press_ready(saved_meal)?;
         app.wait_for("text:Nutrition")?;
-        app.press("task-sheet >> label:Close")?;
+        app.press_ready("task-sheet >> label:Close")?;
         app.wait_for(saved_meal)?;
-        app.press("label:Back")?; // return to conversation
-        app.press("label:Back")?;
+        app.press_ready("label:Back")?; // return to conversation
+        app.press_ready("label:Back")?;
         // Review opens on the note's own week, an older one than this week.
-        app.press("label:Review")?;
+        app.press_ready("label:Review")?;
         assert!(!app.shows("This week is still in progress."));
         app.wait_for("Evening walk")?;
     }
@@ -445,29 +445,29 @@ fn natural_correction_shows_previous_values_and_saves_mixed_batch_atomically() -
         Reply::Revise(proposal(vec![money_record("32.00"), meal_record(), weight])),
     ]);
     let (mut app, _) = start_in(Some(dir.path()), model.account(), None);
-    app.press("label:Conversation")?;
+    app.press_ready("label:Conversation")?;
     send(&mut app, "Lunch, noodles and today's weight")?;
     wait_card(&mut app)?;
-    app.press("text:Modify this record")?;
+    app.press_ready("text:Modify this record")?;
     send(&mut app, "Use Cash; amount is 32 yuan")?;
     wait_card(&mut app)?;
     app.wait_for("text:−¥32.00")?;
     app.wait_for("text:Was −¥31.50")?;
     if app.shows("Use this account · Cash") {
-        app.press("Use this account · Cash")?;
+        app.press_ready("Use this account · Cash")?;
     }
     app.scroll("Edit meal name", nsh_core::Points(200.0))?;
-    app.press("Edit meal name")?;
-    app.clear("label:Name")?;
-    app.type_text("label:Name", "Lunch noodles")?;
-    app.press("Done")?;
-    app.press("Edit weight")?;
-    app.clear("label:Weight")?;
-    app.type_text("label:Weight", "74.3")?;
-    app.press("Done")?;
+    app.press_ready("Edit meal name")?;
+    app.clear_ready("label:Name")?;
+    app.type_ready("label:Name", "Lunch noodles")?;
+    app.press_ready("Done")?;
+    app.press_ready("Edit weight")?;
+    app.clear_ready("label:Weight")?;
+    app.type_ready("label:Weight", "74.3")?;
+    app.press_ready("Done")?;
     let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
     db.execute_batch("CREATE TRIGGER reject_meal BEFORE INSERT ON meals BEGIN SELECT RAISE(ABORT,'disk failure'); END;").unwrap();
-    app.press("text:/^Confirm and save/")?;
+    app.press_ready("text:/^Confirm and save/")?;
     settle();
     assert!(
         navi_finance::repository::transactions(&db)
@@ -478,7 +478,7 @@ fn natural_correction_shows_previous_values_and_saves_mixed_batch_atomically() -
     assert!(stored_meals(dir.path()).is_empty());
     assert_eq!(records(dir.path(), "capture_drafts").len(), 1);
     db.execute_batch("DROP TRIGGER reject_meal").unwrap();
-    app.press("text:/^Confirm and save/")?;
+    app.press_ready("text:/^Confirm and save/")?;
     app.wait_for("Saved 3 records")?;
     assert_eq!(stored_weights(dir.path()), [(today().to_string(), 74.3)]);
     assert_eq!(stored_meals(dir.path())[0]["title"], "Lunch noodles");
@@ -502,11 +502,11 @@ fn optional_refinement_can_be_skipped_without_fabricating_an_answer() -> Result<
     ]);
     let dir = tempfile::tempdir().unwrap();
     let (mut app, _) = start_in(Some(dir.path()), model.account(), None);
-    app.press("label:Conversation")?;
+    app.press_ready("label:Conversation")?;
     send(&mut app, "I ate a bowl of noodles")?;
     app.wait_for("Any preparation detail to add?")?;
     app.wait_for_gone("text:Stop", GONE)?;
-    app.press("Continue")?;
+    app.press_ready("Continue")?;
     wait_card(&mut app)?;
     let requests = model.requests();
     assert_eq!(requests.len(), 2);
@@ -527,7 +527,7 @@ fn malformed_or_unknown_tool_calls_never_write_or_echo_private_fields() -> Resul
     ]);
     let dir = tempfile::tempdir().unwrap();
     let (mut app, _) = start_in(Some(dir.path()), model.account(), None);
-    app.press("label:Conversation")?;
+    app.press_ready("label:Conversation")?;
     send(&mut app, "Lunch was 32 yuan")?;
     app.wait_for("No valid record was prepared.")?;
     app.wait_for_gone("text:Stop", GONE)?;
@@ -554,7 +554,7 @@ fn malformed_or_unknown_tool_calls_never_write_or_echo_private_fields() -> Resul
 fn ordinary_question_does_not_create_a_draft_or_navigate_away() -> Result<(), String> {
     let model = Provider::new(vec![Reply::Text("You can inspect saved accounts.")]);
     let (mut app, _) = start(model.account(), None);
-    app.press("label:Conversation")?;
+    app.press_ready("label:Conversation")?;
     send(&mut app, "What do I own?")?;
     app.wait_for("You can inspect saved accounts.")?;
     app.wait_for("label:Message")?;
@@ -567,9 +567,9 @@ fn unsent_four_photos_survive_reopen_without_a_model_request() -> Result<(), Str
     let dir = tempfile::tempdir().unwrap();
     let model = Provider::new(Vec::new());
     let (mut app, storage) = start_in(Some(dir.path()), model.account(), None);
-    app.press("label:Conversation")?;
+    app.press_ready("label:Conversation")?;
     attach_photo(&mut app)?;
-    app.press("label:Remove photo")?;
+    app.press_ready("label:Remove photo")?;
     app.wait_for_gone("label:Remove photo", GONE)?;
     let bytes = photo();
     app.on_pick(move |pick| {
@@ -589,21 +589,21 @@ fn unsent_four_photos_survive_reopen_without_a_model_request() -> Result<(), Str
             })
             .collect()
     });
-    app.press("label:Add to conversation")?;
-    app.press("text:Add photos")?;
+    app.press_ready("label:Add to conversation")?;
+    app.press_ready("text:Add photos")?;
     app.wait_until("four prepared images", GONE, |screen| {
         screen
             .count("label:Remove photo")
             .is_ok_and(|count| count == 4)
     })?;
-    app.press("label:Back")?;
+    app.press_ready("label:Back")?;
     drop(app);
     let (mut app, _) = start_in(
         Some(dir.path()),
         storage.entries().into_iter().collect(),
         None,
     );
-    app.press("label:Conversation")?;
+    app.press_ready("label:Conversation")?;
     assert_eq!(app.screen().count("label:Remove photo")?, 4);
     assert!(model.requests().is_empty());
     assert!(stored_meals(dir.path()).is_empty());
@@ -623,10 +623,10 @@ fn an_image_that_cannot_be_kept_is_not_attached_or_sent() -> Result<(), String> 
         std::fs::remove_dir_all(&folder).unwrap();
     }
     std::fs::write(&folder, b"not a directory").unwrap();
-    app.press("label:Conversation")?;
+    app.press_ready("label:Conversation")?;
     picks_a_photo(&mut app);
-    app.press("label:Add to conversation")?;
-    app.press("text:Add photos")?;
+    app.press_ready("label:Add to conversation")?;
+    app.press_ready("text:Add photos")?;
     app.wait_for("Could not save changes. Check device storage and try again.")?;
     assert!(!app.shows("label:Remove photo"));
     assert!(model.requests().is_empty());
@@ -647,7 +647,7 @@ fn review_controls_fit_width_and_large_text() -> Result<(), String> {
     use nsh_core::{Points, Size};
     let model = Provider::new(vec![propose(vec![meal_record()])]);
     let (mut app, _) = start(model.account(), None);
-    app.press("label:Conversation")?;
+    app.press_ready("label:Conversation")?;
     send(&mut app, "A bowl of noodles")?;
     wait_card(&mut app)?;
     for theme in [
@@ -689,9 +689,9 @@ fn chinese_safe_diagnostic_fits_a_small_phone_with_large_text() -> Result<(), St
         e.locale_settings = LocaleSettings::of(locale);
         e.font_scale = 1.3;
     })?;
-    app.press("label:对话")?;
-    app.type_text("label:消息", "午餐面条")?;
-    app.press("label:发送消息")?;
+    app.press_ready("label:对话")?;
+    app.type_ready("label:消息", "午餐面条")?;
+    app.press_ready("label:发送消息")?;
     app.wait_for("text:/assistant_authentication/")?;
     let detail = app
         .screen()
@@ -708,7 +708,7 @@ fn chinese_safe_diagnostic_fits_a_small_phone_with_large_text() -> Result<(), St
         detail.bounds.origin.x.0 >= 0.0
             && detail.bounds.origin.x.0 + detail.bounds.size.width.0 <= 360.0
     );
-    app.press("text:重试")?;
+    app.press_ready("text:重试")?;
     app.wait_for("text:/assistant_authentication/")?;
     Ok(())
 }

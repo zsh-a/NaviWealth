@@ -48,25 +48,25 @@ fn settings_keep_custom_values_and_test_the_selected_responses_endpoint() -> Res
     let settings: Value = json!({"account": {"provider":"open_ai_compatible", "base_url":"https://models.example.test/custom/v1", "model":"custom-image-model"}});
     entries[0].1 = settings.to_string();
     let (mut app, storage) = start(entries, Some(stub.clone()));
-    app.press("label:Settings")?;
-    app.press("label:/^Model account, /")?;
-    app.press("label:API protocol")?;
+    app.press_ready("label:Settings")?;
+    app.press_ready("label:/^Model account, /")?;
+    app.press_ready("label:API protocol")?;
     app.press_key("escape")?;
     let unchanged: Value = serde_json::from_str(&storage.entries()["settings.v1"]).unwrap();
     assert_eq!(unchanged["account"]["provider"], "open_ai_compatible");
-    app.press("label:API protocol")?;
-    app.press("role:option[Anthropic]")?;
-    app.press("label:API protocol")?;
-    app.press("role:option[OpenAI Responses]")?;
-    app.press("Test connection")?;
+    app.press_ready("label:API protocol")?;
+    app.press_ready("role:option[Anthropic]")?;
+    app.press_ready("label:API protocol")?;
+    app.press_ready("role:option[OpenAI Responses]")?;
+    app.press_ready("Test connection")?;
     app.wait_for("text:/^Connected/")?;
     assert_eq!(stub.requests().len(), 1);
     let request = body(&stub.requests()[0]);
     assert_eq!(request["model"], "custom-image-model");
     assert_eq!(request["store"], false);
     assert!(request.get("messages").is_none());
-    app.press("Save")?;
-    app.press("label:Back")?;
+    app.press_ready("Save")?;
+    app.press_ready("label:Back")?;
     app.wait_for("label:/^Model account, OpenAI Responses/")?;
     let entries = storage.entries();
     let settings: Value = serde_json::from_str(&entries["settings.v1"]).unwrap();
@@ -78,10 +78,10 @@ fn settings_keep_custom_values_and_test_the_selected_responses_endpoint() -> Res
     assert_eq!(settings["account"]["model"], "custom-image-model");
     assert_eq!(entries["secret.model-key.v1"], "sk-synthetic");
     assert!(!entries["settings.v1"].contains("sk-synthetic"));
-    app.press("label:Back")?;
+    app.press_ready("label:Back")?;
     drop(app);
     let (mut app, _) = start(entries.into_iter().collect(), None);
-    app.press("label:Settings")?;
+    app.press_ready("label:Settings")?;
     app.wait_for("label:/^Model account, OpenAI Responses/")?;
     Ok(())
 }
@@ -95,10 +95,10 @@ fn responses_defaults_require_an_explicit_model_and_allow_a_keyless_local_server
         response(200, message_response("OK".into())),
     )]));
     let (mut app, storage) = start(Vec::new(), Some(stub.clone()));
-    app.press("label:Settings")?;
-    app.press("label:/^Model account, /")?;
-    app.press("label:API protocol")?;
-    app.press("role:option[OpenAI Responses]")?;
+    app.press_ready("label:Settings")?;
+    app.press_ready("label:/^Model account, /")?;
+    app.press_ready("label:API protocol")?;
+    app.press_ready("role:option[OpenAI Responses]")?;
     // Nothing is kept until Save: switching the protocol stays a draft.
     assert!(
         !storage.entries().contains_key("settings.v1") || {
@@ -106,13 +106,13 @@ fn responses_defaults_require_an_explicit_model_and_allow_a_keyless_local_server
             kept["account"].is_null()
         }
     );
-    app.clear("text:https://api.openai.com/v1")?;
-    app.type_text("text:https://api.openai.com/v1", "http://localhost:8080/v1")?;
-    app.type_text("text:A model that accepts images", "local-image-model")?;
+    app.clear_ready("text:https://api.openai.com/v1")?;
+    app.type_ready("text:https://api.openai.com/v1", "http://localhost:8080/v1")?;
+    app.type_ready("text:A model that accepts images", "local-image-model")?;
     // Test connection checks the typed draft before it is saved.
-    app.press("Test connection")?;
+    app.press_ready("Test connection")?;
     app.wait_for("text:/^Connected/")?;
-    app.press("Save")?;
+    app.press_ready("Save")?;
     let entered: Value = serde_json::from_str(&storage.entries()["settings.v1"]).unwrap();
     assert_eq!(entered["account"]["base_url"], "http://localhost:8080/v1");
     assert_eq!(entered["account"]["model"], "local-image-model");
@@ -145,12 +145,12 @@ fn responses_choice_and_native_reasoning_survive_restart_and_image_followup() ->
         ]),
     ]);
     let (mut app, storage) = start_in(Some(dir.path()), model.account(), None);
-    app.press("label:Conversation")?;
+    app.press_ready("label:Conversation")?;
     attach_photo(&mut app)?;
-    app.press("label:Send message")?;
+    app.press_ready("label:Send message")?;
     app.wait_for("Does the label describe this meal?")?;
     app.wait_for_gone("text:Stop", GONE)?;
-    app.press("label:Same meal")?;
+    app.press_ready("label:Same meal")?;
     assert_eq!(model.requests().len(), 1);
     assert!(stored_meals(dir.path()).is_empty());
     let kept = records(dir.path(), "assistant_sessions")[0].clone();
@@ -162,7 +162,7 @@ fn responses_choice_and_native_reasoning_survive_restart_and_image_followup() ->
         storage.entries().into_iter().collect(),
         None,
     );
-    app.press("label:Conversation")?;
+    app.press_ready("label:Conversation")?;
     app.wait_for("Does the label describe this meal?")?;
     let mut detail = Cursor::new(Vec::new());
     RgbImage::from_pixel(48, 128, image::Rgb([240, 240, 240]))
@@ -175,10 +175,10 @@ fn responses_choice_and_native_reasoning_survive_restart_and_image_followup() ->
             ImageData::new(detail.get_ref().clone()),
         )]
     });
-    app.press("label:Add to conversation")?;
-    app.press("text:Add photos")?;
+    app.press_ready("label:Add to conversation")?;
+    app.press_ready("text:Add photos")?;
     app.wait_for("label:Remove photo")?;
-    app.press("Continue")?;
+    app.press_ready("Continue")?;
     wait_card(&mut app)?;
     let requests = model.requests();
     assert_eq!(requests.len(), 2);
@@ -202,7 +202,7 @@ fn responses_choice_and_native_reasoning_survive_restart_and_image_followup() ->
     );
     assert!(requests[1].to_string().contains("Same meal"));
     assert!(stored_meals(dir.path()).is_empty());
-    app.press("text:Confirm and save")?;
+    app.press_ready("text:Confirm and save")?;
     app.wait_for("Saved 1 record")?;
     assert_eq!(stored_meals(dir.path()).len(), 1);
     Ok(())
@@ -215,13 +215,13 @@ fn a_failed_test_reports_its_code_and_an_unsaved_key_never_becomes_active() -> R
         json!({"type":"error","error":{"type":"authentication_error","message":"bad key"}}),
     );
     let (mut app, storage) = start(Vec::new(), Some(stub));
-    app.press("label:Settings")?;
-    app.press("label:/^Model account, /")?;
-    app.type_text("text:Paste your key", "sk-ant-wrong")?;
-    app.press("Test connection")?;
+    app.press_ready("label:Settings")?;
+    app.press_ready("label:/^Model account, /")?;
+    app.type_ready("text:Paste your key", "sk-ant-wrong")?;
+    app.press_ready("Test connection")?;
     app.wait_for("text:/Code HTTP 401$/")?;
     app.wait_for("text:Save a valid account to use AI features.")?;
-    app.press("label:Back")?;
+    app.press_ready("label:Back")?;
     assert!(
         !storage
             .entries()
@@ -247,15 +247,15 @@ fn changing_model_clears_session_send_exemptions_and_invalidates_in_flight_test(
         reply,
     )]));
     let (mut app, storage) = start(entries, Some(stub));
-    app.press("label:Settings")?;
-    app.press("label:/^Model account, /")?;
-    app.press("Test connection")?;
-    app.clear("label:Model")?;
-    app.type_text("label:Model", "replacement-model")?;
+    app.press_ready("label:Settings")?;
+    app.press_ready("label:/^Model account, /")?;
+    app.press_ready("Test connection")?;
+    app.clear_ready("label:Model")?;
+    app.type_ready("label:Model", "replacement-model")?;
     app.wait(Duration::from_millis(750))?;
     assert!(!app.shows("text:/^Connected/"));
     app.wait_for("text:Unsaved account changes")?;
-    app.press("text:Save")?;
+    app.press_ready("text:Save")?;
     let saved: Value = serde_json::from_str(&storage.entries()["settings.v1"]).unwrap();
     assert_eq!(saved["account"]["model"], "replacement-model");
     assert!(saved["send_check_off"].is_null());
@@ -278,13 +278,13 @@ fn confirmed_model_removal_revokes_its_key_and_consent_and_returns_to_attention(
         json!([fingerprint, "another-target"]).to_string(),
     ));
     let (mut app, storage) = start(entries, None);
-    app.press("label:Settings")?;
-    app.press("label:/^Model account, /")?;
+    app.press_ready("label:Settings")?;
+    app.press_ready("label:/^Model account, /")?;
     app.on_dialog(|_| nsh_testing::DialogAnswer::Press("Cancel".into()));
-    app.press("text:Remove model account")?;
+    app.press_ready("text:Remove model account")?;
     assert_eq!(storage.entries()["secret.model-key.v1"], "sk-synthetic");
     app.on_dialog(|_| nsh_testing::DialogAnswer::Press("Remove".into()));
-    app.press("text:Remove model account")?;
+    app.press_ready("text:Remove model account")?;
     app.wait_for("label:/^Connect a model account, /")?;
     assert!(!storage.entries().contains_key("secret.model-key.v1"));
     let saved: Value = serde_json::from_str(&storage.entries()["settings.v1"]).unwrap();

@@ -15,9 +15,9 @@ const TODAY_GRANT: &str = "text:/^Read Today overview/";
 const RECORDS_GRANT: &str = "text:/^Read saved records and draft summaries/";
 
 fn manager(app: &mut Headless) -> Result<(), String> {
-    app.press("label:Settings")?;
+    app.press_ready("label:Settings")?;
     app.scroll("text:Connections", nsh_core::geometry::Points(500.0))?;
-    app.press("text:Extensions")
+    app.press_ready("text:Extensions")
 }
 fn import(app: &mut Headless, id: &str, title: &str, bytes: Vec<u8>) -> Result<(), String> {
     app.on_pick(move |_| {
@@ -27,28 +27,25 @@ fn import(app: &mut Headless, id: &str, title: &str, bytes: Vec<u8>) -> Result<(
             ImageData::new(bytes.clone()),
         )]
     });
-    app.press("Import from file")?;
+    app.press_ready("Import from file")?;
     app.wait_for("text:Review extension")?;
-    app.press("Install and enable")?;
+    app.press_ready("Install and enable")?;
     app.wait_for(&format!("id:extension-{id}"))?;
-    app.press(&format!("text:{title}"))
+    app.press_ready(&format!("text:{title}"))
 }
 fn today_detail(app: &mut Headless) -> Result<(), String> {
     app.wait_for("id:extension-today-overview")?;
-    app.press("text:今日总览")
+    app.press_ready("text:今日总览")
 }
 fn back_to_today(app: &mut Headless) -> Result<(), String> {
     for _ in 0..3 {
-        app.press("label:Back")?;
+        app.press_ready("label:Back")?;
     }
-    app.press("label:Today")
+    app.press_ready("label:Today")
 }
 fn ready(app: &mut Headless, action: &str) -> Result<(), String> {
     let selector = format!("id:extension-action-{action}");
-    app.wait_until(&selector, GONE, |screen| {
-        screen.enabled(&selector).unwrap_or(false)
-    })?;
-    app.press(&selector)
+    app.press_ready(&selector)
 }
 
 #[test]
@@ -68,12 +65,12 @@ fn generated_today_first_use_and_independent_read_grants() -> Result<(), String>
             .unwrap()
         );
     }
-    app.press(TODAY_GRANT)?;
-    app.press(RECORDS_GRANT)?;
-    app.press("Open extension page")?;
+    app.press_ready(TODAY_GRANT)?;
+    app.press_ready(RECORDS_GRANT)?;
+    app.press_ready("Open extension page")?;
     app.wait_for("text:请授权读取今日汇总。可在扩展权限中更改授权。")?;
-    app.press("label:Back")?;
-    app.press(TODAY_GRANT)?;
+    app.press_ready("label:Back")?;
+    app.press_ready(TODAY_GRANT)?;
     back_to_today(&mut app)?;
     app.wait_for("text:从第一条记录开始")?;
     app.wait_for("text:尚未记录饮食")?;
@@ -82,7 +79,7 @@ fn generated_today_first_use_and_independent_read_grants() -> Result<(), String>
     assert!(!app.screen().matches("text:今日支出")?);
     ready(&mut app, "new-entry")?;
     app.wait_for("label:Message")?;
-    app.press("label:Back")?;
+    app.press_ready("label:Back")?;
     app.wait_for("text:从第一条记录开始")?;
     ready(&mut app, "log-weight")?;
     app.wait_for("label:Message")?;
@@ -91,13 +88,13 @@ fn generated_today_first_use_and_independent_read_grants() -> Result<(), String>
         Some("My weight today: ")
     );
     assert!(stored_weights(dir.path()).is_empty());
-    app.press("label:Back")?;
+    app.press_ready("label:Back")?;
     app.wait_for("text:从第一条记录开始")?;
     ready(&mut app, "calorie-goal")?;
     app.wait_for("label:Daily calorie goal")?;
-    app.clear("label:Daily calorie goal")?;
-    app.type_text("label:Daily calorie goal", "1800")?;
-    app.press("Save")?;
+    app.clear_ready("label:Daily calorie goal")?;
+    app.type_ready("label:Daily calorie goal", "1800")?;
+    app.press_ready("Save")?;
     app.wait_for("text:每日目标 1800 kcal · 修改")?;
     assert_eq!(
         serde_json::from_str::<Value>(&storage.entries()["settings.v1"]).unwrap()["goal_kcal"],
@@ -105,7 +102,7 @@ fn generated_today_first_use_and_independent_read_grants() -> Result<(), String>
     );
     ready(&mut app, "garmin-settings")?;
     app.wait_for("text:Paste your Garmin key")?;
-    app.press("label:Back")?;
+    app.press_ready("label:Back")?;
     app.wait_for("text:从第一条记录开始")?;
     assert_eq!(
         db.query_row("SELECT count(*) FROM capture_drafts", [], |r| r
@@ -304,12 +301,12 @@ fn generated_today_exact_totals_paged_records_contributions_and_native_commands(
         db.query_row("SELECT granted FROM ext_grants WHERE ext='today-fixture-card' AND permission='read-finance'",[],|r|r.get::<_,bool>(0)).unwrap()
     };
     if granted() {
-        app.press("text:/^Read CNY transactions/")?;
+        app.press_ready("text:/^Read CNY transactions/")?;
     }
     assert!(!granted());
-    app.press("label:Back")?;
+    app.press_ready("label:Back")?;
     today_detail(&mut app)?;
-    app.press(RECORDS_GRANT)?;
+    app.press_ready(RECORDS_GRANT)?;
     back_to_today(&mut app)?;
     app.wait_for("text:2026-12-05")?;
     app.wait_for("text:500 kcal")?;
@@ -343,15 +340,15 @@ fn generated_today_exact_totals_paged_records_contributions_and_native_commands(
     app.wait_for("Expense today-7")?;
     assert!(!app.shows("Yesterday only"));
     assert!(!app.shows("Today's lunch"));
-    app.press("label:Back")?;
+    app.press_ready("label:Back")?;
     app.wait_for("text:CNY 74.04")?;
     ready(&mut app, "settings")?;
     app.scroll("text:Connections", Points(500.0))?;
-    app.press("text:Extensions")?;
-    app.press("text:今日总览")?;
-    app.press(RECORDS_GRANT)?;
+    app.press_ready("text:Extensions")?;
+    app.press_ready("text:今日总览")?;
+    app.press_ready(RECORDS_GRANT)?;
     for _ in 0..3 {
-        app.press("label:Back")?;
+        app.press_ready("label:Back")?;
     }
     app.wait_for("text:共 9 条记录")?;
     app.wait_for("text:第 1–6 / 共 9 条记录")?;
@@ -384,11 +381,11 @@ fn generated_today_exact_totals_paged_records_contributions_and_native_commands(
     app.wait_for("text:第 1–6 / 共 9 条记录")?;
     ready(&mut app, "record-0")?;
     app.wait_for("text:Details")?;
-    app.press("task-sheet >> text:Edit")?;
+    app.press_ready("task-sheet >> text:Edit")?;
     app.wait_for("label:Amount")?;
-    app.clear("label:Amount")?;
-    app.type_text("label:Amount", "14.20")?;
-    app.press("Save transaction")?;
+    app.clear_ready("label:Amount")?;
+    app.type_ready("label:Amount", "14.20")?;
+    app.press_ready("Save transaction")?;
     app.wait_for("text:HKD 14.20")?;
     assert_eq!(
         repository::transactions(&db)
@@ -405,7 +402,7 @@ fn generated_today_exact_totals_paged_records_contributions_and_native_commands(
     ready(&mut app, "body")?;
     app.wait_for("text:Body metrics")?;
     app.wait_for("Edit weight")?;
-    app.press("task-sheet >> label:Back")?;
+    app.press_ready("task-sheet >> label:Back")?;
     app.wait_for_gone("task-sheet", GONE)?;
 
     assert!(network.requests().is_empty());
@@ -442,7 +439,7 @@ fn generated_today_exact_totals_paged_records_contributions_and_native_commands(
             .unwrap(),
         1
     );
-    app.press("继续审核草稿")?;
+    app.press_ready("继续审核草稿")?;
     app.wait_for("Confirm and save")?;
     assert_eq!(
         db.query_row(
@@ -453,10 +450,10 @@ fn generated_today_exact_totals_paged_records_contributions_and_native_commands(
         .unwrap(),
         0
     );
-    app.press("Confirm and save")?;
+    app.press_ready("Confirm and save")?;
     app.wait_for("Saved 1 record")?;
-    app.press("label:Back")?;
-    app.press("label:Today")?;
+    app.press_ready("label:Back")?;
+    app.press_ready("label:Today")?;
     app.wait_for("text:最近体重 · 2026-12-05")?;
     app.wait_for("text:69.0 kg")?;
     assert!(!app.screen().matches("id:extension-action-records")?);

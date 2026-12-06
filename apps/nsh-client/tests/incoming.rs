@@ -92,8 +92,8 @@ fn shared_images_and_text_open_an_unsent_conversation() -> Result<(), String> {
     eventually_gone(&first);
     eventually_gone(&second);
     // Back and reopening preserve unsent text/photos in the same conversation.
-    app.press("label:Back")?;
-    app.press("label:Conversation")?;
+    app.press_ready("label:Back")?;
+    app.press_ready("label:Conversation")?;
     assert_eq!(
         app.screen().input_text("label:Message")?,
         Some("Lunch receipt")
@@ -139,9 +139,9 @@ fn a_shared_statement_opens_its_review_and_other_files_are_declined() -> Result<
     let mut app = share_in(data.path(), "", vec![(&second, "second.csv", "text/csv")]);
     app.wait_for("text:/^Finish or discard the statement in review/")?;
     eventually_gone(&second);
-    app.press("label:Records")?;
+    app.press_ready("label:Records")?;
     app.wait_for("text:导入账单")?;
-    app.press("text:导入账单")?;
+    app.press_ready("text:导入账单")?;
     app.wait_for("text:/^alipay.csv · /")?;
     assert!(!app.shows("second.csv"));
     drop(app);
@@ -192,49 +192,49 @@ fn statement_review_selects_exact_rows_confirms_and_undoes_only_the_batch() -> R
     let mut app = share_in(data.path(), "", vec![(&file, "review.csv", "text/csv")]);
     app.wait_for("text:/^review.csv · /")?;
     app.wait_for("id:import-summary >> text:Selected 2")?;
-    app.press("text:Skipped 1")?;
+    app.press_ready("text:Skipped 1")?;
     app.wait_for("Not completed / refunded purchase")?;
-    app.press("text:Duplicates 1")?;
-    app.press("label:Select Duplicate cafe")?;
+    app.press_ready("text:Duplicates 1")?;
+    app.press_ready("label:Select Duplicate cafe")?;
     app.wait_for("task-sheet >> text:Existing records")?;
     app.wait_for("task-sheet >> text:Kept cafe")?;
-    app.press("task-sheet >> text:Keep unselected")?;
+    app.press_ready("task-sheet >> text:Keep unselected")?;
     app.wait_for_gone("task-sheet", GONE)?;
     app.wait_for("id:import-summary >> text:Selected 2")?;
-    app.press("label:Map 花呗")?;
+    app.press_ready("label:Map 花呗")?;
     app.wait_for("task-sheet >> label:Account name")?;
-    app.type_text("task-sheet >> label:Account name", "Credit wallet")?;
-    app.press("task-sheet >> text:Use account")?;
+    app.type_ready("task-sheet >> label:Account name", "Credit wallet")?;
+    app.press_ready("task-sheet >> text:Use account")?;
     app.wait_for("id:import-summary >> text:Selected 3")?;
     assert_eq!(
         repository::transactions(&db).unwrap(),
         vec![existing.clone()]
     );
     assert!(!repository::accounts(&db).unwrap().contains(&credit));
-    app.press("text:All 6")?;
-    app.press("label:Review Fresh groceries")?;
-    app.press("task-sheet >> text:Remember category for this payee")?;
-    app.press("task-sheet >> text:Shopping")?;
-    app.press("task-sheet >> text:Done")?;
-    app.press("label:Back")?;
-    app.press("label:Records")?;
+    app.press_ready("text:All 6")?;
+    app.press_ready("label:Review Fresh groceries")?;
+    app.press_ready("task-sheet >> text:Remember category for this payee")?;
+    app.press_ready("task-sheet >> text:Shopping")?;
+    app.press_ready("task-sheet >> text:Done")?;
+    app.press_ready("label:Back")?;
+    app.press_ready("label:Records")?;
     app.wait_for("text:导入账单")?;
-    app.press("text:导入账单")?;
+    app.press_ready("text:导入账单")?;
     app.wait_for("id:import-summary >> text:Selected 3")?;
-    app.press("text:Duplicates 1")?;
-    app.press("label:Select Duplicate cafe")?;
+    app.press_ready("text:Duplicates 1")?;
+    app.press_ready("label:Select Duplicate cafe")?;
     app.wait_for("task-sheet >> text:Kept cafe")?;
-    app.press("task-sheet >> text:Import anyway")?;
+    app.press_ready("task-sheet >> text:Import anyway")?;
     app.wait_for("id:import-summary >> text:Selected 4")?;
     app.wait_for("id:import-summary >> text:Spending ¥156.80")?;
     app.wait_for("id:import-summary >> text:Income ¥100.00")?;
-    app.press("id:import-summary >> text:Import 4")?;
+    app.press_ready("id:import-summary >> text:Import 4")?;
     app.wait_for("task-sheet >> text:Includes 3 selected records outside this filter.")?;
     assert_eq!(
         repository::transactions(&db).unwrap(),
         vec![existing.clone()]
     );
-    app.press("task-sheet >> text:Confirm import")?;
+    app.press_ready("task-sheet >> text:Confirm import")?;
     app.wait_for("4 records saved")?;
     let saved = repository::transactions(&db).unwrap();
     assert_eq!(saved.len(), 5);
@@ -263,7 +263,7 @@ fn statement_review_selects_exact_rows_confirms_and_undoes_only_the_batch() -> R
         kept_rules.payees.get("Fresh groceries"),
         Some(&defaults::expense("购物"))
     );
-    app.press("Undo import")?;
+    app.press_ready("Undo import")?;
     app.wait_for("label:Records")?;
     assert_eq!(repository::transactions(&db).unwrap(), vec![existing]);
     assert_eq!(repository::rules(&db).unwrap(), kept_rules);
@@ -305,18 +305,18 @@ fn credit_statement_uses_settled_values_and_reviews_repayment_as_transfer() -> R
     app.wait_for("CMB credit card statement")?;
     app.wait_for("id:import-summary >> text:Selected 5")?;
     app.wait_for("id:import-summary >> text:Spending ¥376.10")?;
-    app.press("text:Pending 1")?;
-    app.press("label:Review 还款入账")?;
-    app.press("task-sheet >> text:Transfer into this account")?;
+    app.press_ready("text:Pending 1")?;
+    app.press_ready("label:Review 还款入账")?;
+    app.press_ready("task-sheet >> text:Transfer into this account")?;
     app.wait_for("task-sheet >> label:/^Bank, /")?;
-    app.press("task-sheet >> label:/^Bank, /")?;
+    app.press_ready("task-sheet >> label:/^Bank, /")?;
     app.wait_for("task-sheet >> text:Done")?;
-    app.press("task-sheet >> text:Done")?;
+    app.press_ready("task-sheet >> text:Done")?;
     app.wait_for("id:import-summary >> text:Selected 6")?;
     app.wait_for("id:import-summary >> text:Spending ¥376.10")?;
     app.wait_for("id:import-summary >> text:1 transfers (not income or spending)")?;
-    app.press("id:import-summary >> text:Import 6")?;
-    app.press("task-sheet >> text:Confirm import")?;
+    app.press_ready("id:import-summary >> text:Import 6")?;
+    app.press_ready("task-sheet >> text:Confirm import")?;
     app.wait_for("6 records saved")?;
     let entries = repository::transactions(&db).unwrap();
     let foreign = entries.iter().find(|t| t.payee == "EXAMPLE STORE").unwrap();

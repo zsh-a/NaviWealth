@@ -5,10 +5,7 @@ mod common;
 use common::*;
 
 fn press_ready(app: &mut Headless, selector: &str) -> Result<(), String> {
-    app.wait_until(selector, GONE, |screen| {
-        screen.enabled(selector).unwrap_or(false)
-    })?;
-    app.press(selector)
+    app.press_ready(selector)
 }
 
 fn confirm_after_action(app: &mut Headless, selector: &str, answer: &str) -> Result<(), String> {
@@ -81,26 +78,26 @@ fn pushed_extension_page_uses_native_health_and_meal_actions() -> Result<(), Str
             ImageData::new(bytes.clone()),
         )]
     });
-    app.press("label:Settings")?;
+    app.press_ready("label:Settings")?;
     app.scroll("text:Connections", nsh_core::geometry::Points(500.0))?;
-    app.press("text:Extensions")?;
-    app.press("Import from file")?;
+    app.press_ready("text:Extensions")?;
+    app.press_ready("Import from file")?;
     app.wait_for("text:Review extension")?;
-    app.press("Install and enable")?;
+    app.press_ready("Install and enable")?;
     app.wait_for("id:extension-native-record-fixture")?;
-    app.press("text:Record actions fixture")?;
-    app.press("text:/^Read saved records and draft summaries/")?;
-    app.press("Open extension page")?;
+    app.press_ready("text:Record actions fixture")?;
+    app.press_ready("text:/^Read saved records and draft summaries/")?;
+    app.press_ready("Open extension page")?;
     app.wait_for("Open saved weight")?;
     press_ready(&mut app, "Open saved weight")?;
     app.wait_for("Edit weight")?;
-    app.press("task-sheet >> label:Back")?;
+    app.press_ready("task-sheet >> label:Back")?;
     app.wait_for("Edit saved weight")?;
     press_ready(&mut app, "Edit saved weight")?;
     app.wait_for("Save weight")?;
-    app.clear("label:Weight")?;
-    app.type_text("label:Weight", "71.2")?;
-    app.press("Save weight")?;
+    app.clear_ready("label:Weight")?;
+    app.type_ready("label:Weight", "71.2")?;
+    app.press_ready("Save weight")?;
     app.wait_for("Delete saved weight")?;
     assert_eq!(stored_weights(dir.path()), [(today().to_string(), 71.2)]);
     confirm_after_action(&mut app, "Delete saved weight", "Cancel")?;
@@ -109,28 +106,28 @@ fn pushed_extension_page_uses_native_health_and_meal_actions() -> Result<(), Str
     confirm_after_action(&mut app, "Delete saved weight", "Delete")?;
     app.wait_for("Undo")?;
     assert!(stored_weights(dir.path()).is_empty());
-    app.press("Undo")?;
+    app.press_ready("Undo")?;
     app.wait_for("Open saved meal")?;
     assert_eq!(stored_weights(dir.path()).len(), 1);
 
     press_ready(&mut app, "Open saved meal")?;
     app.wait_for("text:Native lunch")?;
-    app.press("label:Close")?;
+    app.press_ready("label:Close")?;
     app.wait_for("Edit saved meal")?;
     press_ready(&mut app, "Edit saved meal")?;
     app.wait_for("Edit meal")?;
-    app.press("label:Back")?;
+    app.press_ready("label:Back")?;
     app.wait_for("Delete saved meal")?;
     confirm_after_action(&mut app, "Delete saved meal", "Delete meal")?;
     app.wait_for("Undo")?;
     assert!(navi_health::store::meals(&db).unwrap().is_empty());
-    app.press("Undo")?;
+    app.press_ready("Undo")?;
     app.wait_for("Open saved Garmin")?;
     assert_eq!(navi_health::store::meals(&db).unwrap(), vec![meal]);
 
     press_ready(&mut app, "Open saved Garmin")?;
     app.wait_for("text:/^(4,321|4321)$/")?;
-    app.press("label:Close")?;
+    app.press_ready("label:Close")?;
     app.wait_for("Open saved weight")?;
     Ok(())
 }

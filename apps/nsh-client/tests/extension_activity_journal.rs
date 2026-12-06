@@ -9,17 +9,14 @@ use navi_extensions::{PrivateDatabase, PrivateRow};
 use rusqlite::Connection;
 
 fn ready(app: &mut Headless, selector: &str) -> Result<(), String> {
-    app.wait_until(selector, GONE, |screen| {
-        screen.enabled(selector).unwrap_or(false)
-    })?;
-    app.press(selector)
+    app.press_ready(selector)
 }
 
 fn extensions(app: &mut Headless) -> Result<(), String> {
-    app.press("label:Today")?;
-    app.press("label:Settings")?;
+    app.press_ready("label:Today")?;
+    app.press_ready("label:Settings")?;
     app.scroll("text:Connections", nsh_core::geometry::Points(500.0))?;
-    app.press("text:Extensions")
+    app.press_ready("text:Extensions")
 }
 
 fn observed(db: &Connection) -> bool {
@@ -61,30 +58,30 @@ fn generated_activity_journal_saves_only_reviewed_native_confirmation_metadata()
         )]
     });
     extensions(&mut app)?;
-    app.press("Import from file")?;
+    app.press_ready("Import from file")?;
     app.wait_for("text:Review extension")?;
-    app.press("Install and enable")?;
+    app.press_ready("Install and enable")?;
     app.wait_for("id:extension-activity-journal")?;
-    app.press("text:记录活动")?;
+    app.press_ready("text:记录活动")?;
     let db = Connection::open(database_in(dir.path())).unwrap();
     assert!(!observed(&db), "the observation grant defaults to off");
     assert!(journal(&db).is_empty());
-    app.press(GRANT)?;
+    app.press_ready(GRANT)?;
     assert!(observed(&db));
     for _ in 0..3 {
-        app.press("label:Back")?;
+        app.press_ready("label:Back")?;
     }
-    app.press("label:Conversation")?;
+    app.press_ready("label:Conversation")?;
     send(&mut app, "I measured 68.4 kilograms today")?;
     wait_card(&mut app)?;
     app.wait_for("Confirm and save")?;
     assert!(stored_weights(dir.path()).is_empty());
     assert!(journal(&db).is_empty());
-    app.press("Confirm and save")?;
+    app.press_ready("Confirm and save")?;
     app.wait_for("Saved 1 record")?;
     assert_eq!(stored_weights(dir.path()), [(today().to_string(), 68.4)]);
-    app.press("label:Back")?;
-    app.press("label:Today")?;
+    app.press_ready("label:Back")?;
+    app.press_ready("label:Today")?;
     app.wait_for("text:保存本次记录活动")?;
     app.wait_for("text:1 条已确认记录 · 体重")?;
     assert!(journal(&db).is_empty(), "a delivered event is not a write");
@@ -113,10 +110,10 @@ fn generated_activity_journal_saves_only_reviewed_native_confirmation_metadata()
     // Revoking observation affects future deliveries, not the owner's
     // previously reviewed, extension-owned history.
     extensions(&mut app)?;
-    app.press("text:记录活动")?;
-    app.press(GRANT)?;
+    app.press_ready("text:记录活动")?;
+    app.press_ready(GRANT)?;
     assert!(!observed(&db));
-    app.press("Open extension page")?;
+    app.press_ready("Open extension page")?;
     app.wait_for("text:/^事件观察未授权/")?;
     app.wait_for("text:共 1 条活动")?;
     app.wait_for("text:记录类型：体重")?;
@@ -146,14 +143,14 @@ fn import_activity_is_emitted_after_commit_and_undo_or_restart_never_replays() -
         )]
     });
     extensions(&mut app)?;
-    app.press("Import from file")?;
+    app.press_ready("Import from file")?;
     app.wait_for("text:Review extension")?;
-    app.press("text:/^Receive foreground activity notifications/")?;
-    app.press("Install and enable")?;
+    app.press_ready("text:/^Receive foreground activity notifications/")?;
+    app.press_ready("Install and enable")?;
     app.wait_for("id:extension-activity-journal")?;
     assert!(observed(&db));
-    app.press("label:Back")?;
-    app.press("label:Back")?;
+    app.press_ready("label:Back")?;
+    app.press_ready("label:Back")?;
     let csv = format!(
         "支付宝交易记录明细\n交易时间,交易分类,交易对方,商品说明,收/支,金额,收/付款方式,交易状态,交易订单号,商家订单号\n{} 12:00:00,其他,Private merchant,购买,支出,23.45,余额,交易成功,activity-1,order-one\n",
         today()
@@ -167,28 +164,28 @@ fn import_activity_is_emitted_after_commit_and_undo_or_restart_never_replays() -
                 ImageData::new(bytes.clone()),
             )]
         });
-        app.press("label:Records")?;
+        app.press_ready("label:Records")?;
         app.wait_for("text:导入账单")?;
-        app.press("text:导入账单")?;
+        app.press_ready("text:导入账单")?;
         app.wait_for("Choose statement file")?;
-        app.press("Choose statement file")?;
+        app.press_ready("Choose statement file")?;
         app.wait_for("text:/^activity.csv · /")?;
         assert!(journal(&db).is_empty());
-        app.press("id:import-summary >> text:Import 1")?;
+        app.press_ready("id:import-summary >> text:Import 1")?;
         app.wait_for("task-sheet >> text:Import 1?")?;
-        app.press("task-sheet >> text:Confirm import")?;
+        app.press_ready("task-sheet >> text:Confirm import")?;
         app.wait_for("1 records saved")
     };
     open_and_commit(&mut app)?;
-    app.press("Undo import")?;
+    app.press_ready("Undo import")?;
     app.wait_for("label:Records")?;
     assert!(repository::transactions(&db).unwrap().is_empty());
-    app.press("label:Today")?;
+    app.press_ready("label:Today")?;
     app.wait_for_gone("text:保存本次导入活动", GONE)?;
     assert!(journal(&db).is_empty());
     open_and_commit(&mut app)?;
-    app.press("Done")?;
-    app.press("label:Today")?;
+    app.press_ready("Done")?;
+    app.press_ready("label:Today")?;
     app.wait_for("text:保存本次导入活动")?;
     assert!(journal(&db).is_empty());
     ready(&mut app, "Review proposed changes")?;

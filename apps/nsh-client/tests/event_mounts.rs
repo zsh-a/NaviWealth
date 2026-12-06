@@ -6,10 +6,7 @@ use common::*;
 use nsh_core::geometry::Points;
 
 fn ready(app: &mut Headless, selector: &str) -> Result<(), String> {
-    app.wait_until(selector, GONE, |screen| {
-        screen.enabled(selector).unwrap_or(false)
-    })?;
-    app.press(selector)
+    app.press_ready(selector)
 }
 
 fn action(app: &mut Headless, id: &str) -> Result<(), String> {
@@ -17,7 +14,7 @@ fn action(app: &mut Headless, id: &str) -> Result<(), String> {
 }
 
 fn event_records(app: &mut Headless) -> Result<(), String> {
-    app.press("label:Records")?;
+    app.press_ready("label:Records")?;
     app.wait_for("text:记录筛选")?;
     app.scroll("text:记录筛选", Points(250.0))?;
     ready(app, "label:记录类型: 事件")
@@ -29,12 +26,12 @@ fn immediate_scale_picker_does_not_cover_its_choices_with_the_previous_undo() ->
     let dir = tempfile::tempdir().unwrap();
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
     app.wait_for("text:咖啡 +1 杯")?;
-    app.press("text:咖啡 +1 杯")?;
+    app.press_ready("text:咖啡 +1 杯")?;
     app.wait_for("text:Logged · 咖啡 +1 杯")?;
-    app.press("text:头疼")?;
+    app.press_ready("text:头疼")?;
     app.wait_for("task-sheet >> text:3")?;
     app.wait_for("task-sheet >> text:Undo")?;
-    app.press("task-sheet >> text:3")?;
+    app.press_ready("task-sheet >> text:3")?;
     app.wait_for_gone("task-sheet", GONE)?;
     app.wait_for("text:Logged · 头疼 3/5")?;
     let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
@@ -55,7 +52,7 @@ fn general_events_quick_log_joins_today_records_and_review() -> Result<(), Strin
     let dir = tempfile::tempdir().unwrap();
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
     app.wait_for("text:咖啡 +1 杯")?;
-    app.press("text:咖啡 +1 杯")?;
+    app.press_ready("text:咖啡 +1 杯")?;
     app.wait_for("text:Logged · 咖啡 +1 杯")?;
     app.wait_for("text:咖啡")?;
     event_records(&mut app)?;
@@ -88,7 +85,7 @@ fn general_events_quick_log_joins_today_records_and_review() -> Result<(), Strin
         .unwrap(),
         0
     );
-    app.press("Undo")?;
+    app.press_ready("Undo")?;
     app.wait_for("text:咖啡")?;
     assert_eq!(
         db.query_row(
@@ -99,9 +96,9 @@ fn general_events_quick_log_joins_today_records_and_review() -> Result<(), Strin
         .unwrap(),
         1
     );
-    app.press("label:Back")?;
+    app.press_ready("label:Back")?;
     // The same record contributes to the current review, not the preceding week.
-    app.press("label:Review")?;
+    app.press_ready("label:Review")?;
     ready(&mut app, "label:期间: 本周")?;
     app.wait_for("text:事件")?;
     app.wait_for("text:咖啡")?;
@@ -139,22 +136,22 @@ fn general_events_quick_log_joins_today_records_and_review() -> Result<(), Strin
 }
 
 fn manage_kinds(app: &mut Headless) -> Result<(), String> {
-    app.press("label:Today")?;
-    app.press("label:Settings")?;
+    app.press_ready("label:Today")?;
+    app.press_ready("label:Settings")?;
     app.scroll("text:Connections", nsh_core::geometry::Points(500.0))?;
-    app.press("text:Extensions")?;
-    app.press("text:通用事件")?;
-    app.press("text:Manage event kinds")?;
+    app.press_ready("text:Extensions")?;
+    app.press_ready("text:通用事件")?;
+    app.press_ready("text:Manage event kinds")?;
     app.wait_for("text:Event kinds")?;
     Ok(())
 }
 
 fn close_kinds_to_today(app: &mut Headless, kind: &str) -> Result<(), String> {
-    app.press("task-sheet >> label:Close")?;
+    app.press_ready("task-sheet >> label:Close")?;
     app.wait_for_gone("task-sheet", GONE)?;
     app.wait_for(&format!("text:{kind}"))?;
     for _ in 0..3 {
-        app.press("label:Back")?;
+        app.press_ready("label:Back")?;
     }
     app.wait_for("label:Today")?;
     Ok(())
@@ -166,14 +163,14 @@ fn custom_event_kind_persists_and_archive_preserves_its_history() -> Result<(), 
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
     app.wait_for("text:咖啡 +1 杯")?;
     manage_kinds(&mut app)?;
-    app.press("text:Add event kind")?;
+    app.press_ready("text:Add event kind")?;
     app.wait_for("label:Event kind name")?;
-    app.press("text:Quantity")?;
-    app.type_text("label:Event kind name", "Water")?;
-    app.type_text("label:Quantity unit", "ml")?;
-    app.clear("label:Amount per tap")?;
-    app.type_text("label:Amount per tap", "250")?;
-    app.press("text:Save event kind")?;
+    app.press_ready("text:Quantity")?;
+    app.type_ready("label:Event kind name", "Water")?;
+    app.type_ready("label:Quantity unit", "ml")?;
+    app.clear_ready("label:Amount per tap")?;
+    app.type_ready("label:Amount per tap", "250")?;
+    app.press_ready("text:Save event kind")?;
     app.wait_for("text:Quantity · +250 ml · Quick log")?;
     close_kinds_to_today(&mut app, "Water")?;
     ready(&mut app, "text:Water +250 ml")?;
@@ -183,19 +180,19 @@ fn custom_event_kind_persists_and_archive_preserves_its_history() -> Result<(), 
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
     app.wait_for("text:Water +250 ml")?;
     manage_kinds(&mut app)?;
-    app.press("text:Water")?;
+    app.press_ready("text:Water")?;
     app.wait_for("text:Edit event kind")?;
-    app.clear("label:Event kind name")?;
-    app.type_text("label:Event kind name", "Water intake")?;
-    app.press("text:Archive kind")?;
-    app.press("text:Save event kind")?;
+    app.clear_ready("label:Event kind name")?;
+    app.type_ready("label:Event kind name", "Water intake")?;
+    app.press_ready("text:Archive kind")?;
+    app.press_ready("text:Save event kind")?;
     app.wait_for("text:Quantity · +250 ml · Archived")?;
     close_kinds_to_today(&mut app, "Water intake")?;
     assert!(!app.shows("text:Water intake +250 ml"));
     event_records(&mut app)?;
     app.wait_for("text:Water")?;
     app.wait_for("text:250 ml")?;
-    app.press("label:Review")?;
+    app.press_ready("label:Review")?;
     ready(&mut app, "label:期间: 本周")?;
     app.wait_for("text:Water intake")?;
     app.wait_for("text:250 ml")?;
@@ -227,10 +224,10 @@ fn custom_event_kind_persists_and_archive_preserves_its_history() -> Result<(), 
 
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
     manage_kinds(&mut app)?;
-    app.press("text:Water intake")?;
-    app.press("text:Archive kind")?;
-    app.press("text:Pin to Today")?;
-    app.press("text:Save event kind")?;
+    app.press_ready("text:Water intake")?;
+    app.press_ready("text:Archive kind")?;
+    app.press_ready("text:Pin to Today")?;
+    app.press_ready("text:Save event kind")?;
     app.wait_for("text:Quantity · +250 ml · Quick log")?;
     close_kinds_to_today(&mut app, "Water intake")?;
     app.wait_for("text:Water intake +250 ml")?;
@@ -296,7 +293,7 @@ fn review_sleep_association_requires_review_grant_and_measured_days() -> Result<
     // health + event-association manifest declaration. The event package's
     // separate health grant remains off, including for AI review (event_review.rs).
     let verify = |app: &mut Headless| -> Result<(), String> {
-        app.press("label:Review")?;
+        app.press_ready("label:Review")?;
         app.wait_for("text:2 days")?;
         app.scroll("id:extension-action-open-events", Points(500.0))?;
         action(app, "open-events")?;
@@ -318,7 +315,7 @@ fn review_sleep_association_requires_review_grant_and_measured_days() -> Result<
     )
     .unwrap();
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
-    app.press("label:Review")?;
+    app.press_ready("label:Review")?;
     app.wait_for("text:/^请在扩展权限中允许读取回顾汇总/")?;
     assert!(!app.shows("id:extension-action-open-events"));
     drop(app);

@@ -122,7 +122,7 @@ fn subscription_reminders_are_owner_dismissed_and_account_sections_use_exact_pos
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
     app.wait_for("text:¥44.00")?;
     app.wait_for("text:Scoped renewal 预计 2 天后续费")?;
-    app.press("Dismiss")?;
+    app.press_ready("Dismiss")?;
     // Dismissal persists in a host-owned table.
     let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
     assert_eq!(
@@ -136,18 +136,18 @@ fn subscription_reminders_are_owner_dismissed_and_account_sections_use_exact_pos
     );
     assert!(!app.shows("text:Scoped renewal 预计 2 天后续费"));
     app.wait_for("text:¥44.00")?;
-    app.press("Open extension page")?;
+    app.press_ready("Open extension page")?;
     app.wait_for("text:订阅明细")?;
     assert!(!app.shows("Open extension page"));
-    app.press("label:Back")?;
-    app.press("label:Assets")?;
-    app.press("text:Renewal card")?;
+    app.press_ready("label:Back")?;
+    app.press_ready("label:Assets")?;
+    app.press_ready("text:Renewal card")?;
     app.wait_for("text:订阅扣款")?;
     app.wait_for("text:预计每月合计 ¥32.00")?;
     assert!(!app.shows("text:Other subscription"));
-    app.press("label:Back")?;
+    app.press_ready("label:Back")?;
     app.wait_for("text:Other card")?;
-    app.press("text:Other card")?;
+    app.press_ready("text:Other card")?;
     app.wait_for("text:预计每月合计 ¥12.00")?;
     assert!(!app.shows("text:Scoped renewal"));
     drop(app);
@@ -175,12 +175,12 @@ fn multi_slot_passive_runs_serialize_private_storage_and_review_uses_selected_pe
         )]
     });
     open_extensions(&mut app)?;
-    app.press("Import from file")?;
+    app.press_ready("Import from file")?;
     app.wait_for("text:Review extension")?;
-    app.press("Install and enable")?;
+    app.press_ready("Install and enable")?;
     app.wait_for("text:Scoped test")?;
-    app.press("label:Back")?;
-    app.press("label:Back")?;
+    app.press_ready("label:Back")?;
+    app.press_ready("label:Back")?;
     app.wait_for("text:Scoped card")?;
     app.wait_for("text:Scoped suggestion")?;
     let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
@@ -195,7 +195,7 @@ fn multi_slot_passive_runs_serialize_private_storage_and_review_uses_selected_pe
         serde_json::from_str::<Value>(&storage).unwrap(),
         json!({"a":7,"b":9})
     );
-    app.press("label:Review")?;
+    app.press_ready("label:Review")?;
     extension_action(&mut app, "open-events")?;
     app.wait_for("text:/^Scoped period /")?;
     let days = crate::common::today();
@@ -215,27 +215,27 @@ fn multi_slot_passive_runs_serialize_private_storage_and_review_uses_selected_pe
                     .any(|p| p.account.currency() == Currency::CNY)
         })
         .count();
-    app.press("label:Back")?;
+    app.press_ready("label:Back")?;
     extension_action(&mut app, "open-reading")?;
     generate_reading(&mut app)?;
     app.wait_for(&format!("text:Scoped count: {expected}"))?;
     app.wait_for(&format!("text:Scoped rows · Scoped test {expected}"))?;
-    app.press("label:Back")?;
+    app.press_ready("label:Back")?;
     app.wait_for("label:期间: 本周")?;
-    app.press("label:期间: 本周")?;
+    app.press_ready("label:期间: 本周")?;
     extension_action(&mut app, "open-events")?;
     app.wait_for(&format!("text:Scoped period {from} {days}"))?;
     assert!(!app.shows(&format!("text:Scoped period {prev_from} {prev_to}")));
-    app.press("label:Back")?;
-    app.press("label:Today")?;
+    app.press_ready("label:Back")?;
+    app.press_ready("label:Today")?;
     app.wait_for("text:Scoped card")?;
     open_extensions(&mut app)?;
-    app.press("text:Scoped test")?;
-    app.press("text:Read CNY transactions (recent days only)")?;
+    app.press_ready("text:Scoped test")?;
+    app.press_ready("text:Read CNY transactions (recent days only)")?;
     for _ in 0..3 {
-        app.press("label:Back")?;
+        app.press_ready("label:Back")?;
     }
-    app.press("label:Review")?;
+    app.press_ready("label:Review")?;
     extension_action(&mut app, "open-events")?;
     app.wait(Duration::from_millis(250))?;
     assert!(!app.shows("text:/^Scoped period /"));
@@ -296,34 +296,34 @@ fn holding_and_money_detail_mounts_read_only_the_exact_granted_object() -> Resul
         )]
     });
     open_extensions(&mut app)?;
-    app.press("Import from file")?;
+    app.press_ready("Import from file")?;
     app.wait_for("text:Review extension")?;
-    app.press("Install and enable")?;
+    app.press_ready("Install and enable")?;
     app.wait_for("text:Scoped analysis")?;
-    app.press("label:Back")?;
-    app.press("label:Back")?;
+    app.press_ready("label:Back")?;
+    app.press_ready("label:Back")?;
     app.wait_for("Core expense")?;
-    app.press("Core expense")?;
+    app.press_ready("Core expense")?;
     app.wait_for("text:Confirmed expense")?;
     app.wait_for("text:CNY minor units: -3150")?;
-    app.press("task-sheet >> label:Close")?;
+    app.press_ready("task-sheet >> label:Close")?;
     app.wait_for_gone("task-sheet", GONE)?;
-    app.press("label:Assets")?;
+    app.press_ready("label:Assets")?;
     app.wait_for("Exact ETF")?;
-    app.press("Exact ETF")?;
+    app.press_ready("Exact ETF")?;
     app.wait_for("text:Position snapshot")?;
     app.wait_for("text:Quantity (millionths): 1234567")?;
-    app.press("label:Back")?;
-    app.press("label:Today")?;
+    app.press_ready("label:Back")?;
+    app.press_ready("label:Today")?;
     open_extensions(&mut app)?;
-    app.press("text:Scoped analysis")?;
-    app.press("text:Read selected holding position")?;
+    app.press_ready("text:Scoped analysis")?;
+    app.press_ready("text:Read selected holding position")?;
     for _ in 0..3 {
-        app.press("label:Back")?;
+        app.press_ready("label:Back")?;
     }
-    app.press("label:Assets")?;
+    app.press_ready("label:Assets")?;
     app.wait_for("Exact ETF")?;
-    app.press("Exact ETF")?;
+    app.press_ready("Exact ETF")?;
     app.wait(Duration::from_millis(250))?;
     assert!(!app.shows("text:Position snapshot"));
     Ok(())
@@ -373,42 +373,42 @@ fn the_extensions_page_turns_one_off_and_revokes_a_permission() -> Result<(), St
     seed_subscriptions(dir.path());
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
     app.wait_for("text:¥246.00")?;
-    app.press("label:Settings")?;
+    app.press_ready("label:Settings")?;
     app.wait_for("text:10/10 extensions running")?;
     app.scroll("text:Connections", nsh_core::geometry::Points(500.0))?;
-    app.press("text:Data flow")?;
+    app.press_ready("text:Data flow")?;
     app.wait_for("text:Extensions · local only")?;
     app.wait_for("text:Recent CNY transactions · Publish Review facts")?;
-    app.press("label:Back")?;
-    app.press("text:Extensions")?;
+    app.press_ready("label:Back")?;
+    app.press_ready("text:Extensions")?;
     app.wait_for("id:extension-subs")?;
     // Off: its card leaves at once.
-    app.press("id:extension-subs >> text:On")?;
-    app.press("label:Back")?;
+    app.press_ready("id:extension-subs >> text:On")?;
+    app.press_ready("label:Back")?;
     app.wait_for("text:9/10 extensions running")?;
-    app.press("text:Data flow")?;
+    app.press_ready("text:Data flow")?;
     app.wait_for("text:通用事件")?;
     app.wait_for("text:Add own event records · Publish Review facts")?;
     assert!(!app.shows("text:订阅追踪"));
     assert!(!app.shows("text:Recent CNY transactions · Publish Review facts"));
-    app.press("label:Back")?;
-    app.press("label:Back")?;
+    app.press_ready("label:Back")?;
+    app.press_ready("label:Back")?;
     app.wait_for_gone("text:¥246.00", GONE)?;
     // On again, but without reading transactions: it has nothing to show.
-    app.press("label:Settings")?;
+    app.press_ready("label:Settings")?;
     app.scroll("text:Connections", nsh_core::geometry::Points(500.0))?;
-    app.press("text:Extensions")?;
-    app.press("id:extension-subs >> text:On")?;
-    app.press("text:订阅追踪")?;
+    app.press_ready("text:Extensions")?;
+    app.press_ready("id:extension-subs >> text:On")?;
+    app.press_ready("text:订阅追踪")?;
     app.wait_for("text:Permissions")?;
-    app.press("text:Read CNY transactions (recent days only)")?;
-    app.press("label:Back")?;
-    app.press("label:Back")?;
-    app.press("text:Data flow")?;
+    app.press_ready("text:Read CNY transactions (recent days only)")?;
+    app.press_ready("label:Back")?;
+    app.press_ready("label:Back")?;
+    app.press_ready("text:Data flow")?;
     app.wait_for("text:Publish Review facts")?;
     assert!(!app.shows("text:Recent CNY transactions · Publish Review facts"));
-    app.press("label:Back")?;
-    app.press("label:Back")?;
+    app.press_ready("label:Back")?;
+    app.press_ready("label:Back")?;
     app.wait(std::time::Duration::from_millis(500))?;
     assert!(!app.shows("text:¥246.00"));
     let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
@@ -422,11 +422,11 @@ fn the_extensions_page_turns_one_off_and_revokes_a_permission() -> Result<(), St
     assert!(!granted, "the revocation is kept");
     drop(db);
     open_extensions(&mut app)?;
-    app.press("text:订阅追踪")?;
-    app.press("text:Read CNY transactions (recent days only)")?;
-    app.press("label:Back")?;
-    app.press("label:Back")?;
-    app.press("label:Back")?;
+    app.press_ready("text:订阅追踪")?;
+    app.press_ready("text:Read CNY transactions (recent days only)")?;
+    app.press_ready("label:Back")?;
+    app.press_ready("label:Back")?;
+    app.press_ready("label:Back")?;
     app.wait_for("text:¥246.00")?;
     Ok(())
 }
@@ -445,7 +445,7 @@ fn a_published_fact_can_be_cited_by_the_review_reading() -> Result<(), String> {
     let model = network(200, reply);
     let (mut app, _) = start_in(Some(dir.path()), account(true), Some(model.clone()));
     app.wait_for("text:¥246.00")?;
-    app.press("label:Review")?;
+    app.press_ready("label:Review")?;
     extension_action(&mut app, "open-reading")?;
     generate_reading(&mut app)?;
     app.wait_for("text:Subscriptions come to ¥246.00 a month.")?;
@@ -455,10 +455,7 @@ fn a_published_fact_can_be_cited_by_the_review_reading() -> Result<(), String> {
 
 fn extension_action(app: &mut Headless, action: &str) -> Result<(), String> {
     let selector = format!("id:extension-action-{action}");
-    app.wait_until(&selector, GONE, |screen| {
-        screen.enabled(&selector).unwrap_or(false)
-    })?;
-    app.press(&selector)
+    app.press_ready(&selector)
 }
 
 fn generate_reading(app: &mut Headless) -> Result<(), String> {
@@ -474,9 +471,9 @@ fn generate_reading(app: &mut Headless) -> Result<(), String> {
 }
 
 fn open_extensions(app: &mut Headless) -> Result<(), String> {
-    app.press("label:Settings")?;
+    app.press_ready("label:Settings")?;
     app.scroll("text:Connections", nsh_core::geometry::Points(500.0))?;
-    app.press("text:Extensions")?;
+    app.press_ready("text:Extensions")?;
     Ok(())
 }
 
@@ -485,16 +482,16 @@ fn create_with_ai_opens_unsent_composer_and_keeps_the_owners_existing_text() -> 
     let dir = tempfile::tempdir().unwrap();
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
     open_extensions(&mut app)?;
-    app.press("Create with AI")?;
+    app.press_ready("Create with AI")?;
     app.wait_for("label:Message")?;
     assert_eq!(
         app.screen().input_text("label:Message")?,
         Some("Create an extension that ")
     );
-    app.clear("label:Message")?;
-    app.type_text("label:Message", "A weekly coffee analysis")?;
-    app.press("label:Back")?;
-    app.press("Create with AI")?;
+    app.clear_ready("label:Message")?;
+    app.type_ready("label:Message", "A weekly coffee analysis")?;
+    app.press_ready("label:Back")?;
+    app.press_ready("Create with AI")?;
     assert_eq!(
         app.screen().input_text("label:Message")?,
         Some("A weekly coffee analysis")
@@ -527,7 +524,7 @@ fn picked_package_requires_review_and_contract_pass_then_runs_and_persists() -> 
         )]
     });
     open_extensions(&mut app)?;
-    app.press("Import from file")?;
+    app.press_ready("Import from file")?;
     app.wait_for("text:Review extension")?;
     app.wait_for("text:Example extension output")?;
     let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
@@ -540,10 +537,10 @@ fn picked_package_requires_review_and_contract_pass_then_runs_and_persists() -> 
         .unwrap(),
         0
     );
-    app.press("Install and enable")?;
+    app.press_ready("Install and enable")?;
     app.wait_for("text:Local example")?;
-    app.press("label:Back")?;
-    app.press("label:Back")?;
+    app.press_ready("label:Back")?;
+    app.press_ready("label:Back")?;
     app.wait_for("text:Example extension output")?;
     assert_eq!(
         db.query_row(
@@ -558,14 +555,14 @@ fn picked_package_requires_review_and_contract_pass_then_runs_and_persists() -> 
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
     app.wait_for("text:Example extension output")?;
     open_extensions(&mut app)?;
-    app.press("text:Local example")?;
+    app.press_ready("text:Local example")?;
     app.wait_for("text:Compatibility and tests")?;
     app.on_dialog(|_| nsh_testing::DialogAnswer::Press("Uninstall and keep data".into()));
     app.scroll(
         "text:Compatibility and tests",
         nsh_core::geometry::Points(700.0),
     )?;
-    app.press("Uninstall extension")?;
+    app.press_ready("Uninstall extension")?;
     app.wait_for_gone("text:Local example", GONE)?;
     assert_eq!(
         db.query_row(
@@ -633,8 +630,8 @@ fn encrypted_restore_reloads_packages_history_and_grants_against_the_restored_le
     seed_subscriptions(target.path());
     let (mut app, _) = start_in(Some(target.path()), Vec::new(), None);
     app.wait_for("text:¥246.00")?;
-    app.press("label:Settings")?;
-    app.press("label:/^Backup & restore, /")?;
+    app.press_ready("label:Settings")?;
+    app.press_ready("label:/^Backup & restore, /")?;
     app.on_pick(move |_| {
         vec![PickedFile::new(
             "extensions.nwbk",
@@ -642,15 +639,15 @@ fn encrypted_restore_reloads_packages_history_and_grants_against_the_restored_le
             ImageData::new(sealed.clone()),
         )]
     });
-    app.press("Restore from file…")?;
-    app.type_text("label:Restore passphrase", passphrase)?;
-    app.press("text:Verify backup")?;
+    app.press_ready("Restore from file…")?;
+    app.type_ready("label:Restore passphrase", passphrase)?;
+    app.press_ready("text:Verify backup")?;
     app.wait_for_within("id:restore-review", Duration::from_secs(30))?;
-    app.press("text:I understand the data on this phone will be replaced")?;
-    app.press("text:Replace and restore")?;
+    app.press_ready("text:I understand the data on this phone will be replaced")?;
+    app.press_ready("text:Replace and restore")?;
     app.wait_for_within("text:/^Backup restored/", Duration::from_secs(30))?;
-    app.press("label:Back")?;
-    app.press("label:Back")?;
+    app.press_ready("label:Back")?;
+    app.press_ready("label:Back")?;
     app.wait_for("text:Recovered counter 7")?;
     assert!(!app.shows("text:¥246.00"));
     let db = rusqlite::Connection::open(database_in(target.path())).unwrap();
@@ -701,15 +698,15 @@ fn imported_record_kind_grants_and_retained_data_keep_their_type() -> Result<(),
     };
     pick(&mut app, package.clone());
     open_extensions(&mut app)?;
-    app.press("Import from file")?;
+    app.press_ready("Import from file")?;
     app.wait_for("text:Review extension")?;
     app.wait_for("text:Water glass")?;
-    app.press("Install and enable")?;
+    app.press_ready("Install and enable")?;
     app.wait_for("text:Water logging")?;
-    app.press("label:Back")?;
-    app.press("label:Back")?;
+    app.press_ready("label:Back")?;
+    app.press_ready("label:Back")?;
     app.wait_for("Water glass +2 glasses")?;
-    app.press("text:Water glass +2 glasses")?;
+    app.press_ready("text:Water glass +2 glasses")?;
     app.wait_for("text:Logged · Water glass +2 glasses")?;
     app.wait_for("text:Water glass")?;
     let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
@@ -724,38 +721,38 @@ fn imported_record_kind_grants_and_retained_data_keep_their_type() -> Result<(),
     assert_eq!(record_count(), 1);
 
     open_extensions(&mut app)?;
-    app.press("text:Water logging")?;
-    app.press("text:Add own event records (only when tapped)")?;
-    app.press("label:Back")?;
-    app.press("label:Back")?;
-    app.press("label:Back")?;
+    app.press_ready("text:Water logging")?;
+    app.press_ready("text:Add own event records (only when tapped)")?;
+    app.press_ready("label:Back")?;
+    app.press_ready("label:Back")?;
+    app.press_ready("label:Back")?;
     app.wait_for("text:Water glass")?;
     assert!(!app.shows("text:Water glass +2 glasses"));
     assert_eq!(record_count(), 1);
 
     open_extensions(&mut app)?;
-    app.press("text:Water logging")?;
+    app.press_ready("text:Water logging")?;
     app.on_dialog(|_| DialogAnswer::Press("Uninstall and keep data".into()));
     app.scroll("text:Record kinds", nsh_core::geometry::Points(700.0))?;
-    app.press("Uninstall extension")?;
+    app.press_ready("Uninstall extension")?;
     app.wait_for_gone("text:Water logging", GONE)?;
     assert_eq!(record_count(), 1);
 
     let mut incompatible = package.clone();
     incompatible["manifest"]["record_kinds"][0]["value"]["unit"] = json!("ml");
     pick(&mut app, incompatible);
-    app.press("Import from file")?;
+    app.press_ready("Import from file")?;
     app.wait_for("text:record kind conflicts with retained data")?;
     assert_eq!(record_count(), 1);
     pick(&mut app, package);
-    app.press("Import from file")?;
+    app.press_ready("Import from file")?;
     app.wait_for("text:Review extension")?;
-    app.press("Install and enable")?;
+    app.press_ready("Install and enable")?;
     app.wait_for("text:Water logging")?;
-    app.press("text:Water logging")?;
+    app.press_ready("text:Water logging")?;
     app.on_dialog(|_| DialogAnswer::Press("Uninstall and delete data".into()));
     app.scroll("text:Record kinds", nsh_core::geometry::Points(700.0))?;
-    app.press("Uninstall extension")?;
+    app.press_ready("Uninstall extension")?;
     app.wait_for_gone("text:Water logging", GONE)?;
     assert_eq!(record_count(), 0);
     Ok(())

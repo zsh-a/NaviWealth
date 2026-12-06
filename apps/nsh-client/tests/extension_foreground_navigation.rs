@@ -32,18 +32,18 @@ fn navigation_events_are_occurrences_and_restart_only_delivers_the_new_foregroun
             ImageData::new(package.clone()),
         )]
     });
-    app.press("label:Settings")?;
+    app.press_ready("label:Settings")?;
     app.scroll("text:Connections", nsh_core::geometry::Points(500.0))?;
-    app.press("text:Extensions")?;
-    app.press("Import from file")?;
+    app.press_ready("text:Extensions")?;
+    app.press_ready("Import from file")?;
     app.wait_for("text:Review extension")?;
-    app.press("text:/^Receive foreground activity notifications/")?;
-    app.press("Install and enable")?;
+    app.press_ready("text:/^Receive foreground activity notifications/")?;
+    app.press_ready("Install and enable")?;
     app.wait_for("id:extension-navigation-observer")?;
-    app.press("label:Back")?;
-    app.press("label:Back")?;
-    app.press("label:Records")?;
-    app.press("label:Today")?;
+    app.press_ready("label:Back")?;
+    app.press_ready("label:Back")?;
+    app.press_ready("label:Records")?;
+    app.press_ready("label:Today")?;
     app.wait_for("text:Opened records")?;
     assert!(
         !app.shows("text:App entered foreground"),

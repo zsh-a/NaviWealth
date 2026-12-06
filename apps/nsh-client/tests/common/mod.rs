@@ -34,14 +34,36 @@ pub const GONE: Duration = Duration::from_secs(5);
 /// test deliberately exercises a disabled or missing control.
 pub trait FlowActions {
     fn press_ready(&mut self, selector: &str) -> Result<(), String>;
+    fn type_ready(&mut self, selector: &str, value: &str) -> Result<(), String>;
+    fn clear_ready(&mut self, selector: &str) -> Result<(), String>;
 }
 
 impl FlowActions for Headless {
     fn press_ready(&mut self, selector: &str) -> Result<(), String> {
         self.wait_until(selector, GONE, |screen| {
-            screen.enabled(selector).unwrap_or(false)
+            screen
+                .press_target(selector)
+                .is_ok_and(|target| target.is_some())
         })?;
         self.press(selector)
+    }
+
+    fn type_ready(&mut self, selector: &str, value: &str) -> Result<(), String> {
+        self.wait_until(selector, GONE, |screen| {
+            screen
+                .input_text(selector)
+                .is_ok_and(|value| value.is_some())
+        })?;
+        self.type_text(selector, value)
+    }
+
+    fn clear_ready(&mut self, selector: &str) -> Result<(), String> {
+        self.wait_until(selector, GONE, |screen| {
+            screen
+                .input_text(selector)
+                .is_ok_and(|value| value.is_some())
+        })?;
+        self.clear(selector)
     }
 }
 
@@ -498,7 +520,7 @@ pub trait ConversationNavigation {
 impl ConversationNavigation for Headless {
     fn conversation_home(&mut self) -> Result<(), String> {
         if self.screen().enabled("label:Message").is_ok() {
-            self.press("label:Back")?;
+            self.press_ready("label:Back")?;
             self.wait_for("label:Conversation")?;
         }
         Ok(())
@@ -531,7 +553,7 @@ pub fn seed_accounts(
 /// Opens Review's Body page for the week in progress (the tab opens on last week, as the
 /// design does); its controls step to other weeks and months.
 pub fn review_body(app: &mut Headless) -> Result<(), String> {
-    app.press("label:Review")?;
+    app.press_ready("label:Review")?;
     app.wait_for("text:本周")?;
     app.press_ready("text:本周")?;
     app.wait_for("id:extension-action-open-body")?;
@@ -545,7 +567,7 @@ pub fn review_body(app: &mut Headless) -> Result<(), String> {
 
 /// Opens Review's Finance page for the week in progress.
 pub fn review_finance(app: &mut Headless) -> Result<(), String> {
-    app.press("label:Review")?;
+    app.press_ready("label:Review")?;
     app.wait_for("text:本周")?;
     app.press_ready("text:本周")?;
     app.wait_for("id:extension-action-open-finance")?;

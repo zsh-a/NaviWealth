@@ -26,29 +26,29 @@ fn pick(app: &mut Headless, package: Value) {
     });
 }
 fn manager(app: &mut Headless) -> Result<(), String> {
-    app.press("label:Settings")?;
+    app.press_ready("label:Settings")?;
     app.scroll("text:Connections", nsh_core::geometry::Points(500.0))?;
-    app.press("text:Extensions")
+    app.press_ready("text:Extensions")
 }
 fn detail(app: &mut Headless) -> Result<(), String> {
     manager(app)?;
-    app.press("text:Versioned")
+    app.press_ready("text:Versioned")
 }
 fn home(app: &mut Headless) -> Result<(), String> {
     for _ in 0..3 {
-        app.press("label:Back")?;
+        app.press_ready("label:Back")?;
     }
     Ok(())
 }
 fn install_v1(app: &mut Headless) -> Result<(), String> {
     manager(app)?;
     pick(app, v1());
-    app.press("Import from file")?;
+    app.press_ready("Import from file")?;
     app.wait_for("text:Review extension")?;
-    app.press("Install and enable")?;
+    app.press_ready("Install and enable")?;
     app.wait_for("text:Versioned")?;
-    app.press("label:Back")?;
-    app.press("label:Back")?;
+    app.press_ready("label:Back")?;
+    app.press_ready("label:Back")?;
     app.wait_for("text:Version one")
 }
 fn version(db: &rusqlite::Connection, id: &str) -> String {
@@ -88,7 +88,7 @@ fn storage(db: &rusqlite::Connection) -> String {
 }
 fn update_review(app: &mut Headless, package: Value) -> Result<(), String> {
     pick(app, package);
-    app.press("Update from file")?;
+    app.press_ready("Update from file")?;
     app.wait_for("text:Review update")
 }
 
@@ -100,7 +100,7 @@ fn update_and_rollback_preserve_current_grants_data_and_revision_identity() -> R
     let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
     assert_eq!(storage(&db), r#"{"kept":7}"#);
     detail(&mut app)?;
-    app.press("text:Read CNY transactions (recent days only)")?;
+    app.press_ready("text:Read CNY transactions (recent days only)")?;
     assert_eq!(granted(&db, "versioned", "read-finance"), Some(false));
 
     update_review(&mut app, v2())?;
@@ -111,7 +111,7 @@ fn update_and_rollback_preserve_current_grants_data_and_revision_identity() -> R
     assert_eq!(version(&db, "versioned"), "1.0.0");
     assert_eq!(storage(&db), r#"{"kept":7}"#);
     assert!(archive(&db).is_empty());
-    app.press("Apply update")?;
+    app.press_ready("Apply update")?;
     app.wait_for("text:v2.0.0 · Local package")?;
     assert_eq!(version(&db, "versioned"), "2.0.0");
     assert_eq!(archive(&db), ["1.0.0"]);
@@ -123,10 +123,10 @@ fn update_and_rollback_preserve_current_grants_data_and_revision_identity() -> R
     assert!(!app.shows("text:Version one"));
 
     detail(&mut app)?;
-    app.press("Rollback to v1.0.0")?;
+    app.press_ready("Rollback to v1.0.0")?;
     app.wait_for("text:Review rollback")?;
     app.wait_for("text:New permissions")?;
-    app.press("Apply rollback")?;
+    app.press_ready("Apply rollback")?;
     app.wait_for("text:v1.0.0 · Local package")?;
     assert_eq!(archive(&db), ["2.0.0"]);
     assert_eq!(granted(&db, "versioned", "read-finance"), Some(false));
@@ -137,10 +137,10 @@ fn update_and_rollback_preserve_current_grants_data_and_revision_identity() -> R
     );
     assert_eq!(granted(&db, "versioned", "write-events"), None);
 
-    app.press("Rollback to v2.0.0")?;
+    app.press_ready("Rollback to v2.0.0")?;
     app.wait_for("text:Review rollback")?;
-    app.press("text:Add own event records (only when tapped)")?;
-    app.press("Apply rollback")?;
+    app.press_ready("text:Add own event records (only when tapped)")?;
+    app.press_ready("Apply rollback")?;
     app.wait_for("text:v2.0.0 · Local package")?;
     assert_eq!(
         granted(&db, "versioned", "write-events"),
@@ -149,7 +149,7 @@ fn update_and_rollback_preserve_current_grants_data_and_revision_identity() -> R
     );
     home(&mut app)?;
     app.wait_for("text:Version two 7")?;
-    app.press("text:Version marker")?;
+    app.press_ready("text:Version marker")?;
     app.wait_for("text:Logged · Version marker")?;
     assert_eq!(
         db.query_row(
@@ -167,25 +167,25 @@ fn update_and_rollback_preserve_current_grants_data_and_revision_identity() -> R
     incompatible["manifest"]["record_kinds"][0]["value"] =
         json!({"type":"quantity","unit":"pieces","step":1});
     pick(&mut app, incompatible);
-    app.press("Update from file")?;
+    app.press_ready("Update from file")?;
     app.wait_for("text:record kind conflicts with retained data")?;
     let mut legacy = v2();
     legacy["manifest"]["version"] = json!("3.0.0");
     legacy["script"] = json!("function today() { return {}; }");
     pick(&mut app, legacy);
-    app.press("Update from file")?;
+    app.press_ready("Update from file")?;
     app.wait_for("text:extension contract check failed")?;
     let mut broken = v2();
     broken["manifest"]["version"] = json!("3.0.0");
     broken["script"] = json!("function handle() { throw new Error('sample failed'); }");
     pick(&mut app, broken);
-    app.press("Update from file")?;
+    app.press_ready("Update from file")?;
     app.wait_for("text:extension contract check failed")?;
     pick(&mut app, v2());
-    app.press("Update from file")?;
+    app.press_ready("Update from file")?;
     app.wait_for("text:This version is already active")?;
     pick(&mut app, v1());
-    app.press("Update from file")?;
+    app.press_ready("Update from file")?;
     app.wait_for("text:This version is already in history; use rollback")?;
     assert_eq!(version(&db, "versioned"), "2.0.0");
     assert_eq!(archive(&db), ["1.0.0"]);
@@ -210,12 +210,12 @@ fn stale_or_failed_transaction_leaves_running_version_and_disabled_update_stays_
         [],
     )
     .unwrap();
-    app.press("Apply update")?;
+    app.press_ready("Apply update")?;
     app.wait_for("text:Extension changed; review again")?;
     assert_eq!(version(&db, "versioned"), "1.0.0");
     assert_eq!(granted(&db, "versioned", "read-finance"), Some(false));
     assert!(archive(&db).is_empty());
-    app.press("Cancel")?;
+    app.press_ready("Cancel")?;
     // Restore the fixture's injected decision before exercising the DB error.
     db.execute(
         "UPDATE ext_grants SET granted=1 WHERE ext='versioned' AND permission='read-finance'",
@@ -224,21 +224,21 @@ fn stale_or_failed_transaction_leaves_running_version_and_disabled_update_stays_
     .unwrap();
     update_review(&mut app, v2())?;
     db.execute_batch("CREATE TRIGGER reject_archive BEFORE INSERT ON ext_versions WHEN NEW.ext='versioned' BEGIN SELECT RAISE(ABORT,'version archive denied'); END;").unwrap();
-    app.press("Apply update")?;
+    app.press_ready("Apply update")?;
     app.wait_for("text:/version archive denied/")?;
     assert_eq!(version(&db, "versioned"), "1.0.0");
     assert!(archive(&db).is_empty());
-    app.press("Cancel")?;
+    app.press_ready("Cancel")?;
     db.execute_batch("DROP TRIGGER reject_archive").unwrap();
     home(&mut app)?;
     app.wait_for("text:Version one")?;
     assert!(!app.shows("text:Version two 7"));
 
     detail(&mut app)?;
-    app.press("Disable")?;
+    app.press_ready("Disable")?;
     app.wait_for("text:Disabled")?;
     update_review(&mut app, v2())?;
-    app.press("Apply update")?;
+    app.press_ready("Apply update")?;
     app.wait_for("text:v2.0.0 · Local package")?;
     assert!(
         !db.query_row(
@@ -249,7 +249,7 @@ fn stale_or_failed_transaction_leaves_running_version_and_disabled_update_stays_
         .unwrap()
     );
     assert_eq!(archive(&db), ["1.0.0"]);
-    app.press("Enable")?;
+    app.press_ready("Enable")?;
     app.wait_for("text:Running")?;
     home(&mut app)?;
     app.wait_for("text:Version two 7")?;
@@ -287,13 +287,13 @@ fn newer_bundled_events_requires_review_and_does_not_grant_health_implicitly() -
     .unwrap();
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
     manager(&mut app)?;
-    app.press("text:通用事件")?;
-    app.press("Review built-in update")?;
+    app.press_ready("text:通用事件")?;
+    app.press_ready("Review built-in update")?;
     app.wait_for("text:Review update")?;
     app.wait_for("text:Read health summary")?;
     app.wait_for("text:Keep revoked")?;
     assert_eq!(version(&db, "events"), "1.0.0");
-    app.press("Apply update")?;
+    app.press_ready("Apply update")?;
     app.wait_for("text:v1.2.0 · Local package")?;
     assert_eq!(granted(&db, "events", "write-events"), Some(false));
     assert_eq!(granted(&db, "events", "read-health"), Some(false));
@@ -322,10 +322,10 @@ fn typed_schema_migration_is_atomic_with_package_update_and_kept_on_uninstall() 
     }]});
     manager(&mut app)?;
     pick(&mut app, first.clone());
-    app.press("Import from file")?;
+    app.press_ready("Import from file")?;
     app.wait_for("text:Review extension")?;
     app.wait_for("text:Private tables")?;
-    app.press("Install and enable")?;
+    app.press_ready("Install and enable")?;
     app.wait_for("text:Versioned")?;
     let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
     let read = || -> PrivateDatabase {
@@ -360,14 +360,14 @@ fn typed_schema_migration_is_atomic_with_package_update_and_kept_on_uninstall() 
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
     manager(&mut app)?;
     pick(&mut app, first.clone());
-    app.press("Import replacement")?;
+    app.press_ready("Import replacement")?;
     app.wait_for("text:Review extension")?;
     assert_eq!(read(), initial);
-    app.press("Install and enable")?;
+    app.press_ready("Install and enable")?;
     app.wait_for("text:Versioned")?;
     assert_eq!(read(), initial);
     assert_eq!(granted(&db, "versioned", "read-finance"), Some(false));
-    app.press("text:Versioned")?;
+    app.press_ready("text:Versioned")?;
     let mut second = first.clone();
     second["manifest"]["version"] = json!("2.0.0");
     second["manifest"]["private_data"] = json!({"version":2,"tables":[{
@@ -379,19 +379,19 @@ fn typed_schema_migration_is_atomic_with_package_update_and_kept_on_uninstall() 
     update_review(&mut app, second.clone())?;
     assert_eq!(read(), initial);
     db.execute_batch("CREATE TRIGGER reject_typed_archive BEFORE INSERT ON ext_versions WHEN NEW.ext='versioned' BEGIN SELECT RAISE(ABORT,'typed archive denied'); END;").unwrap();
-    app.press("Apply update")?;
+    app.press_ready("Apply update")?;
     app.wait_for("text:/typed archive denied/")?;
     assert_eq!(read(), initial);
     assert_eq!(version(&db, "versioned"), "1.0.0");
-    app.press("Cancel")?;
+    app.press_ready("Cancel")?;
     db.execute_batch("DROP TRIGGER reject_typed_archive")
         .unwrap();
     update_review(&mut app, second.clone())?;
-    app.press("Apply update")?;
+    app.press_ready("Apply update")?;
     app.wait_for("text:v2.0.0 · Local package")?;
     assert_eq!(read(), migrated);
     assert_eq!(archive(&db), ["1.0.0"]);
-    app.press("Rollback to v1.0.0")?;
+    app.press_ready("Rollback to v1.0.0")?;
     // Schema downgrade is refused before an actionable rollback review.
     app.wait_for("text:private schema downgrade is not supported")?;
     assert_eq!(read(), migrated);
@@ -401,22 +401,22 @@ fn typed_schema_migration_is_atomic_with_package_update_and_kept_on_uninstall() 
         nsh_core::geometry::Points(1000.0),
     )?;
     app.on_dialog(|_| nsh_testing::DialogAnswer::Press("Uninstall and keep data".into()));
-    app.press("Uninstall extension")?;
+    app.press_ready("Uninstall extension")?;
     app.wait_for("Import from file")?;
     assert_eq!(read(), migrated);
     pick(&mut app, second);
-    app.press("Import from file")?;
+    app.press_ready("Import from file")?;
     app.wait_for("text:Review extension")?;
-    app.press("Install and enable")?;
+    app.press_ready("Install and enable")?;
     app.wait_for("text:Versioned")?;
     assert_eq!(read(), migrated);
-    app.press("text:Versioned")?;
+    app.press_ready("text:Versioned")?;
     app.scroll(
         "text:Compatibility and tests",
         nsh_core::geometry::Points(1000.0),
     )?;
     app.on_dialog(|_| nsh_testing::DialogAnswer::Press("Uninstall and delete data".into()));
-    app.press("Uninstall extension")?;
+    app.press_ready("Uninstall extension")?;
     app.wait_for("Import from file")?;
     assert_eq!(
         db.query_row(
@@ -447,10 +447,10 @@ fn exact_service_pair_remains_dormant_across_incompatible_provider_revision() ->
     const PUBLISH: &str = "text:/^Publish declared read-only services/";
     manager(&mut app)?;
     pick(&mut app, package("1.0.0", 1));
-    app.press("Import from file")?;
+    app.press_ready("Import from file")?;
     app.wait_for("text:Review extension")?;
-    app.press(PUBLISH)?;
-    app.press("Install and enable")?;
+    app.press_ready(PUBLISH)?;
+    app.press_ready("Install and enable")?;
     app.wait_for("id:extension-service-versioned")?;
     let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
     assert_eq!(
@@ -458,59 +458,59 @@ fn exact_service_pair_remains_dormant_across_incompatible_provider_revision() ->
         Some(true)
     );
     pick(&mut app, reader);
-    app.press("Import from file")?;
+    app.press_ready("Import from file")?;
     app.wait_for("text:Review extension")?;
-    app.press("text:Read from Versioned service")?;
-    app.press("Install and enable")?;
+    app.press_ready("text:Read from Versioned service")?;
+    app.press_ready("Install and enable")?;
     app.wait_for("id:extension-service-reader")?;
     let pair = || -> bool {
         db.query_row("SELECT granted FROM ext_pair_grants WHERE reader='service-reader' AND provider='service-versioned'",[],|r|r.get(0)).unwrap()
     };
     assert!(pair());
-    app.press("text:Service reader")?;
-    app.press("Open extension page")?;
+    app.press_ready("text:Service reader")?;
+    app.press_ready("Open extension page")?;
     app.wait_for("text:Service count 1")?;
-    app.press("label:Back")?;
-    app.press("label:Back")?;
-    app.press("text:Versioned service")?;
+    app.press_ready("label:Back")?;
+    app.press_ready("label:Back")?;
+    app.press_ready("text:Versioned service")?;
     update_review(&mut app, package("2.0.0", 2))?;
     app.wait_for("text:New permissions")?;
-    app.press("Apply update")?;
+    app.press_ready("Apply update")?;
     app.wait_for("text:v2.0.0 · Local package")?;
     assert_eq!(
         granted(&db, "service-versioned", "publish-services"),
         Some(false)
     );
     assert!(pair());
-    app.press(PUBLISH)?;
+    app.press_ready(PUBLISH)?;
     assert_eq!(
         granted(&db, "service-versioned", "publish-services"),
         Some(true)
     );
-    app.press("label:Back")?;
-    app.press("text:Service reader")?;
+    app.press_ready("label:Back")?;
+    app.press_ready("text:Service reader")?;
     app.wait_for("text:Service contract or version unavailable")?;
     assert!(!app.shows("Open extension page"));
-    app.press("label:Back")?;
-    app.press("text:Versioned service")?;
+    app.press_ready("label:Back")?;
+    app.press_ready("text:Versioned service")?;
     app.scroll(
         "text:Compatibility and tests",
         nsh_core::geometry::Points(600.0),
     )?;
-    app.press("Rollback to v1.0.0")?;
+    app.press_ready("Rollback to v1.0.0")?;
     app.wait_for("text:Review rollback")?;
     app.wait_for("text:New permissions")?;
-    app.press(PUBLISH)?;
-    app.press("Apply rollback")?;
+    app.press_ready(PUBLISH)?;
+    app.press_ready("Apply rollback")?;
     app.wait_for("text:v1.0.0 · Local package")?;
     assert!(pair());
     assert_eq!(
         granted(&db, "service-versioned", "publish-services"),
         Some(true)
     );
-    app.press("label:Back")?;
-    app.press("text:Service reader")?;
-    app.press("Open extension page")?;
+    app.press_ready("label:Back")?;
+    app.press_ready("text:Service reader")?;
+    app.press_ready("Open extension page")?;
     app.wait_for("text:Service count 1")?;
     Ok(())
 }
@@ -564,7 +564,7 @@ fn incompatible_builtin_requires_reviewed_replacement_and_fresh_grants() -> Resu
     .unwrap();
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
     manager(&mut app)?;
-    app.press("text:Review replacement")?;
+    app.press_ready("text:Review replacement")?;
     app.wait_for("text:Review extension")?;
     assert_eq!(
         db.query_row("SELECT body FROM ext_packages WHERE ext='subs'", [], |r| {
@@ -573,7 +573,7 @@ fn incompatible_builtin_requires_reviewed_replacement_and_fresh_grants() -> Resu
         .unwrap(),
         obsolete
     );
-    app.press("text:Cancel")?;
+    app.press_ready("text:Cancel")?;
     app.wait_for("text:Review replacement")?;
     assert_eq!(
         db.query_row(
@@ -584,9 +584,9 @@ fn incompatible_builtin_requires_reviewed_replacement_and_fresh_grants() -> Resu
         .unwrap(),
         1
     );
-    app.press("text:Review replacement")?;
+    app.press_ready("text:Review replacement")?;
     app.wait_for("text:Review extension")?;
-    app.press("text:Install and enable")?;
+    app.press_ready("text:Install and enable")?;
     app.wait_for_gone("text:Review replacement", GONE)?;
     let replaced: String = db
         .query_row("SELECT body FROM ext_packages WHERE ext='subs'", [], |r| {

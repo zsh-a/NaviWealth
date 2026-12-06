@@ -39,19 +39,13 @@ fn long_ago() -> jiff::civil::Date {
 
 fn action(app: &mut Headless, id: &str) -> Result<(), String> {
     let selector = format!("id:extension-action-{id}");
-    app.wait_until(&selector, GONE, |screen| {
-        screen.enabled(&selector).unwrap_or(false)
-    })?;
-    app.press(&selector)
+    app.press_ready(&selector)
 }
 
 fn current_finance(app: &mut Headless) -> Result<(), String> {
-    app.press("label:Review")?;
+    app.press_ready("label:Review")?;
     let selector = "label:期间: 本周";
-    app.wait_until(selector, GONE, |screen| {
-        screen.enabled(selector).unwrap_or(false)
-    })?;
-    app.press(selector)?;
+    app.press_ready(selector)?;
     app.wait_for("id:extension-action-open-finance")?;
     app.scroll(
         "id:extension-action-open-finance",
@@ -62,7 +56,7 @@ fn current_finance(app: &mut Headless) -> Result<(), String> {
 }
 
 fn history(app: &mut Headless) -> Result<(), String> {
-    app.press("label:Assets")?;
+    app.press_ready("label:Assets")?;
     action(app, "tool-asset-history")?;
     app.wait_for("text:资产估算历史")
 }
@@ -186,9 +180,9 @@ fn assets_explains_the_inspected_close_from_the_first_plotted_close() -> Result<
     app.wait_for("text:CNY −2.50")?;
     app.wait_for("text:CNY −10.00")?;
     app.wait_for("text:/^Correction · /")?;
-    app.press("查看 Correction")?;
+    app.press_ready("查看 Correction")?;
     app.wait_for("text:Balance adjustment")?;
-    app.press("text:Close")?;
+    app.press_ready("text:Close")?;
     app.wait_for_gone("task-sheet", GONE)?;
     app.wait_for("text:/^Correction · /")?;
     action(&mut app, "breakdown-back")?;
@@ -196,7 +190,7 @@ fn assets_explains_the_inspected_close_from_the_first_plotted_close() -> Result<
     let day = today().plus_days(-1).0;
     let selector = format!("查看 {day} 变化来源");
     app.wait_for(&selector)?;
-    app.press(&selector)?;
+    app.press_ready(&selector)?;
     app.wait_for("text:CNY 100.00 → CNY 97.50")?;
     app.wait_for("text:CNY −2.50")?;
     assert!(!app.shows("text:/^Correction · /"));
@@ -266,7 +260,7 @@ fn disjoint_missing_currency_ranges_open_their_own_dates() -> Result<(), String>
         app.wait_for(&format!("text:缺少 USD 汇率 · {span}"))?;
         action(&mut app, &format!("history-gap-{index}"))?;
         app.wait_for(&format!("text:缺少汇率 · {span}"))?;
-        app.press("label:Back")?;
+        app.press_ready("label:Back")?;
         app.wait_for("text:资产估算历史")?;
     }
     Ok(())
@@ -328,10 +322,10 @@ fn account_history_keeps_matched_checks_and_original_adjustments_after_backfills
         )
         .unwrap();
     });
-    app.press("label:Assets")?;
+    app.press_ready("label:Assets")?;
     app.wait_for("text:Card")?;
     app.scroll("text:Card", nsh_core::geometry::Points(300.0))?;
-    app.press("text:Card")?;
+    app.press_ready("text:Card")?;
     app.wait_for("text:账户详情")?;
     app.wait_for("text:CNY 145.00")?;
     app.wait_for("text:核对时相符")?;
@@ -340,7 +334,7 @@ fn account_history_keeps_matched_checks_and_original_adjustments_after_backfills
     action(&mut app, "account-check-correction-0")?;
     app.wait_for("text:Balance adjustment")?;
     app.wait_for("label:Revoke balance entry")?;
-    app.press("text:Close")?;
+    app.press_ready("text:Close")?;
     app.wait_for_gone("task-sheet", GONE)?;
     app.wait_for("text:核对时相符")?;
     Ok(())

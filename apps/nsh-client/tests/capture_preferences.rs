@@ -24,11 +24,11 @@ fn defaults_and_permissions_for_another_model_keep_unsent_text_local() -> Result
             settings[0].1 = value.to_string();
         }
         let (mut app, _) = start(settings, None);
-        app.press("label:Conversation")?;
-        app.type_text("label:Message", "my lunch")?;
+        app.press_ready("label:Conversation")?;
+        app.type_ready("label:Message", "my lunch")?;
         app.wait(Duration::from_millis(850))?;
         assert!(model.requests().is_empty());
-        app.press("label:Send message")?;
+        app.press_ready("label:Send message")?;
         wait_card(&mut app)?;
         let requests = model.requests();
         let system = requests[0]["messages"][0]["content"].as_str().unwrap();
@@ -54,15 +54,15 @@ fn legacy_preview_permissions_never_send_unsent_conversation_text() -> Result<()
     settings[0].1 = value.to_string();
     let (mut app, _) = start(settings, None);
     picks_a_photo(&mut app);
-    app.press("label:Conversation")?;
-    app.press("label:Add to conversation")?;
-    app.press("text:Add photos")?;
+    app.press_ready("label:Conversation")?;
+    app.press_ready("label:Add to conversation")?;
+    app.press_ready("text:Add photos")?;
     app.wait_for("label:Remove photo")?;
-    app.type_text("label:Message", "usual breakfast")?;
+    app.type_ready("label:Message", "usual breakfast")?;
     app.wait(Duration::from_millis(850))?;
     assert!(model.requests().is_empty());
-    app.press("label:Back")?;
-    app.press("label:Conversation")?;
+    app.press_ready("label:Back")?;
+    app.press_ready("label:Conversation")?;
     assert_eq!(
         app.screen().input_text("label:Message")?,
         Some("usual breakfast")
@@ -75,12 +75,12 @@ fn legacy_preview_permissions_never_send_unsent_conversation_text() -> Result<()
 #[test]
 fn model_settings_keep_recent_context_and_strip_retired_preview_fields() -> Result<(), String> {
     let (mut app, storage) = start(preferences(true, true, "claude-opus-5-5"), None);
-    app.press("label:Settings")?;
-    app.press("label:/^Model account, /")?;
+    app.press_ready("label:Settings")?;
+    app.press_ready("label:/^Model account, /")?;
     app.wait_for("Use recent records and favorites")?;
     assert!(!app.shows("Preview as I type"));
     assert!(!app.shows("Preview model (optional)"));
-    app.press("Use recent records and favorites")?;
+    app.press_ready("Use recent records and favorites")?;
     let value: Value = serde_json::from_str(&storage.entries()["settings.v1"]).unwrap();
     let options = value["capture_options"]
         .as_object()
@@ -101,12 +101,12 @@ fn unsubmitted_text_survives_back_with_old_preference() -> Result<(), String> {
         json!({"live_text":true,"recent_context":true,"preview_model":"fast-preview"});
     settings[0].1 = value.to_string();
     let (mut app, _) = start(settings, None);
-    app.press("label:Conversation")?;
-    app.type_text("label:Message", "private lunch")?;
-    app.press("label:Back")?;
+    app.press_ready("label:Conversation")?;
+    app.type_ready("label:Message", "private lunch")?;
+    app.press_ready("label:Back")?;
     app.wait(Duration::from_millis(850))?;
     assert!(model.requests().is_empty());
-    app.press("label:Conversation")?;
+    app.press_ready("label:Conversation")?;
     assert_eq!(
         app.screen().input_text("label:Message")?,
         Some("private lunch")

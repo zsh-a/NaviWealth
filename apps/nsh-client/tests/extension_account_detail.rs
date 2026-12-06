@@ -10,30 +10,27 @@ use navi_finance::{
 use nsh_core::geometry::Points;
 
 fn manager(app: &mut Headless) -> Result<(), String> {
-    app.press("label:Today")?;
-    app.press("label:Settings")?;
+    app.press_ready("label:Today")?;
+    app.press_ready("label:Settings")?;
     app.scroll("text:Connections", Points(500.0))?;
-    app.press("text:Extensions")
+    app.press_ready("text:Extensions")
 }
 
 fn choose_asset(app: &mut Headless) -> Result<(), String> {
     app.wait_for("id:extension-asset-overview")?;
-    app.press("text:资产概览")
+    app.press_ready("text:资产概览")
 }
 
 fn back_to_assets(app: &mut Headless) -> Result<(), String> {
     for _ in 0..3 {
-        app.press("label:Back")?;
+        app.press_ready("label:Back")?;
     }
-    app.press("label:Assets")
+    app.press_ready("label:Assets")
 }
 
 fn action(app: &mut Headless, action: &str) -> Result<(), String> {
     let selector = format!("id:extension-action-{action}");
-    app.wait_until(&selector, GONE, |screen| {
-        screen.enabled(&selector).unwrap_or(false)
-    })?;
-    app.press(&selector)
+    app.press_ready(&selector)
 }
 
 fn seed(dir: &Path) -> rusqlite::Connection {
@@ -131,30 +128,30 @@ fn generated_account_detail_scopes_history_and_reuses_native_tasks() -> Result<(
             ImageData::new(child.clone()),
         )]
     });
-    app.press("Import from file")?;
+    app.press_ready("Import from file")?;
     app.wait_for("text:Review extension")?;
-    app.press("Install and enable")?;
+    app.press_ready("Install and enable")?;
     app.wait_for("id:extension-account-contributor")?;
-    app.press("text:Account contributor")?;
-    app.press("text:Read current portfolio (account balances and holdings)")?;
-    app.press("text:/^Read selected account details/")?;
-    app.press("label:Back")?;
+    app.press_ready("text:Account contributor")?;
+    app.press_ready("text:Read current portfolio (account balances and holdings)")?;
+    app.press_ready("text:/^Read selected account details/")?;
+    app.press_ready("label:Back")?;
     choose_asset(&mut app)?;
     assert!(db.query_row("SELECT granted FROM ext_grants WHERE ext='asset-overview' AND permission='read-account-details'",[],|r|r.get::<_,bool>(0)).unwrap());
-    app.press("text:/^Read selected account details/")?;
+    app.press_ready("text:/^Read selected account details/")?;
     back_to_assets(&mut app)?;
     app.wait_for("text:CNY 1,493.00")?;
     app.scroll("text:账户", Points(400.0))?;
-    app.press("Checking")?;
+    app.press_ready("Checking")?;
     // A revoked scope cannot expose the old native details as a bypass.
     app.wait_for("id:provider-unavailable")?;
-    app.press("label:Back")?;
+    app.press_ready("label:Back")?;
     manager(&mut app)?;
     choose_asset(&mut app)?;
-    app.press("text:/^Read selected account details/")?;
+    app.press_ready("text:/^Read selected account details/")?;
     back_to_assets(&mut app)?;
     app.wait_for("Checking")?;
-    app.press("Checking")?;
+    app.press_ready("Checking")?;
     app.wait_for("text:账户详情")?;
     app.wait_for("text:CNY 993.00")?;
     app.wait_for("text:Account contribution 资产:Checking")?;
@@ -167,28 +164,28 @@ fn generated_account_detail_scopes_history_and_reuses_native_tasks() -> Result<(
     action(&mut app, "account-checks-prev")?;
     action(&mut app, "account-check-correction-0")?;
     app.wait_for("id:task-header >> label:Revoke balance entry")?;
-    app.press("Close")?;
+    app.press_ready("Close")?;
     app.wait_for("text:账户详情")?;
     action(&mut app, "account-check-balance")?;
     app.wait_for("label:Actual balance")?;
-    app.press("Cancel")?;
+    app.press_ready("Cancel")?;
     app.wait_for_gone("task-sheet", GONE)?;
     app.wait_for("text:账户详情")?;
     assert_eq!(repository::balance_checks(&db).unwrap().len(), 9);
     action(&mut app, "account-check-balance")?;
     app.wait_for("label:Actual balance")?;
-    app.type_text("label:Actual balance", "1000")?;
-    app.press("Review difference")?;
+    app.type_ready("label:Actual balance", "1000")?;
+    app.press_ready("Review difference")?;
     assert_eq!(repository::balance_checks(&db).unwrap().len(), 9);
-    app.press("Confirm balance")?;
+    app.press_ready("Confirm balance")?;
     app.wait_for_gone("task-sheet", GONE)?;
     app.wait_for("text:CNY 1,000.00")?;
     assert_eq!(repository::balance_checks(&db).unwrap().len(), 10);
     action(&mut app, "account-edit-account")?;
     app.wait_for("label:Account name")?;
-    app.clear("label:Account name")?;
-    app.type_text("label:Account name", "Travel checking")?;
-    app.press("Save changes")?;
+    app.clear_ready("label:Account name")?;
+    app.type_ready("label:Account name", "Travel checking")?;
+    app.press_ready("Save changes")?;
     app.wait_for_gone("task-sheet", GONE)?;
     app.wait_for("text:Account contribution 资产:Travel checking")?;
     app.wait_for("text:CNY 1,000.00")?;
@@ -203,9 +200,9 @@ fn generated_account_detail_scopes_history_and_reuses_native_tasks() -> Result<(
         app.screen().input_text("label:Message")?,
         Some("Travel checking ")
     );
-    app.press("label:Back")?;
+    app.press_ready("label:Back")?;
     app.wait_for("text:Account contribution 资产:Travel checking")?;
-    app.press("label:Back")?;
+    app.press_ready("label:Back")?;
     app.wait_for("Travel checking")?;
     assert!(!app.shows("Account contribution 资产:Travel checking"));
     Ok(())

@@ -34,8 +34,7 @@ fn start_fixed(
     (app, storage)
 }
 fn ready(app: &mut Headless, selector: &str) -> Result<(), String> {
-    app.wait_until(selector, GONE, |s| s.enabled(selector).unwrap_or(false))?;
-    app.press(selector)
+    app.press_ready(selector)
 }
 fn action(app: &mut Headless, id: &str) -> Result<(), String> {
     ready(app, &format!("id:extension-action-{id}"))
@@ -95,11 +94,11 @@ fn estimated_history_exact_review_comparison_all_dates() -> Result<(), String> {
     )
     .unwrap();
     let (mut app, _) = start_fixed(dir.path(), Vec::new());
-    app.press("label:Assets")?;
+    app.press_ready("label:Assets")?;
     action(&mut app, "tool-asset-history")?;
     app.wait_for("text:资产估算历史")?;
-    app.press("label:Back")?;
-    app.press("label:Review")?;
+    app.press_ready("label:Back")?;
+    app.press_ready("label:Review")?;
     ready(&mut app, "label:期间: 本周")?;
     app.wait_for("text:本周 · 2026-11-30 — 2026-12-05 · 进行中")?;
     app.scroll("id:extension-action-open-finance", Points(300.0))?;
@@ -118,11 +117,11 @@ fn estimated_history_exact_review_comparison_all_dates() -> Result<(), String> {
     app.wait_for("id:extension-action-history-points-prev")?;
     action(&mut app, "history-gap-0")?;
     app.wait_for("text:2026-11-01 — 2026-11-14")?;
-    app.press("label:Back")?;
+    app.press_ready("label:Back")?;
     ready(&mut app, "label:期间: 今年以来")?;
     app.wait_for("text:2025-12-31 — 2026-12-05")?;
     assert!(!app.shows("id:extension-action-history-native"));
-    app.press("label:Back")?;
+    app.press_ready("label:Back")?;
     app.wait_for("text:财务详情")?;
     Ok(())
 }
@@ -166,17 +165,17 @@ fn archived_accounts_and_closed_holdings_follow_selected_assets_provider() -> Re
         }
     }
     let (mut app, _) = start_fixed(dir.path(), Vec::new());
-    app.press("label:Assets")?;
+    app.press_ready("label:Assets")?;
     action(&mut app, "tool-archived-accounts")?;
     app.wait_for("text:Archived 0")?;
     action(&mut app, "archive-next")?;
     app.wait_for("text:Archived 8")?;
-    app.press("Archived 8")?;
+    app.press_ready("Archived 8")?;
     action(&mut app, "account-edit-account")?;
     app.wait_for("Reactivate account")?;
-    app.press("Reactivate account")?;
+    app.press_ready("Reactivate account")?;
     app.wait_for("id:extension-action-account-edit-account")?;
-    app.press("label:Back")?;
+    app.press_ready("label:Back")?;
     app.wait_for_gone("text:Archived 8", GONE)?;
     assert!(
         !repository::archived_accounts(&db)
@@ -184,16 +183,16 @@ fn archived_accounts_and_closed_holdings_follow_selected_assets_provider() -> Re
             .iter()
             .any(|a| a.name() == "Archived 8")
     );
-    app.press("label:Back")?;
+    app.press_ready("label:Back")?;
     action(&mut app, "tool-closed-holdings")?;
     app.wait_for("text:Closed 8")?;
     action(&mut app, "archive-next")?;
     app.wait_for("text:Closed 0")?;
-    app.press("Closed 0")?;
+    app.press_ready("Closed 0")?;
     app.wait_for("id:extension-action-holding-record")?;
-    app.press("label:Back")?;
+    app.press_ready("label:Back")?;
     app.wait_for("text:Closed 0")?;
     assert!(!app.shows("id:extension-action-archive-native"));
-    app.press("label:Back")?;
+    app.press_ready("label:Back")?;
     Ok(())
 }

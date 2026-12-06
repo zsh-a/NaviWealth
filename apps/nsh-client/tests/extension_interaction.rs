@@ -22,11 +22,11 @@ fn buttons_in_sample_previews_are_inert_and_live_actions_update_their_view() -> 
             ImageData::new(package.clone()),
         )]
     });
-    app.press("label:Today")?;
-    app.press("label:Settings")?;
+    app.press_ready("label:Today")?;
+    app.press_ready("label:Settings")?;
     app.scroll("text:Connections", nsh_core::geometry::Points(500.0))?;
-    app.press("text:Extensions")?;
-    app.press("Import from file")?;
+    app.press_ready("text:Extensions")?;
+    app.press_ready("Import from file")?;
     app.wait_for("text:Review extension")?;
     app.wait_for("id:extension-action-add")?;
     assert!(!app.screen().enabled("id:extension-action-add")?);
@@ -40,9 +40,9 @@ fn buttons_in_sample_previews_are_inert_and_live_actions_update_their_view() -> 
         .unwrap(),
         0
     );
-    app.press("Install and enable")?;
+    app.press_ready("Install and enable")?;
     app.wait_for("id:extension-fixture-action")?;
-    app.press("text:Action fixture")?;
+    app.press_ready("text:Action fixture")?;
     app.wait_for("text:Action count 0")?;
     assert!(app.screen().enabled("id:extension-action-add")?);
     app.press_ready("id:extension-action-add")?;
@@ -58,7 +58,7 @@ fn buttons_in_sample_previews_are_inert_and_live_actions_update_their_view() -> 
         serde_json::from_str::<Value>(&stored).unwrap(),
         json!({"count":2})
     );
-    app.press("Disable")?;
+    app.press_ready("Disable")?;
     app.wait_for_gone("id:extension-action-add", GONE)?;
     Ok(())
 }

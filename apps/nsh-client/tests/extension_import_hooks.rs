@@ -54,27 +54,27 @@ fn csv(payee: &str, amount: &str) -> String {
 }
 
 fn extensions(app: &mut Headless) -> Result<(), String> {
-    app.press("label:Today")?;
-    app.press("label:Settings")?;
+    app.press_ready("label:Today")?;
+    app.press_ready("label:Settings")?;
     app.scroll("text:Connections", nsh_core::geometry::Points(500.0))?;
-    app.press("text:Extensions")?;
+    app.press_ready("text:Extensions")?;
     Ok(())
 }
 
 fn open_import(app: &mut Headless, payee: &str, amount: &str) -> Result<(), String> {
     pick(app, "new.csv", csv(payee, amount).as_bytes());
-    app.press("label:Records")?;
+    app.press_ready("label:Records")?;
     app.wait_for("text:导入账单")?;
-    app.press("text:导入账单")?;
+    app.press_ready("text:导入账单")?;
     app.wait_for("Choose statement file")?;
-    app.press("Choose statement file")?;
+    app.press_ready("Choose statement file")?;
     app.wait_for("text:/^new.csv · /")?;
     Ok(())
 }
 fn commit(app: &mut Headless) -> Result<(), String> {
-    app.press("id:import-summary >> text:Import 1")?;
+    app.press_ready("id:import-summary >> text:Import 1")?;
     app.wait_for("task-sheet >> text:Import 1?")?;
-    app.press("task-sheet >> text:Confirm import")?;
+    app.press_ready("task-sheet >> text:Confirm import")?;
     app.wait_for("1 records saved")?;
     Ok(())
 }
@@ -118,10 +118,10 @@ fn subscription_hook_only_after_commit_undo_clears_and_restart_does_not_replay()
         .unwrap()
     );
     extensions(&mut app)?;
-    app.press("text:订阅追踪")?;
-    app.press("text:Check committed statement imports")?;
+    app.press_ready("text:订阅追踪")?;
+    app.press_ready("text:Check committed statement imports")?;
     for _ in 0..3 {
-        app.press("label:Back")?;
+        app.press_ready("label:Back")?;
     }
     open_import(&mut app, "Apple Music", "11.00")?;
     app.wait_for("id:import-summary >> text:Selected 1")?;
@@ -130,14 +130,14 @@ fn subscription_hook_only_after_commit_undo_clears_and_restart_does_not_replay()
     commit(&mut app)?;
     // The exact same source may be imported again after Undo, but the first
     // receipt and any delayed result cannot become a suggestion for it.
-    app.press("Undo import")?;
+    app.press_ready("Undo import")?;
     app.wait_for("label:Records")?;
     assert_eq!(pending(&db), 0);
     assert_eq!(repository::transactions(&db).unwrap().len(), 2);
     open_import(&mut app, "Apple Music", "11.00")?;
     commit(&mut app)?;
-    app.press("Done")?;
-    app.press("label:Today")?;
+    app.press_ready("Done")?;
+    app.press_ready("label:Today")?;
     app.wait_for("text:Apple Music 换了扣款账户？")?;
     assert_eq!(pending(&db), 1);
     assert_eq!(private(&db), json!({}));
@@ -159,7 +159,7 @@ fn subscription_hook_only_after_commit_undo_clears_and_restart_does_not_replay()
         "text:Apple Music 换了扣款账户？",
         nsh_core::geometry::Points(400.0),
     )?;
-    app.press(&format!("id:extension-hook-subs-{receipt} >> text:Update"))?;
+    app.press_ready(&format!("id:extension-hook-subs-{receipt} >> text:Update"))?;
     assert_eq!(pending(&db), 0, "private update failed: {:?}", private(&db));
     app.wait_for_gone("text:Apple Music 换了扣款账户？", GONE)?;
     assert_eq!(pending(&db), 0);
@@ -188,24 +188,24 @@ fn revoked_import_hook_removes_pending_proposal_and_regrant_does_not_replay() ->
     seed(&db);
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
     extensions(&mut app)?;
-    app.press("text:订阅追踪")?;
-    app.press("text:Check committed statement imports")?;
+    app.press_ready("text:订阅追踪")?;
+    app.press_ready("text:Check committed statement imports")?;
     for _ in 0..3 {
-        app.press("label:Back")?;
+        app.press_ready("label:Back")?;
     }
     open_import(&mut app, "Apple Music", "11.00")?;
     commit(&mut app)?;
-    app.press("Done")?;
-    app.press("label:Today")?;
+    app.press_ready("Done")?;
+    app.press_ready("label:Today")?;
     app.wait_for("text:Apple Music 换了扣款账户？")?;
     assert_eq!(pending(&db), 1);
     extensions(&mut app)?;
-    app.press("text:订阅追踪")?;
-    app.press("text:Check committed statement imports")?;
+    app.press_ready("text:订阅追踪")?;
+    app.press_ready("text:Check committed statement imports")?;
     assert_eq!(pending(&db), 0);
-    app.press("text:Check committed statement imports")?;
+    app.press_ready("text:Check committed statement imports")?;
     for _ in 0..3 {
-        app.press("label:Back")?;
+        app.press_ready("label:Back")?;
     }
     app.wait_for_gone("text:Apple Music 换了扣款账户？", GONE)?;
     assert_eq!(hook_runs(&db), 1);
@@ -230,17 +230,17 @@ fn enrichment_is_explicit_durable_draft_edit_and_preserves_exact_source() -> Res
         include_bytes!("../../../crates/navi-extensions/examples/merchant-rules.nwx"),
     );
     extensions(&mut app)?;
-    app.press("Import from file")?;
+    app.press_ready("Import from file")?;
     app.wait_for("text:Review extension")?;
     app.wait_for("text:Passed")?;
-    app.press("text:Suggest merchants and categories for statement rows")?;
-    app.press("Install and enable")?;
+    app.press_ready("text:Suggest merchants and categories for statement rows")?;
+    app.press_ready("Install and enable")?;
     app.wait_for("id:extension-merchant-rules")?;
-    app.press("label:Back")?;
-    app.press("label:Back")?;
+    app.press_ready("label:Back")?;
+    app.press_ready("label:Back")?;
     open_import(&mut app, "FRESH MARKET #0457", "82.50")?;
-    app.press("label:Review FRESH MARKET #0457")?;
-    app.press("text:Get extension suggestions")?;
+    app.press_ready("label:Review FRESH MARKET #0457")?;
+    app.press_ready("text:Get extension suggestions")?;
     app.wait_for("text:Merchant → Fresh Market")?;
     assert!(repository::transactions(&db).unwrap().is_empty());
     assert!(
@@ -250,15 +250,15 @@ fn enrichment_is_explicit_durable_draft_edit_and_preserves_exact_source() -> Res
             .payee_overrides
             .is_empty()
     );
-    app.press("text:Apply suggestion")?;
+    app.press_ready("text:Apply suggestion")?;
     let draft = store::active(&db).unwrap().unwrap();
     assert_eq!(draft.payee_overrides.get(&0).unwrap(), "Fresh Market");
     assert!(repository::transactions(&db).unwrap().is_empty());
     drop(app);
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
-    app.press("label:Records")?;
+    app.press_ready("label:Records")?;
     app.wait_for("text:导入账单")?;
-    app.press("text:导入账单")?;
+    app.press_ready("text:导入账单")?;
     app.wait_for("label:Review Fresh Market")?;
     assert_eq!(store::active(&db).unwrap().unwrap(), draft);
     commit(&mut app)?;

@@ -80,8 +80,8 @@ fn expense_income_and_transfer_share_one_balanced_persistent_journal() -> Result
     app.press_ready("text:Employer")?;
     app.press_ready("text:Edit")?;
     app.wait_for("label:Amount")?;
-    app.clear("label:Amount")?;
-    app.type_text("label:Amount", "100.00")?;
+    app.clear_ready("label:Amount")?;
+    app.type_ready("label:Amount", "100.00")?;
     app.press_ready("Save transaction")?;
     app.wait_for_gone("Save transaction", GONE)?;
     let entries = stored(dir.path());
@@ -100,7 +100,7 @@ fn expense_income_and_transfer_share_one_balanced_persistent_journal() -> Result
     let balances = journal::balances(&entries);
     assert_eq!(balances[&Account::parse("资产:Cash").unwrap()], 4850);
     assert_eq!(balances[&Account::parse("负债:Card").unwrap()], 2000);
-    app.press("label:Records")?;
+    app.press_ready("label:Records")?;
     app.wait_for("text:净支出 CNY 31.50")?;
     app.wait_for("text:Tomato pasta")?;
     app.wait_for("text:Employer")?;
@@ -124,8 +124,8 @@ fn invalid_money_does_not_change_saved_record_and_cancel_discards_edits() -> Res
     let original = stored(dir.path());
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
     open_expense(&mut app)?;
-    app.clear("label:Amount")?;
-    app.type_text("label:Amount", "1.005")?;
+    app.clear_ready("label:Amount")?;
+    app.type_ready("label:Amount", "1.005")?;
     app.press_ready("Account")?;
     assert!(!app.shows("Add account"));
     app.press_ready("label:Cash, Asset account · CNY")?;
@@ -151,13 +151,13 @@ fn edited_date_is_reachable_from_calendar_and_delete_can_be_undone() -> Result<(
     app.press_ready("Date")?;
     app.press_ready("Yesterday")?;
     app.press_ready("text:/^Choose /")?;
-    app.clear("label:Amount")?;
-    app.type_text("label:Amount", "42.25")?;
+    app.clear_ready("label:Amount")?;
+    app.type_ready("label:Amount", "42.25")?;
     app.press_ready("Save transaction")?;
     app.wait_for_gone("Save transaction", GONE)?;
     assert!(!app.shows("text:Lunch shop"));
     assert_eq!(stored(dir.path())[0].at.date(), previous.0);
-    app.press("label:Records")?;
+    app.press_ready("label:Records")?;
     app.wait_for("text:Lunch shop")?;
     app.wait_for("text:记录日历")?;
     app.press_ready("text:记录日历")?;
@@ -206,8 +206,8 @@ fn delete_is_visible_above_the_keyboard_and_cancel_keeps_unsaved_changes() -> Re
     assert!(delete.bounds.origin.y.0 >= 0.0);
     assert!(delete.bounds.origin.y.0 + delete.bounds.size.height.0 <= 360.5);
     assert!(delete.bounds.size.height.0 >= 48.0);
-    app.clear("label:Amount")?;
-    app.type_text("label:Amount", "42.25")?;
+    app.clear_ready("label:Amount")?;
+    app.type_ready("label:Amount", "42.25")?;
     app.on_dialog(|dialog| {
         assert_eq!(dialog.title.as_deref(), Some("Delete this transaction?"));
         let summary = dialog.message.as_deref().unwrap();
@@ -308,8 +308,8 @@ fn failed_save_keeps_editor_open_and_retry_writes_exactly_once() -> Result<(), S
     let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
     db.execute_batch("CREATE TRIGGER reject_second_posting BEFORE INSERT ON finance_postings WHEN NEW.position = 1 BEGIN SELECT RAISE(ABORT, 'simulated full disk'); END;").unwrap();
     open_expense(&mut app)?;
-    app.clear("label:Amount")?;
-    app.type_text("label:Amount", "12.34")?;
+    app.clear_ready("label:Amount")?;
+    app.type_ready("label:Amount", "12.34")?;
     app.press_ready("Save transaction")?;
     app.wait_for("Could not save changes. Check device storage and try again.")?;
     assert!(app.shows("Save transaction"));

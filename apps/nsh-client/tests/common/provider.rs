@@ -356,8 +356,8 @@ pub fn settle() {
 }
 
 pub fn send(app: &mut Headless, text: &str) -> Result<(), String> {
-    app.type_text("label:Message", text)?;
-    app.press("label:Send message")
+    app.type_ready("label:Message", text)?;
+    app.press_ready("label:Send message")
 }
 
 /// Old fixture record shapes contain evidence owned by the host, not model tools.
@@ -374,8 +374,8 @@ pub fn propose(rows: Vec<Value>) -> Reply {
 }
 pub fn attach_photo(app: &mut Headless) -> Result<(), String> {
     picks_a_photo(app);
-    app.press("label:Add to conversation")?;
-    app.press("text:Add photos")?;
+    app.press_ready("label:Add to conversation")?;
+    app.press_ready("text:Add photos")?;
     app.wait_for("label:Remove photo")
 }
 pub fn wait_card(app: &mut Headless) -> Result<(), String> {

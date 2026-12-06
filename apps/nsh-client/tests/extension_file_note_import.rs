@@ -15,10 +15,7 @@ const NOTE_GRANT: &str = "text:/^Prepare record drafts/";
 const SOURCE: &str = "Walked after dinner and felt calmer.";
 
 fn ready(app: &mut Headless, selector: &str) -> Result<(), String> {
-    app.wait_until(selector, GONE, |screen| {
-        screen.enabled(selector).unwrap_or(false)
-    })?;
-    app.press(selector)
+    app.press_ready(selector)
 }
 
 fn grant(db: &Connection, permission: &str) -> bool {
@@ -68,14 +65,14 @@ fn generated_file_note_reads_only_after_consent_and_preserves_exact_confirmed_no
             ImageData::new(navi_extensions::examples::FILE_NOTE_IMPORT.to_vec()),
         )]
     });
-    app.press("label:Settings")?;
+    app.press_ready("label:Settings")?;
     app.scroll("text:Connections", nsh_core::geometry::Points(500.0))?;
-    app.press("text:Extensions")?;
-    app.press("Import from file")?;
+    app.press_ready("text:Extensions")?;
+    app.press_ready("Import from file")?;
     app.wait_for("text:Review extension")?;
-    app.press("Install and enable")?;
+    app.press_ready("Install and enable")?;
     app.wait_for("id:extension-file-note-import")?;
-    app.press("text:文件笔记导入")?;
+    app.press_ready("text:文件笔记导入")?;
     let db = Connection::open(database_in(dir.path())).unwrap();
     let notes = || -> i64 {
         db.query_row("SELECT count(*) FROM review_notes", [], |row| row.get(0))
@@ -85,15 +82,15 @@ fn generated_file_note_reads_only_after_consent_and_preserves_exact_confirmed_no
     assert!(!grant(&db, "propose-records"));
     let picks = Arc::new(AtomicUsize::new(0));
     file(&mut app, &picks, "walk.txt", SOURCE);
-    app.press("Open extension page")?;
+    app.press_ready("Open extension page")?;
     app.wait_for("text:请在扩展权限中允许选择文本文件，才能预览文件。")?;
     assert!(!app.shows(PICK));
     assert_eq!(picks.load(Ordering::Relaxed), 0);
-    app.press("label:Back")?;
-    app.press(FILE_GRANT)?;
+    app.press_ready("label:Back")?;
+    app.press_ready(FILE_GRANT)?;
     assert!(grant(&db, "file-tasks"));
     assert!(!grant(&db, "propose-records"));
-    app.press("Open extension page")?;
+    app.press_ready("Open extension page")?;
     ready(&mut app, PICK)?;
     app.wait_for(REVIEW)?;
     assert_eq!(picks.load(Ordering::Relaxed), 0);
@@ -105,10 +102,10 @@ fn generated_file_note_reads_only_after_consent_and_preserves_exact_confirmed_no
     app.wait_for("text:如需保存为复盘笔记，请单独授予笔记草稿权限。")?;
     assert!(!app.shows(PROPOSE));
     assert_eq!(notes(), 0);
-    app.press("label:Back")?;
-    app.press(NOTE_GRANT)?;
+    app.press_ready("label:Back")?;
+    app.press_ready(NOTE_GRANT)?;
     assert!(grant(&db, "propose-records"));
-    app.press("Open extension page")?;
+    app.press_ready("Open extension page")?;
     select_file(&mut app, &picks, "walk.txt")?;
     app.wait_for(PROPOSE)?;
 
@@ -147,14 +144,14 @@ fn generated_file_note_reads_only_after_consent_and_preserves_exact_confirmed_no
     ready(&mut app, PROPOSE)?;
     app.wait_for("Confirm and save")?;
     assert_eq!(notes(), 0);
-    app.press("Confirm and save")?;
+    app.press_ready("Confirm and save")?;
     app.wait_for("Saved 1 record")?;
     assert_eq!(
         db.query_row::<String, _, _>("SELECT text FROM review_notes", [], |row| row.get(0))
             .unwrap(),
         exact
     );
-    app.press("Undo")?;
+    app.press_ready("Undo")?;
     app.wait_for("Save undone")?;
     assert_eq!(notes(), 0);
     assert_eq!(picks.load(Ordering::Relaxed), 5);

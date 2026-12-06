@@ -28,37 +28,37 @@ fn pick(app: &mut Headless, package: &[u8]) {
     });
 }
 fn manager(app: &mut Headless) -> Result<(), String> {
-    app.press("label:Settings")?;
+    app.press_ready("label:Settings")?;
     app.scroll("text:Connections", nsh_core::geometry::Points(500.0))?;
-    app.press("text:Extensions")
+    app.press_ready("text:Extensions")
 }
 fn caffeine_detail(app: &mut Headless) -> Result<(), String> {
     manager(app)?;
-    app.press("text:咖啡因估算")?;
+    app.press_ready("text:咖啡因估算")?;
     app.wait_for(&format!("text:v{} · Local package", caffeine_version()))
 }
 fn leave_detail(app: &mut Headless) -> Result<(), String> {
     for _ in 0..3 {
-        app.press("label:Back")?;
+        app.press_ready("label:Back")?;
     }
     Ok(())
 }
 fn install(app: &mut Headless, package: &[u8], label: &str) -> Result<(), String> {
     manager(app)?;
     pick(app, package);
-    app.press("Import from file")?;
+    app.press_ready("Import from file")?;
     app.wait_for("text:Review extension")?;
-    app.press("Install and enable")?;
+    app.press_ready("Install and enable")?;
     app.wait_for(label)?;
-    app.press("label:Back")?;
-    app.press("label:Back")
+    app.press_ready("label:Back")?;
+    app.press_ready("label:Back")
 }
 fn ask(app: &mut Headless, question: &str, answer: &str) -> Result<(), String> {
-    app.press("label:Conversation")?;
+    app.press_ready("label:Conversation")?;
     send(app, question)?;
     app.wait_for(answer)?;
     app.wait_for_gone("text:Stop", GONE)?;
-    app.press("label:Back")
+    app.press_ready("label:Back")
 }
 fn advertised(request: &Value, name: &str) -> bool {
     request["tools"]
@@ -137,24 +137,24 @@ fn caffeine_is_opt_in_and_returns_exact_owner_parameters_on_today_only() -> Resu
     seed_other_day(&db);
     let (mut app, storage) = start_in(Some(dir.path()), model.account(), None);
     app.wait_for("text:咖啡 +1 杯")?;
-    app.press("text:咖啡 +1 杯")?;
+    app.press_ready("text:咖啡 +1 杯")?;
     app.wait_for("text:Logged · 咖啡 +1 杯")?;
-    app.press("text:咖啡 +1 杯")?;
+    app.press_ready("text:咖啡 +1 杯")?;
     install(&mut app, CAFFEINE, "text:咖啡因估算")?;
     assert!(!grant(&db));
     ask(&mut app, "Caffeine today?", "No registered caffeine tool.")?;
     assert!(!advertised(&model.requests()[0], TOOL));
     caffeine_detail(&mut app)?;
-    app.press(format!("text:{GRANT}").as_str())?;
+    app.press_ready(format!("text:{GRANT}").as_str())?;
     assert!(grant(&db));
     leave_detail(&mut app)?;
     ask(&mut app, "Caffeine now?", "No granted shared coffee data.")?;
     assert!(!advertised(&model.requests()[1], TOOL));
     caffeine_detail(&mut app)?;
-    app.press(format!("text:{PAIR}").as_str())?;
+    app.press_ready(format!("text:{PAIR}").as_str())?;
     app.wait_for("id:extension-control-mgPerCup >> text:95 mg")?;
-    app.press("label:Increase 每杯咖啡因")?;
-    app.press("label:Increase 每日个人上限")?;
+    app.press_ready("label:Increase 每杯咖啡因")?;
+    app.press_ready("label:Increase 每日个人上限")?;
     app.wait_for("id:extension-control-limitMg >> text:275 mg")?;
     leave_detail(&mut app)?;
     app.wait_for("text:200 mg")?;
@@ -199,7 +199,7 @@ fn caffeine_is_opt_in_and_returns_exact_owner_parameters_on_today_only() -> Resu
     let kept = storage.entries().into_iter().collect();
     drop(app);
     let (mut app, _) = start_in(Some(dir.path()), kept, None);
-    app.press("label:Conversation")?;
+    app.press_ready("label:Conversation")?;
     app.wait_for("Your recorded estimate is 200 mg.")?;
     settle();
     assert_eq!(
@@ -226,25 +226,25 @@ fn a_revoked_then_regranted_pair_invalidates_the_running_turn() -> Result<(), St
     let (mut app, _) = start_in(Some(dir.path()), model.account(), None);
     install(&mut app, CAFFEINE, "text:咖啡因估算")?;
     caffeine_detail(&mut app)?;
-    app.press(format!("text:{GRANT}").as_str())?;
-    app.press(format!("text:{PAIR}").as_str())?;
+    app.press_ready(format!("text:{GRANT}").as_str())?;
+    app.press_ready(format!("text:{PAIR}").as_str())?;
     app.wait_for("id:extension-control-limitMg >> text:250 mg")?;
     leave_detail(&mut app)?;
-    app.press("label:Conversation")?;
+    app.press_ready("label:Conversation")?;
     send(&mut app, "Read my coffee estimate")?;
     model.wait_for_requests(1)?;
     assert!(advertised(&model.requests()[0], TOOL));
-    app.press("label:Back")?;
+    app.press_ready("label:Back")?;
     caffeine_detail(&mut app)?;
-    app.press(format!("text:{PAIR}").as_str())?;
+    app.press_ready(format!("text:{PAIR}").as_str())?;
     app.wait_for("text:Waiting for dependency")?;
     // Even when the identical permission is granted again, the registration
     // captured before revocation is stale and cannot run.
-    app.press(format!("text:{PAIR}").as_str())?;
+    app.press_ready(format!("text:{PAIR}").as_str())?;
     app.wait_for("id:extension-control-limitMg >> text:250 mg")?;
     leave_detail(&mut app)?;
     release.send(()).unwrap();
-    app.press("label:Conversation")?;
+    app.press_ready("label:Conversation")?;
     app.wait_for("Extension data is unavailable.")?;
     app.wait_for_gone("text:Stop", GONE)?;
     let requests = model.requests();
@@ -258,12 +258,12 @@ fn a_revoked_then_regranted_pair_invalidates_the_running_turn() -> Result<(), St
         0,
         "revoked tool never dispatched"
     );
-    app.press("label:Back")?;
+    app.press_ready("label:Back")?;
     caffeine_detail(&mut app)?;
-    app.press(format!("text:{GRANT}").as_str())?;
+    app.press_ready(format!("text:{GRANT}").as_str())?;
     assert!(!grant(&db));
     leave_detail(&mut app)?;
-    app.press("label:Conversation")?;
+    app.press_ready("label:Conversation")?;
     send(&mut app, "Can you read it now?")?;
     app.wait_for("Tool is no longer registered.")?;
     assert!(!advertised(&model.requests()[2], TOOL));
@@ -298,12 +298,12 @@ fn published_fact_tool_reads_today_publications_not_the_selected_review_period()
     )?;
     assert!(!advertised(&model.requests()[0], "read_extension_facts"));
     manager(&mut app)?;
-    app.press("text:Scope fact fixture")?;
-    app.press(format!("text:{GRANT}").as_str())?;
+    app.press_ready("text:Scope fact fixture")?;
+    app.press_ready(format!("text:{GRANT}").as_str())?;
     leave_detail(&mut app)?;
-    app.press("label:Review")?;
+    app.press_ready("label:Review")?;
     app.wait_for("text:本周")?;
-    app.press("text:本周")?;
+    app.press_ready("text:本周")?;
     app.wait_for("id:extension-action-open-events")?;
     app.scroll(
         "id:extension-action-open-events",
@@ -311,7 +311,7 @@ fn published_fact_tool_reads_today_publications_not_the_selected_review_period()
     )?;
     app.press_ready("id:extension-action-open-events")?;
     app.wait_for("text:Review publication")?;
-    app.press("label:Back")?;
+    app.press_ready("label:Back")?;
     ask(
         &mut app,
         "What is currently published?",
@@ -352,7 +352,7 @@ fn ai_authored_tool_preview_is_inert_until_review_and_separate_grant() -> Result
     ]);
     let dir = tempfile::tempdir().unwrap();
     let (mut app, _) = start_in(Some(dir.path()), model.account(), None);
-    app.press("label:Conversation")?;
+    app.press_ready("label:Conversation")?;
     send(&mut app, "Create a sample read-only assistant tool")?;
     app.wait_for("text:Assistant tool sample")?;
     app.wait_for("text:Fixture value · 42")?;
@@ -364,9 +364,9 @@ fn ai_authored_tool_preview_is_inert_until_review_and_separate_grant() -> Result
         db.query_row("SELECT EXISTS(SELECT 1 FROM ext_packages WHERE ext='fixture-tool' AND body IS NOT NULL)",[],|r|r.get::<_,bool>(0)).unwrap()
     };
     assert!(!installed());
-    app.press("text:Review extension")?;
+    app.press_ready("text:Review extension")?;
     app.wait_for("text:Install and enable")?;
-    app.press("text:Install and enable")?;
+    app.press_ready("text:Install and enable")?;
     app.wait_for("text:Extension confirmed")?;
     assert!(installed());
     assert!(!db.query_row("SELECT granted FROM ext_grants WHERE ext='fixture-tool' AND permission='assistant-tools'",[],|r|r.get::<_,bool>(0)).unwrap());

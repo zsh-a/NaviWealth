@@ -10,30 +10,27 @@ use navi_finance::{
 use nsh_core::geometry::Points;
 
 fn manager(app: &mut Headless) -> Result<(), String> {
-    app.press("label:Today")?;
-    app.press("label:Settings")?;
+    app.press_ready("label:Today")?;
+    app.press_ready("label:Settings")?;
     app.scroll("text:Connections", Points(500.0))?;
-    app.press("text:Extensions")
+    app.press_ready("text:Extensions")
 }
 
 fn choose_asset(app: &mut Headless) -> Result<(), String> {
     app.wait_for("id:extension-asset-overview")?;
-    app.press("text:资产概览")
+    app.press_ready("text:资产概览")
 }
 
 fn back_to_assets(app: &mut Headless) -> Result<(), String> {
     for _ in 0..3 {
-        app.press("label:Back")?;
+        app.press_ready("label:Back")?;
     }
-    app.press("label:Assets")
+    app.press_ready("label:Assets")
 }
 
 fn action(app: &mut Headless, action: &str) -> Result<(), String> {
     let selector = format!("id:extension-action-{action}");
-    app.wait_until(&selector, GONE, |screen| {
-        screen.enabled(&selector).unwrap_or(false)
-    })?;
-    app.press(&selector)
+    app.press_ready(&selector)
 }
 
 fn seed(dir: &Path) -> rusqlite::Connection {
@@ -140,29 +137,29 @@ fn generated_holding_detail_keeps_price_history_and_native_tasks() -> Result<(),
             ImageData::new(child.clone()),
         )]
     });
-    app.press("Import from file")?;
+    app.press_ready("Import from file")?;
     app.wait_for("text:Review extension")?;
-    app.press("Install and enable")?;
+    app.press_ready("Install and enable")?;
     app.wait_for("id:extension-holding-contributor")?;
-    app.press("text:Holding contributor")?;
-    app.press("text:Read current portfolio (account balances and holdings)")?;
-    app.press("text:/^Read selected holding details/")?;
-    app.press("label:Back")?;
+    app.press_ready("text:Holding contributor")?;
+    app.press_ready("text:Read current portfolio (account balances and holdings)")?;
+    app.press_ready("text:/^Read selected holding details/")?;
+    app.press_ready("label:Back")?;
     choose_asset(&mut app)?;
     assert!(db.query_row("SELECT granted FROM ext_grants WHERE ext='asset-overview' AND permission='read-holding-details'",[],|r|r.get::<_,bool>(0)).unwrap());
-    app.press("text:/^Read selected holding details/")?;
+    app.press_ready("text:/^Read selected holding details/")?;
     back_to_assets(&mut app)?;
     app.wait_for("Index fund")?;
     app.scroll("text:持仓", Points(550.0))?;
-    app.press("Index fund")?;
+    app.press_ready("Index fund")?;
     app.wait_for("id:provider-unavailable")?;
-    app.press("label:Back")?;
+    app.press_ready("label:Back")?;
     manager(&mut app)?;
     choose_asset(&mut app)?;
-    app.press("text:/^Read selected holding details/")?;
+    app.press_ready("text:/^Read selected holding details/")?;
     back_to_assets(&mut app)?;
     app.wait_for("Index fund")?;
-    app.press("Index fund")?;
+    app.press_ready("Index fund")?;
     app.wait_for("text:持仓详情")?;
     app.wait_for("text:CNY 200.00")?;
     app.wait_for("text:Holding contribution fund-open")?;
@@ -170,7 +167,7 @@ fn generated_holding_detail_keeps_price_history_and_native_tasks() -> Result<(),
     assert!(!app.shows("Closed fund"));
     action(&mut app, "holding-trades-next")?;
     app.wait_for("id:extension-action-holding-trades-prev")?;
-    app.press("label:价格期间: 近 1 年")?;
+    app.press_ready("label:价格期间: 近 1 年")?;
     app.wait_for("text:/本期共 100 个实际报价，图中抽样 90 点.*/")?;
     app.wait_for("id:extension-action-holding-trades-prev")?;
     app.wait_for("id:extension-sparkline")?;
@@ -180,11 +177,11 @@ fn generated_holding_detail_keeps_price_history_and_native_tasks() -> Result<(),
     app.wait_for_gone("id:extension-action-holding-trades-prev", GONE)?;
     action(&mut app, "holding-trade-0")?;
     app.wait_for("Edit trade")?;
-    app.press("Edit trade")?;
+    app.press_ready("Edit trade")?;
     app.wait_for("label:Dividend amount")?;
-    app.clear("label:Dividend amount")?;
-    app.type_text("label:Dividend amount", "2")?;
-    app.press("Save changes")?;
+    app.clear_ready("label:Dividend amount")?;
+    app.type_ready("label:Dividend amount", "2")?;
+    app.press_ready("Save changes")?;
     app.wait_for_gone("task-sheet", GONE)?;
     app.wait_for("text:持仓详情")?;
     let security = Security::new("fund-open", "Index fund").unwrap();
@@ -198,7 +195,7 @@ fn generated_holding_detail_keeps_price_history_and_native_tasks() -> Result<(),
     );
     action(&mut app, "holding-trade-0")?;
     app.on_dialog(|_| nsh_testing::DialogAnswer::Press("Delete trade".into()));
-    app.press("Delete trade")?;
+    app.press_ready("Delete trade")?;
     app.wait_for_gone("task-sheet", GONE)?;
     app.wait_for("text:持仓详情")?;
     assert_eq!(
@@ -209,7 +206,7 @@ fn generated_holding_detail_keeps_price_history_and_native_tasks() -> Result<(),
             .dividends,
         800
     );
-    app.press("Undo")?;
+    app.press_ready("Undo")?;
     app.wait_for("text:持仓详情")?;
     assert_eq!(
         store::load(&db)
@@ -221,26 +218,26 @@ fn generated_holding_detail_keeps_price_history_and_native_tasks() -> Result<(),
     );
     action(&mut app, "holding-bind-listing")?;
     app.wait_for("Find a security")?;
-    app.press("Cancel")?;
+    app.press_ready("Cancel")?;
     app.wait_for_gone("task-sheet", GONE)?;
     app.wait_for("text:持仓详情")?;
     action(&mut app, "holding-update-price")?;
     app.wait_for("label:Price")?;
-    app.press("Cancel")?;
+    app.press_ready("Cancel")?;
     app.wait_for_gone("task-sheet", GONE)?;
     app.wait_for("text:CNY 200.00")?;
     action(&mut app, "holding-update-price")?;
     app.wait_for("label:Price")?;
-    app.clear("label:Price")?;
-    app.type_text("label:Price", "22")?;
-    app.press("task-sheet >> text:Update price")?;
+    app.clear_ready("label:Price")?;
+    app.type_ready("label:Price", "22")?;
+    app.press_ready("task-sheet >> text:Update price")?;
     app.wait_for_gone("task-sheet", GONE)?;
     app.wait_for("text:CNY 220.00")?;
     action(&mut app, "holding-edit-holding")?;
     app.wait_for("label:Name or code")?;
-    app.clear("label:Name or code")?;
-    app.type_text("label:Name or code", "Long-term index")?;
-    app.press("Save changes")?;
+    app.clear_ready("label:Name or code")?;
+    app.type_ready("label:Name or code", "Long-term index")?;
+    app.press_ready("Save changes")?;
     app.wait_for_gone("task-sheet", GONE)?;
     app.wait_for("text:Long-term index")?;
     app.wait_for("text:Holding contribution fund-open")?;
@@ -250,13 +247,13 @@ fn generated_holding_detail_keeps_price_history_and_native_tasks() -> Result<(),
         app.screen().input_text("label:Message")?,
         Some("Long-term index ")
     );
-    app.press("label:Back")?;
+    app.press_ready("label:Back")?;
     app.wait_for("text:持仓详情")?;
-    app.press("label:Back")?;
+    app.press_ready("label:Back")?;
     app.wait_for("Long-term index")?;
     action(&mut app, "tool-closed-holdings")?;
     app.wait_for("Closed fund")?;
-    app.press("Closed fund")?;
+    app.press_ready("Closed fund")?;
     app.wait_for("text:持仓详情")?;
     app.wait_for("text:累计实现收益")?;
     app.wait_for("text:CNY +10.00")?;

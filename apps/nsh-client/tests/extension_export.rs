@@ -26,9 +26,9 @@ fn package(version: &str) -> Value {
 }
 
 fn manager(app: &mut Headless) -> Result<(), String> {
-    app.press("label:Settings")?;
+    app.press_ready("label:Settings")?;
     app.scroll("text:Connections", nsh_core::geometry::Points(500.0))?;
-    app.press("text:Extensions")
+    app.press_ready("text:Extensions")
 }
 
 fn pick(app: &mut Headless, bytes: Vec<u8>) {
@@ -44,15 +44,15 @@ fn pick(app: &mut Headless, bytes: Vec<u8>) {
 fn install(app: &mut Headless) -> Result<(), String> {
     manager(app)?;
     pick(app, package("1.0.0").to_string().into_bytes());
-    app.press("Import from file")?;
+    app.press_ready("Import from file")?;
     app.wait_for("text:Review extension")?;
-    app.press("Install and enable")?;
+    app.press_ready("Install and enable")?;
     app.wait_for("text:Export test")?;
-    app.press("label:Back")?;
-    app.press("label:Back")?;
+    app.press_ready("label:Back")?;
+    app.press_ready("label:Back")?;
     app.wait_for("text:Export test contribution")?;
     manager(app)?;
-    app.press("text:Export test")?;
+    app.press_ready("text:Export test")?;
     app.wait_for("text:v1.0.0 · Local package")
 }
 
@@ -111,7 +111,7 @@ fn package_export_saves_a_reviewable_file_without_private_data_or_grants() -> Re
     scroll_to_data(&mut app)?;
     app.on_pick_save_path(Some(target.clone()))?;
     choose(&mut app, "Package only (.nwx)", "Cancel");
-    app.press("Export extension & data")?;
+    app.press_ready("Export extension & data")?;
     app.wait_for("text:Extension package exported")?;
     let bytes = std::fs::read(&target).unwrap();
     let wire: Value = serde_json::from_slice(&bytes).unwrap();
@@ -145,11 +145,11 @@ fn package_export_saves_a_reviewable_file_without_private_data_or_grants() -> Re
     let mut obsolete = wire;
     obsolete.as_object_mut().unwrap().remove("format");
     pick(&mut app, obsolete.to_string().into_bytes());
-    app.press("Import from file")?;
+    app.press_ready("Import from file")?;
     app.wait_for("text:/missing field .format./")?;
     assert!(!app.shows("text:Install and enable"));
     pick(&mut app, bytes);
-    app.press("Import from file")?;
+    app.press_ready("Import from file")?;
     app.wait_for("text:Review extension")?;
     let db = rusqlite::Connection::open(database_in(fresh.path())).unwrap();
     assert_eq!(
@@ -161,7 +161,7 @@ fn package_export_saves_a_reviewable_file_without_private_data_or_grants() -> Re
         .unwrap(),
         0
     );
-    app.press("Install and enable")?;
+    app.press_ready("Install and enable")?;
     app.wait_for("text:Export test")?;
     Ok(())
 }
@@ -174,9 +174,9 @@ fn scoped_data_requires_consent_and_export_first_never_uninstalls() -> Result<()
         start_with_ui_sets(dir.path(), account(false), vec![nsh_extra::registry()]);
     install(&mut app)?;
     pick(&mut app, package("2.0.0").to_string().into_bytes());
-    app.press("Update from file")?;
+    app.press_ready("Update from file")?;
     app.wait_for("text:Review update")?;
-    app.press("Apply update")?;
+    app.press_ready("Apply update")?;
     app.wait_for("text:v2.0.0 · Local package")?;
     // Scope fixtures: the real imported package and its real archived revision,
     // plus historical owner rows that need not be recreated through date controls.
@@ -221,7 +221,7 @@ fn scoped_data_requires_consent_and_export_first_never_uninstalls() -> Result<()
 
     scroll_to_data(&mut app)?;
     choose(&mut app, "Extension and data", "Cancel");
-    app.press("Export extension & data")?;
+    app.press_ready("Export extension & data")?;
     assert_eq!(shared_paths(&mut app)?, Vec::<PathBuf>::new());
     assert!(exports(dir.path()).is_empty());
     app.call_fake(
@@ -235,7 +235,7 @@ fn scoped_data_requires_consent_and_export_first_never_uninstalls() -> Result<()
         Some("Export readable data?") => DialogAnswer::Press("Export readable data".into()),
         title => panic!("unexpected dialog: {title:?}"),
     });
-    app.press("Uninstall extension")?;
+    app.press_ready("Uninstall extension")?;
     app.wait_for("text:Extension data exported")?;
     let paths = shared_paths(&mut app)?;
     assert_eq!(paths.len(), 1);
@@ -291,7 +291,7 @@ fn scoped_data_requires_consent_and_export_first_never_uninstalls() -> Result<()
 
     // A separate destructive confirmation is required; the shared handoff survives it.
     app.on_dialog(|_| DialogAnswer::Press("Uninstall and delete data".into()));
-    app.press("Uninstall extension")?;
+    app.press_ready("Uninstall extension")?;
     app.wait_for_gone("text:Export test", GONE)?;
     assert!(!installed());
     assert!(paths[0].is_file());
@@ -315,7 +315,7 @@ fn cancelled_and_failed_handoffs_do_not_claim_success_or_leave_temporary_files()
     scroll_to_data(&mut app)?;
     choose(&mut app, "Package only (.nwx)", "Cancel");
     app.call_fake(SHARE, "answer", &[json!({"action":"dismissed"})])?;
-    app.press("Export extension & data")?;
+    app.press_ready("Export extension & data")?;
     app.wait(Duration::from_millis(200))?;
     assert_eq!(shared_paths(&mut app)?.len(), 1);
     assert!(!app.shows("text:Extension package exported"));
@@ -324,7 +324,7 @@ fn cancelled_and_failed_handoffs_do_not_claim_success_or_leave_temporary_files()
     // Force write failure before a share handoff; neither deletion nor success is possible.
     std::fs::remove_dir(dir.path().join("extension-exports")).unwrap();
     std::fs::write(dir.path().join("extension-exports"), "not a directory").unwrap();
-    app.press("Export extension & data")?;
+    app.press_ready("Export extension & data")?;
     app.wait_for("text:Could not write the extension export.")?;
     assert_eq!(shared_paths(&mut app)?.len(), 1);
     assert!(!app.shows("text:Extension package exported"));

@@ -6,19 +6,16 @@ mod common;
 use common::*;
 
 fn press_ready(app: &mut Headless, selector: &str) -> Result<(), String> {
-    app.wait_until(selector, GONE, |screen| {
-        screen.enabled(selector).unwrap_or(false)
-    })?;
-    app.press(selector)
+    app.press_ready(selector)
 }
 
 fn manager(app: &mut Headless) -> Result<(), String> {
-    app.press("label:Today")?;
-    app.press("label:Settings")?;
+    app.press_ready("label:Today")?;
+    app.press_ready("label:Settings")?;
     app.scroll("text:Connections", nsh_core::geometry::Points(500.0))?;
-    app.press("text:Extensions")?;
+    app.press_ready("text:Extensions")?;
     app.wait_for("id:extension-private-fixture")?;
-    app.press("text:Private fixture")?;
+    app.press_ready("text:Private fixture")?;
     app.wait_for("Open extension page")
 }
 
@@ -84,16 +81,16 @@ fn private_crud_is_atomic_indexed_and_refreshes_each_mounted_view() -> Result<()
             ImageData::new(package.clone()),
         )]
     });
-    app.press("label:Today")?;
-    app.press("label:Settings")?;
+    app.press_ready("label:Today")?;
+    app.press_ready("label:Settings")?;
     app.scroll("text:Connections", nsh_core::geometry::Points(500.0))?;
-    app.press("text:Extensions")?;
-    app.press("Import from file")?;
+    app.press_ready("text:Extensions")?;
+    app.press_ready("Import from file")?;
     app.wait_for("text:Review extension")?;
-    app.press("Install and enable")?;
+    app.press_ready("Install and enable")?;
     app.wait_for("id:extension-private-fixture")?;
-    app.press("text:Private fixture")?;
-    app.press("Open extension page")?;
+    app.press_ready("text:Private fixture")?;
+    app.press_ready("Open extension page")?;
     app.wait_for("text:Private entries: 0 / ")?;
     app.wait_for("Local marker off")?;
     press_ready(&mut app, "Remember local marker")?;
@@ -134,7 +131,7 @@ fn private_crud_is_atomic_indexed_and_refreshes_each_mounted_view() -> Result<()
         json!({"legacy":"kept"})
     );
     for _ in 0..4 {
-        app.press("label:Back")?;
+        app.press_ready("label:Back")?;
     }
     app.wait_for("text:Private entries: 1 / Second 23.45")?;
     let entries = storage.entries().into_iter().collect();
@@ -142,7 +139,7 @@ fn private_crud_is_atomic_indexed_and_refreshes_each_mounted_view() -> Result<()
     let (mut app, _) = start_in(Some(dir.path()), entries, None);
     app.wait_for("text:Private entries: 1 / Second 23.45")?;
     manager(&mut app)?;
-    app.press("Open extension page")?;
+    app.press_ready("Open extension page")?;
     app.wait_for("text:Private entries: 1 / Second 23.45")?;
     app.wait_for("Local marker off")?;
 
@@ -168,19 +165,19 @@ fn private_crud_is_atomic_indexed_and_refreshes_each_mounted_view() -> Result<()
         [&encoded],
     )
     .unwrap();
-    app.press("Remove remaining row")?;
+    app.press_ready("Remove remaining row")?;
     app.wait_for("text:/^This extension view has changed/")?;
     assert_eq!(body(), encoded);
-    app.press("label:Back")?;
-    app.press("Open extension page")?;
+    app.press_ready("label:Back")?;
+    app.press_ready("Open extension page")?;
     app.wait_for("text:Private entries: 1 / Replaced 23.45")?;
-    app.press("label:Back")?;
-    app.press("Disable")?;
+    app.press_ready("label:Back")?;
+    app.press_ready("Disable")?;
     app.wait_for("text:Disabled")?;
     assert_eq!(body(), encoded);
-    app.press("Enable")?;
+    app.press_ready("Enable")?;
     app.wait_for("Open extension page")?;
-    app.press("Open extension page")?;
+    app.press_ready("Open extension page")?;
     app.wait_for("text:Private entries: 1 / Replaced 23.45")?;
     Ok(())
 }

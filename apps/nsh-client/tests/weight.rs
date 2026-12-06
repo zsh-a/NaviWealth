@@ -5,10 +5,7 @@ mod common;
 use common::*;
 
 fn ready(app: &mut Headless, selector: &str) -> Result<(), String> {
-    app.wait_until(selector, GONE, |screen| {
-        screen.enabled(selector).unwrap_or(false)
-    })?;
-    app.press(selector)
+    app.press_ready(selector)
 }
 
 fn action(app: &mut Headless, id: &str) -> Result<(), String> {
@@ -39,8 +36,8 @@ fn first_weight_opens_conversation_and_saved_weight_can_be_corrected() -> Result
     app.press_ready("id:extension-action-body")?;
     app.press_ready("Edit weight")?;
     app.wait_for("Save weight")?;
-    app.clear("label:Weight")?;
-    app.type_text("label:Weight", "5")?;
+    app.clear_ready("label:Weight")?;
+    app.type_ready("label:Weight", "5")?;
     app.press_ready("Save weight")?;
     app.wait_for("text:Enter a weight between 20 and 400 kg.")?;
     assert_eq!(
@@ -50,9 +47,9 @@ fn first_weight_opens_conversation_and_saved_weight_can_be_corrected() -> Result
     );
 
     // Typing appends: the field now reads 52.44, kept to one decimal.
-    app.type_text("label:Weight", "2.44")?;
+    app.type_ready("label:Weight", "2.44")?;
     app.press_ready("Save weight")?;
-    app.press("label:Back")?;
+    app.press_ready("label:Back")?;
     app.wait_for("text:52.4 kg")?;
     assert_eq!(stored_weights(dir.path()), [(today().to_string(), 52.4)]);
     drop(app);
@@ -126,14 +123,14 @@ fn today_and_review_use_the_shared_average_at_large_text() -> Result<(), String>
     assert!(caption.bounds.size.height.0 > 0.0);
 
     // Garmin has its own row and cannot shrink the body summary.
-    app.press("label:Settings")?;
+    app.press_ready("label:Settings")?;
     app.press_ready("label:/^Garmin, /")?;
-    app.type_text("text:Paste your Garmin key", "GCDC-test-key")?;
+    app.type_ready("text:Paste your Garmin key", "GCDC-test-key")?;
     app.press_ready("Connect")?;
     app.wait_for("text:Connected · garmin.cn")?;
-    app.press("label:Back")?;
+    app.press_ready("label:Back")?;
     app.wait_for("text:Connections")?;
-    app.press("label:Back")?;
+    app.press_ready("label:Back")?;
     app.wait_for("text:7 小时 32 分")?;
     let nodes = app.screen().layout_nodes();
     let content = nodes
@@ -224,7 +221,7 @@ fn scale_context_shows_on_today_in_the_editor_in_review_and_records() -> Result<
     app.wait_for("text:BMI 22.86")?;
     app.press_ready("Save weight")?;
 
-    app.press("label:Back")?;
+    app.press_ready("label:Back")?;
 
     // Review: extend the exact trend window, inspect the raw chart and the fat line.
     review_body(&mut app)?;
@@ -238,9 +235,9 @@ fn scale_context_shows_on_today_in_the_editor_in_review_and_records() -> Result<
     app.wait_for("text:同算法体脂趋势")?;
 
     // Records: the exact record opens its native evidence and composition.
-    app.press("label:Back")?;
-    app.press("label:Back")?;
-    app.press("label:Records")?;
+    app.press_ready("label:Back")?;
+    app.press_ready("label:Back")?;
+    app.press_ready("label:Records")?;
     ready(&mut app, "label:记录类型: 身体")?;
     action(&mut app, "record-0")?;
     app.wait_for("text:记录详情")?;
@@ -290,7 +287,7 @@ fn body_summary_joins_by_day_and_dates_old_measurements() -> Result<(), String> 
     // started, and nothing is written until a weight card is confirmed.
     app.press_ready("Log weight")?;
     app.wait_for("text:My weight today:")?;
-    app.press("label:Back")?;
+    app.press_ready("label:Back")?;
     app.wait_for("text:70.0 kg")?;
     assert_eq!(stored_weights(dir.path()).len(), 1);
     Ok(())
@@ -310,14 +307,14 @@ fn longest_weight_never_squeezes_garmin_at_narrow_width_or_large_text() -> Resul
     .unwrap();
     drop(db);
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), Some(garmin_cn()));
-    app.press("label:Settings")?;
+    app.press_ready("label:Settings")?;
     app.press_ready("label:/^Garmin, /")?;
-    app.type_text("text:Paste your Garmin key", "GCDC-test-key")?;
+    app.type_ready("text:Paste your Garmin key", "GCDC-test-key")?;
     app.press_ready("Connect")?;
     app.wait_for("text:Connected · garmin.cn")?;
-    app.press("label:Back")?;
+    app.press_ready("label:Back")?;
     app.wait_for("text:Connections")?;
-    app.press("label:Back")?;
+    app.press_ready("label:Back")?;
     app.wait_for("text:7 小时 32 分")?;
     for scale in [1.0, 1.3, 1.8] {
         app.set_viewport(Size::new(Points(320.0), Points(1000.0)))?;
@@ -446,9 +443,9 @@ fn body_overview_uses_the_confirmed_measurements_frozen_profile_and_mass() -> Re
         e.keyboard_height = nsh_core::Points(0.0);
         e.font_scale = 1.0;
     })?;
-    app.press("label:Back")?;
+    app.press_ready("label:Back")?;
     app.wait_for("Measurement details")?;
-    app.press("label:Back")?;
+    app.press_ready("label:Back")?;
     app.wait_for("text:58.1 kg")?;
     assert_eq!(stored_weights(dir.path()), [(day, 58.1)]);
     drop(app);
@@ -479,8 +476,8 @@ fn saved_weight_keeps_failed_edits_until_discard_or_save() -> Result<(), String>
     app.press_ready("id:extension-action-body")?;
     app.press_ready("Edit weight")?;
     app.wait_for("label:Weight")?;
-    app.clear("label:Weight")?;
-    app.type_text("label:Weight", "70")?;
+    app.clear_ready("label:Weight")?;
+    app.type_ready("label:Weight", "70")?;
     db.execute_batch("CREATE TRIGGER reject_weight BEFORE INSERT ON weights BEGIN SELECT RAISE(ABORT,'fixture refuses writes'); END;").unwrap();
     app.press_ready("Save weight")?;
     app.wait_for("Could not save changes. Check device storage and try again.")?;
@@ -488,16 +485,16 @@ fn saved_weight_keeps_failed_edits_until_discard_or_save() -> Result<(), String>
         assert_eq!(dialog.title.as_deref(), Some("Discard unsaved changes?"));
         DialogAnswer::Press("Keep editing".into())
     });
-    app.press("label:Back")?;
+    app.press_ready("label:Back")?;
     app.wait_for("Save weight")?;
     db.execute("DROP TRIGGER reject_weight", []).unwrap();
     app.press_ready("Save weight")?;
     app.wait_for("Edit weight")?;
     assert_eq!(stored_weights(dir.path()), [(today().to_string(), 70.)]);
     app.press_ready("Edit weight")?;
-    app.type_text("label:Weight", ".1")?;
+    app.type_ready("label:Weight", ".1")?;
     app.on_dialog(|_| DialogAnswer::Press("Discard".into()));
-    app.press("label:Back")?;
+    app.press_ready("label:Back")?;
     app.wait_for("Edit weight")?;
     assert_eq!(stored_weights(dir.path())[0].1, 70.);
     Ok(())
@@ -521,8 +518,8 @@ fn today_opens_the_displayed_earlier_weight_instead_of_creating_a_new_one() -> R
     app.wait_for("text:Details")?;
     app.press_ready("Edit weight")?;
     app.wait_for("label:Weight")?;
-    app.clear("label:Weight")?;
-    app.type_text("label:Weight", "70")?;
+    app.clear_ready("label:Weight")?;
+    app.type_ready("label:Weight", "70")?;
     app.press_ready("Save weight")?;
     app.wait_for("Edit weight")?;
     assert_eq!(stored_weights(dir.path()), [(previous.to_string(), 70.)]);

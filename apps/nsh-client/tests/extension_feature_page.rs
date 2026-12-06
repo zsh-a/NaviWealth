@@ -10,12 +10,12 @@ use navi_finance::{
 };
 
 fn manager(app: &mut Headless, id: &str, name: &str) -> Result<(), String> {
-    app.press("label:Today")?;
-    app.press("label:Settings")?;
+    app.press_ready("label:Today")?;
+    app.press_ready("label:Settings")?;
     app.scroll("text:Connections", nsh_core::geometry::Points(500.0))?;
     app.press_ready("text:Extensions")?;
     app.wait_for(&format!("id:extension-{id}"))?;
-    app.press(&format!("text:{name}"))?;
+    app.press_ready(&format!("text:{name}"))?;
     app.wait_for("text:Open extension page")
 }
 
@@ -59,15 +59,15 @@ fn bundled_feature_owns_review_only_when_selected_and_uses_native_budget_confirm
     let budget = || {
         serde_json::from_str::<Value>(&storage.entries()["settings.v1"]).unwrap()["monthly_budget_minor"].clone()
     };
-    app.press("label:Review")?;
+    app.press_ready("label:Review")?;
     assert!(!app.shows("Use default page"));
     manager(&mut app, "budget-spending", "消费与预算")?;
     app.press_ready("Use as main page · Review")?;
     app.press_ready("text:/^Prepare record drafts/")?;
     for _ in 0..3 {
-        app.press("label:Back")?;
+        app.press_ready("label:Back")?;
     }
-    app.press("label:Review")?;
+    app.press_ready("label:Review")?;
     app.wait_for("text:人民币净支出")?;
     app.wait_for("text:¥123.45")?;
     app.press_ready("近 7 天")?;
@@ -91,15 +91,15 @@ fn bundled_feature_owns_review_only_when_selected_and_uses_native_budget_confirm
     app.press_ready("Undo")?;
     app.wait_for("Save undone")?;
     assert_eq!(budget(), 200_000);
-    app.press("label:Back")?;
+    app.press_ready("label:Back")?;
     app.wait_for("text:人民币净支出")?;
     assert_eq!(repository::transactions(&db).unwrap().len(), 2);
     manager(&mut app, "budget-spending", "消费与预算")?;
     app.press_ready("Use built-in provider")?;
     for _ in 0..3 {
-        app.press("label:Back")?;
+        app.press_ready("label:Back")?;
     }
-    app.press("label:Review")?;
+    app.press_ready("label:Review")?;
     app.wait_for_gone("text:人民币净支出", GONE)?;
     app.wait_for("text:回顾期间")?;
 
@@ -109,9 +109,9 @@ fn bundled_feature_owns_review_only_when_selected_and_uses_native_budget_confirm
     app.press_ready("Disable")?;
     app.wait_for("Enable")?;
     for _ in 0..3 {
-        app.press("label:Back")?;
+        app.press_ready("label:Back")?;
     }
-    app.press("label:Review")?;
+    app.press_ready("label:Review")?;
     app.wait_for("text:回顾期间")?;
     assert!(!app.shows("text:人民币净支出"));
     Ok(())
@@ -166,17 +166,17 @@ fn asset_provider_discloses_missing_fx_and_opens_exact_native_objects() -> Resul
     // Revoking the bundled provider's portfolio grant removes its data.
     app.press_ready("text:Read current portfolio (account balances and holdings)")?;
     for _ in 0..3 {
-        app.press("label:Back")?;
+        app.press_ready("label:Back")?;
     }
-    app.press("label:Assets")?;
+    app.press_ready("label:Assets")?;
     app.wait_for("text:/^允许读取资产概览/")?;
     assert!(!app.shows("text:CNY 4,200.00"));
     manager(&mut app, "asset-overview", "资产概览")?;
     app.press_ready("text:Read current portfolio (account balances and holdings)")?;
     for _ in 0..3 {
-        app.press("label:Back")?;
+        app.press_ready("label:Back")?;
     }
-    app.press("label:Assets")?;
+    app.press_ready("label:Assets")?;
     app.wait_for("text:可折算净资产")?;
     app.wait_for("text:CNY 4,200.00")?;
     app.wait_for("text:/.*USD.*/")?;
@@ -184,7 +184,7 @@ fn asset_provider_discloses_missing_fx_and_opens_exact_native_objects() -> Resul
     app.press_ready("储蓄卡")?;
     app.wait_for("text:账户详情")?;
     app.wait_for("id:extension-action-account-check-balance")?;
-    app.press("label:Back")?;
+    app.press_ready("label:Back")?;
     app.wait_for("text:CNY 4,200.00")?;
     app.wait_for("text:成本估值")?;
     app.wait_for("text:CNY 200.00")?;
@@ -192,7 +192,7 @@ fn asset_provider_discloses_missing_fx_and_opens_exact_native_objects() -> Resul
     app.press_ready("基金 A")?;
     app.wait_for("text:持仓详情")?;
     app.wait_for("id:extension-action-holding-record")?;
-    app.press("label:Back")?;
+    app.press_ready("label:Back")?;
     app.wait_for("text:CNY 4,200.00")?;
     app.wait_for("text:CNY 1,000.00")?;
     app.press_ready("id:extension-action-debts-next")?;
@@ -206,18 +206,18 @@ fn asset_provider_discloses_missing_fx_and_opens_exact_native_objects() -> Resul
     app.wait_for("储蓄卡")?;
     app.press_ready("id:extension-action-allocation-account-0")?;
     app.wait_for("id:extension-action-account-check-balance")?;
-    app.press("label:Back")?;
+    app.press_ready("label:Back")?;
     app.wait_for("储蓄卡")?;
     app.press_ready("id:extension-action-allocation-currency")?;
     app.wait_for("text:当前按原币种")?;
     app.wait_for("text:CNY 5,200.00")?;
     assert!(!app.shows("美元储蓄"));
-    app.press("label:Back")?;
+    app.press_ready("label:Back")?;
     app.wait_for("Debt 09")?;
     app.press_ready("id:extension-action-tool-new-entry")?;
     app.wait_for("label:Message")?;
     assert_eq!(app.screen().input_text("label:Message")?, Some("Add "));
-    app.press("label:Back")?;
+    app.press_ready("label:Back")?;
     app.wait_for("text:CNY 4,200.00")?;
     assert_eq!(repository::transactions(&db).unwrap().len(), 4);
     Ok(())
@@ -301,7 +301,7 @@ fn portfolio_provider_pages_complete_values_and_opens_history_recovery() -> Resu
     )
     .unwrap();
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
-    app.press("label:Assets")?;
+    app.press_ready("label:Assets")?;
     app.wait_for("text:CNY 4,440.00")?;
     app.wait_for("Paging account 01")?;
     assert!(!app.shows("Paging account 34"));
@@ -323,7 +323,7 @@ fn portfolio_provider_pages_complete_values_and_opens_history_recovery() -> Resu
     app.wait_for("text:CNY 4,440.00")?;
     app.press_ready("Paging holding 34")?;
     app.wait_for("id:extension-action-holding-record")?;
-    app.press("label:Back")?;
+    app.press_ready("label:Back")?;
     app.wait_for("Paging holding 34")?;
     app.wait_for("Paging account 34")?;
     app.press_ready("id:extension-action-open-allocation")?;
@@ -334,7 +334,7 @@ fn portfolio_provider_pages_complete_values_and_opens_history_recovery() -> Resu
     app.press_ready("id:extension-action-allocation-next")?;
     app.wait_for("text:第 6–10 个 / 共 35 个成员")?;
     app.wait_for("text:CNY 4,440.00")?;
-    app.press("label:Back")?;
+    app.press_ready("label:Back")?;
     app.wait_for("Paging holding 34")?;
     app.wait_for("Paging account 34")?;
     app.press_ready("查看资产估算历史")?;
@@ -344,22 +344,22 @@ fn portfolio_provider_pages_complete_values_and_opens_history_recovery() -> Resu
         "缺少 USD 汇率 · {first} — {}",
         first.tomorrow().unwrap()
     ))?;
-    app.press("label:Back")?;
+    app.press_ready("label:Back")?;
     app.wait_for("Paging holding 34")?;
     app.wait_for("CNY 4,440.00")?;
     app.press_ready("价格与汇率")?;
     app.wait_for("text:价格与汇率")?;
     app.wait_for("text:USD → CNY")?;
-    app.press("label:Back")?;
+    app.press_ready("label:Back")?;
     app.wait_for("CNY 4,440.00")?;
     // Revoking the current portfolio removes its object rows and all
     // maintenance links; the independent history provider has its own grant.
     manager(&mut app, "asset-overview", "资产概览")?;
     app.press_ready("text:Read current portfolio (account balances and holdings)")?;
     for _ in 0..3 {
-        app.press("label:Back")?;
+        app.press_ready("label:Back")?;
     }
-    app.press("label:Assets")?;
+    app.press_ready("label:Assets")?;
     app.wait_for("text:/^允许读取资产概览/")?;
     assert!(!app.shows("Paging account 01"));
     assert!(!app.shows("价格与汇率"));

@@ -37,16 +37,13 @@ fn opening(
 
 fn action(app: &mut Headless, id: &str) -> Result<(), String> {
     let selector = format!("id:extension-action-{id}");
-    app.wait_until(&selector, GONE, |screen| {
-        screen.enabled(&selector).unwrap_or(false)
-    })?;
-    app.press(&selector)
+    app.press_ready(&selector)
 }
 
 fn period(app: &mut Headless, option: &str) -> Result<(), String> {
     let selector = format!("label:期间: {option}");
     app.wait_for(&selector)?;
-    app.press(&selector)
+    app.press_ready(&selector)
 }
 
 #[test]
@@ -74,7 +71,7 @@ fn ytd_includes_january_first_with_the_previous_close_and_filters_real_snapshots
     }
     // The estimate includes January 1's ¥3, even on the first day of the year.
     let mut app = start_on(dir.path(), january);
-    app.press("label:Assets")?;
+    app.press_ready("label:Assets")?;
     action(&mut app, "tool-asset-history")?;
     period(&mut app, "今年以来")?;
     app.wait_for("text:较 2025-12-31：CNY +3.00")?;
@@ -82,7 +79,7 @@ fn ytd_includes_january_first_with_the_previous_close_and_filters_real_snapshots
     drop(app);
 
     let mut app = start_on(dir.path(), march);
-    app.press("label:Assets")?;
+    app.press_ready("label:Assets")?;
     action(&mut app, "tool-asset-history")?;
     period(&mut app, "今年以来")?;
     app.wait_for("text:较 2025-12-31：CNY +10.00")?;
@@ -99,7 +96,7 @@ fn ytd_includes_january_first_with_the_previous_close_and_filters_real_snapshots
     assert!(!app.shows("text:/^留存于 2024/"));
     period(&mut app, "全部")?;
     app.wait_for("text:/^留存于 2024-12-15/")?;
-    app.press("label:Back")?;
+    app.press_ready("label:Back")?;
     app.wait_for("text:2025-12-31 — 2026-03-16")?;
     Ok(())
 }
@@ -113,7 +110,7 @@ fn first_year_uses_the_first_ledger_day_even_when_the_value_is_unchanged() -> Re
     let wallet = navi_finance::account::Account::parse("资产:Wallet").unwrap();
     opening(&db, &wallet, date(2026, 3, 12), 10_000);
     let mut app = start_on(dir.path(), march);
-    app.press("label:Assets")?;
+    app.press_ready("label:Assets")?;
     action(&mut app, "tool-asset-history")?;
     period(&mut app, "今年以来")?;
     app.wait_for("text:较 2026-03-12：CNY 0.00")?;
@@ -148,7 +145,7 @@ fn ytd_uses_the_first_complete_date_and_keeps_earlier_fx_gaps_inspectable() -> R
     )
     .unwrap();
     let mut app = start_on(dir.path(), march);
-    app.press("label:Assets")?;
+    app.press_ready("label:Assets")?;
     action(&mut app, "tool-asset-history")?;
     period(&mut app, "今年以来")?;
     app.wait_for("text:较 2026-03-12：CNY +14.00")?;
@@ -156,7 +153,7 @@ fn ytd_uses_the_first_complete_date_and_keeps_earlier_fx_gaps_inspectable() -> R
     app.wait_for("缺少 USD 汇率 · 2025-12-31 — 2026-03-11")?;
     action(&mut app, "history-gap-0")?;
     app.wait_for("2025-12-31 — 2026-03-11")?;
-    app.press("label:Back")?;
+    app.press_ready("label:Back")?;
     app.wait_for("text:较 2026-03-12：CNY +14.00")?;
     // Missing days are explicit rows, not fabricated chart values.
     app.wait_for("text:2026-03-11 · 缺少汇率：USD")?;
@@ -177,23 +174,23 @@ fn first_balance_creates_one_daily_snapshot_and_history_pages_older_revisions() 
     let dir = tempfile::tempdir().unwrap();
     seed_accounts(dir.path(), &[("资产:Cash", None)]);
     let (mut app, storage) = start_in(Some(dir.path()), Vec::new(), None);
-    app.press("label:Assets")?;
+    app.press_ready("label:Assets")?;
     app.wait_for("text:Cash")?;
-    app.press("text:Cash")?;
+    app.press_ready("text:Cash")?;
     action(&mut app, "account-check-balance")?;
     app.wait_for("label:Actual balance")?;
-    app.type_text("label:Actual balance", "100.00")?;
-    app.press("Review difference")?;
-    app.press("Confirm balance")?;
+    app.type_ready("label:Actual balance", "100.00")?;
+    app.press_ready("Review difference")?;
+    app.press_ready("Confirm balance")?;
     app.wait_for("id:extension-action-account-check-balance")?;
-    app.press("label:Back")?;
+    app.press_ready("label:Back")?;
     action(&mut app, "tool-asset-history")?;
     app.wait_for("根据所选日期前的账本、持仓、价格及汇率重新计算。没有行情的持仓按成本估值。该结果不是历史留存快照。")?;
     action(&mut app, "history-snapshots")?;
     app.wait_for("text:/^留存于 /")?;
     assert!(!app.shows("Record current valuation"));
     let c = rusqlite::Connection::open(database_in(dir.path())).unwrap();
-    app.press("label:Back")?;
+    app.press_ready("label:Back")?;
     action(&mut app, "history-snapshots")?;
     assert_eq!(navi_finance::valuation::load(&c).unwrap().len(), 1);
     drop(app);
@@ -205,7 +202,7 @@ fn first_balance_creates_one_daily_snapshot_and_history_pages_older_revisions() 
         storage.entries().into_iter().collect(),
         None,
     );
-    app.press("label:Assets")?;
+    app.press_ready("label:Assets")?;
     action(&mut app, "tool-asset-snapshots")?;
     for _ in 0..3 {
         action(&mut app, "snapshots-next")?;
@@ -309,14 +306,14 @@ fn price_history_exposes_daily_revisions_and_fx_audit() -> Result<(), String> {
         storage.entries().into_iter().collect(),
         None,
     );
-    app.press("label:Assets")?;
+    app.press_ready("label:Assets")?;
     app.wait_for("text:Index")?;
-    app.press("text:Index")?;
+    app.press_ready("text:Index")?;
     app.wait_for("text:CNY 6")?;
     action(&mut app, "holding-price-history")?;
     app.wait_for(&format!("510300.SH · {day}"))?;
-    app.press("label:Back")?;
-    app.press("label:Back")?;
+    app.press_ready("label:Back")?;
+    app.press_ready("label:Back")?;
     action(&mut app, "tool-prices-and-rates")?;
     app.wait_for("text:7.1")?;
     app.wait_for("text:7.200015")?;
@@ -328,7 +325,7 @@ fn price_history_exposes_daily_revisions_and_fx_audit() -> Result<(), String> {
     action(&mut app, "pair-hkd")?;
     app.wait_for("text:已选 HKD 汇率")?;
     app.wait_for("text:0.912345")?;
-    app.press("label:维护内容: 收盘价版本")?;
+    app.press_ready("label:维护内容: 收盘价版本")?;
     app.wait_for(&format!("510300.SH · {day}"))?;
     action(&mut app, "close-group-0")?;
     app.wait_for("text:收盘价历史版本")?;
@@ -337,7 +334,7 @@ fn price_history_exposes_daily_revisions_and_fx_audit() -> Result<(), String> {
     }
     app.wait_for("text:tencent:raw")?;
     app.wait_for("label:维护内容: 估值变动")?;
-    app.press("label:维护内容: 估值变动")?;
+    app.press_ready("label:维护内容: 估值变动")?;
     app.wait_for("text:CNY 7.1 / USD")?;
     app.wait_for("text:记录时间")?;
     Ok(())
@@ -388,13 +385,13 @@ fn missing_historical_fx_keeps_known_values_and_cost_details_accessible() -> Res
         storage.entries().into_iter().collect(),
         None,
     );
-    app.press("label:Assets")?;
+    app.press_ready("label:Assets")?;
     app.wait_for("text:USD fund")?;
     app.scroll("text:USD fund", nsh_core::geometry::Points(300.0))?;
-    app.press("text:USD fund")?;
+    app.press_ready("text:USD fund")?;
     app.wait_for("text:成本估值")?;
     app.wait_for("id:extension-action-holding-record")?;
-    app.press("label:Back")?;
+    app.press_ready("label:Back")?;
     action(&mut app, "tool-asset-history")?;
     let warning = format!(
         "缺少 USD 汇率 · {missing_day} — {}",
@@ -405,7 +402,7 @@ fn missing_historical_fx_keeps_known_values_and_cost_details_accessible() -> Res
     action(&mut app, "history-gap-0")?;
     app.wait_for("text:USD → CNY")?;
     app.wait_for(&format!("text:{missing_day} — {}", today().plus_days(-8).0))?;
-    app.press("label:Back")?;
+    app.press_ready("label:Back")?;
     app.wait_for(&warning)?;
     period(&mut app, "近 7 天")?;
     app.wait_for_gone(&warning, GONE)?;
@@ -452,13 +449,13 @@ fn overview_opens_the_exact_comparison_and_calendar_windows_remain_available() -
         .0
     };
     let mut app = restart();
-    app.press("label:Assets")?;
+    app.press_ready("label:Assets")?;
     app.wait_for("text:CNY 95.00")?;
     assert!(!app.shows("text:/^较 /"));
     drop(app);
     opening("baseline", -30, 10000);
     let mut app = restart();
-    app.press("label:Assets")?;
+    app.press_ready("label:Assets")?;
     let baseline = today().plus_days(-30);
     let comparison = format!("text:较 {baseline}：CNY +95.00");
     app.wait_for(&comparison)?;
@@ -476,7 +473,7 @@ fn overview_opens_the_exact_comparison_and_calendar_windows_remain_available() -
     drop(app);
     opening("older", -50, 500);
     let mut app = restart();
-    app.press("label:Assets")?;
+    app.press_ready("label:Assets")?;
     app.wait_for(&comparison)?;
     action(&mut app, "tool-asset-history")?;
     app.wait_for(&comparison)?;
@@ -489,7 +486,7 @@ fn overview_opens_the_exact_comparison_and_calendar_windows_remain_available() -
     app.wait_for(&comparison)?;
     action(&mut app, "history-snapshots")?;
     app.wait_for("text:快照记录")?;
-    app.press("label:Back")?;
+    app.press_ready("label:Back")?;
     app.wait_for(&comparison)?;
     Ok(())
 }

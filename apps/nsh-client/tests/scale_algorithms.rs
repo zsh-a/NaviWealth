@@ -18,8 +18,8 @@ fn profile_algorithm_choice_is_kept_without_changing_the_body_profile() -> Resul
         nsh_core::Points(390.0),
         nsh_core::Points(1800.0),
     ))?;
-    app.press("label:Settings")?;
-    app.press("label:/^Body profile · Goals · Budget, Complete/")?;
+    app.press_ready("label:Settings")?;
+    app.press_ready("label:/^Body profile · Goals · Budget, Complete/")?;
     assert!(
         app.screen()
             .accessibility_state("label:Estimation algorithm, Segal BIA")?
@@ -27,11 +27,11 @@ fn profile_algorithm_choice_is_kept_without_changing_the_body_profile() -> Resul
     );
     let range = "text:/^Ages 18–75/";
     assert!(!app.shows(range));
-    app.press("Compare methods")?;
+    app.press_ready("Compare methods")?;
     app.wait_for(range)?;
-    app.press("Compare methods")?;
+    app.press_ready("Compare methods")?;
     app.wait_for_gone(range, GONE)?;
-    app.press("label:Estimation algorithm, Wu 2015")?;
+    app.press_ready("label:Estimation algorithm, Wu 2015")?;
     assert!(
         app.screen()
             .accessibility_state("label:Estimation algorithm, Wu 2015")?
@@ -48,8 +48,8 @@ fn profile_algorithm_choice_is_kept_without_changing_the_body_profile() -> Resul
         nsh_core::Points(390.0),
         nsh_core::Points(1800.0),
     ))?;
-    app.press("label:Settings")?;
-    app.press("label:/^Body profile · Goals · Budget, Complete/")?;
+    app.press_ready("label:Settings")?;
+    app.press_ready("label:/^Body profile · Goals · Budget, Complete/")?;
     assert!(
         app.screen()
             .accessibility_state("label:Estimation algorithm, Wu 2015")?
@@ -71,8 +71,8 @@ fn unknown_algorithm_preferences_do_not_discard_a_saved_body_profile() -> Result
             nsh_core::Points(390.0),
             nsh_core::Points(1800.0),
         ))?;
-        app.press("label:Settings")?;
-        app.press("label:/^Body profile · Goals · Budget, Complete/")?;
+        app.press_ready("label:Settings")?;
+        app.press_ready("label:/^Body profile · Goals · Budget, Complete/")?;
         assert_eq!(app.screen().input_text("label:Height")?, Some("170"));
         assert_eq!(
             app.screen().input_text("label:Birth date")?,
@@ -145,7 +145,7 @@ fn review_labels_each_algorithm_instead_of_joining_different_models() -> Result<
         app.wait_until(selector, GONE, |screen| {
             screen.enabled(selector).unwrap_or(false)
         })?;
-        app.press(selector)?;
+        app.press_ready(selector)?;
     }
     app.wait_for("text:不同算法分别显示，不拼接为同一趋势。")?;
     for (index, algorithm) in ["Segal BIA", "Sun 2003", "Wu 2015"].into_iter().enumerate() {
@@ -157,7 +157,7 @@ fn review_labels_each_algorithm_instead_of_joining_different_models() -> Result<
             app.wait_until(selector, GONE, |screen| {
                 screen.enabled(selector).unwrap_or(false)
             })?;
-            app.press(selector)?;
+            app.press_ready(selector)?;
         }
     }
     Ok(())

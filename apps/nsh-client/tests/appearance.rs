@@ -25,10 +25,10 @@ fn the_app_shows_the_appearance_the_setting_asks_for() -> Result<(), String> {
         "the device asks for light, so the app shows light"
     );
 
-    app.press("label:Settings")?;
+    app.press_ready("label:Settings")?;
     app.wait_for("text:Appearance")?;
     app.clear_commands();
-    app.press("text:Dark")?;
+    app.press_ready("text:Dark")?;
     app.wait_for("text:Dark")?;
     assert!(
         app.screen().sent(&bar(StatusBarStyle::Light)),
@@ -38,7 +38,7 @@ fn the_app_shows_the_appearance_the_setting_asks_for() -> Result<(), String> {
     // 跟随系统 hands the decision back: the device's light returns, and a
     // device change is followed again while it is chosen.
     app.clear_commands();
-    app.press("text:Match system")?;
+    app.press_ready("text:Match system")?;
     app.wait_for("text:Dark")?;
     assert!(app.screen().sent(&bar(StatusBarStyle::Dark)));
     app.clear_commands();
@@ -54,7 +54,7 @@ fn the_app_shows_the_appearance_the_setting_asks_for() -> Result<(), String> {
 
     // The choice is kept, and a restart applies it before anything is pressed.
     app.clear_commands();
-    app.press("text:Dark")?;
+    app.press_ready("text:Dark")?;
     app.wait_for("text:Dark")?;
     assert!(app.screen().sent(&bar(StatusBarStyle::Light)));
     drop(app);
@@ -77,45 +77,45 @@ fn the_app_shows_the_appearance_the_setting_asks_for() -> Result<(), String> {
 #[test]
 fn settings_lead_with_status_and_open_each_fix() -> Result<(), String> {
     let (mut app, _) = start(Vec::new(), None);
-    app.press("label:Settings")?;
+    app.press_ready("label:Settings")?;
     app.wait_for("id:settings-status")?;
     app.wait_for("text:2 items need attention")?;
-    app.press("label:/^Connect a model account, /")?;
+    app.press_ready("label:/^Connect a model account, /")?;
     app.wait_for("label:Back")?;
-    app.press("label:Back")?;
-    app.press("label:/^Back up your data, /")?;
-    app.press("label:Back")?;
+    app.press_ready("label:Back")?;
+    app.press_ready("label:/^Back up your data, /")?;
+    app.press_ready("label:Back")?;
     for group in ["text:You", "text:Connections", "text:General"] {
         app.wait_for(group)?;
     }
     app.scroll("text:Connections", nsh_core::geometry::Points(400.0))?;
-    app.press("label:/^Data flow/")?;
+    app.press_ready("label:/^Data flow/")?;
     app.wait_for("text:This phone")?;
     app.wait_for(r"text:/There is no NaviWealth account, server or sync\.$/")?;
     app.wait_for("text:Web search (Brave)")?;
-    app.press("label:Adjust Web search (Brave)")?;
+    app.press_ready("label:Adjust Web search (Brave)")?;
     app.wait_for("label:Brave Search API key")?;
-    app.type_text("label:Brave Search API key", "sample-local-key")?;
+    app.type_ready("label:Brave Search API key", "sample-local-key")?;
     app.wait_for("text:Configured · Brave")?;
-    app.press("label:Back")?;
+    app.press_ready("label:Back")?;
     app.wait_for("text:Web search (Brave)")?;
-    app.press("label:Adjust Web search (Brave)")?;
+    app.press_ready("label:Adjust Web search (Brave)")?;
     assert_eq!(
         app.screen().input_text("label:Brave Search API key")?,
         Some("sample-local-key")
     );
-    app.press("Clear key")?;
+    app.press_ready("Clear key")?;
     app.wait_for("text:Not set up")?;
-    app.press("label:Back")?;
+    app.press_ready("label:Back")?;
     app.scroll("text:Web search (Brave)", nsh_core::geometry::Points(400.0))?;
-    app.press("label:Adjust Garmin")?;
+    app.press_ready("label:Adjust Garmin")?;
     app.wait_for("label:Personal API key")?;
-    app.press("label:Back")?;
+    app.press_ready("label:Back")?;
     app.wait_for("text:Smart scale")?;
-    app.press("label:Adjust Smart scale")?;
+    app.press_ready("label:Adjust Smart scale")?;
     app.wait_for("text:Measurement details")?;
     app.wait_for("text:No confirmed measurement")?;
-    app.press("label:Back")?;
+    app.press_ready("label:Back")?;
     app.wait_for("text:Smart scale")?;
     Ok(())
 }
@@ -123,15 +123,15 @@ fn settings_lead_with_status_and_open_each_fix() -> Result<(), String> {
 #[test]
 fn saved_memories_are_available_directly_from_settings_without_a_model() -> Result<(), String> {
     let (mut app, _) = start(Vec::new(), None);
-    app.press("label:Settings")?;
-    app.press("label:/^Saved memories, 0 /")?;
+    app.press_ready("label:Settings")?;
+    app.press_ready("label:/^Saved memories, 0 /")?;
     app.wait_for("text:No saved memories.")?;
-    app.type_text("label:Memory text", "Tea without sugar")?;
-    app.press("Save memory")?;
+    app.type_ready("label:Memory text", "Tea without sugar")?;
+    app.press_ready("Save memory")?;
     app.wait_for("text:Tea without sugar")?;
-    app.press("label:Back")?;
+    app.press_ready("label:Back")?;
     app.wait_for("label:/^Saved memories, 1 /")?;
-    app.press("label:/^Saved memories, 1 /")?;
+    app.press_ready("label:/^Saved memories, 1 /")?;
     app.wait_for("text:Tea without sugar")?;
     Ok(())
 }
@@ -141,7 +141,7 @@ fn the_dock_compacts_while_reading_down_and_expands_on_the_way_back() -> Result<
     use nsh_core::geometry::{Points, Size};
     let (mut app, _) = start(Vec::new(), None);
     app.set_viewport(Size::new(Points(390.0), Points(560.0)))?;
-    app.press("label:Review")?;
+    app.press_ready("label:Review")?;
     app.wait_for("text:Today")?;
     app.wait_for("text:回顾期间")?;
     app.scroll("text:回顾期间", Points(240.0))?;
@@ -170,7 +170,7 @@ fn tab_switches_and_root_back_keep_one_active_pane_at_large_text() -> Result<(),
             ("Assets", "pane-assets"),
             ("Review", "pane-review"),
         ] {
-            app.press(&format!("label:{tab}"))?;
+            app.press_ready(&format!("label:{tab}"))?;
             app.wait_for(&format!("id:{pane}"))?;
             let active = app
                 .screen()
@@ -190,7 +190,7 @@ fn tab_switches_and_root_back_keep_one_active_pane_at_large_text() -> Result<(),
         app.wait_for_gone("id:pane-review", GONE)?;
     }
     // A pushed page still owns Back before the tab-level listener.
-    app.press("label:Settings")?;
+    app.press_ready("label:Settings")?;
     app.wait_for("id:settings-status")?;
     app.back()?;
     app.wait_for("label:Settings")?;

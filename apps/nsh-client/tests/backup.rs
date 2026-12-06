@@ -20,8 +20,8 @@ fn only(database: Vec<u8>) -> Bundle {
 
 /// Settings now carries backup as one row; its form lives on its own page.
 fn open_backup(app: &mut Headless) -> Result<(), String> {
-    app.press("label:Settings")?;
-    app.press("label:/^Backup & restore, /")?;
+    app.press_ready("label:Settings")?;
+    app.press_ready("label:/^Backup & restore, /")?;
     app.wait_for("text:WebDAV folder")
 }
 
@@ -29,7 +29,7 @@ fn open_backup(app: &mut Headless) -> Result<(), String> {
 fn incomplete_settings_explain_what_is_missing_without_saving_them() -> Result<(), String> {
     let (mut app, storage) = start(vec![], None);
     open_backup(&mut app)?;
-    app.press("Save and back up")?;
+    app.press_ready("Save and back up")?;
     app.wait_for(
         "text:Fill in the folder, account, password and a passphrase of at least 8 characters.",
     )?;
@@ -225,33 +225,33 @@ fn fresh_with(
 /// Picks the latest backup; a backup that fails its dry run stops there with nothing changed.
 fn check_latest(app: &mut Headless, dav: &Dav) -> Result<(), String> {
     open_backup(app)?;
-    app.press("Restore…")?;
+    app.press_ready("Restore…")?;
     let name = dav.files().last_key_value().unwrap().0.clone();
     app.wait_for(&format!("id:{name} >> text:/./"))?;
-    app.press(&format!("id:{name} >> text:/./"))?;
-    app.press("text:Verify backup")?;
+    app.press_ready(&format!("id:{name} >> text:/./"))?;
+    app.press_ready("text:Verify backup")?;
     Ok(())
 }
 
 fn restore_latest(app: &mut Headless, dav: &Dav) -> Result<(), String> {
     open_backup(app)?;
-    app.press("Restore…")?;
+    app.press_ready("Restore…")?;
     let name = dav.files().last_key_value().unwrap().0.clone();
     app.wait_for(&format!("id:{name} >> text:/./"))?;
-    app.press(&format!("id:{name} >> text:/./"))?;
+    app.press_ready(&format!("id:{name} >> text:/./"))?;
     confirm_staged(app)
 }
 
 /// The staged restore: the checked backup's impact, the acknowledgement, then Restore.
 fn confirm_staged(app: &mut Headless) -> Result<(), String> {
-    app.press("text:Verify backup")?;
+    app.press_ready("text:Verify backup")?;
     app.wait_for_within("id:restore-review", Duration::from_secs(30))?;
     assert!(
         !app.screen().enabled("text:Replace and restore")?,
         "nothing is replaced before the acknowledgement"
     );
-    app.press("text:I understand the data on this phone will be replaced")?;
-    app.press("text:Replace and restore")?;
+    app.press_ready("text:I understand the data on this phone will be replaced")?;
+    app.press_ready("text:Replace and restore")?;
     Ok(())
 }
 
@@ -276,8 +276,8 @@ fn encrypted_backup_creates_the_folder_and_restores_on_a_fresh_install() -> Resu
         .collect();
     assert_eq!(safety.len(), 1, "one safety copy before the restore");
     // Restore happened on the backup page, over Settings; both go.
-    app.press("label:Back")?;
-    app.press("label:Back")?;
+    app.press_ready("label:Back")?;
+    app.press_ready("label:Back")?;
     app.wait_for("Tomato pasta")?;
     assert_eq!(stored_meals(dir.path()).len(), 1);
     assert_eq!(
@@ -333,12 +333,12 @@ fn older_webdav_backup_uses_its_own_key_without_replacing_the_saved_key() -> Res
     let (mut app, storage, dir) = fresh_with(&dav, "new backup passphrase", false);
     let before = stored_meals(dir.path());
     open_backup(&mut app)?;
-    app.press("Restore…")?;
+    app.press_ready("Restore…")?;
     let name = dav.files().last_key_value().unwrap().0.clone();
     app.wait_for(&format!("id:{name} >> text:/./"))?;
-    app.press(&format!("id:{name} >> text:/./"))?;
-    app.type_text("label:Restore passphrase", "correct horse battery")?;
-    app.press("text:Verify backup")?;
+    app.press_ready(&format!("id:{name} >> text:/./"))?;
+    app.type_ready("label:Restore passphrase", "correct horse battery")?;
+    app.press_ready("text:Verify backup")?;
     app.wait_for_within("id:restore-review", Duration::from_secs(30))?;
     assert_eq!(stored_meals(dir.path()), before);
     assert_eq!(
@@ -349,8 +349,8 @@ fn older_webdav_backup_uses_its_own_key_without_replacing_the_saved_key() -> Res
         !dir.path().join("safety").exists(),
         "verification must not create a safety copy"
     );
-    app.press("text:I understand the data on this phone will be replaced")?;
-    app.press("text:Replace and restore")?;
+    app.press_ready("text:I understand the data on this phone will be replaced")?;
+    app.press_ready("text:Replace and restore")?;
     wait_for_restore(&mut app, "text:/^Backup restored/")?;
     assert_eq!(stored_meals(dir.path()).len(), 1);
     assert_eq!(
@@ -386,8 +386,8 @@ fn a_same_count_edit_after_verification_requires_review_again() -> Result<(), St
     )
     .unwrap();
     let before = stored_meals(dir.path());
-    app.press("text:I understand the data on this phone will be replaced")?;
-    app.press("text:Replace and restore")?;
+    app.press_ready("text:I understand the data on this phone will be replaced")?;
+    app.press_ready("text:Replace and restore")?;
     app.wait_for_within(
         "text:Data changed since verification. Verify the backup again before replacing.",
         Duration::from_secs(30),
@@ -414,11 +414,11 @@ fn resuming_on_a_new_day_backs_up_once_even_when_settings_closes() -> Result<(),
     config.data_dir = Some(dir.path().to_path_buf());
     let mut app = Headless::start(config).unwrap();
     app.wait_for("label:Conversation")?;
-    app.press("label:Settings")?;
+    app.press_ready("label:Settings")?;
     app.set_environment("background", |e| e.lifecycle = Lifecycle::Background)?;
     app.set_system_time(now + Duration::from_secs(24 * 3600))?;
     app.set_environment("resume", |e| e.lifecycle = Lifecycle::Active)?;
-    app.press("label:Back")?;
+    app.press_ready("label:Back")?;
     let tomorrow = today().plus_days(1).to_string();
     for _ in 0..200 {
         if storage.entries()["backup.v1"].contains(&tomorrow) {
@@ -449,7 +449,7 @@ fn pausing_automatic_backup_keeps_manual_backup_available_after_restart() -> Res
         None,
     );
     open_backup(&mut app)?;
-    app.press("text:Automatic backup")?;
+    app.press_ready("text:Automatic backup")?;
     app.wait_for("text:/^Automatic backup off/")?;
     let entries = storage.entries();
     let kept: Value = serde_json::from_str(&entries["backup.v1"]).unwrap();
@@ -463,7 +463,7 @@ fn pausing_automatic_backup_keeps_manual_backup_available_after_restart() -> Res
     open_backup(&mut app)?;
     app.wait_for("text:/^Automatic backup off/")?;
     assert!(dav.files().is_empty());
-    app.press("text:Back up now")?;
+    app.press_ready("text:Back up now")?;
     app.wait_until("manual backup", Duration::from_secs(30), |_| {
         !dav.files().is_empty()
     })?;
@@ -574,7 +574,7 @@ fn dav_authentication_errors_and_redirects_are_visible_without_sending_credentia
             backups(&dav, "correct horse battery", None),
             None,
         );
-        app.press("label:Settings")?;
+        app.press_ready("label:Settings")?;
         // The automatic backup encrypts with real Argon2 before reaching
         // this server; parallel backup flows can exceed the normal UI wait.
         app.wait_for_within(
@@ -618,7 +618,7 @@ fn a_backup_made_by_hand_carries_the_photos_back_to_a_fresh_install() -> Result<
         None,
     );
     open_backup(&mut app)?;
-    app.press("Save and back up")?;
+    app.press_ready("Save and back up")?;
     let made = app.wait_until("a backup with photos", Duration::from_secs(30), |_| {
         dav.files().keys().any(|name| backup::has_photos(name))
     });
@@ -634,10 +634,10 @@ fn a_backup_made_by_hand_carries_the_photos_back_to_a_fresh_install() -> Result<
 
     let (mut app, _, fresh) = fresh_with(&dav, "correct horse battery", false);
     open_backup(&mut app)?;
-    app.press("Restore…")?;
+    app.press_ready("Restore…")?;
     app.wait_for(&format!("id:{name} >> text:/./"))?;
     app.wait_for("text:With photos")?;
-    app.press(&format!("id:{name} >> text:/./"))?;
+    app.press_ready(&format!("id:{name} >> text:/./"))?;
     confirm_staged(&mut app)?;
     wait_for_restore(&mut app, "text:/^Backup restored/")?;
     assert_eq!(
@@ -675,7 +675,7 @@ fn migrated_meal_card_and_one_original_photo_survive_encrypted_backup() -> Resul
         None,
     );
     open_backup(&mut app)?;
-    app.press("Save and back up")?;
+    app.press_ready("Save and back up")?;
     app.wait_until("a backup with photos", Duration::from_secs(30), |_| {
         dav.files().keys().any(|name| backup::has_photos(name))
     })?;
@@ -692,11 +692,11 @@ fn migrated_meal_card_and_one_original_photo_survive_encrypted_backup() -> Resul
         std::fs::read(photo_dir(fresh.path()).join("legacy-meal.png")).unwrap(),
         photo()
     );
-    app.press("label:Back")?;
-    app.press("label:Back")?;
-    app.press("label:Conversation")?;
+    app.press_ready("label:Back")?;
+    app.press_ready("label:Back")?;
+    app.press_ready("label:Conversation")?;
     app.wait_for("Legacy estimate")?;
-    app.press("text:Confirm and save")?;
+    app.press_ready("text:Confirm and save")?;
     app.wait_for("Saved 1 record")?;
     let saved = stored_meals(fresh.path());
     assert_eq!(saved.len(), 1);
@@ -733,7 +733,7 @@ fn encrypted_backups_exclude_recognition_threads_and_local_write_guards() -> Res
         .execute("INSERT INTO weight_revisions VALUES('2026-11-19',42)", [])
         .unwrap();
     open_backup(&mut app)?;
-    app.press("Save and back up")?;
+    app.press_ready("Save and back up")?;
     app.wait_until("an encrypted backup", Duration::from_secs(30), |_| {
         !dav.files().is_empty()
     })?;

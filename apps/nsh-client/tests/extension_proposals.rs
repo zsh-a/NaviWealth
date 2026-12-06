@@ -57,7 +57,7 @@ fn ai_proposal_restarts_then_confirms_package_and_receipt_in_one_transaction() -
     ]);
     let dir = tempfile::tempdir().unwrap();
     let (mut app, storage) = start_in(Some(dir.path()), model.account(), None);
-    app.press("label:Conversation")?;
+    app.press_ready("label:Conversation")?;
     send(
         &mut app,
         "Build a supplement tracker for vitamin D and fish oil",
@@ -80,9 +80,9 @@ fn ai_proposal_restarts_then_confirms_package_and_receipt_in_one_transaction() -
     let entries = storage.entries().into_iter().collect();
     drop(app);
     let (mut app, _) = start_in(Some(dir.path()), entries, None);
-    app.press("label:Conversation")?;
+    app.press_ready("label:Conversation")?;
     app.wait_for("text:Supplements")?;
-    app.press("text:Review extension")?;
+    app.press_ready("text:Review extension")?;
     app.wait_for("text:Install and enable")?;
     assert!(!installed(&db, "supplements"));
     assert_eq!(
@@ -91,7 +91,7 @@ fn ai_proposal_restarts_then_confirms_package_and_receipt_in_one_transaction() -
         "restart and sample review never replay the model"
     );
     db.execute_batch("CREATE TRIGGER fail_ai_receipt BEFORE UPDATE ON assistant_sessions BEGIN SELECT RAISE(ABORT,'fixture rejects confirmation'); END;").unwrap();
-    app.press("text:Install and enable")?;
+    app.press_ready("text:Install and enable")?;
     app.wait_for("text:Extension changed; review again")?;
     assert!(
         !installed(&db, "supplements"),
@@ -99,7 +99,7 @@ fn ai_proposal_restarts_then_confirms_package_and_receipt_in_one_transaction() -
     );
     assert_eq!(session(dir.path())["pending"].as_array().unwrap().len(), 1);
     db.execute_batch("DROP TRIGGER fail_ai_receipt").unwrap();
-    app.press("text:Install and enable")?;
+    app.press_ready("text:Install and enable")?;
     app.wait_for("text:Extension confirmed")?;
     assert!(installed(&db, "supplements"));
     assert_eq!(grant(&db, "supplements", "write-events"), Some(true));
@@ -114,12 +114,12 @@ fn ai_proposal_restarts_then_confirms_package_and_receipt_in_one_transaction() -
             .any(|m| m["extension_receipt"]["id"] == "supplements"
                 && m["extension_receipt"]["version"] == "1.0.0")
     );
-    app.press("text:View extension")?;
+    app.press_ready("text:View extension")?;
     app.wait_for("text:v1.0.0 · Local package")?;
-    app.press("label:Back")?;
-    app.press("label:Back")?;
+    app.press_ready("label:Back")?;
+    app.press_ready("label:Back")?;
     app.wait_for("text:Vitamin D")?;
-    app.press("text:Vitamin D")?;
+    app.press_ready("text:Vitamin D")?;
     app.wait_for("text:Logged · Vitamin D")?;
     assert_eq!(
         db.query_row(
@@ -133,11 +133,11 @@ fn ai_proposal_restarts_then_confirms_package_and_receipt_in_one_transaction() -
     assert_eq!(model.requests().len(), 1);
     // Revising a package from its detail opens unsent input in the same
     // conversation; publishing facts is a newly requested, opt-in grant.
-    app.press("label:Settings")?;
+    app.press_ready("label:Settings")?;
     app.scroll("text:Connections", nsh_core::geometry::Points(500.0))?;
-    app.press("text:Extensions")?;
-    app.press("text:Supplements")?;
-    app.press("text:Edit with AI")?;
+    app.press_ready("text:Extensions")?;
+    app.press_ready("text:Supplements")?;
+    app.press_ready("text:Edit with AI")?;
     let input = app
         .screen()
         .input_text("label:Message")?
@@ -148,13 +148,13 @@ fn ai_proposal_restarts_then_confirms_package_and_receipt_in_one_transaction() -
         1,
         "the edit entry never sends automatically"
     );
-    app.press("label:Send message")?;
+    app.press_ready("label:Send message")?;
     app.wait_for("text:Review extension")?;
     app.wait_for_gone("text:Stop", GONE)?;
-    app.press("text:Review extension")?;
+    app.press_ready("text:Review extension")?;
     app.wait_for("text:New permissions")?;
     assert_eq!(grant(&db, "supplements", "publish-facts"), None);
-    app.press("text:Apply update")?;
+    app.press_ready("text:Apply update")?;
     app.wait_for("text:Supplements · v1.1.0")?;
     assert_eq!(grant(&db, "supplements", "write-events"), Some(true));
     assert_eq!(grant(&db, "supplements", "publish-facts"), Some(false));
@@ -198,7 +198,7 @@ fn checked_sample_preview_is_inert_until_owner_installs_and_bad_samples_are_reje
     ]);
     let dir = tempfile::tempdir().unwrap();
     let (mut app, _) = start_in(Some(dir.path()), model.account(), None);
-    app.press("label:Conversation")?;
+    app.press_ready("label:Conversation")?;
     send(&mut app, "Build a transaction count card")?;
     app.wait_for("text:Checked preview · sample data")?;
     app.wait_for("text:Transaction sample count")?;
@@ -216,16 +216,16 @@ fn checked_sample_preview_is_inert_until_owner_installs_and_bad_samples_are_reje
         kept["pending"][0]["kind"]["proposal"]["preview"]["view"]["value"],
         "1"
     );
-    app.press("text:Review extension")?;
+    app.press_ready("text:Review extension")?;
     app.wait_for("text:Preview · sample data")?;
-    app.press("text:Cancel")?;
+    app.press_ready("text:Cancel")?;
     app.wait_for("text:Review extension")?;
     assert!(!installed(&db, "transaction-count"));
-    app.press("text:Review extension")?;
+    app.press_ready("text:Review extension")?;
     app.wait_for("text:Install and enable")?;
-    app.press("text:Install and enable")?;
+    app.press_ready("text:Install and enable")?;
     app.wait_for("text:Extension confirmed")?;
-    app.press("label:Back")?;
+    app.press_ready("label:Back")?;
     app.wait_for("text:Transaction sample count")?;
     app.wait_for("text:0")?; // Actual local ledger, not the sample.
     assert!(installed(&db, "transaction-count"));
@@ -252,7 +252,7 @@ fn inspector_exposes_manifest_and_code_not_storage_or_contracts() -> Result<(), 
         storage.entries().into_iter().collect(),
         None,
     );
-    app.press("label:Conversation")?;
+    app.press_ready("label:Conversation")?;
     send(
         &mut app,
         "Inspect my installed subscription extension for a revision",
@@ -294,7 +294,7 @@ fn pending_extension_can_be_inspected_and_revised_in_place_without_installing() 
     ]);
     let dir = tempfile::tempdir().unwrap();
     let (mut app, storage) = start_in(Some(dir.path()), model.account(), None);
-    app.press("label:Conversation")?;
+    app.press_ready("label:Conversation")?;
     send(&mut app, "Build my supplement tracker")?;
     app.wait_for("text:Fish oil")?;
     app.wait_for_gone("text:Stop", GONE)?;
@@ -302,7 +302,7 @@ fn pending_extension_can_be_inspected_and_revised_in_place_without_installing() 
         .as_str()
         .unwrap()
         .to_owned();
-    app.press("text:Edit proposal")?;
+    app.press_ready("text:Edit proposal")?;
     let input = app
         .screen()
         .input_text("label:Message")?
@@ -314,7 +314,7 @@ fn pending_extension_can_be_inspected_and_revised_in_place_without_installing() 
     let entries = storage.entries().into_iter().collect();
     drop(app);
     let (mut app, _) = start_in(Some(dir.path()), entries, None);
-    app.press("label:Conversation")?;
+    app.press_ready("label:Conversation")?;
     assert_eq!(
         app.screen()
             .input_text("label:Message")?
@@ -349,11 +349,11 @@ fn pending_extension_can_be_inspected_and_revised_in_place_without_installing() 
     let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
     assert!(!installed(&db, "supplements") && !installed(&db, "unrelated"));
     assert_eq!(grant(&db, "supplements", "write-events"), None);
-    app.press("text:Review extension")?;
+    app.press_ready("text:Review extension")?;
     app.wait_for("text:Install and enable")?;
-    app.press("text:Install and enable")?;
+    app.press_ready("text:Install and enable")?;
     app.wait_for("text:Extension confirmed")?;
-    app.press("label:Back")?;
+    app.press_ready("label:Back")?;
     app.wait_for("text:Omega-3")?;
     assert!(installed(&db, "supplements"));
     Ok(())

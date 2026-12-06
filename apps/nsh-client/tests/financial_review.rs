@@ -8,19 +8,13 @@ use navi_finance::{
 };
 fn action(app: &mut Headless, id: &str) -> Result<(), String> {
     let selector = format!("id:extension-action-{id}");
-    app.wait_until(&selector, GONE, |screen| {
-        screen.enabled(&selector).unwrap_or(false)
-    })?;
-    app.press(&selector)
+    app.press_ready(&selector)
 }
 
 fn current_finance(app: &mut Headless) -> Result<(), String> {
-    app.press("label:Review")?;
+    app.press_ready("label:Review")?;
     let selector = "label:期间: 本周";
-    app.wait_until(selector, GONE, |screen| {
-        screen.enabled(selector).unwrap_or(false)
-    })?;
-    app.press(selector)?;
+    app.press_ready(selector)?;
     app.wait_for("id:extension-action-open-finance")?;
     app.scroll(
         "id:extension-action-open-finance",
@@ -59,11 +53,11 @@ fn category_drilldown_edits_the_original_transaction() -> Result<(), String> {
     action(&mut app, "category-spend-0")?;
     app.wait_for("label:/^Lunch shop, −¥31.50/")?;
     assert!(!app.shows("label:/^Bus, /"));
-    app.press("label:/^Lunch shop, −¥31.50/")?;
-    app.press("text:Edit")?;
-    app.clear("label:Amount")?;
-    app.type_text("label:Amount", "42.00")?;
-    app.press("Save transaction")?;
+    app.press_ready("label:/^Lunch shop, −¥31.50/")?;
+    app.press_ready("text:Edit")?;
+    app.clear_ready("label:Amount")?;
+    app.type_ready("label:Amount", "42.00")?;
+    app.press_ready("Save transaction")?;
     app.wait_for_gone("Save transaction", GONE)?;
     app.wait_for("label:/^Lunch shop, −¥42.00/")?;
     Ok(())
@@ -112,7 +106,7 @@ fn current_month_compares_only_elapsed_days() -> Result<(), String> {
     let (mut app, _) = start_in(Some(dir.path()), vec![], None);
     current_finance(&mut app)?;
     app.wait_for("label:期间: 上月")?;
-    app.press("label:期间: 上月")?;
+    app.press_ready("label:期间: 上月")?;
     app.wait_for("id:extension-action-newer")?;
     action(&mut app, "newer")?;
     app.wait_for("text:/^本月 · .*进行中$/")?;

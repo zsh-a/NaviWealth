@@ -15,15 +15,12 @@ const GRANT: &str = "text:/^Run declared AI tasks/";
 const GENERATE: &str = "id:extension-action-generate";
 
 fn ready(app: &mut Headless, selector: &str) -> Result<(), String> {
-    app.wait_until(selector, GONE, |screen| {
-        screen.enabled(selector).unwrap_or(false)
-    })?;
-    app.press(selector)
+    app.press_ready(selector)
 }
 
 fn source(app: &mut Headless) -> Result<(), String> {
     app.wait_for("label:复盘原文")?;
-    app.type_text("label:复盘原文", INPUT)?;
+    app.type_ready("label:复盘原文", INPUT)?;
     ready(app, "Save 复盘原文")
 }
 
@@ -35,16 +32,16 @@ fn setup(app: &mut Headless) -> Result<(), String> {
             ImageData::new(navi_extensions::examples::REVIEW_NOTE_AI.to_vec()),
         )]
     });
-    app.press("label:Settings")?;
+    app.press_ready("label:Settings")?;
     app.scroll("text:Connections", nsh_core::geometry::Points(500.0))?;
-    app.press("text:Extensions")?;
-    app.press("Import from file")?;
+    app.press_ready("text:Extensions")?;
+    app.press_ready("Import from file")?;
     app.wait_for("text:Review extension")?;
-    app.press("Install and enable")?;
+    app.press_ready("Install and enable")?;
     app.wait_for("id:extension-review-note-ai")?;
-    app.press("text:AI 复盘笔记")?;
-    app.press(GRANT)?;
-    app.press("Open extension page")?;
+    app.press_ready("text:AI 复盘笔记")?;
+    app.press_ready(GRANT)?;
+    app.press_ready("Open extension page")?;
     source(app)
 }
 
@@ -128,9 +125,9 @@ fn stopped_invalid_and_background_model_tasks_never_deliver_or_persist_late_outp
     assert_eq!(receipts(dir.path()), 0);
     assert!(!app.shows("Fixture completed title"));
 
-    app.press("label:Back")?;
-    app.press(GRANT)?;
-    app.press("Open extension page")?;
+    app.press_ready("label:Back")?;
+    app.press_ready(GRANT)?;
+    app.press_ready("Open extension page")?;
     source(&mut app)?;
     app.wait_for("text:请在扩展权限中允许模型任务，才能生成 AI 建议。")?;
     assert!(!app.shows(GENERATE));
@@ -175,16 +172,16 @@ fn valid_model_receipt_survives_a_rejected_extension_continuation() -> Result<()
             ImageData::new(package.clone()),
         )]
     });
-    app.press("label:Settings")?;
+    app.press_ready("label:Settings")?;
     app.scroll("text:Connections", nsh_core::geometry::Points(500.0))?;
-    app.press("text:Extensions")?;
-    app.press("Import from file")?;
+    app.press_ready("text:Extensions")?;
+    app.press_ready("Import from file")?;
     app.wait_for("text:Review extension")?;
-    app.press("Install and enable")?;
+    app.press_ready("Install and enable")?;
     app.wait_for("id:extension-model-receipt-fixture")?;
-    app.press("text:Model receipt fixture")?;
-    app.press(GRANT)?;
-    app.press("Open extension page")?;
+    app.press_ready("text:Model receipt fixture")?;
+    app.press_ready(GRANT)?;
+    app.press_ready("Open extension page")?;
     ready(&mut app, "Request fixture model")?;
     app.wait_for("Review model request")?;
     assert!(model.requests().is_empty());

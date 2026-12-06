@@ -21,12 +21,12 @@ fn an_account_and_a_budget_card_save_together_and_undo() -> Result<(), String> {
         row("budget", json!({"monthly":"6000.00"})),
     ])]);
     let (mut app, _) = start_in(Some(dir.path()), model.account(), None);
-    app.press("label:Conversation")?;
-    app.type_text(
+    app.press_ready("label:Conversation")?;
+    app.type_ready(
         "label:Message",
         "Open an HSBC One account with HK$1,500 and set my budget to 6000",
     )?;
-    app.press("label:Send message")?;
+    app.press_ready("label:Send message")?;
     wait_card(&mut app)?;
     app.wait_for("Confirm and save (2)")?;
     for label in [
@@ -47,11 +47,11 @@ fn an_account_and_a_budget_card_save_together_and_undo() -> Result<(), String> {
     );
     // A failed write leaves nothing behind and the card can be confirmed again.
     db.execute_batch("CREATE TRIGGER fail_open BEFORE INSERT ON finance_postings BEGIN SELECT RAISE(ABORT,'disk full'); END;").unwrap();
-    app.press("Confirm and save (2)")?;
+    app.press_ready("Confirm and save (2)")?;
     app.wait_for("Confirm and save (2)")?;
     assert_eq!(accounts(), before);
     db.execute_batch("DROP TRIGGER fail_open").unwrap();
-    app.press("Confirm and save (2)")?;
+    app.press_ready("Confirm and save (2)")?;
     app.wait_for("Saved 2 records")?;
     assert!(accounts().contains(&hsbc));
     let entries = navi_finance::repository::transactions(&db).unwrap();
@@ -59,7 +59,7 @@ fn an_account_and_a_budget_card_save_together_and_undo() -> Result<(), String> {
         navi_finance::journal::balance_on(&entries, &hsbc, today().0),
         150_000
     );
-    app.press("Undo")?;
+    app.press_ready("Undo")?;
     app.wait_for("Save undone")?;
     assert_eq!(accounts(), before);
     assert!(

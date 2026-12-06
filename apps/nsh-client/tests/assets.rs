@@ -7,20 +7,17 @@ use nsh_core::geometry::{Points, Size};
 
 fn action(app: &mut Headless, id: &str) -> Result<(), String> {
     let selector = format!("id:extension-action-{id}");
-    app.wait_until(&selector, GONE, |screen| {
-        screen.enabled(&selector).unwrap_or(false)
-    })?;
-    app.press(&selector)
+    app.press_ready(&selector)
 }
 fn open_account(app: &mut Headless, name: &str) -> Result<(), String> {
     app.wait_until(name, GONE, |screen| screen.enabled(name).unwrap_or(false))?;
-    app.press(name)?;
+    app.press_ready(name)?;
     app.wait_for("text:账户详情")
 }
 
 /// An unused account opens its extension detail; editing remains an explicit native task.
 fn create(app: &mut Headless, name: &str, debt: bool) -> Result<(), String> {
-    app.press("label:Assets")?;
+    app.press_ready("label:Assets")?;
     open_account(app, name)?;
     action(app, "account-check-balance")?;
     app.wait_for(if debt {
@@ -28,7 +25,7 @@ fn create(app: &mut Headless, name: &str, debt: bool) -> Result<(), String> {
     } else {
         "label:Actual balance"
     })?;
-    app.press("Cancel")?;
+    app.press_ready("Cancel")?;
     app.wait_for_gone("task-sheet", GONE)?;
     Ok(())
 }
@@ -45,7 +42,7 @@ fn verify(app: &mut Headless, value: &str, debt: bool) -> Result<(), String> {
     } else {
         "label:Actual balance"
     })?;
-    app.type_text(
+    app.type_ready(
         if debt {
             "label:Actual debt"
         } else {
@@ -53,11 +50,11 @@ fn verify(app: &mut Headless, value: &str, debt: bool) -> Result<(), String> {
         },
         value,
     )?;
-    app.press("Review difference")?;
+    app.press_ready("Review difference")?;
     if debt {
         app.wait_for("Book debt")?;
     }
-    app.press("Confirm balance")?;
+    app.press_ready("Confirm balance")?;
     app.wait_for("Balance checked")?;
     // The receipt can appear while the balance sheet is still exiting.
     // Wait for it to release hit testing before interacting with the account.
@@ -82,31 +79,31 @@ fn accounts_balances_rename_and_net_worth_survive_restart() -> Result<(), String
     let (mut app, storage) = start_in(Some(dir.path()), model.account(), None);
     create(&mut app, "Cash", false)?;
     verify(&mut app, "1000.00", false)?;
-    app.press("label:Back")?;
-    app.press("label:Conversation")?;
-    app.type_text("label:Message", "Lunch 31.50 yuan from Cash")?;
-    app.press("label:Send message")?;
+    app.press_ready("label:Back")?;
+    app.press_ready("label:Conversation")?;
+    app.type_ready("label:Message", "Lunch 31.50 yuan from Cash")?;
+    app.press_ready("label:Send message")?;
     wait_card(&mut app)?;
     app.wait_for("Confirm and save")?;
-    app.press("label:Back")?;
+    app.press_ready("label:Back")?;
     assert!(!app.shows("text:/^Balance checked through/"));
     open_account(&mut app, "Cash")?;
     action(&mut app, "account-edit-account")?;
     app.wait_for("label:Account name")?;
-    app.clear("label:Account name")?;
-    app.type_text("label:Account name", "Wallet")?;
-    app.press("Save changes")?;
+    app.clear_ready("label:Account name")?;
+    app.type_ready("label:Account name", "Wallet")?;
+    app.press_ready("Save changes")?;
     app.wait_for("Account updated")?;
     app.wait_for_gone("task-sheet", GONE)?;
-    app.press("label:Back")?;
+    app.press_ready("label:Back")?;
     app.wait_for("Wallet")?;
     open_account(&mut app, "Card")?;
     verify(&mut app, "250.00", true)?;
-    app.press("label:Back")?;
+    app.press_ready("label:Back")?;
     app.wait_for("text:CNY 750.00")?;
     action(&mut app, "tool-asset-history")?;
     app.wait_for("text:资产估算历史")?;
-    app.press("label:Back")?;
+    app.press_ready("label:Back")?;
     app.wait_for("text:CNY 750.00")?;
     let c = rusqlite::Connection::open(database_in(dir.path())).unwrap();
     let entries = repository::transactions(&c).unwrap();
@@ -137,7 +134,7 @@ fn accounts_balances_rename_and_net_worth_survive_restart() -> Result<(), String
         storage.entries().into_iter().collect(),
         None,
     );
-    app.press("label:Assets")?;
+    app.press_ready("label:Assets")?;
     app.wait_for("text:CNY 750.00")?;
     open_account(&mut app, "Card")?;
     // Reconfirming the same actual debt adds an observation, not fake spending.
@@ -157,10 +154,10 @@ fn deactivated_account_keeps_its_balance_and_can_be_reactivated_from_list_footer
     verify(&mut app, "135.50", false)?;
     action(&mut app, "account-edit-account")?;
     app.wait_for("Deactivate account")?;
-    app.press("Deactivate account")?;
+    app.press_ready("Deactivate account")?;
     app.wait_for_gone("task-sheet", GONE)?;
     app.wait_for("text:/已归档/")?;
-    app.press("label:Back")?;
+    app.press_ready("label:Back")?;
     app.wait_for("text:已归档账户（1）")?;
     drop(app);
     let (mut app, _) = start_in(
@@ -168,18 +165,18 @@ fn deactivated_account_keeps_its_balance_and_can_be_reactivated_from_list_footer
         storage.entries().into_iter().collect(),
         None,
     );
-    app.press("label:Assets")?;
+    app.press_ready("label:Assets")?;
     action(&mut app, "tool-archived-accounts")?;
     app.wait_for("text:已停用账户")?;
     open_account(&mut app, "Reserve")?;
     action(&mut app, "account-edit-account")?;
     app.wait_for("Reactivate account")?;
-    app.press("Reactivate account")?;
+    app.press_ready("Reactivate account")?;
     app.wait_for_gone("task-sheet", GONE)?;
     app.wait_for("text:核对余额")?;
-    app.press("label:Back")?;
+    app.press_ready("label:Back")?;
     app.wait_for("text:暂无已停用账户。")?;
-    app.press("label:Back")?;
+    app.press_ready("label:Back")?;
     app.wait_for_gone("id:extension-action-tool-archived-accounts", GONE)?;
     app.wait_for("Reserve")?;
     app.wait_for("text:CNY 135.50")?;
@@ -209,9 +206,9 @@ fn new_account_keeps_its_opening_action_until_a_balance_is_recorded() -> Result<
     assert!(repository::transactions(&db).unwrap().is_empty());
     action(&mut app, "account-edit-account")?;
     app.wait_for("Deactivate account")?;
-    app.press("Deactivate account")?;
+    app.press_ready("Deactivate account")?;
     app.wait_for_gone("task-sheet", GONE)?;
-    app.press("label:Back")?;
+    app.press_ready("label:Back")?;
     app.wait_for_gone("text:Wallet", GONE)?;
     action(&mut app, "tool-archived-accounts")?;
     app.wait_for("text:已停用账户")?;
@@ -233,18 +230,18 @@ fn failed_balance_confirmation_preserves_preview_and_can_retry_once() -> Result<
         e.font_scale = 1.3;
         e.keyboard_height = Points(280.0);
     })?;
-    app.type_text("label:Actual balance", "500.01")?;
-    app.press("Review difference")?;
+    app.type_ready("label:Actual balance", "500.01")?;
+    app.press_ready("Review difference")?;
     app.set_environment("IME dismissed", |e| e.keyboard_height = Points(0.0))?;
     let c = rusqlite::Connection::open(database_in(dir.path())).unwrap();
     assert!(repository::transactions(&c).unwrap().is_empty());
     c.execute_batch("CREATE TRIGGER fail_post BEFORE INSERT ON finance_postings BEGIN SELECT RAISE(ABORT,'full disk'); END;").unwrap();
-    app.press("Confirm balance")?;
+    app.press_ready("Confirm balance")?;
     app.wait_for("Could not save changes. Check device storage and try again.")?;
     assert!(repository::transactions(&c).unwrap().is_empty());
     assert!(repository::balance_checks(&c).unwrap().is_empty());
     c.execute_batch("DROP TRIGGER fail_post").unwrap();
-    app.press("Confirm balance")?;
+    app.press_ready("Confirm balance")?;
     app.wait_for("Balance checked")?;
     // The receipt can appear while the balance sheet is still exiting.
     // Wait for it to release hit testing before interacting with the account.
@@ -279,11 +276,11 @@ fn balance_entry_revocation_and_undo_keep_the_check_and_journal_together() -> Re
         assert!(summary.contains("500.00"));
         DialogAnswer::Press("Cancel".into())
     });
-    app.press("id:task-header >> label:Revoke balance entry")?;
+    app.press_ready("id:task-header >> label:Revoke balance entry")?;
     assert_eq!(repository::transactions(&db).unwrap(), entries);
     assert_eq!(repository::balance_checks(&db).unwrap(), checks);
     app.on_dialog(|_| DialogAnswer::Press("Revoke balance entry".into()));
-    app.press("id:task-header >> label:Revoke balance entry")?;
+    app.press_ready("id:task-header >> label:Revoke balance entry")?;
     app.wait_for("Balance entry removed")?;
     app.wait_for_gone("task-sheet", GONE)?;
     assert!(repository::transactions(&db).unwrap().is_empty());
@@ -293,7 +290,7 @@ fn balance_entry_revocation_and_undo_keep_the_check_and_journal_together() -> Re
             .unwrap()
             .contains(&Account::parse("资产:Cash").unwrap())
     );
-    app.press("Undo")?;
+    app.press_ready("Undo")?;
     app.wait_for("text:CNY 500.00")?;
     assert_eq!(repository::transactions(&db).unwrap(), entries);
     assert_eq!(repository::balance_checks(&db).unwrap(), checks);
@@ -303,12 +300,12 @@ fn balance_entry_revocation_and_undo_keep_the_check_and_journal_together() -> Re
 #[test]
 fn adding_starts_a_sentence_to_the_ai_or_a_statement_import() -> Result<(), String> {
     let (mut app, _) = start(Vec::new(), None);
-    app.press("label:Assets")?;
+    app.press_ready("label:Assets")?;
     // The extension exposes the two real entry points directly, without a duplicate Add sheet.
     action(&mut app, "tool-new-entry")?;
     app.wait_for("label:Message")?;
     assert_eq!(app.screen().input_text("label:Message")?, Some("Add "));
-    app.press("label:Back")?;
+    app.press_ready("label:Back")?;
     action(&mut app, "tool-statement-import")?;
     app.wait_for("Import statement")?;
     Ok(())
@@ -321,7 +318,7 @@ fn a_showing_keyboard_lifts_a_task_sheet_without_resizing_it() -> Result<(), Str
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
     app.set_viewport(Size::new(Points(390.0), Points(844.0)))?;
     app.set_environment("still", |e| e.reduce_motion = true)?;
-    app.press("label:Assets")?;
+    app.press_ready("label:Assets")?;
     open_account(&mut app, "Cash")?;
     action(&mut app, "account-check-balance")?;
     app.wait_for("label:Actual balance")?;
@@ -381,7 +378,7 @@ fn narrow_large_text_keeps_account_suffixes_and_foreign_balances_readable() -> R
     );
     app.set_viewport(Size::new(Points(360.0), Points(640.0)))?;
     app.set_environment("large text", |env| env.font_scale = 1.5)?;
-    app.press("label:Assets")?;
+    app.press_ready("label:Assets")?;
     app.wait_for(names[0])?;
     app.wait_for(names[1])?;
     let nodes = app.screen().layout_nodes();
@@ -455,7 +452,7 @@ fn extension_allocation_handles_types_currencies_and_exclusions() -> Result<(), 
         storage.entries().into_iter().collect(),
         None,
     );
-    app.press("label:Assets")?;
+    app.press_ready("label:Assets")?;
     app.wait_for("text:100.0% · CNY 3,000.00")?;
     drop(app);
 
@@ -551,7 +548,7 @@ fn extension_allocation_handles_types_currencies_and_exclusions() -> Result<(), 
         storage.entries().into_iter().collect(),
         None,
     );
-    app.press("label:Assets")?;
+    app.press_ready("label:Assets")?;
     action(&mut app, "open-allocation")?;
     app.wait_for("text:CNY 10,000.00")?;
     app.wait_for("text:缺少 HKD 汇率，相关资产未计入分布。")?;

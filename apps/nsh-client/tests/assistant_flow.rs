@@ -11,7 +11,7 @@ fn known_offline_retains_one_message_until_explicit_retry_online() -> Result<(),
     let dir = tempfile::tempdir().unwrap();
     let (mut app, _) = start_in(Some(dir.path()), model.account(), None);
     app.set_environment("offline", |e| e.network = Network::new(NetworkKind::None))?;
-    app.press("label:Conversation")?;
+    app.press_ready("label:Conversation")?;
     send(&mut app, "Lunch noodles")?;
     app.wait_for("text:/NET-OFFLINE/")?;
     app.wait_for("text:Retry")?;
@@ -21,12 +21,12 @@ fn known_offline_retains_one_message_until_explicit_retry_online() -> Result<(),
     let session = records(dir.path(), "assistant_sessions")[0].clone();
     assert_eq!(session["status"], "failed");
     assert_eq!(session["messages"].as_array().unwrap().len(), 1);
-    app.press("text:Retry")?;
+    app.press_ready("text:Retry")?;
     assert!(model.requests().is_empty());
     app.set_environment("online", |e| e.network = Network::new(NetworkKind::Wifi))?;
     app.wait(Duration::from_millis(100))?;
     assert!(model.requests().is_empty(), "reconnect never auto-replays");
-    app.press("text:Retry")?;
+    app.press_ready("text:Retry")?;
     wait_card(&mut app)?;
     assert_eq!(model.requests().len(), 1);
     assert!(stored_meals(dir.path()).is_empty());
@@ -48,14 +48,14 @@ fn native_partial_message_displays_thinking_before_completion() -> Result<(), St
     let provider = Provider::new(vec![Reply::StreamAndWait]);
     let dir = tempfile::tempdir().unwrap();
     let (mut app, _) = start_in(Some(dir.path()), provider.account(), None);
-    app.press("label:Conversation")?;
+    app.press_ready("label:Conversation")?;
     send(&mut app, "Check this image description")?;
     app.wait_for("text:Run details · Running")?;
-    app.press("text:Run details · Running")?;
+    app.press_ready("text:Run details · Running")?;
     app.wait_for("Round 1")?;
     app.wait_for("Model thinking")?;
     app.wait_for("Checking the image.")?;
-    app.press("text:Stop")?;
+    app.press_ready("text:Stop")?;
     app.wait_for_gone("text:Stop", GONE)?;
     assert_eq!(provider.requests().len(), 1);
     Ok(())
@@ -82,11 +82,11 @@ fn photo_run_details_show_reasoning_and_each_tool_outcome_after_restart() -> Res
     let dir = tempfile::tempdir().unwrap();
     let (mut app, storage) = start_in(Some(dir.path()), provider.account(), None);
     picks_a_photo(&mut app);
-    app.press("label:Conversation")?;
-    app.press("label:Add to conversation")?;
-    app.press("text:Add photos")?;
+    app.press_ready("label:Conversation")?;
+    app.press_ready("label:Add to conversation")?;
+    app.press_ready("text:Add photos")?;
     app.wait_for("label:Remove photo")?;
-    app.press("label:Send message")?;
+    app.press_ready("label:Send message")?;
     app.wait_for("Review before saving")?;
     app.wait_for_gone("text:Stop", GONE)?;
     let session = records(dir.path(), "assistant_sessions").remove(0);
@@ -105,8 +105,8 @@ fn photo_run_details_show_reasoning_and_each_tool_outcome_after_restart() -> Res
     let entries = storage.entries().into_iter().collect();
     drop(app);
     let (mut app, _) = start_in(Some(dir.path()), entries, None);
-    app.press("label:Conversation")?;
-    app.press("text:Run details · 2 rounds · 1 failed")?;
+    app.press_ready("label:Conversation")?;
+    app.press_ready("text:Run details · 2 rounds · 1 failed")?;
     app.wait_for("Round 1")?;
     app.wait_for("Checking the photo.")?;
     app.wait_for("Invalid tool arguments")?;
@@ -164,11 +164,11 @@ fn minimal_multi_food_meal_photo_succeeds_without_errors_and_surfaces_specific_f
     let dir = tempfile::tempdir().unwrap();
     let (mut app, _) = start_in(Some(dir.path()), provider.account(), None);
     picks_a_photo(&mut app);
-    app.press("label:Conversation")?;
-    app.press("label:Add to conversation")?;
-    app.press("text:Add photos")?;
+    app.press_ready("label:Conversation")?;
+    app.press_ready("label:Add to conversation")?;
+    app.press_ready("text:Add photos")?;
     app.wait_for("label:Remove photo")?;
-    app.press("label:Send message")?;
+    app.press_ready("label:Send message")?;
     app.wait_for("Review before saving")?;
     app.wait_for("Beef noodles")?;
     app.wait_for("Bok choy")?;
@@ -182,7 +182,7 @@ fn minimal_multi_food_meal_photo_succeeds_without_errors_and_surfaces_specific_f
             .contains("capture_invalid_meal_catalog"),
         "retry prompt should carry the exact validation diagnostic"
     );
-    app.press("text:Run details · 2 rounds · 1 failed")?;
+    app.press_ready("text:Run details · 2 rounds · 1 failed")?;
     app.wait_for("Unknown food catalog ID")?;
     app.wait_for("Call ID call-bad-catalog")?;
     app.wait_for("Call ID call-multi-food")?;
@@ -207,7 +207,7 @@ fn confirmed_memory_is_recalled_by_a_new_conversation_after_restart() -> Result<
     ]);
     let dir = tempfile::tempdir().unwrap();
     let (mut app, storage) = start_in(Some(dir.path()), provider.account(), None);
-    app.press("label:Conversation")?;
+    app.press_ready("label:Conversation")?;
     send(&mut app, "Remember that I prefer vegetarian lunches.")?;
     app.wait_for("Please review the memory suggestion.")?;
     app.wait_for_gone("text:Stop", GONE)?;
@@ -220,7 +220,7 @@ fn confirmed_memory_is_recalled_by_a_new_conversation_after_restart() -> Result<
         2,
         "tool loop continued through real HTTP"
     );
-    app.press("text:Save memory")?;
+    app.press_ready("text:Save memory")?;
     app.wait_for("Memory saved")?;
     let memories = records(dir.path(), "assistant_memories");
     assert_eq!(memories.len(), 1);
@@ -233,7 +233,7 @@ fn confirmed_memory_is_recalled_by_a_new_conversation_after_restart() -> Result<
     let entries = storage.entries().into_iter().collect();
     drop(app);
     let (mut app, _) = start_in(Some(dir.path()), entries, None);
-    app.press("label:Conversation")?;
+    app.press_ready("label:Conversation")?;
     app.wait_for("Please review the memory suggestion.")?;
     settle();
     assert_eq!(
@@ -241,7 +241,7 @@ fn confirmed_memory_is_recalled_by_a_new_conversation_after_restart() -> Result<
         2,
         "restart does not replay completed work"
     );
-    app.press("label:New conversation")?;
+    app.press_ready("label:New conversation")?;
     send(&mut app, "What lunch preference did I save?")?;
     app.wait_for("Your saved preference is vegetarian lunches.")?;
     app.wait_for_gone("text:Stop", GONE)?;
@@ -272,10 +272,10 @@ fn cancelling_after_a_proposal_preserves_one_unapproved_action_across_restart() 
     ]);
     let dir = tempfile::tempdir().unwrap();
     let (mut app, storage) = start_in(Some(dir.path()), provider.account(), None);
-    app.press("label:Conversation")?;
+    app.press_ready("label:Conversation")?;
     send(&mut app, "Remember to walk for short trips.")?;
     provider.wait_for_requests(2)?;
-    app.press("text:Stop")?;
+    app.press_ready("text:Stop")?;
     app.wait_for_gone("text:Stop", GONE)?;
     let before = records(dir.path(), "assistant_sessions");
     assert_eq!(before[0]["status"], "interrupted");
@@ -284,7 +284,7 @@ fn cancelling_after_a_proposal_preserves_one_unapproved_action_across_restart() 
     let entries = storage.entries().into_iter().collect();
     drop(app);
     let (mut app, _) = start_in(Some(dir.path()), entries, None);
-    app.press("label:Conversation")?;
+    app.press_ready("label:Conversation")?;
     app.wait_for("Walk for short trips.")?;
     settle();
     assert_eq!(provider.requests().len(), 2);
@@ -293,7 +293,7 @@ fn cancelling_after_a_proposal_preserves_one_unapproved_action_across_restart() 
         before[0]["pending"]
     );
     assert!(records(dir.path(), "assistant_memories").is_empty());
-    app.press("text:Save memory")?;
+    app.press_ready("text:Save memory")?;
     app.wait_for("Memory saved")?;
     assert_eq!(records(dir.path(), "assistant_memories").len(), 1);
     assert_eq!(
@@ -323,8 +323,8 @@ fn legacy_text_proposal_still_opens_as_an_unsent_draft_after_upgrade() -> Result
         storage.entries().into_iter().collect(),
         None,
     );
-    app.press("label:Conversation")?;
-    app.press("text:Open record draft")?;
+    app.press_ready("label:Conversation")?;
+    app.press_ready("text:Open record draft")?;
     settle();
     assert!(records(dir.path(), "capture_drafts").is_empty());
     assert_eq!(
@@ -367,7 +367,7 @@ fn structured_records_survive_restart_then_edit_save_and_undo_without_recognitio
         )],
     );
     let (mut app, storage) = start_in(Some(dir.path()), provider.account(), None);
-    app.press("label:Conversation")?;
+    app.press_ready("label:Conversation")?;
     send(
         &mut app,
         "Record lunch 35 CNY and the noodles and rice I ate.",
@@ -388,20 +388,20 @@ fn structured_records_survive_restart_then_edit_save_and_undo_without_recognitio
     let entries = storage.entries().into_iter().collect();
     drop(app);
     let (mut app, _) = start_in(Some(dir.path()), entries, None);
-    app.press("label:Conversation")?;
+    app.press_ready("label:Conversation")?;
     app.wait_for("Which account was used?")?;
     assert_eq!(provider.requests().len(), 2, "restart does not replay work");
     let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
-    app.press("label:Account, Choose account")?;
-    app.press("label:Cash, Bank account · CNY")?;
+    app.press_ready("label:Account, Choose account")?;
+    app.press_ready("label:Cash, Bank account · CNY")?;
     app.wait_for("label:Account, Cash")?;
-    app.press("Edit amount")?;
-    app.clear("label:Amount")?;
-    app.type_text("label:Amount", "35.05")?;
-    app.press("Done")?;
+    app.press_ready("Edit amount")?;
+    app.clear_ready("label:Amount")?;
+    app.type_ready("label:Amount", "35.05")?;
+    app.press_ready("Done")?;
     // The business write and conversation receipt must roll back together.
     db.execute_batch("CREATE TRIGGER reject_confirmation BEFORE UPDATE ON assistant_sessions BEGIN SELECT RAISE(ABORT,'disk failure'); END;").unwrap();
-    app.press("text:/^Confirm and save/")?;
+    app.press_ready("text:/^Confirm and save/")?;
     settle();
     assert!(stored_meals(dir.path()).is_empty());
     assert!(
@@ -412,7 +412,7 @@ fn structured_records_survive_restart_then_edit_save_and_undo_without_recognitio
     assert_eq!(records(dir.path(), "capture_drafts").len(), 1);
     db.execute_batch("DROP TRIGGER reject_confirmation")
         .unwrap();
-    app.press("text:/^Confirm and save/")?;
+    app.press_ready("text:/^Confirm and save/")?;
     app.wait_for("Saved 2 records")?;
     let saved = navi_finance::repository::transactions(&db).unwrap();
     assert_eq!(saved.len(), 1);
@@ -435,7 +435,7 @@ fn structured_records_survive_restart_then_edit_save_and_undo_without_recognitio
             .unwrap()
             .contains("record_actions")
     );
-    app.press("text:Undo")?;
+    app.press_ready("text:Undo")?;
     app.wait_for("Save undone")?;
     assert!(
         navi_finance::repository::transactions(&db)
@@ -468,7 +468,7 @@ fn aggregate_tools_continue_the_real_provider_loop_and_preserve_missing_data() -
         Reply::Text("There are no logged observations for these periods."),
     ]);
     let (mut app, _) = start(provider.account(), None);
-    app.press("label:Conversation")?;
+    app.press_ready("label:Conversation")?;
     send(&mut app, "Review my finances and health.")?;
     app.wait_for("There are no logged observations for these periods.")?;
     app.wait_for_gone("text:Stop", GONE)?;
@@ -538,7 +538,7 @@ fn long_conversation_summary_survives_restart_without_replaying_or_resummarizing
     ]);
     let dir = tempfile::tempdir().unwrap();
     let (mut app, storage) = start_in(Some(dir.path()), provider.account(), None);
-    app.press("label:Conversation")?;
+    app.press_ready("label:Conversation")?;
     send(&mut app, "Start a conversation about travel.")?;
     app.wait_for("Initial conversation saved.")?;
     app.wait_for_gone("text:Stop", GONE)?;
@@ -546,7 +546,7 @@ fn long_conversation_summary_survives_restart_without_replaying_or_resummarizing
     drop(app);
     let original = seed_long_history(dir.path());
     let (mut app, _) = start_in(Some(dir.path()), entries.clone(), None);
-    app.press("label:Conversation")?;
+    app.press_ready("label:Conversation")?;
     send(&mut app, "Continue our travel plan.")?;
     app.wait_for("We can continue using your earlier travel choice.")?;
     app.wait_for_gone("text:Stop", GONE)?;
@@ -593,7 +593,7 @@ fn long_conversation_summary_survives_restart_without_replaying_or_resummarizing
     );
     drop(app);
     let (mut app, _) = start_in(Some(dir.path()), entries, None);
-    app.press("label:Conversation")?;
+    app.press_ready("label:Conversation")?;
     settle();
     assert_eq!(
         provider.requests().len(),
@@ -626,7 +626,7 @@ fn stopping_during_summary_does_not_publish_it_or_resume_it_after_restart() -> R
     ]);
     let dir = tempfile::tempdir().unwrap();
     let (mut app, storage) = start_in(Some(dir.path()), provider.account(), None);
-    app.press("label:Conversation")?;
+    app.press_ready("label:Conversation")?;
     send(&mut app, "Start a conversation about travel.")?;
     app.wait_for("Initial conversation saved.")?;
     app.wait_for_gone("text:Stop", GONE)?;
@@ -634,11 +634,11 @@ fn stopping_during_summary_does_not_publish_it_or_resume_it_after_restart() -> R
     drop(app);
     let original = seed_long_history(dir.path());
     let (mut app, _) = start_in(Some(dir.path()), entries.clone(), None);
-    app.press("label:Conversation")?;
+    app.press_ready("label:Conversation")?;
     send(&mut app, "Continue our travel plan.")?;
     app.wait_for("Summarizing earlier conversation…")?;
     provider.wait_for_requests(2)?;
-    app.press("text:Stop")?;
+    app.press_ready("text:Stop")?;
     app.wait_for_gone("text:Stop", GONE)?;
     let stopped = records(dir.path(), "assistant_sessions").remove(0);
     assert_eq!(stopped["status"], "interrupted");
@@ -649,7 +649,7 @@ fn stopping_during_summary_does_not_publish_it_or_resume_it_after_restart() -> R
     );
     drop(app);
     let (mut app, _) = start_in(Some(dir.path()), entries, None);
-    app.press("label:Conversation")?;
+    app.press_ready("label:Conversation")?;
     settle();
     assert_eq!(provider.requests().len(), 2);
     assert_eq!(
@@ -657,7 +657,7 @@ fn stopping_during_summary_does_not_publish_it_or_resume_it_after_restart() -> R
         "interrupted"
     );
     assert!(records(dir.path(), "assistant_memories").is_empty());
-    app.press("text:Retry")?;
+    app.press_ready("text:Retry")?;
     app.wait_for("Continued after your explicit retry.")?;
     app.wait_for_gone("text:Stop", GONE)?;
     let retried = records(dir.path(), "assistant_sessions").remove(0);
@@ -684,7 +684,7 @@ fn a_tool_call_in_a_summary_is_discarded_and_never_reaches_host_confirmation() -
     ]);
     let dir = tempfile::tempdir().unwrap();
     let (mut app, storage) = start_in(Some(dir.path()), provider.account(), None);
-    app.press("label:Conversation")?;
+    app.press_ready("label:Conversation")?;
     send(&mut app, "Start a conversation about travel.")?;
     app.wait_for("Initial conversation saved.")?;
     app.wait_for_gone("text:Stop", GONE)?;
@@ -692,7 +692,7 @@ fn a_tool_call_in_a_summary_is_discarded_and_never_reaches_host_confirmation() -
     drop(app);
     let original = seed_long_history(dir.path());
     let (mut app, _) = start_in(Some(dir.path()), entries, None);
-    app.press("label:Conversation")?;
+    app.press_ready("label:Conversation")?;
     send(&mut app, "Continue our travel plan.")?;
     app.wait_for("Continuing with the recent conversation.")?;
     app.wait_for_gone("text:Stop", GONE)?;
@@ -743,15 +743,15 @@ fn image_questions_restart_revision_and_receipt_share_one_conversation() -> Resu
     let dir = tempfile::tempdir().unwrap();
     let (mut app, storage) = start_in(Some(dir.path()), provider.account(), None);
     picks_a_photo(&mut app);
-    app.press("label:Conversation")?;
-    app.press("label:Add to conversation")?;
-    app.press("text:Add photos")?;
+    app.press_ready("label:Conversation")?;
+    app.press_ready("label:Add to conversation")?;
+    app.press_ready("text:Add photos")?;
     app.wait_for("label:Remove photo")?;
-    app.press("label:Send message")?;
+    app.press_ready("label:Send message")?;
     app.wait_for("Did you eat the whole portion?")?;
     app.wait_for_gone("text:Stop", GONE)?;
     assert_eq!(provider.requests().len(), 1);
-    app.press("label:Half the portion")?;
+    app.press_ready("label:Half the portion")?;
     let before = records(dir.path(), "assistant_sessions")[0].clone();
     assert_eq!(
         before["pending"][0]["kind"]["answers"][0]["option_id"],
@@ -764,9 +764,9 @@ fn image_questions_restart_revision_and_receipt_share_one_conversation() -> Resu
     let entries = storage.entries().into_iter().collect();
     drop(app);
     let (mut app, _) = start_in(Some(dir.path()), entries, None);
-    app.press("label:Conversation")?;
+    app.press_ready("label:Conversation")?;
     app.wait_for("Did you eat the whole portion?")?;
-    app.press("text:Continue")?;
+    app.press_ready("text:Continue")?;
     app.wait_for("Review before saving")?;
     app.wait_for_gone("text:Stop", GONE)?;
     assert_eq!(provider.requests().len(), 2);
@@ -796,7 +796,7 @@ fn image_questions_restart_revision_and_receipt_share_one_conversation() -> Resu
     let updated = records(dir.path(), "capture_drafts");
     assert_eq!(updated.len(), 1);
     assert_eq!(updated[0]["id"], first_draft["id"]);
-    app.press("text:/^Confirm and save/")?;
+    app.press_ready("text:/^Confirm and save/")?;
     app.wait_for("Saved 1 record")?;
     assert_eq!(stored_meals(dir.path()).len(), 1);
     send(&mut app, "Thanks, can we continue?")?;
@@ -829,15 +829,15 @@ fn image_only_interruption_retries_one_user_turn_and_creates_one_card() -> Resul
     let dir = tempfile::tempdir().unwrap();
     let (mut app, _) = start_in(Some(dir.path()), provider.account(), None);
     picks_a_photo(&mut app);
-    app.press("label:Conversation")?;
-    app.press("label:Add to conversation")?;
-    app.press("text:Add photos")?;
+    app.press_ready("label:Conversation")?;
+    app.press_ready("label:Add to conversation")?;
+    app.press_ready("text:Add photos")?;
     app.wait_for("label:Remove photo")?;
-    app.press("label:Send message")?;
+    app.press_ready("label:Send message")?;
     provider.wait_for_requests(1)?;
-    app.press("text:Stop")?;
+    app.press_ready("text:Stop")?;
     app.wait_for_gone("text:Stop", GONE)?;
-    app.press("text:Retry")?;
+    app.press_ready("text:Retry")?;
     app.wait_for("Review before saving")?;
     app.wait_for_gone("text:Stop", GONE)?;
     let requests = provider.requests();
@@ -868,7 +868,7 @@ fn image_only_interruption_retries_one_user_turn_and_creates_one_card() -> Resul
             .count(),
         1
     );
-    app.press("text:/^Confirm and save/")?;
+    app.press_ready("text:/^Confirm and save/")?;
     app.wait_for("Saved 1 record")?;
     assert_eq!(stored_meals(dir.path()).len(), 1);
     Ok(())
@@ -898,10 +898,10 @@ fn first_weight_from_today_requires_a_reviewed_conversation_card() -> Result<(),
     app.wait_for("Pending · 1 record")?;
     app.wait_for_gone("text:Stop", GONE)?;
     assert!(stored_weights(dir.path()).is_empty());
-    app.press("text:Confirm and save")?;
+    app.press_ready("text:Confirm and save")?;
     app.wait_for("Saved 1 record")?;
     assert_eq!(stored_weights(dir.path()), [(today().to_string(), 68.2)]);
-    app.press("label:Back")?;
+    app.press_ready("label:Back")?;
     app.wait_for("text:68.2 kg")?;
     Ok(())
 }
@@ -917,13 +917,13 @@ fn retry_after_applied_revision_does_not_apply_a_relative_correction_twice() -> 
     ]);
     let dir = tempfile::tempdir().unwrap();
     let (mut app, _) = start_in(Some(dir.path()), provider.account(), None);
-    app.press("label:Conversation")?;
+    app.press_ready("label:Conversation")?;
     send(&mut app, "Record weight 80 kg")?;
     app.wait_for("Review before saving")?;
     app.wait_for_gone("text:Stop", GONE)?;
     send(&mut app, "Actually halve that number")?;
     provider.wait_for_requests(3)?;
-    app.press("text:Stop")?;
+    app.press_ready("text:Stop")?;
     app.wait_for_gone("text:Stop", GONE)?;
     let applied = records(dir.path(), "capture_drafts")[0].clone();
     assert_eq!(applied["records"][0]["Weight"]["kg"], 40.0);
@@ -937,7 +937,7 @@ fn retry_after_applied_revision_does_not_apply_a_relative_correction_twice() -> 
         .unwrap();
     let start = owner["history_start"].as_u64().unwrap() as usize;
     let original = &previous["history"].as_array().unwrap()[start..];
-    app.press("text:Retry")?;
+    app.press_ready("text:Retry")?;
     app.wait_for_gone("text:Stop", GONE)?;
     assert_eq!(
         records(dir.path(), "capture_drafts"),
@@ -975,7 +975,7 @@ fn asking_before_sending_lists_the_message_and_can_stop_for_one_conversation() -
     settings["ask_before_send"] = json!(true);
     entries[0].1 = settings.to_string();
     let (mut app, storage) = start_in(Some(dir.path()), entries, None);
-    app.press("label:Conversation")?;
+    app.press_ready("label:Conversation")?;
     // Cancelling sends nothing.
     app.on_dialog(|d| {
         let body = d.message.as_deref().unwrap_or("");
@@ -992,7 +992,7 @@ fn asking_before_sending_lists_the_message_and_can_stop_for_one_conversation() -
     );
     // Stop asking for this conversation: this and later messages go without the list.
     app.on_dialog(|_| DialogAnswer::Press("Send, stop asking here".into()));
-    app.press("label:Send message")?;
+    app.press_ready("label:Send message")?;
     app.wait_for("First answer.")?;
     app.wait_for_gone("text:Stop", GONE)?;
     app.on_dialog(|d| panic!("asked again in the same conversation: {:?}", d.title));

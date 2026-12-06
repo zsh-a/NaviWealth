@@ -10,10 +10,10 @@ fn disconnect_during_a_root_pull_does_not_restore_the_key_or_import_late_rows() 
     let dir = tempfile::tempdir().unwrap();
     let stub = garmin_cn_with_delay(Duration::from_millis(250));
     let (mut app, storage) = start_in(Some(dir.path()), vec![], Some(stub.clone()));
-    app.press("label:Settings")?;
-    app.press("label:/^Garmin, /")?;
-    app.type_text("text:Paste your Garmin key", "GCDC-test-key")?;
-    app.press("Connect")?;
+    app.press_ready("label:Settings")?;
+    app.press_ready("label:/^Garmin, /")?;
+    app.type_ready("text:Paste your Garmin key", "GCDC-test-key")?;
+    app.press_ready("Connect")?;
     app.wait_for("text:Disconnect")?;
     // Let the root pull start, then revoke the connection before it returns.
     for _ in 0..50 {
@@ -23,7 +23,7 @@ fn disconnect_during_a_root_pull_does_not_restore_the_key_or_import_late_rows() 
         std::thread::sleep(Duration::from_millis(10));
     }
     assert!(stub.requests().iter().any(|r| r.method == "GET"));
-    app.press("Disconnect")?;
+    app.press_ready("Disconnect")?;
     app.wait_for("text:Connect")?;
     std::thread::sleep(Duration::from_secs(1));
     assert!(!storage.entries().contains_key("secret.garmin-key.v1"));
@@ -40,10 +40,10 @@ fn a_garmin_key_connects_in_its_region_and_brings_todays_numbers() -> Result<(),
     let dir = tempfile::tempdir().unwrap();
     let stub = garmin_cn();
     let (mut app, storage) = start_in(Some(dir.path()), Vec::new(), Some(stub.clone()));
-    app.press("label:Settings")?;
-    app.press("label:/^Garmin, /")?;
-    app.type_text("text:Paste your Garmin key", "GCDC-test-key")?;
-    app.press("Connect")?;
+    app.press_ready("label:Settings")?;
+    app.press_ready("label:/^Garmin, /")?;
+    app.type_ready("text:Paste your Garmin key", "GCDC-test-key")?;
+    app.press_ready("Connect")?;
     app.wait_for("text:Connected · garmin.cn")?;
     assert_eq!(
         storage
@@ -52,9 +52,9 @@ fn a_garmin_key_connects_in_its_region_and_brings_todays_numbers() -> Result<(),
             .map(String::as_str),
         Some("GCDC-test-key")
     );
-    app.press("label:Back")?;
+    app.press_ready("label:Back")?;
     app.wait_for("text:Connections")?;
-    app.press("label:Back")?;
+    app.press_ready("label:Back")?;
     app.wait_for("text:7 小时 32 分")?;
     let data: Vec<_> = stub
         .requests()
@@ -85,7 +85,7 @@ fn a_garmin_key_connects_in_its_region_and_brings_todays_numbers() -> Result<(),
     app.wait_for("text:Total burn")?;
     app.wait_for("text:546 kcal")?;
     app.wait_for("text:1,768 kcal")?;
-    app.press("label:Close")?;
+    app.press_ready("label:Close")?;
     review_body(&mut app)?;
     app.wait_for("text:日均消耗")?;
     drop(app);
@@ -166,10 +166,10 @@ fn a_garmin_key_neither_region_knows_is_refused_and_not_kept() -> Result<(), Str
         ),
     ]));
     let (mut app, storage) = start(Vec::new(), Some(stub));
-    app.press("label:Settings")?;
-    app.press("label:/^Garmin, /")?;
-    app.type_text("text:Paste your Garmin key", "GCDC-old")?;
-    app.press("Connect")?;
+    app.press_ready("label:Settings")?;
+    app.press_ready("label:/^Garmin, /")?;
+    app.type_ready("text:Paste your Garmin key", "GCDC-old")?;
+    app.press_ready("Connect")?;
     app.wait_for("text:Garmin did not accept the key. It may have expired; create a new one.")?;
     assert!(!storage.entries().contains_key("secret.garmin-key.v1"));
     Ok(())
@@ -226,10 +226,10 @@ fn garmin_backfills_ninety_days_in_chunks_and_keeps_review_history_after_disconn
     ]));
 
     let (mut app, storage) = start_in(Some(dir.path()), Vec::new(), Some(stub.clone()));
-    app.press("label:Settings")?;
-    app.press("label:/^Garmin, /")?;
-    app.type_text("text:Paste your Garmin key", "GCDC-test-key")?;
-    app.press("Connect")?;
+    app.press_ready("label:Settings")?;
+    app.press_ready("label:/^Garmin, /")?;
+    app.type_ready("text:Paste your Garmin key", "GCDC-test-key")?;
+    app.press_ready("Connect")?;
     app.wait_for("text:Connected · garmin.cn")?;
     // Wait for the initial 30-day pull to finish.
     app.wait_for("text:Last 90 days")?;
@@ -241,7 +241,7 @@ fn garmin_backfills_ninety_days_in_chunks_and_keeps_review_history_after_disconn
     assert_eq!(initial_gets, 3);
 
     // Trigger explicit 90-day backfill: pulls the two older 30-day chunks plus the hot window.
-    app.press("text:Last 90 days")?;
+    app.press_ready("text:Last 90 days")?;
     // Wait until coverage reaches 90 days back (old_day & very_old_day stored in SQLite).
     for _ in 0..80 {
         let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
@@ -271,11 +271,11 @@ fn garmin_backfills_ninety_days_in_chunks_and_keeps_review_history_after_disconn
     assert!(storage.entries().contains_key("garmin.coverage.v1"));
 
     // Disconnect Garmin; saved historical days must remain visible in Review!
-    app.press("Disconnect")?;
+    app.press_ready("Disconnect")?;
     app.wait_for("text:Connect")?;
-    app.press("label:Back")?;
+    app.press_ready("label:Back")?;
     app.wait_for("text:Connections")?;
-    app.press("label:Back")?;
+    app.press_ready("label:Back")?;
     review_body(&mut app)?;
     app.wait_for("text:恢复与消耗")?;
     app.wait_for("text:日均消耗")?;
@@ -325,13 +325,13 @@ fn garmin_rate_limit_keeps_completed_chunk_and_surfaces_status() -> Result<(), S
     ]));
 
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), Some(stub));
-    app.press("label:Settings")?;
-    app.press("label:/^Garmin, /")?;
-    app.type_text("text:Paste your Garmin key", "GCDC-test-key")?;
-    app.press("Connect")?;
+    app.press_ready("label:Settings")?;
+    app.press_ready("label:/^Garmin, /")?;
+    app.type_ready("text:Paste your Garmin key", "GCDC-test-key")?;
+    app.press_ready("Connect")?;
     app.wait_for("text:Last 90 days")?;
     // Trigger 90-day backfill -> older chunk hits 429; today's data remains kept.
-    app.press("text:Last 90 days")?;
+    app.press_ready("text:Last 90 days")?;
     app.wait_for("text:/Garmin rate limit reached/")?;
     let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
     let steps: u32 = db
@@ -404,12 +404,12 @@ fn an_expired_link_opens_reconnect_from_status_and_keeps_its_history() -> Result
         ],
         Some(network),
     );
-    app.press("label:Settings")?;
+    app.press_ready("label:Settings")?;
     app.wait_for("label:/^Garmin key may have expired, /")?;
-    app.press("label:/^Garmin key may have expired, /")?;
+    app.press_ready("label:/^Garmin key may have expired, /")?;
     app.wait_for("text:Latest kept day")?;
-    app.type_text("label:Personal API key", "GCDC-new")?;
-    app.press("Reconnect")?;
+    app.type_ready("label:Personal API key", "GCDC-new")?;
+    app.press_ready("Reconnect")?;
     app.wait_for("text:Connected · garmin.cn")?;
     app.wait_for("text:Last synced")?;
     assert_eq!(
@@ -428,7 +428,7 @@ fn an_expired_link_opens_reconnect_from_status_and_keeps_its_history() -> Result
         .unwrap(),
         2
     );
-    app.press("label:Back")?;
+    app.press_ready("label:Back")?;
     app.wait_for_gone("text:Garmin key may have expired", GONE)?;
     Ok(())
 }

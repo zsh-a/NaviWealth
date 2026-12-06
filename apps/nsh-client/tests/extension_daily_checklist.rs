@@ -7,10 +7,7 @@ use common::*;
 use navi_extensions::{PrivateDatabase, PrivateRow};
 
 fn press_ready(app: &mut Headless, selector: &str) -> Result<(), String> {
-    app.wait_until(selector, GONE, |screen| {
-        screen.enabled(selector).unwrap_or(false)
-    })?;
-    app.press(selector)
+    app.press_ready(selector)
 }
 
 fn tasks(db: &rusqlite::Connection) -> Vec<PrivateRow> {
@@ -45,22 +42,22 @@ fn generated_daily_checklist_adds_completes_renames_and_deletes_private_items() 
             ImageData::new(navi_extensions::examples::DAILY_CHECKLIST.to_vec()),
         )]
     });
-    app.press("label:Settings")?;
+    app.press_ready("label:Settings")?;
     app.scroll("text:Connections", nsh_core::geometry::Points(500.0))?;
-    app.press("text:Extensions")?;
-    app.press("Import from file")?;
+    app.press_ready("text:Extensions")?;
+    app.press_ready("Import from file")?;
     app.wait_for("text:Review extension")?;
-    app.press("Install and enable")?;
+    app.press_ready("Install and enable")?;
     app.wait_for("id:extension-daily-checklist")?;
-    app.press("text:每日清单")?;
-    app.press("Open extension page")?;
+    app.press_ready("text:每日清单")?;
+    app.press_ready("Open extension page")?;
     app.wait_for("text:共 0 项")?;
     let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
     assert!(tasks(&db).is_empty());
 
     press_ready(&mut app, "id:extension-action-open-create")?;
     app.wait_for("label:事项名称")?;
-    app.type_text("label:事项名称", "Read chapter")?;
+    app.type_ready("label:事项名称", "Read chapter")?;
     press_ready(&mut app, "Save 事项名称")?;
     app.wait_for("id:extension-action-task-add")?;
     assert!(tasks(&db).is_empty(), "saving input is not inserting a row");
@@ -72,7 +69,7 @@ fn generated_daily_checklist_adds_completes_renames_and_deletes_private_items() 
     );
     assert!(!app.shows("id:extension-action-task-add"));
 
-    app.press("label:Back")?;
+    app.press_ready("label:Back")?;
     app.wait_for("text:共 1 项")?;
     app.wait_for("Read chapter")?;
     press_ready(&mut app, "id:extension-action-task-toggle-0")?;
@@ -84,8 +81,8 @@ fn generated_daily_checklist_adds_completes_renames_and_deletes_private_items() 
 
     press_ready(&mut app, "id:extension-action-task-detail-0")?;
     app.wait_for("label:事项名称")?;
-    app.clear("label:事项名称")?;
-    app.type_text("label:事项名称", "Read later")?;
+    app.clear_ready("label:事项名称")?;
+    app.type_ready("label:事项名称", "Read later")?;
     press_ready(&mut app, "Save 事项名称")?;
     app.wait_for("id:extension-action-task-save")?;
     assert_eq!(
@@ -99,7 +96,7 @@ fn generated_daily_checklist_adds_completes_renames_and_deletes_private_items() 
         json!([expected_task("Read later", true)])
     );
 
-    app.press("label:Back")?;
+    app.press_ready("label:Back")?;
     app.wait_for("Read later")?;
     assert!(!app.shows("Read chapter"));
     press_ready(&mut app, "id:extension-action-task-detail-0")?;
@@ -118,7 +115,7 @@ fn generated_daily_checklist_adds_completes_renames_and_deletes_private_items() 
     press_ready(&mut app, "id:extension-action-task-confirm-delete")?;
     app.wait_for("text:事项已不存在")?;
     assert!(tasks(&db).is_empty());
-    app.press("label:Back")?;
+    app.press_ready("label:Back")?;
     app.wait_for("text:共 0 项")?;
 
     assert!(

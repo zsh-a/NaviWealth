@@ -5,9 +5,9 @@ use common::*;
 use nsh_core::{AccessibilityRole, Points, Size};
 
 fn open_extensions(app: &mut Headless) -> Result<(), String> {
-    app.press("label:Settings")?;
+    app.press_ready("label:Settings")?;
     app.scroll("text:Connections", Points(500.0))?;
-    app.press("text:Extensions")
+    app.press_ready("text:Extensions")
 }
 
 fn pick_package(app: &mut Headless, id: &str, name: &str, views: Vec<Value>) -> Result<(), String> {
@@ -27,7 +27,7 @@ fn pick_bytes(app: &mut Headless, bytes: Vec<u8>) -> Result<(), String> {
             ImageData::new(bytes.clone()),
         )]
     });
-    app.press("Import from file")
+    app.press_ready("Import from file")
 }
 
 fn slot(view: Value) -> Value {
@@ -62,7 +62,7 @@ fn review_composition_preview_is_inert_and_live_contributions_own_their_actions(
     });
     pick_bytes(&mut app, child.to_string().into_bytes())?;
     app.wait_for("text:Review extension")?;
-    app.press("Install and enable")?;
+    app.press_ready("Install and enable")?;
     app.wait_for("id:extension-review-contributor")?;
     let selection = json!({"period":"month","back":1,"currency":"CNY"});
     let parent = json!({
@@ -77,16 +77,16 @@ fn review_composition_preview_is_inert_and_live_contributions_own_their_actions(
     app.wait_for("text:Enabled Review contributions appear here for the selected period.")?;
     assert!(!app.shows("text:Contribution 2026-11-01 — 2026-11-30 · 0"));
     assert!(!app.shows("id:extension-action-increment"));
-    app.press("Install and enable")?;
+    app.press_ready("Install and enable")?;
     app.wait_for("id:extension-review-composer")?;
-    app.press("text:Review composer")?;
+    app.press_ready("text:Review composer")?;
     let grant = "text:/^Read selected period summaries/";
-    app.press("Open extension page")?;
+    app.press_ready("Open extension page")?;
     app.wait_for("text:Grant required")?;
     assert!(!app.shows("id:extension-action-increment"));
-    app.press("label:Back")?;
-    app.press(grant)?;
-    app.press("Open extension page")?;
+    app.press_ready("label:Back")?;
+    app.press_ready(grant)?;
+    app.press_ready("Open extension page")?;
     app.wait_for("text:Contribution 2026-11-01 — 2026-11-30 · 0")?;
     app.press_ready("id:extension-action-increment")?;
     app.wait_for("text:Contribution 2026-11-01 — 2026-11-30 · 1")?;
@@ -103,10 +103,10 @@ fn review_composition_preview_is_inert_and_live_contributions_own_their_actions(
         json!({"count":1})
     );
     assert_eq!(db.query_row("SELECT count(*) FROM ext_storage WHERE ext='review-composer' AND json_extract(body,'$.count') IS NOT NULL",[],|row|row.get::<_,i64>(0)).unwrap(), 0);
-    app.press("label:Back")?;
+    app.press_ready("label:Back")?;
     app.wait_for_gone("id:extension-action-increment", GONE)?;
-    app.press(grant)?;
-    app.press("Open extension page")?;
+    app.press_ready(grant)?;
+    app.press_ready("Open extension page")?;
     app.wait_for("text:Grant required")?;
     assert!(!app.shows("id:extension-action-increment"));
     Ok(())
@@ -131,7 +131,7 @@ fn today_composition_preview_is_inert_and_live_child_keeps_own_storage() -> Resu
     });
     pick_bytes(&mut app, child.to_string().into_bytes())?;
     app.wait_for("text:Review extension")?;
-    app.press("Install and enable")?;
+    app.press_ready("Install and enable")?;
     app.wait_for("id:extension-today-contributor")?;
     let parent = json!({
         "format":1,
@@ -144,16 +144,16 @@ fn today_composition_preview_is_inert_and_live_child_keeps_own_storage() -> Resu
     pick_bytes(&mut app, parent.to_string().into_bytes())?;
     app.wait_for("text:Enabled Today cards, suggestions and event shortcuts appear here.")?;
     assert!(!app.shows("id:extension-action-increment"));
-    app.press("Install and enable")?;
+    app.press_ready("Install and enable")?;
     app.wait_for("id:extension-today-composer")?;
-    app.press("text:Today composer")?;
+    app.press_ready("text:Today composer")?;
     let grant = "text:/^Read Today overview/";
-    app.press("Open extension page")?;
+    app.press_ready("Open extension page")?;
     app.wait_for("text:Today grant required")?;
     assert!(!app.shows("id:extension-action-increment"));
-    app.press("label:Back")?;
-    app.press(grant)?;
-    app.press("Open extension page")?;
+    app.press_ready("label:Back")?;
+    app.press_ready(grant)?;
+    app.press_ready("Open extension page")?;
     app.wait_for("text:Today contribution 0")?;
     app.press_ready("id:extension-action-increment")?;
     app.wait_for("text:Today contribution 1")?;
@@ -170,10 +170,10 @@ fn today_composition_preview_is_inert_and_live_child_keeps_own_storage() -> Resu
         json!({"count":1})
     );
     assert_eq!(db.query_row("SELECT count(*) FROM ext_storage WHERE ext='today-composer' AND json_extract(body,'$.count') IS NOT NULL", [], |row| row.get::<_,i64>(0)).unwrap(), 0);
-    app.press("label:Back")?;
+    app.press_ready("label:Back")?;
     app.wait_for_gone("id:extension-action-increment", GONE)?;
-    app.press(grant)?;
-    app.press("Open extension page")?;
+    app.press_ready(grant)?;
+    app.press_ready("Open extension page")?;
     app.wait_for("text:Today grant required")?;
     assert!(!app.shows("id:extension-action-increment"));
     Ok(())
@@ -190,10 +190,10 @@ fn typed_charts_render_from_an_imported_today_package_and_are_read_only() -> Res
     )?;
     app.wait_for("text:Review extension")?;
     app.wait_for("text:Habit dashboard")?;
-    app.press("Install and enable")?;
+    app.press_ready("Install and enable")?;
     app.wait_for("text:Typed charts")?;
-    app.press("label:Back")?;
-    app.press("label:Back")?;
+    app.press_ready("label:Back")?;
+    app.press_ready("label:Back")?;
     let bar = "label:Coffee, 1.5 cups, 1.5 / 3";
     let progress = "label:Daily limit";
     let dots = "label:/^Walks, 4 walks, Mon: 0 walks, Tue: 2 walks/";
@@ -207,13 +207,13 @@ fn typed_charts_render_from_an_imported_today_package_and_are_read_only() -> Res
     app.wait_for("label:2026-12-02: 0 walks")?;
     app.wait_for("text:Example flows")?;
     app.set_viewport(Size::new(Points(390.0), Points(3000.0)))?;
-    app.press("id:extension-sparkline >> text:Show data")?;
+    app.press_ready("id:extension-sparkline >> text:Show data")?;
     app.wait_for("text:No record")?;
     app.wait_for("text:70.2 kg")?;
-    app.press("id:extension-sparkline >> text:Hide data")?;
-    app.press("id:extension-sankey >> text:Show data")?;
+    app.press_ready("id:extension-sparkline >> text:Hide data")?;
+    app.press_ready("id:extension-sankey >> text:Show data")?;
     app.wait_for("text:Income → Saving")?;
-    app.press("id:extension-sankey >> text:Hide data")?;
+    app.press_ready("id:extension-sankey >> text:Hide data")?;
     let meter = app.screen().accessibility(Some(progress))?.unwrap();
     assert_eq!(meter.role, Some(AccessibilityRole::Progressbar));
     assert_eq!(meter.value.as_deref(), Some("460.5 / 400 · Over limit"));
@@ -282,10 +282,10 @@ fn normalized_progress_retains_exact_display_and_reference_geometry() -> Result<
         }))],
     )?;
     app.wait_for("text:Review extension")?;
-    app.press("Install and enable")?;
+    app.press_ready("Install and enable")?;
     app.wait_for("text:Progress reference")?;
-    app.press("label:Back")?;
-    app.press("label:Back")?;
+    app.press_ready("label:Back")?;
+    app.press_ready("label:Back")?;
     let selector = "label:Budget used";
     app.wait_for(selector)?;
     let progress = app.screen().accessibility(Some(selector))?.unwrap();
@@ -330,10 +330,10 @@ fn inspected_sparse_sparkline_keeps_goal_and_missing_observations() -> Result<()
         }))],
     )?;
     app.wait_for("text:Review extension")?;
-    app.press("Install and enable")?;
+    app.press_ready("Install and enable")?;
     app.wait_for("text:Inspect weights")?;
-    app.press("label:Back")?;
-    app.press("label:Back")?;
+    app.press_ready("label:Back")?;
+    app.press_ready("label:Back")?;
     app.set_viewport(Size::new(Points(320.0), Points(1700.0)))?;
     app.set_environment("large chart text", |e| e.font_scale = 1.8)?;
     app.wait_for("text:Goal · 70 kg")?;
@@ -347,7 +347,7 @@ fn inspected_sparse_sparkline_keeps_goal_and_missing_observations() -> Result<()
         layout.bounds.size.width.0 > 30.0
             && layout.bounds.origin.x.0 + layout.bounds.size.width.0 <= 320.1
     );
-    app.press("id:extension-sparkline >> text:Expand chart")?;
+    app.press_ready("id:extension-sparkline >> text:Expand chart")?;
     app.wait_until(inspector, GONE, |screen| {
         screen
             .layout(inspector)
@@ -365,12 +365,12 @@ fn inspected_sparse_sparkline_keeps_goal_and_missing_observations() -> Result<()
     )?;
     app.drop_held()?;
     app.wait_for("text:71 kg")?;
-    app.press("id:extension-sparkline >> text:Latest")?;
+    app.press_ready("id:extension-sparkline >> text:Latest")?;
     app.wait_for("text:70.5 kg")?;
-    app.press("id:extension-sparkline >> text:Collapse")?;
+    app.press_ready("id:extension-sparkline >> text:Collapse")?;
     // Inspect the full disclosure without the Today dock covering its button.
     app.set_viewport(Size::new(Points(320.0), Points(2400.0)))?;
-    app.press("id:extension-sparkline >> text:Show data")?;
+    app.press_ready("id:extension-sparkline >> text:Show data")?;
     app.wait_for("text:2026-12-02")?;
     app.wait_for("text:No record")?;
     Ok(())

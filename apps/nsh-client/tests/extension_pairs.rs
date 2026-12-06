@@ -22,25 +22,25 @@ fn pick(app: &mut Headless, package: Value) {
     });
 }
 fn manager(app: &mut Headless) -> Result<(), String> {
-    app.press("label:Settings")?;
+    app.press_ready("label:Settings")?;
     app.scroll("text:Connections", nsh_core::geometry::Points(500.0))?;
-    app.press("text:Extensions")
+    app.press_ready("text:Extensions")
 }
 fn home(app: &mut Headless, depth: usize) -> Result<(), String> {
     for _ in 0..depth {
-        app.press("label:Back")?;
+        app.press_ready("label:Back")?;
     }
     Ok(())
 }
 fn detail(app: &mut Headless, name: &str) -> Result<(), String> {
     manager(app)?;
-    app.press(&format!("text:{name}"))
+    app.press_ready(&format!("text:{name}"))
 }
 fn install(app: &mut Headless, package: Value, name: &str) -> Result<(), String> {
     pick(app, package);
-    app.press("Import from file")?;
+    app.press_ready("Import from file")?;
     app.wait_for("text:Review extension")?;
-    app.press("Install and enable")?;
+    app.press_ready("Install and enable")?;
     app.wait_for(&format!("text:{name}"))
 }
 fn granted(db: &rusqlite::Connection) -> bool {
@@ -69,36 +69,36 @@ fn pair_grants_on_both_details_suspend_without_failures_and_update_never_expands
     install(&mut app, provider(), "Provider package")?;
     home(&mut app, 2)?;
     app.wait_for("text:Pair water")?;
-    app.press("text:Pair water >> nth=0")?;
+    app.press_ready("text:Pair water >> nth=0")?;
     app.wait_for("text:Logged · Pair water")?;
-    app.press("text:Pair private")?;
+    app.press_ready("text:Pair private")?;
     app.wait_for("text:Logged · Pair private")?;
     manager(&mut app)?;
     pick(&mut app, reader("1", 1));
-    app.press("Import from file")?;
+    app.press_ready("Import from file")?;
     app.wait_for("text:Review extension")?;
     app.wait_for("text:New shared access")?;
     app.wait_for("text:Read from Provider package")?;
-    app.press("Install and enable")?;
+    app.press_ready("Install and enable")?;
     app.wait_for("text:Reader package")?;
     let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
     assert!(!granted(&db));
-    app.press("text:Reader package")?;
+    app.press_ready("text:Reader package")?;
     app.wait_for("text:Waiting for dependency")?;
     home(&mut app, 3)?;
     assert!(!app.shows("text:/^Reader count /"));
     detail(&mut app, "Provider package")?;
-    app.press("text:Allow Reader package to read")?;
+    app.press_ready("text:Allow Reader package to read")?;
     assert!(granted(&db));
     home(&mut app, 3)?;
     app.wait_for("text:Reader count 1 total 7 hidden true")?;
     assert_eq!(seen(&db), 1);
     app.wait_for("text:Pair water")?;
-    app.press("text:Pair water >> nth=0")?;
+    app.press_ready("text:Pair water >> nth=0")?;
     app.wait_for("text:Reader count 2 total 7 hidden true")?;
     assert_eq!(seen(&db), 2);
     detail(&mut app, "Provider package")?;
-    app.press("text:Publish figures for the Review reading")?;
+    app.press_ready("text:Publish figures for the Review reading")?;
     home(&mut app, 3)?;
     assert!(!app.shows("text:/^Reader count /"));
     assert!(
@@ -107,44 +107,44 @@ fn pair_grants_on_both_details_suspend_without_failures_and_update_never_expands
     );
     assert_eq!(seen(&db), 2);
     detail(&mut app, "Provider package")?;
-    app.press("text:Publish figures for the Review reading")?;
+    app.press_ready("text:Publish figures for the Review reading")?;
     home(&mut app, 3)?;
     app.wait_for("text:Reader count 2 total 7 hidden true")?;
     detail(&mut app, "Provider package")?;
-    app.press("Disable")?;
+    app.press_ready("Disable")?;
     home(&mut app, 3)?;
     assert!(!app.shows("text:/^Reader count /"));
     detail(&mut app, "Provider package")?;
-    app.press("Enable")?;
+    app.press_ready("Enable")?;
     app.wait_for("text:Running")?;
     home(&mut app, 3)?;
     app.wait_for("text:Reader count 2 total 7 hidden true")?;
     detail(&mut app, "Reader package")?;
-    app.press("text:Read from Provider package")?;
+    app.press_ready("text:Read from Provider package")?;
     assert!(!granted(&db));
     app.wait_for("text:Waiting for dependency")?;
     pick(&mut app, reader("2", 1));
-    app.press("Update from file")?;
+    app.press_ready("Update from file")?;
     app.wait_for("text:Existing shared access")?;
     app.wait_for("text:Keep revoked")?;
-    app.press("Apply update")?;
+    app.press_ready("Apply update")?;
     app.wait_for("text:v2 · Local package")?;
     assert!(!granted(&db));
     pick(&mut app, reader("3", 2));
-    app.press("Update from file")?;
+    app.press_ready("Update from file")?;
     app.wait_for("text:Removed shared access")?;
     app.wait_for("text:New shared access")?;
-    app.press("Apply update")?;
+    app.press_ready("Apply update")?;
     app.wait_for("text:v3 · Local package")?;
     assert!(!granted(&db));
-    app.press("text:Read from Provider package")?;
+    app.press_ready("text:Read from Provider package")?;
     assert!(granted(&db));
     home(&mut app, 3)?;
     app.wait_for("text:Reader count 2 total 7 hidden true")?;
     assert_eq!(db.query_row("SELECT count(*) FROM ext_audit WHERE ext='reader' AND event IN ('run-failed','runtime-disabled')",[],|row|row.get::<_,i64>(0)).unwrap(),0);
     detail(&mut app, "Provider package")?;
     app.on_dialog(|_| DialogAnswer::Press("Uninstall and keep data".into()));
-    app.press("Uninstall extension")?;
+    app.press_ready("Uninstall extension")?;
     app.wait_for_gone("text:Provider package", GONE)?;
     assert!(!granted(&db));
     home(&mut app, 2)?;

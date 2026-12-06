@@ -43,14 +43,14 @@ fn install(app: &mut Headless) -> Result<(), String> {
             ImageData::new(body.clone()),
         )]
     });
-    app.press("label:Settings")?;
+    app.press_ready("label:Settings")?;
     app.scroll("text:Connections", nsh_core::geometry::Points(500.0))?;
-    app.press("text:Extensions")?;
-    app.press("Import from file")?;
+    app.press_ready("text:Extensions")?;
+    app.press_ready("Import from file")?;
     app.wait_for("text:Review extension")?;
-    app.press("Install and enable")?;
+    app.press_ready("Install and enable")?;
     app.wait_for("id:extension-route-fixture")?;
-    app.press("text:Route fixture")?;
+    app.press_ready("text:Route fixture")?;
     app.wait_for("text:Open extension page")
 }
 
@@ -66,65 +66,65 @@ fn declared_pages_open_from_root_and_tab_back_restores_exact_parent_and_depth_is
 -> Result<(), String> {
     let (mut app, _) = start(Vec::new(), None);
     install(&mut app)?;
-    app.press("Open extension page")?;
+    app.press_ready("Open extension page")?;
     app.wait_for("text:Package root")?;
-    app.press("Remember")?;
+    app.press_ready("Remember")?;
     app.wait_for("text:Local count 1")?;
-    app.press("Open detail")?;
+    app.press_ready("Open detail")?;
     feature(&mut app, 1)?;
     app.wait_for("text:Local count 0")?;
-    app.press("Remember")?;
+    app.press_ready("Remember")?;
     app.wait_for("text:Local count 1")?;
-    app.press("Open next")?;
+    app.press_ready("Open next")?;
     feature(&mut app, 2)?;
-    app.press("Open duplicate")?;
+    app.press_ready("Open duplicate")?;
     app.wait_for("text:Could not complete the extension action.")?;
     feature(&mut app, 2)?;
-    app.press("label:Back")?;
+    app.press_ready("label:Back")?;
     feature(&mut app, 1)?;
     app.wait_for("text:Local count 1")?;
-    app.press("label:Back")?;
+    app.press_ready("label:Back")?;
     app.wait_for("text:Package root")?;
     app.wait_for("text:Local count 1")?;
-    app.press("label:Back")?;
-    app.press("Use as main page · Review")?;
+    app.press_ready("label:Back")?;
+    app.press_ready("Use as main page · Review")?;
     for _ in 0..3 {
-        app.press("label:Back")?;
+        app.press_ready("label:Back")?;
     }
-    app.press("label:Review")?;
+    app.press_ready("label:Review")?;
     app.wait_for("text:Tab root")?;
     app.wait_for("text:Local count 0")?;
-    app.press("Remember")?;
+    app.press_ready("Remember")?;
     app.wait_for("text:Local count 1")?;
-    app.press("Remember")?;
+    app.press_ready("Remember")?;
     app.wait_for("text:Local count 2")?;
-    app.press("Open detail")?;
+    app.press_ready("Open detail")?;
     feature(&mut app, 1)?;
     for depth in 2..=8 {
-        app.press("Open next")?;
+        app.press_ready("Open next")?;
         feature(&mut app, depth)?;
     }
-    app.press("Open next")?;
+    app.press_ready("Open next")?;
     app.wait_for("text:Could not complete the extension action.")?;
     feature(&mut app, 8)?;
     for depth in (1..8).rev() {
-        app.press("label:Back")?;
+        app.press_ready("label:Back")?;
         feature(&mut app, depth)?;
     }
-    app.press("label:Back")?;
+    app.press_ready("label:Back")?;
     app.wait_for("text:Tab root")?;
     app.wait_for("text:Local count 2")?;
     assert!(!app.shows("text:Declared detail"));
     // Resetting an alternative selects the actual bundled Review provider.
-    app.press("label:Settings")?;
+    app.press_ready("label:Settings")?;
     app.scroll("text:Connections", nsh_core::geometry::Points(500.0))?;
-    app.press("text:Extensions")?;
-    app.press("text:Route fixture")?;
-    app.press("Use built-in provider")?;
+    app.press_ready("text:Extensions")?;
+    app.press_ready("text:Route fixture")?;
+    app.press_ready("Use built-in provider")?;
     for _ in 0..3 {
-        app.press("label:Back")?;
+        app.press_ready("label:Back")?;
     }
-    app.press("label:Review")?;
+    app.press_ready("label:Review")?;
     app.wait_for("text:回顾期间")?;
     assert!(!app.shows("text:Tab root"));
     Ok(())

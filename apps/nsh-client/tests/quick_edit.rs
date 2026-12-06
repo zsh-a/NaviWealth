@@ -18,14 +18,14 @@ fn todays_goal_line_edits_the_goal() -> Result<(), String> {
     app.wait_for("id:extension-action-calorie-goal")?;
     app.press_ready("id:extension-action-calorie-goal")?;
     app.wait_for("label:Daily calorie goal")?;
-    app.type_text("label:Daily calorie goal", "99")?;
+    app.type_ready("label:Daily calorie goal", "99")?;
     assert!(
         !app.screen().enabled("Save")?,
         "an out-of-range goal is never applied"
     );
-    app.clear("label:Daily calorie goal")?;
-    app.type_text("label:Daily calorie goal", "2100")?;
-    app.press("Save")?;
+    app.clear_ready("label:Daily calorie goal")?;
+    app.type_ready("label:Daily calorie goal", "2100")?;
+    app.press_ready("Save")?;
     app.wait_for("Daily goal saved")?;
     assert_eq!(kept(&storage)["goal_kcal"], 2100.0);
     Ok(())
@@ -57,7 +57,7 @@ fn reviews_budget_line_edits_the_budget() -> Result<(), String> {
     );
     review_finance(&mut app)?;
     app.wait_for("text:上月")?;
-    app.press("text:上月")?;
+    app.press_ready("text:上月")?;
     app.wait_for("id:extension-action-open-budget")?;
     app.scroll(
         "id:extension-action-open-budget",
@@ -65,12 +65,12 @@ fn reviews_budget_line_edits_the_budget() -> Result<(), String> {
     )?;
     app.press_ready("id:extension-action-open-budget")?;
     app.wait_for("label:Monthly budget")?;
-    app.clear("label:Monthly budget")?;
-    app.type_text("label:Monthly budget", "abc")?;
+    app.clear_ready("label:Monthly budget")?;
+    app.type_ready("label:Monthly budget", "abc")?;
     assert!(!app.screen().enabled("Save")?);
-    app.clear("label:Monthly budget")?;
-    app.type_text("label:Monthly budget", "4500")?;
-    app.press("Save")?;
+    app.clear_ready("label:Monthly budget")?;
+    app.type_ready("label:Monthly budget", "4500")?;
+    app.press_ready("Save")?;
     app.wait_for("text:/CNY 4,500.00/")?;
     assert_eq!(kept(&storage)["monthly_budget_minor"], 450_000);
     Ok(())

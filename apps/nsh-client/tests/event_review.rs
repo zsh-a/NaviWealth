@@ -78,12 +78,12 @@ fn seeded(dir: &Path) -> rusqlite::Connection {
 }
 
 fn open_event(app: &mut Headless) -> Result<(), String> {
-    app.press("label:Records")?;
+    app.press_ready("label:Records")?;
     let ready = |app: &mut Headless, selector: &str| -> Result<(), String> {
         app.wait_until(selector, GONE, |screen| {
             screen.enabled(selector).unwrap_or(false)
         })?;
-        app.press(selector)
+        app.press_ready(selector)
     };
     app.wait_for("text:记录筛选")?;
     app.scroll("text:记录筛选", nsh_core::geometry::Points(250.0))?;
@@ -132,11 +132,11 @@ fn model_review_needs_both_grants_and_consent_and_keeps_exact_facts() -> Result<
         assert!(text.contains("https://api.anthropic.com/v1"));
         nsh_testing::DialogAnswer::Press("Cancel".into())
     });
-    app.press("text:AI review")?;
+    app.press_ready("text:AI review")?;
     app.wait_for_gone("text:Reviewing the event…", GONE)?;
     assert!(model.requests().is_empty());
     app.on_dialog(|_| nsh_testing::DialogAnswer::Press("Send review".into()));
-    app.press("text:AI review")?;
+    app.press_ready("text:AI review")?;
     app.wait_for(
         "text:Logged severity: 3/5. Coffee logged before the event: 2 杯. Sleep: 7 h 05 min.",
     )?;
@@ -153,7 +153,7 @@ fn model_review_needs_both_grants_and_consent_and_keeps_exact_facts() -> Result<
         "no later or unrelated event data"
     );
     assert!(sent.contains("7 h 30 min") && sent.contains("0 h 25 min"));
-    app.press("text:Show recorded figures")?;
+    app.press_ready("text:Show recorded figures")?;
     app.wait_for("text:7 h 30 min")?;
     let kept = records(dir.path(), "assistant_sessions").remove(0);
     let receipt = kept["messages"][1]["event_review_receipt"].clone();
@@ -179,7 +179,7 @@ fn model_review_needs_both_grants_and_consent_and_keeps_exact_facts() -> Result<
     )
     .unwrap();
     let (mut app, _) = start_in(Some(dir.path()), entries, Some(model.clone()));
-    app.press("label:Conversation")?;
+    app.press_ready("label:Conversation")?;
     app.wait_for(
         "text:Logged severity: 3/5. Coffee logged before the event: 2 杯. Sleep: 7 h 05 min.",
     )?;
@@ -188,7 +188,7 @@ fn model_review_needs_both_grants_and_consent_and_keeps_exact_facts() -> Result<
         1,
         "restart and revoke keep historical receipt without replay"
     );
-    app.press("label:Back")?;
+    app.press_ready("label:Back")?;
     open_event(&mut app)?;
     assert!(!app.shows("text:AI review"));
     Ok(())
@@ -205,7 +205,7 @@ fn stopped_or_unusable_reply_never_creates_a_conversation() -> Result<(), String
     let (mut app, _) = start_in(Some(dir.path()), account(true), Some(model.clone()));
     open_event(&mut app)?;
     app.on_dialog(|_| nsh_testing::DialogAnswer::Press("Send review".into()));
-    app.press("text:AI review")?;
+    app.press_ready("text:AI review")?;
     app.wait_for("text:Stop review")?;
     app.wait(Duration::from_millis(80))?;
     assert_eq!(
@@ -213,7 +213,7 @@ fn stopped_or_unusable_reply_never_creates_a_conversation() -> Result<(), String
         1,
         "Stop cancels a started model request"
     );
-    app.press("text:Stop review")?;
+    app.press_ready("text:Stop review")?;
     app.wait(Duration::from_millis(750))?;
     assert!(records(dir.path(), "assistant_sessions").is_empty());
     drop(app);
@@ -221,7 +221,7 @@ fn stopped_or_unusable_reply_never_creates_a_conversation() -> Result<(), String
     let (mut app, _) = start_in(Some(dir.path()), account(true), Some(liar.clone()));
     open_event(&mut app)?;
     app.on_dialog(|_| nsh_testing::DialogAnswer::Press("Send review".into()));
-    app.press("text:AI review")?;
+    app.press_ready("text:AI review")?;
     app.wait_for("text:The reading did not cite the supplied event facts.")?;
     assert_eq!(liar.requests().len(), 1);
     assert!(records(dir.path(), "assistant_sessions").is_empty());

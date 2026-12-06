@@ -10,9 +10,9 @@ const TILE: &str = "id:favorites >> label:Tomato pasta, 300 kcal";
 const OPEN: &str = "label:Conversation";
 
 fn open_favorites(app: &mut Headless) -> Result<(), String> {
-    app.press(OPEN)?;
-    app.press("label:Add to conversation")?;
-    app.press("text:Favorite meals")?;
+    app.press_ready(OPEN)?;
+    app.press_ready("label:Add to conversation")?;
+    app.press_ready("text:Favorite meals")?;
     app.wait_for("text:Favorites")?;
     Ok(())
 }
@@ -30,9 +30,9 @@ fn stored_favorites(dir: &Path) -> Vec<Value> {
 /// Saves today's pasta as a favorite from its page and goes back to Today.
 fn save_pasta(app: &mut Headless) -> Result<(), String> {
     app.wait_for("text:300 kcal")?;
-    app.press("Tomato pasta")?;
+    app.press_ready("Tomato pasta")?;
     app.wait_for("text:Nutrition")?;
-    app.press("label:Save as favorite")?;
+    app.press_ready("label:Save as favorite")?;
     app.wait_for("label:Remove from favorites")?;
     Ok(())
 }
@@ -48,13 +48,13 @@ fn a_favorite_outlives_its_meal_and_logs_with_one_tap() -> Result<(), String> {
     assert_eq!(kept[0]["foods"][0]["name"], "Pasta");
 
     // The meal goes; the favorite stays.
-    app.press("label:Delete meal")?;
+    app.press_ready("label:Delete meal")?;
     app.wait_for("text:尚未记录饮食")?;
 
     open_favorites(&mut app)?;
     app.wait_for("text:Favorites")?;
     app.wait_for("text:Edit")?;
-    app.press(TILE)?;
+    app.press_ready(TILE)?;
     app.wait_for("Logged Tomato pasta")?;
     app.conversation_home()?;
     app.wait_for("text:1 餐饮食记录")?;
@@ -68,7 +68,7 @@ fn a_favorite_outlives_its_meal_and_logs_with_one_tap() -> Result<(), String> {
         "the catalog source is kept: {meals:?}"
     );
 
-    app.press("Undo")?;
+    app.press_ready("Undo")?;
     app.wait_for("text:尚未记录饮食")?;
     assert!(stored_meals(dir.path()).is_empty());
     drop(app);
@@ -84,21 +84,21 @@ fn edit_removes_a_favorite_with_undo_and_no_long_press() -> Result<(), String> {
     let dir = tempfile::tempdir().unwrap();
     let (mut app, _) = start_in(Some(dir.path()), pasta_today(), None);
     save_pasta(&mut app)?;
-    app.press("task-sheet >> label:Close")?;
+    app.press_ready("task-sheet >> label:Close")?;
     app.wait_for(OPEN)?;
 
     open_favorites(&mut app)?;
     app.wait_for(TILE)?;
     assert!(!app.shows("text:Tap to log · Hold for more"));
-    app.press("text:Edit")?;
+    app.press_ready("text:Edit")?;
     app.wait_for("text:Done")?;
     // In Edit a tap removes instead of logging.
-    app.press("id:favorites >> label:Remove from favorites, Tomato pasta")?;
+    app.press_ready("id:favorites >> label:Remove from favorites, Tomato pasta")?;
     app.wait_for("Removed from favorites")?;
     assert!(stored_favorites(dir.path()).is_empty());
     assert_eq!(stored_meals(dir.path()).len(), 1);
 
-    app.press("Undo")?;
+    app.press_ready("Undo")?;
     app.wait_for_gone("Removed from favorites", GONE)?;
     assert_eq!(stored_favorites(dir.path()).len(), 1);
     Ok(())
@@ -109,7 +109,7 @@ fn a_favorite_can_be_removed_from_its_meal() -> Result<(), String> {
     let dir = tempfile::tempdir().unwrap();
     let (mut app, _) = start_in(Some(dir.path()), pasta_today(), None);
     save_pasta(&mut app)?;
-    app.press("label:Remove from favorites")?;
+    app.press_ready("label:Remove from favorites")?;
     app.wait_for("label:Save as favorite")?;
     assert!(stored_favorites(dir.path()).is_empty());
     Ok(())
@@ -122,21 +122,21 @@ fn failed_favorite_writes_preserve_the_bookmark_and_allow_retry() -> Result<(), 
     let dialogs = storage_dialogs(&mut app);
     let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
     db.execute_batch("CREATE TRIGGER reject_favorite BEFORE INSERT ON saved_meals BEGIN SELECT RAISE(ABORT,'full disk'); END;").unwrap();
-    app.press("Tomato pasta")?;
-    app.press("label:Save as favorite")?;
+    app.press_ready("Tomato pasta")?;
+    app.press_ready("label:Save as favorite")?;
     assert_eq!(dialogs.load(std::sync::atomic::Ordering::Relaxed), 1);
     assert!(stored_favorites(dir.path()).is_empty());
     app.wait_for("label:Save as favorite")?;
     db.execute_batch("DROP TRIGGER reject_favorite").unwrap();
-    app.press("label:Save as favorite")?;
+    app.press_ready("label:Save as favorite")?;
     app.wait_for("label:Remove from favorites")?;
     db.execute_batch("CREATE TRIGGER reject_remove BEFORE DELETE ON saved_meals BEGIN SELECT RAISE(ABORT,'full disk'); END;").unwrap();
-    app.press("label:Remove from favorites")?;
+    app.press_ready("label:Remove from favorites")?;
     assert_eq!(dialogs.load(std::sync::atomic::Ordering::Relaxed), 2);
     assert_eq!(stored_favorites(dir.path()).len(), 1);
     app.wait_for("label:Remove from favorites")?;
     db.execute_batch("DROP TRIGGER reject_remove").unwrap();
-    app.press("label:Remove from favorites")?;
+    app.press_ready("label:Remove from favorites")?;
     app.wait_for("label:Save as favorite")?;
     assert!(stored_favorites(dir.path()).is_empty());
     Ok(())
@@ -148,18 +148,18 @@ fn logging_a_favorite_rolls_back_the_meal_when_last_use_cannot_commit() -> Resul
     let (mut app, _) = start_in(Some(dir.path()), pasta_today(), None);
     save_pasta(&mut app)?;
     let before = stored_favorites(dir.path());
-    app.press("task-sheet >> label:Close")?;
+    app.press_ready("task-sheet >> label:Close")?;
     let dialogs = storage_dialogs(&mut app);
     let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
     db.execute_batch("CREATE TRIGGER reject_last_use BEFORE UPDATE ON saved_meals BEGIN SELECT RAISE(ABORT,'full disk'); END;").unwrap();
     open_favorites(&mut app)?;
-    app.press(TILE)?;
+    app.press_ready(TILE)?;
     assert_eq!(dialogs.load(std::sync::atomic::Ordering::Relaxed), 1);
     assert_eq!(stored_meals(dir.path()).len(), 1);
     assert_eq!(stored_favorites(dir.path()), before);
     app.wait_for(TILE)?;
     db.execute_batch("DROP TRIGGER reject_last_use").unwrap();
-    app.press(TILE)?;
+    app.press_ready(TILE)?;
     app.wait_for("Logged Tomato pasta")?;
     app.conversation_home()?;
     app.wait_for("text:2 餐饮食记录")?;

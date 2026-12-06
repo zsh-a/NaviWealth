@@ -7,14 +7,14 @@ use nsh_testing::DialogAnswer;
 #[test]
 fn assistant_opens_without_a_model_and_keeps_the_four_home_tabs() -> Result<(), String> {
     let (mut app, _) = start(Vec::new(), None);
-    app.press("label:Conversation")?;
+    app.press_ready("label:Conversation")?;
     app.wait_for("Start with a sentence")?;
     app.wait_for("Set up model")?;
-    app.press("label:Conversations")?;
+    app.press_ready("label:Conversations")?;
     app.wait_for("No conversations yet.")?;
-    app.press("label:Back")?;
+    app.press_ready("label:Back")?;
     app.wait_for("label:Message")?;
-    app.press("label:Back")?;
+    app.press_ready("label:Back")?;
     app.wait_for("label:Conversation")?;
     for tab in ["Today", "Records", "Assets", "Review"] {
         assert!(app.shows(tab), "{tab} remains a home tab");
@@ -25,18 +25,18 @@ fn assistant_opens_without_a_model_and_keeps_the_four_home_tabs() -> Result<(), 
 #[test]
 fn empty_conversation_suggestions_follow_the_tab_and_preserve_unsent_text() -> Result<(), String> {
     let (mut app, _) = start(account(true), None);
-    app.press("label:Assets")?;
-    app.press("label:Conversation")?;
+    app.press_ready("label:Assets")?;
+    app.press_ready("label:Conversation")?;
     app.wait_for("What would you like to add?")?;
-    app.press("text:Log a buy")?;
+    app.press_ready("text:Log a buy")?;
     assert_eq!(app.screen().input_text("label:Message")?, Some("I bought "));
-    app.press("label:Back")?;
-    app.press("label:Review")?;
-    app.press("label:Conversation")?;
+    app.press_ready("label:Back")?;
+    app.press_ready("label:Review")?;
+    app.press_ready("label:Conversation")?;
     app.wait_for("Ask about your records")?;
     assert_eq!(app.screen().input_text("label:Message")?, Some("I bought "));
-    app.clear("label:Message")?;
-    app.press("text:Where did my money go?")?;
+    app.clear_ready("label:Message")?;
+    app.press_ready("text:Where did my money go?")?;
     assert_eq!(
         app.screen().input_text("label:Message")?,
         Some("Where did my money go?")
@@ -48,17 +48,17 @@ fn empty_conversation_suggestions_follow_the_tab_and_preserve_unsent_text() -> R
 fn saved_memories_survive_restart_and_deletion_requires_confirmation() -> Result<(), String> {
     let dir = tempfile::tempdir().unwrap();
     let (mut app, storage) = start_in(Some(dir.path()), Vec::new(), None);
-    app.press("label:Conversation")?;
-    app.press("label:Conversations")?;
-    app.press("text:Saved memories")?;
-    app.type_text("label:Memory text", "Prefer walking to short taxi rides.")?;
-    app.press("text:Save memory")?;
+    app.press_ready("label:Conversation")?;
+    app.press_ready("label:Conversations")?;
+    app.press_ready("text:Saved memories")?;
+    app.type_ready("label:Memory text", "Prefer walking to short taxi rides.")?;
+    app.press_ready("text:Save memory")?;
     app.wait_for("Prefer walking to short taxi rides.")?;
     assert_eq!(memory_count(dir.path()), 1);
-    app.press("label:Edit memory")?;
-    app.clear("label:Memory text")?;
-    app.type_text("label:Memory text", "Prefer walking for trips under 2 km.")?;
-    app.press("text:Save memory")?;
+    app.press_ready("label:Edit memory")?;
+    app.clear_ready("label:Memory text")?;
+    app.type_ready("label:Memory text", "Prefer walking for trips under 2 km.")?;
+    app.press_ready("text:Save memory")?;
     app.wait_for("Prefer walking for trips under 2 km.")?;
     assert_eq!(
         memory_count(dir.path()),
@@ -68,16 +68,16 @@ fn saved_memories_survive_restart_and_deletion_requires_confirmation() -> Result
     let entries = storage.entries().into_iter().collect();
     drop(app);
     let (mut app, _) = start_in(Some(dir.path()), entries, None);
-    app.press("label:Conversation")?;
-    app.press("label:Conversations")?;
-    app.press("text:Saved memories")?;
+    app.press_ready("label:Conversation")?;
+    app.press_ready("label:Conversations")?;
+    app.press_ready("text:Saved memories")?;
     app.wait_for("Prefer walking for trips under 2 km.")?;
     app.on_dialog(|_| DialogAnswer::Press("Cancel".into()));
-    app.press("label:Delete memory")?;
+    app.press_ready("label:Delete memory")?;
     app.wait_for("Prefer walking for trips under 2 km.")?;
     assert_eq!(memory_count(dir.path()), 1);
     app.on_dialog(|_| DialogAnswer::Press("Delete".into()));
-    app.press("label:Delete memory")?;
+    app.press_ready("label:Delete memory")?;
     app.wait_for("No saved memories.")?;
     assert_eq!(memory_count(dir.path()), 0);
     Ok(())
@@ -87,13 +87,13 @@ fn saved_memories_survive_restart_and_deletion_requires_confirmation() -> Result
 fn capture_consent_does_not_authorize_assistant_and_cancel_keeps_input() -> Result<(), String> {
     let network = Arc::new(StubNetwork::new(Vec::<(String, StubResponse)>::new()));
     let (mut app, storage) = start(account(true), Some(network.clone()));
-    app.press("label:Conversation")?;
-    app.type_text("label:Message", "Review my recent spending")?;
+    app.press_ready("label:Conversation")?;
+    app.type_ready("label:Message", "Review my recent spending")?;
     app.on_dialog(|dialog| {
         assert!(format!("{dialog:?}").contains("Send to your configured model?"));
         DialogAnswer::Press("Cancel".into())
     });
-    app.press("label:Send message")?;
+    app.press_ready("label:Send message")?;
     app.wait_for("label:Message")?;
     assert!(network.requests().is_empty());
     assert_eq!(
@@ -121,17 +121,17 @@ fn memory_count(dir: &Path) -> i64 {
 #[test]
 fn search_key_is_saved_separately_from_chat_data() -> Result<(), String> {
     let (mut app, storage) = start(Vec::new(), None);
-    app.press("label:Settings")?;
-    app.press("label:/^Web search, /")?;
-    app.type_text("label:Brave Search API key", "test-brave-secret")?;
-    app.press("label:Back")?;
-    app.press("label:/^Saved memories, /")?;
-    app.type_text("label:Memory text", "A local note")?;
-    app.press("label:Back")?;
-    app.press("label:Back")?;
-    app.press("label:Conversation")?;
-    app.press("label:Conversations")?;
-    app.press("text:Saved memories")?;
+    app.press_ready("label:Settings")?;
+    app.press_ready("label:/^Web search, /")?;
+    app.type_ready("label:Brave Search API key", "test-brave-secret")?;
+    app.press_ready("label:Back")?;
+    app.press_ready("label:/^Saved memories, /")?;
+    app.type_ready("label:Memory text", "A local note")?;
+    app.press_ready("label:Back")?;
+    app.press_ready("label:Back")?;
+    app.press_ready("label:Conversation")?;
+    app.press_ready("label:Conversations")?;
+    app.press_ready("text:Saved memories")?;
     assert_eq!(
         app.screen().input_text("label:Memory text")?,
         Some("A local note")
@@ -157,20 +157,20 @@ fn search_key_is_saved_separately_from_chat_data() -> Result<(), String> {
 fn composer_survives_back_restart_and_new_conversation_keeps_old_draft() -> Result<(), String> {
     let dir = tempfile::tempdir().unwrap();
     let (mut app, storage) = start_in(Some(dir.path()), Vec::new(), None);
-    app.press("label:Conversation")?;
-    app.type_text("label:Message", "Lunch to record later")?;
-    app.press("label:Back")?;
-    app.press("label:Conversation")?;
+    app.press_ready("label:Conversation")?;
+    app.type_ready("label:Message", "Lunch to record later")?;
+    app.press_ready("label:Back")?;
+    app.press_ready("label:Conversation")?;
     assert_eq!(
         app.screen().input_text("label:Message")?,
         Some("Lunch to record later")
     );
-    app.press("label:New conversation")?;
+    app.press_ready("label:New conversation")?;
     assert_eq!(app.screen().input_text("label:Message")?, Some(""));
     let entries = storage.entries().into_iter().collect();
     drop(app);
     let (mut app, _) = start_in(Some(dir.path()), entries, None);
-    app.press("label:Conversation")?;
+    app.press_ready("label:Conversation")?;
     assert_eq!(app.screen().input_text("label:Message")?, Some(""));
     let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
     let drafts: Vec<String> = db
@@ -195,16 +195,16 @@ fn photos_are_staged_locally_without_a_model_and_can_be_removed() -> Result<(), 
     let network = Arc::new(StubNetwork::new(Vec::<(String, StubResponse)>::new()));
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), Some(network.clone()));
     picks_a_photo(&mut app);
-    app.press("label:Conversation")?;
-    app.press("label:Add to conversation")?;
-    app.press("text:Add photos")?;
+    app.press_ready("label:Conversation")?;
+    app.press_ready("label:Add to conversation")?;
+    app.press_ready("text:Add photos")?;
     app.wait_for("label:Remove photo")?;
-    app.press("label:Back")?;
-    app.press("label:Conversation")?;
+    app.press_ready("label:Back")?;
+    app.press_ready("label:Conversation")?;
     app.wait_for("label:Remove photo")?;
-    app.press("label:Remove photo")?;
+    app.press_ready("label:Remove photo")?;
     assert!(network.requests().is_empty());
-    app.press("label:Add to conversation")?;
+    app.press_ready("label:Add to conversation")?;
     app.wait_for("Favorite meals")?;
     for removed in ["Meal by hand", "Transaction by hand", "Weight by hand"] {
         assert!(
@@ -218,8 +218,8 @@ fn photos_are_staged_locally_without_a_model_and_can_be_removed() -> Result<(), 
 #[test]
 fn conversation_settings_keep_unsent_input_local_and_hide_typing_previews() -> Result<(), String> {
     let (mut app, _) = start(account(true), None);
-    app.press("label:Settings")?;
-    app.press("label:/^Model account, /")?;
+    app.press_ready("label:Settings")?;
+    app.press_ready("label:/^Model account, /")?;
     app.wait_for("Use recent records and favorites")?;
     assert!(!app.shows("Preview as I type"));
     assert!(!app.shows("Preview model (optional)"));
@@ -235,8 +235,8 @@ fn composer_stays_in_a_small_keyboard_sized_viewport_with_large_text() -> Result
     let (mut app, _) = start(Vec::new(), None);
     app.set_viewport(Size::new(Points(360.0), Points(640.0)))?;
     app.set_environment("large text", |environment| environment.font_scale = 1.3)?;
-    app.press("label:Conversation")?;
-    app.type_text("label:Message", "A note to finish later")?;
+    app.press_ready("label:Conversation")?;
+    app.type_ready("label:Message", "A note to finish later")?;
     app.set_viewport(Size::new(Points(360.0), Points(360.0)))?;
     let composer = app
         .screen()
@@ -266,8 +266,8 @@ fn reported_keyboard_lifts_composer_when_android_keeps_full_root_height() -> Res
     app.set_environment("navigation inset", |environment| {
         environment.safe_area.bottom = Points(24.0)
     })?;
-    app.press("label:Conversation")?;
-    app.type_text("label:Message", "A photo correction to send")?;
+    app.press_ready("label:Conversation")?;
+    app.type_ready("label:Message", "A photo correction to send")?;
     let bottom = |app: &Headless| {
         let composer = app
             .screen()

@@ -16,15 +16,12 @@ const MODEL_GRANT: &str = "text:/^Run declared AI tasks/";
 const NOTE_GRANT: &str = "text:/^Prepare record drafts/";
 
 fn ready(app: &mut Headless, selector: &str) -> Result<(), String> {
-    app.wait_until(selector, GONE, |screen| {
-        screen.enabled(selector).unwrap_or(false)
-    })?;
-    app.press(selector)
+    app.press_ready(selector)
 }
 
 fn enter_source(app: &mut Headless, input: &str) -> Result<(), String> {
     app.wait_for("label:复盘原文")?;
-    app.type_text("label:复盘原文", input)?;
+    app.type_ready("label:复盘原文", input)?;
     ready(app, "Save 复盘原文")
 }
 
@@ -58,14 +55,14 @@ fn generated_review_note_requires_consent_and_separate_native_draft_confirmation
             ImageData::new(navi_extensions::examples::REVIEW_NOTE_AI.to_vec()),
         )]
     });
-    app.press("label:Settings")?;
+    app.press_ready("label:Settings")?;
     app.scroll("text:Connections", nsh_core::geometry::Points(500.0))?;
-    app.press("text:Extensions")?;
-    app.press("Import from file")?;
+    app.press_ready("text:Extensions")?;
+    app.press_ready("Import from file")?;
     app.wait_for("text:Review extension")?;
-    app.press("Install and enable")?;
+    app.press_ready("Install and enable")?;
     app.wait_for("id:extension-review-note-ai")?;
-    app.press("text:AI 复盘笔记")?;
+    app.press_ready("text:AI 复盘笔记")?;
     let db = Connection::open(database_in(dir.path())).unwrap();
     let notes = || -> i64 {
         db.query_row("SELECT count(*) FROM review_notes", [], |row| row.get(0))
@@ -73,22 +70,22 @@ fn generated_review_note_requires_consent_and_separate_native_draft_confirmation
     };
     assert!(!granted(&db, "model-tasks"));
     assert!(!granted(&db, "propose-records"));
-    app.press("Open extension page")?;
+    app.press_ready("Open extension page")?;
     enter_source(&mut app, INPUT)?;
     app.wait_for("text:请在扩展权限中允许模型任务，才能生成 AI 建议。")?;
     assert!(!app.shows(GENERATE));
     assert!(model.requests().is_empty());
-    app.press("label:Back")?;
-    app.press(MODEL_GRANT)?;
+    app.press_ready("label:Back")?;
+    app.press_ready(MODEL_GRANT)?;
     assert!(granted(&db, "model-tasks"));
     assert!(!granted(&db, "propose-records"));
-    app.press("Open extension page")?;
+    app.press_ready("Open extension page")?;
     enter_source(&mut app, INPUT)?;
     ready(&mut app, GENERATE)?;
     app.wait_for("Review model request")?;
     app.wait_for("Send to model")?;
     assert!(model.requests().is_empty());
-    app.press("Cancel")?;
+    app.press_ready("Cancel")?;
     app.wait_for_gone("Review model request", GONE)?;
     assert!(model.requests().is_empty());
     ready(&mut app, GENERATE)?;
@@ -104,14 +101,14 @@ fn generated_review_note_requires_consent_and_separate_native_draft_confirmation
     app.wait_for("text:如需保存为复盘笔记，请单独授予笔记草稿权限。")?;
 
     // An edited source must not retain an AI suggestion tied to old text.
-    app.clear("label:复盘原文")?;
+    app.clear_ready("label:复盘原文")?;
     enter_source(&mut app, "I read ten minutes before dinner.")?;
     app.wait_for_gone("text:把读书安排提前", GONE)?;
     assert_eq!(model.requests().len(), 1);
-    app.press("label:Back")?;
-    app.press(NOTE_GRANT)?;
+    app.press_ready("label:Back")?;
+    app.press_ready(NOTE_GRANT)?;
     assert!(granted(&db, "propose-records"));
-    app.press("Open extension page")?;
+    app.press_ready("Open extension page")?;
     enter_source(&mut app, INPUT)?;
     ready(&mut app, GENERATE)?;
     app.wait_for("Send to model")?;
@@ -146,24 +143,24 @@ fn generated_review_note_requires_consent_and_separate_native_draft_confirmation
     ready(&mut app, PROPOSE)?;
     app.wait_for("Confirm and save")?;
     assert_eq!(notes(), 0);
-    app.press("Confirm and save")?;
+    app.press_ready("Confirm and save")?;
     app.wait_for("Saved 1 record")?;
     assert_eq!(
         db.query_row::<String, _, _>("SELECT text FROM review_notes", [], |row| row.get(0))
             .unwrap(),
         DRAFT
     );
-    app.press("Undo")?;
+    app.press_ready("Undo")?;
     app.wait_for("Save undone")?;
     assert_eq!(notes(), 0);
 
     app.wait_for("label:Conversations")?;
-    app.press("label:Conversations")?;
-    app.press("text:AI task · 整理复盘建议 >> nth=0")?;
+    app.press_ready("label:Conversations")?;
+    app.press_ready("text:AI task · 整理复盘建议 >> nth=0")?;
     app.wait_for("text:AI 复盘笔记 · v1.0.0 · claude-opus-5-5")?;
     app.wait_for("text:把读书安排提前")?;
     app.wait_for("text:明天晚饭后先读十分钟。")?;
-    app.press("Show sent data")?;
+    app.press_ready("Show sent data")?;
     app.wait_for("text:Task instructions")?;
     app.wait_for(&format!("text:{INPUT}"))?;
     assert_eq!(

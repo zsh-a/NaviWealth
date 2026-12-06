@@ -11,14 +11,11 @@ use nsh_testing::DialogAnswer;
 
 fn action(app: &mut Headless, id: &str) -> Result<(), String> {
     let selector = format!("id:extension-action-{id}");
-    app.wait_until(&selector, GONE, |screen| {
-        screen.enabled(&selector).unwrap_or(false)
-    })?;
-    app.press(&selector)
+    app.press_ready(&selector)
 }
 fn holding(app: &mut Headless, name: &str) -> Result<(), String> {
     app.wait_until(name, GONE, |screen| screen.enabled(name).unwrap_or(false))?;
-    app.press(name)?;
+    app.press_ready(name)?;
     app.wait_for("text:持仓详情")
 }
 
@@ -86,7 +83,7 @@ fn us_quote_status_advances_at_new_york_midnight() -> Result<(), String> {
         e.locale_settings.time_zone = TimeZone::parse("Asia/Shanghai").unwrap();
     })?;
     app.fast_forward(Duration::from_secs(30))?;
-    app.press("label:Assets")?;
+    app.press_ready("label:Assets")?;
     app.wait_for("text:USD 75.98")?;
     holding(&mut app, "Ultra QQQ")?;
     app.wait_for("text:腾讯行情 · 2026-11-17")?;
@@ -125,20 +122,20 @@ fn detail_prioritizes_trade_and_keeps_price_and_listing_actions_readable() -> Re
     .unwrap();
     drop(db);
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
-    app.press("label:Assets")?;
+    app.press_ready("label:Assets")?;
     app.wait_for("Fund")?;
     app.scroll("Fund", Points(300.0))?;
     holding(&mut app, "Fund")?;
     app.wait_for("text:CNY 4.125")?;
     action(&mut app, "holding-update-price")?;
     app.wait_for("label:Price")?;
-    app.type_text("label:Price", "6.25")?;
-    app.press("task-sheet >> text:Update price")?;
+    app.type_ready("label:Price", "6.25")?;
+    app.press_ready("task-sheet >> text:Update price")?;
     app.wait_for_gone("task-sheet", GONE)?;
     app.wait_for("text:CNY 6.25")?;
     action(&mut app, "holding-price-history")?;
     app.wait_for("text:价格与汇率")?;
-    app.press("label:Back")?;
+    app.press_ready("label:Back")?;
     for tag in ["en", "zh-CN"] {
         let locale = Locale::parse(tag).unwrap();
         app.set_environment("language", |e| {
@@ -221,7 +218,7 @@ fn closed_history_orders_sales_and_a_security_without_trades_can_be_reused() -> 
         storage.entries().into_iter().collect(),
         None,
     );
-    app.press("label:Assets")?;
+    app.press_ready("label:Assets")?;
     // Closed positions are a quiet link at the foot of the list, with their count; at a large
     // text size on a narrow screen it stays within the width.
     app.wait_for("text:清仓记录（2）")?;
@@ -257,7 +254,7 @@ fn closed_history_orders_sales_and_a_security_without_trades_can_be_reused() -> 
             .0
     };
     assert!(top("Zeta") < top("Alpha"));
-    app.press("label:Back")?;
+    app.press_ready("label:Back")?;
     app.wait_for("text:清仓记录（2）")?;
     Ok(())
 }
@@ -334,21 +331,21 @@ fn holding_rename_unbind_manual_price_override_and_trade_edit_undo_stay_atomic()
         storage.entries().into_iter().collect(),
         None,
     );
-    app.press("label:Assets")?;
+    app.press_ready("label:Assets")?;
     holding(&mut app, "Index 300")?;
     app.wait_for("text:CNY 300.00")?;
 
     // 1. Linked holding allows manual price override and withdrawing back to provider close.
     action(&mut app, "holding-update-price")?;
     app.wait_for("label:Price")?;
-    app.type_text("label:Price", "6")?;
-    app.press("task-sheet >> text:Update price")?;
+    app.type_ready("label:Price", "6")?;
+    app.press_ready("task-sheet >> text:Update price")?;
     app.wait_for("Price updated")?;
     app.wait_for_gone("task-sheet", GONE)?;
     app.wait_for("text:CNY 360.00")?;
     action(&mut app, "holding-update-price")?;
     app.wait_for("label:Withdraw manual price")?;
-    app.press("label:Withdraw manual price")?;
+    app.press_ready("label:Withdraw manual price")?;
     app.wait_for("Manual price withdrawn")?;
     app.wait_for_gone("task-sheet", GONE)?;
     app.wait_for("text:CNY 300.00")?;
@@ -357,15 +354,15 @@ fn holding_rename_unbind_manual_price_override_and_trade_edit_undo_stay_atomic()
     // 2. Edit an existing trade atomically (and reject an edit that causes oversell).
     action(&mut app, "holding-trade-1")?;
     app.wait_for("Edit trade")?;
-    app.press("Edit trade")?;
+    app.press_ready("Edit trade")?;
     app.wait_for("label:Quantity")?;
-    app.clear("label:Quantity")?;
-    app.type_text("label:Quantity", "20")?;
-    app.press("Save changes")?;
+    app.clear_ready("label:Quantity")?;
+    app.type_ready("label:Quantity", "20")?;
+    app.press_ready("Save changes")?;
     app.wait_for("This would sell more than was held. Correct later trades first.")?;
-    app.clear("label:Quantity")?;
-    app.type_text("label:Quantity", "80")?;
-    app.press("Save changes")?;
+    app.clear_ready("label:Quantity")?;
+    app.type_ready("label:Quantity", "80")?;
+    app.press_ready("Save changes")?;
     app.wait_for("Trade updated")?;
     app.wait_for_gone("task-sheet", GONE)?;
     assert_eq!(
@@ -385,7 +382,7 @@ fn holding_rename_unbind_manual_price_override_and_trade_edit_undo_stay_atomic()
     action(&mut app, "holding-trade-0")?;
     app.wait_for("Delete trade")?;
     app.on_dialog(|_| DialogAnswer::Press("Delete trade".into()));
-    app.press("Delete trade")?;
+    app.press_ready("Delete trade")?;
     app.wait_for("Trade deleted")?;
     app.wait_for_gone("task-sheet", GONE)?;
     assert_eq!(
@@ -396,7 +393,7 @@ fn holding_rename_unbind_manual_price_override_and_trade_edit_undo_stay_atomic()
             .quantity,
         80 * holdings::SCALE
     );
-    app.press("Undo")?;
+    app.press_ready("Undo")?;
     app.wait_for("text:/^卖出 · /")?;
     assert_eq!(
         store::load(&db)
@@ -410,9 +407,9 @@ fn holding_rename_unbind_manual_price_override_and_trade_edit_undo_stay_atomic()
     // 4. Rename holding and unlink catalog code from Edit holding sheet.
     action(&mut app, "holding-edit-holding")?;
     app.wait_for("label:Name or code")?;
-    app.clear("label:Name or code")?;
-    app.type_text("label:Name or code", "CSI 300 ETF")?;
-    app.press("Save changes")?;
+    app.clear_ready("label:Name or code")?;
+    app.type_ready("label:Name or code", "CSI 300 ETF")?;
+    app.press_ready("Save changes")?;
     app.wait_for("Holding updated")?;
     app.wait_for_gone("task-sheet", GONE)?;
     app.wait_for("text:CSI 300 ETF")?;
@@ -422,7 +419,7 @@ fn holding_rename_unbind_manual_price_override_and_trade_edit_undo_stay_atomic()
     action(&mut app, "holding-edit-holding")?;
     app.wait_for("Unlink code")?;
     app.on_dialog(|_| DialogAnswer::Press("Unlink code".into()));
-    app.press("Unlink code")?;
+    app.press_ready("Unlink code")?;
     app.wait_for("Code unlinked")?;
     app.wait_for_gone("task-sheet", GONE)?;
     app.wait_for("关联市场标的")?;
@@ -577,13 +574,13 @@ fn renaming_a_holding_catches_a_shared_name_before_save() -> Result<(), String> 
         None,
     );
     // Holdings arrive through trade cards now; renaming still catches a shared name live.
-    app.press("label:Assets")?;
+    app.press_ready("label:Assets")?;
     holding(&mut app, "ProShares UltraPro QQQ")?;
     // 5. Rename sheet catches duplicate names live before Save.
     action(&mut app, "holding-edit-holding")?;
     app.wait_for("label:Name or code")?;
-    app.clear("label:Name or code")?;
-    app.type_text("label:Name or code", "Invesco QQQ Trust, Series 1")?;
+    app.clear_ready("label:Name or code")?;
+    app.type_ready("label:Name or code", "Invesco QQQ Trust, Series 1")?;
     app.wait_for("text:/Conflicts with/")?;
     Ok(())
 }

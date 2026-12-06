@@ -14,8 +14,8 @@ fn start_backup(dir: &Path, entries: Vec<(String, String)>) -> (Headless, Arc<Me
 }
 
 fn open_backup(app: &mut Headless) -> Result<(), String> {
-    app.press("label:Settings")?;
-    app.press("label:/^Backup & restore, /")?;
+    app.press_ready("label:Settings")?;
+    app.press_ready("label:/^Backup & restore, /")?;
     app.wait_for("Export backup file")
 }
 
@@ -71,7 +71,7 @@ fn a_shared_backup_file_restores_on_a_fresh_install_without_webdav() -> Result<(
     )?;
     open_backup(&mut app)?;
     assert!(app.shows("No backup file exported yet"));
-    app.press("Export backup file")?;
+    app.press_ready("Export backup file")?;
     app.wait_for("text:Backup file exported")?;
 
     let shares = app.call_fake(SHARE, "shares", &[])?;
@@ -93,7 +93,7 @@ fn a_shared_backup_file_restores_on_a_fresh_install_without_webdav() -> Result<(
     assert!(storage.entries()["backup.v1"].contains("last_export_ms"));
     app.wait_for("text:/^Last exported: /")?;
     // The settings row says when, with automatic backups off.
-    app.press("label:Back")?;
+    app.press_ready("label:Back")?;
     app.wait_for("label:/^Backup & restore, Not set up · Last exported: /")?;
     drop(app);
 
@@ -103,9 +103,9 @@ fn a_shared_backup_file_restores_on_a_fresh_install_without_webdav() -> Result<(
     app.wait_for("text:从第一条记录开始")?;
     open_backup(&mut app)?;
     pick_backup(&mut app, file);
-    app.press("Restore from file…")?;
-    app.type_text("label:Restore passphrase", PASSPHRASE)?;
-    app.press("text:Verify backup")?;
+    app.press_ready("Restore from file…")?;
+    app.type_ready("label:Restore passphrase", PASSPHRASE)?;
+    app.press_ready("text:Verify backup")?;
     app.wait_for_within("id:restore-review", Duration::from_secs(30))?;
     assert!(stored_meals(fresh.path()).is_empty());
     assert!(
@@ -113,21 +113,21 @@ fn a_shared_backup_file_restores_on_a_fresh_install_without_webdav() -> Result<(
         "verification never changes preferences"
     );
     assert!(!app.screen().enabled("text:Replace and restore")?);
-    app.press("text:I understand the data on this phone will be replaced")?;
-    app.press("text:Replace and restore")?;
+    app.press_ready("text:I understand the data on this phone will be replaced")?;
+    app.press_ready("text:Replace and restore")?;
     app.wait_for_within("text:/^Backup restored/", Duration::from_secs(30))?;
     assert_eq!(stored_meals(fresh.path()).len(), 1);
     assert!(
         !storage.entries().contains_key(KEPT),
         "restore itself is not a preference change"
     );
-    app.type_text("label:Backup passphrase", PASSPHRASE)?;
-    app.type_text("label:Confirm backup passphrase", PASSPHRASE)?;
-    app.press("text:Save passphrase")?;
+    app.type_ready("label:Backup passphrase", PASSPHRASE)?;
+    app.type_ready("label:Confirm backup passphrase", PASSPHRASE)?;
+    app.press_ready("text:Save passphrase")?;
     app.wait_for("text:Backup passphrase saved")?;
     assert_eq!(storage.entries()[KEPT], PASSPHRASE);
-    app.press("label:Back")?;
-    app.press("label:Back")?;
+    app.press_ready("label:Back")?;
+    app.press_ready("label:Back")?;
     app.wait_for("Tomato pasta")?;
     Ok(())
 }
@@ -138,12 +138,12 @@ fn without_a_saved_passphrase_export_is_blocked_and_restore_requires_a_key() -> 
     let (mut app, storage) = start_backup(dir.path(), pasta_today());
     app.call_fake(SHARE, "answer", &[json!({"action":"shared"})])?;
     open_backup(&mut app)?;
-    app.press("Export backup file")?;
+    app.press_ready("Export backup file")?;
     app.wait_for("text:Enter a backup passphrase of at least 8 characters above.")?;
     pick_backup(&mut app, b"plain bytes".to_vec());
-    app.press("Restore from file…")?;
-    app.type_text("label:Restore passphrase", "short")?;
-    app.press("text:Verify backup")?;
+    app.press_ready("Restore from file…")?;
+    app.type_ready("label:Restore passphrase", "short")?;
+    app.press_ready("text:Verify backup")?;
     app.wait_for("text:Enter a backup passphrase of at least 8 characters above.")?;
     assert_eq!(app.call_fake(SHARE, "shares", &[])?, json!([]));
     assert!(exports(dir.path()).is_empty());
@@ -167,26 +167,26 @@ fn a_wrong_passphrase_or_malformed_file_keeps_current_records() -> Result<(), St
     };
     let other = backup::seal(&bundle, PASSPHRASE, 1, 42).unwrap();
     pick_backup(&mut app, other);
-    app.press("Restore from file…")?;
-    app.press("text:Verify backup")?;
+    app.press_ready("Restore from file…")?;
+    app.press_ready("text:Verify backup")?;
     app.wait_for("text:Wrong passphrase, or the backup was changed.")?;
     assert_eq!(stored_meals(dir.path()), before);
-    app.press("text:Cancel")?;
+    app.press_ready("text:Cancel")?;
 
     pick_backup(&mut app, b"plain bytes".to_vec());
-    app.press("Restore from file…")?;
-    app.press("text:Verify backup")?;
+    app.press_ready("Restore from file…")?;
+    app.press_ready("text:Verify backup")?;
     app.wait_for("text:Not a readable NaviWealth backup.")?;
     assert_eq!(stored_meals(dir.path()), before);
-    app.press("text:Cancel")?;
+    app.press_ready("text:Cancel")?;
 
     // The right passphrase typed for one file never replaces the kept one,
     // and an unreadable database inside still changes nothing.
     let sealed = backup::seal(&bundle, PASSPHRASE, 1, 42).unwrap();
     pick_backup(&mut app, sealed);
-    app.press("Restore from file…")?;
-    app.type_text("label:Restore passphrase", PASSPHRASE)?;
-    app.press("text:Verify backup")?;
+    app.press_ready("Restore from file…")?;
+    app.type_ready("label:Restore passphrase", PASSPHRASE)?;
+    app.press_ready("text:Verify backup")?;
     app.wait_for("text:Not a readable NaviWealth backup.")?;
     assert_eq!(stored_meals(dir.path()), before);
     assert_eq!(storage.entries()[KEPT], "another passphrase");
@@ -201,13 +201,13 @@ fn a_new_passphrase_needs_matching_confirmation_and_explicit_save() -> Result<()
     let (mut app, storage) = start_backup(dir.path(), entries);
     open_backup(&mut app)?;
     let new_key = "new backup passphrase";
-    app.type_text("label:Backup passphrase", new_key)?;
-    app.type_text("label:Confirm backup passphrase", "different passphrase")?;
+    app.type_ready("label:Backup passphrase", new_key)?;
+    app.type_ready("label:Confirm backup passphrase", "different passphrase")?;
     app.wait_for("text:The passphrases do not match.")?;
     assert!(!app.screen().enabled("text:Save passphrase")?);
     assert_eq!(storage.entries()[KEPT], PASSPHRASE);
     app.call_fake(SHARE, "answer", &[json!({"action":"shared"})])?;
-    app.press("Export backup file")?;
+    app.press_ready("Export backup file")?;
     app.wait_for("text:Backup file exported")?;
     let bytes = std::fs::read(&exports(dir.path())[0]).unwrap();
     assert!(backup::open(&bytes, PASSPHRASE).is_ok());
@@ -215,9 +215,9 @@ fn a_new_passphrase_needs_matching_confirmation_and_explicit_save() -> Result<()
         backup::open(&bytes, new_key),
         Err(naviwealth_app::domain::backup::BackupError::WrongPassphrase)
     );
-    app.clear("label:Confirm backup passphrase")?;
-    app.type_text("label:Confirm backup passphrase", new_key)?;
-    app.press("text:Save passphrase")?;
+    app.clear_ready("label:Confirm backup passphrase")?;
+    app.type_ready("label:Confirm backup passphrase", new_key)?;
+    app.press_ready("text:Save passphrase")?;
     app.wait_for("text:Backup passphrase saved")?;
     assert_eq!(storage.entries()[KEPT], new_key);
     Ok(())
@@ -232,7 +232,7 @@ fn desktops_save_a_copy_and_only_the_newest_export_stays() -> Result<(), String>
     let (mut app, storage) = start_backup(dir.path(), entries);
     app.on_pick_save_path(Some(saved.clone()))?;
     open_backup(&mut app)?;
-    app.press("Export backup file")?;
+    app.press_ready("Export backup file")?;
     app.wait_for("text:Backup file exported")?;
     let first = exports(dir.path());
     assert_eq!(first.len(), 1);
@@ -244,7 +244,7 @@ fn desktops_save_a_copy_and_only_the_newest_export_stays() -> Result<(), String>
     std::thread::sleep(Duration::from_millis(5));
     let exported_at = last_export(&storage).expect("the saved copy counts");
     app.on_pick_save_path(None)?;
-    app.press("Export backup file")?;
+    app.press_ready("Export backup file")?;
     eventually("the second export", || exports(dir.path()) != first);
     let second = exports(dir.path());
     assert_eq!(second.len(), 1);
@@ -263,7 +263,7 @@ fn a_dismissed_share_sheet_is_not_an_export() -> Result<(), String> {
     let (mut app, storage) = start_backup(dir.path(), entries);
     app.call_fake(SHARE, "answer", &[json!({"action": "dismissed"})])?;
     open_backup(&mut app)?;
-    app.press("Export backup file")?;
+    app.press_ready("Export backup file")?;
     eventually("the share sheet", || !exports(dir.path()).is_empty());
     std::thread::sleep(Duration::from_millis(100));
     app.wait_for("No backup file exported yet")?;
@@ -288,7 +288,7 @@ fn ordinary_backup_rejects_obsolete_package_bodies_until_replaced() -> Result<()
     )
     .unwrap();
     open_backup(&mut app)?;
-    app.press("Export backup file")?;
+    app.press_ready("Export backup file")?;
     app.wait_for("text:Replace incompatible extension packages before exporting a backup.")?;
     assert!(exports(dir.path()).is_empty());
     assert!(last_export(&storage).is_none());
@@ -303,7 +303,7 @@ fn ordinary_backup_rejects_obsolete_package_bodies_until_replaced() -> Result<()
         [obsolete.to_string()],
     )
     .unwrap();
-    app.press("Export backup file")?;
+    app.press_ready("Export backup file")?;
     app.wait_for("text:Replace incompatible extension packages before exporting a backup.")?;
     assert!(exports(dir.path()).is_empty());
 
@@ -314,7 +314,7 @@ fn ordinary_backup_rejects_obsolete_package_bodies_until_replaced() -> Result<()
         "answer",
         &[json!({"action":"shared","target":"Files"})],
     )?;
-    app.press("Export backup file")?;
+    app.press_ready("Export backup file")?;
     app.wait_for("text:Backup file exported")?;
     let files = exports(dir.path());
     assert_eq!(files.len(), 1);

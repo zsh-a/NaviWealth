@@ -11,30 +11,27 @@ use navi_finance::{
 use nsh_core::geometry::Points;
 
 fn manager(app: &mut Headless) -> Result<(), String> {
-    app.press("label:Today")?;
-    app.press("label:Settings")?;
+    app.press_ready("label:Today")?;
+    app.press_ready("label:Settings")?;
     app.scroll("text:Connections", Points(500.0))?;
-    app.press("text:Extensions")
+    app.press_ready("text:Extensions")
 }
 
 fn provider(app: &mut Headless) -> Result<(), String> {
     app.wait_for("id:extension-recorded-net-worth")?;
-    app.press("text:净值快照")
+    app.press_ready("text:净值快照")
 }
 
 fn back_to_assets(app: &mut Headless) -> Result<(), String> {
     for _ in 0..3 {
-        app.press("label:Back")?;
+        app.press_ready("label:Back")?;
     }
-    app.press("label:Assets")
+    app.press_ready("label:Assets")
 }
 
 fn action(app: &mut Headless, id: &str) -> Result<(), String> {
     let selector = format!("id:extension-action-{id}");
-    app.wait_until(&selector, GONE, |screen| {
-        screen.enabled(&selector).unwrap_or(false)
-    })?;
-    app.press(&selector)
+    app.press_ready(&selector)
 }
 
 fn at(day: Day) -> jiff::Timestamp {
@@ -150,20 +147,20 @@ fn recorded_net_worth_keeps_immutable_details_and_independent_recovery() -> Resu
     let db = seed(dir.path());
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
     assert!(db.query_row("SELECT granted FROM ext_grants WHERE ext='recorded-net-worth' AND permission='read-valuation-snapshots'", [], |r| r.get::<_, bool>(0)).unwrap());
-    app.press("label:Assets")?;
+    app.press_ready("label:Assets")?;
     action(&mut app, "tool-asset-snapshots")?;
     app.wait_for("text:净值快照")?;
     app.wait_for("id:extension-sparkline")?;
     app.wait_for("text:CNY 1,622.70")?;
     app.wait_for("text:/.*缺少汇率.*USD.*/")?;
-    app.press("label:期间: 近 7 天")?;
+    app.press_ready("label:期间: 近 7 天")?;
     app.wait_for(&format!("text:{} — {}", today().plus_days(-6), today()))?;
     app.wait_for_gone("text:/.*缺少汇率.*USD.*/", GONE)?;
-    app.press("label:期间: 全部")?;
+    app.press_ready("label:期间: 全部")?;
     app.wait_for("text:/.*缺少汇率.*USD.*/")?;
     let original = format!("留存于 {}", at(today().plus_days(-1)));
     app.wait_for(&original)?;
-    app.press(&format!("text:{original} >> nth=0"))?;
+    app.press_ready(&format!("text:{original} >> nth=0"))?;
     app.wait_for("text:快照明细")?;
     action(&mut app, "balances-next")?;
     app.wait_for("text:Cash 08 original")?;
@@ -178,25 +175,25 @@ fn recorded_net_worth_keeps_immutable_details_and_independent_recovery() -> Resu
     app.wait_for("id:extension-action-snapshots-prev")?;
     app.wait_for("text:/.*已知金额 CNY 910[.]35.*/")?;
     let partial = format!("留存于 {}", at(today().plus_days(-20)));
-    app.press(&partial)?;
+    app.press_ready(&partial)?;
     app.wait_for("text:快照明细")?;
     app.wait_for("text:已知金额 CNY 910.35")?;
     app.wait_for("text:/.*缺少汇率.*USD.*/")?;
     action(&mut app, "snapshot-back")?;
     app.wait_for("id:extension-action-snapshots-prev")?;
     assert!(!app.shows("id:extension-action-native-detail"));
-    app.press("label:Back")?;
+    app.press_ready("label:Back")?;
     manager(&mut app)?;
     provider(&mut app)?;
-    app.press("text:/^Read recorded net worth/")?;
+    app.press_ready("text:/^Read recorded net worth/")?;
     back_to_assets(&mut app)?;
     action(&mut app, "tool-asset-snapshots")?;
     app.wait_for("id:provider-unavailable")?;
     assert!(!app.shows("id:extension-sparkline"));
-    app.press("Manage extension")?;
-    app.press("text:/^Read recorded net worth/")?;
-    app.press("label:Back")?;
-    app.press("Try again")?;
+    app.press_ready("Manage extension")?;
+    app.press_ready("text:/^Read recorded net worth/")?;
+    app.press_ready("label:Back")?;
+    app.press_ready("Try again")?;
     app.wait_for("id:extension-sparkline")?;
     Ok(())
 }

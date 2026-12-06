@@ -13,30 +13,27 @@ use navi_finance::{
 use nsh_core::geometry::Points;
 
 fn manager(app: &mut Headless) -> Result<(), String> {
-    app.press("label:Today")?;
-    app.press("label:Settings")?;
+    app.press_ready("label:Today")?;
+    app.press_ready("label:Settings")?;
     app.scroll("text:Connections", Points(500.0))?;
-    app.press("text:Extensions")
+    app.press_ready("text:Extensions")
 }
 
 fn provider(app: &mut Headless) -> Result<(), String> {
     app.wait_for("id:extension-valuation-maintenance")?;
-    app.press("text:估值维护")
+    app.press_ready("text:估值维护")
 }
 
 fn back_to_assets(app: &mut Headless) -> Result<(), String> {
     for _ in 0..3 {
-        app.press("label:Back")?;
+        app.press_ready("label:Back")?;
     }
-    app.press("label:Assets")
+    app.press_ready("label:Assets")
 }
 
 fn action(app: &mut Headless, id: &str) -> Result<(), String> {
     let selector = format!("id:extension-action-{id}");
-    app.wait_until(&selector, GONE, |screen| {
-        screen.enabled(&selector).unwrap_or(false)
-    })?;
-    app.press(&selector)
+    app.press_ready(&selector)
 }
 
 fn seed(dir: &Path) -> rusqlite::Connection {
@@ -148,14 +145,14 @@ fn standalone_valuation_provider_has_exact_pages_and_native_rate_task() -> Resul
     manager(&mut app)?;
     provider(&mut app)?;
     assert!(db.query_row("SELECT granted FROM ext_grants WHERE ext='valuation-maintenance' AND permission='read-valuation-records'",[],|r|r.get::<_,bool>(0)).unwrap());
-    app.press("text:/^Read valuation records/")?;
+    app.press_ready("text:/^Read valuation records/")?;
     back_to_assets(&mut app)?;
     action(&mut app, "tool-prices-and-rates")?;
     app.wait_for("id:provider-unavailable")?;
-    app.press("label:Back")?;
+    app.press_ready("label:Back")?;
     manager(&mut app)?;
     provider(&mut app)?;
-    app.press("text:/^Read valuation records/")?;
+    app.press_ready("text:/^Read valuation records/")?;
     back_to_assets(&mut app)?;
     action(&mut app, "tool-prices-and-rates")?;
     app.wait_for("text:价格与汇率")?;
@@ -169,15 +166,15 @@ fn standalone_valuation_provider_has_exact_pages_and_native_rate_task() -> Resul
         .map_err(|problem| format!("HKD exclusion: {problem}; {:?}", app.screen().texts()))?;
     action(&mut app, "edit-today-rate")?;
     app.wait_for("label:Exchange rate")?;
-    app.press("Close")?;
+    app.press_ready("Close")?;
     app.wait_for_gone("task-sheet", GONE)?;
     app.wait_for("text:HK wallet")
         .map_err(|problem| format!("cancelled HKD edit: {problem}"))?;
     assert!(currency::rate_in(&currency::rates(&db).unwrap(), Currency::HKD, today().0).is_none());
     action(&mut app, "edit-today-rate")?;
     app.wait_for("label:Exchange rate")?;
-    app.type_text("label:Exchange rate", "0.9")?;
-    app.press("Save rate")?;
+    app.type_ready("label:Exchange rate", "0.9")?;
+    app.press_ready("Save rate")?;
     app.wait_for_gone("task-sheet", GONE)?;
     app.wait_for("text:价格与汇率")?;
     assert_eq!(
@@ -188,7 +185,7 @@ fn standalone_valuation_provider_has_exact_pages_and_native_rate_task() -> Resul
     );
     app.wait_for("text:无受影响项目。")?;
     app.wait_for_gone("text:HK wallet", GONE)?;
-    app.press("label:维护内容: 收盘价版本")?;
+    app.press_ready("label:维护内容: 收盘价版本")?;
     let newest = format!("510300.SH · {}", today().plus_days(-2));
     app.wait_for(&newest)?;
     action(&mut app, "close-group-0")?;
@@ -197,27 +194,27 @@ fn standalone_valuation_provider_has_exact_pages_and_native_rate_task() -> Resul
     action(&mut app, "close-back")?;
     action(&mut app, "close-groups-next")?;
     app.wait_for("id:extension-action-close-groups-prev")?;
-    app.press("label:维护内容: 估值变动")?;
+    app.press_ready("label:维护内容: 估值变动")?;
     app.wait_for("text:/.*HKD.*CNY.*/")?;
     action(&mut app, "changes-next")?;
     app.wait_for("id:extension-action-changes-prev")?;
-    app.press("label:Back")?;
+    app.press_ready("label:Back")?;
     app.wait_for("Alpha Fund")?;
-    app.press("Alpha Fund")?;
+    app.press_ready("Alpha Fund")?;
     app.wait_for("text:持仓详情")?;
     action(&mut app, "holding-price-history")?;
     app.wait_for("text:价格与汇率")?;
     app.wait_for("text:Alpha Fund")?;
     assert!(!app.shows("Beta Fund"));
     assert!(!app.shows("label:维护内容: 汇率"));
-    app.press("label:维护内容: 收盘价版本")?;
+    app.press_ready("label:维护内容: 收盘价版本")?;
     app.wait_for(&newest)?;
     assert!(!app.shows("text:/.*510500[.]SH.*/"));
-    app.press("label:Back")?;
-    app.press("label:Back")?;
+    app.press_ready("label:Back")?;
+    app.press_ready("label:Back")?;
     manager(&mut app)?;
     provider(&mut app)?;
-    app.press("text:/^Read valuation records/")?;
+    app.press_ready("text:/^Read valuation records/")?;
     back_to_assets(&mut app)?;
     action(&mut app, "tool-prices-and-rates")?;
     app.wait_for("id:provider-unavailable")?;

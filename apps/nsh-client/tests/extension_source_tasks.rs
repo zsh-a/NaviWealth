@@ -11,10 +11,7 @@ const QUERY: &str = "bounded query";
 const URL: &str = "https://api.search.brave.com/res/v1/web/search?q=bounded+query&count=5";
 
 fn ready(app: &mut Headless, selector: &str) -> Result<(), String> {
-    app.wait_until(selector, GONE, |screen| {
-        screen.enabled(selector).unwrap_or(false)
-    })?;
-    app.press(selector)
+    app.press_ready(selector)
 }
 fn reply() -> StubResponse {
     response(
@@ -31,18 +28,18 @@ fn setup(app: &mut Headless) -> Result<(), String> {
             ImageData::new(navi_extensions::examples::PUBLIC_REFERENCE_SEARCH.to_vec()),
         )]
     });
-    app.press("label:Settings")?;
+    app.press_ready("label:Settings")?;
     app.scroll("text:Connections", nsh_core::geometry::Points(500.0))?;
-    app.press("text:Extensions")?;
-    app.press("Import from file")?;
+    app.press_ready("text:Extensions")?;
+    app.press_ready("Import from file")?;
     app.wait_for("text:Review extension")?;
-    app.press("Install and enable")?;
+    app.press_ready("Install and enable")?;
     app.wait_for("id:extension-public-reference-search")?;
-    app.press("text:公开资料查阅")?;
-    app.press("text:/^Search public sources/")?;
-    app.press("Open extension page")?;
+    app.press_ready("text:公开资料查阅")?;
+    app.press_ready("text:/^Search public sources/")?;
+    app.press_ready("Open extension page")?;
     app.wait_for("label:搜索关键词")?;
-    app.type_text("label:搜索关键词", QUERY)?;
+    app.type_ready("label:搜索关键词", QUERY)?;
     ready(app, "Save 搜索关键词")?;
     Ok(())
 }
