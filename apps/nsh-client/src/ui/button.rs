@@ -87,7 +87,9 @@ impl Variant {
                 .border_color(color::LINE)
                 .lift(&shadow::CONTACT)
                 .dark(|s| s.border_1().border_color(color::LINE)),
-            Variant::Glass => element.backdrop_blur(px(18.0)),
+            Variant::Glass if super::material::backdrop_available() => {
+                element.backdrop_blur(px(18.0))
+            }
             Variant::Dock => glass(element, Glass::DockAction),
             _ => element,
         }

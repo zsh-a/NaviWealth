@@ -11,17 +11,18 @@ use serde::Serialize;
 use serde_json::{Value, json};
 use std::rc::Rc;
 
-#[derive(Clone)]
-struct Launcher {
-    open: Rc<dyn Fn()>,
-}
+#[derive(Clone, Default)]
+struct Launcher(Option<Rc<dyn Fn()>>);
 
 pub fn provide_launcher(enabled: bool, open: impl Fn() + 'static) {
-    if enabled {
-        provide_context(Launcher {
-            open: Rc::new(open),
-        });
-    }
+    // Hardware availability belongs to the app surface, not the reactive
+    // owner that happens to build a snapshot or dispatch a native callback.
+    // Android's mixed TSX/Rust callbacks may enter without component context.
+    let launcher = global::<Launcher>();
+    launcher.set(Launcher(enabled.then(|| Rc::new(open) as Rc<dyn Fn()>)));
+    cleanup(move || {
+        launcher.try_set(Launcher::default());
+    });
 }
 
 pub(crate) fn launch_label() -> &'static str {
@@ -33,8 +34,8 @@ pub(crate) fn launch_label() -> &'static str {
 }
 
 pub(crate) fn launch_action() -> Option<impl Fn() + 'static> {
-    let launcher = use_context::<Launcher>()?;
-    Some(move || (launcher.open)())
+    let open = global::<Launcher>().with(|launcher| launcher.0.clone())?;
+    Some(move || open())
 }
 
 pub fn launch_button(before: impl Fn() + 'static) -> Option<AnyElement> {

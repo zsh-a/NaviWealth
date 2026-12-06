@@ -88,14 +88,11 @@ pub fn dock_feather<E: Styled>(element: E) -> E {
     }
 }
 
-/// Android reports its API level; backdrop rendering starts at API 31.
-/// The GTK preview uses a solid dock, as do older Android versions.
-fn backdrop_available() -> bool {
-    match os() {
-        Os::Android => os_version().0 >= 31,
-        Os::Linux => false,
-        _ => true,
-    }
+/// Android's HWUI renderer can block input while sampling large, scrolling
+/// backdrops. Use the existing opaque material there until the device
+/// frame-pacing gate establishes a safe blur budget.
+pub(super) fn backdrop_available() -> bool {
+    !matches!(os(), Os::Android | Os::Linux)
 }
 
 pub fn glass<E: Styled>(element: E, kind: Glass) -> E {

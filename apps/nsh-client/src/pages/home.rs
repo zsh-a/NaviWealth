@@ -294,14 +294,14 @@ fn extension_tab(tab: Tab, page_tab: navi_extensions::PageTab, id: String) -> An
             );
         }
     });
-    scroll()
+    let content = scroll()
         .flex_1()
         .element_ref(&list)
         .on_scroll(dock::follow_scroll(tab))
         .child(
             view()
                 .px(px(space::GUTTER))
-                .pt_safe_area_plus(px(12.0))
+                .pt_3()
                 .pb(move || px(dock_top_inset() + 28.0))
                 .gap_4()
                 .child(
@@ -344,7 +344,13 @@ fn extension_tab(tab: Tab, page_tab: navi_extensions::PageTab, id: String) -> An
                     move || navi_extensions::Scope::Tab { tab: page_tab },
                     Some(id),
                 )),
-        )
+        );
+    // The system status icons occupy a fixed inset, not part of the
+    // scrollable extension content.
+    view()
+        .flex_1()
+        .pt_safe_area_plus(px(0.0))
+        .child(content)
         .into_element()
 }
 
@@ -429,7 +435,8 @@ fn home_field(sheets: Sheets) -> impl IntoElement {
         let active = nav::open().is_empty()
             && !sheets.any_open()
             && lifecycle() == nsh_core::platform::Lifecycle::Active
-            && !reduce_motion();
+            && !reduce_motion()
+            && os() != nsh_core::platform::Os::Android;
         if active {
             let interval = set_interval(std::time::Duration::from_millis(250), move || {
                 phase.update(|step| *step = (*step + 1) % DRIFT_STEPS);

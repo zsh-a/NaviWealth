@@ -930,6 +930,66 @@ execution and 105 KB per sandbox. The app links one embedded engine. These
 are historical baseline measurements, not acceptance of the current
 whole-page runtime on the owner's phone.
 
+#### Android emulator page verification (2026-12-06)
+
+An isolated Android 16 x86_64 test APK built from `d0d041627` with NSH
+0.8.0 and extensions enabled ran on `emulator-5554`. Six format-1 NWX
+packages were installed through the Android picker and permission review
+alongside four bundled packages. All ten were enabled at the end; SQLite
+schema 55 passed integrity and foreign-key checks.
+
+- Today, Records, Assets and Review rendered the synthetic fixture. Today
+  showed 650 kcal, CNY 123.45 spending and 70.5 kg; Records filtered the
+  exact transaction and opened its native detail. Assets showed CNY
+  18,096.55, with CNY 10,996.55 cash and USD 1,000 at a manual rate of 7.1.
+  Allocation, account detail, asset history, valuation maintenance and
+  recorded net-worth detail were exercised. Review period changes, finance
+  drill-down, Body-to-Records navigation and unsent AI question composition
+  worked.
+- All four tab providers were inspected in light and dark themes. Selections
+  survived restart; revoking/restoring the Today read grant and selecting
+  the native fallback worked.
+- Initial interaction defect: Today new-record and today's-spending buttons
+  returned to loading without navigating, including after restart; the audit
+  recorded page runs but no successful Today actions. The native fallback
+  remained usable.
+- Initial rendering/performance defects: at 1280×2856 / 480 dpi, scrolling
+  Settings triggered one Android input-dispatch ANR (5.007 s); the Android
+  main thread was waiting in HWUI frame rendering. Testing continued at
+  720×1608 / 270 dpi without another observed ANR, but long frames, a slow
+  Review-to-Records transition and content overlapping the status bar during
+  scroll remain. Original display settings were restored.
+
+The follow-up fix moved scale-launch availability into the app surface's
+shared capability state, so mounted pages, detached Android callbacks and
+app-root tasks build identical Today snapshots. It did not relax freshness
+or action ownership checks. Android now uses the existing opaque materials
+and a static idle light field; extension tab scroll viewports begin below
+the status bar.
+
+Retested the same installation and database at 1280×2856 / 480 dpi:
+
+- Today new-record and spending succeeded from the selected tab and its
+  standalone page; new-record also succeeded after restart. Five successful
+  actions were retained in the audit. Spending opened the selected Records
+  provider, filtered to the one CNY 123.45 transaction.
+- Review Body-to-Records displayed the exact day within a 1.34 s
+  ADB tap-and-capture cycle (previously about 10 s to settle). Assets and
+  Review scrolling no longer overlaid the status icons, including dark
+  Assets. Settings and extension management scrolling completed without
+  another ANR.
+- Frame pacing is still not production-grade: the full-resolution follow-up
+  interaction session reported 419 janky frames out of 875 (47.89%, Android
+  `gfxinfo`), median 46 ms and p99 105 ms. The earlier accumulated session
+  reported 99.66% jank, but the workloads differ. The physical-device
+  frame-pacing gate remains open. All ten packages remained enabled;
+  SQLite integrity and foreign-key checks passed and the five fixture
+  transactions were unchanged.
+
+This is emulator interaction evidence for seven page providers, not complete
+coverage of all 23 packages. Physical-device and default-provider adoption
+gates remain open.
+
 #### Remaining work and dependency gates
 
 1. **Physical-device runtime and release readiness.** Measure interpreter

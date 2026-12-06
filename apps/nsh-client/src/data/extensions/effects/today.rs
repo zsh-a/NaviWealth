@@ -181,6 +181,9 @@ mod tests {
         let empty = checked();
         assert!(empty.first_use);
         assert!(empty.scale_available);
+        // A detached native interaction callback must see exactly the same
+        // hardware capabilities as the mounted page and app task.
+        assert_eq!(Owner::detached().run(snapshot), empty);
         assert_eq!(empty.pending_count, 0);
         assert!(!empty.account_ready && !empty.review_ready && !empty.ledger_present);
         assert!(empty.spending.is_empty());

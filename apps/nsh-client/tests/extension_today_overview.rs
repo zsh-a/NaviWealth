@@ -339,6 +339,15 @@ fn generated_today_exact_totals_paged_records_contributions_and_native_commands(
     app.wait_for("text:/^请授权读取今日记录/")?;
     assert!(!app.shows("Expense today-7"));
     assert!(network.requests().is_empty(), "{:?}", network.requests());
+    // The native Today spending route is independent of the optional
+    // record-timeline grant and preserves the invoking page on Back.
+    ready(&mut app, "spending")?;
+    app.wait_for("id:native-records-day")?;
+    app.wait_for("Expense today-7")?;
+    assert!(!app.shows("Yesterday only"));
+    assert!(!app.shows("Today's lunch"));
+    app.press("label:Back")?;
+    app.wait_for("text:CNY 74.04")?;
     ready(&mut app, "settings")?;
     app.scroll("text:Connections", Points(500.0))?;
     app.press("text:Extensions")?;

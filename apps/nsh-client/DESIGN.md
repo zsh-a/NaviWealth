@@ -566,10 +566,10 @@ every frame, which a dock that is always visible cannot afford without
 device evidence. Media readability comes from the dark mask
 even when backdrop blur is unavailable.
 
-The dock falls back to fully opaque `GLASS`, with no
-backdrop filter, on Linux and Android below API 31. Android API 31 and above takes the blur
-path. Its rendering has been exercised on an Android x86_64 emulator; the
-hardware frame-pacing gate remains open.
+The dock falls back to fully opaque `GLASS`, with no backdrop filter, on
+Linux and Android. The Android 16 emulator's HWUI rendering blocked input
+while scrolling at full resolution; use the opaque material until physical
+device frame timing establishes a safe blur budget.
 The home dock also becomes opaque while a home-owned sheet is open or a
 pushed route is active. This is a local home lifecycle rule, not a global
 limit on simultaneous materials.
@@ -580,8 +580,9 @@ by assistive technology. The four iris palettes crossfade over 900 ms, and
 their static radial layers are translated together at 0.22× vertical scroll,
 capped at 6% of the viewport height beneath an 8% overhang. Slow, bounded
 drift samples a 48-second wave every 250 ms (at most 0.27 pt per sample) rather
-than redrawing backdrop layers at display refresh while idle. It stops when
-the home is covered or the app is inactive. Header opacity recedes by up to 35%; the hero fades by up to
+than redrawing backdrop layers at display refresh while idle. Android keeps
+the field static while idle. Drift stops when the home is covered or the app
+is inactive. Header opacity recedes by up to 35%; the hero fades by up to
 60%, translates by 22 pt and scales to 97.5% over the first 260 pt of scroll.
 Reduced motion switches immediately and disables receding, parallax and drift.
 Android Back first gives the native modal/stack its normal dismissal; at the
@@ -609,7 +610,7 @@ V5 alignment (2026-12-06, matching the prototype's screens):
   `.phone::before`), behind every tab and pushed page. `card()` is level-1 glass:
   `GLASS_1_TOP`/`GLASS_1_BOTTOM` over a 40 pt blur, a 0.5 pt `GLASS_RIM`, a specular inset
   top line and a soft fall, with 22 pt corners. Sheets and toasts are level-2 glass. Pushed
-  pages' top bars are translucent over the field. Without blur (GTK, Android below 12), both
+  pages' top bars are translucent over the field. Without blur (GTK, Android), both
   levels use an opaque tint.
 - **Today:** the title with the date under it; a compact pending-drafts card and a weekly
   ritual card; intake and spending as side-by-side light figures; a goal bar with Goal … ✎
