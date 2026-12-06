@@ -305,6 +305,21 @@ Native archive and rate status dependencies participate in accepted-result
 identity. Direct owner commands mount the native rate editor or request
 the existing native rate transport; no query fetches or writes.
 
+`net-worth-snapshots` uses the same standalone semantic feature resolver,
+with a separate default-off `read-valuation-snapshots` grant and an empty
+route parameter map. `snapshot-history` reads only immutable dated
+observation summaries, not the current ledger: complete capture revisions
+are paged by actual capture time/ID, while each date's latest revision by
+ID supplies the recorded chart and the paged missing-FX notices. The trend
+contains at most 90 actual complete dated observations and retains the
+native baseline rule (including YTD). `snapshot-detail` loads one validated
+immutable body and projects separately paged original account balances and
+holdings, captured rates and provenance; raw journal, trades and complete
+calculation inputs never enter the script. All amounts are exact strings,
+including partial known net worth. Accepted results track the snapshot
+revision rather than current ledger/market edits. An owner tap can open
+native recovery with `open-native-snapshots`.
+
 `portfolio-history` requires the independent default-off
 `read-portfolio-history` grant and `inputs.portfolio_history_days` (1–366
 inclusive calendar days); widening the declaration requires fresh approval.
@@ -316,7 +331,8 @@ Missing currencies are explicit. The native calculation uses the complete
 ledger, dated quotes and rates available on each day; dates before the first
 record are unavailable, not zero. The query uses stored observations and does
 not start market-data retrieval. Recalculated estimates remain separate from
-immutable recorded valuation snapshots, accessible through the native tool.
+immutable recorded valuation snapshots, accessible through the independently
+selected feature or native recovery.
 The `health` query requires `read-health-series` and the declared inclusive
 health series window. It accepts at most 31 requested days inside the grant and
 selected Review interval, returns `{from,to,series}` with the same validated

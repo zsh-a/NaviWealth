@@ -73,6 +73,18 @@ binding and baseline provenance). The native rate editor and explicit
 refresh remain owner-driven; a holding scope only sees its own archive.
 The native prices/rates page remains available.
 
+## Recorded net worth
+
+`recorded-net-worth.nwx` is an independent installable **净值快照** provider.
+Approve `read-valuation-snapshots`, choose **Use for net worth snapshots**,
+and open Net worth snapshots from either the native Asset changes page or
+the Assets extension. Six periods and complete revision/gap pages show
+actual saved captures (not reconstructed history). The chart uses the
+latest complete actual observations; missing rates leave known partial
+values explicit. A selected revision exposes the original paged cash/debt
+balances, holdings, quote basis and exchange rates. Subsequent edits cannot
+change captured names or amounts. Native recovery is available at any time.
+
 ## Health observation example
 
 `health-overview.nwx` is an installable **健康记录** extension. Its full page

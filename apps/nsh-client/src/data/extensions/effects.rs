@@ -21,6 +21,7 @@ pub(super) use valuation::{ValuationFreshness, freshness as valuation_freshness}
 mod portfolio;
 mod records;
 mod review_summary;
+mod snapshots;
 mod today;
 pub(super) use records::{RecordSnapshot, snapshot as record_snapshot};
 pub(super) use review_summary::{ReviewSnapshot, snapshot as review_snapshot};
@@ -241,6 +242,16 @@ pub(super) async fn query(
             serde_json::to_value(valuation::changes(security.as_deref(), page)?)
                 .map_err(|error| error.to_string())
         }
+        Query::SnapshotHistory { period, page, gaps } => {
+            serde_json::to_value(snapshots::history(*period, page, gaps)?)
+                .map_err(|error| error.to_string())
+        }
+        Query::SnapshotDetail {
+            id,
+            balances,
+            holdings,
+        } => serde_json::to_value(snapshots::detail(id, balances, holdings)?)
+            .map_err(|error| error.to_string()),
         Query::Portfolio {
             accounts,
             holdings,
@@ -542,6 +553,10 @@ pub(super) fn command(
         Command::AccountAction { id, target } => account_detail::action(id, target),
         Command::HoldingAction { id, target } => holding_detail::action(id, target),
         Command::ValuationAction { target } => valuation::action(scope, target),
+        Command::OpenNativeSnapshots {} => {
+            nav::open_native_snapshots();
+            Ok(())
+        }
         Command::OpenAccount { id } => {
             let account = Account::parse(id).map_err(|_| "invalid account identity")?;
             if account.as_str() != id || !portfolio::account_available(&account) {

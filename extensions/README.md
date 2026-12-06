@@ -954,6 +954,45 @@ opens the native rate editor. Other targets include `retry-rate`,
 `refresh-rates` for supported longer windows, and `native-detail`.
 The owner controls saving and refresh; no script commits money data.
 
+### Recorded net worth snapshots
+
+The installable `recorded-net-worth` package can be selected independently
+of the Assets tab with the default-off `read-valuation-snapshots` grant.
+Declare the `extension-page` slot and the semantic feature:
+
+```json
+"entry_points": [{ "kind": "net-worth-snapshots", "route": "snapshots" }],
+"routes": [{ "id": "snapshots", "title": "Net worth snapshots", "params": {} }]
+```
+
+Choose **Use for net worth snapshots** in the extension manager. The native
+Asset changes page and the Assets provider's existing `asset-snapshots`
+action both resolve the selected granted provider. The owner can restore the
+native page, disable the package, or revoke the grant.
+
+- `snapshot-history` takes a standard six-window `period`, independent
+  `page` (capture revisions) and `gaps` (latest partial observation dates)
+  `PageRequest` values. It returns the exact period dates and total recorded
+  days, complete paged revisions `{id,day,captured_at,net_minor,missing_currencies}`,
+  missing-FX day pages, up to 90 actual complete chart dates, and optional
+  `baseline`, `latest`, `change_minor` from the native comparison rules.
+  Revision order is actual capture timestamp then ID; chart order is actual
+  recorded date with the newest insertion superseding previous revisions.
+  Partial known amounts are not complete net worth and are never charted as
+  zero or carried forward. All dates and captures remain available in pages.
+- `snapshot-detail` takes the exact returned string `id` with independent
+  `balances` and `holdings` page requests. It returns the original summary,
+  assets/debt, captured cash/debt account names and signed native minor
+  amounts, holding names/quantity/cost/value/nullable price/day/source, and
+  original dated conversion rates. All financial values are exact strings;
+  prices/quantities and FX use millionths, money uses native minor units.
+  Names and amounts come from the snapshot, not today's ledger or holding.
+
+Both queries require the declared semantic scope. Reading neither creates
+a new capture nor fetches history; no raw transaction or private calculation
+inputs are returned. Owner action `{type:"open-native-snapshots"}` opens
+native recovery and Back returns to the invoking extension.
+
 ### Records overview
 
 `records-overview` is an installable Records tab provider. Its
@@ -1078,6 +1117,7 @@ use the ordinary capture editor and never commit without confirmation.
 |---|---|
 | `activity-journal` | Installable foreground metadata observer with reviewed receipt summaries in private tables |
 | `valuation-maintenance` | Independently selectable prices/rates, source versions and audit archive |
+| `recorded-net-worth` | Independently selectable historical snapshot archive, immutable detail and missing-FX gaps |
 | `asset-overview` | Built-in paginated portfolio, estimated history and native maintenance; optional Assets tab provider |
 | `budget-spending` | Built-in spending page, live ledger query and budget proposal; optional Review tab provider |
 | `caffeine` | Coffee event estimate, private settings, assistant tool |

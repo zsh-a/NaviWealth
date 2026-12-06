@@ -33,6 +33,7 @@ mod records;
 mod reply;
 mod review;
 mod service;
+mod snapshot;
 mod source_task;
 mod today;
 mod valuation;
@@ -126,6 +127,10 @@ pub use review::{
 pub use service::{
     MAX_SERVICE_FIELDS, MAX_SERVICE_OBJECT_BYTES, MAX_SERVICE_SAMPLES, MAX_SERVICES, ServiceCall,
     ServiceCallResult, ServiceSample, ServiceSource, ServiceSourceData, ServiceSpec,
+};
+pub use snapshot::{
+    SnapshotBalance, SnapshotDetailResult, SnapshotGap, SnapshotHistoryResult, SnapshotHolding,
+    SnapshotPoint, SnapshotRate, SnapshotSummary,
 };
 pub use source_task::{
     MAX_SOURCE_HITS, MAX_SOURCE_RESULT_BYTES, MAX_SOURCE_TASKS, SearchHit, SourceInput, SourceKind,

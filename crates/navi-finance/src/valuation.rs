@@ -2,6 +2,7 @@
 use crate::{
     account::Account,
     currency::{self, Currency, FxRate},
+    history::ArchivePage,
     holdings::{self, Book, Quote, Security, Trade},
     journal::{self, Transaction},
 };
@@ -357,12 +358,24 @@ pub fn detail(c: &Connection, id: i64) -> Result<Snapshot, Error> {
     let mut rows = q.query([id])?;
     decode_snapshot(rows.next()?.ok_or(Error::Invalid)?)
 }
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Summary {
     pub id: i64,
+    pub day: Date,
     pub captured_at: Timestamp,
     pub net: i64,
     pub missing: Vec<Currency>,
+}
+impl Snapshot {
+    pub fn summary(&self) -> Summary {
+        Summary {
+            id: self.id,
+            day: self.body.day,
+            captured_at: self.body.captured_at,
+            net: self.body.net,
+            missing: self.body.missing.clone(),
+        }
+    }
 }
 #[derive(Clone, Debug)]
 pub struct Cursor {
@@ -378,6 +391,21 @@ impl Summary {
     }
 }
 
+const SUMMARY_SELECT: &str = "SELECT id,day,captured_at,json_extract(body,'$.net'),json_extract(body,'$.missing') FROM finance_valuation_snapshots WHERE day BETWEEN ?1 AND ?2";
+const SUMMARY_ORDER: &str = " ORDER BY rtrim(captured_at,'Z') DESC,id DESC";
+
+fn read_summary(row: &navi_storage::sqlite::Row<'_>) -> Result<Summary, Error> {
+    let day: String = row.get(1)?;
+    let at: String = row.get(2)?;
+    Ok(Summary {
+        id: row.get(0)?,
+        day: day.parse().map_err(|_| Error::Invalid)?,
+        captured_at: at.parse().map_err(|_| Error::Invalid)?,
+        net: row.get(3)?,
+        missing: serde_json::from_str(&row.get::<_, String>(4)?)?,
+    })
+}
+
 /// Keyset pagination uses the same timestamp/id ordering for ties on every page.
 pub fn summaries(
     c: &Connection,
@@ -386,39 +414,85 @@ pub fn summaries(
     before: Option<&Cursor>,
     limit: u32,
 ) -> Result<Vec<Summary>, Error> {
-    const SELECT: &str = "SELECT id,captured_at,json_extract(body,'$.net'),json_extract(body,'$.missing') FROM finance_valuation_snapshots WHERE day BETWEEN ?2 AND ?3";
-    const ORDER: &str = " ORDER BY rtrim(captured_at,'Z') DESC,id DESC LIMIT ?1";
     let filter = if before.is_some() {
         " AND rtrim(captured_at,'Z') <= ?4 AND (rtrim(captured_at,'Z'),id) < (?4,?5)"
     } else {
         ""
     };
-    let mut q = c.prepare(&format!("{SELECT}{filter}{ORDER}"))?;
+    let mut q = c.prepare(&format!("{SUMMARY_SELECT}{filter}{SUMMARY_ORDER} LIMIT ?3"))?;
     let (from, to) = (from.to_string(), to.to_string());
     let mut rows = match before {
-        Some(cursor) => q.query(params![limit, from, to, cursor.time, cursor.id])?,
-        None => q.query(params![limit, from, to])?,
+        Some(cursor) => q.query(params![from, to, limit, cursor.time, cursor.id])?,
+        None => q.query(params![from, to, limit])?,
     };
     let mut result = Vec::new();
     while let Some(row) = rows.next()? {
-        let at: String = row.get(1)?;
-        result.push(Summary {
-            id: row.get(0)?,
-            captured_at: at.parse().map_err(|_| Error::Invalid)?,
-            net: row.get(2)?,
-            missing: serde_json::from_str(&row.get::<_, String>(3)?)?,
-        });
+        result.push(read_summary(row)?);
     }
     Ok(result)
 }
 
+/// Complete observation-time ordered revisions in the selected local-day
+/// range. List queries project the summary fields, not the captured ledger.
+pub fn summary_page(
+    c: &Connection,
+    from: Date,
+    to: Date,
+    offset: u32,
+    limit: u32,
+) -> Result<ArchivePage<Summary>, Error> {
+    if from > to || limit == 0 {
+        return Err(Error::Invalid);
+    }
+    let (from, to) = (from.to_string(), to.to_string());
+    let total: i64 = c.query_row(
+        "SELECT count(*) FROM finance_valuation_snapshots WHERE day BETWEEN ?1 AND ?2",
+        params![from, to],
+        |row| row.get(0),
+    )?;
+    let mut query = c.prepare(&format!(
+        "{SUMMARY_SELECT}{SUMMARY_ORDER} LIMIT ?3 OFFSET ?4"
+    ))?;
+    let mut rows = query.query(params![from, to, limit, offset])?;
+    let mut items = Vec::new();
+    while let Some(row) = rows.next()? {
+        items.push(read_summary(row)?);
+    }
+    Ok(ArchivePage {
+        total: u32::try_from(total).map_err(|_| Error::Invalid)?,
+        items,
+    })
+}
+
+pub fn earliest_recorded_day(c: &Connection, to: Date) -> Result<Option<Date>, Error> {
+    let day: Option<String> = c.query_row(
+        "SELECT min(day) FROM finance_valuation_snapshots WHERE day <= ?1",
+        [to.to_string()],
+        |row| row.get(0),
+    )?;
+    day.map(|day| day.parse().map_err(|_| Error::Invalid))
+        .transpose()
+}
+
+// Daily selection is by insertion id, not observation time. A clock rewind
+// changes where a revision appears in the archive but not which one is latest.
+const DAILY_LATEST: &str = "WITH latest AS (SELECT max(id) AS id FROM finance_valuation_snapshots WHERE day BETWEEN ?1 AND ?2 GROUP BY day)";
+const JOIN_LATEST: &str = "FROM latest JOIN finance_valuation_snapshots AS s ON s.id=latest.id";
+
 /// A later revision supersedes an earlier one even when the clock moved back.
 pub fn recorded_trend(c: &Connection) -> Result<Vec<(Date, Option<i64>)>, Error> {
-    let mut q = c.prepare("SELECT day,net FROM (
-        SELECT day, CASE WHEN json_array_length(body,'$.missing')=0 THEN json_extract(body,'$.net') END AS net,
-        row_number() OVER (PARTITION BY day ORDER BY id DESC) AS revision
-        FROM finance_valuation_snapshots) WHERE revision=1 ORDER BY day")?;
-    let mut rows = q.query([])?;
+    recorded_trend_between(c, Date::MIN, Date::MAX)
+}
+
+/// Only the selected days' latest net amounts, with an explicit missing-FX
+/// gap rather than the known partial value. No captured inputs are decoded.
+pub fn recorded_trend_between(
+    c: &Connection,
+    from: Date,
+    to: Date,
+) -> Result<Vec<(Date, Option<i64>)>, Error> {
+    let mut q = c.prepare(&format!("{DAILY_LATEST} SELECT s.day,CASE WHEN json_array_length(s.body,'$.missing')=0 THEN json_extract(s.body,'$.net') END {JOIN_LATEST} ORDER BY s.day"))?;
+    let mut rows = q.query(params![from.to_string(), to.to_string()])?;
     let mut result = Vec::new();
     while let Some(row) = rows.next()? {
         result.push((
@@ -429,6 +503,47 @@ pub fn recorded_trend(c: &Connection) -> Result<Vec<(Date, Option<i64>)>, Error>
         ));
     }
     Ok(result)
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MissingDay {
+    pub day: Date,
+    pub missing: Vec<Currency>,
+}
+
+/// Latest incomplete revision per date. Earlier complete/partial revisions
+/// remain independently inspectable through the summary page.
+pub fn missing_day_page(
+    c: &Connection,
+    from: Date,
+    to: Date,
+    offset: u32,
+    limit: u32,
+) -> Result<ArchivePage<MissingDay>, Error> {
+    if from > to || limit == 0 {
+        return Err(Error::Invalid);
+    }
+    const MISSING: &str = "WHERE json_array_length(s.body,'$.missing') > 0";
+    let (from, to) = (from.to_string(), to.to_string());
+    let total: i64 = c.query_row(
+        &format!("{DAILY_LATEST} SELECT count(*) {JOIN_LATEST} {MISSING}"),
+        params![from, to],
+        |row| row.get(0),
+    )?;
+    let mut q = c.prepare(&format!("{DAILY_LATEST} SELECT s.day,json_extract(s.body,'$.missing') {JOIN_LATEST} {MISSING} ORDER BY s.day DESC LIMIT ?3 OFFSET ?4"))?;
+    let mut rows = q.query(params![from, to, limit, offset])?;
+    let mut items = Vec::new();
+    while let Some(row) = rows.next()? {
+        let day: String = row.get(0)?;
+        items.push(MissingDay {
+            day: day.parse().map_err(|_| Error::Invalid)?,
+            missing: serde_json::from_str(&row.get::<_, String>(1)?)?,
+        });
+    }
+    Ok(ArchivePage {
+        total: u32::try_from(total).map_err(|_| Error::Invalid)?,
+        items,
+    })
 }
 pub fn validate(c: &Connection) -> Result<(), Error> {
     let mut stmt = c.prepare("SELECT id,day,captured_at,body FROM finance_valuation_snapshots")?;

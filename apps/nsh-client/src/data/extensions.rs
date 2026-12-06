@@ -151,6 +151,7 @@ pub fn default_install_grant(permission: Permission) -> bool {
             | Permission::ReadAccountDetails
             | Permission::ReadHoldingDetails
             | Permission::ReadValuationRecords
+            | Permission::ReadValuationSnapshots
             | Permission::ReadPortfolioHistory
             | Permission::ReadRecords
             | Permission::ReadReview

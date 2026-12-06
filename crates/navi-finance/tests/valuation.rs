@@ -165,5 +165,102 @@ fn migrated_snapshots_page_by_observation_time_and_id() {
     assert_eq!([next[0].id, next[1].id], [newer.id, backdated.id]);
     let last = valuation::summaries(&c, day, day, Some(&next[1].cursor()), 2).unwrap();
     assert_eq!(last.len(), 1);
+    let offset = valuation::summary_page(&c, day, day, 1, 2).unwrap();
+    assert_eq!(offset.total, 4);
+    assert_eq!(offset.items, next);
+    assert_eq!(offset.items[0].day, day);
+    let exhausted = valuation::summary_page(&c, day, day, 4, 2).unwrap();
+    assert_eq!(exhausted.total, 4);
+    assert!(exhausted.items.is_empty());
     assert_eq!(valuation::detail(&c, newer.id).unwrap(), newer);
+}
+
+#[test]
+fn latest_day_gaps_follow_insertion_revision_and_period_not_archive_time() {
+    let c = fixture();
+    c.execute_batch(valuation::HISTORY_INDEXES).unwrap();
+    let day = date(2026, 11, 15);
+    let previous = day.yesterday().unwrap();
+    let tomorrow = day.tomorrow().unwrap();
+    let at = instant();
+    let before = at.checked_sub(jiff::Span::new().hours(24)).unwrap();
+    let after = at.checked_add(jiff::Span::new().hours(24)).unwrap();
+    let complete = valuation::record_current(&c, previous, before).unwrap();
+    assert_eq!(complete.body.net, 0);
+    let add = |currency: Currency, id: &str| {
+        let security = Security::new_in(id, id, currency).unwrap();
+        store::add_trade(
+            &c,
+            Some(&security),
+            &Trade {
+                id: format!("opening-{id}"),
+                security: id.into(),
+                at: day.at(8, 0, 0, 0),
+                kind: Kind::Opening,
+                quantity: holdings::SCALE,
+                price: 2 * holdings::SCALE,
+                amount: 0,
+                fee: 0,
+                cash: None,
+            },
+            day,
+        )
+        .unwrap();
+    };
+    add(Currency::USD, "dollar");
+    let first = valuation::record_current(&c, day, at).unwrap();
+    assert_eq!(first.body.missing, vec![Currency::USD]);
+    currency::save_rate(
+        &c,
+        &FxRate {
+            currency: Currency::USD,
+            day,
+            rate: 7_000_000,
+            source: "manual".into(),
+        },
+    )
+    .unwrap();
+    let later = at.checked_add(jiff::Span::new().nanoseconds(1)).unwrap();
+    let second = valuation::record_current(&c, day, later).unwrap();
+    assert!(second.body.missing.is_empty());
+    add(Currency::HKD, "hk");
+    let third = valuation::record_current(&c, day, at).unwrap();
+    let fourth = valuation::record_current(&c, tomorrow, after).unwrap();
+    assert_eq!(third.body.missing, vec![Currency::HKD]);
+    assert_eq!(fourth.body.missing, vec![Currency::HKD]);
+    assert_eq!(
+        valuation::recorded_trend_between(&c, previous, tomorrow).unwrap(),
+        [(previous, Some(0)), (day, None), (tomorrow, None)]
+    );
+    assert_eq!(valuation::recorded_trend(&c).unwrap().len(), 3);
+    let page = valuation::summary_page(&c, day, tomorrow, 0, 3).unwrap();
+    assert_eq!(page.total, 4);
+    assert_eq!(
+        page.items.iter().map(|row| row.id).collect::<Vec<_>>(),
+        [fourth.id, second.id, third.id]
+    );
+    assert_eq!(page.items[2].net, third.body.net);
+    let gaps = valuation::missing_day_page(&c, day, tomorrow, 0, 1).unwrap();
+    assert_eq!(gaps.total, 2);
+    assert_eq!(gaps.items[0].day, tomorrow);
+    let gaps_next = valuation::missing_day_page(&c, day, tomorrow, 1, 1).unwrap();
+    assert_eq!(gaps_next.total, 2);
+    assert_eq!(gaps_next.items[0].day, day);
+    assert_eq!(gaps_next.items[0].missing, [Currency::HKD]);
+    assert_eq!(
+        valuation::missing_day_page(&c, previous, previous, 0, 1)
+            .unwrap()
+            .total,
+        0
+    );
+    assert_eq!(
+        valuation::earliest_recorded_day(&c, day).unwrap(),
+        Some(previous)
+    );
+    assert_eq!(
+        valuation::earliest_recorded_day(&c, previous.yesterday().unwrap()).unwrap(),
+        None
+    );
+    assert_eq!(valuation::detail(&c, first.id).unwrap(), first);
+    assert_eq!(valuation::detail(&c, second.id).unwrap(), second);
 }

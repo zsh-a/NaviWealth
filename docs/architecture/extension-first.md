@@ -631,7 +631,10 @@ grouped cash/holding/debt overview, full subtotals and allocation dimension
 and paged member presentation. Native valuation and asset-entry confirmation remain shared workflows.
 An independently selected `valuation-maintenance` provider owns prices,
 rates, dated revisions and audit presentation; native saves and refresh
-remain shared operations. Account detail uses the exact semantic account entry, independently
+remain shared operations. `recorded-net-worth` owns the immutable snapshot
+archive independently of the main Assets provider; the kernel preserves
+actual capture revisions, missing-FX gaps, and original valuation inputs
+through bounded presentation queries. Account detail uses the exact semantic account entry, independently
 approved history and native editor actions. Holding detail follows the same
 semantic resolver with independently approved price/trade history, sparse
 actual-date charts, native owner tasks and contribution composition.
@@ -645,7 +648,7 @@ domain aggregates, latest dated body evidence, pending confirmation, event
 quick logging, independent Today contributions and hardware/settings actions.
 These remain selectable until their feature/device acceptance gates pass. The
 installable health overview exercises date-scoped health queries and weight
-proposals. All twenty-one package installers use the same SDK and validation.
+proposals. All twenty-two package installers use the same SDK and validation.
 Further migrations must close actual capability gaps through the shared
 platform rather than obtain private access to app internals.
 

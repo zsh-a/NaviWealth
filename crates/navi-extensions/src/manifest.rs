@@ -35,6 +35,8 @@ pub enum Permission {
     ReadHoldingDetails,
     /// Read local valuation archive, rate observations and provenance.
     ReadValuationRecords,
+    /// Read immutable recorded net-worth snapshots and copied observations.
+    ReadValuationSnapshots,
     /// Read bounded estimated portfolio history on civil dates.
     ReadPortfolioHistory,
     /// Read explicitly declared native record kinds within the granted dates.
@@ -86,6 +88,7 @@ impl Permission {
             Self::ReadAccountDetails => "read-account-details",
             Self::ReadHoldingDetails => "read-holding-details",
             Self::ReadValuationRecords => "read-valuation-records",
+            Self::ReadValuationSnapshots => "read-valuation-snapshots",
             Self::ReadPortfolioHistory => "read-portfolio-history",
             Self::ReadRecords => "read-records",
             Self::ReadReview => "read-review",
@@ -321,6 +324,7 @@ pub enum EntryPointKind {
     AccountDetail,
     HoldingDetail,
     ValuationMaintenance,
+    NetWorthSnapshots,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -766,6 +770,15 @@ impl Manifest {
                 ));
             }
             match entry.kind {
+                EntryPointKind::NetWorthSnapshots => {
+                    let route = m.routes.iter().find(|route| route.id == entry.route);
+                    if !m.slots.contains(&Slot::ExtensionPage)
+                        || !m.permissions.contains(&Permission::ReadValuationSnapshots)
+                        || !route.is_some_and(|route| route.params.is_empty())
+                    {
+                        return Err(ManifestError::Invalid("net-worth-snapshots entry requires valuation snapshot grant and exact zero-parameter route".into()));
+                    }
+                }
                 EntryPointKind::ValuationMaintenance => {
                     let route = m.routes.iter().find(|route| route.id == entry.route);
                     if !m.slots.contains(&Slot::ExtensionPage)
@@ -829,6 +842,13 @@ impl Manifest {
                     }
                 }
             }
+        }
+        if m.permissions.contains(&Permission::ReadValuationSnapshots)
+            && m.entry_point(EntryPointKind::NetWorthSnapshots).is_none()
+        {
+            return Err(ManifestError::Invalid(
+                "read-valuation-snapshots requires a net-worth-snapshots semantic entry".into(),
+            ));
         }
         if m.permissions.contains(&Permission::ReadValuationRecords)
             && m.entry_point(EntryPointKind::ValuationMaintenance)

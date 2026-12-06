@@ -71,6 +71,7 @@ mod enabled {
                 copy("Read selected holding details", "读取所选持仓详情")
             }
             Permission::ReadValuationRecords => copy("Read valuation records", "读取估值记录"),
+            Permission::ReadValuationSnapshots => copy("Read recorded net worth", "读取净值快照"),
             Permission::ReadPortfolioHistory => {
                 copy("Read estimated portfolio history", "读取历史资产估值")
             }
@@ -320,6 +321,16 @@ mod enabled {
 
     /// Disclose the actual requested window and categories, not just the grant name.
     pub(crate) fn permission_description(manifest: &Manifest, p: Permission) -> String {
+        if p == Permission::ReadValuationSnapshots {
+            return format!(
+                "{}\n{}",
+                permission_label(p),
+                copy(
+                    "Immutable recorded net worth, captured account balances, holdings and exchange rates. Does not read raw journal entries or alter snapshots.",
+                    "已留存净值及当时账户余额、持仓和汇率。不读取原始账本交易，也不会改写快照。"
+                )
+            );
+        }
         if p == Permission::ReadValuationRecords {
             return format!(
                 "{}\n{}",
@@ -654,6 +665,12 @@ mod enabled {
                     }
                     navi_extensions::EntryPointKind::ValuationMaintenance => {
                         copy("Use for prices and rates", "用于价格与汇率")
+                    }
+                    navi_extensions::EntryPointKind::NetWorthSnapshots if chosen => {
+                        copy("Restore native net worth snapshots", "恢复原生净值快照")
+                    }
+                    navi_extensions::EntryPointKind::NetWorthSnapshots => {
+                        copy("Use for net worth snapshots", "用于净值快照")
                     }
                     _ => unreachable!("standalone entry choice"),
                 }

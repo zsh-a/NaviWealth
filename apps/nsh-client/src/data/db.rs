@@ -208,6 +208,8 @@ const MIGRATIONS: &[&str] = &[
     "SELECT 1;",
     // 51: standalone valuation maintenance provider and exact saved observation history.
     "SELECT 1;",
+    // 52: independent recorded net-worth snapshot provider and read grant.
+    "SELECT 1;",
 ];
 
 #[derive(Clone, Default)]
@@ -1764,47 +1766,70 @@ mod tests {
     }
 
     #[test]
-    fn standalone_valuation_provider_restores_its_entry_and_grant() {
-        use navi_extensions::{
-            EntryPointKind, Package, Permission, examples::VALUATION_MAINTENANCE,
-        };
+    fn standalone_feature_providers_restore_their_entries_and_grants() {
+        use navi_extensions::{EntryPointKind, Package, Permission, examples};
         let source = navi_storage::memory(MIGRATIONS).unwrap();
         let target = navi_storage::memory(MIGRATIONS).unwrap();
-        let package = Package::parse(VALUATION_MAINTENANCE).unwrap();
-        assert_eq!(package.manifest.page_tab, None);
-        assert_eq!(
-            package
-                .manifest
-                .entry_point(EntryPointKind::ValuationMaintenance),
-            Some("valuation")
-        );
-        assert!(
-            package
-                .manifest
-                .permissions
-                .contains(&Permission::ReadValuationRecords)
-        );
-        let encoded = package.encode().unwrap();
-        source
-            .execute(
-                "INSERT INTO ext_packages VALUES('valuation-maintenance',?1)",
-                [&encoded],
-            )
-            .unwrap();
-        source.execute_batch("INSERT INTO ext_state VALUES('valuation-maintenance',1); INSERT INTO ext_grants VALUES('valuation-maintenance','read-valuation-records',1);").unwrap();
+        let providers = [
+            (
+                examples::VALUATION_MAINTENANCE,
+                EntryPointKind::ValuationMaintenance,
+                "valuation",
+                Permission::ReadValuationRecords,
+            ),
+            (
+                examples::RECORDED_NET_WORTH,
+                EntryPointKind::NetWorthSnapshots,
+                "snapshots",
+                Permission::ReadValuationSnapshots,
+            ),
+        ];
+        let mut expected = Vec::new();
+        for (bytes, kind, route, permission) in providers {
+            let package = Package::parse(bytes).unwrap();
+            assert_eq!(package.manifest.page_tab, None);
+            assert_eq!(package.manifest.entry_point(kind), Some(route));
+            assert!(package.manifest.permissions.contains(&permission));
+            let id = package.manifest.id.clone();
+            let encoded = package.encode().unwrap();
+            source
+                .execute(
+                    "INSERT INTO ext_packages VALUES(?1,?2)",
+                    rusqlite::params![id, encoded],
+                )
+                .unwrap();
+            source
+                .execute("INSERT INTO ext_state VALUES(?1,1)", [&id])
+                .unwrap();
+            source
+                .execute(
+                    "INSERT INTO ext_grants VALUES(?1,?2,1)",
+                    rusqlite::params![id, permission.key()],
+                )
+                .unwrap();
+            expected.push((id, encoded, permission));
+        }
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("valuation-provider.sqlite");
+        let path = dir.path().join("standalone-providers.sqlite");
         snapshot_file(&source, &path).unwrap();
         restore_file(&target, &path).unwrap();
-        let restored: String = target
-            .query_row(
-                "SELECT body FROM ext_packages WHERE ext='valuation-maintenance'",
-                [],
-                |row| row.get(0),
-            )
-            .unwrap();
-        assert_eq!(restored, encoded);
-        assert!(target.query_row("SELECT granted FROM ext_grants WHERE ext='valuation-maintenance' AND permission='read-valuation-records'", [], |row| row.get::<_, bool>(0)).unwrap());
+        for (id, encoded, permission) in expected {
+            let restored: String = target
+                .query_row("SELECT body FROM ext_packages WHERE ext=?1", [&id], |row| {
+                    row.get(0)
+                })
+                .unwrap();
+            assert_eq!(restored, encoded);
+            assert!(
+                target
+                    .query_row(
+                        "SELECT granted FROM ext_grants WHERE ext=?1 AND permission=?2",
+                        rusqlite::params![id, permission.key()],
+                        |row| row.get::<_, bool>(0)
+                    )
+                    .unwrap()
+            );
+        }
     }
 
     #[test]

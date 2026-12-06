@@ -1409,8 +1409,34 @@ cases, including account and holding task regressions; the default build
 passes 239 cases (three ignored in each configuration). Strict Clippy,
 all twenty-one installers, including eight valuation samples, and TypeScript
 quality checks pass.
-Recorded net-worth snapshots, the exact historical Review rate entry and
-physical-device acceptance remain open.
+
+Recorded Net Worth 1.0.0 (schema 52) introduces a second independent
+semantic feature, `net-worth-snapshots`, with a separate default-off
+`read-valuation-snapshots` grant. Native Asset changes and the selected
+Assets provider's snapshot action use the same independent resolver.
+Six date windows select immutable capture revisions, not recalculated
+ledger valuations. Complete capture history is paged by actual timestamp
+and ID; the day's newest insertion supplies chart and missing-FX data even
+when the device clock moved backward. The chart contains up to 90 actual
+complete dates; exact amounts, latest partial days and all original capture
+revisions remain available through pages. The native comparison baseline
+rule is preserved, including YTD. The original captured account balances,
+holdings, prices, source dates and exchange rates use independent detail
+pages and do not change when current accounts or holdings are renamed.
+The snapshot revision invalidates accepted results on capture or restore.
+The generated installer flow verifies default-off permission, independent
+feature selection from native and extension Assets entry points, exact
+partial and complete amounts, all-time and seven-day periods, same-day
+revisions, account/holding and archive paging, captured names after live
+renames, native recovery and grant revocation. Native projection tests
+exercise 102 recorded dates with at most 90 complete chart observations.
+Kernel passes 172 runtime and 125 no-runtime cases; Finance passes 108.
+The extension-enabled client passes 274 library and focused integration
+cases; the default build passes 234 (three ignored in each configuration).
+Strict Clippy, all twenty-two installers including eight new snapshot
+samples, and TypeScript quality checks across 101 source files pass.
+The exact historical Review rate entry and physical-device acceptance
+remain open.
 
 The first native R4 slice (2026-12-05) ran on the QuickJS already embedded in
 NSH's hosts (`quickjs-jit` 0.14.2), so the app links one engine. Emulator
@@ -1451,8 +1477,9 @@ AI authoring description, permissions and integration tests.
    price/trade history and native editing/refresh tasks. Prices and rates are
    independently selectable through the semantic feature entry registry,
    with stored observations, revisions and audit pages; the native rate
-   editor and refresh remain shared. Recorded net-worth snapshots and
-   exact historical Review rate entry remain native. Exit: a complete Assets feature can
+   editor and refresh remain shared. Recorded net-worth snapshots now use
+   their own selected semantic provider with immutable list/detail queries.
+   Exact historical Review rate entry remains native. Exit: a complete Assets feature can
    be authored on the SDK and used as the normal tab provider without losing
    in-scope behavior; permission, stale-result, missing-data and cancellation
    contracts pass. Native recovery remains available.

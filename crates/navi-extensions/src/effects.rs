@@ -15,13 +15,15 @@ use crate::{
     RecordType, RecordUtility, RecordsResult, ReviewArea, ReviewBodyDetail, ReviewBodyTarget,
     ReviewEventDetail, ReviewEventQuery, ReviewEventRef, ReviewFinanceDetail,
     ReviewFinanceDetailKind, ReviewFinanceTarget, ReviewReadingDetail, ReviewReadingTarget,
-    ReviewSelection, ReviewSummary, Scope, ServiceCall, ServiceCallResult, SourceInput,
-    SourceResult, TextFile, TodayAction, TodaySummary, ValuationAction, ValuationChangesResult,
-    ValuationCloseKey, ValuationCloseVersionsResult, ValuationClosesResult, ValuationRatesResult,
+    ReviewSelection, ReviewSummary, Scope, ServiceCall, ServiceCallResult, SnapshotDetailResult,
+    SnapshotHistoryResult, SourceInput, SourceResult, TextFile, TodayAction, TodaySummary,
+    ValuationAction, ValuationChangesResult, ValuationCloseKey, ValuationCloseVersionsResult,
+    ValuationClosesResult, ValuationRatesResult,
     io::{civil, recent_range},
     portfolio::valid_portfolio_id,
     record_query::{checked_day_interval, checked_interval, valid_kinds},
     review::review_scope,
+    snapshot::{check_snapshot_id, snapshot_scope},
     today::today_scope,
     valid_extension_id,
     valuation::{
@@ -157,6 +159,16 @@ impl Interaction {
                 // or its invocation scope has ceased to authorize that kind.
                 query.check_scope(manifest, granted, inputs)?;
                 match query {
+                    QueryKind::SnapshotHistory => {
+                        let result: SnapshotHistoryResult = serde_json::from_value(value.clone())
+                            .map_err(|error| error.to_string())?;
+                        result.check(&inputs.today)
+                    }
+                    QueryKind::SnapshotDetail => {
+                        let result: SnapshotDetailResult = serde_json::from_value(value.clone())
+                            .map_err(|error| error.to_string())?;
+                        result.check(&inputs.today)
+                    }
                     QueryKind::TodaySummary => {
                         let summary: TodaySummary = serde_json::from_value(value.clone())
                             .map_err(|error| error.to_string())?;
@@ -382,6 +394,16 @@ pub enum Effect {
 #[serde(tag = "type", rename_all = "kebab-case", deny_unknown_fields)]
 pub enum Query {
     TodaySummary {},
+    SnapshotHistory {
+        period: HoldingPeriod,
+        page: PageRequest,
+        gaps: PageRequest,
+    },
+    SnapshotDetail {
+        id: String,
+        balances: PageRequest,
+        holdings: PageRequest,
+    },
     ValuationRates {
         currency: String,
         period: HoldingPeriod,
@@ -500,6 +522,8 @@ pub enum Query {
 #[serde(rename_all = "kebab-case")]
 pub enum QueryKind {
     TodaySummary,
+    SnapshotHistory,
+    SnapshotDetail,
     ValuationRates,
     ValuationCloses,
     ValuationCloseVersions,
@@ -529,6 +553,7 @@ pub enum QueryKind {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "kebab-case", deny_unknown_fields)]
 pub enum Command {
+    OpenNativeSnapshots {},
     ValuationAction {
         target: ValuationAction,
     },
@@ -811,6 +836,8 @@ impl Query {
     pub const fn kind(&self) -> QueryKind {
         match self {
             Self::TodaySummary {} => QueryKind::TodaySummary,
+            Self::SnapshotHistory { .. } => QueryKind::SnapshotHistory,
+            Self::SnapshotDetail { .. } => QueryKind::SnapshotDetail,
             Self::ValuationRates { .. } => QueryKind::ValuationRates,
             Self::ValuationCloses { .. } => QueryKind::ValuationCloses,
             Self::ValuationCloseVersions { .. } => QueryKind::ValuationCloseVersions,
@@ -855,6 +882,19 @@ impl Query {
 
     fn check_shape(&self, manifest: &Manifest) -> Result<(), String> {
         match self {
+            Self::SnapshotHistory { page, gaps, .. } => {
+                page.check()?;
+                gaps.check()?;
+            }
+            Self::SnapshotDetail {
+                id,
+                balances,
+                holdings,
+            } => {
+                check_snapshot_id(id)?;
+                balances.check()?;
+                holdings.check()?;
+            }
             Self::ValuationRates {
                 currency,
                 rates,
@@ -1135,6 +1175,14 @@ fn check_valuation_scope(
 impl QueryKind {
     fn check_permission(self, manifest: &Manifest, granted: &[Permission]) -> Result<(), String> {
         match self {
+            Self::SnapshotHistory | Self::SnapshotDetail
+                if has(manifest, granted, Permission::ReadValuationSnapshots) =>
+            {
+                Ok(())
+            }
+            Self::SnapshotHistory | Self::SnapshotDetail => {
+                Err("recorded net-worth history requires read-valuation-snapshots".into())
+            }
             Self::ValuationRates
             | Self::ValuationCloses
             | Self::ValuationCloseVersions
@@ -1293,6 +1341,11 @@ impl QueryKind {
     ) -> Result<(), String> {
         self.check_permission(manifest, granted)?;
         match self {
+            Self::SnapshotHistory | Self::SnapshotDetail
+                if civil(&inputs.today).is_some() && snapshot_scope(manifest, &inputs.scope) => Ok(()),
+            Self::SnapshotHistory | Self::SnapshotDetail => {
+                Err("recorded net-worth history requires exact net-worth-snapshots feature scope".into())
+            }
             Self::ValuationRates | Self::ValuationCloses | Self::ValuationCloseVersions | Self::ValuationChanges
                 if civil(&inputs.today).is_some() && valuation_feature_scope(manifest, &inputs.scope).is_some() => Ok(()),
             Self::ValuationRates | Self::ValuationCloses | Self::ValuationCloseVersions | Self::ValuationChanges
@@ -1354,6 +1407,9 @@ impl QueryKind {
 impl Command {
     fn check_permission(&self, manifest: &Manifest, granted: &[Permission]) -> Result<(), String> {
         match self {
+            Self::OpenNativeSnapshots {} => {
+                QueryKind::SnapshotDetail.check_permission(manifest, granted)?
+            }
             Self::ValuationAction { target } => {
                 QueryKind::ValuationRates.check_permission(manifest, granted)?;
                 target.check(None)?;
@@ -1643,6 +1699,9 @@ impl Effect {
                     return Err("host command needs a current owner button action".into());
                 }
                 match command {
+                    Command::OpenNativeSnapshots {} => {
+                        QueryKind::SnapshotDetail.check_scope(manifest, granted, inputs)?;
+                    }
                     Command::ValuationAction { target } => {
                         command.check_permission(manifest, granted)?;
                         let security = valuation_feature_scope(manifest, &inputs.scope).ok_or(

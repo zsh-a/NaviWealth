@@ -46,6 +46,9 @@ pub const TODAY_OVERVIEW: &[u8] = include_bytes!("../examples/today-overview.nwx
 /// 价格与汇率: installable valuation maintenance provider and immutable archive inspector.
 pub const VALUATION_MAINTENANCE: &[u8] = include_bytes!("../examples/valuation-maintenance.nwx");
 
+/// 净值快照: installable immutable net-worth history and captured-input details.
+pub const RECORDED_NET_WORTH: &[u8] = include_bytes!("../examples/recorded-net-worth.nwx");
+
 pub const BUILT_INS: [&[u8]; 4] = [
     SUBSCRIPTIONS,
     GENERAL_EVENTS,
@@ -55,7 +58,7 @@ pub const BUILT_INS: [&[u8]; 4] = [
 
 #[cfg(test)]
 mod tests {
-    const GENERATED: [&[u8]; 21] = [
+    const GENERATED: [&[u8]; 22] = [
         super::SUBSCRIPTIONS,
         super::GENERAL_EVENTS,
         super::BUDGET_SPENDING,
@@ -71,6 +74,7 @@ mod tests {
         super::REVIEW_OVERVIEW,
         super::TODAY_OVERVIEW,
         super::VALUATION_MAINTENANCE,
+        super::RECORDED_NET_WORTH,
         include_bytes!("../examples/caffeine.nwx"),
         include_bytes!("../examples/ccb-import.nwx"),
         include_bytes!("../examples/typed-charts.nwx"),

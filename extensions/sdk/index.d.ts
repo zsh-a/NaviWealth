@@ -33,6 +33,7 @@ declare namespace NaviExtension {
     | "read-account-details"
     | "read-holding-details"
     | "read-valuation-records"
+    | "read-valuation-snapshots"
     | "read-portfolio-history"
     | "read-records"
     | "observe-events"
@@ -212,6 +213,8 @@ declare namespace NaviExtension {
     "valuation-closes": ValuationClosesResult;
     "valuation-close-versions": ValuationCloseVersionsResult;
     "valuation-changes": ValuationChangesResult;
+    "snapshot-history": SnapshotHistoryResult;
+    "snapshot-detail": SnapshotDetailResult;
     "portfolio-history": PortfolioHistory;
     health: HealthSummary;
     records: RecordsResult;
@@ -277,6 +280,8 @@ declare namespace NaviExtension {
         page: PageRequest;
       }
     | { type: "valuation-changes"; security: string | null; page: PageRequest }
+    | { type: "snapshot-history"; period: HoldingPeriod; page: PageRequest; gaps: PageRequest }
+    | { type: "snapshot-detail"; id: string; balances: PageRequest; holdings: PageRequest }
     | { type: "today-summary" }
     | { type: "spending"; from: string; to: string }
     | { type: "portfolio"; accounts: PageRequest; holdings: PageRequest; debts: PageRequest }
@@ -407,6 +412,7 @@ declare namespace NaviExtension {
   type DraftKind = RecordProposal["kind"];
   type Command =
     | { type: "valuation-action"; target: ValuationActionTarget }
+    | { type: "open-native-snapshots" }
     | { type: "today-action"; target: TodayAction }
     | { type: "propose-records"; records: RecordProposal[] }
     | { type: "open-account"; id: string }
@@ -965,6 +971,57 @@ declare namespace NaviExtension {
     | { type: "edit-rate"; currency: ValuationRateCurrency; day: string }
     | { type: "retry-rate"; currency: ValuationRateCurrency }
     | { type: "refresh-rates"; currency: ValuationRateCurrency; period: HoldingPeriod };
+  /** Immutable captured valuations, separate from recalculated portfolio history. */
+  type SnapshotPoint = { day: string; net_minor: string };
+  type SnapshotGap = { day: string; missing_currencies: ValuationRateCurrency[] };
+  /** When missing_currencies is nonempty, net_minor is only the known CNY value. */
+  type SnapshotSummary = SnapshotPoint & {
+    id: string;
+    captured_at: string;
+    missing_currencies: ValuationRateCurrency[];
+  };
+  type SnapshotHistoryResult = {
+    day: string;
+    period: HoldingPeriod;
+    from: string;
+    to: string;
+    /** All recorded days, including partial observations. */
+    days: number;
+    /** Up to 90 actual complete dates, latest revision per recorded day. */
+    trend: SnapshotPoint[];
+    baseline: SnapshotPoint | null;
+    latest: SnapshotPoint | null;
+    change_minor: string | null;
+    page: Page<SnapshotSummary>;
+    /** Missing currencies on the latest revision of each affected day. */
+    gaps: Page<SnapshotGap>;
+  };
+  type SnapshotBalance = {
+    name: string;
+    currency: CurrencyCode;
+    kind: "cash" | "debt";
+    native_minor: string;
+  };
+  type SnapshotHolding = {
+    id: string;
+    name: string;
+    currency: CurrencyCode;
+    quantity_scaled: string;
+    cost_minor: string;
+    value_minor: string;
+    price_scaled: string | null;
+    price_day: string | null;
+    source: string;
+  };
+  type SnapshotRate = { currency: CurrencyCode; day: string; rate_scaled: string; source: string };
+  type SnapshotDetailResult = {
+    summary: SnapshotSummary;
+    assets_minor: string;
+    debt_minor: string;
+    balances: Page<SnapshotBalance>;
+    holdings: Page<SnapshotHolding>;
+    rates: SnapshotRate[];
+  };
   /** Complete CNY totals, independent of the paginated native-currency lists.
    * Missing currencies are excluded from aggregates and explicitly reported. */
   type PortfolioSummary = {

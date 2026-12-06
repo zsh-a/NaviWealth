@@ -5,8 +5,11 @@ use nsh_core::prelude::*;
 #[derive(Default, Clone, PartialEq)]
 struct Revision(u64);
 
+pub fn revision() -> u64 {
+    global::<Revision>().with(|revision| revision.0)
+}
 pub fn watch() {
-    global::<Revision>().with(|_| ());
+    let _ = revision();
 }
 pub fn invalidate() {
     global::<Revision>().update(|r| r.0 = r.0.wrapping_add(1));

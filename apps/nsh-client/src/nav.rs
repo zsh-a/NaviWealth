@@ -289,6 +289,15 @@ pub fn push(route: Route) {
             open_valuation(None, Some(currency));
             return;
         }
+        Route::AssetSnapshots => {
+            if !open_semantic_feature(
+                navi_extensions::EntryPointKind::NetWorthSnapshots,
+                Default::default(),
+            ) {
+                open_native_snapshots();
+            }
+            return;
+        }
         other => other,
     };
     push_native(route);
@@ -490,14 +499,8 @@ pub(crate) fn finish_holding_task(id: &str) {
 /// the selected Assets tab package. Both native entry paths retain their scope.
 #[cfg(feature = "extensions")]
 fn open_valuation(security: Option<String>, currency: Option<navi_finance::currency::Currency>) {
-    use crate::data::extensions;
     use navi_extensions::{EntryPointKind, RouteParam};
-    let kind = EntryPointKind::ValuationMaintenance;
-    if currency != Some(navi_finance::currency::Currency::CNY)
-        && let Some(id) = extensions::entry_provider::available(kind)
-        && let Some(extension) = extensions::get(&id)
-        && let Some(route) = extension.manifest().entry_point(kind)
-    {
+    if currency != Some(navi_finance::currency::Currency::CNY) {
         let section = crate::pages::prices_and_rates::initial_archive_section(security.as_deref());
         let params = std::collections::BTreeMap::from([
             (
@@ -510,16 +513,41 @@ fn open_valuation(security: Option<String>, currency: Option<navi_finance::curre
             ),
             ("section".into(), RouteParam::Text(section.into())),
         ]);
-        let feature = Route::ExtensionFeature {
-            extension: id.clone(),
-            route: route.to_owned(),
-            params: params.clone(),
-        };
-        if open().contains(&feature) || open_extension_page(&id, route, &params).is_ok() {
+        if open_semantic_feature(EntryPointKind::ValuationMaintenance, params) {
             return;
         }
     }
     open_native_valuation(security, currency);
+}
+
+/// Resolve independently selected features through the same declaration,
+/// grant, dependency and stack checks, regardless of the invoking page.
+#[cfg(feature = "extensions")]
+fn open_semantic_feature(
+    kind: navi_extensions::EntryPointKind,
+    params: std::collections::BTreeMap<String, navi_extensions::RouteParam>,
+) -> bool {
+    use crate::data::extensions;
+    let Some(id) = extensions::entry_provider::available(kind) else {
+        return false;
+    };
+    let Some(extension) = extensions::get(&id) else {
+        return false;
+    };
+    let Some(route) = extension.manifest().entry_point(kind) else {
+        return false;
+    };
+    let feature = Route::ExtensionFeature {
+        extension: id.clone(),
+        route: route.to_owned(),
+        params: params.clone(),
+    };
+    open().contains(&feature) || open_extension_page(&id, route, &params).is_ok()
+}
+
+#[cfg(feature = "extensions")]
+pub(crate) fn open_native_snapshots() {
+    push_native(Route::AssetSnapshots);
 }
 
 #[cfg(feature = "extensions")]

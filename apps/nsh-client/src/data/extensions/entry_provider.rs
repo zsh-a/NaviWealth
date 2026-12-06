@@ -23,6 +23,7 @@ impl Default for Selection {
 pub(crate) fn permission(kind: EntryPointKind) -> Option<Permission> {
     match kind {
         EntryPointKind::ValuationMaintenance => Some(Permission::ReadValuationRecords),
+        EntryPointKind::NetWorthSnapshots => Some(Permission::ReadValuationSnapshots),
         _ => None,
     }
 }
