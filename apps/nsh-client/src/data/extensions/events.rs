@@ -398,6 +398,10 @@ pub fn events() -> Vec<EventRecord> {
         .filter(|ext| ext.enabled && ext.ready)
         .flat_map(|ext| mounted_kinds(&ext))
         .collect();
+    visible_rows(&mounted)
+}
+
+fn visible_rows(mounted: &[MountedKind]) -> Vec<EventRecord> {
     rows().with(|r| {
         r.0.iter()
             .filter(|event| {
@@ -681,16 +685,39 @@ pub(super) struct ReviewSnapshot {
     rows: Vec<EventRecord>,
 }
 pub(super) fn review_snapshot() -> ReviewSnapshot {
-    ReviewSnapshot {
-        kinds: installed()
-            .into_iter()
-            .filter(|e| e.enabled && e.ready)
-            .flat_map(|ext| mounted_kinds(&ext))
-            .collect(),
-        rows: events(),
-    }
+    let kinds: Vec<_> = installed()
+        .into_iter()
+        .filter(|e| e.enabled && e.ready)
+        .flat_map(|ext| mounted_kinds(&ext))
+        .collect();
+    let rows = visible_rows(&kinds);
+    ReviewSnapshot { kinds, rows }
 }
 impl ReviewSnapshot {
+    pub(super) fn kind(&self, owner: &str, kind: &str) -> Option<&MountedKind> {
+        self.kinds
+            .iter()
+            .find(|mounted| mounted.extension_id == owner && mounted.kind.id == kind)
+    }
+
+    pub(super) fn records_in(
+        &self,
+        owner: &str,
+        kind: &str,
+        from: Day,
+        to: Day,
+    ) -> Vec<&EventRecord> {
+        let mut records: Vec<_> = self
+            .rows
+            .iter()
+            .filter(|row| {
+                row.extension_id == owner && row.kind_id == kind && (from..=to).contains(&row.day)
+            })
+            .collect();
+        records.sort_by(|a, b| b.at_ms.cmp(&a.at_ms).then(a.id.cmp(&b.id)));
+        records
+    }
+
     pub(super) fn stats(
         &self,
         from: Day,
@@ -771,29 +798,52 @@ pub struct SleepObservation {
     pub other_minutes: u32,
 }
 
-fn compare_sleep(
-    headache_days: &std::collections::BTreeSet<Day>,
+/// Exact group counts even when there are too few measured days for either
+/// mean. Sleep is attributed to the recorded civil day, never interpolated.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct SleepGroups {
+    pub logged_days: usize,
+    pub other_days: usize,
+    pub means: Option<(u32, u32)>,
+}
+pub(super) fn compare_logged_sleep(
+    logged_days: &std::collections::BTreeSet<Day>,
     sleep: impl IntoIterator<Item = (Day, u32)>,
-) -> Option<SleepObservation> {
+) -> SleepGroups {
     let mut groups = [(0_usize, 0_u64); 2];
     for (day, seconds) in sleep {
         if seconds == 0 {
             continue;
         }
-        let group = &mut groups[usize::from(!headache_days.contains(&day))];
+        let group = &mut groups[usize::from(!logged_days.contains(&day))];
         group.0 += 1;
         group.1 += u64::from(seconds);
     }
-    let [(headaches, headache_seconds), (others, other_seconds)] = groups;
-    if headaches < 2 || others < 2 {
-        return None;
-    }
+    let [(logged, logged_seconds), (others, other_seconds)] = groups;
     let minutes = |seconds: u64, n: usize| ((seconds + n as u64 * 30) / (n as u64 * 60)) as u32;
-    Some(SleepObservation {
-        headache_days: headaches,
+    SleepGroups {
+        logged_days: logged,
         other_days: others,
-        headache_minutes: minutes(headache_seconds, headaches),
-        other_minutes: minutes(other_seconds, others),
+        means: (logged >= 2 && others >= 2).then(|| {
+            (
+                minutes(logged_seconds, logged),
+                minutes(other_seconds, others),
+            )
+        }),
+    }
+}
+
+fn compare_sleep(
+    headache_days: &std::collections::BTreeSet<Day>,
+    sleep: impl IntoIterator<Item = (Day, u32)>,
+) -> Option<SleepObservation> {
+    let groups = compare_logged_sleep(headache_days, sleep);
+    let (headache_minutes, other_minutes) = groups.means?;
+    Some(SleepObservation {
+        headache_days: groups.logged_days,
+        other_days: groups.other_days,
+        headache_minutes,
+        other_minutes,
     })
 }
 

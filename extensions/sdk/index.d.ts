@@ -209,6 +209,7 @@ declare namespace NaviExtension {
     "review-summary": ReviewSummary;
     "review-finance-detail": ReviewFinanceDetail;
     "review-body-detail": ReviewBodyDetail;
+    "review-event-detail": ReviewEventDetail;
   };
   type QueryKind = keyof QueryResults;
   type QueryResult = {
@@ -252,6 +253,7 @@ declare namespace NaviExtension {
     | { type: "health"; from: string; to: string }
     | { type: "review-summary"; selection: ReviewSelection }
     | { type: "review-body-detail"; selection: ReviewSelection; days: 30 | 90 }
+    | { type: "review-event-detail"; selection: ReviewSelection; detail: ReviewEventRequest }
     | {
         type: "review-finance-detail";
         selection: ReviewSelection;
@@ -357,6 +359,13 @@ declare namespace NaviExtension {
     | { type: "open-review-category"; selection: ReviewSelection; category: string }
     | { type: "open-review-day"; selection: ReviewSelection; day: string }
     | { type: "open-review-body"; selection: ReviewSelection; target: ReviewBodyTarget }
+    | {
+        type: "open-review-event";
+        selection: ReviewSelection;
+        event: ReviewEventRef;
+        id: string;
+        day: string;
+      }
     | { type: "open-review-finance"; selection: ReviewSelection; target: ReviewFinanceTarget }
     | { type: "record-action"; record: RecordRef; action: RecordAction }
     | { type: "private-transaction"; operations: PrivateOperation[] };
@@ -384,6 +393,8 @@ declare namespace NaviExtension {
     sections: ReviewSection[];
     finance_details?: boolean;
     health_details?: boolean;
+    event_details?: boolean;
+    event_associations?: boolean;
   };
   type ReviewSpan = { from: string; to: string };
   type ReviewCategory = {
@@ -565,6 +576,58 @@ declare namespace NaviExtension {
     current: string;
     previous: string;
     daily: string[];
+  };
+  type ReviewEventRef = { owner: string; kind: string };
+  type ReviewEventKindRow = {
+    event: ReviewEvent;
+    value: ValueSpec;
+    pinned: boolean;
+    archived: boolean;
+  };
+  type ReviewEventRecord = {
+    id: string;
+    day: string;
+    time: string;
+    owner_name: string;
+    name: string;
+    value: EventValue;
+  };
+  type ReviewSleepAssociation =
+    | {
+        status: "complete";
+        logged_days: number;
+        other_days: number;
+        logged_minutes: number;
+        other_minutes: number;
+      }
+    | { status: "insufficient"; logged_days: number; other_days: number };
+  type ReviewEventRequest =
+    | { type: "kinds"; page: PageRequest }
+    | { type: "records"; event: ReviewEventRef; day: string | null; page: PageRequest }
+    | { type: "sleep-association"; event: ReviewEventRef };
+  type ReviewEventDetail = {
+    selection: ReviewSelection;
+    current: ReviewSpan;
+    previous: ReviewSpan;
+    previous_full: ReviewSpan;
+    detail:
+      | { type: "kinds"; page: Page<ReviewEventKindRow> }
+      | {
+          type: "records";
+          event: ReviewEventRef;
+          day: string | null;
+          owner_name: string;
+          name: string;
+          value: ValueSpec;
+          page: Page<ReviewEventRecord>;
+        }
+      | {
+          type: "sleep-association";
+          event: ReviewEventRef;
+          owner_name: string;
+          name: string;
+          observation: ReviewSleepAssociation;
+        };
   };
   type ReviewEvents = { total: number; items: ReviewEvent[] };
   type ReviewNotes = { items: { day: string; text: string }[] };
@@ -849,6 +912,8 @@ declare namespace NaviExtension {
     | { type: "list"; items: { title: string; sub?: string; value: string }[] }
     | { type: "text"; text: string }
     | { type: "control"; control: Control }
+    /** Host-owned foreign Review section, not visible in extension data. */
+    | { type: "review-contributions"; selection: ReviewSelection }
     | { type: "button"; label: string; action: string; payload?: Json }
     | {
         type: "bars";

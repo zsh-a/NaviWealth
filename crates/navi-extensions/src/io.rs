@@ -389,12 +389,32 @@ impl Outputs {
         let mut budget = crate::view::MAX_VIEW_ELEMENTS;
         let mut control_keys = std::collections::BTreeSet::new();
         let mut button_actions = std::collections::BTreeSet::new();
+        let mut has_review_contributions = false;
         for v in &out.views {
             if v.slot != slot || !manifest.slots.contains(&v.slot) {
                 return Err(format!("view outside current slot {:?}", v.slot));
             }
             v.view.check_with_budget(&mut budget)?;
             v.view.check_controls(slot, &mut control_keys)?;
+            for selection in v.view.review_contributions() {
+                if has_review_contributions
+                    || slot != Slot::ExtensionPage
+                    || !granted.contains(&Permission::ReadReview)
+                    || !manifest.permissions.contains(&Permission::ReadReview)
+                {
+                    return Err(
+                        "Review contributions require one authorized ExtensionPage mount".into(),
+                    );
+                }
+                let spec = manifest
+                    .inputs
+                    .review
+                    .as_ref()
+                    .ok_or("missing Review input spec")?;
+                spec.check_event_details()?;
+                spec.check_selection(selection)?;
+                has_review_contributions = true;
+            }
             for action in v.view.button_actions() {
                 if !slot.allows_actions() {
                     return Err("buttons require an interactive contribution".into());
@@ -491,6 +511,18 @@ impl Outputs {
         }
         Ok(out)
     }
+    pub(crate) fn check_view_context(&self, inputs: &Inputs) -> Result<(), String> {
+        if !crate::review::review_scope(&inputs.scope)
+            && self
+                .views
+                .iter()
+                .any(|view| !view.view.review_contributions().is_empty())
+        {
+            return Err("Review contributions require Review tab or extension page scope".into());
+        }
+        Ok(())
+    }
+
     pub(crate) fn check_interaction(
         &self,
         event: Option<&crate::Interaction>,
@@ -541,6 +573,84 @@ mod tests {
         Manifest::parse(
             r#"{"id":"state-test","name":"State","version":"1","api":"2","slots":["today-cards","review-sections","settings","extension-page"],"permissions":["read-finance"],"inputs":{"transactions_days":7},"routes":[{"id":"detail","title":"Detail","params":{}}]}"#,
         ).unwrap()
+    }
+
+    #[test]
+    fn review_contributions_mount_is_single_scoped_and_authorized() {
+        let manifest=Manifest::parse(r#"{"id":"mount","name":"Mount","version":"1","api":"2","slots":["extension-page","review-sections"],"permissions":["read-review"],"inputs":{"review":{"sections":["events"],"max_back":4,"event_details":true}}}"#).unwrap();
+        let grants = [Permission::ReadReview];
+        let node = json!({"type":"review-contributions","selection":{"period":"month","back":4,"currency":"CNY"}});
+        let parse = |manifest: &Manifest, granted: &[Permission], slot: Slot, view: Value| {
+            Outputs::parse(
+                &json!({"views":[{"slot":slot,"view":view}]}).to_string(),
+                manifest,
+                granted,
+                slot,
+            )
+        };
+        let output = parse(&manifest, &grants, Slot::ExtensionPage, node.clone()).unwrap();
+        assert!(parse(&manifest, &[], Slot::ExtensionPage, node.clone()).is_err());
+        assert!(parse(&manifest, &grants, Slot::ReviewSections, node.clone()).is_err());
+        let mut denied = manifest.clone();
+        denied.inputs.review.as_mut().unwrap().event_details = false;
+        assert!(parse(&denied, &grants, Slot::ExtensionPage, node.clone()).is_err());
+        let mut outside = node.clone();
+        outside["selection"]["back"] = json!(5);
+        assert!(parse(&manifest, &grants, Slot::ExtensionPage, outside).is_err());
+        assert!(
+            parse(
+                &manifest,
+                &grants,
+                Slot::ExtensionPage,
+                json!({"type":"stack","children":[node.clone(),node.clone()]})
+            )
+            .is_err()
+        );
+        let duplicates = json!({"views":[{"slot":"extension-page","view":node.clone()},{"slot":"extension-page","view":node}]});
+        assert!(
+            Outputs::parse(
+                &duplicates.to_string(),
+                &manifest,
+                &grants,
+                Slot::ExtensionPage
+            )
+            .is_err()
+        );
+        for (scope, allowed) in [
+            (Scope::Page, true),
+            (
+                Scope::Tab {
+                    tab: crate::PageTab::Review,
+                },
+                true,
+            ),
+            (
+                Scope::Feature {
+                    route: "detail".into(),
+                    params: Default::default(),
+                },
+                true,
+            ),
+            (
+                Scope::Tab {
+                    tab: crate::PageTab::Assets,
+                },
+                false,
+            ),
+            (
+                Scope::Review {
+                    from: "2026-12-01".into(),
+                    to: "2026-12-05".into(),
+                },
+                false,
+            ),
+        ] {
+            let inputs = Inputs {
+                scope,
+                ..Default::default()
+            };
+            assert_eq!(output.check_view_context(&inputs).is_ok(), allowed);
+        }
     }
 
     #[test]

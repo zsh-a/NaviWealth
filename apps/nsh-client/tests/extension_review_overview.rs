@@ -203,6 +203,8 @@ fn generated_review_provider_keeps_periods_currency_and_native_workflows() -> Re
     app.wait_for(
         "text:/holding contributions, income, spending and bookkeeping transaction details/",
     )?;
+    app.wait_for("text:/dated weight and body-fat estimates by algorithm/")?;
+    app.wait_for("text:/dated individual records .*selected-period sleep averages/")?;
     app.press(GRANT)?;
     app.press("Use as main page · Review")?;
     app.press("label:Back")?;
@@ -416,14 +418,20 @@ fn generated_review_provider_keeps_periods_currency_and_native_workflows() -> Re
     ready(&mut app, "id:extension-action-open-events")?;
     app.wait_for("text:事件详情")?;
     app.wait_for(DEFAULT_WEEK)?;
-    ready(&mut app, "text:/^(已选|查看) · 咖啡$/")?;
+    ready(&mut app, "text:/^(已选|查看) · 咖啡 · 通用事件$/")?;
     app.wait_for("text:通用事件")?;
     app.wait_for("text:2026-11-24")?;
     app.wait_for("id:extension-sparkline")?;
-    ready(&mut app, "id:extension-action-open-native")?;
-    app.wait_for("text:Events and extensions")?;
-    app.wait_for("text:Nov 23 – 29")?;
-    app.wait_for("text:咖啡")?;
+    assert!(!app.shows("id:extension-action-open-native"));
+    ready(&mut app, "id:extension-action-event-day-2026-11-24")?;
+    app.wait_for("text:事件记录")?;
+    app.wait_for("text:第 1–1 / 共 1 条记录")?;
+    app.wait_for("text:2 杯")?;
+    app.press("label:Back")?;
+    app.wait_for("text:事件详情")?;
+    ready(&mut app, "id:extension-action-open-event-association")?;
+    app.wait_for("text:事件与睡眠")?;
+    app.wait_for("text:两组各至少需要 2 个有睡眠记录的日期，目前不足以比较。")?;
     app.press("label:Back")?;
     app.wait_for("text:事件详情")?;
     app.press("label:Back")?;
@@ -931,5 +939,294 @@ fn generated_body_detail_syncs_only_on_owner_action_and_keeps_sparse_latest() ->
             .unwrap(),
         2
     );
+    Ok(())
+}
+
+fn event_provider(owner: &str, name: &str, prefix: &str, contributes: bool) -> Vec<u8> {
+    let kinds:Vec<_>=(1..=12).map(|i|json!({"id":format!("habit-{i:02}"),"name":format!("{prefix}{i:02}"),"value":{"type":"quantity","unit":"ml","step":1},"pinned":true})).collect();
+    let mut manifest = json!({"id":owner,"name":name,"version":"1.0.0","api":"2","slots":[],"permissions":["write-events"],"record_kinds":kinds});
+    let mut package = json!({"manifest":manifest.clone(),"script":"","samples":[]});
+    if contributes {
+        manifest["slots"] = json!(["review-sections"]);
+        manifest["permissions"] = json!(["write-events", "read-finance"]);
+        manifest["inputs"] = json!({"transactions_days":30});
+        package = json!({"manifest":manifest,
+          "script":"function handle({slot,api}){return {views:[{slot,view:{type:'text',text:'Foreign period '+api.scope.from+' — '+api.scope.to+' · own '+(api.can('read-finance')?'allowed':'denied')}}]}}",
+          "samples":[{"slot":"review-sections","inputs":{"today":"2026-12-05","scope":{"type":"review","from":"2026-11-23","to":"2026-11-29"},"storage":{}},"expected":{"views":[{"slot":"review-sections","view":{"type":"text","text":"Foreign period 2026-11-23 — 2026-11-29 · own allowed"}}]}}]});
+    }
+    package.to_string().into_bytes()
+}
+
+fn install_event_package(
+    app: &mut Headless,
+    owner: &str,
+    name: &str,
+    bytes: Vec<u8>,
+) -> Result<(), String> {
+    app.on_pick(move |_| {
+        vec![PickedFile::new(
+            "events.nwx",
+            "application/json",
+            ImageData::new(bytes.clone()),
+        )]
+    });
+    app.press("Import from file")?;
+    app.wait_for("text:Review extension")?;
+    app.press("Install and enable")?;
+    app.wait_for(&format!("id:extension-{owner}"))?;
+    app.press(&format!("text:{name}"))?;
+    app.press("text:/^Add own event records/")?;
+    app.press("label:Back")
+}
+
+fn choose_event(app: &mut Headless, name: &str, owner: &str) -> Result<(), String> {
+    // Search actual host pages, not the bounded overview projection. Wait for
+    // each requested page before using its accepted actions.
+    let selector = format!("text:/^(已选|查看) · {name} · {owner}$/");
+    let pages = [
+        "text:第 1–8 / 共 26 个类型",
+        "text:第 9–16 / 共 26 个类型",
+        "text:第 17–24 / 共 26 个类型",
+        "text:第 25–26 / 共 26 个类型",
+    ];
+    app.wait_until("event kind page rendered", GONE, |screen| {
+        pages
+            .iter()
+            .any(|page| screen.matches(page).unwrap_or(false))
+    })?;
+    if app.screen().matches(&selector)? {
+        ready(app, &selector)?;
+        return app.wait_for(&format!("text:已选 · {name} · {owner}"));
+    }
+    let current = pages
+        .iter()
+        .position(|page| app.screen().matches(page).unwrap_or(false))
+        .ok_or("No event page")?;
+    for page in (0..current).rev() {
+        ready(app, "id:extension-action-event-page-prev")?;
+        app.wait_for(pages[page])?;
+    }
+    for (index, page) in pages.iter().enumerate() {
+        app.wait_for(page)?;
+        if app.screen().matches(&selector)? {
+            ready(app, &selector)?;
+            return app.wait_for(&format!("text:已选 · {name} · {owner}"));
+        }
+        if index + 1 < pages.len() {
+            ready(app, "id:extension-action-event-page-next")?;
+        }
+    }
+    Err(format!(
+        "event kind {name} from {owner} was not in the complete pages"
+    ))
+}
+
+#[test]
+fn generated_events_review_paginates_real_kinds_records_and_observed_sleep() -> Result<(), String> {
+    let dir = tempfile::tempdir().unwrap();
+    let fixed = TimeZone::UTC
+        .to_timestamp(day(2026, 12, 5).0.at(12, 0, 0, 0))
+        .unwrap();
+    let now = std::time::SystemTime::UNIX_EPOCH + Duration::from_secs(fixed.as_second() as u64);
+    let clock = || nsh_core::time::Clock::manual(now);
+    let (mut app, storage) = start_in_with_clock(Some(dir.path()), Vec::new(), None, clock());
+    manager(&mut app)?;
+    install_event_package(
+        &mut app,
+        "event-provider-a",
+        "A Events",
+        event_provider("event-provider-a", "A Events", "A", false),
+    )?;
+    install_event_package(
+        &mut app,
+        "event-provider-b",
+        "B Events",
+        event_provider("event-provider-b", "B Events", "B", true),
+    )?;
+    // Legacy scoped data grants may be preselected in the install review;
+    // explicitly revoke this foreign provider's grant before mounting.
+    app.press("text:B Events")?;
+    let grants = rusqlite::Connection::open(database_in(dir.path())).unwrap();
+    let read_finance = || -> bool {
+        grants.query_row("SELECT granted FROM ext_grants WHERE ext='event-provider-b' AND permission='read-finance'",[],|row|row.get(0)).unwrap()
+    };
+    if read_finance() {
+        app.press("text:/^Read CNY transactions/")?;
+    }
+    assert!(!read_finance());
+    app.press("label:Back")?;
+    drop(grants);
+    app.on_pick(move |_| {
+        vec![PickedFile::new(
+            "review-overview.nwx",
+            "application/json",
+            ImageData::new(navi_extensions::examples::REVIEW_OVERVIEW.to_vec()),
+        )]
+    });
+    app.press("Import from file")?;
+    app.wait_for("text:Review extension")?;
+    app.press("Install and enable")?;
+    app.wait_for("id:extension-review-overview")?;
+    app.press("text:回顾总览")?;
+    app.press(GRANT)?;
+    app.press("Use as main page · Review")?;
+    let stored = storage.entries().into_iter().collect();
+    drop(app);
+    let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
+    // The mounted kind is B12, but the historical record keeps the name
+    // and owner that were saved at the time.
+    for i in 0..11 {
+        let (d, hour) = if i < 5 {
+            (24, 8 + i)
+        } else if i < 10 {
+            (27, 8 + i - 5)
+        } else {
+            (26, 9)
+        };
+        let when = day(2026, 11, d);
+        let row = StoredEvent {
+            id: format!("{:032x}", i + 1),
+            extension_id: "event-provider-b".into(),
+            extension_name: "Original B".into(),
+            kind: RecordKind {
+                id: "habit-12".into(),
+                name: "Original B12".into(),
+                value: ValueSpec::Quantity {
+                    unit: "ml".into(),
+                    step: 1,
+                },
+                pinned: true,
+            },
+            day: when.to_string(),
+            at_ms: TimeZone::UTC
+                .to_timestamp(when.0.at(hour, 0, 0, 0))
+                .unwrap()
+                .as_millisecond(),
+            value: EventValue::Quantity((i + 1) as u32),
+        };
+        db.execute(
+            "INSERT INTO ext_events VALUES(?1,'event-provider-b',?2)",
+            rusqlite::params![row.id, serde_json::to_string(&row).unwrap()],
+        )
+        .unwrap();
+    }
+    for (d, seconds) in [(24, 25200), (27, 28800), (25, 21600), (28, 25200)] {
+        let when = day(2026, 11, d).to_string();
+        db.execute(
+            "INSERT INTO garmin_days(day,body,fetched_at_ms) VALUES(?1,?2,0)",
+            rusqlite::params![
+                when,
+                json!({"day":when,"sleep_seconds":seconds}).to_string()
+            ],
+        )
+        .unwrap();
+    }
+    let (mut app, _) = start_in_with_clock(Some(dir.path()), stored, None, clock());
+    let locale = Locale::parse("en-GB").unwrap();
+    app.set_environment("Monday-first locale", |e| {
+        e.locale = locale;
+        e.locale_settings = LocaleSettings::of(locale);
+        e.locale_settings.time_zone = nsh_core::platform::TimeZone::parse("UTC").unwrap();
+    })?;
+    app.press("label:Review")?;
+    app.wait_for(DEFAULT_WEEK)?;
+    ready(&mut app, "id:extension-action-open-events")?;
+    app.wait_for("text:事件详情")?;
+    app.wait_for("text:第 1–8 / 共 26 个类型")?;
+    app.wait_for("text:Foreign period 2026-11-23 — 2026-11-29 · own denied")?;
+    assert!(!app.screen().matches("id:extension-action-open-native")?);
+    use nsh_core::geometry::{Points, Size};
+    app.set_viewport(Size::new(Points(360.0), Points(640.0)))?;
+    app.set_environment("large event text", |e| e.font_scale = 1.3)?;
+    let layout = app.screen().layout("text:第 1–8 / 共 26 个类型")?.unwrap();
+    assert!(
+        !layout.hidden
+            && layout.bounds.origin.x.0 >= 0.0
+            && layout.bounds.origin.x.0 + layout.bounds.size.width.0 <= 360.1,
+        "{layout:?}"
+    );
+    app.set_environment("normal events text", |e| e.font_scale = 1.0)?;
+    app.set_viewport(Size::new(Points(390.0), Points(844.0)))?;
+    for count in [
+        "text:第 9–16 / 共 26 个类型",
+        "text:第 17–24 / 共 26 个类型",
+        "text:第 25–26 / 共 26 个类型",
+    ] {
+        ready(&mut app, "id:extension-action-event-page-next")?;
+        app.wait_for(count)?;
+    }
+    choose_event(&mut app, "B12", "B Events")?;
+    app.wait_for("text:66 ml")?;
+    app.wait_for("id:extension-sparkline")?;
+    ready(&mut app, "id:extension-action-open-event-records")?;
+    app.wait_for("text:事件记录")?;
+    app.wait_for("text:第 1–8 / 共 11 条记录")?;
+    app.wait_for("text:Original B · Original B12")?;
+    app.wait_for("text:2026-11-27 12:00:00")?;
+    ready(&mut app, "id:extension-action-records-next")?;
+    app.wait_for("text:第 9–11 / 共 11 条记录")?;
+    ready(&mut app, "id:extension-action-open-event-record-0")?;
+    app.wait_for("text:Event")?;
+    app.wait_for("text:Original B12")?;
+    app.on_dialog(|_| nsh_testing::DialogAnswer::Press("Delete record".into()));
+    app.press("text:Delete record")?;
+    app.wait_for_gone("task-sheet", GONE)?;
+    app.wait_for("text:第 9–10 / 共 10 条记录")?;
+    assert_eq!(
+        db.query_row(
+            "SELECT count(*) FROM ext_events WHERE ext='event-provider-b'",
+            [],
+            |row| row.get::<_, i64>(0)
+        )
+        .unwrap(),
+        10
+    );
+    app.press("Undo")?;
+    app.wait_for("text:第 9–11 / 共 11 条记录")?;
+    assert_eq!(
+        db.query_row(
+            "SELECT count(*) FROM ext_events WHERE ext='event-provider-b'",
+            [],
+            |row| row.get::<_, i64>(0)
+        )
+        .unwrap(),
+        11
+    );
+    app.press("label:Back")?;
+    app.wait_for("text:事件详情")?;
+    app.wait_for("text:66 ml")?;
+    ready(&mut app, "id:extension-action-event-day-2026-11-24")?;
+    app.wait_for("text:第 1–5 / 共 5 条记录")?;
+    app.wait_for("text:2026-11-24 08:00:00")?;
+    app.press("label:Back")?;
+    app.wait_for("text:事件详情")?;
+    ready(&mut app, "id:extension-action-open-event-association")?;
+    app.wait_for("text:事件与睡眠")?;
+    app.wait_for("text:7 小时 30 分")?;
+    app.wait_for("text:6 小时 30 分")?;
+    app.wait_for("text:以上为两组平均睡眠时长。仅为观察关联，不能说明事件导致睡眠变化。")?;
+    app.press("label:Back")?;
+    app.wait_for("text:事件详情")?;
+    ready(&mut app, "label:期间: 上月")?;
+    app.wait_for(MONTH)?;
+    app.wait_for("text:Foreign period 2026-11-01 — 2026-11-30 · own denied")?;
+    app.wait_for("text:第 1–8 / 共 26 个类型")?;
+    choose_event(&mut app, "B12", "B Events")?;
+    app.wait_for("id:extension-heatmap")?;
+    assert!(
+        !app.screen()
+            .matches("id:extension-action-event-day-2026-11-01")?
+    );
+    ready(&mut app, "id:extension-action-event-day-2026-11-27")?;
+    app.wait_for("text:第 1–5 / 共 5 条记录")?;
+    app.press("label:Back")?;
+    app.wait_for("text:事件详情")?;
+    choose_event(&mut app, "A01", "A Events")?;
+    ready(&mut app, "id:extension-action-open-event-association")?;
+    app.wait_for("text:两组各至少需要 2 个有睡眠记录的日期，目前不足以比较。")?;
+    app.press("label:Back")?;
+    app.wait_for("text:事件详情")?;
+    app.press("label:Back")?;
+    app.wait_for(DEFAULT_WEEK)?;
     Ok(())
 }

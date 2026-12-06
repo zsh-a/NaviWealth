@@ -21,6 +21,7 @@ pub use assistant_tool::RegisteredTools;
 mod consent;
 mod controls;
 mod effects;
+pub(crate) use effects::selected_review_scope;
 pub(crate) mod emissions;
 mod enrich;
 mod event_review;

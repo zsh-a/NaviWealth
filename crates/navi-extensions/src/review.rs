@@ -7,7 +7,7 @@ use jiff::{Span, civil::Date};
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    Manifest, Page, PageTab, Scope,
+    EventValue, Manifest, Page, PageRequest, PageTab, RecordKind, Scope, ValueSpec,
     io::{civil, exact_integer, required_nullable},
     portfolio::valid_portfolio_id,
 };
@@ -62,6 +62,10 @@ pub struct ReviewSpec {
     pub finance_details: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub health_details: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub event_details: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub event_associations: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -155,6 +159,101 @@ pub enum ReviewFinanceTarget {
         id: String,
         day: String,
         currency: ReviewCurrency,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReviewEventRef {
+    pub owner: String,
+    pub kind: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "kebab-case", deny_unknown_fields)]
+pub enum ReviewEventQuery {
+    Kinds {
+        page: PageRequest,
+    },
+    Records {
+        event: ReviewEventRef,
+        #[serde(deserialize_with = "required_nullable")]
+        day: Option<String>,
+        page: PageRequest,
+    },
+    SleepAssociation {
+        event: ReviewEventRef,
+    },
+}
+
+/// The ordinary 64 KiB query limit covers every page: even a conservative
+/// maximum kind page (16 rows, 31 daily strings, maximal labels) is 34,702
+/// compact JSON bytes; record pages and associations are smaller.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReviewEventDetail {
+    pub selection: ReviewSelection,
+    pub current: ReviewSpan,
+    pub previous: ReviewSpan,
+    pub previous_full: ReviewSpan,
+    pub detail: ReviewEventDetailValue,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "kebab-case", deny_unknown_fields)]
+pub enum ReviewEventDetailValue {
+    Kinds {
+        page: Page<ReviewEventKindRow>,
+    },
+    Records {
+        event: ReviewEventRef,
+        #[serde(deserialize_with = "required_nullable")]
+        day: Option<String>,
+        owner_name: String,
+        name: String,
+        value: ValueSpec,
+        page: Page<ReviewEventRecord>,
+    },
+    SleepAssociation {
+        event: ReviewEventRef,
+        owner_name: String,
+        name: String,
+        observation: ReviewSleepAssociation,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReviewEventKindRow {
+    pub event: ReviewEvent,
+    pub value: ValueSpec,
+    pub pinned: bool,
+    pub archived: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReviewEventRecord {
+    pub id: String,
+    pub day: String,
+    pub time: String,
+    pub owner_name: String,
+    pub name: String,
+    pub value: EventValue,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "status", rename_all = "kebab-case", deny_unknown_fields)]
+pub enum ReviewSleepAssociation {
+    Complete {
+        logged_days: u32,
+        other_days: u32,
+        logged_minutes: u32,
+        other_minutes: u32,
+    },
+    Insufficient {
+        logged_days: u32,
+        other_days: u32,
     },
 }
 
@@ -498,6 +597,12 @@ impl ReviewSpec {
         if self.health_details {
             self.check_health_details()?;
         }
+        if self.event_details {
+            self.check_event_details()?;
+        }
+        if self.event_associations {
+            self.check_event_associations()?;
+        }
         Ok(())
     }
 
@@ -514,6 +619,25 @@ impl ReviewSpec {
         if !self.health_details || !self.sections.contains(&ReviewSection::Health) {
             return Err(
                 "Review body details require explicit declaration and Health section".into(),
+            );
+        }
+        Ok(())
+    }
+
+    pub fn check_event_details(&self) -> Result<(), String> {
+        if !self.event_details || !self.sections.contains(&ReviewSection::Events) {
+            return Err(
+                "Review event details require explicit declaration and Events section".into(),
+            );
+        }
+        Ok(())
+    }
+
+    pub fn check_event_associations(&self) -> Result<(), String> {
+        self.check_event_details()?;
+        if !self.event_associations || !self.sections.contains(&ReviewSection::Health) {
+            return Err(
+                "Review event associations require explicit declaration and Health section".into(),
             );
         }
         Ok(())
@@ -1253,37 +1377,279 @@ impl ReviewBodyDetail {
     }
 }
 
+impl ReviewEvent {
+    fn check(&self, days: u32) -> Result<(), String> {
+        ReviewEventRef {
+            owner: self.owner.clone(),
+            kind: self.kind.clone(),
+        }
+        .check()?;
+        if !bounded_text(&self.name, 40, false)
+            || !bounded_text(&self.owner_name, 80, false)
+            || self.daily.len() != days as usize
+            || !bounded_text(&self.unit, 160, true)
+            || amount(&self.current)? < 0
+            || amount(&self.previous)? < 0
+        {
+            return Err("invalid Review event summary".into());
+        }
+        let mut sum = 0i128;
+        for day in &self.daily {
+            let value = amount(day)?;
+            if value < 0 {
+                return Err("negative Review event day value".into());
+            }
+            sum += value;
+        }
+        if sum != amount(&self.current)? {
+            return Err("Review event daily values disagree with current total".into());
+        }
+        Ok(())
+    }
+}
+
 impl ReviewEvents {
     fn check(&self, days: u32) -> Result<(), String> {
         if self.items.len() != self.total.min(24) as usize {
             return Err("Review event count and bounded projection disagree".into());
         }
-        for (index, item) in self.items.iter().enumerate() {
-            if !crate::valid_extension_id(&item.owner)
-                || !crate::valid_extension_id(&item.kind)
-                || item.kind.len() > 32
-                || self.items[..index]
-                    .iter()
-                    .any(|old| old.owner == item.owner && old.kind == item.kind)
-                || !bounded_text(&item.name, 40, false)
-                || !bounded_text(&item.owner_name, 80, false)
-                || item.daily.len() != days as usize
-                || !bounded_text(&item.unit, 160, true)
-                || amount(&item.current)? < 0
-                || amount(&item.previous)? < 0
-            {
-                return Err("invalid Review event summary".into());
+        let mut ids = BTreeSet::new();
+        for item in &self.items {
+            item.check(days)?;
+            if !ids.insert((&item.owner, &item.kind)) {
+                return Err("duplicate Review event identity".into());
             }
-            let mut sum = 0i128;
-            for day in &item.daily {
-                let value = amount(day)?;
-                if value < 0 {
-                    return Err("negative Review event day value".into());
+        }
+        Ok(())
+    }
+}
+
+impl ReviewEventRef {
+    pub fn check(&self) -> Result<(), String> {
+        if !crate::valid_extension_id(&self.owner)
+            || !crate::valid_extension_id(&self.kind)
+            || self.kind.len() > 32
+        {
+            return Err("invalid Review event namespace or kind".into());
+        }
+        Ok(())
+    }
+}
+
+pub(crate) fn valid_review_event_id(id: &str) -> bool {
+    id.len() == 32
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+}
+
+impl ReviewEventQuery {
+    pub(crate) fn check(&self, spec: &ReviewSpec) -> Result<(), String> {
+        spec.check_event_details()?;
+        match self {
+            Self::Kinds { page } => page.check(),
+            Self::Records { event, day, page } => {
+                event.check()?;
+                if day.as_ref().is_some_and(|day| civil(day).is_none()) {
+                    return Err("invalid Review event day filter".into());
                 }
-                sum += value;
+                page.check()
             }
-            if sum != amount(&item.current)? {
-                return Err("Review event daily values disagree with current total".into());
+            Self::SleepAssociation { event } => {
+                spec.check_event_associations()?;
+                event.check()
+            }
+        }
+    }
+}
+
+fn check_event_value_spec(
+    event: &ReviewEventRef,
+    name: &str,
+    value: &ValueSpec,
+    pinned: bool,
+) -> Result<(), String> {
+    event.check()?;
+    RecordKind {
+        id: event.kind.clone(),
+        name: name.into(),
+        value: value.clone(),
+        pinned,
+    }
+    .check()
+}
+
+impl ReviewEventKindRow {
+    fn check(
+        &self,
+        selection: ReviewSelection,
+        days: u32,
+        previous_days: u32,
+    ) -> Result<(), String> {
+        self.event.check(days)?;
+        check_event_value_spec(
+            &ReviewEventRef {
+                owner: self.event.owner.clone(),
+                kind: self.event.kind.clone(),
+            },
+            &self.event.name,
+            &self.value,
+            self.pinned,
+        )?;
+        if self.pinned && self.archived {
+            return Err("archived Review event kind cannot be pinned".into());
+        }
+        if selection.period == ReviewPeriod::Week
+            && matches!(self.value, ValueSpec::Occurrence | ValueSpec::Scale)
+            && (amount(&self.event.previous)? > i128::from(previous_days)
+                || self
+                    .event
+                    .daily
+                    .iter()
+                    .any(|day| !matches!(day.as_str(), "0" | "1")))
+        {
+            return Err("weekly event occurrence/scale counts recorded days".into());
+        }
+        let step = match &self.value {
+            ValueSpec::Quantity { unit, step } => {
+                if &self.event.unit != unit {
+                    return Err("Review event quantity unit differs from its definition".into());
+                }
+                Some(*step)
+            }
+            ValueSpec::Duration { step_minutes } => Some(*step_minutes),
+            _ => None,
+        };
+        if let Some(step) = step {
+            let divisor = i128::from(step);
+            if amount(&self.event.previous)? % divisor != 0
+                || self
+                    .event
+                    .daily
+                    .iter()
+                    .any(|day| amount(day).is_ok_and(|n| n % divisor != 0))
+            {
+                return Err("Review event counts disagree with declared amount steps".into());
+            }
+        }
+        Ok(())
+    }
+}
+
+impl ReviewSleepAssociation {
+    fn check(&self, days: u32) -> Result<(), String> {
+        // The native source measures seconds as u32; preserve its actual
+        // nonzero measurements even when a provider reports unusually long
+        // sleep. The rounded mean can be 0 for very short measurements.
+        const MAX_NATIVE_MINUTES: u32 = ((u32::MAX as u64 + 30) / 60) as u32;
+        let (logged, other) = match self {
+            Self::Complete {
+                logged_days,
+                other_days,
+                logged_minutes,
+                other_minutes,
+            } => {
+                if *logged_days < 2
+                    || *other_days < 2
+                    || *logged_minutes > MAX_NATIVE_MINUTES
+                    || *other_minutes > MAX_NATIVE_MINUTES
+                {
+                    return Err("Review sleep association needs at least two measured days per group and bounded means".into());
+                }
+                (*logged_days, *other_days)
+            }
+            Self::Insufficient {
+                logged_days,
+                other_days,
+            } => {
+                if *logged_days >= 2 && *other_days >= 2 {
+                    return Err("insufficient Review sleep association has enough samples".into());
+                }
+                (*logged_days, *other_days)
+            }
+        };
+        if u64::from(logged) + u64::from(other) > u64::from(days) {
+            return Err("Review sleep association sample counts exceed selected days".into());
+        }
+        Ok(())
+    }
+}
+
+impl ReviewEventDetail {
+    pub fn check(&self, manifest: &Manifest, today: &str) -> Result<(), String> {
+        let spec = manifest
+            .inputs
+            .review
+            .as_ref()
+            .ok_or("missing Review input spec")?;
+        spec.check_event_details()?;
+        spec.check_selection(&self.selection)?;
+        let (from, to, previous_days) = check_spans(
+            self.selection,
+            &self.current,
+            &self.previous,
+            &self.previous_full,
+            civil(today).ok_or("invalid Review origin day")?,
+        )?;
+        let days = span_days(from, to);
+        match &self.detail {
+            ReviewEventDetailValue::Kinds { page } => {
+                page.check()?;
+                let mut ids = BTreeSet::new();
+                for row in &page.items {
+                    row.check(self.selection, days, previous_days)?;
+                    if !ids.insert((&row.event.owner, &row.event.kind)) {
+                        return Err("duplicate Review event kind identity".into());
+                    }
+                }
+            }
+            ReviewEventDetailValue::Records {
+                event,
+                day,
+                owner_name,
+                name,
+                value,
+                page,
+            } => {
+                check_event_value_spec(event, name, value, false)?;
+                if !bounded_text(owner_name, 80, false)
+                    || day.as_ref().is_some_and(|day| {
+                        !civil(day).is_some_and(|date| (from..=to).contains(&date))
+                    })
+                {
+                    return Err("invalid Review event record owner or day filter".into());
+                }
+                page.check()?;
+                let mut ids = BTreeSet::new();
+                for row in &page.items {
+                    if !valid_review_event_id(&row.id)
+                        || !ids.insert(&row.id)
+                        || !civil(&row.day).is_some_and(|date| (from..=to).contains(&date))
+                        || day.as_ref().is_some_and(|day| day != &row.day)
+                        || !crate::record_query::exact_time(&row.time)
+                        || !bounded_text(&row.owner_name, 80, false)
+                        || !bounded_text(&row.name, 40, false)
+                        || !value.accepts(row.value)
+                    {
+                        return Err(
+                            "invalid Review event record identity, provenance, date or value"
+                                .into(),
+                        );
+                    }
+                }
+            }
+            ReviewEventDetailValue::SleepAssociation {
+                event,
+                owner_name,
+                name,
+                observation,
+            } => {
+                spec.check_event_associations()?;
+                event.check()?;
+                if !bounded_text(owner_name, 80, false) || !bounded_text(name, 40, false) {
+                    return Err("invalid Review event association identity".into());
+                }
+                observation.check(days)?;
             }
         }
         Ok(())
@@ -1501,6 +1867,381 @@ pub(crate) mod tests {
                     &inputs,
                     Slot::ExtensionPage
                 )
+                .is_err()
+        );
+    }
+
+    pub(crate) fn event_manifest() -> Manifest {
+        let mut manifest = manifest();
+        let spec = manifest.inputs.review.as_mut().unwrap();
+        spec.event_details = true;
+        spec.event_associations = true;
+        manifest
+    }
+
+    fn event_reference() -> ReviewEventRef {
+        ReviewEventRef {
+            owner: "tracker".into(),
+            kind: "walk".into(),
+        }
+    }
+
+    fn event_detail(detail: ReviewEventDetailValue) -> ReviewEventDetail {
+        let summary = summary();
+        ReviewEventDetail {
+            selection: summary.selection,
+            current: summary.current,
+            previous: summary.previous,
+            previous_full: summary.previous_full,
+            detail,
+        }
+    }
+
+    fn kind_row() -> ReviewEventKindRow {
+        ReviewEventKindRow {
+            event: summary().events.unwrap().items.remove(0),
+            value: ValueSpec::Occurrence,
+            pinned: true,
+            archived: false,
+        }
+    }
+
+    fn event_record() -> ReviewEventRecord {
+        ReviewEventRecord {
+            id: "a".repeat(32),
+            day: "2026-12-05".into(),
+            time: "13:00:00".into(),
+            owner_name: "Original provider".into(),
+            name: "Original label".into(),
+            value: EventValue::Occurrence,
+        }
+    }
+
+    #[test]
+    fn review_event_kind_rows_preserve_exact_counts_and_defs() {
+        let manifest = event_manifest();
+        let mut detail = event_detail(ReviewEventDetailValue::Kinds {
+            page: Page {
+                offset: 0,
+                limit: 16,
+                total: 1,
+                items: vec![kind_row()],
+            },
+        });
+        assert!(detail.check(&manifest, "2026-12-05").is_ok());
+        let wire = serde_json::to_value(&detail).unwrap();
+        for (pointer, bad) in [
+            ("/detail/page/items/0/archived", json!(true)),
+            ("/detail/page/items/0/event/current", json!("2")),
+            (
+                "/detail/page/items/0/event/daily",
+                json!(["0", "0", "0", "1"]),
+            ),
+            ("/detail/page/items/0/event/owner", json!("../other")),
+            (
+                "/detail/page/items/0/value",
+                json!({"type":"quantity","unit":"wrong","step":5}),
+            ),
+            (
+                "/detail/page/items/0/value",
+                json!({"type":"duration","step_minutes":0}),
+            ),
+        ] {
+            let mut changed = wire.clone();
+            *changed.pointer_mut(pointer).unwrap() = bad;
+            assert!(
+                serde_json::from_value::<ReviewEventDetail>(changed)
+                    .unwrap()
+                    .check(&manifest, "2026-12-05")
+                    .is_err(),
+                "{pointer}"
+            );
+        }
+        if let ReviewEventDetailValue::Kinds { page } = &mut detail.detail {
+            page.total = 2;
+            page.items.push(kind_row());
+        }
+        assert!(detail.check(&manifest, "2026-12-05").is_err());
+
+        let mut weekly = kind_row();
+        weekly.event.daily = vec!["0".into(); 7];
+        weekly.event.daily[6] = "1".into();
+        weekly.event.previous = "7".into();
+        let selection = ReviewSelection {
+            period: ReviewPeriod::Week,
+            ..detail.selection
+        };
+        assert!(weekly.check(selection, 7, 7).is_ok());
+        weekly.event.daily[6] = "2".into();
+        weekly.event.current = "2".into();
+        assert!(weekly.check(selection, 7, 7).is_err());
+        weekly.value = ValueSpec::Quantity {
+            unit: "ml".into(),
+            step: 2,
+        };
+        weekly.event.unit = "ml".into();
+        weekly.event.previous = "4".into();
+        assert!(weekly.check(selection, 7, 7).is_ok());
+        weekly.event.previous = "3".into();
+        assert!(weekly.check(selection, 7, 7).is_err());
+    }
+
+    #[test]
+    fn review_event_record_page_requires_original_provenance_exact_day_and_value() {
+        let manifest = event_manifest();
+        let detail = event_detail(ReviewEventDetailValue::Records {
+            event: event_reference(),
+            day: Some("2026-12-05".into()),
+            owner_name: "Tracker".into(),
+            name: "Walk".into(),
+            value: ValueSpec::Occurrence,
+            page: Page {
+                offset: 0,
+                limit: 16,
+                total: 1,
+                items: vec![event_record()],
+            },
+        });
+        assert!(detail.check(&manifest, "2026-12-05").is_ok());
+        let wire = serde_json::to_value(&detail).unwrap();
+        for (pointer, bad) in [
+            ("/detail/day", json!("2026-12-04")),
+            ("/detail/page/items/0/day", json!("2026-12-06")),
+            ("/detail/page/items/0/day", json!("2026-12-04")),
+            ("/detail/page/items/0/id", json!("A".repeat(32))),
+            ("/detail/page/items/0/time", json!("13:00")),
+            ("/detail/page/items/0/time", json!("25:00:00")),
+            ("/detail/page/items/0/name", json!("")),
+            (
+                "/detail/page/items/0/value",
+                json!({"type":"quantity","value":1}),
+            ),
+        ] {
+            let mut changed = wire.clone();
+            *changed.pointer_mut(pointer).unwrap() = bad;
+            assert!(
+                serde_json::from_value::<ReviewEventDetail>(changed)
+                    .unwrap()
+                    .check(&manifest, "2026-12-05")
+                    .is_err(),
+                "{pointer}"
+            );
+        }
+        let mut duplicate = detail.clone();
+        if let ReviewEventDetailValue::Records { page, .. } = &mut duplicate.detail {
+            page.total = 2;
+            page.items.push(event_record());
+        }
+        assert!(duplicate.check(&manifest, "2026-12-05").is_err());
+        let mut missing = wire;
+        missing["detail"].as_object_mut().unwrap().remove("day");
+        assert!(serde_json::from_value::<ReviewEventDetail>(missing).is_err());
+        assert!(
+            serde_json::from_value::<ReviewEventQuery>(
+                json!({"type":"records","event":event_reference(),"page":{"offset":0,"limit":16}})
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn review_sleep_association_checks_measured_groups_and_explicit_health_grant() {
+        let manifest = event_manifest();
+        let detail = event_detail(ReviewEventDetailValue::SleepAssociation {
+            event: event_reference(),
+            owner_name: "Tracker".into(),
+            name: "Walk".into(),
+            observation: ReviewSleepAssociation::Complete {
+                logged_days: 2,
+                other_days: 2,
+                logged_minutes: 0,
+                other_minutes: 480,
+            },
+        });
+        assert!(detail.check(&manifest, "2026-12-05").is_ok());
+        let mut no_association = manifest.clone();
+        no_association
+            .inputs
+            .review
+            .as_mut()
+            .unwrap()
+            .event_associations = false;
+        assert!(detail.check(&no_association, "2026-12-05").is_err());
+        for obs in [
+            ReviewSleepAssociation::Complete {
+                logged_days: 1,
+                other_days: 2,
+                logged_minutes: 400,
+                other_minutes: 420,
+            },
+            ReviewSleepAssociation::Complete {
+                logged_days: 3,
+                other_days: 3,
+                logged_minutes: 400,
+                other_minutes: 420,
+            },
+            ReviewSleepAssociation::Insufficient {
+                logged_days: 2,
+                other_days: 2,
+            },
+            ReviewSleepAssociation::Insufficient {
+                logged_days: u32::MAX,
+                other_days: u32::MAX,
+            },
+        ] {
+            assert!(obs.check(5).is_err());
+        }
+        assert!(
+            ReviewSleepAssociation::Complete {
+                logged_days: 2,
+                other_days: 2,
+                logged_minutes: 71_582_788,
+                other_minutes: 0
+            }
+            .check(5)
+            .is_ok()
+        );
+        assert!(
+            ReviewSleepAssociation::Complete {
+                logged_days: 2,
+                other_days: 2,
+                logged_minutes: 71_582_789,
+                other_minutes: 0
+            }
+            .check(5)
+            .is_err()
+        );
+        assert!(
+            ReviewSleepAssociation::Insufficient {
+                logged_days: 1,
+                other_days: 4
+            }
+            .check(5)
+            .is_ok()
+        );
+        let mut missing_health = manifest.clone();
+        missing_health.inputs.review.as_mut().unwrap().sections = vec![ReviewSection::Events];
+        assert!(missing_health.check().is_err());
+        missing_health
+            .inputs
+            .review
+            .as_mut()
+            .unwrap()
+            .event_associations = false;
+        assert!(missing_health.check().is_ok());
+    }
+
+    #[test]
+    fn event_queries_and_open_commands_need_exact_period_scope_and_grants() {
+        let ordinary = manifest();
+        let manifest = event_manifest();
+        let grants = [Permission::ReadReview];
+        let selection = summary().selection;
+        let inputs = Inputs {
+            today: "2026-12-05".into(),
+            scope: Scope::Tab {
+                tab: PageTab::Review,
+            },
+            ..Default::default()
+        };
+        let check = |detail: ReviewEventQuery| {
+            let effect = Effect::Query {
+                id: "detail".into(),
+                query: Query::ReviewEventDetail { selection, detail },
+            };
+            assert!(
+                effect
+                    .check_context(&manifest, &grants, &inputs, None)
+                    .is_ok()
+            );
+            assert!(
+                effect
+                    .check_context(&ordinary, &grants, &inputs, None)
+                    .is_err()
+            );
+            assert!(effect.check_context(&manifest, &[], &inputs, None).is_err());
+            let wrong = Inputs {
+                scope: Scope::Tab {
+                    tab: PageTab::Assets,
+                },
+                ..inputs.clone()
+            };
+            assert!(
+                effect
+                    .check_context(&manifest, &grants, &wrong, None)
+                    .is_err()
+            );
+        };
+        let page = PageRequest {
+            offset: 0,
+            limit: 16,
+        };
+        check(ReviewEventQuery::Kinds { page });
+        check(ReviewEventQuery::Records {
+            event: event_reference(),
+            day: Some("2026-12-05".into()),
+            page,
+        });
+        check(ReviewEventQuery::SleepAssociation {
+            event: event_reference(),
+        });
+        let invalid = Effect::Query {
+            id: "detail".into(),
+            query: Query::ReviewEventDetail {
+                selection,
+                detail: ReviewEventQuery::Records {
+                    event: event_reference(),
+                    day: Some("2026-12-06".into()),
+                    page,
+                },
+            },
+        };
+        assert!(
+            invalid
+                .check_context(&manifest, &grants, &inputs, None)
+                .is_err()
+        );
+        let command = Effect::Command {
+            command: Command::OpenReviewEvent {
+                selection,
+                event: event_reference(),
+                id: "a".repeat(32),
+                day: "2026-12-05".into(),
+            },
+        };
+        let action = Interaction::Action {
+            id: "open".into(),
+            payload: None,
+        };
+        assert!(
+            command
+                .check_context(&manifest, &grants, &inputs, Some(&action))
+                .is_ok()
+        );
+        assert!(
+            command
+                .check_context(&ordinary, &grants, &inputs, Some(&action))
+                .is_err()
+        );
+        assert!(
+            command
+                .check_context(&manifest, &[], &inputs, Some(&action))
+                .is_err()
+        );
+        assert!(
+            command
+                .check_context(&manifest, &grants, &inputs, None)
+                .is_err()
+        );
+        let wrong = Inputs {
+            scope: Scope::Tab {
+                tab: PageTab::Assets,
+            },
+            ..inputs
+        };
+        assert!(
+            command
+                .check_context(&manifest, &grants, &wrong, Some(&action))
                 .is_err()
         );
     }

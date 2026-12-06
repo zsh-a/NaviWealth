@@ -2,7 +2,7 @@
 //! component, so extensions inherit the themes, type scale and touch targets and can never
 //! inject markup (every string is text). A slot is one call in a page.
 
-use navi_extensions::{BarItem, Scope, Slot, View as Node};
+use navi_extensions::{BarItem, Permission, ReviewSelection, Scope, Slot, View as Node};
 use nsh_core::{AccessibilityValue, prelude::*};
 
 use super::{
@@ -154,7 +154,11 @@ fn tracked_slot(
     active: impl Fn() -> bool + 'static,
 ) -> AnyElement {
     let active = std::rc::Rc::new(active);
-    let owner = matches!(slot, Slot::Settings | Slot::ExtensionPage).then(|| {
+    let owner = matches!(
+        slot,
+        Slot::Settings | Slot::ExtensionPage | Slot::ReviewSections
+    )
+    .then(|| {
         let active = active.clone();
         action_owner(scope.clone(), move || active())
     });
@@ -186,9 +190,12 @@ fn render_slot(
     mount: Option<extensions::MountedSlot>,
     owner: Option<extensions::ActionOwner>,
 ) -> AnyElement {
-    dynamic(move || {
+    // A child contribution updates the shared result registry. Only changes
+    // to this slot's own accepted frames should reconstruct its mounts.
+    let snapshot_owner = owner.clone();
+    let snapshot = computed(move || {
         let context = scope();
-        let mut elements = extensions::scoped_views(slot, &context, only.as_deref())
+        let frames = extensions::scoped_views(slot, &context, only.as_deref())
             .into_iter()
             .filter(|(id, _, _)| {
                 mount
@@ -196,43 +203,51 @@ fn render_slot(
                     .is_none_or(|owner| owner.owns(id, slot, &context))
             })
             .map(|(id, name, node)| {
-                let mount = owner
+                let ticket = snapshot_owner
                     .is_some()
                     .then(|| extensions::accepted_ticket(&id, slot, &context))
-                    .flatten()
-                    .map(|ticket| controls::Mount {
-                        id: id.clone(),
-                        slot,
-                        scope: context.clone(),
-                        ticket,
-                        action_owner: owner.clone(),
-                    });
+                    .flatten();
+                let page = (!matches!(
+                    slot,
+                    Slot::ExtensionPage | Slot::RecordDetails | Slot::Settings
+                ) && extensions::get(&id)
+                    .is_some_and(|ext| ext.manifest().slots.contains(&Slot::ExtensionPage))
+                    && extensions::dependencies_available(&id))
+                .then_some(id.clone());
+                (id, name, node, ticket, page)
+            })
+            .collect::<Vec<_>>();
+        let status = only.as_ref().and_then(|id| {
+            (matches!(slot, Slot::Settings | Slot::ExtensionPage)
+                && snapshot_owner
+                    .as_ref()
+                    .is_some_and(|owner| owner.visible(&context)))
+            .then(|| extensions::page_status(id, slot, &context))
+            .flatten()
+            .map(|status| (id.clone(), status))
+        });
+        (context, frames, status)
+    });
+    dynamic(move || {
+        let (context, frames, status) = snapshot.get();
+        let mut elements = frames
+            .into_iter()
+            .map(|(id, name, node, ticket, page)| {
+                let mount = ticket.map(|ticket| controls::Mount {
+                    id: id.clone(),
+                    slot,
+                    scope: context.clone(),
+                    ticket,
+                    action_owner: owner.clone(),
+                });
                 catch_error(
-                    move || {
-                        frame(
-                            name.clone(),
-                            &node,
-                            mount.as_ref(),
-                            (!matches!(
-                                slot,
-                                Slot::ExtensionPage | Slot::RecordDetails | Slot::Settings
-                            ) && extensions::get(&id).is_some_and(|ext| {
-                                ext.manifest().slots.contains(&Slot::ExtensionPage)
-                            }) && extensions::dependencies_available(&id))
-                            .then_some(id.clone()),
-                        )
-                    },
+                    move || frame(name.clone(), &node, mount.as_ref(), page.clone()),
                     |_, _| (),
                 )
             })
             .collect::<Vec<_>>();
-        if let Some(id) = &only
-            && matches!(slot, Slot::Settings | Slot::ExtensionPage)
-            && owner.as_ref().is_some_and(|owner| owner.visible(&context))
-            && let Some(status) = extensions::page_status(id, slot, &context)
-        {
+        if let Some((id, status)) = status {
             use crate::i18n::catalog::copy;
-            let id = id.clone();
             let status_element = match status {
                 extensions::PageStatus::Loading => {
                     text(copy("Loading extension…", "正在加载扩展…"))
@@ -413,6 +428,48 @@ fn invoke_action(target: &extensions::ActionTarget) {
     if let Err(problem) = extensions::run_action(target) {
         crate::ui::toast::show_toast(problem, None);
     }
+}
+
+/// Compose other providers' scoped results without giving their content or
+/// actions to the parent script. The embedded lease ends with the accepted
+/// parent view, including navigation, grant changes and period changes.
+fn review_contributions(selection: ReviewSelection, mount: Option<&controls::Mount>) -> AnyElement {
+    let Some(parent) = mount else {
+        return text(crate::i18n::catalog::copy(
+            "Enabled Review contributions appear here for the selected period.",
+            "已启用的复盘贡献将在此显示所选期间的内容。",
+        ))
+        .typo(Type::Body)
+        .text_color(color::BODY)
+        .into_element();
+    };
+    let Some(owner) = parent.action_owner.clone() else {
+        return view().into_element();
+    };
+    let id = parent.id.clone();
+    let parent_scope = parent.scope.clone();
+    let ticket = parent.ticket;
+    let slot = parent.slot;
+    let active = move || {
+        slot == Slot::ExtensionPage
+            && owner.visible(&parent_scope)
+            && extensions::accepted_ticket(&id, slot, &parent_scope) == Some(ticket)
+            && extensions::get(&id).is_some_and(|ext| {
+                ext.enabled
+                    && ext.ready
+                    && ext.granted.contains(&Permission::ReadReview)
+                    && ext.manifest().inputs.review.as_ref().is_some_and(|spec| {
+                        spec.check_selection(&selection).is_ok()
+                            && spec.check_event_details().is_ok()
+                    })
+            })
+    };
+    tracked_slot(
+        Slot::ReviewSections,
+        move || extensions::selected_review_scope(selection),
+        None,
+        active,
+    )
 }
 
 fn render_inner(node: &Node, mount: Option<&controls::Mount>) -> AnyElement {
@@ -637,6 +694,7 @@ fn render_inner(node: &Node, mount: Option<&controls::Mount>) -> AnyElement {
             links,
             currency,
         } => charts::flow(label, unit, columns, links, *currency),
+        Node::ReviewContributions { selection } => review_contributions(*selection, mount),
         Node::Text { text: t } => text(t.clone())
             .typo(Type::Body)
             .text_color(color::BODY)

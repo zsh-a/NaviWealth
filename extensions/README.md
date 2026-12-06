@@ -568,7 +568,9 @@ summary sections and historical range it needs:
   "max_back": 120,
   "sections": ["finance", "health", "events", "notes"],
   "finance_details": true,
-  "health_details": true
+  "health_details": true,
+  "event_details": true,
+  "event_associations": true
 } }
 ```
 
@@ -694,15 +696,54 @@ owner's Sync or Retry action requests the exact current and full previous
 period while connected and within the supported range. Syncing states and
 failures remain visible, as do retained observations after disconnection.
 
+For the Events page, declare `event_details: true`. The independently
+mounted `event_associations: true` scope also requires both Health and Events
+sections; it authorizes only a selected-period aggregate sleep comparison.
+Adding either flag requires expanded `read-review` consent. Use the typed
+`review-event-detail` query to page all visible kinds, select a specific kind's
+original records (all days or an exact civil day), or compare measured sleep:
+
+```ts
+return { effect: { type: "query", id: "event-detail", query: {
+  type: "review-event-detail", selection: currentSelection,
+  detail: { type: "records", event: { owner: "events", kind: "coffee" },
+    day: null, page: { offset: 0, limit: 8 } },
+} } };
+```
+
+The kinds page includes full counts beyond the bounded overview projection;
+records preserve their original saved names, owner, local time, typed values
+and identities. A selected kind's monthly calendar and weekly day buttons
+open records for an actual recorded day. `open-review-event` opens the
+ordinary native Event sheet for an accepted record, including the existing
+Delete/Undo and consented event reading when supported.
+
+Sleep associations use `detail: { type: "sleep-association", event }`.
+Only dates with measured sleep contribute; each group needs at least two
+dates, otherwise the explicit result is `insufficient`. The averages are
+rounded minutes, grouped by whether that event was logged. A day without a
+log does not mean it did not occur, and a difference is observational, not
+causal. No model or network request is involved in this query.
+
+A granted Review page can also place a native foreign contribution mount:
+
+```tsx
+<review-contributions selection={currentSelection} />
+```
+
+The host mounts enabled extensions' own `review-sections` at that exact
+selection, with their own independent grants, without disclosing their
+views or outputs to the parent extension script. Only one mount is permitted
+in a combined output.
+
 `open-review-category` and `open-review-day` open native record detail/editing
 using the accepted category account or measured civil day. `open-review`
-continues to support the native Events, editable notes and consented
-fact-filled reading and contextual assistant workflows. All are scoped to the
-exact selection and preserve the selected tab providers. Record writes and
-model requests remain under their native confirmation paths. Back returns
-to the mounted detail and its page offset; Back again returns to the
-original overview. Install and explicitly select the optional Review provider; use Restore default page to
-return to the existing native Review tab.
+continues to support editable notes and consented fact-filled reading and
+contextual assistant workflows. All are scoped to the exact selection and
+preserve the selected tab providers. Record writes and model requests remain
+under their native confirmation paths. Back returns to the mounted detail
+and its page offset; Back again returns to the original overview. Install and explicitly select the optional Review provider;
+use Restore default page to return to the existing native Review tab.
 
 ### Host query and command examples
 

@@ -192,6 +192,8 @@ const MIGRATIONS: &[&str] = &[
     "SELECT 1;",
     // 43: explicitly authorized Review body trends and scoped device workflow.
     "SELECT 1;",
+    // 44: explicitly authorized Review event details, associations and composition.
+    "SELECT 1;",
 ];
 
 #[derive(Clone, Default)]
@@ -1549,6 +1551,8 @@ mod tests {
                 .unwrap()
                 .health_details
         );
+        let review = package.manifest.inputs.review.as_ref().unwrap();
+        assert!(review.event_details && review.event_associations);
         let encoded = package.encode().unwrap();
         source
             .execute(
@@ -1595,6 +1599,12 @@ mod tests {
         assert_eq!(restored(), encoded);
         damaged.execute(
             "UPDATE ext_packages SET body=json_set(?1,'$.manifest.inputs.review.sections',json('[\"finance\"]'))",
+            [&encoded],
+        ).unwrap();
+        assert_eq!(restore_file(&target, &path), Err(RestoreError::Unreadable));
+        assert_eq!(restored(), encoded);
+        damaged.execute(
+            "UPDATE ext_packages SET body=json_set(?1,'$.manifest.inputs.review.sections',json('[\"finance\",\"events\",\"notes\"]'),'$.manifest.inputs.review.health_details',json('false'))",
             [&encoded],
         ).unwrap();
         assert_eq!(restore_file(&target, &path), Err(RestoreError::Unreadable));

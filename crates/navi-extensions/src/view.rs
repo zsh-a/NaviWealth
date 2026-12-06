@@ -46,6 +46,12 @@ pub enum View {
     Stack {
         children: Vec<View>,
     },
+    /// Host-rendered independent Review contributions for the selected period.
+    /// No child output is exposed to the parent extension.
+    #[serde(rename = "review-contributions")]
+    ReviewContributions {
+        selection: crate::ReviewSelection,
+    },
     Metric {
         value: String,
         #[serde(default)]
@@ -626,6 +632,23 @@ fn sankey(columns: &[Vec<FlowNode>], links: &[FlowLink], budget: &mut usize) -> 
 }
 
 impl View {
+    pub(crate) fn review_contributions(&self) -> Vec<&crate::ReviewSelection> {
+        fn visit<'a>(node: &'a View, result: &mut Vec<&'a crate::ReviewSelection>) {
+            match node {
+                View::ReviewContributions { selection } => result.push(selection),
+                View::Card { children, .. } | View::Stack { children } => {
+                    for child in children {
+                        visit(child, result);
+                    }
+                }
+                _ => {}
+            }
+        }
+        let mut result = Vec::new();
+        visit(self, &mut result);
+        result
+    }
+
     /// Recursively lists controls in a checked view. The app uses the exact
     /// accepted descriptor to bind an owner action to the current result.
     pub fn control_descriptors(&self) -> Vec<&Control> {
@@ -723,6 +746,12 @@ impl View {
                     children_check(children, depth, budget)
                 }
                 View::Stack { children } => children_check(children, depth, budget),
+                View::ReviewContributions { selection } => {
+                    if selection.back > 120 {
+                        return Err("invalid Review contribution selection".into());
+                    }
+                    Ok(())
+                }
                 View::Metric { value, caption } => {
                     text(value)?;
                     caption.as_deref().map_or(Ok(()), text)

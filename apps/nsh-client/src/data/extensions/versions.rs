@@ -91,6 +91,8 @@ fn retains_grant(old: &Manifest, new: &Manifest, permission: Permission) -> bool
                 new.max_back <= old.max_back
                     && (!new.finance_details || old.finance_details)
                     && (!new.health_details || old.health_details)
+                    && (!new.event_details || old.event_details)
+                    && (!new.event_associations || old.event_associations)
                     && new
                         .sections
                         .iter()
@@ -624,6 +626,43 @@ mod tests {
         assert!(!retains_grant(&more, &body, Permission::ReadReview));
         assert!(retains_grant(&body, &more, Permission::ReadReview));
         assert!(retains_grant(&body, &body, Permission::ReadReview));
+        let mut events = more.clone();
+        events
+            .inputs
+            .review
+            .as_mut()
+            .unwrap()
+            .sections
+            .push(navi_extensions::ReviewSection::Events);
+        let mut event_detail = events.clone();
+        event_detail.inputs.review.as_mut().unwrap().event_details = true;
+        assert!(!retains_grant(
+            &events,
+            &event_detail,
+            Permission::ReadReview
+        ));
+        assert!(retains_grant(
+            &event_detail,
+            &events,
+            Permission::ReadReview
+        ));
+        let mut associations = event_detail.clone();
+        associations
+            .inputs
+            .review
+            .as_mut()
+            .unwrap()
+            .event_associations = true;
+        assert!(!retains_grant(
+            &event_detail,
+            &associations,
+            Permission::ReadReview
+        ));
+        assert!(retains_grant(
+            &associations,
+            &event_detail,
+            Permission::ReadReview
+        ));
     }
 
     #[test]

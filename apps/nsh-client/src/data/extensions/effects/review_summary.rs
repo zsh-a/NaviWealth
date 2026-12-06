@@ -10,11 +10,11 @@ use crate::{
 };
 use navi_extensions::{
     Manifest, Page, PageRequest, ReviewCashBucket, ReviewCashFlow, ReviewCategory,
-    ReviewContributions, ReviewCurrency, ReviewDay, ReviewEvent, ReviewEvents, ReviewFinance,
-    ReviewFinanceDetail, ReviewFinanceDetailKind, ReviewFinanceDetailStatus, ReviewFinanceRow,
-    ReviewFinanceTarget, ReviewFlow, ReviewHealth, ReviewHealthStats, ReviewNetWorth, ReviewNote,
-    ReviewNotes, ReviewNutrition, ReviewPeriod, ReviewRecovery, ReviewSection, ReviewSelection,
-    ReviewSpan, ReviewSummary,
+    ReviewContributions, ReviewCurrency, ReviewDay, ReviewFinance, ReviewFinanceDetail,
+    ReviewFinanceDetailKind, ReviewFinanceDetailStatus, ReviewFinanceRow, ReviewFinanceTarget,
+    ReviewFlow, ReviewHealth, ReviewHealthStats, ReviewNetWorth, ReviewNote, ReviewNotes,
+    ReviewNutrition, ReviewPeriod, ReviewRecovery, ReviewSection, ReviewSelection, ReviewSpan,
+    ReviewSummary,
 };
 use navi_finance::{
     account::{Account, AccountKind},
@@ -31,10 +31,12 @@ use navi_health::{
 };
 use std::{collections::BTreeMap, rc::Rc};
 
-use super::super::events;
 mod body;
+mod event_detail;
 use body::BodySnapshot;
 pub(super) use body::{body_target, selected_sync_span};
+use event_detail::EventSnapshot;
+pub(super) use event_detail::event_target;
 
 #[derive(Clone, PartialEq)]
 pub(in crate::data::extensions) struct ReviewSnapshot {
@@ -44,7 +46,7 @@ pub(in crate::data::extensions) struct ReviewSnapshot {
     finance: Option<FinanceSnapshot>,
     finance_details: bool,
     health: Option<HealthSnapshot>,
-    events: Option<events::ReviewSnapshot>,
+    events: Option<EventSnapshot>,
     notes: Option<Vec<(Day, String)>>,
 }
 #[derive(Clone, PartialEq)]
@@ -96,7 +98,8 @@ pub(in crate::data::extensions) fn snapshot(manifest: &Manifest) -> Option<Revie
                 .health_details
                 .then(|| BodySnapshot::current(earliest, today)),
         }),
-        events: includes(ReviewSection::Events).then(events::review_snapshot),
+        events: includes(ReviewSection::Events)
+            .then(|| EventSnapshot::current(spec.event_details, spec.event_associations)),
         notes: includes(ReviewSection::Notes).then(|| notes::between(earliest, today)),
     })
 }
@@ -172,14 +175,10 @@ impl Periods {
 
 impl ReviewSnapshot {
     pub(super) fn summary(&self, selection: ReviewSelection) -> ReviewSummary {
-        let period = selection_period(selection);
-        let Periods {
-            days,
-            previous_days,
-            current: (from, to),
-            previous: (previous_from, comparable_to),
-            previous_full: (_, previous_to),
-        } = Periods::new(selection, self.today, self.week_start);
+        let periods = Periods::new(selection, self.today, self.week_start);
+        let (from, to) = periods.current;
+        let (previous_from, comparable_to) = periods.previous;
+        let (_, previous_to) = periods.previous_full;
         ReviewSummary {
             selection,
             current: span(from, to),
@@ -193,47 +192,13 @@ impl ReviewSnapshot {
                     self.lang,
                 )
             }),
-            health: self
-                .health
-                .as_ref()
-                .map(|snapshot| snapshot.summary(&days, &previous_days, self.today)),
-            events: self.events.as_ref().map(|snapshot| {
-                let mut stats: Vec<_> = snapshot
-                    .stats(from, to, previous_from, previous_to, period == Period::Week)
-                    .into_iter()
-                    .filter(|stat| {
-                        (stat.mounted.kind.pinned && !stat.mounted.archived)
-                            || stat.current != 0
-                            || stat.previous != 0
-                    })
-                    .collect();
-                stats.sort_by(|a, b| a.mounted.extension_id.cmp(&b.mounted.extension_id));
-                ReviewEvents {
-                    total: count(stats.len()),
-                    items: stats
-                        .into_iter()
-                        .take(24)
-                        .map(|stat| {
-                            let unit = stat.unit_label_for(self.lang);
-                            ReviewEvent {
-                                owner: stat.mounted.extension_id,
-                                owner_name: stat.mounted.extension_name,
-                                name: stat.mounted.kind.name,
-                                kind: stat.mounted.kind.id,
-                                unit,
-                                current: stat.current.to_string(),
-                                previous: stat.previous.to_string(),
-                                daily: stat
-                                    .daily
-                                    .into_iter()
-                                    .flatten()
-                                    .map(|value| value.to_string())
-                                    .collect(),
-                            }
-                        })
-                        .collect(),
-                }
+            health: self.health.as_ref().map(|snapshot| {
+                snapshot.summary(&periods.days, &periods.previous_days, self.today)
             }),
+            events: self
+                .events
+                .as_ref()
+                .map(|snapshot| snapshot.summary(selection, &periods, self.lang)),
             notes: self.notes.as_ref().map(|notes| ReviewNotes {
                 items: notes
                     .iter()

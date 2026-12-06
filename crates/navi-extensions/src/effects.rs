@@ -10,9 +10,10 @@ use serde_json::{Map, Value};
 use crate::{
     DraftKind, HealthInput, Inputs, Manifest, PageRequest, Permission, PortfolioHistoryResult,
     PortfolioResult, PrivateOperation, PrivateRowsResult, RecordAction, RecordRef, RecordRow,
-    RecordType, RecordsResult, ReviewArea, ReviewBodyDetail, ReviewBodyTarget, ReviewFinanceDetail,
-    ReviewFinanceDetailKind, ReviewFinanceTarget, ReviewSelection, ReviewSummary, Scope,
-    ServiceCall, ServiceCallResult, SourceInput, SourceResult, TextFile,
+    RecordType, RecordsResult, ReviewArea, ReviewBodyDetail, ReviewBodyTarget, ReviewEventDetail,
+    ReviewEventQuery, ReviewEventRef, ReviewFinanceDetail, ReviewFinanceDetailKind,
+    ReviewFinanceTarget, ReviewSelection, ReviewSummary, Scope, ServiceCall, ServiceCallResult,
+    SourceInput, SourceResult, TextFile,
     io::{civil, recent_range},
     portfolio::valid_portfolio_id,
     record_query::{checked_interval, valid_kinds},
@@ -145,6 +146,11 @@ impl Interaction {
                 // or its invocation scope has ceased to authorize that kind.
                 query.check_scope(manifest, granted, inputs)?;
                 match query {
+                    QueryKind::ReviewEventDetail => {
+                        let detail: ReviewEventDetail = serde_json::from_value(value.clone())
+                            .map_err(|error| error.to_string())?;
+                        detail.check(manifest, &inputs.today)
+                    }
                     QueryKind::ReviewBodyDetail => {
                         let detail: ReviewBodyDetail = serde_json::from_value(value.clone())
                             .map_err(|error| error.to_string())?;
@@ -261,6 +267,10 @@ pub enum Query {
     ReviewSummary {
         selection: ReviewSelection,
     },
+    ReviewEventDetail {
+        selection: ReviewSelection,
+        detail: ReviewEventQuery,
+    },
     ReviewBodyDetail {
         selection: ReviewSelection,
         days: u8,
@@ -315,6 +325,7 @@ pub enum QueryKind {
     ReviewSummary,
     ReviewFinanceDetail,
     ReviewBodyDetail,
+    ReviewEventDetail,
     Portfolio,
     PortfolioHistory,
     Health,
@@ -362,6 +373,12 @@ pub enum Command {
     },
     OpenReviewDay {
         selection: ReviewSelection,
+        day: String,
+    },
+    OpenReviewEvent {
+        selection: ReviewSelection,
+        event: ReviewEventRef,
+        id: String,
         day: String,
     },
     OpenReviewBody {
@@ -552,6 +569,7 @@ impl Query {
             Self::ReviewSummary { .. } => QueryKind::ReviewSummary,
             Self::ReviewFinanceDetail { .. } => QueryKind::ReviewFinanceDetail,
             Self::ReviewBodyDetail { .. } => QueryKind::ReviewBodyDetail,
+            Self::ReviewEventDetail { .. } => QueryKind::ReviewEventDetail,
             Self::Portfolio { .. } => QueryKind::Portfolio,
             Self::PortfolioHistory { .. } => QueryKind::PortfolioHistory,
             Self::Health { .. } => QueryKind::Health,
@@ -581,6 +599,15 @@ impl Query {
 
     fn check_shape(&self, manifest: &Manifest) -> Result<(), String> {
         match self {
+            Self::ReviewEventDetail { selection, detail } => {
+                let spec = manifest
+                    .inputs
+                    .review
+                    .as_ref()
+                    .ok_or("Review event detail needs declared sections")?;
+                spec.check_selection(selection)?;
+                detail.check(spec)?;
+            }
             Self::ReviewBodyDetail { selection, days } => {
                 let spec = manifest
                     .inputs
@@ -669,6 +696,13 @@ impl Query {
     ) -> Result<(), String> {
         self.kind().check_scope(manifest, granted, inputs)?;
         self.check_shape(manifest)?;
+        if let Self::ReviewEventDetail {
+            selection,
+            detail: ReviewEventQuery::Records { day: Some(day), .. },
+        } = self
+        {
+            crate::review::check_review_day(*selection, day, &inputs.today)?;
+        }
         if let Self::Spending { from, to } = self {
             let (first, last) = spending_range(manifest, inputs)?;
             let from = civil(from).ok_or("invalid spending query start")?;
@@ -734,6 +768,15 @@ impl QueryKind {
                 Ok(())
             }
             Self::Portfolio if has(manifest, granted, Permission::ReadPortfolio) => Ok(()),
+            Self::ReviewEventDetail => {
+                Self::ReviewSummary.check_permission(manifest, granted)?;
+                manifest
+                    .inputs
+                    .review
+                    .as_ref()
+                    .ok_or("missing Review input spec")?
+                    .check_event_details()
+            }
             Self::ReviewBodyDetail => {
                 Self::ReviewSummary.check_permission(manifest, granted)?;
                 manifest
@@ -814,12 +857,18 @@ impl QueryKind {
     ) -> Result<(), String> {
         self.check_permission(manifest, granted)?;
         match self {
-            Self::ReviewSummary | Self::ReviewFinanceDetail | Self::ReviewBodyDetail
+            Self::ReviewSummary
+            | Self::ReviewFinanceDetail
+            | Self::ReviewBodyDetail
+            | Self::ReviewEventDetail
                 if review_scope(&inputs.scope) =>
             {
                 Ok(())
             }
-            Self::ReviewSummary | Self::ReviewFinanceDetail | Self::ReviewBodyDetail => {
+            Self::ReviewSummary
+            | Self::ReviewFinanceDetail
+            | Self::ReviewBodyDetail
+            | Self::ReviewEventDetail => {
                 Err("review summary requires Review tab or extension page scope".into())
             }
             Self::Spending => spending_range(manifest, inputs).map(|_| ()),
@@ -862,6 +911,24 @@ impl Command {
                             "record proposal kind was not declared by this extension".into()
                         );
                     }
+                }
+            }
+            Self::OpenReviewEvent {
+                selection,
+                event,
+                id,
+                day,
+            } => {
+                QueryKind::ReviewEventDetail.check_permission(manifest, granted)?;
+                manifest
+                    .inputs
+                    .review
+                    .as_ref()
+                    .ok_or("missing Review input spec")?
+                    .check_selection(selection)?;
+                event.check()?;
+                if !crate::review::valid_review_event_id(id) || civil(day).is_none() {
+                    return Err("invalid native Review event identity or day".into());
                 }
             }
             Self::OpenReviewBody { selection, target } => {
@@ -1060,6 +1127,11 @@ impl Effect {
                     return Err("host command needs a current owner button action".into());
                 }
                 match command {
+                    Command::OpenReviewEvent { selection, day, .. } => {
+                        command.check_permission(manifest, granted)?;
+                        QueryKind::ReviewEventDetail.check_scope(manifest, granted, inputs)?;
+                        crate::review::check_review_day(*selection, day, &inputs.today)?;
+                    }
                     Command::OpenReviewBody { selection, target } => {
                         command.check_permission(manifest, granted)?;
                         QueryKind::ReviewBodyDetail.check_scope(manifest, granted, inputs)?;

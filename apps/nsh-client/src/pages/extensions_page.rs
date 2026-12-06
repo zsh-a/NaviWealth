@@ -335,6 +335,14 @@ mod enabled {
                         "Health summaries, calorie goal and daily measurements",
                         "健康汇总、热量目标与每日测量",
                     ),
+                    navi_extensions::ReviewSection::Events if spec.event_associations => copy(
+                        "Visible event types and dated individual records (original values, names, times and identities), and selected-period sleep averages on days with and without a chosen event log",
+                        "可见事件类型及带日期的记录明细（含原始值、名称、时间和标识），及所选期间记录与未记录指定事件的日期睡眠均值",
+                    ),
+                    navi_extensions::ReviewSection::Events if spec.event_details => copy(
+                        "Visible event types and dated individual records (original values, names, times and identities)",
+                        "可见事件类型及带日期的记录明细（含原始值、名称、时间和标识）",
+                    ),
                     navi_extensions::ReviewSection::Events => copy(
                         "Visible event-kind aggregates and daily trends",
                         "可见事件类型汇总及每日趋势",

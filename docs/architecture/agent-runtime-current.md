@@ -636,6 +636,7 @@ caption), `text`, `list`, and the following visual summaries.
 | `sparkline` | `label`, optional `unit`, 2–90 consecutive `{day,value}` points; `null` is missing; optional `reference:{value,label}`, `connect_observed` and `inspect` |
 | `calendar-heatmap` | `label`, optional `unit`, civil `start`, 1–42 daily numeric or null `values`, `max` |
 | `sankey` | `label`, `unit`, 2 or 3 conserved integer `columns` of `{key,label,value}` and adjacent `links` of `{from,to,value}` |
+| `review-contributions` | `selection`: one authorized native mount of independent Review providers per ExtensionPage output |
 
 Chart numbers must be finite and at most 10¹² in magnitude, with maxima at least
 0.000001. Bars reject a value above their maximum. Progress can exceed its
@@ -883,7 +884,7 @@ native authoring flow from the remaining planned runtime contributions.
   current owner action: native validates the selection and fresh target
   membership before opening budget, spending, dated trend, missing-rate,
   holding and confirmed-record utilities. No direct writes. `open-review`
-  retains native recovery, advanced Events workflows, notes and
+  retains native recovery, notes and
   fact-filled AI reading with consent and citation checks.
   `health_details:true` explicitly widens access to a selected-period
   `review-body-detail` response with 30 or 90 contiguous trailing days, native
@@ -897,6 +898,23 @@ native authoring flow from the remaining planned runtime contributions.
   details, or sync of the exact prior/current span when connected and supported;
   queries never start a sync and no credentials or raw provider data cross the
   boundary. Body uses the normal feature route and native chart inspection.
+  `event_details:true` explicitly widens access to the bounded
+  `review-event-detail` query for complete paged visible event kinds and
+  original typed records, restricted to the selected scope and optional
+  exact day. Rows retain recorded provenance and local time; the ordinary
+  64 KiB result bound and 1–16 row page limit apply. A direct owner
+  `open-review-event` validates the fresh record owner/kind/id/day before
+  opening its native sheet. `event_associations:true` additionally needs
+  Health + Events and event details; returns aggregate measured sleep counts
+  and rounded minute means for logged/unlogged days of one selected kind, or
+  insufficient observations. The minimum is two measured days per group;
+  no raw sleep rows are added and no causal inference is made.
+  The `review-contributions` view node composes independently authorized
+  ReviewSections outputs in an ExtensionPage for a selected period. It
+  requires the explicitly granted event detail capability, allows one mount
+  per accepted output, and cannot occur in ReviewSections. Native rendering
+  owns the child scope, accepted tickets and action lifetimes; the parent
+  script never receives child output and sample previews never run providers.
   Schema 43 records the body detail contract; increasing Review history,
   adding sections or enabling either detail flag requires a fresh grant.
 - **Read-only public source tasks.** Declare up to four `source_tasks`

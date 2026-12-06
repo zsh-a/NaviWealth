@@ -1,4 +1,5 @@
 import { body } from "./body";
+import { events } from "./events";
 import { breakdown } from "./finance-breakdown";
 import { breakdownAction, utilityTarget } from "./finance-target";
 import { payload } from "./interaction";
@@ -31,6 +32,12 @@ export function handle(request: NaviExtension.Invocation): NaviExtension.Invocat
   if (feature?.route === "body" || feature?.route === "body-trends") {
     return body(api, slot, feature.route, feature.selection);
   }
+  if (feature?.route === "events") {
+    return events(api, slot, { route: "events", selection: feature.selection });
+  }
+  if (feature?.route === "event-records" || feature?.route === "event-association") {
+    return events(api, slot, feature);
+  }
   const selection = selected(api.state, feature?.selection);
   const event = api.event;
   if (event?.type === "action") {
@@ -49,9 +56,6 @@ export function handle(request: NaviExtension.Invocation): NaviExtension.Invocat
         area: event.id === "open-notes" ? "notes" : "reading",
         selection,
       });
-    }
-    if (event.id === "open-native" && feature?.route === "events") {
-      return command({ type: "open-review", area: feature.route, selection });
     }
     const data = payload(event);
     if (
@@ -75,24 +79,6 @@ export function handle(request: NaviExtension.Invocation): NaviExtension.Invocat
         return command({ type: "open-review-finance", selection, target });
       }
     }
-    if (
-      event.id.startsWith("event-page-") &&
-      feature?.route === "events" &&
-      typeof data.page === "number"
-    ) {
-      const state: NaviExtension.State = { ...api.state, "event-page": data.page };
-      delete state["event-owner"];
-      delete state["event-kind"];
-      return query(selection, state);
-    }
-    if (
-      event.id.startsWith("event-select-") &&
-      feature?.route === "events" &&
-      typeof data.owner === "string" &&
-      typeof data.kind === "string"
-    ) {
-      return query(selection, { ...api.state, "event-owner": data.owner, "event-kind": data.kind });
-    }
   }
   if (event?.type === "query-result" && event.id === "review" && event.query === "review-summary") {
     if (!matches(selection, event.value.selection)) {
@@ -106,7 +92,6 @@ export function handle(request: NaviExtension.Invocation): NaviExtension.Invocat
             summary: event.value,
             today: api.today,
             route: feature?.route ?? null,
-            state: api.state,
           }),
         },
       ],

@@ -706,6 +706,9 @@ fn run(
         .check_interaction(event)
         .map_err(ExtError::InvalidOutput)?;
     outputs
+        .check_view_context(&inputs)
+        .map_err(ExtError::InvalidOutput)?;
+    outputs
         .check_control_bindings(&inputs)
         .map_err(ExtError::InvalidOutput)?;
     if let Some(effect) = &outputs.effect {
@@ -1282,6 +1285,50 @@ mod tests {
         io::Txn,
         view::{Slot, View},
     };
+
+    #[test]
+    fn review_contributions_mount_samples_are_inert_and_runtime_scope_checked() {
+        let wire = serde_json::json!({
+            "manifest":{"id":"mount","name":"Mount","version":"1","api":"2","slots":["extension-page"],"page_tab":"assets","permissions":["read-review"],"inputs":{"review":{"sections":["events"],"max_back":4,"event_details":true}}},
+            "script":"function handle({slot}) {return {views:[{slot,view:{type:'review-contributions',selection:{period:'week',back:0,currency:'CNY'}}}]};}",
+            "samples":[{"slot":"extension-page","inputs":{"today":"2026-12-05","scope":{"type":"page"},"storage":{}},"expected":{"views":[{"slot":"extension-page","view":{"type":"review-contributions","selection":{"period":"week","back":0,"currency":"CNY"}}}]}}]
+        });
+        let pkg = Package::parse(wire.to_string().as_bytes()).unwrap();
+        let mut invalid = wire.clone();
+        invalid["samples"][0]["inputs"]["scope"] = serde_json::json!({"type":"tab","tab":"assets"});
+        assert!(Package::parse(invalid.to_string().as_bytes()).is_err());
+        let host = Host::start(Limits::default());
+        let preview = host.check(pkg.clone()).wait().unwrap().unwrap();
+        assert_eq!(preview.previews(), &[pkg.samples[0].expected.clone()]);
+        host.activate(pkg).wait().unwrap().unwrap();
+        let grants = [Permission::ReadReview];
+        let inputs = Inputs {
+            today: "2026-12-05".into(),
+            scope: Scope::Page,
+            ..Default::default()
+        };
+        let output = host
+            .run_scoped("mount", Slot::ExtensionPage, inputs.clone(), &grants, &[])
+            .wait()
+            .unwrap()
+            .unwrap();
+        assert!(matches!(
+            output.views[0].view,
+            View::ReviewContributions { .. }
+        ));
+        let invalid = Inputs {
+            scope: Scope::Tab {
+                tab: crate::PageTab::Assets,
+            },
+            ..inputs
+        };
+        assert!(matches!(
+            host.run_scoped("mount", Slot::ExtensionPage, invalid, &grants, &[])
+                .wait()
+                .unwrap(),
+            Err(ExtError::InvalidOutput(_))
+        ));
+    }
 
     #[test]
     fn full_review_projection_runs_under_existing_sandbox_limits() {

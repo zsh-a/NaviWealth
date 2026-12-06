@@ -496,6 +496,11 @@ category identities, holdings and selected income/spending/bookkeeping record pr
 updating from summary-only requires fresh authorization. `health_details:true`
 separately discloses up to 90 days of date-specific weights and body-fat
 estimates, weight goal, and Garmin measurement counts and sync status.
+`event_details:true` discloses complete paged visible event kinds, original
+record values, dated times, recorded labels and exact record identities.
+`event_associations:true` additionally requires both Events and Health and
+authorizes native selected-period sleep comparisons for a chosen event.
+Each expansion requires fresh owner authorization.
 
 Same-package Finance, Body and Events routes receive the exact selection.
 Finance displays category comparisons and monthly cash flow, with source/use
@@ -536,9 +541,23 @@ prior coverage, connection status, progress and typed failure. No query sends
 network requests. `open-review-body` validates a current owner action for
 native weight detail, goal/profile/connection settings and exact supported
 current+prior Garmin sync. The provider needs no separate native Body page.
-The `open-review` command retains native recovery, advanced Events, notes
-and AI reading at the same selection. Other extensions' Review contributions
-and fact-filled consent-bound reading remain native.
+Events uses `review-event-detail` to page all visible kinds and the exact
+records for a selected owner/kind, optionally filtered to a selected day.
+Weekly/monthly aggregations retain the native value semantics; actual record
+rows retain the original typed value and recorded labels. Direct
+`open-review-event` validates the current owner, kind, identity, day, grant
+and action lease before opening the native saved-record sheet. The native
+association calculation compares measured sleep only on days with and without
+the selected event log. Each group needs at least two measured days; missing
+logs are not evidence of event absence, and the result is not causal.
+Other extensions' Review contributions mount through the typed
+`review-contributions` node (once per ExtensionPage). The host uses the
+selection's calendar dates, independently evaluates each provider's existing
+grants and owns its actions. The parent does not receive child outputs; preview
+is inert and nested composition is rejected. The child mount expires with the
+parent's accepted view, current grants and visible scope.
+The `open-review` command retains native recovery, notes and fact-filled
+consent-bound AI reading at the same selection.
 Back returns to the extension detail and overview with the selection intact.
 The extension is installable/selectable; native Review remains the default
 and recovery provider until full feature coverage and device acceptance.
@@ -562,12 +581,13 @@ not delivery order and does not authorize additional product features.
 | Conversation integration | Feature tools, structured proposal intents and optional feature-specific AI tasks | Shared conversation, memory, consent, configured providers, bounded assistant execution and native confirmation |
 | Extensions and system | Package configuration and extension-specific pages | Native shell owns global settings, permission review, package manager, device/credential forms, backup/restore and emergency fallback |
 
-The two bundled proofs on the API 2 branch, `budget-spending` and
-`asset-overview`, validate full-tab ownership and the native effect boundary.
-They are selectable partial alternatives, not yet feature-complete replacements
-for Review or Assets. Their package source and tests are the current examples;
-the installable health overview exercises date-scoped health queries and
-weight proposals. All eleven package installers use the same SDK and validation.
+The initial API 2 proofs, `budget-spending` and `asset-overview`, validate
+full-tab ownership and the native effect boundary. The dedicated
+`review-overview` now owns the Finance, Body and Events chapters, while
+`records-overview` demonstrates the independent Records provider. These
+remain selectable until their full feature and device gates pass. The
+installable health overview exercises date-scoped health queries and weight
+proposals. All nineteen package installers use the same SDK and validation.
 Further migrations must close actual capability gaps through the shared
 platform rather than obtain private access to app internals.
 

@@ -2,7 +2,7 @@
   "manifest": {
     "id": "review-overview",
     "name": "回顾总览",
-    "version": "1.3.0",
+    "version": "1.4.0",
     "api": "2",
     "slots": [
       "extension-page"
@@ -21,7 +21,9 @@
           "notes"
         ],
         "finance_details": true,
-        "health_details": true
+        "health_details": true,
+        "event_details": true,
+        "event_associations": true
       }
     },
     "routes": [
@@ -69,6 +71,29 @@
           "period": "text",
           "back": "integer",
           "currency": "text"
+        }
+      },
+      {
+        "id": "event-records",
+        "title": "事件记录",
+        "params": {
+          "period": "text",
+          "back": "integer",
+          "currency": "text",
+          "owner": "text",
+          "kind": "text",
+          "day": "text"
+        }
+      },
+      {
+        "id": "event-association",
+        "title": "事件与睡眠",
+        "params": {
+          "period": "text",
+          "back": "integer",
+          "currency": "text",
+          "owner": "text",
+          "kind": "text"
         }
       }
     ]
@@ -2193,425 +2218,6 @@
         "today": "2026-12-05",
         "scope": {
           "type": "feature",
-          "route": "events",
-          "params": {
-            "period": "week",
-            "back": 1,
-            "currency": "CNY"
-          }
-        },
-        "storage": {},
-        "state": {
-          "period-selection": "week-1",
-          "currency": "CNY"
-        }
-      },
-      "event": {
-        "type": "query-result",
-        "id": "review",
-        "query": "review-summary",
-        "value": {
-          "selection": {
-            "period": "week",
-            "back": 1,
-            "currency": "CNY"
-          },
-          "current": {
-            "from": "2026-11-23",
-            "to": "2026-11-29"
-          },
-          "previous": {
-            "from": "2026-11-16",
-            "to": "2026-11-22"
-          },
-          "previous_full": {
-            "from": "2026-11-16",
-            "to": "2026-11-22"
-          },
-          "finance": {
-            "spending": {
-              "current_minor": "123456",
-              "current_records": 2,
-              "previous_minor": "100000",
-              "previous_records": 1,
-              "category_count": 2,
-              "categories": [
-                {
-                  "name": "餐饮",
-                  "current_minor": "100000",
-                  "previous_minor": "100000",
-                  "account": "支出:餐饮"
-                },
-                {
-                  "name": "交通",
-                  "current_minor": "23456",
-                  "previous_minor": "0",
-                  "account": "支出:交通"
-                }
-              ]
-            },
-            "income": {
-              "current_minor": "500000",
-              "current_records": 1,
-              "previous_minor": "440000",
-              "previous_records": 1,
-              "category_count": 1,
-              "categories": [
-                {
-                  "name": "工资",
-                  "current_minor": "500000",
-                  "previous_minor": "440000",
-                  "account": "收入:工资"
-                }
-              ]
-            },
-            "budget_minor": null,
-            "net_worth": {
-              "status": "complete",
-              "start_minor": "10000000",
-              "end_minor": "10100000",
-              "change_minor": "100000",
-              "contributions": {
-                "income_minor": "500000",
-                "spending_minor": "-123456",
-                "investment_minor": "1000",
-                "openings_minor": "0",
-                "adjustments_minor": "-277544",
-                "exchange_minor": "0"
-              }
-            },
-            "cash_flow": null
-          },
-          "health": {
-            "current": {
-              "logged_days": 2,
-              "average": {
-                "kcal": 1500,
-                "protein_g": 90,
-                "carbs_g": 180,
-                "fat_g": 50
-              },
-              "weight_days": 2,
-              "weight_change_kg": -0.5,
-              "recovery": {
-                "measured_days": 2,
-                "sleep_seconds": 25200,
-                "sleep_score": 80,
-                "resting_hr": 60,
-                "hrv_ms": 42,
-                "body_battery_high": 75,
-                "steps": 8000,
-                "stress_avg": 20,
-                "burned_kcal": 2200,
-                "burned_days": 2
-              }
-            },
-            "previous": {
-              "logged_days": 1,
-              "average": {
-                "kcal": 1000,
-                "protein_g": 60,
-                "carbs_g": 120,
-                "fat_g": 40
-              },
-              "weight_days": 1,
-              "weight_change_kg": null,
-              "recovery": {
-                "measured_days": 1,
-                "sleep_seconds": 21600,
-                "sleep_score": 72,
-                "resting_hr": 63,
-                "hrv_ms": 37,
-                "body_battery_high": 62,
-                "steps": 6500,
-                "stress_avg": 24,
-                "burned_kcal": 2050,
-                "burned_days": 1
-              }
-            },
-            "daily": [
-              {
-                "day": "2026-11-23",
-                "kcal": 1400,
-                "weight_kg": 70.5
-              },
-              {
-                "day": "2026-11-24",
-                "kcal": null,
-                "weight_kg": null
-              },
-              {
-                "day": "2026-11-25",
-                "kcal": null,
-                "weight_kg": null
-              },
-              {
-                "day": "2026-11-26",
-                "kcal": 1600,
-                "weight_kg": 70
-              },
-              {
-                "day": "2026-11-27",
-                "kcal": null,
-                "weight_kg": null
-              },
-              {
-                "day": "2026-11-28",
-                "kcal": null,
-                "weight_kg": null
-              },
-              {
-                "day": "2026-11-29",
-                "kcal": null,
-                "weight_kg": null
-              }
-            ],
-            "garmin_connected": true,
-            "garmin_covered": true,
-            "goal_kcal": 1800
-          },
-          "events": {
-            "total": 1,
-            "items": [
-              {
-                "owner": "events",
-                "kind": "walk",
-                "name": "散步",
-                "unit": "天",
-                "current": "2",
-                "previous": "1",
-                "owner_name": "通用事件",
-                "daily": [
-                  "1",
-                  "0",
-                  "0",
-                  "1",
-                  "0",
-                  "0",
-                  "0"
-                ]
-              }
-            ]
-          },
-          "notes": {
-            "items": [
-              {
-                "day": "2026-11-24",
-                "text": "晚饭后散步十分钟。"
-              }
-            ]
-          }
-        }
-      },
-      "expected": {
-        "views": [
-          {
-            "slot": "extension-page",
-            "view": {
-              "type": "stack",
-              "children": [
-                {
-                  "title": "回顾期间",
-                  "type": "card",
-                  "children": [
-                    {
-                      "control": {
-                        "key": "period-selection",
-                        "binding": "state",
-                        "label": "期间",
-                        "value": "week-1",
-                        "spec": {
-                          "type": "chips",
-                          "options": [
-                            {
-                              "value": "week-0",
-                              "label": "本周"
-                            },
-                            {
-                              "value": "week-1",
-                              "label": "上周"
-                            },
-                            {
-                              "value": "month-1",
-                              "label": "上月"
-                            }
-                          ]
-                        }
-                      },
-                      "type": "control"
-                    },
-                    {
-                      "text": "上周 · 2026-11-23 — 2026-11-29",
-                      "type": "text"
-                    },
-                    {
-                      "label": "较早一期",
-                      "action": "older",
-                      "type": "button"
-                    },
-                    {
-                      "label": "较近一期",
-                      "action": "newer",
-                      "type": "button"
-                    },
-                    {
-                      "control": {
-                        "key": "currency",
-                        "binding": "state",
-                        "label": "金额币种",
-                        "value": "CNY",
-                        "spec": {
-                          "type": "chips",
-                          "options": [
-                            {
-                              "value": "CNY",
-                              "label": "CNY"
-                            },
-                            {
-                              "value": "HKD",
-                              "label": "HKD"
-                            },
-                            {
-                              "value": "USD",
-                              "label": "USD"
-                            }
-                          ]
-                        }
-                      },
-                      "type": "control"
-                    }
-                  ]
-                },
-                {
-                  "text": "前期完整区间：2026-11-16 — 2026-11-22",
-                  "type": "text"
-                },
-                {
-                  "title": "事件类型",
-                  "type": "card",
-                  "children": [
-                    {
-                      "text": "1 个类型",
-                      "type": "text"
-                    },
-                    {
-                      "items": [
-                        {
-                          "title": "散步",
-                          "value": "2 天",
-                          "sub": "通用事件"
-                        }
-                      ],
-                      "type": "list"
-                    },
-                    {
-                      "label": "已选 · 散步",
-                      "action": "event-select-0",
-                      "payload": {
-                        "owner": "events",
-                        "kind": "walk"
-                      },
-                      "type": "button"
-                    }
-                  ]
-                },
-                {
-                  "title": "散步",
-                  "type": "card",
-                  "children": [
-                    {
-                      "text": "通用事件",
-                      "type": "text"
-                    },
-                    {
-                      "text": "天",
-                      "type": "text"
-                    },
-                    {
-                      "value": "2 天",
-                      "caption": "本期",
-                      "type": "metric"
-                    },
-                    {
-                      "text": "前期 1 天",
-                      "type": "text"
-                    },
-                    {
-                      "label": "每日事件计数",
-                      "unit": "天",
-                      "points": [
-                        {
-                          "day": "2026-11-23",
-                          "value": 1
-                        },
-                        {
-                          "day": "2026-11-24",
-                          "value": 0
-                        },
-                        {
-                          "day": "2026-11-25",
-                          "value": 0
-                        },
-                        {
-                          "day": "2026-11-26",
-                          "value": 1
-                        },
-                        {
-                          "day": "2026-11-27",
-                          "value": 0
-                        },
-                        {
-                          "day": "2026-11-28",
-                          "value": 0
-                        },
-                        {
-                          "day": "2026-11-29",
-                          "value": 0
-                        }
-                      ],
-                      "type": "sparkline"
-                    },
-                    {
-                      "type": "stack",
-                      "children": [
-                        {
-                          "items": [
-                            {
-                              "title": "2026-11-23",
-                              "value": "1 天"
-                            },
-                            {
-                              "title": "2026-11-26",
-                              "value": "1 天"
-                            }
-                          ],
-                          "type": "list"
-                        },
-                        {
-                          "text": "其余日期计数为 0。",
-                          "type": "text"
-                        }
-                      ]
-                    }
-                  ]
-                },
-                {
-                  "label": "打开原生事件与扩展 · 详细记录及关联",
-                  "action": "open-native",
-                  "type": "button"
-                }
-              ]
-            }
-          }
-        ]
-      }
-    },
-    {
-      "slot": "extension-page",
-      "inputs": {
-        "today": "2026-12-05",
-        "scope": {
-          "type": "feature",
           "route": "body-trends",
           "params": {
             "period": "month",
@@ -3955,23 +3561,25 @@
         "today": "2026-12-05",
         "scope": {
           "type": "feature",
-          "route": "finance-breakdown",
+          "route": "events",
           "params": {
             "period": "month",
             "back": 1,
-            "currency": "CNY",
-            "kind": "spending-categories"
+            "currency": "CNY"
           }
         },
         "storage": {},
         "state": {
-          "offset": 0
+          "period-selection": "month-1",
+          "currency": "CNY",
+          "offset": 0,
+          "event-page-selection": "month-1:CNY"
         }
       },
       "event": {
         "type": "query-result",
-        "id": "finance-detail",
-        "query": "review-finance-detail",
+        "id": "event-detail",
+        "query": "review-event-detail",
         "value": {
           "selection": {
             "period": "month",
@@ -3990,86 +3598,401 @@
             "from": "2026-10-01",
             "to": "2026-10-31"
           },
-          "kind": "spending-categories",
-          "status": "complete",
-          "page": {
-            "offset": 0,
-            "limit": 8,
-            "total": 9,
-            "items": [
-              {
-                "type": "category",
-                "account": "支出:抵消记录",
-                "name": "抵消记录",
-                "current_minor": "0",
-                "previous_minor": "0",
-                "current_present": true,
-                "previous_present": false
-              },
-              {
-                "type": "category",
-                "account": "支出:仅前期",
-                "name": "仅前期",
-                "current_minor": "0",
-                "previous_minor": "199",
-                "current_present": false,
-                "previous_present": true
-              },
-              {
-                "type": "category",
-                "account": "支出:分类1",
-                "name": "分类1",
-                "current_minor": "1000",
-                "previous_minor": "0",
-                "current_present": true,
-                "previous_present": false
-              },
-              {
-                "type": "category",
-                "account": "支出:分类2",
-                "name": "分类2",
-                "current_minor": "1010",
-                "previous_minor": "0",
-                "current_present": true,
-                "previous_present": false
-              },
-              {
-                "type": "category",
-                "account": "支出:分类3",
-                "name": "分类3",
-                "current_minor": "1020",
-                "previous_minor": "0",
-                "current_present": true,
-                "previous_present": false
-              },
-              {
-                "type": "category",
-                "account": "支出:分类4",
-                "name": "分类4",
-                "current_minor": "1030",
-                "previous_minor": "0",
-                "current_present": true,
-                "previous_present": false
-              },
-              {
-                "type": "category",
-                "account": "支出:分类5",
-                "name": "分类5",
-                "current_minor": "1040",
-                "previous_minor": "0",
-                "current_present": true,
-                "previous_present": false
-              },
-              {
-                "type": "category",
-                "account": "支出:分类6",
-                "name": "分类6",
-                "current_minor": "1050",
-                "previous_minor": "0",
-                "current_present": true,
-                "previous_present": false
-              }
-            ]
+          "detail": {
+            "type": "kinds",
+            "page": {
+              "offset": 0,
+              "limit": 8,
+              "total": 9,
+              "items": [
+                {
+                  "event": {
+                    "owner": "events",
+                    "kind": "coffee",
+                    "owner_name": "通用事件",
+                    "name": "咖啡",
+                    "unit": "杯",
+                    "current": "3",
+                    "previous": "1",
+                    "daily": [
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "2",
+                      "0",
+                      "0",
+                      "1",
+                      "0",
+                      "0",
+                      "0"
+                    ]
+                  },
+                  "value": {
+                    "type": "quantity",
+                    "unit": "杯",
+                    "step": 1
+                  },
+                  "pinned": true,
+                  "archived": false
+                },
+                {
+                  "event": {
+                    "owner": "provider-a",
+                    "kind": "event-1",
+                    "owner_name": "其他事件包",
+                    "name": "习惯1",
+                    "unit": "次",
+                    "current": "0",
+                    "previous": "0",
+                    "daily": [
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0"
+                    ]
+                  },
+                  "value": {
+                    "type": "occurrence"
+                  },
+                  "pinned": true,
+                  "archived": false
+                },
+                {
+                  "event": {
+                    "owner": "provider-a",
+                    "kind": "event-2",
+                    "owner_name": "其他事件包",
+                    "name": "习惯2",
+                    "unit": "次",
+                    "current": "0",
+                    "previous": "0",
+                    "daily": [
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0"
+                    ]
+                  },
+                  "value": {
+                    "type": "occurrence"
+                  },
+                  "pinned": true,
+                  "archived": false
+                },
+                {
+                  "event": {
+                    "owner": "provider-a",
+                    "kind": "event-3",
+                    "owner_name": "其他事件包",
+                    "name": "习惯3",
+                    "unit": "次",
+                    "current": "0",
+                    "previous": "0",
+                    "daily": [
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0"
+                    ]
+                  },
+                  "value": {
+                    "type": "occurrence"
+                  },
+                  "pinned": true,
+                  "archived": false
+                },
+                {
+                  "event": {
+                    "owner": "provider-a",
+                    "kind": "event-4",
+                    "owner_name": "其他事件包",
+                    "name": "习惯4",
+                    "unit": "次",
+                    "current": "0",
+                    "previous": "0",
+                    "daily": [
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0"
+                    ]
+                  },
+                  "value": {
+                    "type": "occurrence"
+                  },
+                  "pinned": true,
+                  "archived": false
+                },
+                {
+                  "event": {
+                    "owner": "provider-a",
+                    "kind": "event-5",
+                    "owner_name": "其他事件包",
+                    "name": "习惯5",
+                    "unit": "次",
+                    "current": "0",
+                    "previous": "0",
+                    "daily": [
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0"
+                    ]
+                  },
+                  "value": {
+                    "type": "occurrence"
+                  },
+                  "pinned": true,
+                  "archived": false
+                },
+                {
+                  "event": {
+                    "owner": "provider-a",
+                    "kind": "event-6",
+                    "owner_name": "其他事件包",
+                    "name": "习惯6",
+                    "unit": "次",
+                    "current": "0",
+                    "previous": "0",
+                    "daily": [
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0"
+                    ]
+                  },
+                  "value": {
+                    "type": "occurrence"
+                  },
+                  "pinned": true,
+                  "archived": false
+                },
+                {
+                  "event": {
+                    "owner": "provider-a",
+                    "kind": "event-7",
+                    "owner_name": "其他事件包",
+                    "name": "习惯7",
+                    "unit": "次",
+                    "current": "0",
+                    "previous": "0",
+                    "daily": [
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0"
+                    ]
+                  },
+                  "value": {
+                    "type": "occurrence"
+                  },
+                  "pinned": true,
+                  "archived": false
+                }
+              ]
+            }
           }
         }
       },
@@ -4081,29 +4004,299 @@
               "type": "stack",
               "children": [
                 {
-                  "title": "支出分类",
+                  "title": "回顾期间",
                   "type": "card",
                   "children": [
+                    {
+                      "control": {
+                        "key": "period-selection",
+                        "binding": "state",
+                        "label": "期间",
+                        "value": "month-1",
+                        "spec": {
+                          "type": "chips",
+                          "options": [
+                            {
+                              "value": "week-0",
+                              "label": "本周"
+                            },
+                            {
+                              "value": "week-1",
+                              "label": "上周"
+                            },
+                            {
+                              "value": "month-1",
+                              "label": "上月"
+                            }
+                          ]
+                        }
+                      },
+                      "type": "control"
+                    },
                     {
                       "text": "上月 · 2026-11-01 — 2026-11-30",
                       "type": "text"
                     },
                     {
-                      "type": "stack",
-                      "children": [
-                        {
-                          "text": "金额币种 CNY · 对比期间 2026-10-01 — 2026-10-31",
-                          "type": "text"
-                        },
-                        {
-                          "text": "— 表示该期没有记录；0.00 是实际记录净额为零。",
-                          "type": "text"
-                        }
-                      ]
+                      "label": "较早一期",
+                      "action": "older",
+                      "type": "button"
                     },
                     {
-                      "text": "第 1–8 / 共 9 项",
+                      "label": "较近一期",
+                      "action": "newer",
+                      "type": "button"
+                    },
+                    {
+                      "control": {
+                        "key": "currency",
+                        "binding": "state",
+                        "label": "金额币种",
+                        "value": "CNY",
+                        "spec": {
+                          "type": "chips",
+                          "options": [
+                            {
+                              "value": "CNY",
+                              "label": "CNY"
+                            },
+                            {
+                              "value": "HKD",
+                              "label": "HKD"
+                            },
+                            {
+                              "value": "USD",
+                              "label": "USD"
+                            }
+                          ]
+                        }
+                      },
+                      "type": "control"
+                    }
+                  ]
+                },
+                {
+                  "text": "前期完整区间：2026-10-01 — 2026-10-31",
+                  "type": "text"
+                },
+                {
+                  "title": "事件类型",
+                  "type": "card",
+                  "children": [
+                    {
+                      "text": "第 1–8 / 共 9 个类型",
                       "type": "text"
+                    },
+                    {
+                      "items": [
+                        {
+                          "title": "咖啡",
+                          "value": "3 杯",
+                          "sub": "通用事件"
+                        },
+                        {
+                          "title": "习惯1",
+                          "value": "0 次",
+                          "sub": "其他事件包"
+                        },
+                        {
+                          "title": "习惯2",
+                          "value": "0 次",
+                          "sub": "其他事件包"
+                        },
+                        {
+                          "title": "习惯3",
+                          "value": "0 次",
+                          "sub": "其他事件包"
+                        },
+                        {
+                          "title": "习惯4",
+                          "value": "0 次",
+                          "sub": "其他事件包"
+                        },
+                        {
+                          "title": "习惯5",
+                          "value": "0 次",
+                          "sub": "其他事件包"
+                        },
+                        {
+                          "title": "习惯6",
+                          "value": "0 次",
+                          "sub": "其他事件包"
+                        },
+                        {
+                          "title": "习惯7",
+                          "value": "0 次",
+                          "sub": "其他事件包"
+                        }
+                      ],
+                      "type": "list"
+                    },
+                    {
+                      "label": "已选 · 咖啡 · 通用事件",
+                      "action": "event-select-0",
+                      "payload": {
+                        "owner": "events",
+                        "kind": "coffee"
+                      },
+                      "type": "button"
+                    },
+                    {
+                      "label": "查看 · 习惯1 · 其他事件包",
+                      "action": "event-select-1",
+                      "payload": {
+                        "owner": "provider-a",
+                        "kind": "event-1"
+                      },
+                      "type": "button"
+                    },
+                    {
+                      "label": "查看 · 习惯2 · 其他事件包",
+                      "action": "event-select-2",
+                      "payload": {
+                        "owner": "provider-a",
+                        "kind": "event-2"
+                      },
+                      "type": "button"
+                    },
+                    {
+                      "label": "查看 · 习惯3 · 其他事件包",
+                      "action": "event-select-3",
+                      "payload": {
+                        "owner": "provider-a",
+                        "kind": "event-3"
+                      },
+                      "type": "button"
+                    },
+                    {
+                      "label": "查看 · 习惯4 · 其他事件包",
+                      "action": "event-select-4",
+                      "payload": {
+                        "owner": "provider-a",
+                        "kind": "event-4"
+                      },
+                      "type": "button"
+                    },
+                    {
+                      "label": "查看 · 习惯5 · 其他事件包",
+                      "action": "event-select-5",
+                      "payload": {
+                        "owner": "provider-a",
+                        "kind": "event-5"
+                      },
+                      "type": "button"
+                    },
+                    {
+                      "label": "查看 · 习惯6 · 其他事件包",
+                      "action": "event-select-6",
+                      "payload": {
+                        "owner": "provider-a",
+                        "kind": "event-6"
+                      },
+                      "type": "button"
+                    },
+                    {
+                      "label": "查看 · 习惯7 · 其他事件包",
+                      "action": "event-select-7",
+                      "payload": {
+                        "owner": "provider-a",
+                        "kind": "event-7"
+                      },
+                      "type": "button"
+                    },
+                    {
+                      "label": "下一页事件",
+                      "action": "event-page-next",
+                      "payload": {
+                        "offset": 8
+                      },
+                      "type": "button"
+                    }
+                  ]
+                },
+                {
+                  "title": "咖啡",
+                  "type": "card",
+                  "children": [
+                    {
+                      "text": "通用事件",
+                      "type": "text"
+                    },
+                    {
+                      "text": "已固定",
+                      "type": "text"
+                    },
+                    {
+                      "text": "杯",
+                      "type": "text"
+                    },
+                    {
+                      "value": "3 杯",
+                      "caption": "本期",
+                      "type": "metric"
+                    },
+                    {
+                      "text": "前期 1 杯",
+                      "type": "text"
+                    },
+                    {
+                      "label": "月度事件分布",
+                      "unit": "杯",
+                      "start": "2026-11-01",
+                      "values": [
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        2,
+                        0,
+                        0,
+                        1,
+                        0,
+                        0,
+                        0
+                      ],
+                      "max": 2,
+                      "day_actions": [
+                        {
+                          "day": "2026-11-24",
+                          "action": "event-day-2026-11-24",
+                          "payload": {
+                            "owner": "events",
+                            "kind": "coffee",
+                            "day": "2026-11-24"
+                          }
+                        },
+                        {
+                          "day": "2026-11-27",
+                          "action": "event-day-2026-11-27",
+                          "payload": {
+                            "owner": "events",
+                            "kind": "coffee",
+                            "day": "2026-11-27"
+                          }
+                        }
+                      ],
+                      "type": "calendar-heatmap"
                     },
                     {
                       "type": "stack",
@@ -4111,113 +4304,202 @@
                         {
                           "items": [
                             {
-                              "title": "抵消记录",
-                              "value": "CNY 0.00",
-                              "sub": "前期 —"
+                              "title": "2026-11-24",
+                              "value": "2 杯"
                             },
                             {
-                              "title": "仅前期",
-                              "value": "—",
-                              "sub": "前期 CNY 1.99"
-                            },
-                            {
-                              "title": "分类1",
-                              "value": "CNY 10.00",
-                              "sub": "前期 —"
-                            },
-                            {
-                              "title": "分类2",
-                              "value": "CNY 10.10",
-                              "sub": "前期 —"
-                            },
-                            {
-                              "title": "分类3",
-                              "value": "CNY 10.20",
-                              "sub": "前期 —"
-                            },
-                            {
-                              "title": "分类4",
-                              "value": "CNY 10.30",
-                              "sub": "前期 —"
-                            },
-                            {
-                              "title": "分类5",
-                              "value": "CNY 10.40",
-                              "sub": "前期 —"
-                            },
-                            {
-                              "title": "分类6",
-                              "value": "CNY 10.50",
-                              "sub": "前期 —"
+                              "title": "2026-11-27",
+                              "value": "1 杯"
                             }
                           ],
                           "type": "list"
                         },
                         {
-                          "label": "查看分类 · 抵消记录",
-                          "action": "category-spend-0",
-                          "payload": {
-                            "account": "支出:抵消记录"
-                          },
-                          "type": "button"
-                        },
-                        {
-                          "label": "查看分类 · 分类1",
-                          "action": "category-spend-2",
-                          "payload": {
-                            "account": "支出:分类1"
-                          },
-                          "type": "button"
-                        },
-                        {
-                          "label": "查看分类 · 分类2",
-                          "action": "category-spend-3",
-                          "payload": {
-                            "account": "支出:分类2"
-                          },
-                          "type": "button"
-                        },
-                        {
-                          "label": "查看分类 · 分类3",
-                          "action": "category-spend-4",
-                          "payload": {
-                            "account": "支出:分类3"
-                          },
-                          "type": "button"
-                        },
-                        {
-                          "label": "查看分类 · 分类4",
-                          "action": "category-spend-5",
-                          "payload": {
-                            "account": "支出:分类4"
-                          },
-                          "type": "button"
-                        },
-                        {
-                          "label": "查看分类 · 分类5",
-                          "action": "category-spend-6",
-                          "payload": {
-                            "account": "支出:分类5"
-                          },
-                          "type": "button"
-                        },
-                        {
-                          "label": "查看分类 · 分类6",
-                          "action": "category-spend-7",
-                          "payload": {
-                            "account": "支出:分类6"
-                          },
-                          "type": "button"
-                        },
-                        {
-                          "label": "下一页",
-                          "action": "finance-next",
-                          "payload": {
-                            "offset": 8
-                          },
-                          "type": "button"
+                          "text": "其余日期没有该事件的记录。",
+                          "type": "text"
                         }
                       ]
+                    },
+                    {
+                      "label": "查看本期全部记录",
+                      "action": "open-event-records",
+                      "payload": {
+                        "owner": "events",
+                        "kind": "coffee"
+                      },
+                      "type": "button"
+                    },
+                    {
+                      "label": "与睡眠记录关联",
+                      "action": "open-event-association",
+                      "payload": {
+                        "owner": "events",
+                        "kind": "coffee"
+                      },
+                      "type": "button"
+                    }
+                  ]
+                },
+                {
+                  "selection": {
+                    "period": "month",
+                    "back": 1,
+                    "currency": "CNY"
+                  },
+                  "type": "review-contributions"
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "slot": "extension-page",
+      "inputs": {
+        "today": "2026-12-05",
+        "scope": {
+          "type": "feature",
+          "route": "event-records",
+          "params": {
+            "period": "month",
+            "back": 1,
+            "currency": "CNY",
+            "owner": "events",
+            "kind": "coffee",
+            "day": "2026-11-24"
+          }
+        },
+        "storage": {},
+        "state": {
+          "period-selection": "month-1",
+          "currency": "CNY",
+          "offset": 0
+        }
+      },
+      "event": {
+        "type": "query-result",
+        "id": "event-detail",
+        "query": "review-event-detail",
+        "value": {
+          "selection": {
+            "period": "month",
+            "back": 1,
+            "currency": "CNY"
+          },
+          "current": {
+            "from": "2026-11-01",
+            "to": "2026-11-30"
+          },
+          "previous": {
+            "from": "2026-10-01",
+            "to": "2026-10-31"
+          },
+          "previous_full": {
+            "from": "2026-10-01",
+            "to": "2026-10-31"
+          },
+          "detail": {
+            "type": "records",
+            "event": {
+              "owner": "events",
+              "kind": "coffee"
+            },
+            "day": "2026-11-24",
+            "owner_name": "通用事件",
+            "name": "咖啡",
+            "value": {
+              "type": "quantity",
+              "unit": "杯",
+              "step": 1
+            },
+            "page": {
+              "offset": 0,
+              "limit": 8,
+              "total": 2,
+              "items": [
+                {
+                  "id": "00000000000000000000000000000001",
+                  "day": "2026-11-24",
+                  "time": "15:30:00",
+                  "owner_name": "原事件名称",
+                  "name": "咖啡记录",
+                  "value": {
+                    "type": "quantity",
+                    "value": 1
+                  }
+                },
+                {
+                  "id": "00000000000000000000000000000002",
+                  "day": "2026-11-24",
+                  "time": "08:30:00",
+                  "owner_name": "通用事件",
+                  "name": "咖啡",
+                  "value": {
+                    "type": "quantity",
+                    "value": 1
+                  }
+                }
+              ]
+            }
+          }
+        }
+      },
+      "expected": {
+        "views": [
+          {
+            "slot": "extension-page",
+            "view": {
+              "type": "stack",
+              "children": [
+                {
+                  "title": "咖啡",
+                  "type": "card",
+                  "children": [
+                    {
+                      "text": "通用事件",
+                      "type": "text"
+                    },
+                    {
+                      "text": "上月 · 2026-11-24",
+                      "type": "text"
+                    },
+                    {
+                      "text": "第 1–2 / 共 2 条记录",
+                      "type": "text"
+                    },
+                    {
+                      "items": [
+                        {
+                          "title": "2026-11-24 15:30:00",
+                          "sub": "原事件名称 · 咖啡记录",
+                          "value": "1 杯"
+                        },
+                        {
+                          "title": "2026-11-24 08:30:00",
+                          "sub": "通用事件 · 咖啡",
+                          "value": "1 杯"
+                        }
+                      ],
+                      "type": "list"
+                    },
+                    {
+                      "label": "查看 2026-11-24 15:30:00",
+                      "action": "open-event-record-0",
+                      "payload": {
+                        "id": "00000000000000000000000000000001",
+                        "day": "2026-11-24"
+                      },
+                      "type": "button"
+                    },
+                    {
+                      "label": "查看 2026-11-24 08:30:00",
+                      "action": "open-event-record-1",
+                      "payload": {
+                        "id": "00000000000000000000000000000002",
+                        "day": "2026-11-24"
+                      },
+                      "type": "button"
                     }
                   ]
                 }
@@ -4233,25 +4515,25 @@
         "today": "2026-12-05",
         "scope": {
           "type": "feature",
-          "route": "body-trends",
+          "route": "event-association",
           "params": {
             "period": "month",
             "back": 1,
-            "currency": "CNY"
+            "currency": "CNY",
+            "owner": "events",
+            "kind": "coffee"
           }
         },
         "storage": {},
         "state": {
           "period-selection": "month-1",
-          "currency": "CNY",
-          "chart-mode": "fat",
-          "fat-algorithm": 0
+          "currency": "CNY"
         }
       },
       "event": {
         "type": "query-result",
-        "id": "body-detail",
-        "query": "review-body-detail",
+        "id": "event-detail",
+        "query": "review-event-detail",
         "value": {
           "selection": {
             "period": "month",
@@ -4270,422 +4552,20 @@
             "from": "2026-10-01",
             "to": "2026-10-31"
           },
-          "days": 30,
-          "health": {
-            "current": {
+          "detail": {
+            "type": "sleep-association",
+            "event": {
+              "owner": "events",
+              "kind": "coffee"
+            },
+            "owner_name": "通用事件",
+            "name": "咖啡",
+            "observation": {
+              "status": "complete",
               "logged_days": 2,
-              "average": {
-                "kcal": 1500,
-                "protein_g": 90,
-                "carbs_g": 180,
-                "fat_g": 50
-              },
-              "weight_days": 3,
-              "weight_change_kg": -0.5,
-              "recovery": {
-                "measured_days": 2,
-                "sleep_seconds": 25200,
-                "sleep_score": 80,
-                "resting_hr": 60,
-                "hrv_ms": 42,
-                "body_battery_high": 75,
-                "steps": 8000,
-                "stress_avg": 20,
-                "burned_kcal": 2200,
-                "burned_days": 2
-              }
-            },
-            "previous": {
-              "logged_days": 1,
-              "average": {
-                "kcal": 1000,
-                "protein_g": 60,
-                "carbs_g": 120,
-                "fat_g": 40
-              },
-              "weight_days": 1,
-              "weight_change_kg": null,
-              "recovery": {
-                "measured_days": 1,
-                "sleep_seconds": 21600,
-                "sleep_score": 72,
-                "resting_hr": 63,
-                "hrv_ms": 37,
-                "body_battery_high": 62,
-                "steps": 6500,
-                "stress_avg": 24,
-                "burned_kcal": 2050,
-                "burned_days": 1
-              }
-            },
-            "daily": [
-              {
-                "day": "2026-11-01",
-                "kcal": null,
-                "weight_kg": null
-              },
-              {
-                "day": "2026-11-02",
-                "kcal": null,
-                "weight_kg": null
-              },
-              {
-                "day": "2026-11-03",
-                "kcal": null,
-                "weight_kg": null
-              },
-              {
-                "day": "2026-11-04",
-                "kcal": null,
-                "weight_kg": null
-              },
-              {
-                "day": "2026-11-05",
-                "kcal": null,
-                "weight_kg": null
-              },
-              {
-                "day": "2026-11-06",
-                "kcal": null,
-                "weight_kg": null
-              },
-              {
-                "day": "2026-11-07",
-                "kcal": null,
-                "weight_kg": null
-              },
-              {
-                "day": "2026-11-08",
-                "kcal": null,
-                "weight_kg": null
-              },
-              {
-                "day": "2026-11-09",
-                "kcal": null,
-                "weight_kg": null
-              },
-              {
-                "day": "2026-11-10",
-                "kcal": null,
-                "weight_kg": null
-              },
-              {
-                "day": "2026-11-11",
-                "kcal": null,
-                "weight_kg": null
-              },
-              {
-                "day": "2026-11-12",
-                "kcal": null,
-                "weight_kg": null
-              },
-              {
-                "day": "2026-11-13",
-                "kcal": null,
-                "weight_kg": null
-              },
-              {
-                "day": "2026-11-14",
-                "kcal": null,
-                "weight_kg": null
-              },
-              {
-                "day": "2026-11-15",
-                "kcal": null,
-                "weight_kg": null
-              },
-              {
-                "day": "2026-11-16",
-                "kcal": null,
-                "weight_kg": null
-              },
-              {
-                "day": "2026-11-17",
-                "kcal": null,
-                "weight_kg": null
-              },
-              {
-                "day": "2026-11-18",
-                "kcal": null,
-                "weight_kg": null
-              },
-              {
-                "day": "2026-11-19",
-                "kcal": null,
-                "weight_kg": null
-              },
-              {
-                "day": "2026-11-20",
-                "kcal": null,
-                "weight_kg": null
-              },
-              {
-                "day": "2026-11-21",
-                "kcal": null,
-                "weight_kg": null
-              },
-              {
-                "day": "2026-11-22",
-                "kcal": null,
-                "weight_kg": null
-              },
-              {
-                "day": "2026-11-23",
-                "kcal": null,
-                "weight_kg": null
-              },
-              {
-                "day": "2026-11-24",
-                "kcal": 1400,
-                "weight_kg": 70.5
-              },
-              {
-                "day": "2026-11-25",
-                "kcal": null,
-                "weight_kg": null
-              },
-              {
-                "day": "2026-11-26",
-                "kcal": null,
-                "weight_kg": null
-              },
-              {
-                "day": "2026-11-27",
-                "kcal": 1600,
-                "weight_kg": 70
-              },
-              {
-                "day": "2026-11-28",
-                "kcal": null,
-                "weight_kg": null
-              },
-              {
-                "day": "2026-11-29",
-                "kcal": null,
-                "weight_kg": 69.9
-              },
-              {
-                "day": "2026-11-30",
-                "kcal": null,
-                "weight_kg": null
-              }
-            ],
-            "garmin_connected": true,
-            "garmin_covered": true,
-            "goal_kcal": 1800
-          },
-          "trend": {
-            "from": "2026-11-01",
-            "to": "2026-11-30",
-            "latest": {
-              "day": "2026-11-29",
-              "kg": 69.9
-            },
-            "goal_kg": 68,
-            "change_kg": null,
-            "goal_delta_kg": 2.13333333333334,
-            "points": [
-              {
-                "day": "2026-11-01",
-                "kg": null,
-                "trend_kg": null
-              },
-              {
-                "day": "2026-11-02",
-                "kg": null,
-                "trend_kg": null
-              },
-              {
-                "day": "2026-11-03",
-                "kg": null,
-                "trend_kg": null
-              },
-              {
-                "day": "2026-11-04",
-                "kg": null,
-                "trend_kg": null
-              },
-              {
-                "day": "2026-11-05",
-                "kg": null,
-                "trend_kg": null
-              },
-              {
-                "day": "2026-11-06",
-                "kg": null,
-                "trend_kg": null
-              },
-              {
-                "day": "2026-11-07",
-                "kg": null,
-                "trend_kg": null
-              },
-              {
-                "day": "2026-11-08",
-                "kg": null,
-                "trend_kg": null
-              },
-              {
-                "day": "2026-11-09",
-                "kg": null,
-                "trend_kg": null
-              },
-              {
-                "day": "2026-11-10",
-                "kg": null,
-                "trend_kg": null
-              },
-              {
-                "day": "2026-11-11",
-                "kg": null,
-                "trend_kg": null
-              },
-              {
-                "day": "2026-11-12",
-                "kg": null,
-                "trend_kg": null
-              },
-              {
-                "day": "2026-11-13",
-                "kg": null,
-                "trend_kg": null
-              },
-              {
-                "day": "2026-11-14",
-                "kg": null,
-                "trend_kg": null
-              },
-              {
-                "day": "2026-11-15",
-                "kg": null,
-                "trend_kg": null
-              },
-              {
-                "day": "2026-11-16",
-                "kg": null,
-                "trend_kg": null
-              },
-              {
-                "day": "2026-11-17",
-                "kg": null,
-                "trend_kg": null
-              },
-              {
-                "day": "2026-11-18",
-                "kg": null,
-                "trend_kg": null
-              },
-              {
-                "day": "2026-11-19",
-                "kg": null,
-                "trend_kg": null
-              },
-              {
-                "day": "2026-11-20",
-                "kg": null,
-                "trend_kg": null
-              },
-              {
-                "day": "2026-11-21",
-                "kg": null,
-                "trend_kg": null
-              },
-              {
-                "day": "2026-11-22",
-                "kg": null,
-                "trend_kg": null
-              },
-              {
-                "day": "2026-11-23",
-                "kg": null,
-                "trend_kg": null
-              },
-              {
-                "day": "2026-11-24",
-                "kg": 70.5,
-                "trend_kg": null
-              },
-              {
-                "day": "2026-11-25",
-                "kg": null,
-                "trend_kg": null
-              },
-              {
-                "day": "2026-11-26",
-                "kg": null,
-                "trend_kg": null
-              },
-              {
-                "day": "2026-11-27",
-                "kg": 70,
-                "trend_kg": null
-              },
-              {
-                "day": "2026-11-28",
-                "kg": null,
-                "trend_kg": null
-              },
-              {
-                "day": "2026-11-29",
-                "kg": 69.9,
-                "trend_kg": 70.13333333333334
-              },
-              {
-                "day": "2026-11-30",
-                "kg": null,
-                "trend_kg": 70.13333333333334
-              }
-            ],
-            "fat": [
-              {
-                "day": "2026-11-24",
-                "algorithm": 0,
-                "label": "Segal",
-                "percent": 25
-              },
-              {
-                "day": "2026-11-27",
-                "algorithm": 0,
-                "label": "Segal",
-                "percent": 24.5
-              },
-              {
-                "day": "2026-11-29",
-                "algorithm": 1,
-                "label": "Wu 2015",
-                "percent": 26
-              }
-            ]
-          },
-          "garmin": {
-            "previous_covered": false,
-            "sync_supported": true,
-            "state": {
-              "status": "syncing",
-              "progress": {
-                "completed": 2,
-                "total": 3
-              }
-            },
-            "current_counts": {
-              "sleep_seconds": 2,
-              "sleep_score": 2,
-              "resting_hr": 2,
-              "hrv_ms": 2,
-              "body_battery_high": 2,
-              "steps": 2,
-              "stress_avg": 2,
-              "burned_kcal": 2
-            },
-            "previous_counts": {
-              "sleep_seconds": 1,
-              "sleep_score": 1,
-              "resting_hr": 1,
-              "hrv_ms": 1,
-              "body_battery_high": 1,
-              "steps": 1,
-              "stress_avg": 1,
-              "burned_kcal": 1
+              "other_days": 3,
+              "logged_minutes": 420,
+              "other_minutes": 390
             }
           }
         }
@@ -4698,303 +4578,39 @@
               "type": "stack",
               "children": [
                 {
-                  "title": "体重与体脂趋势",
+                  "title": "咖啡与睡眠",
                   "type": "card",
                   "children": [
                     {
-                      "text": "上月 · 回顾至 2026-11-30",
+                      "text": "通用事件",
                       "type": "text"
                     },
                     {
-                      "control": {
-                        "key": "trend-days",
-                        "binding": "state",
-                        "label": "趋势窗口",
-                        "value": "days-30",
-                        "spec": {
-                          "type": "chips",
-                          "options": [
-                            {
-                              "value": "days-30",
-                              "label": "近 30 天"
-                            },
-                            {
-                              "value": "days-90",
-                              "label": "近 90 天"
-                            }
-                          ]
-                        }
-                      },
-                      "type": "control"
-                    },
-                    {
-                      "text": "2026-11-01 — 2026-11-30",
+                      "text": "上月 · 2026-11-01 — 2026-11-30",
                       "type": "text"
                     },
                     {
-                      "type": "stack",
-                      "children": [
-                        {
-                          "value": "69.9 kg",
-                          "caption": "最近实测 · 2026-11-29",
-                          "type": "metric"
-                        }
-                      ]
-                    },
-                    {
-                      "label": "查看最近实测",
-                      "action": "open-latest-weight",
-                      "payload": {
-                        "day": "2026-11-29"
-                      },
-                      "type": "button"
+                      "text": "仅比较本期有睡眠时长记录的日期；未记录该事件不等于事件未发生。",
+                      "type": "text"
                     },
                     {
                       "items": [
                         {
-                          "title": "窗口趋势变化",
-                          "value": "—"
+                          "title": "记录该事件的睡眠观测日",
+                          "sub": "2 天",
+                          "value": "7 小时 0 分"
                         },
                         {
-                          "title": "体重目标",
-                          "value": "68.0 kg"
-                        },
-                        {
-                          "title": "趋势与目标差值",
-                          "value": "+2.1 kg"
+                          "title": "未记录该事件的睡眠观测日",
+                          "sub": "3 天",
+                          "value": "6 小时 30 分"
                         }
                       ],
                       "type": "list"
                     },
                     {
-                      "label": "身体资料与体重目标",
-                      "action": "open-body-profile",
-                      "type": "button"
-                    }
-                  ]
-                },
-                {
-                  "title": "观察曲线",
-                  "type": "card",
-                  "children": [
-                    {
-                      "control": {
-                        "key": "chart-mode",
-                        "binding": "state",
-                        "label": "曲线",
-                        "value": "fat",
-                        "spec": {
-                          "type": "chips",
-                          "options": [
-                            {
-                              "value": "trend",
-                              "label": "体重趋势"
-                            },
-                            {
-                              "value": "raw",
-                              "label": "原始体重"
-                            },
-                            {
-                              "value": "fat",
-                              "label": "体脂估计"
-                            }
-                          ]
-                        }
-                      },
-                      "type": "control"
-                    },
-                    {
-                      "type": "stack",
-                      "children": [
-                        {
-                          "text": "Segal",
-                          "type": "text"
-                        },
-                        {
-                          "value": "24.5 %",
-                          "caption": "最近体脂估计 · 2026-11-27",
-                          "type": "metric"
-                        },
-                        {
-                          "label": "同算法体脂趋势",
-                          "unit": "%",
-                          "points": [
-                            {
-                              "day": "2026-11-01",
-                              "value": null
-                            },
-                            {
-                              "day": "2026-11-02",
-                              "value": null
-                            },
-                            {
-                              "day": "2026-11-03",
-                              "value": null
-                            },
-                            {
-                              "day": "2026-11-04",
-                              "value": null
-                            },
-                            {
-                              "day": "2026-11-05",
-                              "value": null
-                            },
-                            {
-                              "day": "2026-11-06",
-                              "value": null
-                            },
-                            {
-                              "day": "2026-11-07",
-                              "value": null
-                            },
-                            {
-                              "day": "2026-11-08",
-                              "value": null
-                            },
-                            {
-                              "day": "2026-11-09",
-                              "value": null
-                            },
-                            {
-                              "day": "2026-11-10",
-                              "value": null
-                            },
-                            {
-                              "day": "2026-11-11",
-                              "value": null
-                            },
-                            {
-                              "day": "2026-11-12",
-                              "value": null
-                            },
-                            {
-                              "day": "2026-11-13",
-                              "value": null
-                            },
-                            {
-                              "day": "2026-11-14",
-                              "value": null
-                            },
-                            {
-                              "day": "2026-11-15",
-                              "value": null
-                            },
-                            {
-                              "day": "2026-11-16",
-                              "value": null
-                            },
-                            {
-                              "day": "2026-11-17",
-                              "value": null
-                            },
-                            {
-                              "day": "2026-11-18",
-                              "value": null
-                            },
-                            {
-                              "day": "2026-11-19",
-                              "value": null
-                            },
-                            {
-                              "day": "2026-11-20",
-                              "value": null
-                            },
-                            {
-                              "day": "2026-11-21",
-                              "value": null
-                            },
-                            {
-                              "day": "2026-11-22",
-                              "value": null
-                            },
-                            {
-                              "day": "2026-11-23",
-                              "value": null
-                            },
-                            {
-                              "day": "2026-11-24",
-                              "value": 25
-                            },
-                            {
-                              "day": "2026-11-25",
-                              "value": null
-                            },
-                            {
-                              "day": "2026-11-26",
-                              "value": null
-                            },
-                            {
-                              "day": "2026-11-27",
-                              "value": 24.5
-                            },
-                            {
-                              "day": "2026-11-28",
-                              "value": null
-                            },
-                            {
-                              "day": "2026-11-29",
-                              "value": null
-                            },
-                            {
-                              "day": "2026-11-30",
-                              "value": null
-                            }
-                          ],
-                          "inspect": true,
-                          "connect_observed": true,
-                          "type": "sparkline"
-                        },
-                        {
-                          "text": "不同算法分别显示，不拼接为同一趋势。",
-                          "type": "text"
-                        },
-                        {
-                          "label": "下一个体脂算法",
-                          "action": "fat-next",
-                          "payload": {
-                            "algorithm": 1
-                          },
-                          "type": "button"
-                        },
-                        {
-                          "text": "算法 1 / 2",
-                          "type": "text"
-                        }
-                      ]
-                    }
-                  ]
-                },
-                {
-                  "title": "实测日期",
-                  "type": "card",
-                  "children": [
-                    {
-                      "text": "第 1–3 / 共 3 次实测",
+                      "text": "以上为两组平均睡眠时长。仅为观察关联，不能说明事件导致睡眠变化。",
                       "type": "text"
-                    },
-                    {
-                      "label": "2026-11-29 · 69.9 kg",
-                      "action": "weight-day-2026-11-29",
-                      "payload": {
-                        "day": "2026-11-29"
-                      },
-                      "type": "button"
-                    },
-                    {
-                      "label": "2026-11-27 · 70.0 kg",
-                      "action": "weight-day-2026-11-27",
-                      "payload": {
-                        "day": "2026-11-27"
-                      },
-                      "type": "button"
-                    },
-                    {
-                      "label": "2026-11-24 · 70.5 kg",
-                      "action": "weight-day-2026-11-24",
-                      "payload": {
-                        "day": "2026-11-24"
-                      },
-                      "type": "button"
                     }
                   ]
                 }

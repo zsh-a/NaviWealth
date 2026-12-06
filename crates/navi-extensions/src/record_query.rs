@@ -179,7 +179,7 @@ fn identity(id: &str) -> bool {
     !id.is_empty() && id.len() <= 180 && !id.chars().any(char::is_control)
 }
 
-fn exact_time(value: &str) -> bool {
+pub(crate) fn exact_time(value: &str) -> bool {
     value.len() == 8
         && value
             .parse::<Time>()

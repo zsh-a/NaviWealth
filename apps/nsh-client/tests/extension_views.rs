@@ -35,6 +35,82 @@ fn slot(view: Value) -> Value {
 }
 
 #[test]
+fn review_composition_preview_is_inert_and_live_contributions_own_their_actions()
+-> Result<(), String> {
+    let dir = tempfile::tempdir().unwrap();
+    let now = jiff::civil::date(2026, 12, 5)
+        .at(12, 0, 0, 0)
+        .to_zoned_datetime(jiff::tz::TimeZone::UTC)
+        .unwrap()
+        .timestamp();
+    let clock = nsh_core::time::Clock::manual(
+        std::time::SystemTime::UNIX_EPOCH + Duration::from_secs(now.as_second() as u64),
+    );
+    let (mut app, _) = start_in_with_clock(Some(dir.path()), Vec::new(), None, clock);
+    open_extensions(&mut app)?;
+    let child = json!({
+        "manifest":{"id":"review-contributor","name":"Review contributor","version":"1","api":"2","slots":["review-sections"]},
+        "script":r#"function handle({slot,api}) {
+            const count = (api.storage.get('count') || 0) + (api.event?.id === 'increment' ? 1 : 0);
+            return {views:[{slot,view:{type:'stack',children:[
+                {type:'text',text:'Contribution '+api.scope.from+' — '+api.scope.to+' · '+count},
+                {type:'button',label:'Increment contribution',action:'increment'}
+            ]}}],...(api.event?.id === 'increment' ? {storage:{count}} : {})};
+        }"#
+    });
+    pick_bytes(&mut app, child.to_string().into_bytes())?;
+    app.wait_for("text:Review extension")?;
+    app.press("Install and enable")?;
+    app.wait_for("id:extension-review-contributor")?;
+    let selection = json!({"period":"month","back":1,"currency":"CNY"});
+    let parent = json!({
+        "manifest":{"id":"review-composer","name":"Review composer","version":"1","api":"2","slots":["extension-page"],"permissions":["read-review"],"inputs":{"review":{"max_back":1,"sections":["events"],"event_details":true}}},
+        "script":r#"function handle({slot,api}) {
+            const mount = api.can('read-review') ? {type:'review-contributions',selection:{period:'month',back:1,currency:'CNY'}} : {type:'text',text:'Grant required'};
+            return {views:[{slot,view:mount}]};
+        }"#,
+        "samples":[{"slot":"extension-page","inputs":{"today":"2026-12-05","scope":{"type":"page"},"storage":{}},"expected":{"views":[{"slot":"extension-page","view":{"type":"review-contributions","selection":selection}}]}}]
+    });
+    pick_bytes(&mut app, parent.to_string().into_bytes())?;
+    app.wait_for("text:Enabled Review contributions appear here for the selected period.")?;
+    assert!(!app.shows("text:Contribution 2026-11-01 — 2026-11-30 · 0"));
+    assert!(!app.shows("id:extension-action-increment"));
+    app.press("Install and enable")?;
+    app.wait_for("id:extension-review-composer")?;
+    app.press("text:Review composer")?;
+    let grant = "text:/^Read selected period summaries/";
+    app.press("Open extension page")?;
+    app.wait_for("text:Grant required")?;
+    assert!(!app.shows("id:extension-action-increment"));
+    app.press("label:Back")?;
+    app.press(grant)?;
+    app.press("Open extension page")?;
+    app.wait_for("text:Contribution 2026-11-01 — 2026-11-30 · 0")?;
+    app.press("id:extension-action-increment")?;
+    app.wait_for("text:Contribution 2026-11-01 — 2026-11-30 · 1")?;
+    let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
+    let stored: String = db
+        .query_row(
+            "SELECT body FROM ext_storage WHERE ext='review-contributor'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(
+        serde_json::from_str::<Value>(&stored).unwrap(),
+        json!({"count":1})
+    );
+    assert_eq!(db.query_row("SELECT count(*) FROM ext_storage WHERE ext='review-composer' AND json_extract(body,'$.count') IS NOT NULL",[],|row|row.get::<_,i64>(0)).unwrap(), 0);
+    app.press("label:Back")?;
+    app.wait_for_gone("id:extension-action-increment", GONE)?;
+    app.press(grant)?;
+    app.press("Open extension page")?;
+    app.wait_for("text:Grant required")?;
+    assert!(!app.shows("id:extension-action-increment"));
+    Ok(())
+}
+
+#[test]
 fn typed_charts_render_from_an_imported_today_package_and_are_read_only() -> Result<(), String> {
     let dir = tempfile::tempdir().unwrap();
     let (mut app, storage) = start_in(Some(dir.path()), Vec::new(), None);

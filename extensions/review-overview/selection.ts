@@ -13,7 +13,14 @@ export type FinanceKind = NaviExtension.ReviewFinanceDetailKind;
 export type Feature =
   | { route: DetailRoute; selection: Selection }
   | { route: "finance-breakdown"; selection: Selection; kind: FinanceKind }
-  | { route: "body-trends"; selection: Selection };
+  | { route: "body-trends"; selection: Selection }
+  | {
+      route: "event-records";
+      selection: Selection;
+      event: NaviExtension.ReviewEventRef;
+      day: string | null;
+    }
+  | { route: "event-association"; selection: Selection; event: NaviExtension.ReviewEventRef };
 
 export function financeKind(value: NaviExtension.Json | undefined): FinanceKind | null {
   switch (value) {
@@ -41,7 +48,9 @@ export function detail(scope: NaviExtension.Scope): Feature | null {
       route !== "body" &&
       route !== "events" &&
       route !== "finance-breakdown" &&
-      route !== "body-trends") ||
+      route !== "body-trends" &&
+      route !== "event-records" &&
+      route !== "event-association") ||
     (period !== "week" && period !== "month") ||
     typeof back !== "number" ||
     !Number.isInteger(back) ||
@@ -58,6 +67,20 @@ export function detail(scope: NaviExtension.Scope): Feature | null {
       throw new Error("Unknown Finance breakdown");
     }
     return { route, kind, selection };
+  }
+  if (route === "event-records" || route === "event-association") {
+    const { owner, kind } = params;
+    if (typeof owner !== "string" || !owner || typeof kind !== "string" || !kind) {
+      throw new Error("Invalid event identity");
+    }
+    const event = { owner, kind };
+    if (route === "event-records") {
+      if (typeof params.day !== "string") {
+        throw new Error("Invalid event day");
+      }
+      return { route, selection, event, day: params.day || null };
+    }
+    return { route, selection, event };
   }
   return { route, selection };
 }

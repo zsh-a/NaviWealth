@@ -8,7 +8,7 @@ use crate::{
 use jiff::civil::Date;
 use navi_extensions::{
     AssetTool, Command, Inputs, Manifest, PrivateDatabase, Query, RecordAction, RecordRef,
-    RecordType, ReviewBodyTarget, ReviewFinanceTarget, ServiceCall,
+    RecordType, ReviewBodyTarget, ReviewFinanceTarget, ReviewSelection, Scope, ServiceCall,
 };
 use navi_finance::{account::Account, review};
 use serde_json::{Value, json};
@@ -18,6 +18,14 @@ mod records;
 mod review_summary;
 pub(super) use records::{RecordSnapshot, snapshot as record_snapshot};
 pub(super) use review_summary::{ReviewSnapshot, snapshot as review_snapshot};
+
+pub(crate) fn selected_review_scope(selection: ReviewSelection) -> Scope {
+    let days = review_summary::selected_days(selection);
+    Scope::Review {
+        from: days[0].to_string(),
+        to: days[days.len() - 1].to_string(),
+    }
+}
 
 /// The kernel has already validated the requested capability and exact date
 /// range. Read the complete journal, not a filtered transaction projection.
@@ -155,6 +163,12 @@ pub(super) async fn query(
             review_data
                 .ok_or("review snapshot not available")?
                 .finance_detail(*selection, *kind, page)?,
+        )
+        .map_err(|error| error.to_string()),
+        Query::ReviewEventDetail { selection, detail } => serde_json::to_value(
+            review_data
+                .ok_or("review snapshot not available")?
+                .event_detail(*selection, detail)?,
         )
         .map_err(|error| error.to_string()),
         Query::Records {
@@ -317,6 +331,21 @@ pub(super) fn command(
                     )?;
                 }
             }
+            Ok(())
+        }
+        Command::OpenReviewEvent {
+            selection,
+            event,
+            id,
+            day,
+        } => {
+            if crate::pages::record_actions::overlay_open() {
+                return Err("another record workflow is open".into());
+            }
+            let owner = super::get(extension).ok_or("review extension no longer available")?;
+            let record =
+                review_summary::event_target(owner.manifest(), *selection, event, id, day)?;
+            crate::ui::ext_view::event_detail(record);
             Ok(())
         }
         Command::OpenPage { route, params } => nav::open_extension_page(extension, route, params),

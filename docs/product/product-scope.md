@@ -197,8 +197,13 @@ Updated 2026-11-28.
   Body presents 30/90-day native weight trends, algorithm-specific body-fat
   curves, exact goal reference, and Garmin measurements, coverage and sync
   state through an explicitly expanded health grant. Native settings and
-  measured-record actions remain available. Advanced event workflows, notes
-  and AI reading remain available at the exact selected period; the native
+  measured-record actions remain available. Events presents all visible
+  types and daily trends, paged original records with native detail actions,
+  and measured sleep comparisons on days with and without a chosen event log.
+  Comparisons disclose insufficient observations and do not imply causation.
+  Other enabled providers' Review contributions appear in the extension's
+  selected period under their independent grants. Notes and AI reading remain
+  available at the exact selected period; the native
   Review tab is still the default/recovery provider until complete migration and
   physical-device acceptance.
 

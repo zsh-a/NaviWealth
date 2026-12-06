@@ -921,7 +921,7 @@ contract previews and encrypted backup/restore remain part of the baseline.
 | AI and external effects | AI package proposals, read-only extension assistant tools, event reviews, typed model tasks with native consent and local receipts, owner-picked text-file effects, consented public-source search, statement readers | Additional bounded source adapters as concrete feature consumers need them |
 | Services | Pair-granted published facts and selected record kinds; exact versioned service contracts, typed callers, read-only pure/private-table projections and freshness checks | Broader scoped service sources and deeper composition when justified by feature consumers |
 | Package management | Manifest/sample checks, modular TypeScript authoring with locked formatter/linter/compiler/linker checks, install, grants, update, rollback, disable, uninstall, audit and encrypted backup | Integrated visual preview/reload diagnostics and service contracts |
-| Feature migration | Selectable Assets, Records and Review providers (including dedicated Review overview and finance/body/event detail routes), existing contribution packages | Remaining Events, notes and AI reading presentation and default provider acceptance; complete first-party implementations for Assets, Today, Records and remaining in-scope workflows |
+| Feature migration | Selectable Assets, Records and Review providers (including dedicated Review overview and finance/body/event detail routes), independently mounted Review contributions | Remaining notes and AI reading presentation and default provider acceptance; complete first-party implementations for Assets, Today, Records and remaining in-scope workflows |
 
 API 2 development evidence: extension contracts passed 44 tests with runtime
 and 23 without it; the client library passed 215 tests with extensions and
@@ -1183,6 +1183,33 @@ and three provider flows additionally passed. Default library passed 215
 freshness and documentation checks passed. Physical-device acceptance and
 advanced Events/notes/AI reading presentation remain open.
 
+Review Overview 1.4.0 (schema 44) completes Events chapter presentation.
+The explicitly expanded event detail grant exposes complete paged kinds and
+original records for the chosen kind and exact selected period/day.
+The separate event association declaration additionally requires Health and
+Events and enables native aggregate sleep comparisons using measured days
+with and without an event log (at least two measured days per group).
+Day actions open the provider's record listing; record actions validate
+the current owner/kind/id/day and open the native confirmed record sheet.
+The typed contribution node composes independent Review providers with the
+same selection; native mounts own their grants, results and actions while
+the parent script receives no child data. Preview is inert.
+
+Four generated-provider headless flows passed. The new Events flow traversed
+26 kinds across four pages, paged 11 original records with retained
+provenance and time, confirmed native Delete/Undo, exact weekly and monthly
+day drill-downs, measured sleep averages (7 h 30 min and 6 h 30 min), and
+insufficient observations for another kind. A foreign Review contribution
+used the exact selected week/month with its own finance grant denied.
+The narrow 360 × 640 layout at 1.3 font scale passed. An independent mount
+test verified inert preview, child-owned actions and grant revocation.
+Kernel tests passed 126 runtime and 90 no-runtime; all nineteen installers
+passed final validation. Client feature library and six regression suites
+passed 291 (three ignored); default library passed 215 (three ignored).
+Strict Clippy, TypeScript quality, installer freshness and documentation
+checks passed. Notes and AI reading presentation and physical-device
+acceptance remain open.
+
 The first native R4 slice (2026-12-05) ran on the QuickJS already embedded in
 NSH's hosts (`quickjs-jit` 0.14.2), so the app links one engine. Emulator
 (Android 16, x86_64) evidence for that slice: crate tests on device, sandbox
@@ -1251,8 +1278,10 @@ AI authoring description, permissions and integration tests.
    Finance now owns complete paged category and attribution breakdowns,
    budget progress and scoped native object/utility actions. Body owns 30/90-day
    trend and body-fat chart selection, recovery counts and Garmin sync status
-   with scoped native settings and exact range actions. Complete advanced
-   Events, notes and AI reading presentation and default
+   with scoped native settings and exact range actions. Events owns complete
+   paged types and original records, measured sleep associations and native
+   scoped record detail actions; independent Review contributions mount at
+   the selected dates. Complete notes and AI reading presentation and default
    provider acceptance while preserving in-scope behavior. Exit: composed figures match complete domain periods, missing
    dependencies suspend only dependents, and AI/network consent, exact facts,
    cancellation and data-access limits hold throughout the chain.

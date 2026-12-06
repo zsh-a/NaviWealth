@@ -1,11 +1,10 @@
 // biome-ignore lint/correctness/noUnusedImports: NSH transforms native JSX into NaviUI.h calls.
 import * as NaviUI from "../sdk/ui";
-import { Events, EventsDetail, Notes } from "./activity";
+import { Events, Notes } from "./activity";
 import { Finance, FinanceDetail } from "./finance";
 import { flowAmount, measured, signedMoney, weight } from "./format";
 import { Health } from "./health";
 import { Period } from "./period";
-import type { DetailRoute } from "./selection";
 
 export function ReviewDenied(): JSX.Element {
   return <text text="请在扩展权限中允许读取回顾汇总，才能查看所选期间的记录。" />;
@@ -51,16 +50,13 @@ export function ReviewPage({
   summary,
   today,
   route,
-  state,
 }: {
   summary: NaviExtension.ReviewSummary;
   today: string;
-  route: Exclude<DetailRoute, "body"> | null;
-  state: Readonly<NaviExtension.State>;
+  route: "finance" | null;
 }): JSX.Element {
   if (route !== null) {
-    const content =
-      route === "finance" ? FinanceDetail({ summary, today }) : EventsDetail({ summary, state });
+    const content = FinanceDetail({ summary, today });
     return (
       <stack>
         <Period summary={summary} />

@@ -95,12 +95,14 @@ pub use reply::Reply;
 pub use review::{
     MAX_REVIEW_RESULT_BYTES, ReviewArea, ReviewBodyDetail, ReviewBodyTarget, ReviewCashBucket,
     ReviewCashFlow, ReviewCategory, ReviewContributions, ReviewCurrency, ReviewDay, ReviewEvent,
-    ReviewEvents, ReviewFatReading, ReviewFinance, ReviewFinanceDetail, ReviewFinanceDetailKind,
-    ReviewFinanceDetailStatus, ReviewFinanceRow, ReviewFinanceTarget, ReviewFlow,
-    ReviewGarminDetail, ReviewGarminFailure, ReviewGarminSync, ReviewHealth, ReviewHealthStats,
-    ReviewNetWorth, ReviewNote, ReviewNotes, ReviewNutrition, ReviewPeriod, ReviewRecovery,
-    ReviewRecoveryCounts, ReviewSection, ReviewSelection, ReviewSpan, ReviewSpec, ReviewSummary,
-    ReviewSyncProgress, ReviewWeightPoint, ReviewWeightReading, ReviewWeightTrend,
+    ReviewEventDetail, ReviewEventDetailValue, ReviewEventKindRow, ReviewEventQuery,
+    ReviewEventRecord, ReviewEventRef, ReviewEvents, ReviewFatReading, ReviewFinance,
+    ReviewFinanceDetail, ReviewFinanceDetailKind, ReviewFinanceDetailStatus, ReviewFinanceRow,
+    ReviewFinanceTarget, ReviewFlow, ReviewGarminDetail, ReviewGarminFailure, ReviewGarminSync,
+    ReviewHealth, ReviewHealthStats, ReviewNetWorth, ReviewNote, ReviewNotes, ReviewNutrition,
+    ReviewPeriod, ReviewRecovery, ReviewRecoveryCounts, ReviewSection, ReviewSelection,
+    ReviewSleepAssociation, ReviewSpan, ReviewSpec, ReviewSummary, ReviewSyncProgress,
+    ReviewWeightPoint, ReviewWeightReading, ReviewWeightTrend,
 };
 pub use service::{
     MAX_SERVICE_FIELDS, MAX_SERVICE_OBJECT_BYTES, MAX_SERVICE_SAMPLES, MAX_SERVICES, ServiceCall,
