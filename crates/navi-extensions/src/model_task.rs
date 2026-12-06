@@ -11,7 +11,6 @@ use crate::{PrivateField, PrivateFieldType, valid_extension_id};
 pub const MAX_MODEL_TASKS: usize = 4;
 pub const MAX_MODEL_FIELDS: usize = 16;
 pub const MAX_MODEL_OBJECT_BYTES: usize = 16 * 1024;
-pub const MAX_MODEL_SAMPLES: usize = 16;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

@@ -209,8 +209,8 @@ fn stored() -> Result<Vec<Extension>, String> {
     })?;
     let mut installed = Vec::new();
     for (id, body) in rows {
-        let package = match Package::parse(body.as_bytes()) {
-            Ok(p) if p.manifest.id == id => p,
+        let package = match Package::parse_revision(body.as_bytes(), &id, None) {
+            Ok(p) => p,
             _ => {
                 log::warn!("extensions: stored package is incompatible or invalid");
                 continue;

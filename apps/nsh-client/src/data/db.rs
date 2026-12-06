@@ -445,10 +445,9 @@ fn valid_package_bodies(connection: &Connection) -> rusqlite::Result<bool> {
     })?;
     for row in rows {
         let (id, body, version) = row?;
-        if !navi_extensions::Package::parse(body.as_bytes()).is_ok_and(|package| {
-            package.manifest.id == id
-                && version.is_none_or(|version| package.manifest.version == version)
-        }) {
+        if navi_extensions::Package::parse_revision(body.as_bytes(), &id, version.as_deref())
+            .is_err()
+        {
             return Ok(false);
         }
     }
@@ -684,10 +683,12 @@ fn preserve_event_namespaces(
         let (id, body) = row?;
         if (version == 28 && id == "events" && body.is_none())
             || body.as_deref().is_some_and(|body| {
-                navi_extensions::Package::parse(body.as_bytes()).is_ok_and(|package| {
-                    package.manifest.owner_defined_kinds
-                        || (version == 28 && !package.manifest.record_kinds.is_empty())
-                })
+                navi_extensions::Package::parse_revision(body.as_bytes(), &id, None).is_ok_and(
+                    |package| {
+                        package.manifest.owner_defined_kinds
+                            || (version == 28 && !package.manifest.record_kinds.is_empty())
+                    },
+                )
             })
         {
             ids.insert(id);
@@ -841,11 +842,8 @@ fn preserve_extension_versions(
         let mut result = std::collections::BTreeMap::new();
         for row in q.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))? {
             let (id, body) = row?;
-            let package =
-                Package::parse(body.as_bytes()).map_err(|_| rusqlite::Error::InvalidQuery)?;
-            if package.manifest.id != id {
-                return Err(rusqlite::Error::InvalidQuery);
-            }
+            let package = Package::parse_revision(body.as_bytes(), &id, None)
+                .map_err(|_| rusqlite::Error::InvalidQuery)?;
             result.insert(id, package);
         }
         Ok(result)
@@ -902,7 +900,8 @@ fn preserve_extension_versions(
             .optional()?;
         if let Some(body) = archived {
             let prior =
-                Package::parse(body.as_bytes()).map_err(|_| rusqlite::Error::InvalidQuery)?;
+                Package::parse_revision(body.as_bytes(), id, Some(&package.manifest.version))
+                    .map_err(|_| rusqlite::Error::InvalidQuery)?;
             if prior != *package {
                 return Err(rusqlite::Error::InvalidQuery);
             }
@@ -981,11 +980,8 @@ fn validate_extensions(connection: &Connection) -> Result<(), String> {
                 return Err(rusqlite::Error::InvalidQuery);
             }
             if let Some(body) = body {
-                let package =
-                    Package::parse(body.as_bytes()).map_err(|_| rusqlite::Error::InvalidQuery)?;
-                if package.manifest.id != id {
-                    return Err(rusqlite::Error::InvalidQuery);
-                }
+                let package = Package::parse_revision(body.as_bytes(), &id, None)
+                    .map_err(|_| rusqlite::Error::InvalidQuery)?;
                 manifests.insert(id, package.manifest);
             }
         }
@@ -1251,8 +1247,8 @@ fn validate_extensions(connection: &Connection) -> Result<(), String> {
             ))
         })? {
             let (ext, version, body, at) = row?;
-            let package =
-                Package::parse(body.as_bytes()).map_err(|_| rusqlite::Error::InvalidQuery)?;
+            let package = Package::parse_revision(body.as_bytes(), &ext, Some(&version))
+                .map_err(|_| rusqlite::Error::InvalidQuery)?;
             if !manifests.contains_key(&ext)
                 && private_schemas.get(&ext).is_some_and(|schema| {
                     package
@@ -1264,9 +1260,7 @@ fn validate_extensions(connection: &Connection) -> Result<(), String> {
             {
                 retained_private.insert(ext.clone());
             }
-            if package.manifest.id != ext
-                || package.manifest.version != version
-                || at < 0
+            if at < 0
                 || jiff::Timestamp::from_millisecond(at).is_err()
                 || manifests.get(&ext).is_some_and(|m| m.version == version)
                 || !seen.insert((ext, version))

@@ -190,8 +190,9 @@ fn scoped_data(
         let body: String = row.get(1).map_err(read_error)?;
         let archived_at_ms: i64 = row.get(2).map_err(read_error)?;
         budget.account(&body)?;
-        let package = Package::parse(body.as_bytes()).map_err(read_error)?;
-        if package.manifest.id != id || package.manifest.version != version || archived_at_ms < 0 {
+        let package =
+            Package::parse_revision(body.as_bytes(), id, Some(&version)).map_err(read_error)?;
+        if archived_at_ms < 0 {
             return Err(read_error("archive identity"));
         }
         archived_versions.push(ArchivedVersion {
@@ -238,10 +239,7 @@ fn snapshot(id: &str, mode: ExportMode) -> Result<Vec<u8>, String> {
                 |r| r.get(0),
             )
             .map_err(read_error)?;
-        let package = Package::parse(body.as_bytes()).map_err(read_error)?;
-        if package.manifest.id != id {
-            return Err(read_error("package identity"));
-        }
+        let package = Package::parse_revision(body.as_bytes(), id, None).map_err(read_error)?;
         let bytes = match mode {
             ExportMode::Package => body.into_bytes(),
             ExportMode::Data => {

@@ -67,7 +67,7 @@ pub enum Interaction {
 }
 
 /// A one-shot host interaction cannot combine outputs or trigger follow-up
-/// effects. Sample pairing uses the same request and result identity.
+/// effects. Contract pairing uses the same request and result identity.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum OneShotKind {
     Model,

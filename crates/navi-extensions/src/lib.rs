@@ -45,9 +45,9 @@ pub use account_detail::{
     AccountDetailResult, AccountOpening,
 };
 pub use actions::{
-    EnrichmentInput, EnrichmentOutput, EnrichmentSample, EnrichmentSuggestion, HookInput,
-    HookOutput, HookSample, HookSuggestion, MAX_HOOK_BATCH_BYTES, MAX_HOOK_BATCHES, StorageChange,
-    StoredHookBatch, ToolOutput, ToolSample, ToolSpec, valid_hook_receipt,
+    EnrichmentCase, EnrichmentInput, EnrichmentOutput, EnrichmentSuggestion, HookCase, HookInput,
+    HookOutput, HookSuggestion, MAX_HOOK_BATCH_BYTES, MAX_HOOK_BATCHES, StorageChange,
+    StoredHookBatch, ToolCase, ToolOutput, ToolSpec, valid_hook_receipt,
 };
 pub use asset_history::{
     AssetArchiveKind, AssetArchiveResult, AssetArchiveRow, AssetHistoryAction,
@@ -61,9 +61,9 @@ pub use engine::Limits;
 pub use error::ExtError;
 pub use file_task::{FileTask, MAX_FILE_TASKS, MAX_TEXT_FILE_BYTES, TextFile};
 pub use foreground::{
-    ClosedPeriod, ConfirmedRecordKind, ForegroundEvent, ForegroundEventKind,
-    ForegroundEventPayload, ForegroundOutput, ForegroundPage, ForegroundSample,
-    ForegroundSuggestion, HoldingChange, MAX_FOREGROUND_SAMPLES, MAX_FOREGROUND_SUGGESTIONS,
+    ClosedPeriod, ConfirmedRecordKind, EventCase, ForegroundEvent, ForegroundEventKind,
+    ForegroundEventPayload, ForegroundOutput, ForegroundPage, ForegroundSuggestion, HoldingChange,
+    MAX_EVENT_CONTRACTS, MAX_FOREGROUND_SUGGESTIONS,
 };
 pub use health::{
     BodyDay, GarminDayInput, HealthInput, HealthRecordKind, HealthRecordSpec, HealthSeriesKind,
@@ -76,7 +76,7 @@ pub use holding_detail::{
 #[cfg(feature = "runtime")]
 pub use host::{Activation, CheckedPackage, Host};
 pub use importer::{
-    ImportFile, ImportIssue, ImportIssueCode, ImportKind, ImportReport, ImportRow, ImportSample,
+    ImportCase, ImportFile, ImportIssue, ImportIssueCode, ImportKind, ImportReport, ImportRow,
     ImporterSpec,
 };
 pub use io::{
@@ -89,10 +89,9 @@ pub use manifest::{
     valid_extension_id,
 };
 pub use model_task::{
-    MAX_MODEL_FIELDS, MAX_MODEL_OBJECT_BYTES, MAX_MODEL_SAMPLES, MAX_MODEL_TASKS, ModelField,
-    ModelTask,
+    MAX_MODEL_FIELDS, MAX_MODEL_OBJECT_BYTES, MAX_MODEL_TASKS, ModelField, ModelTask,
 };
-pub use package::{Contract, MAX_PACKAGE_BYTES, PACKAGE_FORMAT, Package, Sample};
+pub use package::{Contract, MAX_PACKAGE_BYTES, PACKAGE_FORMAT, Package, ViewCase};
 pub use portfolio::{
     MAX_PORTFOLIO_RESULT_BYTES, Page, PageRequest, PortfolioAccount, PortfolioAllocationMember,
     PortfolioAllocationResult, PortfolioAllocationSlice, PortfolioAllocationSummary,
@@ -131,8 +130,8 @@ pub use review::{
     ReviewWeightTrend, review_note_text,
 };
 pub use service::{
-    MAX_SERVICE_FIELDS, MAX_SERVICE_OBJECT_BYTES, MAX_SERVICE_SAMPLES, MAX_SERVICES, ServiceCall,
-    ServiceCallResult, ServiceSample, ServiceSource, ServiceSourceData, ServiceSpec,
+    MAX_SERVICE_CONTRACTS, MAX_SERVICE_FIELDS, MAX_SERVICE_OBJECT_BYTES, MAX_SERVICES, ServiceCall,
+    ServiceCallResult, ServiceCase, ServiceSource, ServiceSourceData, ServiceSpec,
 };
 pub use snapshot::{
     SnapshotBalance, SnapshotDetailResult, SnapshotGap, SnapshotHistoryResult, SnapshotHolding,

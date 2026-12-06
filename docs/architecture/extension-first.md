@@ -36,11 +36,9 @@ calculations remain authoritative Rust models. Moving a feature to an extension
 means moving its presentation, workflow, composition and feature-specific logic,
 not porting the accounting or health domain into JavaScript.
 
-The previous add-on model remains useful for smaller contributions, but fixed
-mount points alone cannot support complete features. API 2 is the breaking
-platform contract; there is no API 1 adapter or parallel compatibility runtime.
-This does not remove the requirement to preserve confirmed domain data,
-provenance and recovery. Do not use a package API break to delete user records.
+Extensions can provide either scoped contributions or complete feature pages
+through the same API 2 platform contract. Confirmed domain data, provenance
+and recovery remain native responsibilities.
 
 **Architecture rule:** implement new user-facing functionality as an extension
 by default. Add native code for a new generic host capability, domain invariant,
@@ -177,8 +175,8 @@ health, record, portfolio, event and published-fact domains and return only the
 fields needed for the invocation. A query may be driven by the selected object,
 page, civil-date interval, user-provided filter or bounded cursor. Broad and
 sensitive reads require distinct grants. Existing small grant-filtered
-snapshots remain useful for cheap passive contributions; they are not a
-separate compatibility API or a reason to deliver full databases into scripts.
+snapshots serve cheap passive contributions without delivering full databases
+into scripts.
 
 Rust owns reusable calculations and invariants (spending and income,
 valuation and attribution, nutrition and weight aggregates, period comparison,
@@ -509,111 +507,6 @@ separate owner-reviewed action; sample checking never accesses user records or
 performs effects. Version history, grant review, update/rollback, disable,
 export and data/backup management stay available in native extension management.
 
-## Review Provider Increment
-
-`review-overview` is the first dedicated TypeScript Review tab provider.
-It controls calendar week/month selection, bounded historical navigation,
-native currency selection, summary/compare presentation, health series
-charts, visible event aggregates and period notes. The default-off
-`read-review` grant requires an explicit `inputs.review` declaration
-of sections and maximum periods back. The `review-summary` query returns
-only those typed sections, with complete native totals, exact minor-unit
-strings, measured-day averages, explicit missing values, a comparable
-finance interval and the full prior health/event period. The native
-calculation remains the authority; no script gets raw finance or health
-record lists from this query. A package may explicitly add `finance_details:true`
-under that same declaration. This widens the owner-reviewed grant to paged
-category identities, holdings and selected income/spending/bookkeeping record projections;
-updating from summary-only requires fresh authorization. `health_details:true`
-separately discloses up to 90 days of date-specific weights and body-fat
-estimates, weight goal, and Garmin measurement counts and sync status.
-`event_details:true` discloses complete paged visible event kinds, original
-record values, dated times, recorded labels and exact record identities.
-`event_associations:true` additionally requires both Events and Health and
-authorizes native selected-period sleep comparisons for a chosen event.
-Each expansion requires fresh owner authorization.
-
-Same-package Finance, Body and Events routes receive the exact selection.
-Finance displays category comparisons and monthly cash flow, with source/use
-buckets conserved by the native checked calculation. The currency-aware
-Sankey renders exact minor-unit labels; amounts outside chart geometry's
-range remain available as an exact table. Body presents daily measured
-nutrition and weight with a marked, interactive calendar. Events display
-selected-kind daily trends with their originating package label. All three
-routes use the same typed query and the normal extension page stack.
-
-Direct owner `open-review-category` and `open-review-day` commands validate
-section grants, current action lease, selected period and real expense or
-measured-day records before opening native record detail/edit workflows.
-Calendar day actions are generic accepted-view buttons, not callbacks into
-arbitrary script; marks also work for weight-only days with no intake value.
-The focused Records route does not change the selected Records provider.
-Finance's same-package breakdown route pages complete category lists and
-investment/opening/adjustment attribution rows through `review-finance-detail`.
-The complete summary is independent of page size, and net-zero recorded
-categories are distinct from absent categories. Ordinary income and spending
-record rows exclude investment sources and retain their native currency; they
-are not a converted attribution subtotal.
-Missing rates suppress partial CNY attribution. The provider organizes budget
-progress with an exact caption and calendar-paced reference marker, and the
-six economic/bookkeeping contributions; `open-review-finance`
-validates the exact selected period and current object before opening the native
-budget editor, spending list, dated asset trend, missing FX, holding or record
-workflow. No separate native Finance detail page is needed by the provider.
-Body uses `review-body-detail` for the selected period and a 30/90-day
-trailing window ending on that period's last day. Native seven-day means,
-actual weigh-ins, known/missing change, goal distance and dated composition
-estimates stay separate; algorithm IDs are stable across 30/90 switching.
-The same-package trend route renders one selected curve at a time and uses
-the reusable native inspectable sparkline (reference line, exact date readout,
-expand and recorded-point connection). Missing measurements stay null.
-Garmin recovery averages disclose per-metric measured-day counts, current and
-prior coverage, connection status, progress and typed failure. No query sends
-network requests. `open-review-body` validates a current owner action for
-native weight detail, goal/profile/connection settings and exact supported
-current+prior Garmin sync. The provider needs no separate native Body page.
-Events uses `review-event-detail` to page all visible kinds and the exact
-records for a selected owner/kind, optionally filtered to a selected day.
-Weekly/monthly aggregations retain the native value semantics; actual record
-rows retain the original typed value and recorded labels. Direct
-`open-review-event` validates the current owner, kind, identity, day, grant
-and action lease before opening the native saved-record sheet. The native
-association calculation compares measured sleep only on days with and without
-the selected event log. Each group needs at least two measured days; missing
-logs are not evidence of event absence, and the result is not causal.
-Other extensions' Review contributions mount through the typed
-`review-contributions` node (once per ExtensionPage). The host uses the
-selection's calendar dates, independently evaluates each provider's existing
-grants and owns its actions. The parent does not receive child outputs; preview
-is inert and nested composition is rejected. The child mount expires with the
-parent's accepted view, current grants and visible scope.
-Notes use the selected-period summary's complete original dated text.
-The provider chooses a day and renders all retained lines; the direct
-`open-review-note` command opens the existing native editor for exactly that
-day (including a new or empty note). The host owns saving and deletion.
-No extension gets a direct note-write API.
-
-The explicit `reading_details:true` declaration requires Finance, Health and
-Events and widens the owner-reviewed grant to saved, fact-filled AI readings
-and the associated direct owner actions. `review-reading` returns the selected
-period's typed empty/in-progress/preparing/idle/running/failed/done status.
-Done content is paged as bounded body/claim/note chunks, cited fact labels and
-values, and indexed follow-up questions. Native generation uses the existing
-complete-period fact collector and checked citation parser; only a direct
-Generate action followed by native destination consent sends a request.
-The extension cannot provide figures, instructions or raw model replies to
-that workflow. Stop cancels the native run. A fact action opens the stored
-calculation; follow-up and arbitrary question actions open an unsent
-conversation carrying the exact dates and currency. A nonblank note prefix
-requires the Notes section and explicit native confirmation of the selected
-period's last actual date and note content. The owner can cancel without
-changing data.
-
-The `open-review` command retains native recovery at the same selection.
-Back returns to the extension detail and overview with the selection intact.
-All Review presentation chapters use the same selectable extension provider;
-native Review remains the default and recovery provider until device acceptance.
-
 ## Feature Ownership And Migration Acceptance
 
 Migration must preserve the current Product Scope behavior and data semantics.
@@ -633,37 +526,14 @@ not delivery order and does not authorize additional product features.
 | Conversation integration | Feature tools, structured proposal intents and optional feature-specific AI tasks | Shared conversation, memory, consent, configured providers, bounded assistant execution and native confirmation |
 | Extensions and system | Package configuration and extension-specific pages | Native shell owns global settings, permission review, package manager, device/credential forms, backup/restore and emergency fallback |
 
-The initial API 2 proofs, `budget-spending` and `asset-overview`, validate
-full-tab ownership and the native effect boundary. Assets now owns the
-grouped cash/holding/debt overview, full subtotals and allocation dimension
-and paged member presentation, archived accounts and closed holdings.
-The independent `asset-history` provider owns all estimated valuation periods,
-exact Review comparisons, missing-rate and attributed change detail pages.
-Native valuation and asset-entry confirmation remain shared workflows.
-An independently selected `valuation-maintenance` provider owns prices,
-rates, exact historical Review/missing-date intervals, dated revisions and
-audit presentation. Related semantic entries share one feature-family
-selection and grant; native saves and refresh
-remain shared operations. `recorded-net-worth` owns the immutable snapshot
-archive independently of the main Assets provider; the kernel preserves
-actual capture revisions, missing-FX gaps, and original valuation inputs
-through bounded presentation queries. Account detail uses the exact semantic account entry, independently
-approved history and native editor actions. Holding detail follows the same
-semantic resolver with independently approved price/trade history, sparse
-actual-date charts, native owner tasks and contribution composition.
-The dedicated
-`review-overview` owns the Review presentation chapters, while
-`records-overview` owns the timeline, calendar, focused day, filters,
-complete daily totals, pinned drafts and shared native record actions.
-The selectable `today-overview` owns daily presentation using the dedicated
-`read-today` projection and one-day Records query. The host retains exact
-domain aggregates, latest dated body evidence, pending confirmation, event
-quick logging, independent Today contributions and hardware/settings actions.
-These remain selectable until their feature/device acceptance gates pass. The
-installable health overview exercises date-scoped health queries and weight
-proposals. All twenty-three package installers use the same SDK and validation.
-Further migrations must close actual capability gaps through the shared
-platform rather than obtain private access to app internals.
+The current first-party providers are `today-overview`, `records-overview`,
+`asset-overview` and `review-overview`. Asset history, valuation maintenance
+and recorded net-worth snapshots have independently selected feature providers.
+These share the semantic provider registry and remain selectable until the
+feature and device gates pass. Current behavior and exact capability contracts
+are documented in the [runtime reference](agent-runtime-current.md#app-extensions-and-the-assistant);
+remaining acceptance belongs to [R4](../roadmap/roadmap-nsh.md#r4--app-extension-platform).
+New feature providers use the same SDK and validation as existing packages.
 
 ## Completion Criteria
 

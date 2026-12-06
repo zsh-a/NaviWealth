@@ -16,7 +16,7 @@ use crate::{
 
 pub const MAX_SERVICE_FIELDS: usize = 16;
 pub const MAX_SERVICE_OBJECT_BYTES: usize = 4 * 1024;
-pub const MAX_SERVICE_SAMPLES: usize = 16;
+pub const MAX_SERVICE_CONTRACTS: usize = 16;
 pub const MAX_SERVICES: usize = 16;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -74,7 +74,7 @@ pub struct ServiceCallResult {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct ServiceSample {
+pub struct ServiceCase {
     pub id: String,
     pub version: String,
     pub input: Map<String, Value>,

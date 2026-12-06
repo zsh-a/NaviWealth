@@ -200,7 +200,7 @@ impl StoredHookBatch {
 }
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct HookSample {
+pub struct HookCase {
     pub input: HookInput,
     pub expected: HookOutput,
 }
@@ -257,7 +257,7 @@ impl EnrichmentOutput {
 }
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct EnrichmentSample {
+pub struct EnrichmentCase {
     pub input: EnrichmentInput,
     pub expected: EnrichmentOutput,
 }
@@ -307,7 +307,7 @@ impl ToolOutput {
 }
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct ToolSample {
+pub struct ToolCase {
     pub tool_id: String,
     pub inputs: Inputs,
     pub expected: ToolOutput,

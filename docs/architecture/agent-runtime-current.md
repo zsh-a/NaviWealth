@@ -189,7 +189,8 @@ independent of the host API and the extension's own release version. Each
 entry in `contracts` is a tagged `{id, type, case}` object. IDs are unique
 within the package; `type` is `view`, `import`, `hook`, `enrichment`, `tool`,
 `event` or `service`, and `case` contains the corresponding typed fixture.
-Unknown installer formats and the previous unversioned envelope are rejected.
+Only NWX format 1 is accepted. The same package parser checks active and
+archived revision identities during loading, review, export and restore.
 The manifest declares host API
 `"2"`, identity, version, slots, permissions, optional `page_tab` and named `routes`, typed
 `record_kinds`, optional `draft_kinds` and statement `importer`. A package with only record kinds may declare an

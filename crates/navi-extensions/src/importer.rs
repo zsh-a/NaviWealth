@@ -261,7 +261,7 @@ impl ImportReport {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct ImportSample {
+pub struct ImportCase {
     pub file: ImportFile,
     pub expected: ImportReport,
 }

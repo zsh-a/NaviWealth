@@ -314,8 +314,8 @@ connectivity, credentials, storage, model transport and backup.
   to the native tab. They never add a main tab, alter shell chrome or claim
   another extension's private contribution.
 - **Host API.** Extensions use the versioned, grant-checked API rather than
-  core internals. API 2 is a breaking package contract; API 1 packages are not
-  accepted. Current support includes scoped read snapshots, interactive typed
+  core internals. The platform uses host API 2 and NWX format 1. Current
+  support includes scoped read snapshots, interactive typed
   Query/Command effects, private JSON preferences and declared typed private
   tables, through one typed `handle(request)` entry for executable contributions. Current effects query
   exact CNY spending, paged current portfolio valuation, separately granted

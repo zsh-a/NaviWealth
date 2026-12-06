@@ -1420,7 +1420,7 @@ mod enabled {
             .iter()
             .flat_map(|out| out.suggestions.iter().cloned())
             .collect();
-        let import_samples = package
+        let import_previews = package
             .import_contracts()
             .map(|(_, sample)| {
                 format!(
@@ -1433,7 +1433,7 @@ mod enabled {
                 )
             })
             .collect::<Vec<_>>();
-        let action_samples = package
+        let action_previews = package
             .hook_contracts()
             .flat_map(|(_, sample)| {
                 sample.expected.suggestions.iter().map(|suggestion| {
@@ -1549,7 +1549,7 @@ mod enabled {
             .child(permission_body)
             .child(pair_body)
             .child(detail_kit::facts(copy("Compatibility and tests", "兼容与测试"), vec![(copy("Host API", "宿主 API").into(), format!("v{}", manifest.api)), (copy("Contract check", "契约检查").into(), copy("Passed", "通过").into())]))
-            .children((!preview_views.is_empty() || !preview_suggestions.is_empty() || !import_samples.is_empty() || !action_samples.is_empty()).then(|| detail_kit::group(copy("Preview · sample data", "预览 · 示例数据"), view().gap_3().children(preview_views.iter().map(crate::ui::ext_view::render)).children(preview_suggestions.into_iter().map(|item|view().gap_1().child(text(item.title).typo(Type::Body).text_color(color::INK)).child(text(item.subtitle).typo(Type::Subhead).text_color(color::MUTED)))).children(import_samples.into_iter().chain(action_samples).map(|sample|text(sample).typo(Type::Subhead).text_color(color::BODY))))))
+            .children((!preview_views.is_empty() || !preview_suggestions.is_empty() || !import_previews.is_empty() || !action_previews.is_empty()).then(|| detail_kit::group(copy("Preview · sample data", "预览 · 示例数据"), view().gap_3().children(preview_views.iter().map(crate::ui::ext_view::render)).children(preview_suggestions.into_iter().map(|item|view().gap_1().child(text(item.title).typo(Type::Body).text_color(color::INK)).child(text(item.subtitle).typo(Type::Subhead).text_color(color::MUTED)))).children(import_previews.into_iter().chain(action_previews).map(|sample|text(sample).typo(Type::Subhead).text_color(color::BODY))))))
             .child(Btn::tonal().label(move || if ui.code.get() { copy("Hide manifest and code", "收起清单与代码").into() } else { copy("View manifest and code", "查看清单与代码").into() }).on_press(move || ui.code.update(|v| *v = !*v)))
             .child(when(move || ui.code.get(), move || card().p(px(space::CARD)).gap_3().child(text(manifest_json.clone()).typo(Type::Caption).text_color(color::BODY)).child(hairline(0.0)).child(text(script.clone()).typo(Type::Caption).text_color(color::BODY))))
             .child(Btn::primary().label(move || match mode { ReviewMode::Install => copy("Install and enable", "安装并启用"), ReviewMode::Update => copy("Apply update", "确认更新"), ReviewMode::Rollback => copy("Apply rollback", "确认回滚") }.into()).busy(move || ui.busy.get()).on_press(move || {

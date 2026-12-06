@@ -818,7 +818,7 @@ fn filtered_inputs(
             crate::io::recent_range(&inputs.today, &inputs.scope, spec.days),
         )
     });
-    // Sample invocations have only their packaged snapshots. Live runs must
+    // Contract invocations have only their packaged snapshots. Live runs must
     // supply every exact grant and requested definition/fact; unavailable
     // dependencies are a suspension, not a script failure.
     inputs.shared.retain(|input| {
@@ -1986,7 +1986,7 @@ mod tests {
         assert!(checked.previews().contains(&result.expected));
         host.activate(package.clone()).wait().unwrap().unwrap();
 
-        let run_sample = |sample: &crate::Sample| {
+        let run_sample = |sample: &crate::ViewCase| {
             host.run_interaction(
                 "model-test",
                 Slot::ExtensionPage,
@@ -2859,7 +2859,7 @@ mod tests {
                 .unwrap(),
             Err(ExtError::NotInstalled)
         );
-        package.push_view_case(crate::Sample {
+        package.push_view_case(crate::ViewCase {
             event: None,
             slot: Slot::TodayCards,
             inputs: inputs(Some(charges())),
@@ -3185,7 +3185,7 @@ mod tests {
             ..Default::default()
         };
         let expected:Outputs=serde_json::from_value(serde_json::json!({"views":[{"slot":"today-cards","view":{"type":"text","text":"1:7:true:1"}}]})).unwrap();
-        reader.push_view_case(crate::Sample {
+        reader.push_view_case(crate::ViewCase {
             event: None,
             slot: Slot::TodayCards,
             inputs: inputs.clone(),

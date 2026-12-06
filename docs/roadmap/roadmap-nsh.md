@@ -888,736 +888,90 @@ save/Undo/retry guarantees.
 
 ### R4 — App extension platform
 
-Authorized 2026-12-05; widened to extension-first on 2026-12-06. The
-[Extension-first Architecture](../architecture/extension-first.md) defines the
-complete target, feature ownership and completion conditions. The
-[current runtime](../architecture/agent-runtime-current.md#app-extensions-and-the-assistant)
-records executable contracts. API 2 is the breaking package API; no API 1
-compatibility layer is in scope.
+The [Extension-first Architecture](../architecture/extension-first.md) owns
+feature ownership and completion criteria. The [current runtime](../architecture/agent-runtime-current.md#app-extensions-and-the-assistant)
+and [extension development guide](../../extensions/README.md) own the executable
+contracts and authoring workflow. The platform uses API 2 and NWX format 1.
 
-#### Development baseline (2026-12-06)
+#### Current implementation (2026-12-06)
 
-The API 2 kernel, native renderer, package lifecycle, scoped snapshots,
-interactive action/Query/Command execution and explicit tab-provider selection
-are implemented. Bundled `budget-spending` and `asset-overview` packages prove
-period selection, exact native spending and portfolio calculations, budget
-confirmation/Undo, native account/holding navigation and default-page recovery.
-Both are selectable partial page providers, not complete replacements for the
-native Review or Assets feature sets. All executable packages now use one
-typed `handle(request)` entry, including views, importers, receipt hooks,
-enrichment and assistant tools.
-The installable health overview exercises date-bounded health queries and
-weight draft confirmation; the generic record proposal command reuses the
-assistant domain parser and records package provenance for mixed record
-batches. Statement readers/enrichment, paired fact/event grants, assistant tools,
-contract previews and encrypted backup/restore remain part of the baseline.
+The four semantic tabs have selectable first-party providers using the same
+SDK, sandbox, permission review and native capability adapters as installed
+and AI-authored packages. The native shell and its recovery screens remain
+available. Feature execution is gated for release builds pending physical-device
+acceptance.
 
-| Capability family | Implemented on API 2 | Remaining to satisfy the target |
-|---|---|---|
-| UI, navigation and state | Typed native view tree and TSX components, controls, accepted action IDs/payloads, tab providers, current object navigation, scoped transient state, declared typed same-package page routes, bounded query continuation | Reusable feature layouts, sheet routes and complete multi-step feature workflows |
-| Query and Command | Grant-filtered snapshots; spending/health effects, typed paged portfolio with valuation provenance and separately granted history; cross-domain paged record/detail queries with scope and search; native record open/edit/delete/review, asset maintenance commands, generic scoped record-draft batches, exact calendar Review summaries, paged finance breakdown, body trend/coverage and native object/device actions | Broader exact domain queries/computations, remaining domain detail presentations and navigation commands |
-| Private data | Namespaced JSON, typed event records, declared private tables with logical composite indexes, typed bounded queries, atomic batches and non-destructive schema migration, compatible rollback, backup/export/restore | Evaluate physical-index storage if device measurements require larger namespaces; general structured shared-record composition |
-| Events | UI/action/query-result, specialized import hook, six typed foreground subscriptions with independent grants and receipt-bound private-data suggestion review | General business-draft suggestion actions, further consumers of the unified registry |
-| AI and external effects | AI package proposals, read-only extension assistant tools, event reviews, typed model tasks with native consent and local receipts, owner-picked text-file effects, consented public-source search, statement readers | Additional bounded source adapters as concrete feature consumers need them |
-| Services | Pair-granted published facts and selected record kinds; exact versioned service contracts, typed callers, read-only pure/private-table projections and freshness checks | Broader scoped service sources and deeper composition when justified by feature consumers |
-| Package management | Manifest/sample checks, modular TypeScript authoring with locked formatter/linter/compiler/linker checks, install, grants, update, rollback, disable, uninstall, audit and encrypted backup | Integrated visual preview/reload diagnostics and service contracts |
-| Feature migration | Selectable Assets, Records and Review providers (including all Review chapters and Records calendar/timeline/day entry), independently mounted Review contributions | Default provider acceptance; complete first-party implementations for Assets, Today and remaining in-scope workflows |
+| Area | Implemented |
+|---|---|
+| Today | Current-day native summaries, separately granted one-day timeline, latest dated body evidence, pending drafts, hardware/setup actions, independent contributions and event shortcuts |
+| Records | Paged confirmed timeline and separate pending drafts, search/kind and weights-only filters, daily totals, calendar/empty days, exact day/detail entry, native record review/edit/delete and Garmin/import actions |
+| Assets | Grouped cash, holdings and debt, exact totals, allocation, account/holding detail and history, archived accounts/closed holdings; independent estimated history, valuation maintenance and recorded net-worth snapshot providers |
+| Review | Complete calendar-period finance, Body, Events, notes and AI reading chapters, scoped lists and charts, measured associations, native consent/editor actions and independent Review contributions |
+| Platform | Typed TSX views, accepted action IDs, mount state and navigation; exact scoped Query/Command effects; private tables and schema migration, foreground events, pair-granted services, consented model/file/source tasks, importers and assistant tools |
+| Packaging | Separate manifests, runtime sources and named typed contracts, compact versioned NWX envelope, shared installation and activation checks, explicit grants, reviewed revisions, export, audit and encrypted backup/restore |
 
-API 2 development evidence: extension contracts passed 44 tests with runtime
-and 23 without it; the client library passed 215 tests with extensions and
-204 without (three ignored in each); 39 focused extension integration cases
-covered page ownership, exact ledger/portfolio results, detail navigation,
-confirmation and Undo, grants, sample previews, imports and restore. Both
-client and extension crate configurations passed strict Clippy. All ten
-TypeScript packages matched their generated `.nwx` installers at that baseline.
+The unified owner registry resolves tabs and independent feature families with
+exact grants and lifecycle checks. The current package body contract is marked
+by SQLite schema 55. All 23 generated installers retain their 138 independent
+contract cases and are checked in QuickJS. Installer size is 740,003 bytes
+total (down from 1,252,614), with the largest at 150,607 bytes; the 256 KiB
+cap remains unchanged.
 
-The unified invocation and record-proposal increment passed 51 extension
-contract tests with runtime and 25 without it. The extension-enabled client
-full library plus five integration suites passed 238 tests (three ignored),
-including mixed-record draft restart, confirmation and Undo, package origin,
-and health query scope and missing-day behavior. Finance and health domain
-checks passed, including preservation of extension estimates when a meal is
-saved as a favorite and logged again. All eleven generated installers match
-their TypeScript packages.
+Latest development evidence: 183 runtime and 136 no-runtime kernel tests;
+367 extension-enabled client library/integration tests passed (three ignored),
+including package recovery, fresh permissions, private data retention, AI
+proposal isolation and strict backup export/restore. Both kernel and client
+configurations pass strict Clippy, 157 TypeScript files pass Biome, three
+build-tool tests pass, and all generated installers match their sources.
 
-The next interaction increment on main adds host-owned 16 KiB mount state,
-state-bound native controls, declared own-package page routes and TSX
-components compiled into the same view tree. The health and budget packages
-use transient form/period state; the health package also opens a typed date
-detail page and requests fresh data. Both packages are revision 1.1.0.
-The extension kernel passed 56 runtime and 29 no-runtime tests, and the
-extension-enabled client library plus ten integration suites passed 243 tests
-(three ignored). The flows cover staged query state, failure without state
-replacement, persisted preferences, disposal/restart, independent page state,
-Back restoration, duplicate/depth limits and ordinary draft confirmation.
-All eleven generated installers and the documentation checks passed.
-
-The next domain-capability increment replaces the portfolio's truncated lists
-with independent typed pages, complete totals and dated provenance. A separate
-date-bounded history grant provides 7/30/90-day recalculated estimates with
-explicit missing-FX and unavailable observations. Assets provider 1.1.0 uses
-TSX, scoped page offsets and a declared history route; six fixed native
-maintenance commands keep existing import, archived/closed records, pricing and
-snapshot workflows accessible. Native detailed workflows are not yet ported.
-The kernel passed 63 runtime and 36 no-runtime tests, and the Assets extension
-headless suite passed all three flows, including paging through 35 accounts
-and 34 holdings beyond the prior host limit of 32, unchanged exact totals,
-separate grant revocation, Back and missing-date behavior. The client library
-and seven other affected suites passed another 254 tests (three ignored),
-including native assets, holdings, valuation and extension lifecycle. All
-eleven installers and the documentation checks passed.
-
-The cross-domain record increment adds a separately granted, date- and
-kind-scoped timeline query, exact record detail and native record actions.
-Records provider 1.0.0 covers transaction, meal, weight, Garmin, visible event
-and draft metadata, with search, period filters, pagination and detail routes.
-Native operations preserve confirmation and Undo; drafts still use the ordinary
-capture review. Kernel checks passed 69 runtime and 41 no-runtime tests;
-health domain checks passed 111 tests. The client library and seven affected
-integration suites passed 263 tests (three ignored), with strict Clippy in both
-client configurations. Headless flows covered all six timeline kinds, exact HKD
-editing, cancel/confirm deletion and Undo, draft confirmation and Undo, and
-pushed-page health/meal actions. All twelve generated installers
-passed the locked TypeScript checks. Records is a selectable provider; native
-calendar presentation and the remaining Today migration are still pending.
-
-The typed private-data increment introduces versioned schemas, exact typed
-fields, composite logical indexes and bounded pages, with atomic owner-action
-CRUD batches. Schema 34 stores one validated namespace per package; package
-updates migrate it in the same transaction as grants and archive changes.
-The installable Daily Checklist proves a feature using only its own tables.
-The kernel passed 76 runtime and 48 no-runtime tests. The client library
-passed 226 tests (three ignored), the default configuration's database suite
-passed 30 tests, and nine lifecycle/export/private-data integration cases
-passed, including the actual generated checklist add, complete, rename,
-and confirm/cancel-delete flow. Seven existing domain/route/control regression
-cases also passed. These cover query ordering, stale actions, rollback of a failed batch,
-reviewed schema upgrades and rejected downgrades, uninstall/reinstall,
-readable export, and atomic backup restoration including retained namespaces.
-Both configurations passed strict Clippy; all thirteen installers passed
-TypeScript quality and freshness checks.
-
-The foreground-event increment introduces the default-off `observe-events`
-capability and six typed metadata notifications through the same sandbox entry.
-The device-local schema-35 cursor consumes new calendar boundaries before
-notification and is not replayed by restore. Current receipt-bound suggestions
-are reviewed as exact private-table changes before atomic acceptance. The
-installable Activity Journal observes record confirmations and import commits;
-its saved history contains only metadata. The kernel passed 81 runtime and 52
-no-runtime tests; the client library passed 230 tests (three ignored), plus
-16 affected integration cases. These cover native capture and import,
-import Undo and restart, navigation and new foreground entry, grant and source
-invalidation, competing private-row changes, one-shot acceptance, period
-cursor persistence and restore protection. Both client configurations passed
-strict Clippy. All fourteen generated installers passed TypeScript quality and
-freshness checks.
-
-The service-composition increment adds exact versioned input/output/source
-contracts, the default-off `publish-services` grant and the existing exact
-reader/provider pair decision. A typed service query runs a read-only handler
-on caller parameters and an optional bounded private-table projection. Schema
-36 marks the persisted contract changes. Checklist 1.1.0 publishes exact
-per-day/status counts from its unchanged private schema; the separate
-Checklist Review consumes them without receiving item identities or titles.
-The kernel passed 87 runtime and 57 no-runtime tests, and the client library
-plus eight affected integration suites passed 250 tests (three ignored).
-The default database suite passed 31 tests. The flows cover both grants,
-private projection, selected Review dates, reactive provider freshness,
-version mismatch and rollback/reapproval, and tampered backup pair rejection.
-Strict Clippy passed in both configurations; all fifteen installers passed
-the TypeScript quality and freshness checks.
-
-The generic AI increment adds bounded declared model tasks, native per-call
-consent, checked typed results and durable assistant receipts (schema 37).
-The installable AI Review Note package demonstrates the same SDK contract:
-the owner enters a reflection, checks the actual prompt, input and model
-destination, and can later propose a regular note draft with a separate
-grant. The host never executes a model during install or restore. The kernel
-passed 92 runtime and 61 no-runtime tests. Host integration checks cover
-stopping an in-flight call, invalid schema results, background invalidation,
-grant revocation, and retaining a valid local receipt even if the extension's
-result continuation fails. The generated AI Review Note end-to-end flow
-verifies cancel without transport, exact sent input, note review/save/Undo,
-and reading the historical receipt without replay. The feature client
-library and event-review tests passed 237 (three ignored); six other
-affected integration suites passed 17. The default client library passed
-212 (three ignored), including typed receipt restoration and atomic
-rejection of malformed results. Strict Clippy passed in both client and
-kernel configurations. All sixteen
-installers pass TypeScript quality and artifact freshness checks.
-
-The generic file increment adds declared owner-picked text tasks, using
-the same single-shot action and terminal-result constraints as AI tasks.
-Schema 38 persists the declaration/grant and metadata-only audit, not
-selected file contents. The File Note Import package previews a TXT or
-Markdown file and opens an ordinary note review only after a distinct
-owner action with a separate grant. Native package and statement pickers
-also enforce their established parser byte caps before reading. Kernel
-checks passed 96 runtime and 64 no-runtime tests including all 17
-installers. The feature client library and four file/model integration
-suites passed 242 tests (three ignored); six affected regression suites
-passed 14. The default library passed 213 (three ignored), including
-atomic rejection of a malformed file contract during backup restore; five
-native statement-import tests also passed. Strict Clippy passed for both
-client and kernel configurations. File tests cover both consent and picker cancellation, size/suffix/UTF-8
-rejection, stale data, callback-before-resume ordering, exact draft text,
-confirmation and Undo. TypeScript quality and generated artifact checks
-pass for all seventeen installers. Physical picker lifecycle and resource
-measurements remain part of the device gate.
-
-The public-source increment adds the declared read-only `source-tasks`
-contract and the fixed native Brave Search adapter. Models and public
-sources share their native consent and cancellation controller; file picks
-retain their distinct app-resume semantics under the same exclusive gate.
-The installable Public Reference Search package shows bounded unverified
-leads and clears earlier results when the query changes. Schema 39
-persists task contracts, grants and metadata-only audit, with no raw search
-data. Kernel checks passed 100 runtime and 67 no-runtime tests; the refreshed
-eighteen installers passed sample and TypeScript quality/freshness checks.
-The feature client library and six source/model/file integration suites
-passed 249 tests (three ignored); seven affected regression suites passed
-27. The default library passed 214 (three ignored), including restoration
-and atomic rejection of an unsupported source contract. Strict Clippy
-passed in both app and kernel configurations. The headless
-transport exercises the exact fixed-provider query and headers, cancellation
-before and during requests, stale source/credential/lifecycle changes, invalid
-results, missing configuration, and no automatic replay. The live provider
-and physical-device resource/lifecycle gate remain separate.
-
-The Review migration increment adds the typed `read-review` calendar
-summary and `open-review` workflows (schema 40). Review Overview is a
-selectable first-party TypeScript provider, with calendar-week/month and
-currency controls, complete finance summaries, exact CNY attribution,
-measured-day health trends, Garmin coverage, visible event aggregates and
-selected-period notes. The remaining native detail workflows open with
-the extension's exact selection; returning refreshes changed facts without
-resetting the selection. AI generation still uses the native verified-fact
-and per-call consent path. Kernel checks passed 104 runtime and 70 no-runtime
-tests including the nineteen generated installers; TypeScript quality and
-artifact checks passed. The feature client library and six native Review/
-finance/attribution/reading/event/provider regression suites passed 280
-tests (three ignored); the generated provider end-to-end flow also passed
-with real seeded CNY/USD, nutrition, weight, Garmin, events and notes,
-exact prior dates, native detail/annotation editing and native fallback.
-The narrow 360×640 headless layout at 1.3 font scale passed. The default
-library passed 215 (three ignored), including Review contract backup
-validation. Strict Clippy passed in both app and kernel configurations.
-Physical-device layout/resource acceptance and migrating the
-remaining native detail presentation are separate gates.
-
-Review Overview 1.1.0 (schema 41) adds same-package Finance, Body and Events
-feature routes. Monthly cash flow and category comparisons use checked native
-minor-unit amounts; Sankey currency formatting, marked calendar days and
-accepted calendar action payloads are reusable host view contracts. Daily event
-series preserve the native weekly/monthly counting rule and owner provenance.
-Scoped category and measured-day commands open existing native records,
-including edits, without replacing the chosen Records provider. Advanced
-native details, note editing and consented AI reading remain available at the
-same period. The generated provider flow tested actual CNY and USD cash flow,
-category edits and refreshed retained selection, week-to-month navigation,
-measured-day calendar actions, event series, notes and native recovery.
-The 360×640 large-text headless layout passed. Kernel tests passed 111 runtime
-and 76 no-runtime cases, including all nineteen installers and a worst-case
-bounded Review result in QuickJS; finance passed 103 tests. The feature client
-library and eight affected regression suites passed 301 (three ignored), with
-one additional generated-provider end-to-end flow; default library passed 215
-(three ignored). Both app/kernel configurations and finance passed strict
-Clippy; TypeScript quality, generated artifact freshness and docs checks passed.
-GTK capture in this environment did not produce a realized app window, so
-rendered-device layout and resource acceptance remain open. Native Review
-remains the default and recovery provider.
-
-Review Overview 1.2.0 (schema 42) completes the extension's Finance chapter
-presentation. Opt-in `finance_details` widens Review access to paged full
-category comparisons, holding contributions, and selected-period ordinary
-income/spending and bookkeeping record projections; package updates require
-fresh authorization. Shared native flow calculations retain wide exact amounts;
-category rows distinguish net zero from absence. The checked CNY attribution
-never returns partial rows with missing rates. The extension owns economic
-and bookkeeping breakdown routes, exact budget progress and calendar-paced
-reference marks; native budget, rate, holding, spending, dated asset trend and
-record actions validate the current selected period and target. Native Finance
-remains the recovery implementation, not a required provider page.
-
-Two generated-provider headless flows passed, including 11 categories across
-two pages, zero-net and prior-only records, exact CNY contributions, native
-holding/correction details, original-currency income/spending, editing and
-refreshing attribution, missing-rate repair navigation, over-budget and pacing
-markers, budget edit, grant revocation and native fallback. Narrow 360×640 at
-1.3 font scale passed; the generic progress marker also passed native layout
-geometry/accessibility checks at 320 px with 1.8 font scale. Kernel tests passed
-116 runtime and 81 no-runtime cases; all nineteen installers passed final
-validation. Finance passed 104 tests. Client feature library and five affected
-regression suites passed 282 (three ignored), three view tests and two generated
-provider flows additionally passed. Default library passed 215 (three ignored);
-strict Clippy, TypeScript quality, installer freshness and docs checks passed.
-Physical-device acceptance and advanced Body/Events/notes/AI reading migration
-remain open.
-
-Review Overview 1.3.0 (schema 43) completes the extension's Body chapter
-presentation. The explicitly expanded `health_details` grant exposes native
-30/90-day weight and trailing-seven-day trend points, exact dated latest
-measurement, goal and native change/distance, plus dated body-fat estimates
-separated by algorithm. Native chart inspection, expansion, named reference
-lines and recorded-point connections are reusable typed sparkline capabilities;
-missing observations remain null. The provider owns one-chart-at-a-time trend
-and paged measured-date routes, current/prior Garmin counts, coverage and sync
-status/progress/failure. Only an accepted owner action starts the native
-connected, supported, exact current+prior Garmin request. Goal/profile,
-connection and measured-weight workflows open directly. Native Body remains
-a recovery implementation, not a required provider page.
-
-Three generated-provider headless flows passed, covering existing finance,
-event/note workflows, 30/90-day and sparse latest weight, mixed body-fat
-algorithms, native measurement/settings navigation, narrow 360×640 at 1.3
-font scale, and scoped Garmin sync through the test transport. That flow
-observed no requests on reads, a held sync with no duplicate action, a 429
-failure, explicit retry for the identical prior/current dates, and complete
-coverage with actual measured-day counts. Generic inspectable chart layout,
-expansion, native touch/readout and missing-data disclosure passed at 320 px
-with 1.8 font scale. Kernel tests passed 120 runtime and 85 no-runtime cases;
-all nineteen installers passed final validation. Client feature library and
-six affected regression suites passed 306 (three ignored), four chart tests
-and three provider flows additionally passed. Default library passed 215
-(three ignored). Strict Clippy, TypeScript quality, generated artifact
-freshness and documentation checks passed. Physical-device acceptance and
-advanced Events/notes/AI reading presentation remain open.
-
-Review Overview 1.4.0 (schema 44) completes Events chapter presentation.
-The explicitly expanded event detail grant exposes complete paged kinds and
-original records for the chosen kind and exact selected period/day.
-The separate event association declaration additionally requires Health and
-Events and enables native aggregate sleep comparisons using measured days
-with and without an event log (at least two measured days per group).
-Day actions open the provider's record listing; record actions validate
-the current owner/kind/id/day and open the native confirmed record sheet.
-The typed contribution node composes independent Review providers with the
-same selection; native mounts own their grants, results and actions while
-the parent script receives no child data. Preview is inert.
-
-Four generated-provider headless flows passed. The new Events flow traversed
-26 kinds across four pages, paged 11 original records with retained
-provenance and time, confirmed native Delete/Undo, exact weekly and monthly
-day drill-downs, measured sleep averages (7 h 30 min and 6 h 30 min), and
-insufficient observations for another kind. A foreign Review contribution
-used the exact selected week/month with its own finance grant denied.
-The narrow 360 × 640 layout at 1.3 font scale passed. An independent mount
-test verified inert preview, child-owned actions and grant revocation.
-Kernel tests passed 126 runtime and 90 no-runtime; all nineteen installers
-passed final validation. Client feature library and six regression suites
-passed 291 (three ignored); default library passed 215 (three ignored).
-Strict Clippy, TypeScript quality, installer freshness and documentation
-checks passed. Notes and AI reading presentation and physical-device
-acceptance remain open.
-
-Review Overview 1.5.0 (schema 45) adds the remaining Notes and AI Reading
-presentation chapters. Notes list the original dated text and open the exact
-native note editor. The explicit reading detail grant requires Finance,
-Health and Events; paged fact-filled reading rows and typed generation
-status drive the extension's own reading page. Native consent validates
-the configured model destination and current selected facts; Stop,
-regenerate, citation details, scoped unsent questions and confirmed
-period-end notes share the existing native workflows. No individual
-records, notes or photos are sent by the reading request. Review
-presentation is now covered by the selectable first-party provider;
-physical-device acceptance and default adoption remain open.
-
-Four generated Review provider flows and eleven reading flows passed.
-The Notes flow retained a long Unicode original, edited it on its exact day,
-created/deleted another dated note, and paged the complete month. Reading
-verified independently published selected-period facts, native consent
-Cancel/Send, exact fact calculation dialogs, Stop with no late result or
-saved reading, number rejection, regeneration and complete content paging.
-No-model setup, 190-character confirmed note input, cancellation without
-writing, and unsent scoped follow-up/ask were exercised. Restart loaded the
-saved fact-filled reading without an additional request. The new reading
-layout passed 360 × 640 at 1.3 font scale. Record-only fact publishers
-must settle activation before a reading can generate.
-Kernel passed 129 runtime and 93 no-runtime tests; the nineteen installers
-passed final validation. Client feature library and eight regression
-suites passed 296 (three ignored); default library passed 215 (three
-ignored). The encrypted restore flow verifies the actual current schema
-instead of a stale hard-coded schema number. Strict Clippy, TypeScript
-quality, installer freshness and documentation checks passed.
-
-Records Overview 1.1.0 (schema 46) completes the confirmed timeline,
-calendar, focused-day and shared entry workflows. Expanded
-`day_index` access returns native full daily counts and exact currency,
-intake and measured body summaries independently of row pages. The month
-calendar includes empty selectable dates, and a focused day steps to
-adjacent actual matching dates across the authorized window. Body's
-weights-only filter retains that day's Garmin row. Pending drafts use
-their own independent bounded page and never enter confirmed totals.
-The provider presents native new-entry, import, record edit/delete/review
-and Garmin settings/sync utilities. Reading a day or calendar never starts
-Garmin transport.
-
-The semantic `records-day` entry is declared against a typed extension
-route, not a package ID. Native Today spending, native Review calendar and
-extension Review measured-day navigation resolve the selected authorized
-Records provider and pass the exact date/filter; missing grants or unavailable
-entry points open the native focused day. Native tab links enter Records,
-while extension Review's day command preserves the invoking feature's Back
-path; All days returns to the chosen Records tab. Records' result-specific
-224 KiB cap covers maximal legal
-16-row records, provenance and day summaries under the existing bounded
-sandbox; other query result bounds are unchanged.
-
-Five domain-effect flows and five generated Review/Records navigation
-flows passed. The Records fixtures verified complete day totals across
-pages, transaction edit/delete/cancel/Undo, five independent pinned drafts,
-weight-day Garmin filtering, recorded and empty calendar dates, exact
-adjacent navigation and native new-entry/import. At 360 × 640 and 1.3
-font scale the calendar remained within the viewport. The configured Garmin
-stub observed no browsing requests, one held exact single-day sync and
-429 failure, an explicit retry for the same dates and updated measurement;
-the native earlier-range projection also passed its targeted fixture.
-Native Today and both Review entry paths used the selected Records
-provider, while revoked access recovered the correct filtered native day.
-Kernel passed 136 runtime and 99 no-runtime tests; all nineteen final
-installers passed contract validation. Client feature library and six
-regression suites passed 308 (three ignored); default library and native
-Records suite passed 234 (three ignored). Strict Clippy, TypeScript quality,
-generated freshness and documentation checks passed. Records and Review
-remain selectable pending physical-device acceptance.
-
-Today Overview 1.0.0 (schema 47) adds a selectable daily provider. The
-fixed `read-today` grant supplies complete current-day nutrition and
-per-currency spending, the latest dated weight and exact-day composition,
-Garmin state and retained observations, pending confirmation and setup
-status. The confirmed timeline uses a separate one-day `read-records`
-grant. No history window is widened for draft teasers or the latest body
-record. The provider owns the presentation and uses typed owner commands
-for setting a goal, opening native record details or the unsent capture
-conversation, navigating to the chosen Records/Review provider, and
-starting supported device workflows. Independent Today cards, suggestions
-and event shortcuts mount at the declared composition node under their own
-grants. Native Today remains the default until acceptance.
-
-Two generated-provider headless flows pass on the final installer,
-including independent grant denial, unsent native recording and goal edit,
-exact split-currency totals, dated body evidence, contribution isolation,
-nine current-day records across pages, and tap-triggered Garmin failure
-and retry for the exact day. Confirming a pending draft through native
-Records updates Today without duplicating the record. The native snapshot
-and independent composition action tests also pass. The extension kernel
-passes 141 runtime and 102 no-runtime cases. The client passes 276
-feature-enabled library and regression cases plus both generated Today
-flows, and 253 default-build library and native regression cases (three
-ignored in each configuration). Strict Clippy, all twenty installer
-freshness checks and TypeScript checks pass. Physical-device acceptance
-remains open.
-
-Asset Overview 2.0.0 (schema 48) completes the grouped Assets overview
-and allocation feature. Cash, holdings and debts use independent bounded
-pages with native ranking and complete CNY subtotals. Unknown balances,
-missing FX, known zero and quote-backed gain versus cost fallback remain
-distinct. The native valuation and allocation share checked account
-balances and exact integer tenth-percent distribution (100.0% per
-nonempty dimension); arithmetic outside the native money range fails
-rather than clipping, omitting an asset or inventing a zero. The
-`portfolio-allocation` query returns both complete group summaries and a
-selected bounded member page. The extension owns dimension switching,
-Sankey presentation with exact representable values, complete amount
-fallback and native member drill-down. Asset entry opens the unsent
-conversation; account/holding detail and valuation maintenance still use
-native workflows. History retains its independent read grant.
-
-The generated main-tab flows exercised missing-FX and cost fallback,
-separate debt paging, 35 allocation members across pages, exact totals
-through independent account/holding pages, native object navigation,
-unsent asset entry and history grant denial. Kernel tests pass 146 runtime
-and 106 no-runtime cases, including all 48 legal portfolio page rows
-through QuickJS under the scoped 96 KiB result cap; all twenty generated
-installers and TypeScript quality checks pass. Finance passes 105 cases;
-the client passes 267 extension-enabled library/effect cases plus the three
-feature-page flows, and 246 default-build library/native regressions (three
-ignored in each configuration). Physical-device acceptance and
-extension-owned object detail presentation
-remain open.
-
-Asset Overview 2.1.0 (schema 49) moves account details into the selected
-Assets provider's semantic `account-detail` route. The separately approved
-`read-account-details` grant supplies the exact account's opening and
-current balance, 31 dated points and signed 30-day change, independent
-transaction and check pages, and matched/adjusted/unavailable receipt
-provenance. Native account and extension entry links share one resolution
-path and recover natively without that grant. Native balance preview and
-atomic confirmation reject out-of-range book balances rather than
-saturating. The existing editor forms are mounted as native task workflows:
-cancel returns untouched and confirmed rename retargets the semantic
-account route. The node `account-contributions` mounts independent
-AccountDetails packages for that exact account; both read grants are
-required to reveal its identity through the new capability.
-
-The generated account page passes the actual installation/selection,
-independent grant and exact-account contribution query, transaction/check
-paging, native correction receipt, cancelled and confirmed balance check,
-rename retarget and unsent recording flow. Native account and asset
-regressions preserve the original accessibility labels and editor behavior.
-Kernel tests pass 153 runtime and 111 no-runtime cases; Finance passes 106,
-and 273 extension-enabled client cases pass (three ignored). The twenty
-installers, TypeScript quality and strict Clippy pass. Holding detail and
-physical-device acceptance remain open.
-
-Asset Overview 2.2.0 (schema 50) extends the semantic Assets object
-resolver to holdings, including closed positions, under the separate
-`read-holding-details` grant. The exact current security query returns
-quantity, cost, unit cost, quote-backed or cost valuation, realized gain
-and dividends, listing and latest quote provenance, complete independent
-price and trade pages, and at most 90 actual observed prices across the
-chosen period. Longer series use deterministic sampling with first and last
-observations retained; sparse inspectable sparklines preserve actual date
-geometry and the full amounts remain available through pagination. Reading
-does not fetch quotes; an explicit supported-period owner action delegates
-to the native history queue. The existing native trade receipt, edit and
-Undo, manual quote, listing selector and holding editor are mounted as
-native tasks and return to the invoking extension page. Existing account
-and holding routes and contribution mounts share one resolver and one
-scoped host composition mechanism.
-
-The generated holding detail flow validates independent grant recovery,
-exact holding contribution queries, 100 sparse saved prices sampled to 90
-with complete paging, trade edit/delete/Undo, binding-picker cancellation,
-manual price cancellation/save, holding rename, unsent recording and the
-closed-position view. A native reentrant borrow during rename was corrected
-at its source. Kernel passes 162 runtime and 117 no-runtime cases,
-including the legal 96 KiB holding-detail response and sparse chart
-contracts; the client passes 276 extension-enabled and 236 default-build
-regression cases (three ignored in each configuration). All twenty
-installers, TypeScript quality and strict Clippy pass.
-
-Valuation Maintenance 1.0.0 (schema 51) introduces standalone semantic feature
-selection independent of the Assets tab. Its separately granted
-`read-valuation-records` queries provide the latest saved USD/HKD rates,
-complete dated rate and affected-object pages, sparse actual-date trends,
-daily-close groups and immutable versions, and valuation audit pages.
-Holding entry points retain the original security scope; missing-rate entry
-points retain the original currency. The existing native manual-rate editor
-and supported refresh actions remain the owner-controlled write path. Native
-archive and extension queries share database pagination and exact timestamp
-ordering, including equal-instant revision ties. Disabling or revoking the
-provider restores the native entry path without changing the Assets provider.
-The generated installer flow verifies selection without the Assets provider,
-grant denial and revocation, saved-rate paging, missing-rate exclusions,
-native editor cancellation and save, stored close versions and scoped holding
-history. A shared native sheet lifecycle fix handles cancellation before the
-Open event settles, so a task cannot strand the invoking page. Kernel passes
-166 runtime and 120 no-runtime cases; Finance passes 107 and Storage three.
-The extension-enabled client passes 274 library and focused integration
-cases, including account and holding task regressions; the default build
-passes 239 cases (three ignored in each configuration). Strict Clippy,
-all twenty-one installers, including eight valuation samples, and TypeScript
-quality checks pass.
-
-Recorded Net Worth 1.0.0 (schema 52) introduces a second independent
-semantic feature, `net-worth-snapshots`, with a separate default-off
-`read-valuation-snapshots` grant. Native Asset changes and the selected
-Assets provider's snapshot action use the same independent resolver.
-Six date windows select immutable capture revisions, not recalculated
-ledger valuations. Complete capture history is paged by actual timestamp
-and ID; the day's newest insertion supplies chart and missing-FX data even
-when the device clock moved backward. The chart contains up to 90 actual
-complete dates; exact amounts, latest partial days and all original capture
-revisions remain available through pages. The native comparison baseline
-rule is preserved, including YTD. The original captured account balances,
-holdings, prices, source dates and exchange rates use independent detail
-pages and do not change when current accounts or holdings are renamed.
-The snapshot revision invalidates accepted results on capture or restore.
-The generated installer flow verifies default-off permission, independent
-feature selection from native and extension Assets entry points, exact
-partial and complete amounts, all-time and seven-day periods, same-day
-revisions, account/holding and archive paging, captured names after live
-renames, native recovery and grant revocation. Native projection tests
-exercise 102 recorded dates with at most 90 complete chart observations.
-Kernel passes 172 runtime and 125 no-runtime cases; Finance passes 108.
-The extension-enabled client passes 274 library and focused integration
-cases; the default build passes 234 (three ignored in each configuration).
-Strict Clippy, all twenty-two installers including eight new snapshot
-samples, and TypeScript quality checks across 101 source files pass.
-
-Valuation Maintenance 1.1.0 (schema 53) adds the exact historical FX
-entry to the same feature family. Its currency/date scope is fixed by the
-invoking missing-rate link; Finance Review uses the close before the
-selected period and its last elapsed day. Historical queries, native
-recovery and owner correction/retry retain that scope instead of opening
-the unrelated current FX overview. The native domain and extension share
-one projection of opening evidence, leading missing dates, in-range
-observations and the next recorded observation for entirely missing
-intervals. The native date picker and save enforce the selected bounds;
-missing historical rates do not prefill from today's later observation.
-The generalized provider-family registry shares preference, grant and
-resolved route freshness across the related semantic entries. The package
-sample budget allows bounded additional exact secondary-route samples.
-The real installer flow verifies native Review fallback, the extension
-Finance Review's exact previous/current week and previous month spans,
-next-rate context without out-of-range edits, scoped picker/Save and cancel,
-12 actual observations across pages, restoration of complete Review
-valuation after correction, and permission revocation. A shared native
-editor regression test verifies that arrival of a background rate never
-replaces a typed draft. Kernel passes 177 runtime and 130 no-runtime cases;
-Finance passes 109. The valuation installer includes 16 checked samples;
-the extension-enabled client passes 279 library and focused integration
-cases, and the default build passes 240 (three ignored in each configuration).
-Strict Clippy, all twenty-two installers and TypeScript checks across 102
-files pass.
-Physical-device acceptance remains open.
-
-Assets completion (schema 54) replaces the partial 7/30/90-day first-party
-history page with the independent Asset History 1.0.0 provider. It uses all
-six calendar windows, the original precise Review/Assets comparison,
-complete actual date and missing-FX/error pages, bounded chart sampling,
-native comparison baselines, exact attributed change and holding/correction
-member pages. Refresh, native recovery and snapshot navigation are owner
-actions; the native fallback preserves the selected period. Asset Overview
-2.3.0 owns paged inactive accounts and closed holdings, including original
-account purpose, unknown versus confirmed-zero balance, closed date and
-native object recovery. Row actions require current archive membership.
-The owner selection registry now stores tabs and independent feature
-families together under `extension.providers.v3`; related subroutes resolve
-the same preference, declaration, grant and lifecycle checks. Native recovery
-remains available. The generic bounded portfolio-history query remains a
-separate authoring capability; it is no longer the first-party history page.
-The generated installer flows verify the exact native Review comparison,
-multi-year complete history, missing-rate drill-down, native YTD recovery,
-account archive paging and reactivation, closed-position paging and object
-detail. The extension-enabled client passes 301 library and focused
-integration cases, including the prior tab and feature provider flows;
-the default build passes 255 (three ignored in each configuration).
-Strict Clippy passes in both builds. Kernel passes 182 runtime and 135 no-runtime cases; all
-twenty-three installers (eight history and fourteen Asset Overview samples)
-and TypeScript checks across 106 files pass.
-
-Packaging and authoring (schema 55) now use independent extension manifests, runtime
-source modules and named TypeScript installation contracts. The strict
-format-1 NWX envelope contains a manifest, one bundled script and a unified
-typed contract list; the host API remains version 2. The builder links the
-contract and runtime graphs separately, rejects cross-boundary imports and
-checks deterministic installer freshness. All twenty-three original manifests
-and 138 original input/expected-output cases retain their data and order.
-Compact JSON reduces the committed installers from 1,252,614 to 740,003 bytes
-(40.9%); the largest package is now 150,607 bytes, below the unchanged 256 KiB
-limit. The previous unversioned format is no longer accepted. Package review,
-activation, grants, data export and backup use the current envelope.
-The host checks all twenty-three installers in QuickJS. Kernel tests pass
-in both runtime (183) and no-runtime (136) builds; the client passes 367
-extension-enabled library and integration tests (three ignored), including
-reviewed package replacement, fresh grants, retained private data, AI
-proposal isolation and strict backup export/restore. Strict Clippy passes
-in both configurations for the kernel and client. Biome checks 157 TypeScript
-files; three tooling tests and all installer freshness checks pass.
-
-The first native R4 slice (2026-12-05) ran on the QuickJS already embedded in
-NSH's hosts (`quickjs-jit` 0.14.2), so the app links one engine. Emulator
-(Android 16, x86_64) evidence for that slice: crate tests on device, sandbox
-creation about 0.25 ms, warm run 0.08 ms, about 105 KB per sandbox; the Today
-card rendered from the seeded ledger and revocation removed it. These figures
-are not measurements of the final API 2 whole-page runtime on the physical
-phone. The release `extensions` feature stays off until the physical-device
-gate is met. Development can continue behind the flag.
+Early emulator (Android 16, x86_64) measurements for the embedded
+`quickjs-jit` 0.14.2 engine were about 0.25 ms sandbox creation, 0.08 ms warm
+execution and 105 KB per sandbox. The app links one embedded engine. These
+are historical baseline measurements, not acceptance of the current
+whole-page runtime on the owner's phone.
 
 #### Remaining work and dependency gates
 
-These are delivery gates, not an API 1-to-API 2 compatibility plan. Use the
-current API 2 runtime and evolve its capability families as required by real
-feature consumers; each changed contract includes SDK types, checked samples,
-AI authoring description, permissions and integration tests.
-
-1. **Physical-device runtime baseline and release readiness.** Measure the
-   embedded interpreter binary-size delta, startup and warm runs, memory,
-   time/memory/step enforcement, cancellation and resource bounds on the actual
-   Android phone. Exercise whole-page providers and simultaneous scoped
-   contributions, tab/Back transitions, foreground/resume and failure isolation.
-   Record actual measurements and accepted limits; retain the feature gate
-   until these and signed-upgrade and data-retention checks pass. Repeat the
-   affected checks when later capabilities materially change resource cost.
-2. **Complete the feature interaction and domain-capability foundation.** The
-   existing typed view/effect contract now supports TSX authoring, page
-   state and bounded declared page navigation. Expand reusable feature layouts
-   and complete multi-step workflows. Complete
-   query and command families over the existing finance and health contracts.
-   Expand the first-party proofs to exercise exact full-period, portfolio and
-   timeline data, paging/provenance, multi-step interaction, typed domain
-   drafts, native confirmation and Undo. Assets now owns separate cash,
-   holdings and debt pages and complete group subtotals, gain and allocation
-   by type/currency with paged members. Account detail has a semantic
-   exact-account route with separately granted history and native editor
-   tasks. Holding detail uses the same resolver with independently approved
-   price/trade history and native editing/refresh tasks. Prices and rates are
-   independently selectable through the semantic feature entry registry,
-   with stored observations, revisions and audit pages; the native rate
-   editor and refresh remain shared. Recorded net-worth snapshots now use
-   their own selected semantic provider with immutable list/detail queries.
-   Exact historical Review rate entry uses the valuation family and shared
-   bounded native correction. Recalculated asset history owns the complete
-   calendar windows and exact Review comparison entry. The archived account
-   and closed-position lists belong to the selected Assets provider, using
-   the unified owner registry. Exit: a complete Assets feature can
-   be authored on the SDK and used as the normal tab provider without losing
-   in-scope behavior; permission, stale-result, missing-data and cancellation
-   contracts pass. Native recovery remains available.
-3. **Complete private data and foreground events.** Extension-owned
-   typed tables, schema versions, atomic migration and bounded storage/query
-   semantics are implemented. Six foreground event subscriptions and native
-   receipt-bound private-data suggestion review are implemented. Expand the
-   unified registry to further General events and import feature consumers;
-   preserve own namespaces, history, retained units, duplicate handling,
-   disable/uninstall/export, backup/restore and rollback semantics. Exit:
-   migration failure cannot replace current data or revision, and event
-   failure/retry cannot replay or duplicate a confirmed business write.
-4. **Migrate the everyday record and health features.** Move Today and Records
-   composition, calendar/filter/timeline presentation, health analysis and
-   permitted finance/health workflows to first-party packages on the same SDK.
-   The selectable Records provider covers the confirmed timeline, independent
-   paged drafts, complete day summaries, scoped search and body filters,
-   month/empty-day calendar, adjacent matching dates, detail/native actions,
-   statement import, new-entry and supported Garmin sync. Its semantic
-   day-entry contract links Today/Review to the chosen Records provider.
-   The selectable Today provider uses fixed current-day native summaries,
-   separately granted one-day confirmed records, dated latest body evidence,
-   pending confirmation, setup and Review entry, device actions and independently
-   mounted Today contributions. Native default remains available.
-   Move existing statement readers (including WeChat and CMB) toward checked
-   first-party importers, retaining native file/confirmation and recovery
-   paths. Preserve the current product's capture, original record evidence,
-   measurement and missing-data semantics, hardware connections and Undo.
-   Exit: Today and Records can use accepted extension providers for their full
-   product questions; no record kind or pending draft disappears or duplicates.
-5. **Complete composition, AI and Review.** Versioned typed declarations and
-   read-only service calls over the existing pair-grant model are implemented.
-   Consent-bound, cancellable typed AI tasks and durable assistant receipts
-   and generic owner-picked text-file effects are implemented. The first
-   fixed native public-search source adapter is implemented; add further
-   adapters only for concrete in-scope features. The dedicated selectable
-   Review provider owns calendar period and currency navigation, finance,
-   health, events and note summaries plus finance, body and event detail
-   routes, cash-flow/category charts and interactive marked health calendar.
-   Finance now owns complete paged category and attribution breakdowns,
-   budget progress and scoped native object/utility actions. Body owns 30/90-day
-   trend and body-fat chart selection, recovery counts and Garmin sync status
-   with scoped native settings and exact range actions. Events owns complete
-   paged types and original records, measured sleep associations and native
-   scoped record detail actions; independent Review contributions mount at
-   the selected dates. Notes and AI reading own presentation, dated editor,
-   generation status, paged fact-filled content and scoped follow-up actions.
-   Complete default provider acceptance while preserving in-scope behavior.
-   Exit: composed figures match complete domain periods, missing
-   dependencies suspend only dependents, and AI/network consent, exact facts,
-   cancellation and data-access limits hold throughout the chain.
-6. **Developer experience and default provider adoption.** Complete extension
-   authoring ergonomics, sample/visual preview and diagnostics, local reload,
-   management and install/update/rollback flows. Adopt complete first-party
-   extensions as normal feature providers only after their feature coverage
-   and device gates pass; keep an independent native default/recovery path.
-   Exit: a representative new feature installs without an APK update when
-   the required host capabilities already exist. Both themes, small phone
-   layouts, large text, resource/lifecycle limits, backup recovery, signed
-   upgrade and on-device interaction acceptance pass.
+1. **Physical-device runtime and release readiness.** Measure interpreter
+   binary-size delta, startup/warm execution, memory, time/memory/step
+   enforcement, cancellation and resource cost on the physical Android
+   device. Exercise simultaneous scoped mounts, whole-page providers,
+   tab/Back transitions, picker lifecycle, foreground/resume and failure
+   isolation. Record accepted limits, signed-upgrade and data-retention
+   evidence before enabling the release feature. Keep both themes, small
+   phone layouts, large text, reduced motion and on-device interaction in
+   acceptance.
+2. **Default provider adoption.** Accept the current Today, Records, Assets
+   and Review providers against their complete Product Scope behavior and
+   original domain semantics, including exact values/provenance, missing data,
+   pending records, owner confirmation and Undo. Adopt the accepted
+   providers as normal implementations only after the feature/device gates;
+   retain native recovery and current page/period/object navigation.
+3. **Remaining reusable capability gaps.** Add sheet routes, reusable
+   multi-step layouts, wider scoped domain queries and native command families
+   only where an in-scope feature needs them. Keep exact complete totals
+   separate from bounded pages and preserve stale-result, grant and
+   cancellation guarantees. Move supported native statement readers
+   (including WeChat and CMB) to checked first-party importers when equivalent
+   decoding, duplicate review, atomic confirmation and Undo are covered.
+4. **Private data, events and composition.** Extend the unified registry to
+   additional General events/import consumers and general structured shared
+   records when needed. Evaluate physical-index storage only if device
+   measurements warrant larger namespaces. Add business-draft suggestions,
+   service sources/composition and bounded source adapters for concrete
+   consumers. Preserve receipt binding, atomic schema migration, retained
+   kind semantics, exact service grants and dependency isolation; no
+   automatic business writes or replay.
+5. **Developer experience.** Extend the current typed contract authoring with
+   integrated native visual preview, diagnostics and local development reload.
+   Verify a representative complete new feature can be authored, checked and
+   installed without an APK update when its native capabilities already exist.
+   Each capability change updates SDK types, contract fixtures, AI authoring
+   descriptions, permissions and integration tests together.
 
 R4 exits when the
 [architecture completion criteria](../architecture/extension-first.md#completion-criteria)
-are met. A tested capability or partial page provider settles only that
-contract, not the full feature-ownership transition.
+are met.
 
 ## Operating Rules
 

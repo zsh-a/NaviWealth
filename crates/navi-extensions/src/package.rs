@@ -1,4 +1,4 @@
-//! The portable .nwx package. Sample contracts use only the packaged example data.
+//! The portable .nwx package. Installation contracts use only the packaged example data.
 
 use serde::{Deserialize, Serialize};
 
@@ -22,31 +22,31 @@ pub const PACKAGE_FORMAT: u8 = 1;
 pub enum Contract {
     View {
         id: String,
-        case: Box<Sample>,
+        case: Box<ViewCase>,
     },
     Import {
         id: String,
-        case: Box<crate::ImportSample>,
+        case: Box<crate::ImportCase>,
     },
     Hook {
         id: String,
-        case: Box<crate::HookSample>,
+        case: Box<crate::HookCase>,
     },
     Enrichment {
         id: String,
-        case: Box<crate::EnrichmentSample>,
+        case: Box<crate::EnrichmentCase>,
     },
     Tool {
         id: String,
-        case: Box<crate::ToolSample>,
+        case: Box<crate::ToolCase>,
     },
     Event {
         id: String,
-        case: Box<crate::ForegroundSample>,
+        case: Box<crate::EventCase>,
     },
     Service {
         id: String,
-        case: Box<crate::ServiceSample>,
+        case: Box<crate::ServiceCase>,
     },
 }
 
@@ -78,7 +78,7 @@ fn valid_contract_id(id: &str) -> bool {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct Sample {
+pub struct ViewCase {
     pub slot: Slot,
     pub inputs: Inputs,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -87,49 +87,49 @@ pub struct Sample {
 }
 
 impl Package {
-    pub fn view_contracts(&self) -> impl Iterator<Item = (&str, &Sample)> {
+    pub fn view_contracts(&self) -> impl Iterator<Item = (&str, &ViewCase)> {
         self.contracts.iter().filter_map(|contract| match contract {
             Contract::View { id, case } => Some((id.as_str(), case.as_ref())),
             _ => None,
         })
     }
 
-    pub fn import_contracts(&self) -> impl Iterator<Item = (&str, &crate::ImportSample)> {
+    pub fn import_contracts(&self) -> impl Iterator<Item = (&str, &crate::ImportCase)> {
         self.contracts.iter().filter_map(|contract| match contract {
             Contract::Import { id, case } => Some((id.as_str(), case.as_ref())),
             _ => None,
         })
     }
 
-    pub fn hook_contracts(&self) -> impl Iterator<Item = (&str, &crate::HookSample)> {
+    pub fn hook_contracts(&self) -> impl Iterator<Item = (&str, &crate::HookCase)> {
         self.contracts.iter().filter_map(|contract| match contract {
             Contract::Hook { id, case } => Some((id.as_str(), case.as_ref())),
             _ => None,
         })
     }
 
-    pub fn enrichment_contracts(&self) -> impl Iterator<Item = (&str, &crate::EnrichmentSample)> {
+    pub fn enrichment_contracts(&self) -> impl Iterator<Item = (&str, &crate::EnrichmentCase)> {
         self.contracts.iter().filter_map(|contract| match contract {
             Contract::Enrichment { id, case } => Some((id.as_str(), case.as_ref())),
             _ => None,
         })
     }
 
-    pub fn tool_contracts(&self) -> impl Iterator<Item = (&str, &crate::ToolSample)> {
+    pub fn tool_contracts(&self) -> impl Iterator<Item = (&str, &crate::ToolCase)> {
         self.contracts.iter().filter_map(|contract| match contract {
             Contract::Tool { id, case } => Some((id.as_str(), case.as_ref())),
             _ => None,
         })
     }
 
-    pub fn event_contracts(&self) -> impl Iterator<Item = (&str, &crate::ForegroundSample)> {
+    pub fn event_contracts(&self) -> impl Iterator<Item = (&str, &crate::EventCase)> {
         self.contracts.iter().filter_map(|contract| match contract {
             Contract::Event { id, case } => Some((id.as_str(), case.as_ref())),
             _ => None,
         })
     }
 
-    pub fn service_contracts(&self) -> impl Iterator<Item = (&str, &crate::ServiceSample)> {
+    pub fn service_contracts(&self) -> impl Iterator<Item = (&str, &crate::ServiceCase)> {
         self.contracts.iter().filter_map(|contract| match contract {
             Contract::Service { id, case } => Some((id.as_str(), case.as_ref())),
             _ => None,
@@ -142,6 +142,17 @@ impl Package {
         }
         let package: Self = serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
         package.validate()?;
+        Ok(package)
+    }
+
+    /// Check the package against the identity of its active or archived revision.
+    pub fn parse_revision(bytes: &[u8], id: &str, version: Option<&str>) -> Result<Self, String> {
+        let package = Self::parse(bytes)?;
+        if package.manifest.id != id
+            || version.is_some_and(|version| package.manifest.version != version)
+        {
+            return Err("package identity does not match revision".into());
+        }
         Ok(package)
     }
 
@@ -263,7 +274,7 @@ impl Package {
                 Ok(())
             })?;
         }
-        if self.event_contracts().count() > crate::MAX_FOREGROUND_SAMPLES
+        if self.event_contracts().count() > crate::MAX_EVENT_CONTRACTS
             || self.manifest.subscriptions.iter().any(|kind| {
                 !self
                     .event_contracts()
@@ -284,7 +295,7 @@ impl Package {
                 Ok(())
             })?;
         }
-        if self.service_contracts().count() > crate::MAX_SERVICE_SAMPLES
+        if self.service_contracts().count() > crate::MAX_SERVICE_CONTRACTS
             || self.manifest.services.iter().any(|service| {
                 !self
                     .service_contracts()
@@ -527,11 +538,11 @@ fn validate_inputs(manifest: &Manifest, inputs: &Inputs) -> Result<(), String> {
 
 #[cfg(test)]
 impl Package {
-    pub(crate) fn view_case(&self, index: usize) -> &Sample {
+    pub(crate) fn view_case(&self, index: usize) -> &ViewCase {
         self.view_contracts().nth(index).unwrap().1
     }
 
-    pub(crate) fn view_case_mut(&mut self, index: usize) -> &mut Sample {
+    pub(crate) fn view_case_mut(&mut self, index: usize) -> &mut ViewCase {
         self.contracts
             .iter_mut()
             .filter_map(|contract| match contract {
@@ -542,7 +553,7 @@ impl Package {
             .unwrap()
     }
 
-    pub(crate) fn push_view_case(&mut self, case: Sample) {
+    pub(crate) fn push_view_case(&mut self, case: ViewCase) {
         self.contracts.push(Contract::View {
             id: format!("extra-view-{}", self.contracts.len()),
             case: Box::new(case),
@@ -571,6 +582,16 @@ mod tests {
             ]
         }"#;
         let package = Package::parse(bundle).unwrap();
+        assert_eq!(
+            Package::parse_revision(bundle, "hello", None).unwrap(),
+            package
+        );
+        assert_eq!(
+            Package::parse_revision(bundle, "hello", Some("1.0.0")).unwrap(),
+            package
+        );
+        assert!(Package::parse_revision(bundle, "another", None).is_err());
+        assert!(Package::parse_revision(bundle, "hello", Some("2.0.0")).is_err());
         assert_eq!(
             Package::parse(package.encode().unwrap().as_bytes()).unwrap(),
             package

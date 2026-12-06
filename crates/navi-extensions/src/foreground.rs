@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use crate::{Manifest, PrivateOperation, io::civil};
 
 pub const MAX_FOREGROUND_SUGGESTIONS: usize = 4;
-pub const MAX_FOREGROUND_SAMPLES: usize = 12;
+pub const MAX_EVENT_CONTRACTS: usize = 12;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -243,7 +243,7 @@ impl ForegroundOutput {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct ForegroundSample {
+pub struct EventCase {
     pub event: ForegroundEvent,
     pub expected: ForegroundOutput,
 }

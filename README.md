@@ -12,7 +12,7 @@
 
 ---
 
-NaviWealth 是一个本地优先的个人应用：复式记账、证券持仓、拍照记餐和 Garmin 身体数据。客户端以 Rust 页面为主，使用 TSX 接入硬件交互，是 [NSH](https://github.com/longbridge/nsh) 应用，业务真相在 `navi-finance` 与 `navi-health` 两个 Rust crate 里。当前正在向 [Extension-first 架构](docs/architecture/extension-first.md) 演进：功能层采用 TypeScript 扩展，宿主提供原生领域能力和统一确认；扩展执行尚待 Android 真机验收后正式启用。没有账号、没有后端、没有同步——只有设备上的 SQLite 和口令加密的本地备份。
+NaviWealth 是一个本地优先的个人应用：复式记账、证券持仓、拍照记餐和 Garmin 身体数据。客户端使用 [NSH](https://github.com/longbridge/nsh)，采用 [Extension-first 架构](docs/architecture/extension-first.md)：四个主页面已有可选 TypeScript 扩展实现，Rust 宿主负责领域能力、统一确认与原生恢复，业务真相在 `navi-finance` 与 `navi-health` 两个 Rust crate 里。扩展执行尚待 Android 真机验收后正式启用。没有账号、没有后端、没有同步——只有设备上的 SQLite 和口令加密的本地备份。
 
 <p align="center">
   <img src="docs/assets/readme/records.png" width="30%" alt="Records 流水">
@@ -40,13 +40,13 @@ NaviWealth 是一个本地优先的个人应用：复式记账、证券持仓、
 ## 仓库结构
 
 ```text
-apps/nsh-client/            NSH 客户端：Rust 页面与存储、TSX 体脂秤交互、Kotlin BLE 宿主
+apps/nsh-client/            NSH 原生宿主：页面框架、能力适配与恢复、存储、TSX 体脂秤交互、Kotlin BLE
 crates/navi-finance/        复式账本、持仓与证券目录的业务真相
 crates/navi-health/         餐食与收藏模型、持久化、营养、健康汇总与 Garmin 解析
 crates/navi-storage/        中性的 SQLite 迁移、快照与原子表替换
 crates/navi-assistant/      pi-rust 模型适配、识别与通用助手运行时
 crates/navi-extensions/     应用扩展：清单、QuickJS 沙箱、类型化输入输出与宿主线程（客户端 `extensions` 特性）
-extensions/                 独立 TypeScript 扩展开发包、共享 SDK 与 NSH 编译工具链
+extensions/                 独立扩展 manifest、TypeScript/TSX 源码、类型化契约和共享 SDK
 third_party/market-data-rs/ 行情 SDK（腾讯源）
 tool/asset_catalog/         证券目录源数据与构建、校验、发布工具链
 ```

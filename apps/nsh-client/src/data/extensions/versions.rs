@@ -65,9 +65,7 @@ fn incompatible_revisions(
         })
         .optional()?
         .flatten();
-    let active = active.filter(|body| {
-        !Package::parse(body.as_bytes()).is_ok_and(|package| package.manifest.id == id)
-    });
+    let active = active.filter(|body| Package::parse_revision(body.as_bytes(), id, None).is_err());
     let mut q = c.prepare("SELECT version,body FROM ext_versions WHERE ext=?1 ORDER BY version")?;
     let archived = q
         .query_map([id], |r| {
@@ -76,9 +74,7 @@ fn incompatible_revisions(
         .collect::<rusqlite::Result<Vec<_>>>()?
         .into_iter()
         .filter(|(version, body)| {
-            !Package::parse(body.as_bytes()).is_ok_and(|package| {
-                package.manifest.id == id && package.manifest.version == *version
-            })
+            Package::parse_revision(body.as_bytes(), id, Some(version)).is_err()
         })
         .collect::<Vec<_>>();
     Ok((active.is_some() || !archived.is_empty())
@@ -299,7 +295,8 @@ fn archived(id: &str, version: &str) -> Result<Option<Package>, String> {
         )
         .optional()
     })?;
-    body.map(|body| Package::parse(body.as_bytes())).transpose()
+    body.map(|body| Package::parse_revision(body.as_bytes(), id, Some(version)))
+        .transpose()
 }
 
 fn candidate_allowed(
@@ -417,9 +414,7 @@ pub fn recoverable_packages() -> Vec<(String, Option<String>)> {
         let mut ids = std::collections::BTreeSet::new();
         for row in rows {
             let (id, body, version) = row?;
-            if !Package::parse(body.as_bytes()).is_ok_and(|package| {
-                package.manifest.id == id && version.is_none_or(|version| package.manifest.version == version)
-            }) {
+            if Package::parse_revision(body.as_bytes(), &id, version.as_deref()).is_err() {
                 ids.insert(id);
             }
         }
@@ -461,9 +456,16 @@ pub async fn prepare_bundled(id: &str) -> Result<Prepared, String> {
     review(package, false).await
 }
 
-fn sql_package(body: Option<String>) -> rusqlite::Result<Option<Package>> {
-    body.map(|body| Package::parse(body.as_bytes()).map_err(|_| rusqlite::Error::InvalidQuery))
-        .transpose()
+fn sql_package(
+    body: Option<String>,
+    id: &str,
+    version: Option<&str>,
+) -> rusqlite::Result<Option<Package>> {
+    body.map(|body| {
+        Package::parse_revision(body.as_bytes(), id, version)
+            .map_err(|_| rusqlite::Error::InvalidQuery)
+    })
+    .transpose()
 }
 pub(super) fn archive(c: &rusqlite::Connection, package: &Package) -> rusqlite::Result<()> {
     let body = package
@@ -587,7 +589,7 @@ pub async fn commit_with_pairs<T>(
         let actual = if prepared.recovery.as_ref().is_some_and(|old| old.active.is_some() && old.active == active) {
             None
         } else {
-            sql_package(active)?
+            sql_package(active, &id, None)?
         };
         if actual.as_ref() != prepared.previous.as_ref().map(|old| old.package.as_ref()) {
             return Err(rusqlite::Error::InvalidQuery);
@@ -630,6 +632,8 @@ pub async fn commit_with_pairs<T>(
                 |r| r.get(0),
             )
             .optional()?,
+            &id,
+            Some(&package.manifest.version),
         )?;
         match prepared.mode {
             ReviewMode::Update if target.is_some() => return Err(rusqlite::Error::InvalidQuery),
