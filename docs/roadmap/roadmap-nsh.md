@@ -915,13 +915,13 @@ contract previews and encrypted backup/restore remain part of the baseline.
 | Capability family | Implemented on API 2 | Remaining to satisfy the target |
 |---|---|---|
 | UI, navigation and state | Typed native view tree and TSX components, controls, accepted action IDs/payloads, tab providers, current object navigation, scoped transient state, declared typed same-package page routes, bounded query continuation | Reusable feature layouts, sheet routes and complete multi-step feature workflows |
-| Query and Command | Grant-filtered snapshots; spending/health effects, typed paged portfolio with valuation provenance and separately granted history; cross-domain paged record/detail queries with scope and search; native record open/edit/delete/review, asset maintenance commands, generic scoped record-draft batches | Broader exact domain queries/computations, remaining domain detail presentations and navigation commands |
+| Query and Command | Grant-filtered snapshots; spending/health effects, typed paged portfolio with valuation provenance and separately granted history; cross-domain paged record/detail queries with scope and search; native record open/edit/delete/review, asset maintenance commands, generic scoped record-draft batches, exact calendar Review summaries and native period workflow commands | Broader exact domain queries/computations, remaining domain detail presentations and navigation commands |
 | Private data | Namespaced JSON, typed event records, declared private tables with logical composite indexes, typed bounded queries, atomic batches and non-destructive schema migration, compatible rollback, backup/export/restore | Evaluate physical-index storage if device measurements require larger namespaces; general structured shared-record composition |
 | Events | UI/action/query-result, specialized import hook, six typed foreground subscriptions with independent grants and receipt-bound private-data suggestion review | General business-draft suggestion actions, further consumers of the unified registry |
 | AI and external effects | AI package proposals, read-only extension assistant tools, event reviews, typed model tasks with native consent and local receipts, owner-picked text-file effects, consented public-source search, statement readers | Additional bounded source adapters as concrete feature consumers need them |
 | Services | Pair-granted published facts and selected record kinds; exact versioned service contracts, typed callers, read-only pure/private-table projections and freshness checks | Broader scoped service sources and deeper composition when justified by feature consumers |
 | Package management | Manifest/sample checks, modular TypeScript authoring with locked formatter/linter/compiler/linker checks, install, grants, update, rollback, disable, uninstall, audit and encrypted backup | Integrated visual preview/reload diagnostics and service contracts |
-| Feature migration | Three selectable first-party tab providers and existing contribution packages | Complete default first-party implementations for Assets, Review, Today, Records and existing in-scope feature workflows |
+| Feature migration | Selectable Assets, Records and Review providers (including dedicated Review period/finance/body/event/note overview), existing contribution packages | Native Review detail presentation migration; complete default first-party implementations for Assets, Today, Records and remaining in-scope workflows |
 
 API 2 development evidence: extension contracts passed 44 tests with runtime
 and 23 without it; the client library passed 215 tests with extensions and
@@ -1084,6 +1084,27 @@ before and during requests, stale source/credential/lifecycle changes, invalid
 results, missing configuration, and no automatic replay. The live provider
 and physical-device resource/lifecycle gate remain separate.
 
+The Review migration increment adds the typed `read-review` calendar
+summary and `open-review` workflows (schema 40). Review Overview is a
+selectable first-party TypeScript provider, with calendar-week/month and
+currency controls, complete finance summaries, exact CNY attribution,
+measured-day health trends, Garmin coverage, visible event aggregates and
+selected-period notes. The remaining native detail workflows open with
+the extension's exact selection; returning refreshes changed facts without
+resetting the selection. AI generation still uses the native verified-fact
+and per-call consent path. Kernel checks passed 104 runtime and 70 no-runtime
+tests including the nineteen generated installers; TypeScript quality and
+artifact checks passed. The feature client library and six native Review/
+finance/attribution/reading/event/provider regression suites passed 280
+tests (three ignored); the generated provider end-to-end flow also passed
+with real seeded CNY/USD, nutrition, weight, Garmin, events and notes,
+exact prior dates, native detail/annotation editing and native fallback.
+The narrow 360×640 headless layout at 1.3 font scale passed. The default
+library passed 215 (three ignored), including Review contract backup
+validation. Strict Clippy passed in both app and kernel configurations.
+Physical-device layout/resource acceptance and migrating the
+remaining native detail presentation are separate gates.
+
 The first native R4 slice (2026-12-05) ran on the QuickJS already embedded in
 NSH's hosts (`quickjs-jit` 0.14.2), so the app links one engine. Emulator
 (Android 16, x86_64) evidence for that slice: crate tests on device, sandbox
@@ -1145,9 +1166,11 @@ AI authoring description, permissions and integration tests.
    Consent-bound, cancellable typed AI tasks and durable assistant receipts
    and generic owner-picked text-file effects are implemented. The first
    fixed native public-search source adapter is implemented; add further
-   adapters only for concrete in-scope features. Complete the
-   first-party Review provider for finance, health, events, notes, charts and
-   AI reading. Exit: composed figures match complete domain periods, missing
+   adapters only for concrete in-scope features. The dedicated selectable
+   Review provider owns calendar period and currency navigation, finance,
+   health, events, note summaries and health trend charts, with exact-period
+   native detail workflows and fact-filled AI reading. Move the remaining
+   detail presentation to TS while preserving its in-scope behavior. Exit: composed figures match complete domain periods, missing
    dependencies suspend only dependents, and AI/network consent, exact facts,
    cancellation and data-access limits hold throughout the chain.
 6. **Developer experience and default provider adoption.** Complete extension

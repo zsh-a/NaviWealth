@@ -10,11 +10,12 @@ use serde_json::{Map, Value};
 use crate::{
     DraftKind, HealthInput, Inputs, Manifest, PageRequest, Permission, PortfolioHistoryResult,
     PortfolioResult, PrivateOperation, PrivateRowsResult, RecordAction, RecordRef, RecordRow,
-    RecordType, RecordsResult, Scope, ServiceCall, ServiceCallResult, SourceInput, SourceResult,
-    TextFile,
+    RecordType, RecordsResult, ReviewArea, ReviewSelection, ReviewSummary, Scope, ServiceCall,
+    ServiceCallResult, SourceInput, SourceResult, TextFile,
     io::{civil, recent_range},
     portfolio::valid_portfolio_id,
     record_query::{checked_interval, valid_kinds},
+    review::review_scope,
     valid_extension_id,
 };
 
@@ -136,6 +137,11 @@ impl Interaction {
                 // or its invocation scope has ceased to authorize that kind.
                 query.check_scope(manifest, granted, inputs)?;
                 match query {
+                    QueryKind::ReviewSummary => {
+                        let summary: ReviewSummary = serde_json::from_value(value.clone())
+                            .map_err(|error| error.to_string())?;
+                        summary.check(manifest, &inputs.today)
+                    }
                     QueryKind::Health => {
                         HealthResult::parse(value)?.check(manifest, granted, inputs)
                     }
@@ -234,6 +240,9 @@ pub enum Query {
         from: String,
         to: String,
     },
+    ReviewSummary {
+        selection: ReviewSelection,
+    },
     /// Today's portfolio, not the balance at a historical Review date.
     Portfolio {
         accounts: PageRequest,
@@ -276,6 +285,7 @@ pub enum Query {
 #[serde(rename_all = "kebab-case")]
 pub enum QueryKind {
     Spending,
+    ReviewSummary,
     Portfolio,
     PortfolioHistory,
     Health,
@@ -312,6 +322,10 @@ pub enum Command {
     },
     PrivateTransaction {
         operations: Vec<PrivateOperation>,
+    },
+    OpenReview {
+        selection: ReviewSelection,
+        area: ReviewArea,
     },
 }
 
@@ -490,6 +504,7 @@ impl Query {
     pub const fn kind(&self) -> QueryKind {
         match self {
             Self::Spending { .. } => QueryKind::Spending,
+            Self::ReviewSummary { .. } => QueryKind::ReviewSummary,
             Self::Portfolio { .. } => QueryKind::Portfolio,
             Self::PortfolioHistory { .. } => QueryKind::PortfolioHistory,
             Self::Health { .. } => QueryKind::Health,
@@ -519,6 +534,14 @@ impl Query {
 
     fn check_shape(&self, manifest: &Manifest) -> Result<(), String> {
         match self {
+            Self::ReviewSummary { selection } => {
+                manifest
+                    .inputs
+                    .review
+                    .as_ref()
+                    .ok_or("review summary needs declared sections")?
+                    .check_selection(selection)?;
+            }
             Self::Portfolio { accounts, holdings } => {
                 accounts.check()?;
                 holdings.check()?;
@@ -642,6 +665,15 @@ impl QueryKind {
                 Ok(())
             }
             Self::Portfolio if has(manifest, granted, Permission::ReadPortfolio) => Ok(()),
+            Self::ReviewSummary
+                if has(manifest, granted, Permission::ReadReview)
+                    && manifest.inputs.review.is_some() =>
+            {
+                Ok(())
+            }
+            Self::ReviewSummary => {
+                Err("review summary needs read-review and declared sections".into())
+            }
             Self::PortfolioHistory
                 if has(manifest, granted, Permission::ReadPortfolioHistory)
                     && manifest.inputs.portfolio_history_days.is_some() =>
@@ -695,6 +727,10 @@ impl QueryKind {
     ) -> Result<(), String> {
         self.check_permission(manifest, granted)?;
         match self {
+            Self::ReviewSummary if review_scope(&inputs.scope) => Ok(()),
+            Self::ReviewSummary => {
+                Err("review summary requires Review tab or extension page scope".into())
+            }
             Self::Spending => spending_range(manifest, inputs).map(|_| ()),
             Self::Health => health_range(manifest, inputs).map(|_| ()),
             Self::Records | Self::Record => record_range(manifest, inputs).map(|_| ()),
@@ -736,6 +772,16 @@ impl Command {
                         );
                     }
                 }
+            }
+            Self::OpenReview { selection, area } => {
+                QueryKind::ReviewSummary.check_permission(manifest, granted)?;
+                let spec = manifest
+                    .inputs
+                    .review
+                    .as_ref()
+                    .ok_or("review areas need declared sections")?;
+                spec.check_selection(selection)?;
+                spec.check_area(*area)?;
             }
             Self::OpenPage { route, params } => {
                 manifest.route(route, params)?;
@@ -870,6 +916,10 @@ impl Effect {
                     return Err("host command needs a current owner button action".into());
                 }
                 match command {
+                    Command::OpenReview { .. } => {
+                        command.check_permission(manifest, granted)?;
+                        QueryKind::ReviewSummary.check_scope(manifest, granted, inputs)?;
+                    }
                     Command::RecordAction { record, .. } => {
                         command.check_permission(manifest, granted)?;
                         check_record_ref(manifest, inputs, record)?;

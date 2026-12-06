@@ -75,6 +75,9 @@ mod enabled {
                 "Receive foreground activity notifications",
                 "接收前台活动通知",
             ),
+            Permission::ReadReview => {
+                copy("Read selected period summaries", "读取所选周期回顾汇总")
+            }
             Permission::ReadRecords => copy(
                 "Read saved records and draft summaries",
                 "读取已保存记录及草稿摘要",
@@ -309,6 +312,42 @@ mod enabled {
 
     /// Disclose the actual requested window and categories, not just the grant name.
     pub(crate) fn permission_description(manifest: &Manifest, p: Permission) -> String {
+        if p == Permission::ReadReview
+            && let Some(spec) = &manifest.inputs.review
+        {
+            let sections = spec
+                .sections
+                .iter()
+                .map(|section| match section {
+                    navi_extensions::ReviewSection::Finance => copy(
+                        "Finance summaries and net-worth attribution",
+                        "财务汇总与净资产归因",
+                    ),
+                    navi_extensions::ReviewSection::Health => copy(
+                        "Health summaries and daily measurements",
+                        "健康汇总与每日测量",
+                    ),
+                    navi_extensions::ReviewSection::Events => {
+                        copy("Visible event-kind aggregates", "可见事件类型汇总")
+                    }
+                    navi_extensions::ReviewSection::Notes => {
+                        copy("Notes in the selected period", "所选期间的笔记")
+                    }
+                })
+                .collect::<Vec<_>>()
+                .join(" · ");
+            return format!(
+                "{}\n{} {}\n{}\n{}",
+                permission_label(p),
+                copy("Calendar weeks or months back:", "日历周或月最多往前："),
+                spec.max_back,
+                sections,
+                copy(
+                    "Includes the preceding comparison period and trailing weight baseline when applicable.",
+                    "包括上一对比周期及适用的前置体重趋势基准。"
+                )
+            );
+        }
         if p == Permission::SourceTasks {
             return format!(
                 "{}\n{}\n{}",

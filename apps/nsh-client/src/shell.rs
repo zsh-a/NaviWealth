@@ -70,6 +70,10 @@ pub fn shell() -> impl IntoElement {
                             ),
                             Route::ReviewFinance => crate::pages::review_v5::finance_page(),
                             Route::ReviewBody => crate::pages::review_v5::body_page(),
+                            #[cfg(feature = "extensions")]
+                            Route::ExtensionReview { selection, area } => {
+                                crate::pages::review_v5::extension_review_page(selection, area)
+                            }
                             Route::Account(name) => {
                                 crate::pages::assets::account_page(&name, false)
                             }

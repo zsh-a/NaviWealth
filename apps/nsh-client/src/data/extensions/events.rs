@@ -662,41 +662,68 @@ pub fn review_stats(
     previous_to: Day,
     weekly: bool,
 ) -> Vec<EventStat> {
-    let all = events();
-    // Keep the core counting policy identical for Review and model facts.
-    installed()
-        .into_iter()
-        .filter(|e| e.enabled && e.ready)
-        .flat_map(|ext| mounted_kinds(&ext))
-        .map(|mounted| {
-            let kind = &mounted.kind;
-            let relevant: Vec<_> = all
-                .iter()
-                .filter(|e| e.extension_id == mounted.extension_id && e.kind_id == kind.id)
-                .collect();
-            // Weekly occurrence/scale review reports days with an
-            // event; monthly review reports individual occurrences.
-            let count = |start, end| count_records(&relevant, &kind.value, start, end, weekly);
-            let daily = if weekly {
-                (0..7)
-                    .map(|offset| {
-                        let day = from.plus_days(offset);
-                        (day <= to).then(|| count(day, day))
-                    })
-                    .collect()
-            } else {
-                Vec::new()
-            };
-            let (current, previous) = (count(from, to), count(previous_from, previous_to));
-            EventStat {
-                mounted,
-                current,
-                previous,
-                weekly,
-                daily,
-            }
-        })
-        .collect()
+    review_snapshot().stats(from, to, previous_from, previous_to, weekly)
+}
+
+#[derive(Clone, PartialEq)]
+pub(super) struct ReviewSnapshot {
+    kinds: Vec<MountedKind>,
+    rows: Vec<EventRecord>,
+}
+pub(super) fn review_snapshot() -> ReviewSnapshot {
+    ReviewSnapshot {
+        kinds: installed()
+            .into_iter()
+            .filter(|e| e.enabled && e.ready)
+            .flat_map(|ext| mounted_kinds(&ext))
+            .collect(),
+        rows: events(),
+    }
+}
+impl ReviewSnapshot {
+    pub(super) fn stats(
+        &self,
+        from: Day,
+        to: Day,
+        previous_from: Day,
+        previous_to: Day,
+        weekly: bool,
+    ) -> Vec<EventStat> {
+        // Keep the core counting policy identical for Review and model facts.
+        self.kinds
+            .iter()
+            .cloned()
+            .map(|mounted| {
+                let kind = &mounted.kind;
+                let relevant: Vec<_> = self
+                    .rows
+                    .iter()
+                    .filter(|e| e.extension_id == mounted.extension_id && e.kind_id == kind.id)
+                    .collect();
+                // Weekly occurrence/scale review reports days with an
+                // event; monthly review reports individual occurrences.
+                let count = |start, end| count_records(&relevant, &kind.value, start, end, weekly);
+                let daily = if weekly {
+                    (0..7)
+                        .map(|offset| {
+                            let day = from.plus_days(offset);
+                            (day <= to).then(|| count(day, day))
+                        })
+                        .collect()
+                } else {
+                    Vec::new()
+                };
+                let (current, previous) = (count(from, to), count(previous_from, previous_to));
+                EventStat {
+                    mounted,
+                    current,
+                    previous,
+                    weekly,
+                    daily,
+                }
+            })
+            .collect()
+    }
 }
 
 pub fn event_facts(from: Day, to: Day, weekly: bool) -> Vec<(String, String, Fact)> {

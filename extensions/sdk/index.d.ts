@@ -36,7 +36,8 @@ declare namespace NaviExtension {
     | "publish-services"
     | "model-tasks"
     | "file-tasks"
-    | "source-tasks";
+    | "source-tasks"
+    | "read-review";
   type Slot =
     | "today-cards"
     | "today-suggestions"
@@ -205,6 +206,7 @@ declare namespace NaviExtension {
     record: RecordRow;
     "private-rows": PrivateRowsResult;
     "service-call": ServiceCallResult;
+    "review-summary": ReviewSummary;
   };
   type QueryKind = keyof QueryResults;
   type QueryResult = {
@@ -246,6 +248,7 @@ declare namespace NaviExtension {
     | { type: "portfolio"; accounts: PageRequest; holdings: PageRequest }
     | { type: "portfolio-history"; from: string; to: string }
     | { type: "health"; from: string; to: string }
+    | { type: "review-summary"; selection: ReviewSelection }
     | {
         type: "records";
         from: string;
@@ -341,6 +344,7 @@ declare namespace NaviExtension {
     | { type: "open-holding"; id: string }
     | { type: "open-page"; route: string; params: RouteParams }
     | { type: "open-asset-tool"; tool: AssetTool }
+    | { type: "open-review"; selection: ReviewSelection; area: ReviewArea }
     | { type: "record-action"; record: RecordRef; action: RecordAction }
     | { type: "private-transaction"; operations: PrivateOperation[] };
   type AssetTool =
@@ -359,6 +363,93 @@ declare namespace NaviExtension {
     | { type: "model"; id: string; task: string; input: ModelValues }
     | { type: "file"; id: string; task: string }
     | { type: "source"; id: string; task: string; input: PublicSearchInput };
+  type ReviewSelection = { period: "week" | "month"; back: number; currency: CurrencyCode };
+  type ReviewArea = "finance" | "body" | "events" | "notes" | "reading";
+  type ReviewSection = "finance" | "health" | "events" | "notes";
+  type ReviewReadSpec = { max_back: number; sections: ReviewSection[] };
+  type ReviewSpan = { from: string; to: string };
+  type ReviewCategory = { name: string; current_minor: string; previous_minor: string };
+  type ReviewFlow = {
+    current_minor: string;
+    current_records: number;
+    previous_minor: string;
+    previous_records: number;
+    category_count: number;
+    categories: ReviewCategory[];
+  };
+  type ReviewNetWorth =
+    | { status: "no-records" | "unavailable" }
+    | { status: "missing-rates"; currencies: CurrencyCode[] }
+    | {
+        status: "complete";
+        start_minor: string;
+        end_minor: string;
+        change_minor: string;
+        contributions: {
+          income_minor: string;
+          spending_minor: string;
+          investment_minor: string;
+          openings_minor: string;
+          adjustments_minor: string;
+          exchange_minor: string;
+        };
+      };
+  type ReviewFinance = {
+    spending: ReviewFlow;
+    income: ReviewFlow;
+    budget_minor: string | null;
+    net_worth: ReviewNetWorth;
+  };
+  type ReviewRecovery = {
+    measured_days: number;
+    sleep_seconds: number | null;
+    sleep_score: number | null;
+    resting_hr: number | null;
+    hrv_ms: number | null;
+    body_battery_high: number | null;
+    steps: number | null;
+    stress_avg: number | null;
+    burned_kcal: number | null;
+    burned_days: number;
+  };
+  type ReviewHealthStats = {
+    logged_days: number;
+    average: { kcal: number; protein_g: number; carbs_g: number; fat_g: number } | null;
+    weight_days: number;
+    weight_change_kg: number | null;
+    recovery: ReviewRecovery;
+  };
+  type ReviewDay = { day: string; kcal: number | null; weight_kg: number | null };
+  type ReviewHealth = {
+    current: ReviewHealthStats;
+    previous: ReviewHealthStats;
+    daily: ReviewDay[];
+    garmin_connected: boolean;
+    garmin_covered: boolean;
+  };
+  type ReviewEvent = {
+    owner: string;
+    name: string;
+    kind: string;
+    unit: string;
+    current: string;
+    previous: string;
+  };
+  type ReviewEvents = { total: number; items: ReviewEvent[] };
+  type ReviewNotes = { items: { day: string; text: string }[] };
+  /** Selected period's exact native summary. Undeclared sections are null. */
+  type ReviewSummary = {
+    selection: ReviewSelection;
+    current: ReviewSpan;
+    /** Comparable elapsed finance period. */
+    previous: ReviewSpan;
+    /** Full prior calendar period for health and events. */
+    previous_full: ReviewSpan;
+    finance: ReviewFinance | null;
+    health: ReviewHealth | null;
+    events: ReviewEvents | null;
+    notes: ReviewNotes | null;
+  };
   // Read-only query results, produced by the owning native domain.
   /** Exact ledger-derived CNY net expense totals, including signed refunds.
    * from/to are inclusive civil dates. The total and category_count include all
@@ -845,6 +936,7 @@ declare namespace NaviExtension {
     /** Disclosed public-source lookup tasks; each requires a current owner confirmation. */
     source_tasks?: SourceTask[];
     inputs?: {
+      review?: ReviewReadSpec;
       transactions_days?: number;
       /** Inclusive authorized history window, at most 366 days. Each query is <=90. */
       portfolio_history_days?: number;

@@ -42,7 +42,13 @@ pub fn mounted_slot(
     if matches!(slot, Slot::TodayCards | Slot::ReviewSections) {
         let request_scope = scope.clone();
         let only_id = only.clone();
-        effect(move || extensions::request_slot(slot, request_scope(), only_id.as_deref()));
+        effect(move || {
+            if slot == Slot::TodayCards
+                || (crate::nav::tab() == crate::nav::Tab::Review && crate::nav::open().is_empty())
+            {
+                extensions::request_slot(slot, request_scope(), only_id.as_deref());
+            }
+        });
         let sheets = use_context::<crate::pages::home::Sheets>();
         let tab = if slot == Slot::TodayCards {
             crate::nav::Tab::Today
@@ -98,6 +104,29 @@ pub fn mounted_slot(
     }
     };
     tracked_slot(slot, scope, only, active)
+}
+
+/// A native Review detail opened by an extension holds its own action
+/// owner. A hidden tab's unrelated period cannot authorize its buttons.
+pub fn review_detail_slot(
+    scope: impl Fn() -> Scope + Clone + 'static,
+    selection: navi_extensions::ReviewSelection,
+    area: navi_extensions::ReviewArea,
+) -> AnyElement {
+    let active = move || {
+        matches!(crate::nav::open().last(),
+            Some(crate::nav::Route::ExtensionReview { selection: current, area: current_area })
+                if *current == selection && *current_area == area)
+            && !crate::pages::record_actions::overlay_open()
+    };
+    let request_scope = scope.clone();
+    effect(move || {
+        if active() {
+            extensions::request_slot(Slot::ReviewSections, request_scope(), None);
+        }
+    });
+    let owner = action_owner(scope.clone(), active);
+    render_slot(Slot::ReviewSections, scope, None, None, Some(owner))
 }
 
 /// A saved record sheet supplies its exact requested selection. Native

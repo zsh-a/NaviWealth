@@ -152,6 +152,20 @@ the earlier result. Selection, results and query are transient, not saved
 as records or facts. No provider key or general network primitive is
 available to the script; package samples never contact the provider.
 
+## Review overview example
+
+`review-overview.nwx` is the installable **回顾总览** first-party Review
+provider. Grant `read-review` for the declared finance, health, events and
+notes sections and choose **Use as main page · Review**. The TypeScript
+page selects calendar weeks/months and currency, displays complete
+domain-calculated summaries, comparisons and measured health trends,
+and links to the same-period native Finance, Body, Events, notes and AI
+reading workflows. Notes and model generation remain owner actions;
+the existing fact citation, consent, chart/calendar and editing paths
+are preserved. Native Review can be restored from the tab. No scripts
+recalculate accounting truth, invent missing measurements or call a
+model while rendering the overview.
+
 ## Native controls and state
 
 A package declares a control in a `settings` or `extension-page` view, for example:

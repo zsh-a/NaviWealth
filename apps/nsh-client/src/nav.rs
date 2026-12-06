@@ -69,6 +69,12 @@ pub enum Route {
     /// Review's Finance and Body pages, for the period chosen on the tab.
     ReviewFinance,
     ReviewBody,
+    /// Native Review workflow opened by an explicitly selected extension period.
+    #[cfg(feature = "extensions")]
+    ExtensionReview {
+        selection: navi_extensions::ReviewSelection,
+        area: navi_extensions::ReviewArea,
+    },
     /// An own financial account.
     Account(String),
     AccountCheck(String),

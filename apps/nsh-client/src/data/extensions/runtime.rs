@@ -35,6 +35,7 @@ struct NativeInputs {
     ledger: Option<Rc<Vec<navi_finance::journal::Transaction>>>,
     portfolio: Option<PortfolioInputs>,
     records: Option<Rc<effects::RecordSnapshot>>,
+    review: Option<Rc<effects::ReviewSnapshot>>,
 }
 #[derive(Clone, PartialEq)]
 struct PortfolioInputs {
@@ -327,8 +328,21 @@ fn native_inputs(ext: &super::Extension, scope: &Scope) -> NativeInputs {
     } else {
         None
     };
+    let review = if ext.granted.contains(&Permission::ReadReview)
+        && matches!(
+            scope,
+            Scope::Tab {
+                tab: navi_extensions::PageTab::Review
+            } | Scope::Page
+                | Scope::Feature { .. }
+        ) {
+        effects::review_snapshot(ext.manifest()).map(Rc::new)
+    } else {
+        None
+    };
     NativeInputs {
         records,
+        review,
         ledger: (portfolio || spending).then(finance::transactions_snapshot),
         portfolio: portfolio.then(|| PortfolioInputs {
             price_provenance_revision: crate::data::market::price_provenance_revision(),
@@ -793,6 +807,7 @@ fn dispatch(id: &str) {
                                 database.as_deref(),
                                 &providers,
                                 &shared_grants,
+                                work.key.native.review.as_deref(),
                             )
                             .await;
                             // A service query crosses a worker await. The
@@ -1653,6 +1668,35 @@ mod tests {
     }
 
     #[component]
+    fn ReviewFreshnessProbe() -> impl IntoElement {
+        use crate::data::{notes, settings, weights};
+        super::super::db::open().unwrap();
+        let package = Package::parse(br#"{"manifest":{"id":"review-freshness","name":"Review freshness","version":"1","api":"2","slots":["extension-page"],"permissions":["read-review"],"inputs":{"review":{"max_back":1,"sections":["finance","health","events","notes"]}}},"script":"function handle(){return {}}"}"#).unwrap();
+        let mut extension = super::super::Extension {
+            granted: Vec::new(),
+            package: Rc::new(package),
+            enabled: true,
+            ready: true,
+            check_failed: false,
+        };
+        let scope = Scope::Page;
+        assert!(native_inputs(&extension, &scope).review.is_none());
+        extension.granted.push(Permission::ReadReview);
+        assert!(native_inputs(&extension, &Scope::Today).review.is_none());
+        let before = native_inputs(&extension, &scope);
+        assert!(before.review.is_some());
+        settings::save_monthly_budget(Some(10000));
+        let budget = native_inputs(&extension, &scope);
+        assert!(before != budget);
+        assert!(weights::set(clock::today(), 72.0));
+        let weight = native_inputs(&extension, &scope);
+        assert!(weight != budget);
+        assert!(notes::set(clock::today(), "Review source changed"));
+        assert!(native_inputs(&extension, &scope) != weight);
+        text("Review permission and native freshness checked")
+    }
+
+    #[component]
     fn MountProbe() -> impl IntoElement {
         super::super::db::open().unwrap();
         reset();
@@ -2127,6 +2171,14 @@ mod tests {
         let mut app =
             Headless::start(EngineConfig::new(Root::of::<NativeFreshnessProbe>())).unwrap();
         app.wait_for("Native effect snapshots invalidate stale results")
+            .unwrap();
+    }
+
+    #[test]
+    fn native_review_freshness_requires_permission_and_tracks_source_changes() {
+        let mut app =
+            Headless::start(EngineConfig::new(Root::of::<ReviewFreshnessProbe>())).unwrap();
+        app.wait_for("Review permission and native freshness checked")
             .unwrap();
     }
 

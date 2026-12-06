@@ -478,6 +478,33 @@ separate owner-reviewed action; sample checking never accesses user records or
 performs effects. Version history, grant review, update/rollback, disable,
 export and data/backup management stay available in native extension management.
 
+## Review Provider Increment
+
+`review-overview` is the first dedicated TypeScript Review tab provider.
+It controls calendar week/month selection, bounded historical navigation,
+native currency selection, summary/compare presentation, health series
+charts, visible event aggregates and period notes. The default-off
+`read-review` grant requires an explicit `inputs.review` declaration
+of sections and maximum periods back. The `review-summary` query returns
+only those typed sections, with complete native totals, exact minor-unit
+strings, measured-day averages, explicit missing values, a comparable
+finance interval and the full prior health/event period. The native
+calculation remains the authority; no script gets raw finance or health
+record lists from this query.
+
+The direct owner `open-review` command opens Finance, Body, Events,
+notes or AI reading at the same selection by using the existing native
+workflows. Native detail pages keep category/holding drill-down,
+Sankey, day calendar, Garmin coverage handling and note editing; AI
+reading still sends only native facts with consent and renders every
+number from the checked facts. Other extensions' Review contributions
+remain mounted at the selected period on the Events and reading pages.
+The TypeScript page retains its selection when returning from a detail
+workflow. The extension is installable/selectable; native Review remains
+the default and recovery provider. Migrating the remaining native detail
+presentation to TS is a later increment, separate from preserving the
+existing workflow capability.
+
 ## Feature Ownership And Migration Acceptance
 
 Migration must preserve the current Product Scope behavior and data semantics.

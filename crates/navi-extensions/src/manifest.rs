@@ -33,6 +33,8 @@ pub enum Permission {
     ReadPortfolioHistory,
     /// Read explicitly declared native record kinds within the granted dates.
     ReadRecords,
+    /// Read the declared aggregate native Review sections.
+    ReadReview,
     /// Publish facts the Review reading may cite.
     PublishFacts,
     /// Publish explicitly declared, read-only extension services.
@@ -75,6 +77,7 @@ impl Permission {
             Self::ReadPortfolio => "read-portfolio",
             Self::ReadPortfolioHistory => "read-portfolio-history",
             Self::ReadRecords => "read-records",
+            Self::ReadReview => "read-review",
             Self::PublishFacts => "publish-facts",
             Self::PublishServices => "publish-services",
             Self::WriteEvents => "write-events",
@@ -120,6 +123,8 @@ pub struct InputSpec {
     /// Inclusive history window ending today; requires ReadPortfolioHistory.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub portfolio_history_days: Option<u16>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub review: Option<crate::ReviewSpec>,
     /// Owner-granted record query kinds and inclusive civil-day window.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub records: Option<crate::RecordReadSpec>,
@@ -558,6 +563,19 @@ impl Manifest {
                 "portfolio_history_days requires read-portfolio-history and 1–366 inclusive days"
                     .into(),
             ));
+        }
+        if m.inputs.review.is_some() != m.permissions.contains(&Permission::ReadReview) {
+            return Err(ManifestError::Invalid(
+                "review input requires read-review and vice versa".into(),
+            ));
+        }
+        if let Some(spec) = &m.inputs.review {
+            spec.check().map_err(ManifestError::Invalid)?;
+            if !m.slots.contains(&Slot::ExtensionPage) {
+                return Err(ManifestError::Invalid(
+                    "Review summary requires extension-page".into(),
+                ));
+            }
         }
         if m.inputs.records.is_some() != m.permissions.contains(&Permission::ReadRecords) {
             return Err(ManifestError::Invalid(

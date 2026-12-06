@@ -184,6 +184,8 @@ const MIGRATIONS: &[&str] = &[
     "SELECT 1;",
     // 39: declared read-only source tasks and metadata-only audit events.
     "SELECT 1;",
+    // 40: selected-period Review capability and declared sections.
+    "SELECT 1;",
 ];
 
 #[derive(Clone, Default)]
@@ -1513,6 +1515,52 @@ mod tests {
             Err(RestoreError::Unreadable)
         );
         assert_eq!(kept(&reloaded), data);
+    }
+
+    #[test]
+    fn selected_review_provider_package_and_grant_restore_without_runtime() {
+        let source = navi_storage::memory(MIGRATIONS).unwrap();
+        let target = navi_storage::memory(MIGRATIONS).unwrap();
+        let package = navi_extensions::Package::parse(include_bytes!(
+            "../../../../crates/navi-extensions/examples/review-overview.nwx"
+        ))
+        .unwrap();
+        let encoded = package.encode().unwrap();
+        source
+            .execute(
+                "INSERT INTO ext_packages VALUES('review-overview',?1)",
+                [&encoded],
+            )
+            .unwrap();
+        source
+            .execute_batch(
+                "INSERT INTO ext_state VALUES('review-overview',1);
+             INSERT INTO ext_grants VALUES('review-overview','read-review',1);",
+            )
+            .unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("review-provider.sqlite");
+        snapshot_file(&source, &path).unwrap();
+        restore_file(&target, &path).unwrap();
+
+        let restored = || {
+            target
+                .query_row(
+                    "SELECT body FROM ext_packages WHERE ext='review-overview'",
+                    [],
+                    |r| r.get::<_, String>(0),
+                )
+                .unwrap()
+        };
+        assert_eq!(restored(), encoded);
+        let granted: bool = target.query_row(
+            "SELECT granted FROM ext_grants WHERE ext='review-overview' AND permission='read-review'", [], |r|r.get(0)
+        ).unwrap();
+        assert!(granted);
+        let damaged = Connection::open(&path).unwrap();
+        damaged.execute("UPDATE ext_packages SET body=json_set(body,'$.manifest.inputs.review.max_back',121)", []).unwrap();
+        assert_eq!(restore_file(&target, &path), Err(RestoreError::Unreadable));
+        assert_eq!(restored(), encoded);
     }
 
     #[test]

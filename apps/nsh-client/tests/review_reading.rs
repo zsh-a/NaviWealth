@@ -107,6 +107,66 @@ fn a_reading_cites_app_facts_and_a_written_number_is_rejected() -> Result<(), St
     Ok(())
 }
 
+#[cfg(feature = "extensions")]
+#[test]
+fn extension_review_opens_same_period_fact_filled_native_reading() -> Result<(), String> {
+    let dir = tempfile::tempdir().unwrap();
+    seeded(dir.path());
+    let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
+    let package = navi_extensions::Package::parse(include_bytes!(
+        "../../../crates/navi-extensions/examples/review-overview.nwx"
+    ))
+    .unwrap();
+    db.execute(
+        "INSERT INTO ext_packages(ext,body) VALUES(?1,?2)",
+        rusqlite::params![package.manifest.id, package.encode().unwrap()],
+    )
+    .unwrap();
+    db.execute_batch(
+        "INSERT INTO ext_state VALUES('review-overview',1);
+         INSERT INTO ext_grants VALUES('review-overview','read-review',1);",
+    )
+    .unwrap();
+    drop(db);
+    let model = network(200, reading_reply("Last week you spent "));
+    let mut entries = account(true);
+    entries.push((
+        "extension.tab-providers.v2".into(),
+        json!([null, null, null, "review-overview"]).to_string(),
+    ));
+    let (mut app, _) = start_in(Some(dir.path()), entries, Some(model.clone()));
+    app.press("label:Review")?;
+    app.wait_for("id:extension-action-open-reading")?;
+    assert!(
+        model.requests().is_empty(),
+        "review summary is entirely local"
+    );
+    app.press("id:extension-action-open-reading")?;
+    app.wait_for("id:review-reading")?;
+    assert!(model.requests().is_empty(), "opening a reading never sends");
+    app.on_dialog(|_| nsh_testing::DialogAnswer::Press("Cancel".into()));
+    generate(&mut app)?;
+    assert!(model.requests().is_empty(), "cancelled reading never sends");
+    app.on_dialog(|_| nsh_testing::DialogAnswer::Press("Send".into()));
+    generate(&mut app)?;
+    app.wait_for("text:Last week you spent ¥120.00.")?;
+    assert_eq!(model.requests().len(), 1);
+    let nsh_core::platform::HttpBody::Bytes(body) = &model.requests()[0].body else {
+        panic!("JSON request");
+    };
+    let sent = String::from_utf8_lossy(body);
+    assert!(sent.contains("top_category"));
+    assert!(!sent.contains("Dinner"), "reading still sends facts only");
+    app.press("label:Back")?;
+    app.wait_for("id:extension-action-open-reading")?;
+    assert_eq!(
+        model.requests().len(),
+        1,
+        "Back does not replay the reading"
+    );
+    Ok(())
+}
+
 #[test]
 fn a_gateway_failure_returns_only_the_safe_status_without_retry() -> Result<(), String> {
     let dir = tempfile::tempdir().unwrap();

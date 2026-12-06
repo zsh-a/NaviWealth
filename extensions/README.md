@@ -555,6 +555,60 @@ making them clickable. Long addresses are explicitly identified as a
 140-character preview. Editing the keyword clears the previous result;
 there is no persistent extension cache or automatic requery.
 
+### Build a native-data Review page
+
+`review-overview` is an installable, selectable Review tab provider. It
+requests the distinct `read-review` grant and declares exactly the native
+summary sections and historical range it needs:
+
+```json
+"page_tab": "review",
+"permissions": ["read-review"],
+"inputs": { "review": {
+  "max_back": 120,
+  "sections": ["finance", "health", "events", "notes"]
+} }
+```
+
+The default selection is the last completed week in CNY. The page holds
+period, offset and currency in mount state, requesting a fresh summary on
+any change. `review-summary` accepts a `selection` with period (`week` or
+`month`), `back` (0 is the current period, bounded by the declared
+`max_back`) and currency (`CNY`, `HKD`, `USD`):
+
+```ts
+return { effect: { type: "query", id: "review", query: {
+  type: "review-summary", selection: { period: "week", back: 1, currency: "CNY" },
+} } };
+```
+
+The result names `selection`, `current`, `previous` and `previous_full`
+calendar spans. Finance compares the same elapsed days of a partial period;
+body and event comparisons use the full previous period. Each declared
+section is present, undeclared sections are null. The host owns the exact
+spending/income totals, category counts, CNY net-worth attribution,
+logged-day nutrition averages, weight trends, observed days, Garmin
+coverage, visible event aggregates and dated notes. Money remains an exact
+minor-unit string; missing observations remain null. Bounded category and
+event projections contain complete counts, so a shorter rendered list
+does not imply a subtotal.
+
+A direct owner button may request `open-review` with the same `selection`
+and a native area (`finance`, `body`, `events`, `notes`, `reading`):
+
+```ts
+return { effect: { type: "command", command: {
+  type: "open-review", area: "finance", selection: currentSelection,
+} } };
+```
+
+This opens the existing native workflow for that exact period and currency,
+including detailed charts and categories, editable notes, or the native
+consented fact-filled reading and contextual assistant. It does not write
+business records or run a model itself. The same extension view remains
+selected on Back. Install and explicitly select the optional Review provider;
+use Restore default page to return to the existing native Review tab.
+
 ### Host query and command examples
 
 `asset-overview` requests the current `portfolio` under the `read-portfolio`
@@ -658,6 +712,7 @@ use the ordinary capture editor and never commit without confirmation.
 | `public-reference-search` | Installable owner-consented public search and bounded inert reference leads |
 | `records-overview` | Installable Records tab provider with date/kind/search filters, exact detail and native actions |
 | `review-note-ai` | Installable consented model task and optional owner-confirmed review note draft |
+| `review-overview` | Installable Review tab provider, exact period summaries and native drill-down workflows |
 | `scoped-analysis` | Scoped Review, holding and saved-record snapshot views |
 | `supplement-tracker` | Event kinds and daily progress, also used by the assistant proposal preview |
 | `typed-charts` | Synthetic views demonstrating the native chart vocabulary |

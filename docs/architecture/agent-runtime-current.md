@@ -836,6 +836,29 @@ native authoring flow from the remaining planned runtime contributions.
   historical input/result as data, never the original prompt as instructions.
   Widening or changing a task requires a fresh grant. A separate owner tap
   may prepare a normal record draft.
+- **Selected-period Review composition.** A page declares
+  `inputs.review:{max_back,sections}` with `read-review` default off,
+  up to 120 preceding calendar weeks/months and exact finance, health,
+  events, notes sections. The `review-summary` query takes
+  `selection:{period,back,currency}` in extension pages, declared
+  feature routes or the Review main tab only. The typed result has
+  current and previous comparable finance dates, full prior body/event
+  dates, and null for each undeclared section. Complete domain totals,
+  previous counts, bounded category projections and exact CNY net-worth
+  attribution come from the ledger; missing rates suppress partial
+  attribution. Health keeps measured-day nutrition and Garmin averages,
+  trailing weight trends, explicit null chart gaps and coverage.
+  Native event-kind aggregates are limited to the visible enabled kinds,
+  with a bounded list and complete count; notes carry only the selected
+  period's exact text. The current Work identity includes the relevant
+  ledger, rates, domain observations, notes/events and locale inputs, so
+  a superseded result never replaces current figures. Querying does not
+  start device sync or AI. Direct `open-review` commands keep the same
+  selection for native finance/body charts and editors, event
+  contribution mounts, notes and fact-filled AI reading. Native
+  reading performs its existing consent and fact citation checks.
+  Schema 40 records the new package/grant contract; increasing its
+  history or adding sections requires a fresh grant.
 - **Read-only public source tasks.** Declare up to four `source_tasks`
   with the default-off `source-tasks` permission. The current source
   `public-search` uses the already configured owner-owned Brave Search key

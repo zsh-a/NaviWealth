@@ -53,7 +53,14 @@ pub(super) fn has_review_data() -> bool {
 }
 
 /// The Review tab's content.
-fn extension_review(days: Memo<Vec<Day>>, before: Memo<Vec<Day>>) -> Option<AnyElement> {
+pub(super) fn extension_review(
+    days: Memo<Vec<Day>>,
+    before: Memo<Vec<Day>>,
+    detail: Option<(
+        navi_extensions::ReviewSelection,
+        navi_extensions::ReviewArea,
+    )>,
+) -> Option<AnyElement> {
     #[cfg(feature = "extensions")]
     return Some(
         dynamic(move || {
@@ -77,21 +84,29 @@ fn extension_review(days: Memo<Vec<Day>>, before: Memo<Vec<Day>>) -> Option<AnyE
                     previous_from,
                     previous_to,
                 ))
-                .child(crate::ui::ext_view::mounted_slot(
-                    navi_extensions::Slot::ReviewSections,
-                    move || navi_extensions::Scope::Review {
+                .child({
+                    let scope = move || navi_extensions::Scope::Review {
                         from: from.to_string(),
                         to: to.to_string(),
-                    },
-                    None,
-                ))
+                    };
+                    match detail {
+                        Some((selection, area)) => {
+                            crate::ui::ext_view::review_detail_slot(scope, selection, area)
+                        }
+                        None => crate::ui::ext_view::mounted_slot(
+                            navi_extensions::Slot::ReviewSections,
+                            scope,
+                            None,
+                        ),
+                    }
+                })
                 .into_element()
         })
         .into_element(),
     );
     #[cfg(not(feature = "extensions"))]
     {
-        let _ = (days, before);
+        let _ = (days, before, detail);
         None
     }
 }
@@ -209,7 +224,7 @@ pub fn review_tab() -> impl IntoElement {
                             view()
                                 .gap_5()
                                 .child(super::review_v5::domains(period, days, selected_currency))
-                                .children(extension_review(days, before))
+                                .children(extension_review(days, before, None))
                         }))
                         // Closing reflection note.
                         .child(super::review_note::note_editor(days)),
@@ -719,7 +734,17 @@ fn days_count_label(n: usize) -> String {
 
 pub(super) fn recovery_section(days: Memo<Vec<Day>>, before: Memo<Vec<Day>>) -> impl IntoElement {
     effect(move || {
-        if nav::tab() != Tab::Review || !garmin::connected() {
+        let review_visible = nav::tab() == Tab::Review;
+        #[cfg(feature = "extensions")]
+        let review_visible = review_visible
+            || matches!(
+                nav::open().last(),
+                Some(nav::Route::ExtensionReview {
+                    area: navi_extensions::ReviewArea::Body,
+                    ..
+                })
+            );
+        if !review_visible || !garmin::connected() {
             return;
         }
         let cur = days.get();

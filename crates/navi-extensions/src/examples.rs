@@ -37,6 +37,9 @@ pub const FILE_NOTE_IMPORT: &[u8] = include_bytes!("../examples/file-note-import
 pub const PUBLIC_REFERENCE_SEARCH: &[u8] =
     include_bytes!("../examples/public-reference-search.nwx");
 
+/// 回顾总览: installable Review tab provider with native summaries and drill-down routes.
+pub const REVIEW_OVERVIEW: &[u8] = include_bytes!("../examples/review-overview.nwx");
+
 pub const BUILT_INS: [&[u8]; 4] = [
     SUBSCRIPTIONS,
     GENERAL_EVENTS,
@@ -46,7 +49,7 @@ pub const BUILT_INS: [&[u8]; 4] = [
 
 #[cfg(test)]
 mod tests {
-    const GENERATED: [&[u8]; 18] = [
+    const GENERATED: [&[u8]; 19] = [
         super::SUBSCRIPTIONS,
         super::GENERAL_EVENTS,
         super::BUDGET_SPENDING,
@@ -59,6 +62,7 @@ mod tests {
         super::REVIEW_NOTE_AI,
         super::FILE_NOTE_IMPORT,
         super::PUBLIC_REFERENCE_SEARCH,
+        super::REVIEW_OVERVIEW,
         include_bytes!("../examples/caffeine.nwx"),
         include_bytes!("../examples/ccb-import.nwx"),
         include_bytes!("../examples/typed-charts.nwx"),
@@ -72,6 +76,35 @@ mod tests {
         for bytes in GENERATED {
             crate::Package::parse(bytes).unwrap();
         }
+    }
+
+    #[cfg(feature = "runtime")]
+    #[test]
+    fn generated_review_page_requires_read_grant() {
+        let host = crate::Host::start(crate::Limits::default());
+        let package = crate::Package::parse(super::REVIEW_OVERVIEW).unwrap();
+        host.activate(package).wait().unwrap().unwrap();
+        let result = host
+            .run(
+                "review-overview",
+                crate::Slot::ExtensionPage,
+                crate::Inputs {
+                    today: "2026-12-05".into(),
+                    scope: crate::Scope::Tab {
+                        tab: crate::PageTab::Review,
+                    },
+                    ..Default::default()
+                },
+                &[],
+            )
+            .wait()
+            .unwrap()
+            .unwrap();
+        assert!(result.effect.is_none());
+        assert_eq!(result.views.len(), 1);
+        assert!(
+            matches!(&result.views[0].view, crate::View::Text { text } if text.contains("允许读取回顾汇总"))
+        );
     }
 
     #[cfg(feature = "runtime")]

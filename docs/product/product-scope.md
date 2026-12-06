@@ -185,6 +185,13 @@ Updated 2026-11-28.
   was kept; when spending and buys exceed income, drawing on savings appears
   as a source instead. It uses confirmed records only, excludes transfers,
   and both sides equal the same exact total; the week links to it.
+  The selectable Review Overview extension owns period/currency navigation
+  and the summary presentation (finance, body trends, events, notes).
+  Its explicitly granted native summary query preserves the domain calculations.
+  Detailed native Finance, Body, Events, notes and AI reading workflows
+  remain available at the exact selected period; the native Review tab
+  is still the default/recovery provider until complete migration and
+  physical-device acceptance.
 
 ## Kept Features
 
@@ -284,7 +291,8 @@ connectivity, credentials, storage, model transport and backup.
   tables, through one typed `handle(request)` entry for executable contributions. Current effects query
   exact CNY spending, paged current portfolio valuation, separately granted
   dated portfolio estimates, scoped health series, and a separately granted
-  paged cross-domain Records timeline (including pending draft metadata), open
+  paged cross-domain Records timeline (including pending draft metadata),
+  declared selected-period Review summaries and native Review workflows, open
   native account or holding details, asset maintenance and declared same-package pages, and
   prepare ordinary record review batches of declared kinds. Native record actions
   open current saved details, editors, guarded delete confirmation or draft

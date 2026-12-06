@@ -314,18 +314,42 @@ pub fn is_day_covered(day: Day) -> bool {
 /// Whether every date in `from..=to` (clamped to `today`) is covered (tracked).
 pub fn is_range_covered(from: Day, to: Day) -> bool {
     let today = clock::today();
+    state().with(|s| range_covered(from, to, today, &s.covered, s.link.last_sync_ms.is_some()))
+}
+
+fn range_covered(from: Day, to: Day, today: Day, covered: &[DateSpan], synced: bool) -> bool {
     let to = to.min(today);
     if from > to {
         return true;
     }
     let hot_start = today.plus_days(1 - HOT_WINDOW_DAYS);
-    state().with(|s| {
-        if let Some(cold) = DateSpan::new(from, to.min(hot_start.plus_days(-1)))
-            && !cold.uncovered(&s.covered).is_empty()
-        {
-            return false;
-        }
-        !(to >= hot_start && s.link.last_sync_ms.is_none())
+    if let Some(cold) = DateSpan::new(from, to.min(hot_start.plus_days(-1)))
+        && !cold.uncovered(covered).is_empty()
+    {
+        return false;
+    }
+    !(to >= hot_start && !synced)
+}
+
+/// Native range coverage is stricter than merged diagnostic spans (which
+/// also contain individual stored rows). Keep the actual fetched ledger.
+#[cfg(feature = "extensions")]
+#[derive(Clone, Default, PartialEq)]
+pub(super) struct ReviewCoverage {
+    covered: Vec<DateSpan>,
+    synced: bool,
+}
+#[cfg(feature = "extensions")]
+impl ReviewCoverage {
+    pub(super) fn covers(&self, from: Day, to: Day, today: Day) -> bool {
+        range_covered(from, to, today, &self.covered, self.synced)
+    }
+}
+#[cfg(feature = "extensions")]
+pub(super) fn review_coverage() -> ReviewCoverage {
+    state().with(|s| ReviewCoverage {
+        covered: s.covered.clone(),
+        synced: s.link.last_sync_ms.is_some(),
     })
 }
 

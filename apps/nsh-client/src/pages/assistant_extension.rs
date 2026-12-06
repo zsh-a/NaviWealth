@@ -124,6 +124,12 @@ fn proposal_details(draft: &ExtensionDraft) -> impl IntoElement {
     if !matches("observe-events") {
         excludes.push(copy("Foreground activity notifications", "前台活动通知"));
     }
+    if !matches("read-review") {
+        excludes.push(copy(
+            "Selected period summaries and review notes",
+            "所选周期回顾汇总与笔记",
+        ));
+    }
     if !matches("read-records") {
         excludes.push(copy(
             "Cross-domain saved records and draft summaries",

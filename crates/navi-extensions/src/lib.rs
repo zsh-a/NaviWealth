@@ -29,6 +29,7 @@ mod record_query;
 mod records;
 #[cfg(feature = "runtime")]
 mod reply;
+mod review;
 mod service;
 mod source_task;
 mod view;
@@ -91,6 +92,12 @@ pub use records::{
 };
 #[cfg(feature = "runtime")]
 pub use reply::Reply;
+pub use review::{
+    ReviewArea, ReviewCategory, ReviewContributions, ReviewCurrency, ReviewDay, ReviewEvent,
+    ReviewEvents, ReviewFinance, ReviewFlow, ReviewHealth, ReviewHealthStats, ReviewNetWorth,
+    ReviewNote, ReviewNotes, ReviewNutrition, ReviewPeriod, ReviewRecovery, ReviewSection,
+    ReviewSelection, ReviewSpan, ReviewSpec, ReviewSummary,
+};
 pub use service::{
     MAX_SERVICE_FIELDS, MAX_SERVICE_OBJECT_BYTES, MAX_SERVICE_SAMPLES, MAX_SERVICES, ServiceCall,
     ServiceCallResult, ServiceSample, ServiceSource, ServiceSourceData, ServiceSpec,

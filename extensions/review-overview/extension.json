@@ -1,0 +1,1376 @@
+{
+  "manifest": {
+    "id": "review-overview",
+    "name": "回顾总览",
+    "version": "1.0.0",
+    "api": "2",
+    "slots": [
+      "extension-page"
+    ],
+    "page_tab": "review",
+    "permissions": [
+      "read-review"
+    ],
+    "inputs": {
+      "review": {
+        "max_back": 120,
+        "sections": [
+          "finance",
+          "health",
+          "events",
+          "notes"
+        ]
+      }
+    }
+  },
+  "samples": [
+    {
+      "slot": "extension-page",
+      "inputs": {
+        "today": "2026-12-05",
+        "scope": {
+          "type": "tab",
+          "tab": "review"
+        },
+        "storage": {}
+      },
+      "expected": {
+        "effect": {
+          "type": "query",
+          "id": "review",
+          "query": {
+            "type": "review-summary",
+            "selection": {
+              "period": "week",
+              "back": 1,
+              "currency": "CNY"
+            }
+          }
+        },
+        "state": {
+          "period-selection": "week-1",
+          "currency": "CNY"
+        }
+      }
+    },
+    {
+      "slot": "extension-page",
+      "inputs": {
+        "today": "2026-12-05",
+        "scope": {
+          "type": "tab",
+          "tab": "review"
+        },
+        "storage": {},
+        "state": {
+          "period-selection": "week-1",
+          "currency": "CNY"
+        }
+      },
+      "event": {
+        "type": "query-result",
+        "id": "review",
+        "query": "review-summary",
+        "value": {
+          "selection": {
+            "period": "week",
+            "back": 1,
+            "currency": "CNY"
+          },
+          "current": {
+            "from": "2026-11-23",
+            "to": "2026-11-29"
+          },
+          "previous": {
+            "from": "2026-11-16",
+            "to": "2026-11-22"
+          },
+          "previous_full": {
+            "from": "2026-11-16",
+            "to": "2026-11-22"
+          },
+          "finance": {
+            "spending": {
+              "current_minor": "123456",
+              "current_records": 2,
+              "previous_minor": "100000",
+              "previous_records": 1,
+              "category_count": 2,
+              "categories": [
+                {
+                  "name": "餐饮",
+                  "current_minor": "100000",
+                  "previous_minor": "100000"
+                },
+                {
+                  "name": "交通",
+                  "current_minor": "23456",
+                  "previous_minor": "0"
+                }
+              ]
+            },
+            "income": {
+              "current_minor": "500000",
+              "current_records": 1,
+              "previous_minor": "440000",
+              "previous_records": 1,
+              "category_count": 1,
+              "categories": [
+                {
+                  "name": "工资",
+                  "current_minor": "500000",
+                  "previous_minor": "440000"
+                }
+              ]
+            },
+            "budget_minor": null,
+            "net_worth": {
+              "status": "complete",
+              "start_minor": "10000000",
+              "end_minor": "10100000",
+              "change_minor": "100000",
+              "contributions": {
+                "income_minor": "500000",
+                "spending_minor": "-123456",
+                "investment_minor": "1000",
+                "openings_minor": "0",
+                "adjustments_minor": "-277544",
+                "exchange_minor": "0"
+              }
+            }
+          },
+          "health": {
+            "current": {
+              "logged_days": 2,
+              "average": {
+                "kcal": 1500,
+                "protein_g": 90,
+                "carbs_g": 180,
+                "fat_g": 50
+              },
+              "weight_days": 2,
+              "weight_change_kg": -0.5,
+              "recovery": {
+                "measured_days": 2,
+                "sleep_seconds": 25200,
+                "sleep_score": 80,
+                "resting_hr": 60,
+                "hrv_ms": 42,
+                "body_battery_high": 75,
+                "steps": 8000,
+                "stress_avg": 20,
+                "burned_kcal": 2200,
+                "burned_days": 2
+              }
+            },
+            "previous": {
+              "logged_days": 1,
+              "average": {
+                "kcal": 1000,
+                "protein_g": 60,
+                "carbs_g": 120,
+                "fat_g": 40
+              },
+              "weight_days": 1,
+              "weight_change_kg": null,
+              "recovery": {
+                "measured_days": 1,
+                "sleep_seconds": 21600,
+                "sleep_score": 72,
+                "resting_hr": 63,
+                "hrv_ms": 37,
+                "body_battery_high": 62,
+                "steps": 6500,
+                "stress_avg": 24,
+                "burned_kcal": 2050,
+                "burned_days": 1
+              }
+            },
+            "daily": [
+              {
+                "day": "2026-11-23",
+                "kcal": 1400,
+                "weight_kg": 70.5
+              },
+              {
+                "day": "2026-11-24",
+                "kcal": null,
+                "weight_kg": null
+              },
+              {
+                "day": "2026-11-25",
+                "kcal": null,
+                "weight_kg": null
+              },
+              {
+                "day": "2026-11-26",
+                "kcal": 1600,
+                "weight_kg": 70
+              },
+              {
+                "day": "2026-11-27",
+                "kcal": null,
+                "weight_kg": null
+              },
+              {
+                "day": "2026-11-28",
+                "kcal": null,
+                "weight_kg": null
+              },
+              {
+                "day": "2026-11-29",
+                "kcal": null,
+                "weight_kg": null
+              }
+            ],
+            "garmin_connected": true,
+            "garmin_covered": true
+          },
+          "events": {
+            "total": 1,
+            "items": [
+              {
+                "owner": "events",
+                "kind": "walk",
+                "name": "散步",
+                "unit": "天",
+                "current": "2",
+                "previous": "1"
+              }
+            ]
+          },
+          "notes": {
+            "items": [
+              {
+                "day": "2026-11-24",
+                "text": "晚饭后散步十分钟。"
+              }
+            ]
+          }
+        }
+      },
+      "expected": {
+        "views": [
+          {
+            "slot": "extension-page",
+            "view": {
+              "type": "stack",
+              "children": [
+                {
+                  "title": "回顾期间",
+                  "type": "card",
+                  "children": [
+                    {
+                      "control": {
+                        "key": "period-selection",
+                        "binding": "state",
+                        "label": "期间",
+                        "value": "week-1",
+                        "spec": {
+                          "type": "chips",
+                          "options": [
+                            {
+                              "value": "week-0",
+                              "label": "本周"
+                            },
+                            {
+                              "value": "week-1",
+                              "label": "上周"
+                            },
+                            {
+                              "value": "month-1",
+                              "label": "上月"
+                            }
+                          ]
+                        }
+                      },
+                      "type": "control"
+                    },
+                    {
+                      "text": "上周 · 2026-11-23 — 2026-11-29",
+                      "type": "text"
+                    },
+                    {
+                      "label": "较早一期",
+                      "action": "older",
+                      "type": "button"
+                    },
+                    {
+                      "label": "较近一期",
+                      "action": "newer",
+                      "type": "button"
+                    },
+                    {
+                      "control": {
+                        "key": "currency",
+                        "binding": "state",
+                        "label": "金额币种",
+                        "value": "CNY",
+                        "spec": {
+                          "type": "chips",
+                          "options": [
+                            {
+                              "value": "CNY",
+                              "label": "CNY"
+                            },
+                            {
+                              "value": "HKD",
+                              "label": "HKD"
+                            },
+                            {
+                              "value": "USD",
+                              "label": "USD"
+                            }
+                          ]
+                        }
+                      },
+                      "type": "control"
+                    }
+                  ]
+                },
+                {
+                  "type": "stack",
+                  "children": [
+                    {
+                      "items": [
+                        {
+                          "title": "支出",
+                          "value": "CNY 1,234.56"
+                        },
+                        {
+                          "title": "净资产变化",
+                          "value": "CNY +1,000.00"
+                        },
+                        {
+                          "title": "体重变化",
+                          "value": "−0.5 kg"
+                        },
+                        {
+                          "title": "日均摄入",
+                          "sub": "仅记录日",
+                          "value": "1500 kcal"
+                        }
+                      ],
+                      "type": "list"
+                    },
+                    {
+                      "label": "打开 AI 回顾与追问",
+                      "action": "open-reading",
+                      "type": "button"
+                    }
+                  ]
+                },
+                {
+                  "title": "财务",
+                  "type": "card",
+                  "children": [
+                    {
+                      "text": "对比期间：2026-11-16 — 2026-11-22",
+                      "type": "text"
+                    },
+                    {
+                      "type": "stack",
+                      "children": [
+                        {
+                          "value": "CNY 1,234.56",
+                          "caption": "已记录支出",
+                          "type": "metric"
+                        },
+                        {
+                          "text": "前期 CNY 1,000.00 · 本期 2 笔 / 前期 1 笔",
+                          "type": "text"
+                        },
+                        {
+                          "items": [
+                            {
+                              "title": "餐饮",
+                              "value": "CNY 1,000.00",
+                              "sub": "前期 CNY 1,000.00"
+                            },
+                            {
+                              "title": "交通",
+                              "value": "CNY 234.56",
+                              "sub": "前期 CNY 0.00"
+                            }
+                          ],
+                          "type": "list"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "stack",
+                      "children": [
+                        {
+                          "value": "CNY 5,000.00",
+                          "caption": "已记录收入",
+                          "type": "metric"
+                        },
+                        {
+                          "text": "前期 CNY 4,400.00 · 本期 1 笔 / 前期 1 笔",
+                          "type": "text"
+                        },
+                        {
+                          "items": [
+                            {
+                              "title": "工资",
+                              "value": "CNY 5,000.00",
+                              "sub": "前期 CNY 4,400.00"
+                            }
+                          ],
+                          "type": "list"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "stack",
+                      "children": [
+                        {
+                          "value": "CNY +1,000.00",
+                          "caption": "净资产变化（CNY）",
+                          "type": "metric"
+                        },
+                        {
+                          "text": "CNY 100,000.00 → CNY 101,000.00",
+                          "type": "text"
+                        },
+                        {
+                          "items": [
+                            {
+                              "title": "收入",
+                              "value": "CNY +5,000.00"
+                            },
+                            {
+                              "title": "支出",
+                              "value": "CNY −1,234.56"
+                            },
+                            {
+                              "title": "投资收益",
+                              "value": "CNY +10.00"
+                            },
+                            {
+                              "title": "余额调整",
+                              "value": "CNY −2,775.44"
+                            }
+                          ],
+                          "type": "list"
+                        }
+                      ]
+                    },
+                    {
+                      "label": "查看财务详情",
+                      "action": "open-finance",
+                      "type": "button"
+                    }
+                  ]
+                },
+                {
+                  "title": "身体",
+                  "type": "card",
+                  "children": [
+                    {
+                      "text": "前期完整区间：2026-11-16 — 2026-11-22",
+                      "type": "text"
+                    },
+                    {
+                      "value": "1500 kcal/日",
+                      "caption": "已记录日日均摄入",
+                      "type": "metric"
+                    },
+                    {
+                      "text": "前期 1000 kcal/日 · 本期 2 天 / 前期 1 天有饮食记录",
+                      "type": "text"
+                    },
+                    {
+                      "label": "每日摄入",
+                      "unit": "kcal",
+                      "points": [
+                        {
+                          "day": "2026-11-23",
+                          "value": 1400
+                        },
+                        {
+                          "day": "2026-11-24",
+                          "value": null
+                        },
+                        {
+                          "day": "2026-11-25",
+                          "value": null
+                        },
+                        {
+                          "day": "2026-11-26",
+                          "value": 1600
+                        },
+                        {
+                          "day": "2026-11-27",
+                          "value": null
+                        },
+                        {
+                          "day": "2026-11-28",
+                          "value": null
+                        },
+                        {
+                          "day": "2026-11-29",
+                          "value": null
+                        }
+                      ],
+                      "type": "sparkline"
+                    },
+                    {
+                      "items": [
+                        {
+                          "title": "蛋白质",
+                          "value": "90.0 g/日"
+                        },
+                        {
+                          "title": "碳水化合物",
+                          "value": "180.0 g/日"
+                        },
+                        {
+                          "title": "脂肪",
+                          "value": "50.0 g/日"
+                        }
+                      ],
+                      "type": "list"
+                    },
+                    {
+                      "value": "−0.5 kg",
+                      "caption": "体重变化",
+                      "type": "metric"
+                    },
+                    {
+                      "text": "前期 — · 本期 2 天 / 前期 1 天有体重观测",
+                      "type": "text"
+                    },
+                    {
+                      "label": "实测体重",
+                      "unit": "kg",
+                      "points": [
+                        {
+                          "day": "2026-11-23",
+                          "value": 70.5
+                        },
+                        {
+                          "day": "2026-11-24",
+                          "value": null
+                        },
+                        {
+                          "day": "2026-11-25",
+                          "value": null
+                        },
+                        {
+                          "day": "2026-11-26",
+                          "value": 70
+                        },
+                        {
+                          "day": "2026-11-27",
+                          "value": null
+                        },
+                        {
+                          "day": "2026-11-28",
+                          "value": null
+                        },
+                        {
+                          "day": "2026-11-29",
+                          "value": null
+                        }
+                      ],
+                      "type": "sparkline"
+                    },
+                    {
+                      "type": "stack",
+                      "children": [
+                        {
+                          "text": "Garmin：本期 2 天 / 前期 1 天有恢复数据；本期已覆盖。",
+                          "type": "text"
+                        },
+                        {
+                          "items": [
+                            {
+                              "title": "平均睡眠",
+                              "value": "7 小时 0 分",
+                              "sub": "前期 6 小时 0 分"
+                            },
+                            {
+                              "title": "睡眠评分",
+                              "value": "80 分",
+                              "sub": "前期 72 分"
+                            },
+                            {
+                              "title": "静息心率",
+                              "value": "60 bpm",
+                              "sub": "前期 63 bpm"
+                            },
+                            {
+                              "title": "HRV",
+                              "value": "42.0 ms",
+                              "sub": "前期 37.0 ms"
+                            },
+                            {
+                              "title": "身体电量峰值",
+                              "value": "75 分",
+                              "sub": "前期 62 分"
+                            },
+                            {
+                              "title": "步数",
+                              "value": "8000 步/日",
+                              "sub": "前期 6500 步/日"
+                            },
+                            {
+                              "title": "压力",
+                              "value": "20 分",
+                              "sub": "前期 24 分"
+                            },
+                            {
+                              "title": "日均消耗",
+                              "value": "2200 kcal",
+                              "sub": "前期 2050 kcal"
+                            }
+                          ],
+                          "type": "list"
+                        },
+                        {
+                          "text": "消耗统计：本期 2 天 / 前期 1 天有完整消耗数据。",
+                          "type": "text"
+                        }
+                      ]
+                    },
+                    {
+                      "label": "查看身体详情",
+                      "action": "open-body",
+                      "type": "button"
+                    }
+                  ]
+                },
+                {
+                  "title": "事件",
+                  "type": "card",
+                  "children": [
+                    {
+                      "type": "stack",
+                      "children": [
+                        {
+                          "text": "前期完整区间：2026-11-16 — 2026-11-22",
+                          "type": "text"
+                        },
+                        {
+                          "items": [
+                            {
+                              "title": "散步",
+                              "value": "2 天",
+                              "sub": "前期 1 天"
+                            }
+                          ],
+                          "type": "list"
+                        }
+                      ]
+                    },
+                    {
+                      "label": "查看事件详情",
+                      "action": "open-events",
+                      "type": "button"
+                    }
+                  ]
+                },
+                {
+                  "title": "复盘笔记",
+                  "type": "card",
+                  "children": [
+                    {
+                      "text": "本期 1 条",
+                      "type": "text"
+                    },
+                    {
+                      "type": "stack",
+                      "children": [
+                        {
+                          "text": "2026-11-24",
+                          "type": "text"
+                        },
+                        {
+                          "text": "晚饭后散步十分钟。",
+                          "type": "text"
+                        }
+                      ]
+                    },
+                    {
+                      "label": "查看与编辑笔记",
+                      "action": "open-notes",
+                      "type": "button"
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "slot": "extension-page",
+      "inputs": {
+        "today": "2026-12-05",
+        "scope": {
+          "type": "tab",
+          "tab": "review"
+        },
+        "storage": {},
+        "state": {
+          "period-selection": "week-1",
+          "currency": "CNY"
+        }
+      },
+      "event": {
+        "type": "action",
+        "id": "older"
+      },
+      "expected": {
+        "effect": {
+          "type": "query",
+          "id": "review",
+          "query": {
+            "type": "review-summary",
+            "selection": {
+              "period": "week",
+              "back": 2,
+              "currency": "CNY"
+            }
+          }
+        },
+        "state": {
+          "period-selection": "week-2",
+          "currency": "CNY"
+        }
+      }
+    },
+    {
+      "slot": "extension-page",
+      "inputs": {
+        "today": "2026-12-05",
+        "scope": {
+          "type": "tab",
+          "tab": "review"
+        },
+        "storage": {},
+        "state": {
+          "period-selection": "week-1",
+          "currency": "USD"
+        }
+      },
+      "expected": {
+        "effect": {
+          "type": "query",
+          "id": "review",
+          "query": {
+            "type": "review-summary",
+            "selection": {
+              "period": "week",
+              "back": 1,
+              "currency": "USD"
+            }
+          }
+        },
+        "state": {
+          "period-selection": "week-1",
+          "currency": "USD"
+        }
+      }
+    },
+    {
+      "slot": "extension-page",
+      "inputs": {
+        "today": "2026-12-05",
+        "scope": {
+          "type": "tab",
+          "tab": "review"
+        },
+        "storage": {},
+        "state": {
+          "period-selection": "month-1",
+          "currency": "USD"
+        }
+      },
+      "expected": {
+        "effect": {
+          "type": "query",
+          "id": "review",
+          "query": {
+            "type": "review-summary",
+            "selection": {
+              "period": "month",
+              "back": 1,
+              "currency": "USD"
+            }
+          }
+        },
+        "state": {
+          "period-selection": "month-1",
+          "currency": "USD"
+        }
+      }
+    },
+    {
+      "slot": "extension-page",
+      "inputs": {
+        "today": "2026-12-05",
+        "scope": {
+          "type": "tab",
+          "tab": "review"
+        },
+        "storage": {},
+        "state": {
+          "period-selection": "month-1",
+          "currency": "USD"
+        }
+      },
+      "event": {
+        "type": "action",
+        "id": "open-finance"
+      },
+      "expected": {
+        "effect": {
+          "type": "command",
+          "command": {
+            "type": "open-review",
+            "selection": {
+              "period": "month",
+              "back": 1,
+              "currency": "USD"
+            },
+            "area": "finance"
+          }
+        }
+      }
+    },
+    {
+      "slot": "extension-page",
+      "inputs": {
+        "today": "2026-12-05",
+        "scope": {
+          "type": "tab",
+          "tab": "review"
+        },
+        "storage": {},
+        "state": {
+          "period-selection": "week-1",
+          "currency": "CNY"
+        }
+      },
+      "event": {
+        "type": "action",
+        "id": "open-reading"
+      },
+      "expected": {
+        "effect": {
+          "type": "command",
+          "command": {
+            "type": "open-review",
+            "selection": {
+              "period": "week",
+              "back": 1,
+              "currency": "CNY"
+            },
+            "area": "reading"
+          }
+        }
+      }
+    },
+    {
+      "slot": "extension-page",
+      "inputs": {
+        "today": "2026-12-05",
+        "scope": {
+          "type": "tab",
+          "tab": "review"
+        },
+        "storage": {},
+        "state": {
+          "period-selection": "month-1",
+          "currency": "USD"
+        }
+      },
+      "event": {
+        "type": "query-result",
+        "id": "review",
+        "query": "review-summary",
+        "value": {
+          "selection": {
+            "period": "month",
+            "back": 1,
+            "currency": "USD"
+          },
+          "current": {
+            "from": "2026-11-01",
+            "to": "2026-11-30"
+          },
+          "previous": {
+            "from": "2026-10-01",
+            "to": "2026-10-31"
+          },
+          "previous_full": {
+            "from": "2026-10-01",
+            "to": "2026-10-31"
+          },
+          "finance": {
+            "spending": {
+              "current_minor": "0",
+              "current_records": 0,
+              "previous_minor": "0",
+              "previous_records": 0,
+              "category_count": 0,
+              "categories": []
+            },
+            "income": {
+              "current_minor": "0",
+              "current_records": 0,
+              "previous_minor": "0",
+              "previous_records": 0,
+              "category_count": 0,
+              "categories": []
+            },
+            "budget_minor": null,
+            "net_worth": {
+              "status": "missing-rates",
+              "currencies": [
+                "USD"
+              ]
+            }
+          },
+          "health": {
+            "current": {
+              "logged_days": 0,
+              "average": null,
+              "weight_days": 0,
+              "weight_change_kg": null,
+              "recovery": {
+                "measured_days": 0,
+                "sleep_seconds": null,
+                "sleep_score": null,
+                "resting_hr": null,
+                "hrv_ms": null,
+                "body_battery_high": null,
+                "steps": null,
+                "stress_avg": null,
+                "burned_kcal": null,
+                "burned_days": 0
+              }
+            },
+            "previous": {
+              "logged_days": 0,
+              "average": null,
+              "weight_days": 0,
+              "weight_change_kg": null,
+              "recovery": {
+                "measured_days": 0,
+                "sleep_seconds": null,
+                "sleep_score": null,
+                "resting_hr": null,
+                "hrv_ms": null,
+                "body_battery_high": null,
+                "steps": null,
+                "stress_avg": null,
+                "burned_kcal": null,
+                "burned_days": 0
+              }
+            },
+            "daily": [
+              {
+                "day": "2026-11-01",
+                "kcal": null,
+                "weight_kg": null
+              },
+              {
+                "day": "2026-11-02",
+                "kcal": null,
+                "weight_kg": null
+              },
+              {
+                "day": "2026-11-03",
+                "kcal": null,
+                "weight_kg": null
+              },
+              {
+                "day": "2026-11-04",
+                "kcal": null,
+                "weight_kg": null
+              },
+              {
+                "day": "2026-11-05",
+                "kcal": null,
+                "weight_kg": null
+              },
+              {
+                "day": "2026-11-06",
+                "kcal": null,
+                "weight_kg": null
+              },
+              {
+                "day": "2026-11-07",
+                "kcal": null,
+                "weight_kg": null
+              },
+              {
+                "day": "2026-11-08",
+                "kcal": null,
+                "weight_kg": null
+              },
+              {
+                "day": "2026-11-09",
+                "kcal": null,
+                "weight_kg": null
+              },
+              {
+                "day": "2026-11-10",
+                "kcal": null,
+                "weight_kg": null
+              },
+              {
+                "day": "2026-11-11",
+                "kcal": null,
+                "weight_kg": null
+              },
+              {
+                "day": "2026-11-12",
+                "kcal": null,
+                "weight_kg": null
+              },
+              {
+                "day": "2026-11-13",
+                "kcal": null,
+                "weight_kg": null
+              },
+              {
+                "day": "2026-11-14",
+                "kcal": null,
+                "weight_kg": null
+              },
+              {
+                "day": "2026-11-15",
+                "kcal": null,
+                "weight_kg": null
+              },
+              {
+                "day": "2026-11-16",
+                "kcal": null,
+                "weight_kg": null
+              },
+              {
+                "day": "2026-11-17",
+                "kcal": null,
+                "weight_kg": null
+              },
+              {
+                "day": "2026-11-18",
+                "kcal": null,
+                "weight_kg": null
+              },
+              {
+                "day": "2026-11-19",
+                "kcal": null,
+                "weight_kg": null
+              },
+              {
+                "day": "2026-11-20",
+                "kcal": null,
+                "weight_kg": null
+              },
+              {
+                "day": "2026-11-21",
+                "kcal": null,
+                "weight_kg": null
+              },
+              {
+                "day": "2026-11-22",
+                "kcal": null,
+                "weight_kg": null
+              },
+              {
+                "day": "2026-11-23",
+                "kcal": null,
+                "weight_kg": null
+              },
+              {
+                "day": "2026-11-24",
+                "kcal": null,
+                "weight_kg": null
+              },
+              {
+                "day": "2026-11-25",
+                "kcal": null,
+                "weight_kg": null
+              },
+              {
+                "day": "2026-11-26",
+                "kcal": null,
+                "weight_kg": null
+              },
+              {
+                "day": "2026-11-27",
+                "kcal": null,
+                "weight_kg": null
+              },
+              {
+                "day": "2026-11-28",
+                "kcal": null,
+                "weight_kg": null
+              },
+              {
+                "day": "2026-11-29",
+                "kcal": null,
+                "weight_kg": null
+              },
+              {
+                "day": "2026-11-30",
+                "kcal": null,
+                "weight_kg": null
+              }
+            ],
+            "garmin_connected": false,
+            "garmin_covered": false
+          },
+          "events": {
+            "total": 0,
+            "items": []
+          },
+          "notes": {
+            "items": []
+          }
+        }
+      },
+      "expected": {
+        "views": [
+          {
+            "slot": "extension-page",
+            "view": {
+              "type": "stack",
+              "children": [
+                {
+                  "title": "回顾期间",
+                  "type": "card",
+                  "children": [
+                    {
+                      "control": {
+                        "key": "period-selection",
+                        "binding": "state",
+                        "label": "期间",
+                        "value": "month-1",
+                        "spec": {
+                          "type": "chips",
+                          "options": [
+                            {
+                              "value": "week-0",
+                              "label": "本周"
+                            },
+                            {
+                              "value": "week-1",
+                              "label": "上周"
+                            },
+                            {
+                              "value": "month-1",
+                              "label": "上月"
+                            }
+                          ]
+                        }
+                      },
+                      "type": "control"
+                    },
+                    {
+                      "text": "上月 · 2026-11-01 — 2026-11-30",
+                      "type": "text"
+                    },
+                    {
+                      "label": "较早一期",
+                      "action": "older",
+                      "type": "button"
+                    },
+                    {
+                      "label": "较近一期",
+                      "action": "newer",
+                      "type": "button"
+                    },
+                    {
+                      "control": {
+                        "key": "currency",
+                        "binding": "state",
+                        "label": "金额币种",
+                        "value": "USD",
+                        "spec": {
+                          "type": "chips",
+                          "options": [
+                            {
+                              "value": "CNY",
+                              "label": "CNY"
+                            },
+                            {
+                              "value": "HKD",
+                              "label": "HKD"
+                            },
+                            {
+                              "value": "USD",
+                              "label": "USD"
+                            }
+                          ]
+                        }
+                      },
+                      "type": "control"
+                    }
+                  ]
+                },
+                {
+                  "type": "stack",
+                  "children": [
+                    {
+                      "items": [
+                        {
+                          "title": "支出",
+                          "value": "—"
+                        },
+                        {
+                          "title": "净资产变化",
+                          "value": "—"
+                        },
+                        {
+                          "title": "体重变化",
+                          "value": "—"
+                        },
+                        {
+                          "title": "日均摄入",
+                          "sub": "仅记录日",
+                          "value": "—"
+                        }
+                      ],
+                      "type": "list"
+                    },
+                    {
+                      "label": "打开 AI 回顾与追问",
+                      "action": "open-reading",
+                      "type": "button"
+                    }
+                  ]
+                },
+                {
+                  "title": "财务",
+                  "type": "card",
+                  "children": [
+                    {
+                      "text": "对比期间：2026-10-01 — 2026-10-31",
+                      "type": "text"
+                    },
+                    {
+                      "type": "stack",
+                      "children": [
+                        {
+                          "value": "—",
+                          "caption": "已记录支出",
+                          "type": "metric"
+                        },
+                        {
+                          "text": "前期 — · 本期 0 笔 / 前期 0 笔",
+                          "type": "text"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "stack",
+                      "children": [
+                        {
+                          "value": "—",
+                          "caption": "已记录收入",
+                          "type": "metric"
+                        },
+                        {
+                          "text": "前期 — · 本期 0 笔 / 前期 0 笔",
+                          "type": "text"
+                        }
+                      ]
+                    },
+                    {
+                      "text": "净资产变化：缺少汇率：USD",
+                      "type": "text"
+                    },
+                    {
+                      "label": "查看财务详情",
+                      "action": "open-finance",
+                      "type": "button"
+                    }
+                  ]
+                },
+                {
+                  "title": "身体",
+                  "type": "card",
+                  "children": [
+                    {
+                      "text": "前期完整区间：2026-10-01 — 2026-10-31",
+                      "type": "text"
+                    },
+                    {
+                      "value": "—",
+                      "caption": "已记录日日均摄入",
+                      "type": "metric"
+                    },
+                    {
+                      "text": "前期 — · 本期 0 天 / 前期 0 天有饮食记录",
+                      "type": "text"
+                    },
+                    {
+                      "value": "—",
+                      "caption": "体重变化",
+                      "type": "metric"
+                    },
+                    {
+                      "text": "前期 — · 本期 0 天 / 前期 0 天有体重观测",
+                      "type": "text"
+                    },
+                    {
+                      "type": "stack",
+                      "children": [
+                        {
+                          "text": "Garmin：本期 0 天 / 前期 0 天有恢复数据；本期同步覆盖不足 · 未连接。",
+                          "type": "text"
+                        }
+                      ]
+                    },
+                    {
+                      "label": "查看身体详情",
+                      "action": "open-body",
+                      "type": "button"
+                    }
+                  ]
+                },
+                {
+                  "title": "事件",
+                  "type": "card",
+                  "children": [
+                    {
+                      "text": "所选期间没有可显示的事件类型。",
+                      "type": "text"
+                    },
+                    {
+                      "label": "查看事件详情",
+                      "action": "open-events",
+                      "type": "button"
+                    }
+                  ]
+                },
+                {
+                  "title": "复盘笔记",
+                  "type": "card",
+                  "children": [
+                    {
+                      "text": "本期还没有复盘笔记。",
+                      "type": "text"
+                    },
+                    {
+                      "label": "查看与编辑笔记",
+                      "action": "open-notes",
+                      "type": "button"
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

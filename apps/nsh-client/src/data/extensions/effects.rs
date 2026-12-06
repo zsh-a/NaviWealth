@@ -12,7 +12,9 @@ use serde_json::{Value, json};
 
 mod portfolio;
 mod records;
+mod review_summary;
 pub(super) use records::{RecordSnapshot, snapshot as record_snapshot};
+pub(super) use review_summary::{ReviewSnapshot, snapshot as review_snapshot};
 
 /// The kernel has already validated the requested capability and exact date
 /// range. Read the complete journal, not a filtered transaction projection.
@@ -81,6 +83,7 @@ pub(super) async fn query(
     private: Option<&PrivateDatabase>,
     providers: &[super::services::ProviderSnapshot],
     shared_grants: &[String],
+    review_data: Option<&ReviewSnapshot>,
 ) -> Result<Value, String> {
     match query {
         Query::ServiceCall {
@@ -129,6 +132,12 @@ pub(super) async fn query(
             serde_json::to_value(portfolio::history(from, to)?).map_err(|error| error.to_string())
         }
         Query::Health { from, to } => health(from, to, manifest, inputs),
+        Query::ReviewSummary { selection } => serde_json::to_value(
+            review_data
+                .ok_or("review snapshot not available")?
+                .summary(*selection),
+        )
+        .map_err(|error| error.to_string()),
         Query::Records {
             from,
             to,
@@ -172,6 +181,13 @@ pub(super) fn command(
         Command::ProposeRecords { records } => propose_records(extension, records),
         Command::RecordAction { record, action } => {
             crate::pages::record_actions::perform(record, *action)
+        }
+        Command::OpenReview { selection, area } => {
+            nav::push(Route::ExtensionReview {
+                selection: *selection,
+                area: *area,
+            });
+            Ok(())
         }
         Command::OpenPage { route, params } => nav::open_extension_page(extension, route, params),
         Command::OpenAccount { id } => {

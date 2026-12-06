@@ -86,6 +86,16 @@ fn retains_grant(old: &Manifest, new: &Manifest, permission: Permission) -> bool
             (Some(old), Some(new)) => new <= old,
             _ => false,
         },
+        Permission::ReadReview => match (&old.inputs.review, &new.inputs.review) {
+            (Some(old), Some(new)) => {
+                new.max_back <= old.max_back
+                    && new
+                        .sections
+                        .iter()
+                        .all(|section| old.sections.contains(section))
+            }
+            _ => false,
+        },
         Permission::ReadRecords => match (&old.inputs.records, &new.inputs.records) {
             (Some(old), Some(new)) => {
                 new.days <= old.days && new.kinds.iter().all(|kind| old.kinds.contains(kind))
@@ -583,6 +593,26 @@ pub async fn commit_with_pairs<T>(
 mod tests {
     use super::*;
     use navi_extensions::DraftKind;
+
+    #[test]
+    fn wider_review_periods_or_sections_require_fresh_authorization() {
+        let original = Manifest::parse(r#"{"id":"review-reader","name":"Review reader","version":"1","api":"2","slots":["extension-page"],"permissions":["read-review"],"inputs":{"review":{"max_back":12,"sections":["finance"]}}}"#).unwrap();
+        assert!(!super::super::default_install_grant(Permission::ReadReview));
+        assert!(retains_grant(&original, &original, Permission::ReadReview));
+        let mut wide = original.clone();
+        wide.inputs.review.as_mut().unwrap().max_back = 24;
+        assert!(!retains_grant(&original, &wide, Permission::ReadReview));
+        assert!(retains_grant(&wide, &original, Permission::ReadReview));
+        let mut more = original.clone();
+        more.inputs
+            .review
+            .as_mut()
+            .unwrap()
+            .sections
+            .push(navi_extensions::ReviewSection::Health);
+        assert!(!retains_grant(&original, &more, Permission::ReadReview));
+        assert!(retains_grant(&more, &original, Permission::ReadReview));
+    }
 
     #[test]
     fn source_task_changes_require_fresh_authorization() {
