@@ -9,7 +9,7 @@
 
 use std::{cell::RefCell, collections::HashMap, sync::OnceLock};
 
-use navi_extensions::{Host, Limits, Manifest, Outputs, Permission, Slot, View, examples};
+use navi_extensions::{Fact, Host, Limits, Manifest, Outputs, Permission, Slot, View, examples};
 use nsh_core::prelude::*;
 
 use super::{db, ext_inputs};
@@ -72,10 +72,11 @@ pub fn load() {
         }
     });
     let granted = stored_grants(&manifest);
+    let enabled = stored_enabled(&manifest.id);
     registry().set(Registry(vec![Extension {
         granted,
         manifest,
-        enabled: true,
+        enabled,
     }]));
     effect(move || {
         for ext in registry().get().0 {
@@ -185,4 +186,115 @@ fn stored_grants(manifest: &Manifest) -> Vec<Permission> {
                 .is_none_or(|(_, on)| *on)
         })
         .collect()
+}
+
+/// The installed extensions with their state (tracked).
+pub fn installed() -> Vec<Extension> {
+    registry().get().0
+}
+
+/// The facts enabled extensions published under a granted `PublishFacts`, with the publishing
+/// extension's id and name (tracked).
+pub fn facts() -> Vec<(String, String, Fact)> {
+    let installed = registry().get().0;
+    results().with(|r| {
+        installed
+            .iter()
+            .filter(|ext| ext.enabled && ext.granted.contains(&Permission::PublishFacts))
+            .filter_map(|ext| {
+                r.0.iter()
+                    .find(|(id, _)| *id == ext.manifest.id)
+                    .map(|(_, out)| (ext, out))
+            })
+            .flat_map(|(ext, out)| {
+                out.facts
+                    .iter()
+                    .map(|f| {
+                        (
+                            ext.manifest.id.clone(),
+                            ext.manifest.name.clone(),
+                            f.clone(),
+                        )
+                    })
+                    .collect::<Vec<_>>()
+            })
+            .collect()
+    })
+}
+
+const STATE_TABLE: &str =
+    "CREATE TABLE IF NOT EXISTS ext_state (ext TEXT PRIMARY KEY, enabled INTEGER NOT NULL)";
+
+fn stored_enabled(id: &str) -> bool {
+    db::with(|c| -> rusqlite::Result<Option<bool>> {
+        c.execute(STATE_TABLE, [])?;
+        c.query_row("SELECT enabled FROM ext_state WHERE ext=?1", [id], |r| {
+            r.get(0)
+        })
+        .map(Some)
+        .or_else(|e| match e {
+            rusqlite::Error::QueryReturnedNoRows => Ok(None),
+            e => Err(e),
+        })
+    })
+    .and_then(Result::ok)
+    .flatten()
+    .unwrap_or(true)
+}
+
+/// Turns extension `id` on or off; off, its contributions leave at once and it never runs.
+pub fn set_enabled(id: &str, enabled: bool) -> Result<(), String> {
+    let same = registry().with_untracked(|r| {
+        r.0.iter()
+            .any(|e| e.manifest.id == id && e.enabled == enabled)
+    });
+    if same {
+        return Ok(());
+    }
+    db::with(|c| -> rusqlite::Result<()> {
+        c.execute(STATE_TABLE, [])?;
+        c.execute(
+            "INSERT INTO ext_state(ext,enabled) VALUES(?1,?2) ON CONFLICT(ext) DO UPDATE SET enabled=excluded.enabled",
+            rusqlite::params![id, enabled],
+        )?;
+        Ok(())
+    })
+    .ok_or("database unavailable")?
+    .map_err(|e| e.to_string())?;
+    registry().update(|r| {
+        for ext in r.0.iter_mut().filter(|e| e.manifest.id == id) {
+            ext.enabled = enabled;
+        }
+    });
+    Ok(())
+}
+
+/// Grants or revokes `permission` for extension `id`; the next run sees only what is granted.
+pub fn set_granted(id: &str, permission: Permission, granted: bool) -> Result<(), String> {
+    let same = registry().with_untracked(|r| {
+        r.0.iter()
+            .any(|e| e.manifest.id == id && e.granted.contains(&permission) == granted)
+    });
+    if same {
+        return Ok(());
+    }
+    db::with(|c| -> rusqlite::Result<()> {
+        c.execute(GRANTS_TABLE, [])?;
+        c.execute(
+            "INSERT INTO ext_grants(ext,permission,granted) VALUES(?1,?2,?3) ON CONFLICT(ext,permission) DO UPDATE SET granted=excluded.granted",
+            rusqlite::params![id, permission_key(permission), granted],
+        )?;
+        Ok(())
+    })
+    .ok_or("database unavailable")?
+    .map_err(|e| e.to_string())?;
+    registry().update(|r| {
+        for ext in r.0.iter_mut().filter(|e| e.manifest.id == id) {
+            ext.granted.retain(|p| *p != permission);
+            if granted && ext.manifest.permissions.contains(&permission) {
+                ext.granted.push(permission);
+            }
+        }
+    });
+    Ok(())
 }

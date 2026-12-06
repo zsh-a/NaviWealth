@@ -7,6 +7,7 @@ mod capture;
 pub(crate) use capture::receipt;
 mod dock;
 mod drafts;
+pub(crate) mod extensions_page;
 pub(crate) mod finance;
 pub(crate) mod finance_review;
 pub(crate) mod holdings;

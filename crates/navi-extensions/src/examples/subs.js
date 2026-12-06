@@ -28,6 +28,6 @@ function today(api) {
       { type: "metric", value: yuan(total), caption: subs.length + " 个订阅 · 每月" },
       { type: "list", items: subs.slice(0, 3).map((s) => ({ title: s.name, value: yuan(s.minor) })) },
     ] } }],
-    facts: [{ id: "monthly", label: "订阅每月合计", value: total }],
+    facts: [{ id: "monthly", label: "订阅每月合计", value: total, unit: "cny_minor" }],
   };
 }

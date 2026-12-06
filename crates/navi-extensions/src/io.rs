@@ -39,6 +39,19 @@ pub struct Fact {
     pub id: String,
     pub label: String,
     pub value: i64,
+    /// How the app formats `value`; a count unless stated.
+    #[serde(default)]
+    pub unit: FactUnit,
+}
+
+/// The unit of a published fact: the app formats it, the extension never does.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FactUnit {
+    #[default]
+    Count,
+    /// CNY minor units (fen).
+    CnyMinor,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]

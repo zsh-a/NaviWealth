@@ -584,7 +584,23 @@ On branch `feat/r1-design-tokens`, the NSH client implements:
 - status-first Settings with a Data flow page;
 - before/after values on corrected cards.
 
-Headless flows cover each item (full client suite passing). Physical-device evidence (blur cost, frame pacing, reduced motion, font scales) and real-model reading quality are still open, as are R2's full-page details and staged restore.
+Headless flows cover each item (full client suite passing). Physical-device evidence (blur cost, frame pacing, reduced motion, font scales) and real-model reading quality are still open.
+
+Then, on branch `feat/r2-r3` (2026-12-06):
+
+- R2:
+  - the model account saves only through an explicit, validated Save, and its connection test reports diagnostic codes;
+  - restore is staged for both WebDAV and backup files: a dry run on a scratch copy, the impact against this phone, an acknowledgement, then a safety copy in private storage and the atomic replacement;
+  - Assets has an Add action and list-foot links (inactive accounts, valuation source, closed positions) in place of Manage;
+  - the daily goal and the monthly budget are edited where they are read, from Today's goal line and Review's budget line.
+
+  Account and holding detail pages and record edit sheets with an explicit Save were already native.
+- R3: an optional Ask before sending lists each message's text, photo count, local context and destination, with an opt-out for one conversation. Naming blockers, before/after values and Stop writing nothing were already in place.
+- R4, behind the `extensions` feature:
+  - an Extensions page in Settings turns each extension off at once and grants or revokes each permission, persisted in `ext_grants` and `ext_state`;
+  - published facts carry a unit (count or CNY minor) and can be cited by the Review reading as `ext:<id>.<fact>`, attributed to the extension.
+
+  Still open in R4: the physical-device spike numbers (the exit gate that would turn the feature on), packages beyond the built-in example, contribution types beyond Today cards and facts, per-pair grants, and the studio.
 
 ### R1 — Visual language and shared components
 

@@ -47,6 +47,8 @@ pub enum Route {
     EditGoal,
     /// The monthly budget, from Review's budget line.
     EditBudget,
+    /// Installed extensions and their permissions, from Settings.
+    Extensions,
     /// An own financial account.
     Account(String),
     AccountCheck(String),

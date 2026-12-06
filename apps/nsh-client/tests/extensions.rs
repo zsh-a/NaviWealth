@@ -93,3 +93,66 @@ fn without_subscriptions_there_is_no_card() -> Result<(), String> {
     assert!(!app.shows("text:由扩展「订阅追踪」提供"));
     Ok(())
 }
+
+#[test]
+fn the_extensions_page_turns_one_off_and_revokes_a_permission() -> Result<(), String> {
+    let dir = tempfile::tempdir().unwrap();
+    let (app, _) = start_in(Some(dir.path()), Vec::new(), None);
+    drop(app);
+    seed_subscriptions(dir.path());
+    let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
+    app.wait_for("text:¥246.00")?;
+    app.press("label:Settings")?;
+    app.scroll("text:Connections", nsh_core::geometry::Points(500.0))?;
+    app.press("text:Extensions")?;
+    app.wait_for("id:extension-subs")?;
+    // Off: its card leaves at once.
+    app.press("id:extension-subs >> text:On")?;
+    app.press("label:Back")?;
+    app.press("label:Back")?;
+    app.wait_for_gone("text:¥246.00", GONE)?;
+    // On again, but without reading transactions: it has nothing to show.
+    app.press("label:Settings")?;
+    app.scroll("text:Connections", nsh_core::geometry::Points(500.0))?;
+    app.press("text:Extensions")?;
+    app.press("id:extension-subs >> text:On")?;
+    app.press("id:extension-subs >> text:Read transactions (recent days only)")?;
+    app.press("label:Back")?;
+    app.press("label:Back")?;
+    app.wait(std::time::Duration::from_millis(500))?;
+    assert!(!app.shows("text:¥246.00"));
+    let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
+    let granted: bool = db
+        .query_row(
+            "SELECT granted FROM ext_grants WHERE ext='subs' AND permission='read-finance'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert!(!granted, "the revocation is kept");
+    Ok(())
+}
+
+#[test]
+fn a_published_fact_can_be_cited_by_the_review_reading() -> Result<(), String> {
+    use nsh_testing::DialogAnswer;
+    let dir = tempfile::tempdir().unwrap();
+    let (app, _) = start_in(Some(dir.path()), Vec::new(), None);
+    drop(app);
+    seed_subscriptions(dir.path());
+    let reply = json!({"model":"test-model","stop_reason":"tool_use","content":[{
+        "type":"tool_use","id":"reading-ext","name":"emit_result",
+        "input":{"reading":[{"text":"Subscriptions come to ","fact":null},
+            {"text":null,"fact":"ext:subs.monthly"},{"text":" a month.","fact":null}],
+            "highlights":[],"questions":[]}}]});
+    let model = network(200, reply);
+    let (mut app, _) = start_in(Some(dir.path()), account(true), Some(model.clone()));
+    app.wait_for("text:¥246.00")?;
+    app.on_dialog(|_| DialogAnswer::Press("Send".into()));
+    app.press("label:Review")?;
+    app.press("Last month")?;
+    app.press("Generate reading")?;
+    app.wait_for("text:Subscriptions come to ¥246.00 a month.")?;
+    app.wait_for("text:订阅每月合计 · 订阅追踪 ¥246.00")?;
+    Ok(())
+}

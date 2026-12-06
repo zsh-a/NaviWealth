@@ -72,7 +72,22 @@ pub fn settings_page() -> NavPage {
                                                 .child(super::settings_garmin::garmin_section()),
                                         )
                                         .child(super::settings_backup::backup_row())
-                                        .child(super::settings_status::data_flow_row()),
+                                        .child(super::settings_status::data_flow_row())
+                                        .child(cfg!(feature = "extensions").then(|| {
+                                            entry_row(
+                                                Icon::Bolt,
+                                                || crate::i18n::catalog::copy("Extensions", "扩展"),
+                                                || {
+                                                    crate::i18n::catalog::copy(
+                                                        "What each may read and show",
+                                                        "每个扩展可读取和显示什么",
+                                                    )
+                                                    .into()
+                                                },
+                                                || color::MUTED,
+                                                || nav::push(Route::Extensions),
+                                            )
+                                        })),
                                 ))
                                 .child(settings_group(
                                     || s().settings_about,

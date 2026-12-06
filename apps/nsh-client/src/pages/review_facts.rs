@@ -167,6 +167,22 @@ pub fn facts(days: &[Day], before: &[Day], currency: Currency) -> Vec<Fact> {
             )],
         ));
     }
+    #[cfg(feature = "extensions")]
+    for (id, name, f) in crate::data::extensions::facts() {
+        let value = match f.unit {
+            navi_extensions::FactUnit::CnyMinor => format(f.value, Currency::CNY),
+            navi_extensions::FactUnit::Count => f.value.to_string(),
+        };
+        out.push(fact(
+            &format!("ext:{id}.{}", f.id),
+            &format!("{} · {name}", f.label),
+            value,
+            vec![format!(
+                "{} {name}",
+                copy("Published by the extension", "来自扩展")
+            )],
+        ));
+    }
     let summaries: Vec<_> = days.iter().copied().map(meals::summary).collect();
     let intake = navi_health::review::intake(&summaries);
     if let Some(average) = intake.average {

@@ -18,7 +18,7 @@ mod view;
 pub use engine::Limits;
 pub use error::ExtError;
 pub use host::Host;
-pub use io::{Fact, Inputs, Outputs, SlotView, Txn};
+pub use io::{Fact, FactUnit, Inputs, Outputs, SlotView, Txn};
 pub use manifest::{API_VERSION, InputSpec, Manifest, ManifestError, Permission};
 pub use reply::Reply;
 pub use view::{Item, Slot, View};
