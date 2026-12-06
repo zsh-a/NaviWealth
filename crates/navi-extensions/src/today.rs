@@ -1,0 +1,410 @@
+//! Fixed Today projection: no historical query parameters or raw domain data.
+
+use serde::{Deserialize, Serialize};
+
+use crate::{
+    GarminDayInput, PageTab, RecordDaySpending, ReviewGarminSync, Scope,
+    io::{civil, required_nullable},
+    record_query::check_day_spending,
+};
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TodaySummary {
+    pub day: String,
+    pub first_use: bool,
+    pub pending_count: u32,
+    pub pending_names: Vec<String>,
+    pub review_ready: bool,
+    pub account_ready: bool,
+    pub scale_available: bool,
+    pub ledger_present: bool,
+    pub spending: Vec<RecordDaySpending>,
+    #[serde(deserialize_with = "required_nullable")]
+    pub nutrition: Option<TodayNutrition>,
+    #[serde(deserialize_with = "required_nullable")]
+    pub goal_kcal: Option<f64>,
+    #[serde(deserialize_with = "required_nullable")]
+    pub body: Option<TodayBody>,
+    pub garmin: TodayGarmin,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TodayNutrition {
+    pub meals: u32,
+    pub kcal: f64,
+    pub protein_g: f64,
+    pub carbs_g: f64,
+    pub fat_g: f64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TodayBody {
+    pub day: String,
+    pub kg: f64,
+    #[serde(deserialize_with = "required_nullable")]
+    pub weekly_change_kg: Option<f64>,
+    #[serde(deserialize_with = "required_nullable")]
+    pub bmi: Option<f64>,
+    #[serde(deserialize_with = "required_nullable")]
+    pub body_fat_percent: Option<f64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TodayGarmin {
+    pub connected: bool,
+    pub state: ReviewGarminSync,
+    #[serde(deserialize_with = "required_nullable")]
+    pub last_sync_day: Option<String>,
+    #[serde(deserialize_with = "required_nullable")]
+    pub summary: Option<GarminDayInput>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum TodayAction {
+    NewEntry,
+    Records,
+    Spending,
+    CalorieGoal,
+    Body,
+    LogWeight,
+    Garmin,
+    SyncGarmin,
+    GarminSettings,
+    Review,
+    Settings,
+    Scale,
+}
+
+pub(crate) fn today_scope(scope: &Scope) -> bool {
+    matches!(
+        scope,
+        Scope::Today
+            | Scope::Page
+            | Scope::Feature { .. }
+            | Scope::Tab {
+                tab: PageTab::Today
+            }
+    )
+}
+
+impl TodaySummary {
+    pub fn check(&self, today: &str) -> Result<(), String> {
+        let today = civil(today).ok_or("invalid Today origin date")?;
+        if civil(&self.day) != Some(today) {
+            return Err("Today summary must describe the current local day".into());
+        }
+        if self.pending_names.len() > 2
+            || self.pending_names.len() as u32 > self.pending_count
+            || self.pending_names.iter().any(|name| {
+                name.trim().is_empty()
+                    || name.chars().count() > 14
+                    || name.chars().any(char::is_control)
+            })
+        {
+            return Err("invalid Today pending count or bounded draft names".into());
+        }
+        if !check_day_spending(&self.spending)
+            || (!self.ledger_present && !self.spending.is_empty())
+        {
+            return Err("invalid Today spending or missing ledger".into());
+        }
+        if self.first_use
+            && (self.ledger_present
+                || self.body.is_some()
+                || self.nutrition.is_some()
+                || self.garmin.connected)
+        {
+            return Err("Today first-use state contradicts observed records".into());
+        }
+        if self
+            .goal_kcal
+            .is_some_and(|goal| !goal.is_finite() || goal <= 0.0)
+        {
+            return Err("invalid Today energy goal".into());
+        }
+        if let Some(nutrition) = &self.nutrition
+            && (nutrition.meals == 0
+                || [
+                    nutrition.kcal,
+                    nutrition.protein_g,
+                    nutrition.carbs_g,
+                    nutrition.fat_g,
+                ]
+                .into_iter()
+                .any(|v| !v.is_finite() || v < 0.0))
+        {
+            return Err("invalid Today nutrition aggregate".into());
+        }
+        if let Some(body) = &self.body
+            && (!civil(&body.day).is_some_and(|day| day <= today)
+                || !crate::health::weight(body.kg)
+                || body
+                    .weekly_change_kg
+                    .is_some_and(|v| !v.is_finite() || !(-380.0..=380.0).contains(&v))
+                || body.bmi.is_some_and(|v| !v.is_finite() || v <= 0.0)
+                || body
+                    .body_fat_percent
+                    .is_some_and(|v| !v.is_finite() || !(3.0..=60.0).contains(&v)))
+        {
+            return Err("invalid Today body observation".into());
+        }
+        self.garmin.state.check()?;
+        if self
+            .garmin
+            .last_sync_day
+            .as_ref()
+            .is_some_and(|day| !civil(day).is_some_and(|day| day <= today))
+        {
+            return Err("invalid Today Garmin last-sync date".into());
+        }
+        if self
+            .garmin
+            .summary
+            .as_ref()
+            .is_some_and(|summary| civil(&summary.day) != Some(today) || !summary.valid_fields())
+        {
+            return Err("invalid Today Garmin observation".into());
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        Command, Effect, Inputs, Interaction, Manifest, Permission, Query, QueryKind, Slot,
+    };
+    use serde_json::{Value, json};
+
+    fn summary() -> TodaySummary {
+        serde_json::from_value(json!({
+            "day":"2026-12-06","first_use":false,"pending_count":3,"pending_names":["Lunch","Walk"],
+            "review_ready":true,"account_ready":true,"scale_available":false,"ledger_present":true,
+            "spending":[{"currency":"CNY","minor":"170141183460469231731687303715884105727"},{"currency":"HKD","minor":"-200"}],
+            "nutrition":{"meals":2,"kcal":750,"protein_g":45,"carbs_g":90,"fat_g":25},"goal_kcal":1800,
+            "body":{"day":"2026-11-30","kg":65.2,"weekly_change_kg":-0.2,"bmi":22.1,"body_fat_percent":null},
+            "garmin":{"connected":true,"state":{"status":"failed","reason":"network"},"last_sync_day":"2026-12-05","summary":{"day":"2026-12-06","sleep_seconds":25000}}
+        })).unwrap()
+    }
+
+    fn manifest() -> Manifest {
+        Manifest::parse(r#"{"id":"today","name":"Today","version":"1","api":"2","slots":["today-cards","extension-page"],"page_tab":"today","permissions":["read-today"]}"#).unwrap()
+    }
+
+    #[test]
+    fn today_summary_is_current_exact_and_bounded_without_invented_observations() {
+        let good = summary();
+        assert!(good.check("2026-12-06").is_ok());
+        let wire = serde_json::to_value(&good).unwrap();
+        for (pointer, bad) in [
+            ("/day", json!("2026-12-05")),
+            ("/pending_names", json!(["A", "B", "C"])),
+            ("/pending_names/0", json!("界".repeat(15))),
+            ("/pending_names/0", json!("A\nB")),
+            ("/pending_count", json!(1)),
+            ("/ledger_present", json!(false)),
+            ("/first_use", json!(true)),
+            (
+                "/spending/0/minor",
+                json!("170141183460469231731687303715884105728"),
+            ),
+            ("/spending/0/minor", json!("01")),
+            ("/spending/1/currency", json!("CNY")),
+            ("/spending/1/currency", json!("EUR")),
+            ("/nutrition/meals", json!(0)),
+            ("/nutrition/kcal", json!(-1)),
+            ("/goal_kcal", json!(0)),
+            ("/body/day", json!("2026-12-07")),
+            ("/body/kg", json!(19.0)),
+            ("/body/bmi", json!(0)),
+            ("/body/body_fat_percent", json!(61.0)),
+            ("/garmin/last_sync_day", json!("2026-12-07")),
+            ("/garmin/summary/day", json!("2026-12-05")),
+            ("/garmin/summary/sleep_seconds", json!(90000)),
+            (
+                "/garmin/state",
+                json!({"status":"syncing","progress":{"completed":4,"total":3}}),
+            ),
+        ] {
+            let mut changed = wire.clone();
+            *changed.pointer_mut(pointer).unwrap() = bad;
+            assert!(
+                serde_json::from_value::<TodaySummary>(changed)
+                    .unwrap()
+                    .check("2026-12-06")
+                    .is_err(),
+                "{pointer}"
+            );
+        }
+        let mut missing = wire.clone();
+        missing["garmin"]
+            .as_object_mut()
+            .unwrap()
+            .remove("last_sync_day");
+        assert!(serde_json::from_value::<TodaySummary>(missing).is_err());
+        let mut first = good;
+        first.first_use = true;
+        first.ledger_present = false;
+        first.spending.clear();
+        first.body = None;
+        first.nutrition = None;
+        first.garmin.connected = false;
+        first.garmin.summary = None;
+        assert!(
+            first.check("2026-12-06").is_ok(),
+            "pending drafts are not confirmed data"
+        );
+        first.first_use = false;
+        // Existing retained native day can have no exposed sanitized metrics.
+        first.garmin.summary = Some(GarminDayInput {
+            day: "2026-12-06".into(),
+            ..Default::default()
+        });
+        assert!(first.check("2026-12-06").is_ok());
+        first.pending_names.clear();
+        assert!(
+            first.check("2026-12-06").is_ok(),
+            "photo-only drafts need not have a teaser"
+        );
+    }
+
+    #[test]
+    fn today_queries_and_native_actions_require_grant_scope_and_owner_action() {
+        let manifest = manifest();
+        let grants = [Permission::ReadToday];
+        let query = Effect::Query {
+            id: "today".into(),
+            query: Query::TodaySummary {},
+        };
+        let command = Effect::Command {
+            command: Command::TodayAction {
+                target: TodayAction::NewEntry,
+            },
+        };
+        let action = Interaction::Action {
+            id: "open".into(),
+            payload: None,
+        };
+        let result = Interaction::QueryResult {
+            id: "today".into(),
+            query: QueryKind::TodaySummary,
+            value: serde_json::to_value(summary()).unwrap(),
+        };
+        for (scope, allowed) in [
+            (Scope::Today, true),
+            (Scope::Page, true),
+            (
+                Scope::Feature {
+                    route: "detail".into(),
+                    params: Default::default(),
+                },
+                true,
+            ),
+            (
+                Scope::Tab {
+                    tab: PageTab::Today,
+                },
+                true,
+            ),
+            (
+                Scope::Tab {
+                    tab: PageTab::Review,
+                },
+                false,
+            ),
+            (
+                Scope::Tab {
+                    tab: PageTab::Records,
+                },
+                false,
+            ),
+            (Scope::Settings, false),
+            (
+                Scope::Review {
+                    from: "2026-12-01".into(),
+                    to: "2026-12-06".into(),
+                },
+                false,
+            ),
+            (Scope::Account { id: "asset".into() }, false),
+        ] {
+            let inputs = Inputs {
+                today: "2026-12-06".into(),
+                scope,
+                ..Default::default()
+            };
+            assert_eq!(
+                query
+                    .check_context(&manifest, &grants, &inputs, None)
+                    .is_ok(),
+                allowed
+            );
+            assert_eq!(
+                command
+                    .check_context(&manifest, &grants, &inputs, Some(&action))
+                    .is_ok(),
+                allowed
+            );
+            assert_eq!(
+                result
+                    .check(&manifest, &grants, &inputs, Slot::ExtensionPage)
+                    .is_ok(),
+                allowed
+            );
+            assert!(query.check_context(&manifest, &[], &inputs, None).is_err());
+            assert!(
+                command
+                    .check_context(&manifest, &grants, &inputs, None)
+                    .is_err()
+            );
+            assert!(
+                result
+                    .check(&manifest, &[], &inputs, Slot::ExtensionPage)
+                    .is_err()
+            );
+        }
+        let inputs = Inputs {
+            today: "2026-12-06".into(),
+            scope: Scope::Page,
+            ..Default::default()
+        };
+        let mut denied = manifest.clone();
+        denied.permissions.clear();
+        assert!(
+            query
+                .check_context(&denied, &grants, &inputs, None)
+                .is_err()
+        );
+        assert!(
+            command
+                .check_context(&denied, &grants, &inputs, Some(&action))
+                .is_err()
+        );
+        assert!(
+            result
+                .check(&denied, &grants, &inputs, Slot::ExtensionPage)
+                .is_err()
+        );
+        assert_eq!(
+            serde_json::to_value(&command).unwrap(),
+            json!({"type":"command","command":{"type":"today-action","target":"new-entry"}})
+        );
+        assert!(
+            serde_json::from_value::<Query>(json!({"type":"today-summary","day":"2026-12-05"}))
+                .is_err()
+        );
+        let bad = Inputs {
+            today: "2026-12-5".into(),
+            ..inputs
+        };
+        assert!(query.check_context(&manifest, &grants, &bad, None).is_err());
+        let wire: Value = serde_json::to_value(&result).unwrap();
+        assert_eq!(wire["query"], "today-summary");
+    }
+}

@@ -36,6 +36,7 @@ struct NativeInputs {
     portfolio: Option<PortfolioInputs>,
     records: Option<Rc<effects::RecordSnapshot>>,
     review: Option<Rc<effects::ReviewSnapshot>>,
+    today: Option<Rc<navi_extensions::TodaySummary>>,
 }
 #[derive(Clone, PartialEq)]
 struct PortfolioInputs {
@@ -340,7 +341,19 @@ fn native_inputs(ext: &super::Extension, scope: &Scope) -> NativeInputs {
     } else {
         None
     };
+    let today = (ext.granted.contains(&Permission::ReadToday)
+        && matches!(
+            scope,
+            Scope::Today
+                | Scope::Page
+                | Scope::Feature { .. }
+                | Scope::Tab {
+                    tab: navi_extensions::PageTab::Today
+                }
+        ))
+    .then(|| Rc::new(effects::today_snapshot()));
     NativeInputs {
+        today,
         records,
         review,
         ledger: (portfolio || spending).then(finance::transactions_snapshot),
@@ -810,6 +823,7 @@ fn dispatch(id: &str) {
                                 effects::QuerySnapshots {
                                     review: work.key.native.review.as_deref(),
                                     records: work.key.native.records.as_deref(),
+                                    today: work.key.native.today.as_deref(),
                                 },
                             )
                             .await;

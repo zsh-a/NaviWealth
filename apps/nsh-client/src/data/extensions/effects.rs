@@ -9,7 +9,7 @@ use jiff::civil::Date;
 use navi_extensions::{
     AssetTool, Command, Inputs, Manifest, PrivateDatabase, Query, RecordAction, RecordRef,
     RecordType, RecordUtility, ReviewBodyTarget, ReviewFinanceTarget, ReviewSelection, Scope,
-    ServiceCall,
+    ServiceCall, TodayAction, TodaySummary,
 };
 use navi_finance::{account::Account, review};
 use serde_json::{Value, json};
@@ -17,8 +17,10 @@ use serde_json::{Value, json};
 mod portfolio;
 mod records;
 mod review_summary;
+mod today;
 pub(super) use records::{RecordSnapshot, snapshot as record_snapshot};
 pub(super) use review_summary::{ReviewSnapshot, snapshot as review_snapshot};
+pub(super) use today::snapshot as today_snapshot;
 
 pub(crate) fn selected_review_scope(selection: ReviewSelection) -> Scope {
     let days = review_summary::selected_days(selection);
@@ -86,11 +88,70 @@ fn propose_records(extension: &str, records: &[Value]) -> Result<(), String> {
     )
 }
 
+/// Fixed-purpose Today actions reuse the native workflow owners. No script
+/// supplies dates, credentials, amounts or commits a record.
+fn today_action(target: TodayAction) -> Result<(), String> {
+    use crate::data::garmin;
+    let day = clock::today();
+    match target {
+        TodayAction::NewEntry => nav::push(Route::Assistant),
+        TodayAction::Records => {
+            nav::truncate(0);
+            nav::select(nav::Tab::Records);
+        }
+        TodayAction::Spending => {
+            nav::open_records_day(day, nav::RecordsFocus::Transactions);
+        }
+        TodayAction::CalorieGoal => nav::push(Route::EditGoal),
+        TodayAction::Body => {
+            let day = crate::pages::today::latest_body_day(day)
+                .ok_or("No recorded weight to open")?
+                .to_string();
+            crate::pages::record_actions::perform(
+                &RecordRef {
+                    kind: RecordType::Weight,
+                    id: day.clone(),
+                    day,
+                },
+                RecordAction::Open,
+            )?;
+        }
+        TodayAction::LogWeight => crate::pages::today::log_weight(),
+        TodayAction::Garmin => {
+            if !garmin::connected() && garmin::on(day).is_none() {
+                return Err("No Garmin data to open".into());
+            }
+            if crate::pages::record_actions::overlay_open() {
+                return Err("another record workflow is open".into());
+            }
+            crate::pages::home::health_sheets().garmin.set(Some(day));
+        }
+        TodayAction::SyncGarmin => {
+            if !garmin::connected() || garmin::sync_state() == garmin::SyncState::Syncing {
+                return Err("Garmin is not available for sync".into());
+            }
+            garmin::request_range(day, day, true);
+        }
+        TodayAction::GarminSettings => nav::push(Route::GarminSettings),
+        TodayAction::Review => {
+            nav::truncate(0);
+            nav::select(nav::Tab::Review);
+        }
+        TodayAction::Settings => nav::push(Route::Settings),
+        TodayAction::Scale => {
+            let launch = crate::scale::launch_action().ok_or("Scale is not available")?;
+            launch();
+        }
+    }
+    Ok(())
+}
+
 /// Domain-neutral dispatch boundary for the interaction loop. Adding a
 /// capability does not add a new scheduling, lifetime or UI action path.
 pub(super) struct QuerySnapshots<'a> {
     pub review: Option<&'a ReviewSnapshot>,
     pub records: Option<&'a RecordSnapshot>,
+    pub today: Option<&'a TodaySummary>,
 }
 
 pub(super) async fn query(
@@ -150,6 +211,10 @@ pub(super) async fn query(
             serde_json::to_value(portfolio::history(from, to)?).map_err(|error| error.to_string())
         }
         Query::Health { from, to } => health(from, to, manifest, inputs),
+        Query::TodaySummary {} => {
+            serde_json::to_value(snapshots.today.ok_or("Today snapshot not available")?)
+                .map_err(|error| error.to_string())
+        }
         Query::ReviewSummary { selection } => serde_json::to_value(
             review_data
                 .ok_or("review snapshot not available")?
@@ -251,6 +316,7 @@ pub(super) fn command(
         Command::RecordAction { record, action } => {
             crate::pages::record_actions::perform(record, *action)
         }
+        Command::TodayAction { target } => today_action(*target),
         Command::RecordUtility { target } => {
             match target {
                 RecordUtility::NewEntry => nav::push(Route::Assistant),

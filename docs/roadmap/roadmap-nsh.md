@@ -1281,6 +1281,33 @@ Records suite passed 234 (three ignored). Strict Clippy, TypeScript quality,
 generated freshness and documentation checks passed. Records and Review
 remain selectable pending physical-device acceptance.
 
+Today Overview 1.0.0 (schema 47) adds a selectable daily provider. The
+fixed `read-today` grant supplies complete current-day nutrition and
+per-currency spending, the latest dated weight and exact-day composition,
+Garmin state and retained observations, pending confirmation and setup
+status. The confirmed timeline uses a separate one-day `read-records`
+grant. No history window is widened for draft teasers or the latest body
+record. The provider owns the presentation and uses typed owner commands
+for setting a goal, opening native record details or the unsent capture
+conversation, navigating to the chosen Records/Review provider, and
+starting supported device workflows. Independent Today cards, suggestions
+and event shortcuts mount at the declared composition node under their own
+grants. Native Today remains the default until acceptance.
+
+Two generated-provider headless flows pass on the final installer,
+including independent grant denial, unsent native recording and goal edit,
+exact split-currency totals, dated body evidence, contribution isolation,
+nine current-day records across pages, and tap-triggered Garmin failure
+and retry for the exact day. Confirming a pending draft through native
+Records updates Today without duplicating the record. The native snapshot
+and independent composition action tests also pass. The extension kernel
+passes 141 runtime and 102 no-runtime cases. The client passes 276
+feature-enabled library and regression cases plus both generated Today
+flows, and 253 default-build library and native regression cases (three
+ignored in each configuration). Strict Clippy, all twenty installer
+freshness checks and TypeScript checks pass. Physical-device acceptance
+remains open.
+
 The first native R4 slice (2026-12-05) ran on the QuickJS already embedded in
 NSH's hosts (`quickjs-jit` 0.14.2), so the app links one engine. Emulator
 (Android 16, x86_64) evidence for that slice: crate tests on device, sandbox
@@ -1333,6 +1360,10 @@ AI authoring description, permissions and integration tests.
    month/empty-day calendar, adjacent matching dates, detail/native actions,
    statement import, new-entry and supported Garmin sync. Its semantic
    day-entry contract links Today/Review to the chosen Records provider.
+   The selectable Today provider uses fixed current-day native summaries,
+   separately granted one-day confirmed records, dated latest body evidence,
+   pending confirmation, setup and Review entry, device actions and independently
+   mounted Today contributions. Native default remains available.
    Move existing statement readers (including WeChat and CMB) toward checked
    first-party importers, retaining native file/confirmation and recovery
    paths. Preserve the current product's capture, original record evidence,

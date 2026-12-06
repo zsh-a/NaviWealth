@@ -306,74 +306,72 @@ pub fn suggestions() -> AnyElement {
     view()
         .gap_3()
         .child(foreground_cards())
-        .child(dynamic(|| {
-            extensions::suggestions()
-                .into_iter()
-                .map(|(id, name, item)| {
-                    let key = item.key.clone();
-                    let page = (extensions::get(&id)
-                        .is_some_and(|ext| ext.manifest().slots.contains(&Slot::ExtensionPage))
-                        && extensions::dependencies_available(&id))
-                    .then_some(id.clone());
-                    card()
-                        .p(px(space::GUTTER))
-                        .gap_2()
-                        .child(
-                            view()
-                                .flex_row()
-                                .gap_3()
-                                .items_center()
-                                .child(crate::ui::icon(
-                                    crate::ui::Icon::Calendar,
-                                    18.0,
-                                    color::MUTED,
-                                ))
-                                .child(
-                                    view()
-                                        .flex_1()
-                                        .child(
-                                            text(item.title)
-                                                .typo(Type::Body)
-                                                .text_color(color::INK),
-                                        )
-                                        .child(
-                                            text(item.subtitle)
-                                                .typo(Type::Subhead)
-                                                .text_color(color::MUTED),
-                                        ),
-                                )
-                                .child(text(name).typo(Type::Caption).text_color(color::MUTED)),
-                        )
-                        .child(
-                            crate::ui::Btn::ghost()
-                                .label(|| crate::i18n::catalog::copy("Dismiss", "知道了").into())
-                                .on_press(move || {
-                                    if let Err(error) = extensions::dismiss_suggestion(&id, &key) {
-                                        crate::ui::toast::show_toast(error, None);
-                                    }
-                                }),
-                        )
-                        .children(page.map(|id| {
-                            crate::ui::Btn::tonal()
-                                .label(|| {
-                                    crate::i18n::catalog::copy(
-                                        "Open extension page",
-                                        "打开扩展页面",
-                                    )
-                                    .into()
-                                })
-                                .on_press(move || {
-                                    if let Err(error) = crate::nav::open_extension_root(&id) {
-                                        crate::ui::toast::show_toast(error, None);
-                                    }
-                                })
-                        }))
-                        .into_element()
-                })
-                .chain(hooks::cards())
-                .collect::<Vec<_>>()
-        }))
+        .child(suggestion_cards())
         .into_element()
+}
+
+fn suggestion_cards() -> AnyElement {
+    dynamic(|| {
+        extensions::suggestions()
+            .into_iter()
+            .map(|(id, name, item)| {
+                let key = item.key.clone();
+                let page = (extensions::get(&id)
+                    .is_some_and(|ext| ext.manifest().slots.contains(&Slot::ExtensionPage))
+                    && extensions::dependencies_available(&id))
+                .then_some(id.clone());
+                card()
+                    .p(px(space::GUTTER))
+                    .gap_2()
+                    .child(
+                        view()
+                            .flex_row()
+                            .gap_3()
+                            .items_center()
+                            .child(crate::ui::icon(
+                                crate::ui::Icon::Calendar,
+                                18.0,
+                                color::MUTED,
+                            ))
+                            .child(
+                                view()
+                                    .flex_1()
+                                    .child(text(item.title).typo(Type::Body).text_color(color::INK))
+                                    .child(
+                                        text(item.subtitle)
+                                            .typo(Type::Subhead)
+                                            .text_color(color::MUTED),
+                                    ),
+                            )
+                            .child(text(name).typo(Type::Caption).text_color(color::MUTED)),
+                    )
+                    .child(
+                        crate::ui::Btn::ghost()
+                            .label(|| crate::i18n::catalog::copy("Dismiss", "知道了").into())
+                            .on_press(move || {
+                                if let Err(error) = extensions::dismiss_suggestion(&id, &key) {
+                                    crate::ui::toast::show_toast(error, None);
+                                }
+                            }),
+                    )
+                    .children(page.map(|id| {
+                        crate::ui::Btn::tonal()
+                            .label(|| {
+                                crate::i18n::catalog::copy("Open extension page", "打开扩展页面")
+                                    .into()
+                            })
+                            .on_press(move || {
+                                if let Err(error) = crate::nav::open_extension_root(&id) {
+                                    crate::ui::toast::show_toast(error, None);
+                                }
+                            })
+                    }))
+                    .into_element()
+            })
+            .chain(hooks::cards())
+            .collect::<Vec<_>>()
+    })
+    .into_element()
 }
 
 fn frame(
@@ -470,6 +468,52 @@ fn review_contributions(selection: ReviewSelection, mount: Option<&controls::Mou
         None,
         active,
     )
+}
+
+/// Today contributes independent, owner-authorized cards and native quick
+/// logging. The parent chooses their placement, never receives their data.
+fn today_contributions(mount: Option<&controls::Mount>) -> AnyElement {
+    let Some(parent) = mount else {
+        return text(crate::i18n::catalog::copy(
+            "Enabled Today cards, suggestions and event shortcuts appear here.",
+            "已启用的今日卡片、建议和事件快捷记录将在此显示。",
+        ))
+        .typo(Type::Body)
+        .text_color(color::BODY)
+        .into_element();
+    };
+    let Some(owner) = parent.action_owner.clone() else {
+        return view().into_element();
+    };
+    let id = parent.id.clone();
+    let scope = parent.scope.clone();
+    let ticket = parent.ticket;
+    let slot = parent.slot;
+    let active = move || {
+        slot == Slot::ExtensionPage
+            && owner.visible(&scope)
+            && extensions::accepted_ticket(&id, slot, &scope) == Some(ticket)
+            && extensions::get(&id).is_some_and(|ext| {
+                ext.enabled && ext.ready && ext.granted.contains(&Permission::ReadToday)
+            })
+    };
+    when(active.clone(), move || {
+        // TodayCards' shared accepted output also serves the native assistant.
+        // The child action owner is scoped independently to this exact parent.
+        let child = action_owner(|| Scope::Today, active.clone());
+        view()
+            .gap_3()
+            .child(quick_log())
+            .child(render_slot(
+                Slot::TodayCards,
+                || Scope::Today,
+                None,
+                None,
+                Some(child),
+            ))
+            .child(suggestion_cards())
+    })
+    .into_element()
 }
 
 fn render_inner(node: &Node, mount: Option<&controls::Mount>) -> AnyElement {
@@ -695,6 +739,7 @@ fn render_inner(node: &Node, mount: Option<&controls::Mount>) -> AnyElement {
             currency,
         } => charts::flow(label, unit, columns, links, *currency),
         Node::ReviewContributions { selection } => review_contributions(*selection, mount),
+        Node::TodayContributions {} => today_contributions(mount),
         Node::Text { text: t } => text(t.clone())
             .typo(Type::Body)
             .text_color(color::BODY)

@@ -55,6 +55,29 @@ fn snapshot_for(weight: Weight) -> Option<Snapshot> {
     })
 }
 
+/// Exact latest kept record for the native Today body action.
+#[cfg(feature = "extensions")]
+pub(crate) fn latest_body_day(day: Day) -> Option<Day> {
+    weights::latest_until(day).map(|weight| weight.day)
+}
+
+/// Use the same exact-day evidence join as the native body card. No older
+/// composition or current profile can replace a confirmed scale estimate.
+#[cfg(feature = "extensions")]
+pub(crate) fn today_body(day: Day) -> Option<navi_extensions::TodayBody> {
+    let data = snapshot(day)?;
+    Some(navi_extensions::TodayBody {
+        day: data.weight.day.to_string(),
+        kg: data.weight.kg,
+        weekly_change_kg: weights::weekly_change(data.weight),
+        bmi: data.bmi,
+        body_fat_percent: data
+            .metrics
+            .as_ref()
+            .map(|metrics| metrics.body_fat_percent),
+    })
+}
+
 pub fn summary(day: impl Fn() -> Day + Copy + 'static) -> impl IntoElement {
     let sheets = Sheets::get();
     let data = computed(move || snapshot(day()));
@@ -192,7 +215,7 @@ pub fn summary(day: impl Fn() -> Day + Copy + 'static) -> impl IntoElement {
         }))
 }
 
-pub(super) fn log_weight() {
+pub(crate) fn log_weight() {
     crate::pages::assistant::ask(crate::i18n::catalog::copy("My weight today: ", "今天体重 "));
 }
 

@@ -35,6 +35,8 @@ pub enum Permission {
     ReadRecords,
     /// Read the declared aggregate native Review sections.
     ReadReview,
+    /// Read the fixed aggregate Today summary, without historical rows.
+    ReadToday,
     /// Publish facts the Review reading may cite.
     PublishFacts,
     /// Publish explicitly declared, read-only extension services.
@@ -78,6 +80,7 @@ impl Permission {
             Self::ReadPortfolioHistory => "read-portfolio-history",
             Self::ReadRecords => "read-records",
             Self::ReadReview => "read-review",
+            Self::ReadToday => "read-today",
             Self::PublishFacts => "publish-facts",
             Self::PublishServices => "publish-services",
             Self::WriteEvents => "write-events",

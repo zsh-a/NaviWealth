@@ -198,6 +198,8 @@ const MIGRATIONS: &[&str] = &[
     "SELECT 1;",
     // 46: explicitly authorized Records day index, pending drafts, utilities and semantic entry.
     "SELECT 1;",
+    // 47: fixed-scope Today overview and owner-triggered native workflows.
+    "SELECT 1;",
 ];
 
 #[derive(Clone, Default)]
@@ -1679,6 +1681,45 @@ mod tests {
             assert_eq!(restored(), encoded);
         }
         assert!(target.query_row("SELECT granted FROM ext_grants WHERE ext='records-overview' AND permission='read-records'",[],|row|row.get::<_,bool>(0)).unwrap());
+    }
+
+    #[test]
+    fn today_provider_and_independent_read_grants_restore_without_runtime() {
+        use navi_extensions::{Package, PageTab, Permission, examples::TODAY_OVERVIEW};
+        let source = navi_storage::memory(MIGRATIONS).unwrap();
+        let target = navi_storage::memory(MIGRATIONS).unwrap();
+        let package = Package::parse(TODAY_OVERVIEW).unwrap();
+        assert_eq!(package.manifest.page_tab, Some(PageTab::Today));
+        assert!(
+            package
+                .manifest
+                .permissions
+                .contains(&Permission::ReadToday)
+        );
+        assert_eq!(package.manifest.inputs.records.as_ref().unwrap().days, 1);
+        let encoded = package.encode().unwrap();
+        source
+            .execute(
+                "INSERT INTO ext_packages VALUES('today-overview',?1)",
+                [&encoded],
+            )
+            .unwrap();
+        source.execute_batch("INSERT INTO ext_state VALUES('today-overview',1); INSERT INTO ext_grants VALUES('today-overview','read-today',1),('today-overview','read-records',0);").unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("today-provider.sqlite");
+        snapshot_file(&source, &path).unwrap();
+        restore_file(&target, &path).unwrap();
+        let restored: String = target
+            .query_row(
+                "SELECT body FROM ext_packages WHERE ext='today-overview'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(restored, encoded);
+        for (permission, granted) in [("read-today", true), ("read-records", false)] {
+            assert_eq!(target.query_row("SELECT granted FROM ext_grants WHERE ext='today-overview' AND permission=?1", [permission], |row| row.get::<_, bool>(0)).unwrap(), granted);
+        }
     }
 
     #[test]

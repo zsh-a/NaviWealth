@@ -274,6 +274,18 @@ selected Review interval, returns `{from,to,series}` with the same validated
 health series as native snapshots, and distinguishes missing observations from
 zero. Both the query and typed result are checked against the authorized scope.
 
+The `read-today` permission is separately default-off. A `today-summary`
+query has no date parameter: it projects the host's current local day,
+exact native-currency spending and nutrition, the latest dated body
+observation, Garmin state and today's measurements, pending draft count
+and brief labels, and setup/Review status. The immutable native snapshot
+participates in the same accepted-result identity as other query inputs.
+The owner-only `today-action` command delegates to existing native
+workflows. One `today-contributions` node mounts independent Today cards,
+suggestions and native event shortcuts under their own grants; the parent
+script never reads the contributions. Confirmed timeline rows still use
+the separately granted one-day Records capability.
+
 The generic `records` and `record` queries use `read-records` (default-off)
 and `inputs.records: {days,kinds,day_index?}` (1–3660 inclusive days and an explicit
 subset of `transaction`, `meal`, `weight`, `garmin`, `event`, `draft`). Wider

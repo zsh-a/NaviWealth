@@ -9,7 +9,11 @@ mod vitals;
 mod weight;
 
 pub use body::body_overview;
+#[cfg(feature = "extensions")]
+pub(crate) use body::{latest_body_day, log_weight, today_body};
 pub use garmin::garmin_sheet;
+#[cfg(feature = "extensions")]
+pub(crate) use hero::today_spending;
 pub use meal_list::{meal_title, slot_name};
 pub use weight::weight_editor;
 
@@ -101,7 +105,7 @@ pub fn today_tab() -> impl IntoElement {
         )
 }
 
-fn first_use() -> bool {
+pub(crate) fn first_use() -> bool {
     !super::records::has_records() && !crate::data::garmin::connected()
 }
 
@@ -271,20 +275,35 @@ fn setup_row() -> impl IntoElement {
     )
 }
 
+/// Today intentionally shows at most two short draft teasers, across all
+/// pending drafts. Normalize controls to spaces before exposing the same
+/// single-line labels in either Today surface.
+pub(crate) fn pending_summary() -> (usize, Vec<String>) {
+    let drafts = crate::data::capture::all();
+    let names = drafts
+        .iter()
+        .filter_map(|draft| {
+            let name: String = draft
+                .input
+                .trim()
+                .chars()
+                .take(14)
+                .map(|c| if c.is_control() { ' ' } else { c })
+                .collect();
+            let name = name.trim();
+            (!name.is_empty()).then(|| name.to_owned())
+        })
+        .take(2)
+        .collect();
+    (drafts.len(), names)
+}
+
 /// A compact glass card while drafts wait (V5): how many, what they are, and that nothing is
 /// saved before confirming; it opens them on Records.
 fn pending_card() -> impl IntoElement {
-    use crate::data::capture;
-    let count = move || capture::all().len();
-    let names = move || {
-        let mut names: Vec<String> = capture::all()
-            .iter()
-            .map(|d| d.input.trim().chars().take(14).collect::<String>())
-            .filter(|n| !n.is_empty())
-            .collect();
-        names.truncate(2);
-        names.join("、")
-    };
+    let pending = computed(pending_summary);
+    let count = move || pending.with(|(count, _)| *count);
+    let names = move || pending.with(|(_, names)| names.join("、"));
     when(
         move || count() > 0,
         move || {
@@ -338,26 +357,32 @@ fn pending_card() -> impl IntoElement {
     )
 }
 
+fn last_week(day: crate::domain::meal::Day) -> Vec<crate::domain::meal::Day> {
+    crate::domain::review::period_days_starting(
+        crate::domain::review::Period::Week,
+        day,
+        1,
+        s().week_start(),
+    )
+}
+
+/// The last completed locale week is ready for its first native reading.
+/// This is a read-only status check (never starts a model or warms the cache).
+pub(crate) fn review_ready(day: crate::domain::meal::Day, account_ready: bool) -> bool {
+    if !account_ready {
+        return false;
+    }
+    let days = last_week(day);
+    let key = super::review_reading::key(crate::domain::review::Period::Week, &days);
+    matches!(
+        crate::data::review_reading::peek_status(&key),
+        crate::data::review_reading::Status::Idle
+    )
+}
+
 /// The weekly ritual (V5): until last week's reading exists, a quiet card invites it.
 fn ritual_card() -> impl IntoElement {
-    use crate::data::review_reading::{self, Status};
-    let last_week = move || {
-        crate::domain::review::period_days_starting(
-            crate::domain::review::Period::Week,
-            clock::today(),
-            1,
-            s().week_start(),
-        )
-    };
-    let key = move || {
-        format!(
-            "week-{}",
-            last_week()
-                .first()
-                .map(ToString::to_string)
-                .unwrap_or_default()
-        )
-    };
+    let last_week = move || last_week(clock::today());
     let span = move || {
         let days = last_week();
         match (days.first(), days.last()) {
@@ -366,10 +391,7 @@ fn ritual_card() -> impl IntoElement {
         }
     };
     when(
-        move || {
-            settings::ready_account().is_some()
-                && matches!(review_reading::status(&key()), Status::Idle)
-        },
+        move || review_ready(clock::today(), settings::ready_account().is_some()),
         move || {
             card().overflow_hidden().child(
                 row_button(|| nav::select(nav::Tab::Review))

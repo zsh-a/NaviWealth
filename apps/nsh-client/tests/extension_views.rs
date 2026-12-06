@@ -111,6 +111,71 @@ fn review_composition_preview_is_inert_and_live_contributions_own_their_actions(
 }
 
 #[test]
+fn today_composition_preview_is_inert_and_live_child_keeps_own_storage() -> Result<(), String> {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
+    open_extensions(&mut app)?;
+    let child = json!({
+        "manifest":{"id":"today-contributor","name":"Today contributor","version":"1","api":"2","slots":["today-cards"]},
+        "script":r#"function handle({slot,api}) {
+            const count = (api.storage.get('count') || 0) + (api.event?.id === 'increment' ? 1 : 0);
+            return {views:[{slot,view:{type:'stack',children:[
+                {type:'text',text:'Today contribution '+count},
+                {type:'button',label:'Increment Today contribution',action:'increment'}
+            ]}}],...(api.event?.id === 'increment' ? {storage:{count}} : {})};
+        }"#
+    });
+    pick_bytes(&mut app, child.to_string().into_bytes())?;
+    app.wait_for("text:Review extension")?;
+    app.press("Install and enable")?;
+    app.wait_for("id:extension-today-contributor")?;
+    let parent = json!({
+        "manifest":{"id":"today-composer","name":"Today composer","version":"1","api":"2","slots":["extension-page"],"permissions":["read-today"]},
+        "script":r#"function handle({slot,api}) {
+            const mount = api.can('read-today') ? {type:'today-contributions'} : {type:'text',text:'Today grant required'};
+            return {views:[{slot,view:mount}]};
+        }"#,
+        "samples":[{"slot":"extension-page","inputs":{"today":"2026-12-05","scope":{"type":"page"},"storage":{}},"expected":{"views":[{"slot":"extension-page","view":{"type":"today-contributions"}}]}}]
+    });
+    pick_bytes(&mut app, parent.to_string().into_bytes())?;
+    app.wait_for("text:Enabled Today cards, suggestions and event shortcuts appear here.")?;
+    assert!(!app.shows("id:extension-action-increment"));
+    app.press("Install and enable")?;
+    app.wait_for("id:extension-today-composer")?;
+    app.press("text:Today composer")?;
+    let grant = "text:/^Read Today overview/";
+    app.press("Open extension page")?;
+    app.wait_for("text:Today grant required")?;
+    assert!(!app.shows("id:extension-action-increment"));
+    app.press("label:Back")?;
+    app.press(grant)?;
+    app.press("Open extension page")?;
+    app.wait_for("text:Today contribution 0")?;
+    app.press("id:extension-action-increment")?;
+    app.wait_for("text:Today contribution 1")?;
+    let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
+    let stored: String = db
+        .query_row(
+            "SELECT body FROM ext_storage WHERE ext='today-contributor'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(
+        serde_json::from_str::<Value>(&stored).unwrap(),
+        json!({"count":1})
+    );
+    assert_eq!(db.query_row("SELECT count(*) FROM ext_storage WHERE ext='today-composer' AND json_extract(body,'$.count') IS NOT NULL", [], |row| row.get::<_,i64>(0)).unwrap(), 0);
+    app.press("label:Back")?;
+    app.wait_for_gone("id:extension-action-increment", GONE)?;
+    app.press(grant)?;
+    app.press("Open extension page")?;
+    app.wait_for("text:Today grant required")?;
+    assert!(!app.shows("id:extension-action-increment"));
+    Ok(())
+}
+
+#[test]
 fn typed_charts_render_from_an_imported_today_package_and_are_read_only() -> Result<(), String> {
     let dir = tempfile::tempdir().unwrap();
     let (mut app, storage) = start_in(Some(dir.path()), Vec::new(), None);

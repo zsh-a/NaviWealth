@@ -64,6 +64,18 @@ record proposal. Tapping a recent observation opens the declared day
 detail page with a fresh scoped query; Back returns to the selected period.
 The period and unsaved weight input are transient state, not private storage.
 
+## Today overview example
+
+`today-overview.nwx` is the installable **今日总览** selectable Today tab
+provider. Approve the fixed `read-today` permission and one-day
+`read-records` scope, then choose it as the Today main page. Its TypeScript
+presentation consumes today's native aggregate, dated latest weight, Garmin
+state, pending draft summary and a paged confirmed timeline. Owner buttons
+open native recording, settings, exact-date detail and device workflows;
+the composition node mounts independent Today contributions and event
+shortcuts. No script performs a confirmed business write. The native Today
+page remains available.
+
 ## Records overview example
 
 `records-overview.nwx` is an installable **记录总览** extension and selectable

@@ -52,7 +52,7 @@ whether the owner uses a feature every day or every week.
 
 | Tab | Answers | Contents |
 |---|---|---|
-| Today | What happened today? | Today only (history lives in Records): spending and intake so far, Garmin energy expenditure, body metrics, sleep and Body Battery, today's records, and drafts awaiting confirmation |
+| Today | What happened today? | Today only (history lives in Records): spending and intake so far, Garmin energy expenditure, latest dated body metrics, today's sleep and Body Battery, today's records, and drafts awaiting confirmation |
 | Records | What did I record? | One date-ordered timeline of transactions, meals and body records (weight, body composition and Garmin daily summaries); drafts awaiting confirmation (imports, recognition results) pinned on top |
 | Assets | What do I own? | Accounts and balances, holdings with quantity, cost and market value, net worth and its trend |
 | Review | How did this week / month go? | Spending by category vs the previous period (optional budget planned), net worth and holdings change, average intake and macros, weight trend, Garmin averages including daily energy expenditure, one line of the owner's own notes |

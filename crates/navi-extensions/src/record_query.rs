@@ -493,24 +493,28 @@ impl RecordUtility {
     }
 }
 
+pub(crate) fn check_day_spending(spending: &[RecordDaySpending]) -> bool {
+    let mut currencies = BTreeSet::new();
+    spending.iter().all(|item| {
+        matches!(item.currency.as_str(), "CNY" | "HKD" | "USD")
+            && currencies.insert(&item.currency)
+            && item
+                .minor
+                .parse::<i128>()
+                .is_ok_and(|value| value.to_string() == item.minor)
+    })
+}
+
 impl RecordDay {
     fn check(&self, kinds: &[RecordType]) -> Result<Date, String> {
         let date = civil(&self.day).ok_or("invalid record index day")?;
-        let mut currencies = BTreeSet::new();
         let metrics = u32::from(!self.spending.is_empty())
             + u32::from(self.kcal.is_some())
             + u32::from(self.weight_kg.is_some())
             + u32::from(self.garmin);
         if metrics > self.records
             || (!self.spending.is_empty() && !kinds.contains(&RecordType::Transaction))
-            || self.spending.iter().any(|item| {
-                !matches!(item.currency.as_str(), "CNY" | "HKD" | "USD")
-                    || !currencies.insert(&item.currency)
-                    || !item
-                        .minor
-                        .parse::<i128>()
-                        .is_ok_and(|value| value.to_string() == item.minor)
-            })
+            || !check_day_spending(&self.spending)
             || self.kcal.is_some_and(|kcal| {
                 !kinds.contains(&RecordType::Meal) || !kcal.is_finite() || kcal < 0.0
             })

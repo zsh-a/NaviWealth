@@ -75,6 +75,7 @@ mod enabled {
                 "Receive foreground activity notifications",
                 "接收前台活动通知",
             ),
+            Permission::ReadToday => copy("Read Today overview", "读取今日概览"),
             Permission::ReadReview => {
                 copy("Read selected period summaries", "读取所选周期回顾汇总")
             }
@@ -312,6 +313,16 @@ mod enabled {
 
     /// Disclose the actual requested window and categories, not just the grant name.
     pub(crate) fn permission_description(manifest: &Manifest, p: Permission) -> String {
+        if p == Permission::ReadToday {
+            return format!(
+                "{}\n{}",
+                permission_label(p),
+                copy(
+                    "Current-day nutrition, spending by currency, Garmin and goal; latest dated weight and weekly change; pending draft count and brief labels, setup and Review status. Opens native workflows only on your tap.",
+                    "今日营养、分币种支出、Garmin 和目标；最近有日期的体重及每周变化；待确认草稿数量与简短标签、设置和回顾状态。仅在你点击时打开原生流程。",
+                )
+            );
+        }
         if p == Permission::ReadReview
             && let Some(spec) = &manifest.inputs.review
         {

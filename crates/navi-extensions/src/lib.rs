@@ -32,6 +32,7 @@ mod reply;
 mod review;
 mod service;
 mod source_task;
+mod today;
 mod view;
 
 pub use actions::{
@@ -117,6 +118,7 @@ pub use source_task::{
     MAX_SOURCE_HITS, MAX_SOURCE_RESULT_BYTES, MAX_SOURCE_TASKS, SearchHit, SourceInput, SourceKind,
     SourceResult, SourceTask,
 };
+pub use today::{TodayAction, TodayBody, TodayGarmin, TodayNutrition, TodaySummary};
 pub use view::{
     BarItem, CalendarDayAction, Control, ControlBinding, ControlOption, ControlSpec, ControlValue,
     FlowLink, FlowNode, Item, ProgressMarker, Slot, SparkPoint, SparkReference, View,

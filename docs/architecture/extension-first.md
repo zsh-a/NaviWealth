@@ -630,9 +630,13 @@ full-tab ownership and the native effect boundary. The dedicated
 `review-overview` owns the Review presentation chapters, while
 `records-overview` owns the timeline, calendar, focused day, filters,
 complete daily totals, pinned drafts and shared native record actions.
+The selectable `today-overview` owns daily presentation using the dedicated
+`read-today` projection and one-day Records query. The host retains exact
+domain aggregates, latest dated body evidence, pending confirmation, event
+quick logging, independent Today contributions and hardware/settings actions.
 These remain selectable until their feature/device acceptance gates pass. The
 installable health overview exercises date-scoped health queries and weight
-proposals. All nineteen package installers use the same SDK and validation.
+proposals. All twenty package installers use the same SDK and validation.
 Further migrations must close actual capability gaps through the shared
 platform rather than obtain private access to app internals.
 

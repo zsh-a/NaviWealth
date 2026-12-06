@@ -40,6 +40,9 @@ pub const PUBLIC_REFERENCE_SEARCH: &[u8] =
 /// 回顾总览: installable Review tab provider with native summaries and drill-down routes.
 pub const REVIEW_OVERVIEW: &[u8] = include_bytes!("../examples/review-overview.nwx");
 
+/// 今日总览: installable fixed Today summary and independently granted records provider.
+pub const TODAY_OVERVIEW: &[u8] = include_bytes!("../examples/today-overview.nwx");
+
 pub const BUILT_INS: [&[u8]; 4] = [
     SUBSCRIPTIONS,
     GENERAL_EVENTS,
@@ -49,7 +52,7 @@ pub const BUILT_INS: [&[u8]; 4] = [
 
 #[cfg(test)]
 mod tests {
-    const GENERATED: [&[u8]; 19] = [
+    const GENERATED: [&[u8]; 20] = [
         super::SUBSCRIPTIONS,
         super::GENERAL_EVENTS,
         super::BUDGET_SPENDING,
@@ -63,6 +66,7 @@ mod tests {
         super::FILE_NOTE_IMPORT,
         super::PUBLIC_REFERENCE_SEARCH,
         super::REVIEW_OVERVIEW,
+        super::TODAY_OVERVIEW,
         include_bytes!("../examples/caffeine.nwx"),
         include_bytes!("../examples/ccb-import.nwx"),
         include_bytes!("../examples/typed-charts.nwx"),
@@ -76,6 +80,106 @@ mod tests {
         for bytes in GENERATED {
             crate::Package::parse(bytes).unwrap();
         }
+    }
+
+    #[cfg(feature = "runtime")]
+    #[test]
+    fn generated_today_page_requires_read_today_and_separates_record_grant() {
+        use crate::{
+            Effect, Host, Inputs, Interaction, Limits, Package, PageTab, Permission, Query,
+            QueryKind, Scope, Slot, View,
+        };
+        let host = Host::start(Limits::default());
+        let package = Package::parse(super::TODAY_OVERVIEW).unwrap();
+        let staged = package
+            .samples
+            .iter()
+            .find(|sample| {
+                matches!(
+                    (&sample.event, &sample.expected.effect),
+                    (
+                        Some(Interaction::QueryResult {
+                            query: QueryKind::TodaySummary,
+                            ..
+                        }),
+                        Some(Effect::Query {
+                            query: Query::Records { .. },
+                            ..
+                        })
+                    )
+                )
+            })
+            .expect("separate confirmed record query sample")
+            .clone();
+        host.activate(package).wait().unwrap().unwrap();
+        let inputs = Inputs {
+            today: "2026-12-06".into(),
+            scope: Scope::Tab {
+                tab: PageTab::Today,
+            },
+            ..Default::default()
+        };
+        let denied = host
+            .run(
+                "today-overview",
+                Slot::ExtensionPage,
+                inputs.clone(),
+                &[Permission::ReadRecords],
+            )
+            .wait()
+            .unwrap()
+            .unwrap();
+        assert!(denied.effect.is_none());
+        assert!(
+            denied
+                .views
+                .iter()
+                .all(|slot| slot.view.button_actions().is_empty()
+                    && slot.view.today_contributions() == 0)
+        );
+        assert_eq!(denied.views.len(), 1);
+        assert!(matches!(&denied.views[0].view,View::Card{title,..} if title=="今日总览"));
+        let granted = host
+            .run(
+                "today-overview",
+                Slot::ExtensionPage,
+                inputs,
+                &[Permission::ReadToday],
+            )
+            .wait()
+            .unwrap()
+            .unwrap();
+        assert!(matches!(
+            granted.effect,
+            Some(Effect::Query {
+                query: Query::TodaySummary {},
+                ..
+            })
+        ));
+        let summary = host
+            .run_interaction(
+                "today-overview",
+                Slot::ExtensionPage,
+                staged.inputs,
+                &[Permission::ReadToday],
+                &[],
+                staged.event.unwrap(),
+            )
+            .wait()
+            .unwrap()
+            .unwrap();
+        assert!(
+            summary.effect.is_none(),
+            "read-today alone cannot query actual records"
+        );
+        assert_eq!(
+            summary
+                .views
+                .iter()
+                .map(|slot| slot.view.today_contributions())
+                .sum::<usize>(),
+            1
+        );
     }
 
     #[cfg(feature = "runtime")]

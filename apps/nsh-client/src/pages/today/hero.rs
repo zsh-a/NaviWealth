@@ -265,23 +265,29 @@ fn energy_burn(day: impl Fn() -> Day + Copy + 'static) -> impl IntoElement {
     )
 }
 
+/// Complete native-currency spending, including observed net-zero categories.
+pub(crate) fn today_spending(day: Day) -> Vec<(i128, navi_finance::currency::Currency)> {
+    use navi_finance::{
+        currency::Currency,
+        review::{FlowKind, flow_in},
+    };
+    let entries = finance::transactions_snapshot();
+    Currency::ALL
+        .into_iter()
+        .filter_map(|currency| {
+            let spending = flow_in(&entries, day.0, day.0, currency, FlowKind::Spending);
+            (spending.records > 0).then_some((spending.total, currency))
+        })
+        .collect()
+}
+
 /// The day's spending in each currency (exact, never converted; opening balances,
 /// adjustments, income and transfers are not spending), as the hero's second figure. A dash
 /// when nothing was spent; absent until the ledger has any entry.
 fn spending(day: impl Fn() -> Day + Copy + 'static) -> impl IntoElement {
     let sheets = Sheets::get();
     let ledger = computed(|| !finance::transactions_snapshot().is_empty());
-    let spent = computed(move || {
-        let entries = finance::transactions_snapshot();
-        let date = day().0;
-        navi_finance::currency::Currency::ALL
-            .into_iter()
-            .filter_map(|currency| {
-                let spending = navi_finance::review::spending_in(&entries, date, date, currency);
-                (spending.records > 0).then_some((spending.total, currency))
-            })
-            .collect::<Vec<_>>()
-    });
+    let spent = computed(move || today_spending(day()));
     let value = move || {
         spent.with(|spent| {
             if spent.is_empty() {
@@ -289,7 +295,7 @@ fn spending(day: impl Fn() -> Day + Copy + 'static) -> impl IntoElement {
             } else {
                 spent
                     .iter()
-                    .map(|(v, c)| crate::ui::currency::format(*v, *c))
+                    .map(|(v, c)| crate::ui::currency::format_wide(*v, *c))
                     .collect::<Vec<_>>()
                     .join(" / ")
             }
@@ -320,7 +326,9 @@ fn spending(day: impl Fn() -> Day + Copy + 'static) -> impl IntoElement {
                 .child(dynamic(move || {
                     let list = spent.get();
                     untracked(move || match list.as_slice() {
-                        [(v, c)] => crate::pages::assets::money_hero(*v, *c).into_element(),
+                        [(v, c)] if i64::try_from(*v).is_ok() => {
+                            crate::pages::assets::money_hero(*v as i64, *c).into_element()
+                        }
                         [] => text("—")
                             .typo(Type::Display)
                             .font_weight(FontWeight::LIGHT)

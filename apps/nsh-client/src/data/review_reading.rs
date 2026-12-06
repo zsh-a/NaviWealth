@@ -121,6 +121,16 @@ pub fn status(key: &str) -> Status {
     effective(loaded, settings::ready_account().is_some())
 }
 
+/// Observe one period without altering the reactive cache or creating its
+/// lazy persistence table. Today uses this for its reading invitation.
+pub(crate) fn peek_status(key: &str) -> Status {
+    let cached = readings().with(|readings| readings.0.get(key).cloned());
+    let status = cached
+        .or_else(|| untracked(|| stored(key)))
+        .unwrap_or(Status::Idle);
+    effective(status, settings::ready_account().is_some())
+}
+
 /// A setup failure no longer describes the current situation after the
 /// owner has configured a valid account. Both native and extension views
 /// allow a new explicit Generate at that point.

@@ -879,6 +879,34 @@ The host revalidates the exact current record and its actions and opens the
 ordinary native confirmation/review flow. Date selection, kind filter, search
 and pagination use transient view state; no timeline data is persisted.
 
+### Today overview
+
+Declare `read-today` (explicit approval required) for a fixed local-day
+summary in Today, standalone or feature-page scope. No historical date
+parameter exists. Query `{type:"today-summary"}` returns today's nutrition
+(or null), exact per-currency spending, whether a ledger exists, goal,
+latest dated weight with weekly change and verified body composition, Garmin
+connection, sync state, last sync day and today's observations, pending draft
+count and up to two short labels, Review/setup readiness and scale availability.
+It does not return full draft contents, raw device credentials or historical
+rows. Use the separately approved `read-records` with `days:1` and the
+confirmed transaction, meal and event kinds for the paged timeline.
+
+The owner-action command `{type:"today-action",target:"calorie-goal"}`
+opens the corresponding native workflow. Targets are `new-entry`, `records`,
+`spending` (semantic exact-day Records entry), `calorie-goal`, `body`,
+`log-weight`, `garmin`, `sync-garmin`, `garmin-settings`, `review`,
+`settings` and `scale`. No command supplies credentials, a record value
+or an arbitrary date. Logging weight opens an unsent conversation.
+
+An accepted extension page may include one `{type:"today-contributions"}`
+node to mount other providers' Today cards and suggestions, and native
+event quick-log controls using their own grants and action leases. The parent
+does not receive their data. The native shell retains foreground confirmations.
+
+Install `today-overview.nwx`, approve both read grants and select it as the
+Today provider. The native default remains available.
+
 `health-overview` is an installable full-page extension. It declares the
 31-day `read-health-series` scope (nutrition and weight) and requests an
 inclusive seven- or thirty-day `health` query. It renders measured days only,
@@ -911,6 +939,7 @@ use the ordinary capture editor and never commit without confirmation.
 | `health-overview` | Installable health observation and owner-confirmed weight draft |
 | `merchant-rules` | Selected statement-row enrichment with an explicit merchant rule |
 | `public-reference-search` | Installable owner-consented public search and bounded inert reference leads |
+| `today-overview` | Installable Today tab provider, daily summaries, pending confirmation, device workflows and scoped timeline |
 | `records-overview` | Installable Records tab provider with date/kind/search filters, exact detail and native actions |
 | `review-note-ai` | Installable consented model task and optional owner-confirmed review note draft |
 | `review-overview` | Installable Review tab provider, exact period summaries and native drill-down workflows |

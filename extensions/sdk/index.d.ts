@@ -37,7 +37,8 @@ declare namespace NaviExtension {
     | "model-tasks"
     | "file-tasks"
     | "source-tasks"
-    | "read-review";
+    | "read-review"
+    | "read-today";
   type Slot =
     | "today-cards"
     | "today-suggestions"
@@ -199,6 +200,7 @@ declare namespace NaviExtension {
    */
   type QueryResults = {
     spending: SpendingSummary;
+    "today-summary": TodaySummary;
     portfolio: PortfolioSummary;
     "portfolio-history": PortfolioHistory;
     health: HealthSummary;
@@ -250,6 +252,7 @@ declare namespace NaviExtension {
   type PageRequest = { offset: number; limit: number };
   type Page<T> = PageRequest & { total: number; items: T[] };
   type Query =
+    | { type: "today-summary" }
     | { type: "spending"; from: string; to: string }
     | { type: "portfolio"; accounts: PageRequest; holdings: PageRequest }
     | { type: "portfolio-history"; from: string; to: string }
@@ -364,6 +367,7 @@ declare namespace NaviExtension {
   );
   type DraftKind = RecordProposal["kind"];
   type Command =
+    | { type: "today-action"; target: TodayAction }
     | { type: "propose-records"; records: RecordProposal[] }
     | { type: "open-account"; id: string }
     | { type: "open-holding"; id: string }
@@ -684,6 +688,52 @@ declare namespace NaviExtension {
     events: ReviewEvents | null;
     notes: ReviewNotes | null;
   };
+  type TodayAction =
+    | "new-entry"
+    | "records"
+    | "spending"
+    | "calorie-goal"
+    | "body"
+    | "log-weight"
+    | "garmin"
+    | "sync-garmin"
+    | "garmin-settings"
+    | "review"
+    | "settings"
+    | "scale";
+  /** Native selected-day overview. Absent observations are explicit nulls. */
+  type TodaySummary = {
+    day: string;
+    first_use: boolean;
+    pending_count: number;
+    pending_names: string[];
+    review_ready: boolean;
+    account_ready: boolean;
+    scale_available: boolean;
+    ledger_present: boolean;
+    spending: { currency: CurrencyCode; minor: string }[];
+    nutrition: {
+      meals: number;
+      kcal: number;
+      protein_g: number;
+      carbs_g: number;
+      fat_g: number;
+    } | null;
+    goal_kcal: number | null;
+    body: {
+      day: string;
+      kg: number;
+      weekly_change_kg: number | null;
+      bmi: number | null;
+      body_fat_percent: number | null;
+    } | null;
+    garmin: {
+      connected: boolean;
+      state: ReviewGarminState;
+      summary: GarminDayInput | null;
+      last_sync_day: string | null;
+    };
+  };
   // Read-only query results, produced by the owning native domain.
   /** Exact ledger-derived CNY net expense totals, including signed refunds.
    * from/to are inclusive civil dates. The total and category_count include all
@@ -986,6 +1036,8 @@ declare namespace NaviExtension {
     | { type: "control"; control: Control }
     /** Host-owned foreign Review section, not visible in extension data. */
     | { type: "review-contributions"; selection: ReviewSelection }
+    /** Native Today quick log, cards and suggestions, with each contributor’s own grant. */
+    | { type: "today-contributions" }
     | { type: "button"; label: string; action: string; payload?: Json }
     | {
         type: "bars";

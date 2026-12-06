@@ -430,6 +430,7 @@ fn extension_flow() -> Option<AnyElement> {
                                 Permission::ReadPortfolioHistory
                                 | Permission::ReadRecords
                                 | Permission::ReadReview
+                                | Permission::ReadToday
                                 | Permission::ObserveEvents
                                 | Permission::PublishServices
                                 | Permission::ModelTasks
