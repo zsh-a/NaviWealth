@@ -374,13 +374,7 @@ pub fn body_overview(
             move || {
                 if let Some(removed) = weights::remove(day) {
                     close();
-                    show_toast(
-                        s().weight_deleted,
-                        Some((
-                            s().undo.into(),
-                            std::rc::Rc::new(move || super::weight::undo_weight(removed)),
-                        )),
-                    );
+                    offer_undo(removed);
                 } else {
                     error.set(true);
                 }
@@ -499,4 +493,38 @@ fn detail(
                 .tabular_nums()
                 .text_color(color::INK),
         )
+}
+
+fn offer_undo(removed: Weight) {
+    show_toast(
+        s().weight_deleted,
+        Some((
+            s().undo.into(),
+            std::rc::Rc::new(move || super::weight::undo_weight(removed)),
+        )),
+    );
+}
+
+#[cfg(feature = "extensions")]
+pub(crate) fn request_delete(weight: Weight) -> Result<(), String> {
+    let remove = weights::expected_removal(weight)
+        .ok_or_else(|| s().error_transaction_changed.to_owned())?;
+    crate::pages::record_actions::confirm_delete(async move {
+        let summary = format!("{} · {} kg", s().long_date(weight.day), s().kg(weight.kg));
+        if crate::ui::confirm::destructive(
+            s().delete_weight,
+            summary,
+            s().cancel,
+            s().delete_weight,
+        )
+        .await
+        {
+            if let Some(removed) = remove() {
+                offer_undo(removed);
+            } else {
+                show_toast(s().error_transaction_changed, None);
+            }
+        }
+    });
+    Ok(())
 }

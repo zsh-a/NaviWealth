@@ -13,6 +13,7 @@ pub fn shell() -> impl IntoElement {
     crate::pages::assets::current::provide();
     let finance = crate::pages::finance::host();
     let meals = crate::pages::meal_detail::host();
+    let health = crate::pages::home::health_record_host();
     let root = view()
         .flex_1()
         .child(
@@ -125,7 +126,22 @@ pub fn shell() -> impl IntoElement {
                 )),
         )
         .child(finance)
-        .child(meals);
+        .child(meals)
+        .child(health);
+    #[cfg(feature = "extensions")]
+    let root = root.child(when(
+        || {
+            matches!(
+                nav::open().last(),
+                Some(
+                    Route::ExtensionPage(_)
+                        | Route::ExtensionFeature { .. }
+                        | Route::ExtensionDetail(_)
+                )
+            ) && !crate::pages::record_actions::overlay_open()
+        },
+        || crate::ui::toast::toast_view(|| safe_area().bottom.0 + 12.0),
+    ));
     #[cfg(feature = "extensions")]
     let root = root.child(crate::ui::ext_view::event_host());
     root

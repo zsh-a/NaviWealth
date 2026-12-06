@@ -274,6 +274,40 @@ selected Review interval, returns `{from,to,series}` with the same validated
 health series as native snapshots, and distinguishes missing observations from
 zero. Both the query and typed result are checked against the authorized scope.
 
+The generic `records` and `record` queries use `read-records` (default-off)
+and `inputs.records: {days,kinds}` (1–3660 inclusive days and an explicit
+subset of `transaction`, `meal`, `weight`, `garmin`, `event`, `draft`). Wider
+windows or added kinds require fresh approval. A list request specifies an
+inclusive interval of at most 366 days, requested kinds, optional bounded
+case-insensitive search and `{offset,limit}`; the same typed page contract
+returns complete counts in descending day/time order, then stable kind/id.
+The window intersects a selected Review period. Every row has an exact
+`{kind,id,day}` identity, optional civil time, bounded title, typed summary
+and available actions. `record` returns the same projection for one exact
+identity. A transaction includes first eight own postings in their native
+currencies, the full posting count and exact source; investment trade and
+balance entries are ledger records rather than duplicated timeline rows.
+Meal totals and measured weight/Garmin data retain native semantics. Extension
+record source, event original kind and unit remain explicit. No missing
+observation is fabricated; no raw file, private storage, draft text, transcript
+or image handle is exposed. Draft rows are status/count summaries, not
+confirmed records.
+
+The explicitly declared and granted `event` category includes the event rows
+that the native Records timeline displays, including other extensions' visible
+records. It does not grant direct provider fact/kind access or another package's
+private storage; those composition APIs still require their existing pair grant.
+
+`record-action` accepts `{record,action}` only from an authenticated current
+owner action, with the exact kind/date read grant. `open`, `edit`, `delete` and
+`review` are checked against live record capabilities and identity. The host
+opens the native detail/editor, destructive confirmation or existing draft
+review. Neither a query nor a command commits business data by itself; native
+confirmation and guarded Undo remain authoritative. Garmin is read-only,
+events support open/delete, drafts review, and investment entries open their
+native trade workflow. Native record overlays revoke the covered extension's
+interaction lease without discarding its mount state.
+
 The `propose-records` command requires the default-off `propose-records`
 permission and an explicit manifest `draft_kinds` list (money, meal, weight,
 trade, balance, price, note, account, budget). Adding a kind on update or

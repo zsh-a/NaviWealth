@@ -20,6 +20,8 @@ pub(crate) mod meal_detail;
 mod net_worth_review;
 mod parts;
 pub(crate) mod quick_edit;
+#[cfg(feature = "extensions")]
+pub(crate) mod record_actions;
 mod records;
 mod records_jump;
 pub(crate) mod review;
@@ -40,7 +42,7 @@ mod settings_model;
 mod settings_restore;
 pub(crate) mod settings_status;
 mod settings_updates;
-mod today;
+pub(crate) mod today;
 mod week_review;
 
 pub use home::home_page;

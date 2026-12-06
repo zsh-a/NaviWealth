@@ -41,7 +41,10 @@ fn composition(day: Day, legacy: Option<BodyMetrics>) -> Option<BodyDay> {
     })
 }
 
-fn garmin_day(day: Day, measured: navi_health::garmin::GarminDay) -> Option<GarminDayInput> {
+pub(crate) fn garmin_day(
+    day: Day,
+    measured: navi_health::garmin::GarminDay,
+) -> Option<GarminDayInput> {
     let row = GarminDayInput {
         day: day.to_string(),
         sleep_seconds: measured.sleep_seconds,

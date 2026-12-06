@@ -4,9 +4,9 @@
 use std::collections::BTreeSet;
 
 use jiff::{Span, civil::Date};
-use serde::{Deserialize, Deserializer, Serialize};
+use serde::{Deserialize, Serialize};
 
-use crate::io::civil;
+use crate::io::{civil, exact_integer, required_nullable};
 
 /// Requests one bounded page; an offset past the current total returns no items.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -137,18 +137,6 @@ pub struct PortfolioHistoryResult {
     pub points: Vec<PortfolioHistoryPoint>,
 }
 
-// A nullable value is required on the wire: not sending a property is not
-// a valid substitute for explicitly identifying an unavailable observation.
-fn required_nullable<'de, D: Deserializer<'de>, T: Deserialize<'de>>(
-    d: D,
-) -> Result<Option<T>, D::Error> {
-    Option::deserialize(d)
-}
-
-fn integer(value: &str) -> bool {
-    value.parse::<i64>().is_ok_and(|n| n.to_string() == value)
-}
-
 fn currency(value: &str) -> bool {
     matches!(value, "CNY" | "HKD" | "USD")
 }
@@ -186,7 +174,7 @@ fn identity(id: &str, name: &str, currency_code: &str) -> bool {
 impl PortfolioAccount {
     fn check(&self, day: Date) -> Result<(), String> {
         if !identity(&self.id, &self.name, &self.currency)
-            || !self.balance_minor.as_deref().is_none_or(integer)
+            || !self.balance_minor.as_deref().is_none_or(exact_integer)
             || !matches!(self.kind.as_str(), "asset" | "liability")
             || !provenance_day(self.checked_day.as_deref(), day)
             || !provenance_day(self.fx_day.as_deref(), day)
@@ -201,10 +189,10 @@ impl PortfolioAccount {
 impl PortfolioHolding {
     fn check(&self, day: Date) -> Result<(), String> {
         if !identity(&self.id, &self.name, &self.currency)
-            || !integer(&self.quantity_scaled)
-            || !integer(&self.cost_minor)
-            || !integer(&self.value_minor)
-            || !self.price_scaled.as_deref().is_none_or(integer)
+            || !exact_integer(&self.quantity_scaled)
+            || !exact_integer(&self.cost_minor)
+            || !exact_integer(&self.value_minor)
+            || !self.price_scaled.as_deref().is_none_or(exact_integer)
             || !matches!(self.basis.as_str(), "quote" | "cost")
             || !provenance_day(self.quote_day.as_deref(), day)
             || !provenance_day(self.fx_day.as_deref(), day)
@@ -227,9 +215,9 @@ impl PortfolioResult {
             .filter(|_| self.day == today)
             .ok_or("portfolio response must be for the current day")?;
         if self.currency != "CNY"
-            || !integer(&self.net_minor)
-            || !integer(&self.assets_minor)
-            || !integer(&self.debt_minor)
+            || !exact_integer(&self.net_minor)
+            || !exact_integer(&self.assets_minor)
+            || !exact_integer(&self.debt_minor)
             || !missing_currencies(&self.missing_currencies)
         {
             return Err("invalid portfolio totals or currency".into());
@@ -275,7 +263,7 @@ impl PortfolioHistoryResult {
             }
             let status_ok = match point.status.as_str() {
                 "complete" => {
-                    point.net_minor.as_deref().is_some_and(integer)
+                    point.net_minor.as_deref().is_some_and(exact_integer)
                         && point.missing_currencies.is_empty()
                 }
                 "missing-fx" => point.net_minor.is_none() && !point.missing_currencies.is_empty(),

@@ -32,6 +32,7 @@ struct RunKey {
 struct NativeInputs {
     ledger: Option<Rc<Vec<navi_finance::journal::Transaction>>>,
     portfolio: Option<PortfolioInputs>,
+    records: Option<Rc<effects::RecordSnapshot>>,
 }
 #[derive(Clone, PartialEq)]
 struct PortfolioInputs {
@@ -318,7 +319,13 @@ fn native_inputs(ext: &super::Extension, scope: &Scope) -> NativeInputs {
     let spending = general
         && ext.granted.contains(&Permission::ReadFinance)
         && ext.manifest().inputs.transactions_days.is_some();
+    let records = if general && ext.granted.contains(&Permission::ReadRecords) {
+        effects::record_snapshot(ext.manifest(), scope).map(Rc::new)
+    } else {
+        None
+    };
     NativeInputs {
+        records,
         ledger: (portfolio || spending).then(finance::transactions_snapshot),
         portfolio: portfolio.then(|| PortfolioInputs {
             price_provenance_revision: crate::data::market::price_provenance_revision(),

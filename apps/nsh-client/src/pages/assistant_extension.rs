@@ -88,6 +88,12 @@ fn proposal_details(draft: &ExtensionDraft) -> impl IntoElement {
             "完整资产与账户余额",
         ));
     }
+    if !matches("read-records") {
+        excludes.push(copy(
+            "Cross-domain saved records and draft summaries",
+            "跨领域已保存记录及草稿摘要",
+        ));
+    }
     if !matches("read-portfolio-history") {
         excludes.push(copy("Historical portfolio estimates", "历史资产估值"));
     }

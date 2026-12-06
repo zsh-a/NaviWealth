@@ -54,7 +54,7 @@ mod enabled {
     };
     use navi_extensions::{
         Dependency, DraftKind, HealthRecordKind, HealthSeriesKind, Limits, Manifest, Permission,
-        Slot, ValueSpec,
+        RecordType, Slot, ValueSpec,
     };
 
     pub(crate) fn permission_label(p: Permission) -> &'static str {
@@ -66,6 +66,10 @@ mod enabled {
             Permission::ReadPortfolioHistory => {
                 copy("Read estimated portfolio history", "读取历史资产估值")
             }
+            Permission::ReadRecords => copy(
+                "Read saved records and draft summaries",
+                "读取已保存记录及草稿摘要",
+            ),
             Permission::ProposeRecords => copy(
                 "Prepare record drafts (confirmation required)",
                 "发起记录草稿（须你确认）",
@@ -138,6 +142,29 @@ mod enabled {
             );
         }
         let scope = match p {
+            Permission::ReadRecords => manifest.inputs.records.as_ref().map(|spec| {
+                (
+                    spec.days,
+                    spec.kinds
+                        .iter()
+                        .map(|kind| match kind {
+                            RecordType::Transaction => {
+                                copy("Transactions (all currencies)", "交易（全部币种）")
+                            }
+                            RecordType::Meal => copy("Meals", "餐食"),
+                            RecordType::Weight => copy("Measured weights", "实测体重"),
+                            RecordType::Garmin => copy("Garmin daily records", "Garmin 日记录"),
+                            RecordType::Event => copy(
+                                "Visible event records (including other extensions)",
+                                "可见事件记录（含其他扩展）",
+                            ),
+                            RecordType::Draft => {
+                                copy("Draft status and counts only", "草稿状态与数量")
+                            }
+                        })
+                        .collect::<Vec<_>>(),
+                )
+            }),
             Permission::ReadPortfolioHistory => {
                 manifest.inputs.portfolio_history_days.map(|days| {
                     (

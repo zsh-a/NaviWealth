@@ -102,6 +102,22 @@ pub fn import_legacy_meals(connection: &Connection, meals: &[Meal]) -> Result<()
 
 /// Removes and returns the committed record for Undo. Validation failure leaves it intact.
 pub fn remove_meal(connection: &Connection, id: &str) -> Result<Option<Meal>, Error> {
+    remove_meal_matching(connection, id, None)
+}
+
+/// Removes a meal only if the committed record still matches the review.
+pub fn remove_meal_expected(
+    connection: &Connection,
+    expected: &Meal,
+) -> Result<Option<Meal>, Error> {
+    remove_meal_matching(connection, &expected.id, Some(expected))
+}
+
+fn remove_meal_matching(
+    connection: &Connection,
+    id: &str,
+    expected: Option<&Meal>,
+) -> Result<Option<Meal>, Error> {
     let tx = connection.unchecked_transaction()?;
     let raw = tx
         .query_row(
@@ -114,6 +130,9 @@ pub fn remove_meal(connection: &Connection, id: &str) -> Result<Option<Meal>, Er
         return Ok(None);
     };
     let removed = meal_row(id, day, at, body)?;
+    if expected.is_some_and(|expected| expected != &removed) {
+        return Err(Error::Invalid("meal changed"));
+    }
     tx.execute("DELETE FROM meals WHERE id=?1", [&removed.id])?;
     tx.commit()?;
     Ok(Some(removed))
@@ -249,6 +268,19 @@ mod tests {
         assert_eq!(remove_meal(&c, "kept").unwrap(), None);
         assert_eq!(remove_favorite(&c, "favorite").unwrap(), Some(f));
         assert!(favorites(&c).unwrap().is_empty());
+    }
+
+    #[test]
+    fn expected_removal_preserves_a_meal_edited_during_confirmation() {
+        let c = database();
+        let expected = meal("kept");
+        save_meal(&c, &expected).unwrap();
+        let mut changed = expected.clone();
+        changed.foods[0].grams = 200.0;
+        save_meal(&c, &changed).unwrap();
+        assert!(remove_meal_expected(&c, &expected).is_err());
+        assert_eq!(meals(&c).unwrap(), vec![changed.clone()]);
+        assert_eq!(remove_meal_expected(&c, &changed).unwrap(), Some(changed));
     }
 
     #[test]

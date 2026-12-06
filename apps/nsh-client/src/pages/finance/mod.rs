@@ -18,7 +18,12 @@ pub(super) use delete::confirm_delete;
 pub(crate) use editor::{host, open_record, record_signal};
 pub(super) use panels::purpose_field;
 pub use rows::transaction_row;
+pub(crate) use rows::transaction_title;
 pub(super) use rows::{
     account_option, account_option_with_purpose, category_label, selected_account_label,
-    transaction_title,
 };
+
+#[cfg(feature = "extensions")]
+pub(crate) use delete::request_delete;
+#[cfg(feature = "extensions")]
+pub(crate) use editor::{can_edit, edit_record};

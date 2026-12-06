@@ -120,6 +120,15 @@ pub fn remove(id: &str) -> Result<Option<Meal>, String> {
     Ok(removed)
 }
 
+#[cfg(feature = "extensions")]
+pub fn remove_expected(expected: &Meal) -> Result<Option<Meal>, String> {
+    let removed = db::with(|c| store::remove_meal_expected(c, expected))
+        .ok_or("the database is not open")?
+        .map_err(|e| e.to_string())?;
+    meals().update(|meals| meals.0.retain(|meal| meal.id != expected.id));
+    Ok(removed)
+}
+
 pub fn restore(meal: Meal) -> Result<(), String> {
     db::with(|connection| store::insert_meal(connection, &meal))
         .ok_or("the database is not open")?

@@ -31,6 +31,8 @@ pub enum Permission {
     ReadPortfolio,
     /// Read bounded estimated portfolio history on civil dates.
     ReadPortfolioHistory,
+    /// Read explicitly declared native record kinds within the granted dates.
+    ReadRecords,
     /// Publish facts the Review reading may cite.
     PublishFacts,
     /// Add a record declared by this extension, only on the owner's action.
@@ -62,6 +64,7 @@ impl Permission {
             Self::ProposeRecords => "propose-records",
             Self::ReadPortfolio => "read-portfolio",
             Self::ReadPortfolioHistory => "read-portfolio-history",
+            Self::ReadRecords => "read-records",
             Self::PublishFacts => "publish-facts",
             Self::WriteEvents => "write-events",
             Self::ReadHealth => "read-health",
@@ -102,6 +105,9 @@ pub struct InputSpec {
     /// Inclusive history window ending today; requires ReadPortfolioHistory.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub portfolio_history_days: Option<u16>,
+    /// Owner-granted record query kinds and inclusive civil-day window.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub records: Option<crate::RecordReadSpec>,
     /// Days of this package's own event records; never another namespace.
     #[serde(default)]
     pub events_days: Option<u16>,
@@ -506,6 +512,14 @@ impl Manifest {
                 "portfolio_history_days requires read-portfolio-history and 1–366 inclusive days"
                     .into(),
             ));
+        }
+        if m.inputs.records.is_some() != m.permissions.contains(&Permission::ReadRecords) {
+            return Err(ManifestError::Invalid(
+                "records input requires read-records and vice versa".into(),
+            ));
+        }
+        if let Some(spec) = &m.inputs.records {
+            spec.check().map_err(ManifestError::Invalid)?;
         }
         if m.inputs.health.is_some() != m.permissions.contains(&Permission::ReadHealthSeries) {
             return Err(ManifestError::Invalid(

@@ -9,9 +9,10 @@ use serde_json::Value;
 
 use crate::{
     DraftKind, HealthInput, Inputs, Manifest, PageRequest, Permission, PortfolioHistoryResult,
-    PortfolioResult, Scope,
+    PortfolioResult, RecordAction, RecordRef, RecordRow, RecordType, RecordsResult, Scope,
     io::{civil, recent_range},
     portfolio::valid_portfolio_id,
+    record_query::{checked_interval, valid_kinds},
     valid_extension_id,
 };
 
@@ -86,6 +87,26 @@ impl Interaction {
                         }
                         .check_context(manifest, granted, inputs)
                     }
+                    QueryKind::Records => {
+                        let result: RecordsResult = serde_json::from_value(value.clone())
+                            .map_err(|error| error.to_string())?;
+                        result.check()?;
+                        Query::Records {
+                            from: result.from,
+                            to: result.to,
+                            kinds: result.kinds,
+                            search: None,
+                            page: result.page.request(),
+                        }
+                        .check_context(manifest, granted, inputs)
+                    }
+                    QueryKind::Record => {
+                        let row: RecordRow = serde_json::from_value(value.clone())
+                            .map_err(|error| error.to_string())?;
+                        row.check()?;
+                        Query::Record { record: row.record }
+                            .check_context(manifest, granted, inputs)
+                    }
                     QueryKind::Spending => Ok(()),
                 }
             }
@@ -125,6 +146,16 @@ pub enum Query {
         from: String,
         to: String,
     },
+    Records {
+        from: String,
+        to: String,
+        kinds: Vec<RecordType>,
+        search: Option<String>,
+        page: PageRequest,
+    },
+    Record {
+        record: RecordRef,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -134,6 +165,8 @@ pub enum QueryKind {
     Portfolio,
     PortfolioHistory,
     Health,
+    Records,
+    Record,
 }
 
 /// Owner-initiated operations. Budget changes still require native review;
@@ -156,6 +189,10 @@ pub enum Command {
     OpenPage {
         route: String,
         params: BTreeMap<String, crate::RouteParam>,
+    },
+    RecordAction {
+        record: RecordRef,
+        action: RecordAction,
     },
 }
 
@@ -244,6 +281,47 @@ fn portfolio_history_range(manifest: &Manifest, inputs: &Inputs) -> Result<(Date
         .ok_or_else(|| "empty or invalid portfolio history window".into())
 }
 
+fn record_range(manifest: &Manifest, inputs: &Inputs) -> Result<(Date, Date), String> {
+    if !general_scope(&inputs.scope) {
+        return Err("record query needs a general scope".into());
+    }
+    let days = manifest
+        .inputs
+        .records
+        .as_ref()
+        .ok_or("record query needs a declared read spec")?
+        .days;
+    recent_range(&inputs.today, &inputs.scope, days)
+        .filter(|(first, last)| first <= last)
+        .ok_or_else(|| "empty or invalid record query window".into())
+}
+
+fn declared_record_kinds(manifest: &Manifest, kinds: &[RecordType]) -> bool {
+    valid_kinds(kinds)
+        && manifest
+            .inputs
+            .records
+            .as_ref()
+            .is_some_and(|spec| kinds.iter().all(|kind| spec.kinds.contains(kind)))
+}
+
+fn check_record_ref(
+    manifest: &Manifest,
+    inputs: &Inputs,
+    record: &RecordRef,
+) -> Result<(), String> {
+    record.check()?;
+    if !declared_record_kinds(manifest, &[record.kind]) {
+        return Err("record kind was not declared by this extension".into());
+    }
+    let (first, last) = record_range(manifest, inputs)?;
+    let day = civil(&record.day).ok_or("invalid record day")?;
+    if !(first..=last).contains(&day) {
+        return Err("record exceeds authorized dates or Review scope".into());
+    }
+    Ok(())
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct HealthResult {
@@ -296,13 +374,41 @@ impl Query {
             Self::Portfolio { .. } => QueryKind::Portfolio,
             Self::PortfolioHistory { .. } => QueryKind::PortfolioHistory,
             Self::Health { .. } => QueryKind::Health,
+            Self::Records { .. } => QueryKind::Records,
+            Self::Record { .. } => QueryKind::Record,
         }
     }
 
-    fn check_shape(&self) -> Result<(), String> {
-        if let Self::Portfolio { accounts, holdings } = self {
-            accounts.check()?;
-            holdings.check()?;
+    fn check_shape(&self, manifest: &Manifest) -> Result<(), String> {
+        match self {
+            Self::Portfolio { accounts, holdings } => {
+                accounts.check()?;
+                holdings.check()?;
+            }
+            Self::Records {
+                from,
+                to,
+                kinds,
+                search,
+                page,
+            } => {
+                page.check()?;
+                if !declared_record_kinds(manifest, kinds)
+                    || checked_interval(from, to).is_none()
+                    || search.as_ref().is_some_and(|search| {
+                        search.chars().count() > 120 || search.chars().any(char::is_control)
+                    })
+                {
+                    return Err("invalid record query kinds, dates or search".into());
+                }
+            }
+            Self::Record { record } => {
+                record.check()?;
+                if !declared_record_kinds(manifest, &[record.kind]) {
+                    return Err("record kind was not declared by this extension".into());
+                }
+            }
+            _ => {}
         }
         Ok(())
     }
@@ -314,7 +420,7 @@ impl Query {
         inputs: &Inputs,
     ) -> Result<(), String> {
         self.kind().check_scope(manifest, granted, inputs)?;
-        self.check_shape()?;
+        self.check_shape(manifest)?;
         if let Self::Spending { from, to } = self {
             let (first, last) = spending_range(manifest, inputs)?;
             let from = civil(from).ok_or("invalid spending query start")?;
@@ -353,6 +459,16 @@ impl Query {
                 );
             }
         }
+        if let Self::Records { from, to, .. } = self {
+            let (first, last) = record_range(manifest, inputs)?;
+            let (from, to) = checked_interval(from, to).ok_or("invalid record query interval")?;
+            if from < first || to > last {
+                return Err("record query exceeds authorized dates or Review scope".into());
+            }
+        }
+        if let Self::Record { record } = self {
+            check_record_ref(manifest, inputs, record)?;
+        }
         Ok(())
     }
 }
@@ -373,6 +489,12 @@ impl QueryKind {
             {
                 Ok(())
             }
+            Self::Records | Self::Record
+                if has(manifest, granted, Permission::ReadRecords)
+                    && manifest.inputs.records.is_some() =>
+            {
+                Ok(())
+            }
             Self::Health
                 if has(manifest, granted, Permission::ReadHealthSeries)
                     && manifest.inputs.health.is_some() =>
@@ -389,6 +511,9 @@ impl QueryKind {
             Self::Health => {
                 Err("health query needs granted health series and a health spec".into())
             }
+            Self::Records | Self::Record => {
+                Err("record query needs read-records and a read spec".into())
+            }
         }
     }
 
@@ -402,6 +527,7 @@ impl QueryKind {
         match self {
             Self::Spending => spending_range(manifest, inputs).map(|_| ()),
             Self::Health => health_range(manifest, inputs).map(|_| ()),
+            Self::Records | Self::Record => record_range(manifest, inputs).map(|_| ()),
             Self::PortfolioHistory => portfolio_history_range(manifest, inputs).map(|_| ()),
             Self::Portfolio
                 if general_scope(&inputs.scope)
@@ -456,6 +582,17 @@ impl Command {
                     return Err("opening an asset utility needs the read-portfolio grant".into());
                 }
             }
+            Self::RecordAction { record, action } => {
+                QueryKind::Record.check_permission(manifest, granted)?;
+                record.check()?;
+                if !declared_record_kinds(manifest, &[record.kind])
+                    || !record.kind.allows_action(*action)
+                {
+                    return Err(
+                        "record action does not match its declared kind or native operation".into(),
+                    );
+                }
+            }
         }
         Ok(())
     }
@@ -474,7 +611,7 @@ impl Effect {
                     return Err("invalid query identity".into());
                 }
                 query.kind().check_permission(manifest, granted)?;
-                query.check_shape()
+                query.check_shape(manifest)
             }
             Self::Command { command } => command.check_permission(manifest, granted),
         }
@@ -489,11 +626,15 @@ impl Effect {
     ) -> Result<(), String> {
         match self {
             Self::Query { query, .. } => query.check_context(manifest, granted, inputs),
-            Self::Command { .. } => {
+            Self::Command { command } => {
                 if !matches!(event, Some(Interaction::Action { .. }))
                     || !general_scope(&inputs.scope)
                 {
                     return Err("host command needs a current owner button action".into());
+                }
+                if let Command::RecordAction { record, .. } = command {
+                    command.check_permission(manifest, granted)?;
+                    check_record_ref(manifest, inputs, record)?;
                 }
                 Ok(())
             }
@@ -1231,6 +1372,258 @@ mod tests {
         }
         assert!(parse("settings", &manifest.permissions).is_err());
         assert!(parse("route:assistant", &manifest.permissions).is_err());
+    }
+
+    #[test]
+    fn record_query_and_response_are_bounded_by_grant_kinds_window_and_review_scope() {
+        let mut manifest = manifest();
+        manifest.permissions.push(Permission::ReadRecords);
+        assert!(manifest.check().is_err());
+        manifest.inputs.records = Some(crate::RecordReadSpec {
+            days: 3660,
+            kinds: vec![RecordType::Weight, RecordType::Garmin],
+        });
+        assert!(manifest.check().is_ok());
+        let grant = [Permission::ReadRecords];
+        let inputs = Inputs {
+            scope: Scope::Page,
+            ..review()
+        };
+        let query =
+            |from: &str, to: &str, kinds: Vec<RecordType>, search: Option<String>| Effect::Query {
+                id: "records".into(),
+                query: Query::Records {
+                    from: from.into(),
+                    to: to.into(),
+                    kinds,
+                    search,
+                    page: PageRequest {
+                        offset: 0,
+                        limit: 16,
+                    },
+                },
+            };
+        let selected = vec![RecordType::Weight];
+        assert!(
+            query("2025-12-06", "2026-12-06", selected.clone(), None)
+                .check_context(&manifest, &grant, &inputs, None)
+                .is_ok()
+        );
+        assert!(
+            query("2025-12-05", "2026-12-06", selected.clone(), None)
+                .check_context(&manifest, &grant, &inputs, None)
+                .is_err()
+        );
+        assert!(
+            query("2026-12-06", "2026-12-07", selected.clone(), None)
+                .check_context(&manifest, &grant, &inputs, None)
+                .is_err()
+        );
+        assert!(
+            query(
+                "2026-12-06",
+                "2026-12-06",
+                selected.clone(),
+                Some("字".repeat(120))
+            )
+            .check_context(&manifest, &grant, &inputs, None)
+            .is_ok()
+        );
+        for search in ["字".repeat(121), "line\nbreak".into()] {
+            assert!(
+                query("2026-12-06", "2026-12-06", selected.clone(), Some(search))
+                    .check_context(&manifest, &grant, &inputs, None)
+                    .is_err()
+            );
+        }
+        for kinds in [
+            vec![],
+            vec![RecordType::Meal],
+            vec![RecordType::Weight, RecordType::Weight],
+        ] {
+            assert!(
+                query("2026-12-06", "2026-12-06", kinds, None)
+                    .check_context(&manifest, &grant, &inputs, None)
+                    .is_err()
+            );
+        }
+        assert!(
+            query("2026-12-06", "2026-12-06", selected.clone(), None)
+                .check_context(&manifest, &[Permission::ReadHealthSeries], &inputs, None)
+                .is_err()
+        );
+
+        let mut inputs = review();
+        assert!(
+            query("2026-12-01", "2026-12-05", selected.clone(), None)
+                .check_context(&manifest, &grant, &inputs, None)
+                .is_ok()
+        );
+        assert!(
+            query("2026-11-30", "2026-12-05", selected.clone(), None)
+                .check_context(&manifest, &grant, &inputs, None)
+                .is_err()
+        );
+        assert!(
+            query("2026-12-01", "2026-12-06", selected.clone(), None)
+                .check_context(&manifest, &grant, &inputs, None)
+                .is_err()
+        );
+        let row = |day: &str| {
+            json!({"record":{"kind":"weight","id":day,"day":day},"time":null,
+            "title":"Weight","summary":{"type":"weight","kg":72.0},"actions":["open"]})
+        };
+        let result =
+            |from: &str, to: &str, kinds: &[RecordType], record: Value| Interaction::QueryResult {
+                id: "records".into(),
+                query: QueryKind::Records,
+                value: json!({"from":from,"to":to,"kinds":kinds,
+                "page":{"offset":0,"limit":16,"total":1,"items":[record]}}),
+            };
+        let allowed = result("2026-12-01", "2026-12-05", &selected, row("2026-12-03"));
+        assert!(
+            allowed
+                .check(&manifest, &grant, &inputs, Slot::ReviewSections)
+                .is_ok()
+        );
+        assert!(
+            allowed
+                .check(&manifest, &[], &inputs, Slot::ReviewSections)
+                .is_err()
+        );
+        assert!(
+            result("2026-12-01", "2026-12-06", &selected, row("2026-12-06"))
+                .check(&manifest, &grant, &inputs, Slot::ReviewSections)
+                .is_err()
+        );
+        assert!(
+            result("2026-12-01", "2026-12-05", &selected, row("2026-12-06"))
+                .check(&manifest, &grant, &inputs, Slot::ReviewSections)
+                .is_err()
+        );
+        assert!(
+            result(
+                "2026-12-01",
+                "2026-12-05",
+                &[RecordType::Meal],
+                row("2026-12-03")
+            )
+            .check(&manifest, &grant, &inputs, Slot::ReviewSections)
+            .is_err()
+        );
+        let single = |day: &str| Interaction::QueryResult {
+            id: "record".into(),
+            query: QueryKind::Record,
+            value: row(day),
+        };
+        assert!(
+            single("2026-12-03")
+                .check(&manifest, &grant, &inputs, Slot::ReviewSections)
+                .is_ok()
+        );
+        assert!(
+            single("2026-12-06")
+                .check(&manifest, &grant, &inputs, Slot::ReviewSections)
+                .is_err()
+        );
+        inputs.scope = Scope::Holding {
+            id: "holding".into(),
+        };
+        assert!(
+            single("2026-12-03")
+                .check(&manifest, &grant, &inputs, Slot::HoldingDetails)
+                .is_err()
+        );
+        manifest
+            .permissions
+            .retain(|p| *p != Permission::ReadRecords);
+        assert!(manifest.check().is_err());
+    }
+
+    #[test]
+    fn record_action_requires_read_grant_direct_owner_action_and_exact_available_kind_scope() {
+        let mut manifest = manifest();
+        manifest.permissions.push(Permission::ReadRecords);
+        manifest.inputs.records = Some(crate::RecordReadSpec {
+            days: 7,
+            kinds: vec![
+                RecordType::Weight,
+                RecordType::Garmin,
+                RecordType::Draft,
+                RecordType::Event,
+            ],
+        });
+        let grant = [Permission::ReadRecords];
+        let inputs = review();
+        let action = Interaction::Action {
+            id: "row".into(),
+            payload: None,
+        };
+        let parse = |record: Value, action: &str, granted: &[Permission]| {
+            Outputs::parse(
+            &json!({"effect":{"type":"command","command":{"type":"record-action","record":record,"action":action}}}).to_string(),
+            &manifest,granted,Slot::ReviewSections,
+        )
+        };
+        let weight = json!({"kind":"weight","id":"2026-12-04","day":"2026-12-04"});
+        let allowed = parse(weight.clone(), "edit", &grant)
+            .unwrap()
+            .effect
+            .unwrap();
+        assert!(
+            allowed
+                .check_context(&manifest, &grant, &inputs, Some(&action))
+                .is_ok()
+        );
+        assert!(
+            allowed
+                .check_context(&manifest, &grant, &inputs, None)
+                .is_err()
+        );
+        assert!(
+            allowed
+                .check_context(&manifest, &[], &inputs, Some(&action))
+                .is_err()
+        );
+        assert!(parse(weight.clone(), "review", &grant).is_err());
+        assert!(parse(weight.clone(), "delete", &[]).is_err());
+        let tomorrow = parse(
+            json!({"kind":"weight","id":"2026-12-06","day":"2026-12-06"}),
+            "open",
+            &grant,
+        )
+        .unwrap()
+        .effect
+        .unwrap();
+        assert!(
+            tomorrow
+                .check_context(&manifest, &grant, &inputs, Some(&action))
+                .is_err()
+        );
+        for (record, verb) in [
+            (
+                json!({"kind":"garmin","id":"2026-12-04","day":"2026-12-04"}),
+                "delete",
+            ),
+            (
+                json!({"kind":"event","id":"1234567890abcdef1234567890abcdef","day":"2026-12-04"}),
+                "edit",
+            ),
+            (
+                json!({"kind":"draft","id":"draft-1","day":"2026-12-04"}),
+                "open",
+            ),
+            (
+                json!({"kind":"transaction","id":"txn-1","day":"2026-12-04"}),
+                "open",
+            ),
+            (
+                json!({"kind":"weight","id":"wrong","day":"2026-12-04"}),
+                "open",
+            ),
+        ] {
+            assert!(parse(record, verb, &grant).is_err());
+        }
     }
 
     #[test]

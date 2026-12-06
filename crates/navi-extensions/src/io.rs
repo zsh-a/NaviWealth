@@ -165,6 +165,18 @@ impl Scope {
     }
 }
 
+/// Exact signed native amount/quantity strings never pass through JS numbers.
+pub(crate) fn exact_integer(value: &str) -> bool {
+    value.parse::<i64>().is_ok_and(|n| n.to_string() == value)
+}
+
+/// An explicitly nullable wire property must still be present.
+pub(crate) fn required_nullable<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(
+    deserializer: D,
+) -> Result<Option<T>, D::Error> {
+    Option::deserialize(deserializer)
+}
+
 /// A canonical civil date, with no alternative formatting accepted.
 pub(crate) fn civil(value: &str) -> Option<Date> {
     let date: Date = value.parse().ok()?;

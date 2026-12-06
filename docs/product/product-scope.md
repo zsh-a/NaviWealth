@@ -283,10 +283,15 @@ connectivity, credentials, storage, model transport and backup.
   Query/Command effects and private JSON storage, through one typed
   `handle(request)` entry for executable contributions. Current effects query
   exact CNY spending, paged current portfolio valuation, separately granted
-  dated portfolio estimates and scoped health series, open native account or
-  holding details, asset maintenance and declared same-package pages, and
-  prepare ordinary record review batches of declared kinds. The target platform also
-  permits broader domain queries and draft commands, structured private
+  dated portfolio estimates, scoped health series, and a separately granted
+  paged cross-domain Records timeline (including pending draft metadata), open
+  native account or holding details, asset maintenance and declared same-package pages, and
+  prepare ordinary record review batches of declared kinds. Native record actions
+  open current saved details, editors, guarded delete confirmation or draft
+  review; they do not commit on execution. A `read-records` event-kind grant
+  explicitly includes visible native timeline events; pair-granted publication
+  and direct shared-kind APIs remain separately authorized. The target platform
+  also permits broader domain queries and draft commands, structured private
   tables and migrations, general foreground events, service composition,
   model effects and allowlisted network effects. These are capability goals,
   not claims of current runtime support.

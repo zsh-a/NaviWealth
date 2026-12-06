@@ -255,3 +255,252 @@ fn transient_state_is_staged_and_scoped_to_the_mounted_page() -> Result<(), Stri
     app.wait_for("Step 0 / none")?;
     Ok(())
 }
+
+#[test]
+fn records_provider_pages_all_native_kinds_and_opens_confirmed_workflows() -> Result<(), String> {
+    use navi_extensions::{EventValue, RecordKind, StoredEvent, ValueSpec};
+    use navi_finance::{
+        account::{Account, defaults},
+        currency::Currency,
+        journal,
+    };
+    use naviwealth_app::domain::capture::{Draft, Record, Status};
+    let dir = tempfile::tempdir().unwrap();
+    let db = prepared_db(dir.path());
+    let day = today();
+    let now = day
+        .0
+        .at(8, 0, 0, 0)
+        .to_zoned_datetime(jiff::tz::TimeZone::UTC)
+        .unwrap()
+        .timestamp()
+        .as_millisecond();
+    for index in 1..=9 {
+        let currency = if index == 9 {
+            Currency::HKD
+        } else {
+            Currency::CNY
+        };
+        let own = Account::parse("资产:Record test cash")
+            .unwrap()
+            .in_currency(currency);
+        let entry = journal::Entry {
+            id: format!("record-{index:02}"),
+            at: day.0.at(10 + index, 0, 0, 0),
+            payee: format!("Ledger item {index:02}"),
+            note: format!("Search note {index:02}"),
+            source: Source::Manual,
+        };
+        repository::save(
+            &db,
+            &journal::spend(
+                entry,
+                &own,
+                &defaults::other_expense().in_currency(currency),
+                1234,
+            )
+            .unwrap(),
+        )
+        .unwrap();
+    }
+    let mut meal = food_meal("Record lunch", 100., Nutrients::new(130., 3., 25., 1.));
+    meal.logged_at_ms = now;
+    navi_health::store::save_meal(&db, &meal).unwrap();
+    db.execute(
+        "INSERT INTO weights(day,kg,logged_at_ms) VALUES(?1,?2,?3)",
+        rusqlite::params![day.to_string(), 70.5, now],
+    )
+    .unwrap();
+    let garmin = navi_health::garmin::GarminDay {
+        day: day.to_string(),
+        steps: Some(4321),
+        ..Default::default()
+    };
+    db.execute(
+        "INSERT INTO garmin_days(day,body,fetched_at_ms) VALUES(?1,?2,?3)",
+        rusqlite::params![
+            day.to_string(),
+            serde_json::to_string(&garmin).unwrap(),
+            now
+        ],
+    )
+    .unwrap();
+    let event = StoredEvent {
+        id: "00000000000000000000000000000001".into(),
+        extension_id: "events".into(),
+        extension_name: "通用事件".into(),
+        kind: RecordKind {
+            id: "coffee".into(),
+            name: "咖啡".into(),
+            value: ValueSpec::Quantity {
+                unit: "杯".into(),
+                step: 1,
+            },
+            pinned: true,
+        },
+        day: day.to_string(),
+        at_ms: now,
+        value: EventValue::Quantity(2),
+    };
+    db.execute(
+        "INSERT INTO ext_events VALUES(?1,'events',?2)",
+        rusqlite::params![event.id, serde_json::to_string(&event).unwrap()],
+    )
+    .unwrap();
+    let draft = Draft {
+        id: "capture-pending".into(),
+        created_at_ms: now,
+        input: "SECRET_UNSENT_DRAFT".into(),
+        correction: String::new(),
+        photo: None,
+        attachments: vec![],
+        answers: vec![],
+        records: vec![Record::Weight {
+            day: day.plus_days(-1),
+            kg: 69.2,
+        }],
+        evidence: vec![],
+        question: String::new(),
+        transcript: vec![],
+        status: Status::Ready,
+        model: String::new(),
+        extension_origin: None,
+        legacy_meal: None,
+    };
+    db.execute(
+        "INSERT INTO capture_drafts(id,created_at_ms,body) VALUES(?1,?2,?3)",
+        rusqlite::params![draft.id, now, serde_json::to_string(&draft).unwrap()],
+    )
+    .unwrap();
+    let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
+    install(
+        &mut app,
+        "records-overview",
+        "记录总览",
+        include_bytes!("../../../crates/navi-extensions/examples/records-overview.nwx"),
+    )?;
+    app.press("Use as main page · Records")?;
+    for _ in 0..3 {
+        app.press("label:Back")?;
+    }
+    app.press("label:Records")?;
+    app.wait_for("text:/^允许读取记录后/")?;
+    assert!(!app.shows("Ledger item 09"));
+    app.press("label:Today")?;
+    app.press("label:Settings")?;
+    app.scroll("text:Connections", nsh_core::geometry::Points(500.0))?;
+    app.press("text:Extensions")?;
+    app.press("text:记录总览")?;
+    app.press("text:/^Read saved records and draft summaries/")?;
+    for _ in 0..3 {
+        app.press("label:Back")?;
+    }
+    app.press("label:Records")?;
+    app.wait_for("Ledger item 09")?;
+    app.wait_for("text:/.*共 14.*/")?;
+    assert!(!app.shows("SECRET_UNSENT_DRAFT"));
+    app.press("下一页记录")?;
+    app.wait_for("Record lunch")?;
+    app.wait_for("text:/.*(4,321|4321).*/")?;
+    app.wait_for("咖啡")?;
+    app.press("label:记录类型: 交易")?;
+    app.wait_for("Ledger item 09")?;
+    app.wait_for("text:/.*共 9.*/")?;
+    app.scroll("text:记录筛选", nsh_core::geometry::Points(350.0))?;
+    app.type_text("label:搜索记录", "Search note 09")?;
+    app.press("Save 搜索记录")?;
+    app.wait_for("text:/.*共 1.*/")?;
+    app.press("Ledger item 09")?;
+    app.wait_for("text:记录详情")?;
+    app.wait_for("打开原生记录")?;
+    app.press("打开原生记录")?;
+    app.wait_for("text:Details")?;
+    app.press("label:Close")?;
+    app.wait_for("编辑记录")?;
+    app.press("编辑记录")?;
+    app.wait_for("label:Amount")?;
+    app.clear("label:Amount")?;
+    app.type_text("label:Amount", "14.20")?;
+    app.press("Save transaction")?;
+    app.wait_until("删除记录可用 after edit", GONE, |screen| {
+        screen.enabled("删除记录").unwrap_or(false)
+    })?;
+    assert_eq!(
+        repository::transactions(&db)
+            .unwrap()
+            .iter()
+            .find(|t| t.id == "record-09")
+            .unwrap()
+            .own_postings()
+            .next()
+            .unwrap()
+            .amount,
+        -1420
+    );
+    app.answer_dialogs_myself();
+    let dialogs = app.screen().dialogs().len();
+    app.press("删除记录")?;
+    app.wait_until("native delete confirmation", GONE, |screen| {
+        screen.dialogs().len() > dialogs
+    })?;
+    assert_eq!(repository::transactions(&db).unwrap().len(), 9);
+    app.answer_dialog(nsh_testing::DialogAnswer::Press("Cancel".into()))?;
+    app.wait_until("删除记录可用 after cancel", GONE, |screen| {
+        screen.enabled("删除记录").unwrap_or(false)
+    })?;
+    assert_eq!(repository::transactions(&db).unwrap().len(), 9);
+    let dialogs = app.screen().dialogs().len();
+    app.press("删除记录")?;
+    app.wait_until("native delete confirmation", GONE, |screen| {
+        screen.dialogs().len() > dialogs
+    })?;
+    assert_eq!(repository::transactions(&db).unwrap().len(), 9);
+    app.answer_dialog(nsh_testing::DialogAnswer::Press(
+        "Delete transaction".into(),
+    ))?;
+    app.wait_for("Undo")?;
+    assert_eq!(repository::transactions(&db).unwrap().len(), 8);
+    app.press("Undo")?;
+    assert_eq!(repository::transactions(&db).unwrap().len(), 9);
+    app.press("label:Back")?;
+    app.wait_for("记录筛选")?;
+    app.scroll("text:记录筛选", nsh_core::geometry::Points(350.0))?;
+    app.clear("label:搜索记录")?;
+    app.press("Save 搜索记录")?;
+    app.wait_until(
+        "record type selector restored after clearing search",
+        GONE,
+        |screen| {
+            screen
+                .enabled("label:记录类型: 待审核草稿")
+                .unwrap_or(false)
+        },
+    )?;
+    app.press("label:记录类型: 待审核草稿")?;
+    app.wait_for("text:/.*共 1.*/")?;
+    app.wait_until("draft review available", GONE, |screen| {
+        screen
+            .enabled("id:extension-action-record-review-0")
+            .unwrap_or(false)
+    })?;
+    app.press("id:extension-action-record-review-0")?;
+    app.wait_for("Confirm and save")?;
+    let drafts: i64 = db
+        .query_row("SELECT count(*) FROM capture_drafts", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(drafts, 1);
+    app.press("Confirm and save")?;
+    app.wait_for("Saved 1 record")?;
+    assert_eq!(
+        db.query_row(
+            "SELECT kg FROM weights WHERE day=?1",
+            [day.plus_days(-1).to_string()],
+            |r| r.get::<_, f64>(0)
+        )
+        .unwrap(),
+        69.2
+    );
+    app.press("Undo")?;
+    app.wait_for("Save undone")?;
+    Ok(())
+}

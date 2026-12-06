@@ -1,0 +1,11 @@
+import { detailOutput, timelineOutput } from "./workflow";
+
+export function handle(request: NaviExtension.Invocation): NaviExtension.InvocationResult {
+  if (request.type !== "view" || request.slot !== "extension-page") {
+    throw new Error("Unsupported invocation");
+  }
+  const { api, slot } = request;
+  return api.scope.type === "feature"
+    ? detailOutput(api, api.scope, slot)
+    : timelineOutput(api, slot);
+}

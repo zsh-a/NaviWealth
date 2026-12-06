@@ -64,6 +64,20 @@ record proposal. Tapping a recent observation opens the declared day
 detail page with a fresh scoped query; Back returns to the selected period.
 The period and unsaved weight input are transient state, not private storage.
 
+## Records overview example
+
+`records-overview.nwx` is an installable **记录总览** extension and selectable
+Records tab provider. The owner grants `read-records` for the declared six
+record kinds and a rolling 3660-day window. The timeline queries at most 366
+calendar days at a time, with kind and text filters, complete counts and paged
+results. A selected row requests its exact identity through `record` on the
+package's detail route. Amounts retain native currencies and exact minor
+units, missing Garmin observations remain absent, and draft rows expose only
+status and count, never unsent input. Actions open the existing native review,
+detail, editor or deletion confirmation according to the host's supported
+actions; the package does not write business data. Native Records remains
+available without this package.
+
 ## Native controls and state
 
 A package declares a control in a `settings` or `extension-page` view, for example:

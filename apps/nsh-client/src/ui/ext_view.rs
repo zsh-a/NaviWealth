@@ -16,8 +16,10 @@ mod charts;
 mod controls;
 mod events;
 mod hooks;
+pub(crate) use events::request_event_delete;
 pub use events::{
-    event_host, event_review, event_row, event_sheet_open, manage_event_kinds, quick_log,
+    event_detail, event_host, event_review, event_row, event_sheet_open, manage_event_kinds,
+    quick_log,
 };
 
 /// Everything extensions contributed to `slot`; each contribution names its extension and is
@@ -55,14 +57,22 @@ pub fn mounted_slot(
                         && sheets.garmin.get().is_none()
                         && !sheets.jump.get()
                 })
-                && !event_sheet_open()
+                && !crate::pages::record_actions::overlay_open()
         });
         return render_slot(slot, scope, only, None, Some(owner));
     }
     let active_scope = scope.clone();
     let only_id = only.clone();
     let active = move || {
-        match active_scope() {
+        let scope = active_scope();
+        if matches!(
+            scope,
+            Scope::Settings | Scope::Page | Scope::Feature { .. } | Scope::Tab { .. }
+        ) && crate::pages::record_actions::overlay_open()
+        {
+            return false;
+        }
+        match scope {
         Scope::Account { id } => {
             matches!(crate::nav::open().last(),Some(crate::nav::Route::Account(active)|crate::nav::Route::AccountCheck(active)) if active==&id)
         }

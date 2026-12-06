@@ -71,7 +71,7 @@ impl HealthRecordSpec {
 fn finite(v: f64, min: f64, max: f64) -> bool {
     v.is_finite() && (min..=max).contains(&v)
 }
-fn weight(kg: f64) -> bool {
+pub(crate) fn weight(kg: f64) -> bool {
     finite(kg, 20.0, 400.0)
 }
 fn id(value: &str) -> bool {
@@ -140,7 +140,15 @@ impl GarminDayInput {
             || self.stress_avg.is_some()
             || self.burned_kcal.is_some()
     }
-    pub(crate) fn sanitize(&mut self) {
+    /// Valid exposed fields may be empty for a day known through another
+    /// native Garmin metric that is not in this projection.
+    pub(crate) fn valid_fields(&self) -> bool {
+        let mut clean = self.clone();
+        clean.sanitize();
+        day(&self.day).is_some() && *self == clean
+    }
+    /// Removes out-of-bound metrics while preserving the record day and valid fields.
+    pub fn sanitize(&mut self) {
         self.sleep_seconds = self.sleep_seconds.filter(|n| (1..=86_400).contains(n));
         self.sleep_score = self.sleep_score.filter(|n| *n <= 100);
         self.resting_hr = self.resting_hr.filter(|n| (1..=300).contains(n));
@@ -191,9 +199,7 @@ impl DayRow for GarminDayInput {
         &self.day
     }
     fn valid(&self) -> bool {
-        let mut clean = self.clone();
-        clean.sanitize();
-        day(&self.day).is_some() && self.measured() && *self == clean
+        self.measured() && self.valid_fields()
     }
 }
 

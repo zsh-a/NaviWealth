@@ -1,0 +1,139 @@
+//! Resolve the exact saved record before invoking existing native UI owners.
+//! Extension commands never perform an unconfirmed business write.
+
+use navi_extensions::{RecordAction, RecordRef, RecordType};
+use navi_finance::journal::{Source, Transaction};
+use nsh_core::prelude::*;
+
+use crate::{
+    data::{capture, clock, extensions, finance, garmin, meals, tasks, weights},
+    domain::{
+        meal::{Day, Meal},
+        weight::Weight,
+    },
+    i18n::{catalog::copy, s},
+    nav::{self, Route},
+    ui::ext_view,
+};
+
+use super::{finance as finance_page, home, meal_detail, today};
+
+enum Target {
+    Transaction(Transaction),
+    Meal(Meal),
+    Weight(Weight),
+    Garmin(Day),
+    Event(extensions::EventRecord),
+    Draft(String),
+}
+
+fn resolve(reference: &RecordRef) -> Option<Target> {
+    let day: Day = reference.day.parse().ok()?;
+    if day.to_string() != reference.day {
+        return None;
+    }
+    let id = &reference.id;
+    match reference.kind {
+        RecordType::Transaction => finance::transactions_snapshot()
+            .iter()
+            .find(|t| &t.id == id && t.at.date() == day.0)
+            .cloned()
+            .map(Target::Transaction),
+        RecordType::Meal => meals::get(id)
+            .filter(|meal| meal.day == day)
+            .map(Target::Meal),
+        RecordType::Weight if id == &reference.day => weights::on(day).map(Target::Weight),
+        RecordType::Garmin if id == &reference.day => garmin::on(day).map(|_| Target::Garmin(day)),
+        RecordType::Event => extensions::events_on(day)
+            .into_iter()
+            .find(|event| &event.id == id)
+            .map(Target::Event),
+        RecordType::Draft => capture::get(id)
+            .filter(|draft| clock::day_of(draft.created_at_ms) == day)
+            .map(|draft| Target::Draft(draft.id)),
+        _ => None,
+    }
+}
+
+impl Target {
+    fn actions(&self) -> Vec<RecordAction> {
+        use RecordAction::*;
+        match self {
+            Self::Transaction(entry) if matches!(entry.source, Source::Investment { .. }) => {
+                vec![Open]
+            }
+            Self::Transaction(entry) if finance_page::can_edit(entry) => vec![Open, Edit, Delete],
+            Self::Transaction(_) | Self::Event(_) => vec![Open, Delete],
+            Self::Meal(_) | Self::Weight(_) => vec![Open, Edit, Delete],
+            Self::Garmin(_) => vec![Open],
+            Self::Draft(_) => vec![Review],
+        }
+    }
+}
+
+pub(crate) fn available(record: &RecordRef) -> Vec<RecordAction> {
+    resolve(record).map_or_else(Vec::new, |target| target.actions())
+}
+
+/// Native confirmation covers the originating page even before any sheet is
+/// mounted. Keep that action lease closed for the entire confirmation task.
+#[derive(Clone, Default, PartialEq)]
+struct Confirming(bool);
+
+pub(crate) fn confirm_delete(future: impl Future<Output = ()> + 'static) {
+    let pending = global::<Confirming>();
+    pending.set(Confirming(true));
+    tasks::spawn_app(async move {
+        future.await;
+        pending.set(Confirming(false));
+    });
+}
+
+pub(crate) fn overlay_open() -> bool {
+    let health = home::health_sheets();
+    global::<Confirming>().with(|state| state.0)
+        || finance_page::record_signal().with(Option::is_some)
+        || meal_detail::overlay_open()
+        || health.weight.with(Option::is_some)
+        || health.body.with(Option::is_some)
+        || health.garmin.with(Option::is_some)
+        || ext_view::event_sheet_open()
+}
+
+pub(crate) fn perform(record: &RecordRef, action: RecordAction) -> Result<(), String> {
+    use RecordAction::*;
+    if overlay_open() {
+        return Err(copy("Close the current record first.", "请先关闭当前记录。").into());
+    }
+    let target = resolve(record).ok_or_else(|| s().error_transaction_missing.to_owned())?;
+    if !target.actions().contains(&action) {
+        return Err(copy(
+            "This action is not available for this record.",
+            "此记录不支持该操作。",
+        )
+        .into());
+    }
+    match (target, action) {
+        (Target::Transaction(entry), Open) => finance_page::open_record(entry.id),
+        (Target::Transaction(entry), Edit) => finance_page::edit_record(entry.id),
+        (Target::Transaction(entry), Delete) => finance_page::request_delete(entry),
+        (Target::Meal(meal), Open) => meal_detail::open(meal.id),
+        (Target::Meal(meal), Edit) => nav::push(Route::EditMeal(meal.id)),
+        (Target::Meal(meal), Delete) => meal_detail::request_delete(meal),
+        (Target::Weight(weight), Open) => home::health_sheets().body.set(Some(weight.day)),
+        (Target::Weight(weight), Edit) => home::health_sheets().weight.set(Some(weight.day)),
+        (Target::Weight(weight), Delete) => today::request_weight_delete(weight)?,
+        (Target::Garmin(day), Open) => home::health_sheets().garmin.set(Some(day)),
+        (Target::Event(event), Open) => ext_view::event_detail(event),
+        (Target::Event(event), Delete) => ext_view::request_event_delete(event),
+        (Target::Draft(id), Review) => crate::data::assistant::open_capture_session(&id)?,
+        _ => {
+            return Err(copy(
+                "This action is not available for this record.",
+                "此记录不支持该操作。",
+            )
+            .into());
+        }
+    }
+    Ok(())
+}

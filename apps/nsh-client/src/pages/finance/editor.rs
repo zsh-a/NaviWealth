@@ -25,6 +25,23 @@ use crate::{
 #[derive(Clone, Default, PartialEq)]
 struct RecordEditor(Option<Signal<Option<String>>>);
 
+#[cfg(feature = "extensions")]
+#[derive(Clone, Default, PartialEq)]
+struct EditIntent(Option<String>);
+
+#[cfg(feature = "extensions")]
+pub(crate) fn can_edit(entry: &navi_finance::journal::Transaction) -> bool {
+    !matches!(entry.source, Source::Investment { .. })
+        && crate::pages::assets::balance_title(entry).is_none()
+        && parts(entry).is_some()
+}
+
+#[cfg(feature = "extensions")]
+pub(crate) fn edit_record(id: String) {
+    global::<EditIntent>().set(EditIntent(Some(id.clone())));
+    open_record(id);
+}
+
 /// All saved transaction entry points share one sheet host at the app root.
 pub(crate) fn record_signal() -> Signal<Option<String>> {
     global::<RecordEditor>()
@@ -48,14 +65,27 @@ fn finance_editor(open: Signal<Option<String>>) -> impl IntoElement {
     let edit_trade = signal(None::<navi_finance::holdings::Trade>);
     view()
         .child(retained(
-            move || open.get(),
-            move |id| editor(id, open, edit_trade).into_element(),
+            move || {
+                let id = open.get()?;
+                #[cfg(feature = "extensions")]
+                let edit = {
+                    let intent = global::<EditIntent>();
+                    let requested = intent.get_untracked().0.as_ref() == Some(&id);
+                    intent.set(EditIntent(None));
+                    requested
+                };
+                #[cfg(not(feature = "extensions"))]
+                let edit = false;
+                Some((id, edit))
+            },
+            move |(id, edit)| editor(id, edit, open, edit_trade).into_element(),
         ))
         .child(crate::pages::holdings::trade_edit_editor(edit_trade))
 }
 
 fn editor(
     id: String,
+    edit: bool,
     open: Signal<Option<String>>,
     edit_trade: Signal<Option<navi_finance::holdings::Trade>>,
 ) -> impl IntoElement {
@@ -148,7 +178,11 @@ fn editor(
             .clone()
             .unwrap_or_else(|| defaults::other_income().to_string())
     });
-    let panel = signal(Panel::Detail);
+    let panel = signal(if edit && editable {
+        Panel::Main
+    } else {
+        Panel::Detail
+    });
     let date_choice = crate::ui::date_picker::DraftPicker::new(form.day, None, move || {
         panel.get() == Panel::Date
     });

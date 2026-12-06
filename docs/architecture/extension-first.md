@@ -194,8 +194,10 @@ Scripts may compute feature-specific deterministic analyses over granted
 inputs, but must not invent a competing definition of domain truth.
 
 Current API 2 on-demand queries are `spending`, paginated `portfolio`,
-`portfolio-history` and date-bounded `health`. Portfolio pages share a typed
-page contract, exact totals and dated quote/FX provenance. Historical estimates
+`portfolio-history`, date-bounded `health`, and cross-domain `records`/`record`.
+Portfolio and timeline pages share a typed page contract with complete counts.
+Portfolio totals retain dated quote/FX provenance; timeline rows retain native
+record identity and source. Historical estimates
 use their own bounded grant and preserve missing dates as null. Broader query
 families are added as feature migrations need them, with contract tests for
 complete calculations, exact money and authorization. A successful model
@@ -220,12 +222,13 @@ or proposal, never an autonomous business write or an unexpected navigation.
 Only explicit confirmation commits core business changes atomically with the
 normal receipt and Undo. Repeating a stale tap, resuming a task, retrying a
 query, restoring a backup or restarting cannot duplicate a confirmed write.
-Current `propose-records`, `open-account`, `open-holding`, `open-page` and
-`open-asset-tool` commands exercise
+Current `propose-records`, `open-account`, `open-holding`, `open-page`,
+`open-asset-tool` and `record-action` commands exercise
 these boundaries. The generic proposal command shares the assistant record
 parser, limits the permission to manifest-declared record kinds and records
-package provenance. Existing record-edit/delete and other navigation
-capabilities still need implementation and tests.
+package provenance. Record operations open the native detail, editor, guarded
+delete confirmation or draft-review workflow for supported saved timeline kinds. Further migration
+of the native detail presentations and other domain navigation remains work.
 
 ### State And Storage
 

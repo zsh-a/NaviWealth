@@ -21,6 +21,7 @@ mod io;
 mod manifest;
 mod package;
 mod portfolio;
+mod record_query;
 mod records;
 #[cfg(feature = "runtime")]
 mod reply;
@@ -58,6 +59,10 @@ pub use package::{MAX_PACKAGE_BYTES, Package, Sample};
 pub use portfolio::{
     Page, PageRequest, PortfolioAccount, PortfolioHistoryPoint, PortfolioHistoryResult,
     PortfolioHolding, PortfolioResult,
+};
+pub use record_query::{
+    RecordAction, RecordOrigin, RecordPosting, RecordReadSpec, RecordRef, RecordRow, RecordSummary,
+    RecordType, RecordsResult,
 };
 pub use records::{
     EventReviewSpec, EventValue, OwnerKind, RecordKind, StoredEvent, ValueSpec, is_owner_kind_id,

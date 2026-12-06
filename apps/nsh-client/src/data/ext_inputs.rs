@@ -10,6 +10,7 @@ use super::{clock, extensions, finance};
 
 mod health;
 use crate::domain::meal::Day;
+pub(super) use health::garmin_day;
 
 /// Builds `manifest`'s inputs: only what it asked for and was granted.
 pub fn build(manifest: &Manifest, granted: &[Permission], scope: Scope) -> Inputs {

@@ -129,7 +129,24 @@ fn removals() -> Signal<Removals> {
 /// Its Rust-owned Undo snapshot is returned through the unchanged Weight API.
 pub fn remove(day: Day) -> Option<Weight> {
     let removed = db::with(|connection| remove_in(connection, day))?.ok()??;
+    Some(publish_removal(removed))
+}
+
+#[cfg(feature = "extensions")]
+pub fn expected_removal(weight: Weight) -> Option<impl FnOnce() -> Option<Weight>> {
+    let expected = db::with(|c| snapshot_on(c, weight.day))?.ok()??;
+    if expected.weight != weight {
+        return None;
+    }
+    Some(move || {
+        let removed = db::with(|c| remove_in_matching(c, weight.day, Some(&expected)))?.ok()??;
+        Some(publish_removal(removed))
+    })
+}
+
+fn publish_removal(removed: Removed) -> Weight {
     let weight = removed.weight;
+    let day = weight.day;
     removals().update(|r| {
         r.0.retain(|r| r.weight.day != day);
         r.0.push(removed);
@@ -139,14 +156,25 @@ pub fn remove(day: Day) -> Option<Weight> {
     });
     load();
     body_metrics::load();
-    Some(weight)
+    weight
 }
 
 fn remove_in(connection: &Connection, day: Day) -> rusqlite::Result<Option<Removed>> {
+    remove_in_matching(connection, day, None)
+}
+
+fn remove_in_matching(
+    connection: &Connection,
+    day: Day,
+    expected: Option<&Removed>,
+) -> rusqlite::Result<Option<Removed>> {
     let tx = connection.unchecked_transaction()?;
     let Some(mut removed) = snapshot_on(&tx, day)? else {
         return Ok(None);
     };
+    if expected.is_some_and(|expected| expected != &removed) {
+        return Ok(None);
+    }
     scale::reconcile_weight_in_transaction(&tx, &day.to_string(), None)?;
     tx.execute("DELETE FROM weights WHERE day=?1", [day.to_string()])?;
     removed.revision = weight_revision(&tx, day)?;
@@ -319,6 +347,27 @@ mod tests {
         c.query_row(&format!("SELECT count(*) FROM {table}"), [], |r| r.get(0))
             .unwrap()
     }
+    #[test]
+    fn expected_removal_refuses_an_intervening_measurement_change() {
+        let (c, day) = seed();
+        let expected = snapshot_on(&c, day).unwrap().unwrap();
+        c.execute("UPDATE weights SET logged_at_ms=9", []).unwrap();
+        assert!(
+            remove_in_matching(&c, day, Some(&expected))
+                .unwrap()
+                .is_none()
+        );
+        for table in ["weights", "body_metrics", "scale_measurements"] {
+            assert_eq!(count(&c, table), 1);
+        }
+        let changed = snapshot_on(&c, day).unwrap().unwrap();
+        assert!(
+            remove_in_matching(&c, day, Some(&changed))
+                .unwrap()
+                .is_some()
+        );
+    }
+
     #[test]
     fn delete_undo_restores_composition_and_provenance_together() {
         let (c, day) = seed();

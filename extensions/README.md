@@ -227,6 +227,42 @@ numeric chart geometry, and keeps out-of-scope or unavailable values as gaps.
 Page offsets and period choices are view state; no asset or history data is
 stored by the package.
 
+`records-overview` is an installable Records tab provider. Its
+`read-records` grant declares the exact readable timeline categories and an
+inclusive manifest window of up to 3,660 days. A `records` query requests an
+interval of at most 366 days, selected kinds, optional search text (up to 120
+characters) and a page of at most 16 summaries:
+
+```ts
+return { effect: { type: "query", id: "records", query: {
+  type: "records", from, to,
+  kinds: ["transaction", "meal", "weight"],
+  search: searchText || null,
+  page: { offset: 0, limit: 8 },
+} } };
+```
+
+Rows carry a stable `RecordRef` (`kind`, `id`, `day`), dated summaries and the
+native actions currently available. A separate `record` query reads that
+exact row on the feature detail page. Bank and wallet postings preserve their
+signed native minor-unit strings; no cross-currency sum is inferred. Event
+summaries are limited to user-visible timeline kinds in the grant, not other
+extensions' private storage or facts. Pending drafts expose only status and
+record count, never their conversation transcript.
+
+To open, edit, delete or review a record, an accepted owner tap returns a
+`record-action` command with the same `RecordRef` and an allowed action:
+
+```ts
+return { effect: { type: "command", command: {
+  type: "record-action", record: selectedRecord, action: "edit",
+} } };
+```
+
+The host revalidates the exact current record and its actions and opens the
+ordinary native confirmation/review flow. The example uses transient state
+for dates, kind filter, search and pagination: it never stores timeline data.
+
 `health-overview` is an installable full-page extension. It declares the
 31-day `read-health-series` scope (nutrition and weight) and requests an
 inclusive seven- or thirty-day `health` query. It renders measured days only,
@@ -254,6 +290,7 @@ use the ordinary capture editor and never commit without confirmation.
 | `events` | Built-in declarative event kinds and owner-authorized review (no executable script) |
 | `health-overview` | Installable health observation and owner-confirmed weight draft |
 | `merchant-rules` | Selected statement-row enrichment with an explicit merchant rule |
+| `records-overview` | Installable Records tab provider with date/kind/search filters, exact detail and native actions |
 | `scoped-analysis` | Scoped Review, holding and saved-record snapshot views |
 | `supplement-tracker` | Event kinds and daily progress, also used by the assistant proposal preview |
 | `typed-charts` | Synthetic views demonstrating the native chart vocabulary |

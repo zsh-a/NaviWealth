@@ -41,6 +41,9 @@ fn stale() -> String {
 }
 
 fn mounted(target: &ControlTarget) -> bool {
+    if crate::pages::record_actions::overlay_open() {
+        return false;
+    }
     match (&target.slot, &target.scope, nav::open().last()) {
         (Slot::Settings, Scope::Settings, Some(Route::ExtensionDetail(active)))
         | (Slot::ExtensionPage, Scope::Page, Some(Route::ExtensionPage(active))) => {

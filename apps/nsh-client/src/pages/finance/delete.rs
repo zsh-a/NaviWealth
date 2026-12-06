@@ -25,7 +25,24 @@ pub(crate) fn confirm_delete(
     asking.set(true);
     error.set(None);
     dismiss_keyboard();
-    let balance = crate::pages::assets::balance_title(&entry).is_some();
+    spawn(async move {
+        let confirmed = confirm_entry(&entry).await;
+        asking.set(false);
+        if !confirmed || open.get_untracked().as_deref() != Some(entry.id.as_str()) {
+            return;
+        }
+        match finance::remove(&entry) {
+            Ok(removed) => {
+                open.set(None);
+                offer_undo(removed, false);
+            }
+            Err(cause) => error.set(Some(removal_error(cause).into())),
+        }
+    });
+}
+
+async fn confirm_entry(entry: &Transaction) -> bool {
+    let balance = crate::pages::assets::balance_title(entry).is_some();
     let accounts = entry
         .own_postings()
         .map(|p| {
@@ -39,7 +56,7 @@ pub(crate) fn confirm_delete(
         .join("\n");
     let summary = format!(
         "{}\n{} · {}\n{}\n\n{}",
-        transaction_title(&entry),
+        transaction_title(entry),
         s().long_date(crate::domain::meal::Day(entry.at.date())),
         clock::clock_time(entry.at.hour() as u8, entry.at.minute() as u8),
         accounts,
@@ -60,25 +77,25 @@ pub(crate) fn confirm_delete(
     } else {
         s().delete_transaction
     };
-    spawn(async move {
-        let confirmed = confirm::destructive(title, summary, cancel, action).await;
-        asking.set(false);
-        if !confirmed || open.get_untracked().as_deref() != Some(entry.id.as_str()) {
-            return;
-        }
-        match finance::remove(&entry) {
-            Ok(removed) => {
-                open.set(None);
-                offer_undo(removed, false);
+    confirm::destructive(title, summary, cancel, action).await
+}
+
+fn removal_error(cause: finance::RemovalError) -> &'static str {
+    match cause {
+        finance::RemovalError::Missing => s().error_transaction_missing,
+        finance::RemovalError::Changed => s().error_transaction_changed,
+        finance::RemovalError::Unavailable => s().error_transaction_delete,
+    }
+}
+
+#[cfg(feature = "extensions")]
+pub(crate) fn request_delete(entry: Transaction) {
+    crate::pages::record_actions::confirm_delete(async move {
+        if confirm_entry(&entry).await {
+            match finance::remove(&entry) {
+                Ok(removed) => offer_undo(removed, false),
+                Err(cause) => show_toast(removal_error(cause), None),
             }
-            Err(cause) => error.set(Some(
-                match cause {
-                    finance::RemovalError::Missing => s().error_transaction_missing,
-                    finance::RemovalError::Changed => s().error_transaction_changed,
-                    finance::RemovalError::Unavailable => s().error_transaction_delete,
-                }
-                .into(),
-            )),
         }
     });
 }

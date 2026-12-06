@@ -65,6 +65,12 @@ fn retains_grant(old: &Manifest, new: &Manifest, permission: Permission) -> bool
             (Some(old), Some(new)) => new <= old,
             _ => false,
         },
+        Permission::ReadRecords => match (&old.inputs.records, &new.inputs.records) {
+            (Some(old), Some(new)) => {
+                new.days <= old.days && new.kinds.iter().all(|kind| old.kinds.contains(kind))
+            }
+            _ => false,
+        },
         Permission::ReadHealthSeries => match (&old.inputs.health, &new.inputs.health) {
             (Some(old), Some(new)) => {
                 new.days <= old.days && new.series.iter().all(|kind| old.series.contains(kind))
@@ -549,6 +555,26 @@ pub async fn commit_with_pairs<T>(
 mod tests {
     use super::*;
     use navi_extensions::DraftKind;
+
+    #[test]
+    fn widening_record_categories_or_window_requires_new_grant() {
+        let narrow = Manifest::parse(r#"{"id":"records-reader","name":"Records","version":"1","api":"2","slots":["extension-page"],"permissions":["read-records"],"inputs":{"records":{"days":30,"kinds":["meal"]}}}"#).unwrap();
+        let mut wide = narrow.clone();
+        wide.inputs.records.as_mut().unwrap().days = 90;
+        assert!(!super::super::default_install_grant(
+            Permission::ReadRecords
+        ));
+        assert!(!retains_grant(&narrow, &wide, Permission::ReadRecords));
+        wide.inputs.records.as_mut().unwrap().days = 30;
+        wide.inputs
+            .records
+            .as_mut()
+            .unwrap()
+            .kinds
+            .push(navi_extensions::RecordType::Event);
+        assert!(!retains_grant(&narrow, &wide, Permission::ReadRecords));
+        assert!(retains_grant(&wide, &narrow, Permission::ReadRecords));
+    }
 
     #[test]
     fn extending_portfolio_history_requires_a_fresh_grant() {

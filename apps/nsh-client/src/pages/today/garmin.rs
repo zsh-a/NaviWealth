@@ -173,17 +173,25 @@ pub fn garmin_sheet(active: Signal<Option<Day>>) -> impl IntoElement {
 
 fn record_extensions(active: Signal<Option<Day>>) -> Option<AnyElement> {
     #[cfg(feature = "extensions")]
-    return Some(crate::ui::ext_view::record_slot_for(
-        move || navi_extensions::Scope::Garmin {
-            day: active.get().unwrap_or_else(clock::today).to_string(),
-        },
-        move || {
-            active
-                .try_get()
-                .flatten()
-                .is_some_and(|day| garmin::on(day).is_some())
-        },
-    ));
+    return Some(
+        when(
+            move || active.with(Option::is_some),
+            move || {
+                crate::ui::ext_view::record_slot_for(
+                    move || navi_extensions::Scope::Garmin {
+                        day: active.get().unwrap_or_else(clock::today).to_string(),
+                    },
+                    move || {
+                        active
+                            .try_get()
+                            .flatten()
+                            .is_some_and(|day| garmin::on(day).is_some())
+                    },
+                )
+            },
+        )
+        .into_element(),
+    );
     #[cfg(not(feature = "extensions"))]
     {
         let _ = active;

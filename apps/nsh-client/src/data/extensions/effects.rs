@@ -11,6 +11,8 @@ use navi_finance::{account::Account, review};
 use serde_json::{Value, json};
 
 mod portfolio;
+mod records;
+pub(super) use records::{RecordSnapshot, snapshot as record_snapshot};
 
 /// The kernel has already validated the requested capability and exact date
 /// range. Read the complete journal, not a filtered transaction projection.
@@ -83,12 +85,35 @@ pub(super) fn query(query: &Query, manifest: &Manifest, inputs: &Inputs) -> Resu
             serde_json::to_value(portfolio::history(from, to)?).map_err(|error| error.to_string())
         }
         Query::Health { from, to } => health(from, to, manifest, inputs),
+        Query::Records {
+            from,
+            to,
+            kinds,
+            search,
+            page,
+        } => serde_json::to_value(records::query(
+            manifest,
+            &inputs.scope,
+            from,
+            to,
+            kinds,
+            search.as_deref(),
+            page,
+        )?)
+        .map_err(|error| error.to_string()),
+        Query::Record { record } => {
+            serde_json::to_value(records::detail(manifest, &inputs.scope, record)?)
+                .map_err(|error| error.to_string())
+        }
     }
 }
 
 pub(super) fn command(extension: &str, command: &Command) -> Result<(), String> {
     match command {
         Command::ProposeRecords { records } => propose_records(extension, records),
+        Command::RecordAction { record, action } => {
+            crate::pages::record_actions::perform(record, *action)
+        }
         Command::OpenPage { route, params } => nav::open_extension_page(extension, route, params),
         Command::OpenAccount { id } => {
             let account = Account::parse(id).map_err(|_| "invalid account identity")?;

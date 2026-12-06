@@ -411,3 +411,6 @@ fn ritual_card() -> impl IntoElement {
         },
     )
 }
+
+#[cfg(feature = "extensions")]
+pub(crate) use body::request_delete as request_weight_delete;

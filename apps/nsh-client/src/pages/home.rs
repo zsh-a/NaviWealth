@@ -43,6 +43,40 @@ pub(crate) fn dock_top_inset() -> f32 {
     dock::BAR + DOCK_GAP + safe_area().bottom.0
 }
 
+/// Root-owned record sheets are also available above pushed pages.
+#[derive(Clone, Copy)]
+pub(super) struct HealthSheets {
+    pub weight: Signal<Option<Day>>,
+    pub body: Signal<Option<Day>>,
+    pub garmin: Signal<Option<Day>>,
+}
+
+#[derive(Clone, Default)]
+struct HealthHost(Option<HealthSheets>);
+
+pub(super) fn health_sheets() -> HealthSheets {
+    global::<HealthHost>()
+        .get_untracked()
+        .0
+        .expect("health record host is mounted by the shell")
+}
+
+pub(crate) fn health_record_host() -> impl IntoElement {
+    let sheets = HealthSheets {
+        weight: signal(None),
+        body: signal(None),
+        garmin: signal(None),
+    };
+    global::<HealthHost>().set(HealthHost(Some(sheets)));
+    view()
+        .child(body_sheet(sheets.body, sheets.weight))
+        .child(bottom_sheet(
+            move || sheets.garmin.with(Option::is_some),
+            move || sheets.garmin.set(None),
+            garmin_sheet(sheets.garmin),
+        ))
+}
+
 /// The sheets the home owns, for its tabs to open (context).
 #[derive(Clone, Copy)]
 pub struct Sheets {
@@ -120,11 +154,12 @@ pub fn home_page() -> NavPage {
             false
         }
     });
+    let health = health_sheets();
     let sheets = Sheets {
-        weight: signal(None),
-        body: signal(None),
+        weight: health.weight,
+        body: health.body,
         finance: crate::pages::finance::record_signal(),
-        garmin: signal(None),
+        garmin: health.garmin,
         jump: signal(false),
         jump_to: signal(None),
         jump_transactions: signal(None),
@@ -169,12 +204,6 @@ pub fn home_page() -> NavPage {
                         )
                         .child(toast_host(|| dock_top_inset() + 12.0)),
                 )
-                .child(body_sheet(sheets.body, sheets.weight))
-                .child(bottom_sheet(
-                    move || sheets.garmin.with(Option::is_some),
-                    move || sheets.garmin.set(None),
-                    garmin_sheet(sheets.garmin),
-                ))
                 .child(jump_sheet(sheets)),
         )
 }

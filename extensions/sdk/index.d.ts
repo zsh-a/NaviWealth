@@ -30,7 +30,8 @@ declare namespace NaviExtension {
     | "assistant-tools"
     | "propose-records"
     | "read-portfolio"
-    | "read-portfolio-history";
+    | "read-portfolio-history"
+    | "read-records";
   type Slot =
     | "today-cards"
     | "today-suggestions"
@@ -195,6 +196,8 @@ declare namespace NaviExtension {
     portfolio: PortfolioSummary;
     "portfolio-history": PortfolioHistory;
     health: HealthSummary;
+    records: RecordsResult;
+    record: RecordRow;
   };
   type QueryKind = keyof QueryResults;
   type QueryResult = {
@@ -212,7 +215,16 @@ declare namespace NaviExtension {
     | { type: "spending"; from: string; to: string }
     | { type: "portfolio"; accounts: PageRequest; holdings: PageRequest }
     | { type: "portfolio-history"; from: string; to: string }
-    | { type: "health"; from: string; to: string };
+    | { type: "health"; from: string; to: string }
+    | {
+        type: "records";
+        from: string;
+        to: string;
+        kinds: RecordType[];
+        search?: string | null;
+        page: PageRequest;
+      }
+    | { type: "record"; record: RecordRef };
   // Record proposals use the native capture editor's wire contract.
   /** Amounts are exact major-currency decimal strings; quantities and prices
    * are unscaled decimal strings, never read API's scaled integer values. */
@@ -283,7 +295,8 @@ declare namespace NaviExtension {
     | { type: "open-account"; id: string }
     | { type: "open-holding"; id: string }
     | { type: "open-page"; route: string; params: RouteParams }
-    | { type: "open-asset-tool"; tool: AssetTool };
+    | { type: "open-asset-tool"; tool: AssetTool }
+    | { type: "record-action"; record: RecordRef; action: RecordAction };
   type AssetTool =
     | "statement-import"
     | "archived-accounts"
@@ -364,6 +377,47 @@ declare namespace NaviExtension {
   };
   /** Inclusive query interval; only declared series and measured days are returned. */
   type HealthSummary = { from: string; to: string; series: HealthInput };
+  // User-visible timeline rows. Drafts disclose status/count, not their transcript.
+  type RecordType = "transaction" | "meal" | "weight" | "garmin" | "event" | "draft";
+  type RecordRef = { kind: RecordType; id: string; day: string };
+  type RecordAction = "open" | "edit" | "delete" | "review";
+  type RecordOrigin =
+    | { kind: "manual" | "balance-check" | "unknown"; detail: null; version: null }
+    | { kind: "statement"; detail: string | null; version: null }
+    | { kind: "investment"; detail: string; version: null }
+    | { kind: "recognition"; detail: string | null; version: string | null }
+    | { kind: "extension"; detail: string; version: string };
+  type DraftRecordStatus = "editing" | "analyzing" | "ready" | "failed";
+  /** Signed own-account posting in exact native minor units. Category/equity postings are omitted. */
+  type RecordPosting = { account: string; currency: CurrencyCode; minor: string };
+  type RecordSummary =
+    | {
+        type: "transaction";
+        postings: RecordPosting[];
+        posting_count: number;
+        source: RecordOrigin;
+      }
+    | {
+        type: "meal";
+        slot: "breakfast" | "lunch" | "dinner" | "snack";
+        kcal: number;
+        food_count: number;
+        source: RecordOrigin;
+      }
+    | { type: "weight"; kg: number }
+    | { type: "garmin"; summary: GarminDayInput }
+    | { type: "event"; owner: string; kind: RecordKind; value: EventValue }
+    | { type: "draft"; status: DraftRecordStatus; record_count: number };
+  type RecordRow = {
+    record: RecordRef;
+    time: string | null;
+    title: string;
+    summary: RecordSummary;
+    actions: RecordAction[];
+  };
+  type RecordsResult = { from: string; to: string; kinds: RecordType[]; page: Page<RecordRow> };
+  /** Inclusive manifest window ending today, kinds explicitly granted to the package. */
+  type RecordReadSpec = { days: number; kinds: RecordType[] };
   /**
    * The API reads the grant-filtered snapshot. To request additional host
    * computations or submit reviewed operations, return an Effect.
@@ -593,6 +647,7 @@ declare namespace NaviExtension {
       transactions_days?: number;
       /** Inclusive authorized history window, at most 366 days. Each query is <=90. */
       portfolio_history_days?: number;
+      records?: RecordReadSpec;
       events_days?: number;
       health?: HealthSpec;
       health_records?: HealthRecordSpec;

@@ -915,13 +915,13 @@ contract previews and encrypted backup/restore remain part of the baseline.
 | Capability family | Implemented on API 2 | Remaining to satisfy the target |
 |---|---|---|
 | UI, navigation and state | Typed native view tree and TSX components, controls, accepted action IDs/payloads, tab providers, current object navigation, scoped transient state, declared typed same-package page routes, bounded query continuation | Reusable feature layouts, sheet routes and complete multi-step feature workflows |
-| Query and Command | Grant-filtered snapshots; spending/health effects, typed paged portfolio with valuation provenance and separately granted history; native detail/asset maintenance commands, generic scoped record-draft batches | Broader exact domain queries/computations, record paging and provenance, remaining record edit/delete and navigation commands |
+| Query and Command | Grant-filtered snapshots; spending/health effects, typed paged portfolio with valuation provenance and separately granted history; cross-domain paged record/detail queries with scope and search; native record open/edit/delete/review, asset maintenance commands, generic scoped record-draft batches | Broader exact domain queries/computations, remaining domain detail presentations and navigation commands |
 | Private data | Namespaced JSON, typed event records, versions, backup/export/restore | Arbitrary declared private tables and indexes, bounded queries, atomic schema migration and rollback |
 | Events | Current UI/action/query-result events and import-committed hook | General scoped foreground subscriptions and receipt-bound acceptance |
 | AI and external effects | AI package proposals, read-only extension assistant tools, specific event model review and picked-file readers | General model effects and allowed foreground network/file capability contracts |
 | Services | Pair-granted published facts and selected record kinds | Callable typed, versioned services with dependency resolution |
 | Package management | Manifest/sample checks, modular TypeScript authoring with locked formatter/linter/compiler/linker checks, install, grants, update, rollback, disable, uninstall, audit and encrypted backup | Integrated visual preview/reload diagnostics and new migration/service contracts |
-| Feature migration | Two selectable first-party tab providers and existing contribution packages | Complete default first-party implementations for Assets, Review, Today, Records and existing in-scope feature workflows |
+| Feature migration | Three selectable first-party tab providers and existing contribution packages | Complete default first-party implementations for Assets, Review, Today, Records and existing in-scope feature workflows |
 
 API 2 development evidence: extension contracts passed 44 tests with runtime
 and 23 without it; the client library passed 215 tests with extensions and
@@ -967,6 +967,20 @@ and seven other affected suites passed another 254 tests (three ignored),
 including native assets, holdings, valuation and extension lifecycle. All
 eleven installers and the documentation checks passed.
 
+The cross-domain record increment adds a separately granted, date- and
+kind-scoped timeline query, exact record detail and native record actions.
+Records provider 1.0.0 covers transaction, meal, weight, Garmin, visible event
+and draft metadata, with search, period filters, pagination and detail routes.
+Native operations preserve confirmation and Undo; drafts still use the ordinary
+capture review. Kernel checks passed 69 runtime and 41 no-runtime tests;
+health domain checks passed 111 tests. The client library and seven affected
+integration suites passed 263 tests (three ignored), with strict Clippy in both
+client configurations. Headless flows covered all six timeline kinds, exact HKD
+editing, cancel/confirm deletion and Undo, draft confirmation and Undo, and
+pushed-page health/meal actions. All twelve generated installers
+passed the locked TypeScript checks. Records is a selectable provider; native
+calendar presentation and the remaining Today migration are still pending.
+
 The first native R4 slice (2026-12-05) ran on the QuickJS already embedded in
 NSH's hosts (`quickjs-jit` 0.14.2), so the app links one engine. Emulator
 (Android 16, x86_64) evidence for that slice: crate tests on device, sandbox
@@ -996,8 +1010,8 @@ AI authoring description, permissions and integration tests.
    state and bounded declared page navigation. Expand reusable feature layouts
    and complete multi-step workflows. Complete
    query and command families over the existing finance and health contracts.
-   Expand the two first-party proofs to exercise exact full-period and
-   portfolio data, paging/provenance, multi-step interaction, typed domain
+   Expand the first-party proofs to exercise exact full-period, portfolio and
+   timeline data, paging/provenance, multi-step interaction, typed domain
    drafts, native confirmation and Undo. Exit: a complete Assets feature can
    be authored on the SDK and used as the normal tab provider without losing
    in-scope behavior; permission, stale-result, missing-data and cancellation
@@ -1013,6 +1027,9 @@ AI authoring description, permissions and integration tests.
 4. **Migrate the everyday record and health features.** Move Today and Records
    composition, calendar/filter/timeline presentation, health analysis and
    permitted finance/health workflows to first-party packages on the same SDK.
+   The selectable Records provider now covers the six native timeline kinds,
+   scoped search and paging, detail routes and native record actions. Extend
+   it to parity with the native calendar and remaining feature entry points.
    Move existing statement readers (including WeChat and CMB) toward checked
    first-party importers, retaining native file/confirmation and recovery
    paths. Preserve the current product's capture, original record evidence,

@@ -15,6 +15,9 @@ pub const ASSET_OVERVIEW: &[u8] = include_bytes!("../examples/asset-overview.nwx
 /// 健康记录: installable health query and weight draft example, not bundled.
 pub const HEALTH_OVERVIEW: &[u8] = include_bytes!("../examples/health-overview.nwx");
 
+/// 记录总览: installable timeline query and native record actions, not bundled.
+pub const RECORDS_OVERVIEW: &[u8] = include_bytes!("../examples/records-overview.nwx");
+
 pub const BUILT_INS: [&[u8]; 4] = [
     SUBSCRIPTIONS,
     GENERAL_EVENTS,
@@ -24,12 +27,13 @@ pub const BUILT_INS: [&[u8]; 4] = [
 
 #[cfg(test)]
 mod tests {
-    const GENERATED: [&[u8]; 11] = [
+    const GENERATED: [&[u8]; 12] = [
         super::SUBSCRIPTIONS,
         super::GENERAL_EVENTS,
         super::BUDGET_SPENDING,
         super::ASSET_OVERVIEW,
         super::HEALTH_OVERVIEW,
+        super::RECORDS_OVERVIEW,
         include_bytes!("../examples/caffeine.nwx"),
         include_bytes!("../examples/ccb-import.nwx"),
         include_bytes!("../examples/typed-charts.nwx"),
@@ -135,6 +139,34 @@ mod tests {
                 .iter()
                 .all(|v| !v.view.button_actions().contains(&"propose-weight"))
         );
+    }
+
+    #[cfg(feature = "runtime")]
+    #[test]
+    fn generated_records_page_requires_the_independent_read_grant() {
+        let host = crate::Host::start(crate::Limits::default());
+        let package = crate::Package::parse(super::RECORDS_OVERVIEW).unwrap();
+        host.activate(package).wait().unwrap().unwrap();
+        let out = host
+            .run(
+                "records-overview",
+                crate::Slot::ExtensionPage,
+                crate::Inputs {
+                    today: "2026-12-05".into(),
+                    scope: crate::Scope::Page,
+                    ..Default::default()
+                },
+                &[],
+            )
+            .wait()
+            .unwrap()
+            .unwrap();
+        assert!(out.effect.is_none());
+        assert!(out.state.is_none());
+        assert!(out.storage.is_none());
+        assert_eq!(out.views.len(), 1);
+        assert!(matches!(&out.views[0].view,crate::View::Card{title,..} if title == "记录总览"));
+        assert!(out.views[0].view.button_actions().is_empty());
     }
 
     #[cfg(feature = "runtime")]

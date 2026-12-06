@@ -31,6 +31,11 @@ pub(crate) fn open(id: String) {
     global::<Active>().set(Active(Some(id)));
 }
 
+#[cfg(feature = "extensions")]
+pub(crate) fn overlay_open() -> bool {
+    global::<Active>().with(|active| active.0.is_some())
+}
+
 pub(crate) fn host() -> impl IntoElement {
     let active = global::<Active>();
     retained(
@@ -286,22 +291,7 @@ fn actions(id: String, close: impl Fn() + Copy + 'static) -> impl IntoElement {
             move || match meals::remove(&id) {
                 Ok(Some(removed)) => {
                     close();
-                    show_toast(
-                        s().meal_deleted,
-                        Some((
-                            s().undo.into(),
-                            Rc::new(move || {
-                                if meals::get(&removed.id).is_some() {
-                                    show_toast(s().error_transaction_undo_changed, None);
-                                    return;
-                                }
-                                crate::ui::feedback::undo_write(Rc::new({
-                                    let meal = removed.clone();
-                                    move || meals::restore(meal.clone())
-                                }));
-                            }),
-                        )),
-                    );
+                    offer_undo(removed);
                 }
                 Ok(None) => close(),
                 Err(error) => crate::ui::feedback::storage_error(error),
@@ -313,4 +303,44 @@ fn actions(id: String, close: impl Fn() + Copy + 'static) -> impl IntoElement {
                 .text_color(color::MUTED)
                 .text_center(),
         )
+}
+
+fn offer_undo(removed: Meal) {
+    show_toast(
+        s().meal_deleted,
+        Some((
+            s().undo.into(),
+            Rc::new(move || {
+                if meals::get(&removed.id).is_some() {
+                    show_toast(s().error_transaction_undo_changed, None);
+                    return;
+                }
+                crate::ui::feedback::undo_write(Rc::new({
+                    let meal = removed.clone();
+                    move || meals::restore(meal.clone())
+                }));
+            }),
+        )),
+    );
+}
+
+#[cfg(feature = "extensions")]
+pub(crate) fn request_delete(meal: Meal) {
+    crate::pages::record_actions::confirm_delete(async move {
+        let summary = format!(
+            "{} · {} · {}",
+            meal_title(&meal),
+            s().long_date(meal.day),
+            clock::time_label(meal.logged_at_ms)
+        );
+        if crate::ui::confirm::destructive(s().delete_meal, summary, s().cancel, s().delete_meal)
+            .await
+        {
+            match meals::remove_expected(&meal) {
+                Ok(Some(removed)) => offer_undo(removed),
+                Ok(None) => show_toast(s().error_transaction_missing, None),
+                Err(error) => crate::ui::feedback::storage_error(error),
+            }
+        }
+    });
 }

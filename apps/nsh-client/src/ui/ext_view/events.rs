@@ -723,47 +723,7 @@ pub fn event_host() -> impl IntoElement {
                         || false,
                         move || {
                             let record = detail.clone();
-                            spawn(async move {
-                                if crate::ui::confirm::destructive(
-                                    copy("Delete record?", "删除记录？"),
-                                    copy(
-                                        "Only this event will be removed.",
-                                        "只删除这条事件，不影响其他记录。",
-                                    ),
-                                    s().cancel,
-                                    copy("Delete record", "删除记录"),
-                                )
-                                .await
-                                {
-                                    match extensions::remove_event(&record) {
-                                        Ok(receipt) => {
-                                            close();
-                                            show_toast(
-                                                copy("Deleted", "已删除"),
-                                                Some((
-                                                    s().undo.into(),
-                                                    Rc::new(
-                                                        move || match extensions::restore_event(
-                                                            &receipt,
-                                                        ) {
-                                                            Ok(()) => show_toast(
-                                                                copy("Restored", "已恢复"),
-                                                                None,
-                                                            ),
-                                                            Err(error) => {
-                                                                crate::ui::feedback::storage_error(
-                                                                    error,
-                                                                )
-                                                            }
-                                                        },
-                                                    ),
-                                                )),
-                                            );
-                                        }
-                                        Err(e) => crate::ui::feedback::storage_error(e),
-                                    }
-                                }
-                            });
+                            spawn(delete_record(record, true));
                         },
                     ),
                 )
@@ -985,4 +945,47 @@ fn sleep_observation(from: Day, to: Day) -> Option<AnyElement> {
             )
             .into_element(),
     )
+}
+
+async fn delete_record(record: EventRecord, close_detail: bool) {
+    if crate::ui::confirm::destructive(
+        copy("Delete record?", "删除记录？"),
+        format!(
+            "{} · {} {}",
+            record.name,
+            s().short_date(record.day),
+            clock::time_label(record.at_ms)
+        ),
+        s().cancel,
+        copy("Delete record", "删除记录"),
+    )
+    .await
+    {
+        match extensions::remove_event(&record) {
+            Ok(receipt) => {
+                if close_detail
+                    && active().with_untracked(
+                        |a| matches!(&a.0, Some(Panel::Detail(event)) if event.id == record.id),
+                    )
+                {
+                    close();
+                }
+                show_toast(
+                    copy("Deleted", "已删除"),
+                    Some((
+                        s().undo.into(),
+                        Rc::new(move || match extensions::restore_event(&receipt) {
+                            Ok(()) => show_toast(copy("Restored", "已恢复"), None),
+                            Err(error) => crate::ui::feedback::storage_error(error),
+                        }),
+                    )),
+                );
+            }
+            Err(e) => crate::ui::feedback::storage_error(e),
+        }
+    }
+}
+
+pub(crate) fn request_event_delete(record: EventRecord) {
+    crate::pages::record_actions::confirm_delete(delete_record(record, false));
 }
