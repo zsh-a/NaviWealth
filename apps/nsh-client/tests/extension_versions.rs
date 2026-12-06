@@ -5,12 +5,12 @@ mod common;
 use common::*;
 
 fn v1() -> Value {
-    json!({"manifest":{"id":"versioned","name":"Versioned","version":"1.0.0","api":"1",
+    json!({"manifest":{"id":"versioned","name":"Versioned","version":"1.0.0","api":"2",
         "slots":["today-cards"],"permissions":["read-finance","publish-facts"]},
         "script":"function today() { return { views:[{slot:'today-cards',view:{type:'text',text:'Version one'}}], storage:{kept:7} }; }"})
 }
 fn v2() -> Value {
-    json!({"manifest":{"id":"versioned","name":"Versioned","version":"2.0.0","api":"1",
+    json!({"manifest":{"id":"versioned","name":"Versioned","version":"2.0.0","api":"2",
         "slots":["today-cards"],"permissions":["read-finance","write-events"],
         "record_kinds":[{"id":"marker","name":"Version marker","value":{"type":"occurrence"},"pinned":true}]},
         "script":"function today(api) { return { views:[{slot:'today-cards',view:{type:'text',text:'Version two '+(api.storage.get('kept')||0)}}] }; }"})

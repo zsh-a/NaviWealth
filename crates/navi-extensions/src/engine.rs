@@ -47,7 +47,8 @@ Object.defineProperty(globalThis, "__invoke", { writable: false, configurable: f
     return JSON.stringify(fn(Object.freeze(input)));
   }
   const api = Object.freeze({
-    version: "1",
+    version: "2",
+    event: deepFreeze(input.event || null),
     today: input.today,
     scope: Object.freeze(input.scope || {type:"today"}),
     can: (permission) => (input.permissions || []).includes(permission),

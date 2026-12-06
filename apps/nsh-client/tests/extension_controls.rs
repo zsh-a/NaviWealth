@@ -175,7 +175,7 @@ fn every_control_type_has_native_bounded_owner_actions_and_read_only_sample() ->
     let script = format!(
         "function settings(api) {{ const view={node}; for(const child of view.children) {{ const saved=api.storage.get(child.control.key); if(saved!==null) child.control.value=saved; }} return {{views:[{{slot:'settings',view}}]}}; }}"
     );
-    let package = json!({"manifest":{"id":"control-values","name":"Control values","version":"1.0.0","api":"1","slots":["settings"]},"script":script,"samples":[{"slot":"settings","inputs":{"today":"2026-12-05","scope":{"type":"settings"},"storage":{}},"expected":{"views":[{"slot":"settings","view":node}]}}]});
+    let package = json!({"manifest":{"id":"control-values","name":"Control values","version":"1.0.0","api":"2","slots":["settings"]},"script":script,"samples":[{"slot":"settings","inputs":{"today":"2026-12-05","scope":{"type":"settings"},"storage":{}},"expected":{"views":[{"slot":"settings","view":node}]}}]});
     pick(&mut app, package.to_string().as_bytes());
     extensions(&mut app)?;
     app.press("Import from file")?;

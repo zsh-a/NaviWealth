@@ -84,7 +84,7 @@ fn label(value: &str, max: usize) -> bool {
     !value.trim().is_empty() && value.chars().count() <= max && !value.chars().any(char::is_control)
 }
 fn timestamp(value: i64) -> bool {
-    value >= 0 && value <= 9_007_199_254_740_991 && jiff::Timestamp::from_millisecond(value).is_ok()
+    (0..=9_007_199_254_740_991).contains(&value) && jiff::Timestamp::from_millisecond(value).is_ok()
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -231,7 +231,8 @@ fn keep_rows<T: DayRow>(rows: &mut Option<Vec<T>>, allowed: bool, range: Option<
         let mut seen = HashSet::new();
         let duplicates = rows
             .iter()
-            .filter_map(|row| (!seen.insert(row.day().to_owned())).then(|| row.day().to_owned()))
+            .filter(|row| !seen.insert(row.day().to_owned()))
+            .map(|row| row.day().to_owned())
             .collect::<HashSet<_>>();
         rows.retain(|row| !duplicates.contains(row.day()));
     }

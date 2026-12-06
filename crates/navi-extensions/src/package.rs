@@ -28,6 +28,8 @@ pub struct Package {
 pub struct Sample {
     pub slot: Slot,
     pub inputs: Inputs,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub event: Option<crate::Interaction>,
     pub expected: Outputs,
 }
 
@@ -125,7 +127,7 @@ impl Package {
             if !self.manifest.slots.contains(&sample.slot) {
                 return Err("sample for undeclared slot".into());
             }
-            if !sample.inputs.scope.matches(sample.slot) {
+            if !sample.inputs.scope.allowed_for(&self.manifest, sample.slot) {
                 return Err("sample scope must match its slot".into());
             }
             validate_inputs(&self.manifest, &sample.inputs)?;
@@ -138,6 +140,22 @@ impl Package {
             sample
                 .expected
                 .check_control_storage(&sample.inputs.storage)?;
+            if let Some(event) = &sample.event {
+                event.check(
+                    &self.manifest,
+                    &self.manifest.permissions,
+                    &sample.inputs,
+                    sample.slot,
+                )?;
+            }
+            if let Some(effect) = &sample.expected.effect {
+                effect.check_context(
+                    &self.manifest,
+                    &self.manifest.permissions,
+                    &sample.inputs,
+                    sample.event.as_ref(),
+                )?;
+            }
         }
         if let Some(spec) = &self.manifest.inputs.health {
             for kind in &spec.series {
@@ -203,19 +221,19 @@ fn validate_inputs(manifest: &Manifest, inputs: &Inputs) -> Result<(), String> {
             .ok_or("sample health series require a declared non-object scope")?;
         health.check_sample(spec)?;
     }
-    if let Some(record) = &inputs.record {
-        if !record.allowed(
+    if let Some(record) = &inputs.record
+        && !record.allowed(
             manifest,
             &inputs.scope,
             &inputs.today,
             &manifest.permissions,
             None,
             &inputs.shared,
-        ) {
-            return Err(
-                "sample selected record does not match its declared scope, kind or date".into(),
-            );
-        }
+        )
+    {
+        return Err(
+            "sample selected record does not match its declared scope, kind or date".into(),
+        );
     }
     if serde_json::to_vec(&inputs.storage)
         .map_err(|e| e.to_string())?
@@ -234,7 +252,7 @@ mod tests {
     #[test]
     fn package_format_roundtrips_and_rejects_unknown_fields_or_permissions() {
         let bundle = br#"{
-            "manifest":{"id":"hello","name":"Hello","version":"1.0.0","api":"1","slots":["today-cards"]},
+            "manifest":{"id":"hello","name":"Hello","version":"1.0.0","api":"2","slots":["today-cards"]},
             "script":"function today() { return {}; }",
             "samples":[{"slot":"today-cards","inputs":{"today":"2026-12-05","storage":{}},"expected":{}}]
         }"#;

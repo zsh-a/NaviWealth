@@ -29,6 +29,9 @@ fn mount_labels(manifest: &navi_extensions::Manifest) -> Vec<&'static str> {
         .iter()
         .map(|slot| slot_label(*slot))
         .collect();
+    if let Some(tab) = manifest.page_tab {
+        labels.push(crate::pages::extensions_page::tab_label(tab));
+    }
     if !manifest.record_kinds.is_empty() || manifest.owner_defined_kinds {
         for label in [
             copy("Record kinds", "记录类型"),
@@ -53,12 +56,9 @@ fn mount_labels(manifest: &navi_extensions::Manifest) -> Vec<&'static str> {
 fn proposal_details(draft: &ExtensionDraft) -> impl IntoElement {
     let manifest = &draft.package.manifest;
     let uses = std::iter::once(copy("Its own private storage", "扩展自有数据空间").to_owned())
-        .chain(
-            manifest
-                .permissions
-                .iter()
-                .map(|permission| crate::pages::extensions_page::permission_description(manifest, *permission)),
-        )
+        .chain(manifest.permissions.iter().map(|permission| {
+            crate::pages::extensions_page::permission_description(manifest, *permission)
+        }))
         .collect::<Vec<_>>();
     let matches = |key: &str| manifest.permissions.iter().any(|p| p.key() == key);
     let mut excludes = vec![copy(
@@ -68,7 +68,8 @@ fn proposal_details(draft: &ExtensionDraft) -> impl IntoElement {
     if !matches("read-finance") {
         excludes.push(copy("Finance transactions", "财务交易"));
     }
-    if !matches("read-health") && !matches("read-health-series") && !matches("read-health-records") {
+    if !matches("read-health") && !matches("read-health-series") && !matches("read-health-records")
+    {
         excludes.push(copy("Garmin sleep / health data", "Garmin 睡眠与健康数据"));
     } else {
         if !matches("read-health-series") {
@@ -78,8 +79,14 @@ fn proposal_details(draft: &ExtensionDraft) -> impl IntoElement {
             excludes.push(copy("Selected meal/body records", "当前餐食与身体记录"));
         }
     }
-    if !matches("read-holdings") {
+    if !matches("read-holdings") && !matches("read-portfolio") {
         excludes.push(copy("Holding values and quantities", "持仓价值与数量"));
+    }
+    if !matches("read-portfolio") {
+        excludes.push(copy(
+            "Full portfolio and account balances",
+            "完整资产与账户余额",
+        ));
     }
     if !matches("import-file") {
         excludes.push(copy("Picked statement files", "所选账单文件"));

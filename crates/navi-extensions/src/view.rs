@@ -22,6 +22,13 @@ pub enum Slot {
 }
 
 impl Slot {
+    pub(crate) const fn allows_actions(self) -> bool {
+        matches!(
+            self,
+            Self::TodayCards | Self::ReviewSections | Self::Settings | Self::ExtensionPage
+        )
+    }
+
     pub const fn entry(self) -> &'static str {
         match self {
             Self::TodayCards => "today",
@@ -58,6 +65,13 @@ pub enum View {
     },
     Text {
         text: String,
+    },
+    /// An explicit owner action dispatched back to the current extension entry.
+    Button {
+        label: String,
+        action: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        payload: Option<serde_json::Value>,
     },
     /// A host-owned edit of one private storage key. No callback or script is
     /// carried by a control; only the validated next primitive value.
@@ -541,6 +555,41 @@ impl View {
         result
     }
 
+    /// Recursively lists stable button identities in the accepted view.
+    /// The app authenticates a press against the current result before dispatch.
+    pub fn button_actions(&self) -> Vec<&str> {
+        fn visit<'a>(node: &'a View, result: &mut Vec<&'a str>) {
+            match node {
+                View::Button { action, .. } => result.push(action),
+                View::Card { children, .. } | View::Stack { children } => {
+                    for child in children {
+                        visit(child, result);
+                    }
+                }
+                _ => {}
+            }
+        }
+        let mut result = Vec::new();
+        visit(self, &mut result);
+        result
+    }
+
+    /// Returns the exact accepted payload for a button identity. The outer
+    /// Option distinguishes an absent action from a button with no payload.
+    pub fn button_payload(&self, action: &str) -> Option<Option<&serde_json::Value>> {
+        match self {
+            Self::Button {
+                action: id,
+                payload,
+                ..
+            } if id == action => Some(payload.as_ref()),
+            Self::Card { children, .. } | Self::Stack { children } => children
+                .iter()
+                .find_map(|child| child.button_payload(action)),
+            _ => None,
+        }
+    }
+
     /// One output may edit each key only once, and only in the extension's
     /// own Settings or dedicated page mount; previews never write.
     pub(crate) fn check_controls(
@@ -593,6 +642,19 @@ impl View {
                     })
                 }
                 View::Text { text: t } => text(t),
+                View::Button {
+                    label,
+                    action,
+                    payload,
+                } => {
+                    if !control_label(label)
+                        || !crate::valid_extension_id(action)
+                        || !crate::effects::valid_action_payload(payload.as_ref())
+                    {
+                        return Err("invalid button label, action identity or payload".into());
+                    }
+                    Ok(())
+                }
                 View::Control { control } => {
                     control.check()?;
                     if let ControlSpec::Chips { options } = &control.spec {

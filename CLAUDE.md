@@ -47,6 +47,13 @@ tests/      headless meal, weight, Garmin, review and backup flows
   `navi-storage` supplies neutral SQLite migrations, snapshots and atomic
   table replacement. The client owns UI, device adapters, the clock, encrypted
   backup orchestration and cross-domain capture/scale transactions.
+- New user-facing features default to independent TypeScript extensions per
+  `docs/architecture/extension-first.md`. Bundled and installed packages share
+  the same SDK. Add Rust code for reusable host capabilities, domain rules,
+  device/system adapters, permission and confirmation boundaries, or essential
+  shell/recovery interactions; do not implement new feature-specific Rust pages
+  when the SDK can express them. The current runtime/SDK and roadmap distinguish
+  implemented contracts from target capabilities.
 - The client is local-only: no Sync, no login, no backend calls. Business
   data lives in SQLite (`rusqlite`, bundled) in the app's private directory;
   NSH KV is a 5 MB preferences store. Only exported backups are
@@ -171,7 +178,8 @@ Use `rg` for exact strings, comments, config literals, and generated-file checks
 | `docs/product/product-scope.md` | Product scope SSOT |
 | `docs/roadmap/roadmap-nsh.md` | Active phases and exit gates |
 | `docs/architecture/personal-local-scope.md` | Personal, local-only scope policy |
-| `docs/architecture/agent-runtime-current.md` | Rust runtime code map and invariants |
+| `docs/architecture/extension-first.md` | Target feature architecture, SDK design and migration acceptance |
+| `docs/architecture/agent-runtime-current.md` | Current Rust runtime code map and invariants |
 | `docs/development/local-development.md` | Local setup and Android debugging |
 | `docs/operations/branch-protection.md` | CI checks and release policy |
 | `tool/asset_catalog/README.md` | Securities catalog pipeline |

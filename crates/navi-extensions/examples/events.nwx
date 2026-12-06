@@ -3,7 +3,7 @@
     "id": "events",
     "name": "通用事件",
     "version": "1.2.0",
-    "api": "1",
+    "api": "2",
     "slots": [],
     "permissions": [
       "write-events",

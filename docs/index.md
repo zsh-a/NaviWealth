@@ -8,11 +8,14 @@ no sync and no account system; local backups only.
 [Personal Local Scope](architecture/personal-local-scope.md) records the
 scope decisions behind the personal, local-only app defined by
 [Product Scope](product/product-scope.md); the [roadmap](roadmap/roadmap-nsh.md)
-owns delivery gates.
+owns delivery gates. [Extension-first Architecture](architecture/extension-first.md)
+owns the target feature architecture, with native domain truth and shared SDK
+for bundled and installed packages.
 
 This documentation uses a docs-as-code structure:
 
-- Architecture ADRs define direction and scope decisions.
+- Architecture ADRs define direction and scope decisions; target architecture
+  documents describe the accepted destination, not current implementation.
 - Product Scope and the roadmap own what is built and in which order.
 - `AGENTS.md` / `CLAUDE.md` is the compact AI-agent operating guide.
 - `llms.txt` is the LLM-friendly public entry point.
@@ -27,6 +30,7 @@ This documentation uses a docs-as-code structure:
 | Work on the NSH client | [`apps/nsh-client/README.md`](../apps/nsh-client/README.md), [Local Development](development/local-development.md) |
 | Work on finance truth | `crates/navi-finance/` (tests are the executable contract) |
 | Work on health truth | `crates/navi-health/` (tests are the executable contract) |
+| Design app extension capabilities or migrate feature ownership | [Extension-first Architecture](architecture/extension-first.md), [Extension Development](../extensions/README.md) |
 | Work on the Rust agent runtime | [Agent Runtime Current Architecture](architecture/agent-runtime-current.md) |
 | Refresh the securities catalog | [`tool/asset_catalog/README.md`](../tool/asset_catalog/README.md) |
 | Plan committed product work | [NSH Roadmap](roadmap/roadmap-nsh.md) |
@@ -39,13 +43,15 @@ crates/navi-finance/       double-entry ledger, holdings, catalog truth
 crates/navi-health/        health models, repositories, nutrition, review and Garmin parsing
 crates/navi-storage/       neutral SQLite migrations, snapshots and table replacement
 crates/navi-assistant/     embedded pi-rust recognition, Agent loop and provider adaptation
+crates/navi-extensions/    manifest, typed effects, QuickJS kernel and package checks
+extensions/               TypeScript feature packages and shared SDK
 third_party/market-data-rs/ market-data SDK (Tencent quotes)
 tool/asset_catalog/        catalog sources, build, validation and publish pipeline
 ```
 
 ## Maintenance Policy
 
-Documents describe the current product and implementation only. When a
-document is superseded, update its active SSOT and remove the obsolete
-document and navigation entry. Retired Flutter-era documents remain reachable
+Documents distinguish accepted target decisions from current implementation
+and unfinished delivery gates. When a document is superseded, update its
+active SSOT and remove the obsolete document and navigation entry. Retired Flutter-era documents remain reachable
 at the `flutter-final` tag.

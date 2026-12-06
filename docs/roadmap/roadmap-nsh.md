@@ -2,13 +2,15 @@
 
 Status: active sequencing SSOT; replaces the previous Now/Next plans.
 
-Last reviewed: 2026-12-05.
+Last reviewed: 2026-12-06.
 
 ## Contract And Baseline
 
 [Product Scope](../product/product-scope.md) owns what is built;
 [Personal Local Scope](../architecture/personal-local-scope.md) owns the
-scope policy. This roadmap owns delivery order and gates.
+scope policy; [Extension-first Architecture](../architecture/extension-first.md)
+owns the target feature/platform design. This roadmap owns delivery order and
+gates.
 
 Flutter (`apps/mobile`) and the Sync v3 backend are retired (2026-11-15); their source is
 archived at the `flutter-final` tag and is not a parity target. The NSH 0.5.0
@@ -766,22 +768,20 @@ still needs investigation.
 The release feature remains off; Linux appearance does not establish Android
 performance or resource bounds.
 
-Current headless verification: the client passes 435 tests with execution
+Headless verification before the API 2 transition: the client passed 435 tests with execution
 off. The feature-enabled full run passed 469 tests; five asynchronous
 readiness, scroll and backup timeout fixtures were aligned and their four
 suites rerun successfully (474 tests covered in total, 4 ignored in each
 configuration). Strict Clippy is clean in both. Finance passes 101 tests,
 assistant 46, and extension contracts now pass 36 with runtime / 16 without
-runtime. The current extension-enabled CI-equivalent run passes 251 tests in
+runtime. The extension-enabled CI-equivalent run at that point passed 251 tests in
 13 suites (3 ignored), including the app's library tests, extension
 integration tests, event mounts and review. The export tests explicitly
 isolate NSH's process-global share fake and exercise the no-share Save dialog
 and shared-file handoffs. Default and feature-enabled strict Clippy pass.
 
-Still open in R4: physical-device spike numbers (the exit gate that would turn
-on execution), other foreground hook types, general script-initiated model
-calls, host computation/draft APIs, non-finance record scopes, and remaining
-data grants.
+The extension-first decision supersedes the original R4 remaining-work list;
+see [R4](#r4--app-extension-platform) for the current sequencing and device gate.
 
 ### R1 — Visual language and shared components
 
@@ -825,54 +825,127 @@ save/Undo/retry guarantees.
 
 ### R4 — App extension platform
 
-Authorized 2026-12-05
-([Product Scope](../product/product-scope.md#extension-platform),
-[Personal Local Scope](../architecture/personal-local-scope.md),
-[runtime boundaries](../architecture/agent-runtime-current.md#app-extensions-and-the-assistant)).
-It starts with a physical-device spike of the embedded JavaScript
-interpreter: binary size, startup and memory, and the time, memory and step
-limits. Then, in order:
+Authorized 2026-12-05; widened to extension-first on 2026-12-06. The
+[Extension-first Architecture](../architecture/extension-first.md) defines the
+complete target, feature ownership and completion conditions. The
+[current runtime](../architecture/agent-runtime-current.md#app-extensions-and-the-assistant)
+records executable contracts. API 2 is the breaking package API; no API 1
+compatibility layer is in scope.
 
-1. The planned `navi-extensions` crate and host API v1: manifest and API
-   version check, capability grants, queries, core facts, computations,
-   drafts, namespaced storage with migrations, foreground hooks, audit and
-   budgets.
-2. First mounts on the API: record kinds, Today quick log and cards, Review
-   sections, with General events moved onto it as the first-party proof.
-3. Contribution types: importers (the WeChat and CMB parsers become
-   first-party importers), fact providers cited by the Review reading,
-   enrichers, suggestion cards and detail sections on records, accounts and
-   holdings.
-4. Views and pages: charts and controls in the view vocabulary, extension
-   pages one level deep.
-5. Composition: per-pair grants to read published facts and record kinds.
-6. Studio and AI: management pages with API compatibility, contract checks,
-   budgets and published facts; assistant-drafted packages behind explicit
-   install.
+#### Development baseline (2026-12-06)
 
-The browser prototype demonstrates steps 1, 3 and 4 with 订阅追踪 and
-建设银行导入. A first native slice exists (2026-12-05): the
-`crates/navi-extensions` crate (manifest, typed inputs and outputs, view
-vocabulary, QuickJS sandbox with time, memory and stack limits, host thread
-that disables an extension after three failures) and, behind the client's
-`extensions` feature, a Today slot fed by 订阅追踪 over a grant-filtered ledger
-snapshot, with grants persisted in `ext_grants`. It runs on the QuickJS that
-NSH's hosts already embed (`quickjs-jit` 0.14.2), so the app links one engine.
-Emulator evidence (Android 16, x86_64, 2026-12-05): the crate's tests pass on
-device, sandbox creation takes about 0.25 ms, a warm run 0.08 ms and about
-105 KB per sandbox, the Today card renders from a seeded ledger and a revoked
-grant keeps it away. The feature stays off until physical-device numbers are
-recorded. Exit: permission, proposal-only-write and per-pair grant
-contracts, failure isolation, contract checks gate enable and update, no replay
-after restart, backup/restore of packages and extension data, and the device
-spike numbers recorded.
+The API 2 kernel, native renderer, package lifecycle, scoped snapshots,
+interactive action/Query/Command execution and explicit tab-provider selection
+are implemented. Bundled `budget-spending` and `asset-overview` packages prove
+period selection, exact native spending and portfolio calculations, budget
+confirmation/Undo, native account/holding navigation and default-page recovery.
+Both are selectable partial page providers, not complete replacements for the
+native Review or Assets feature sets. The other eight source packages have
+migrated to API 2, retaining their existing contributions. General events,
+statement readers/enrichment, paired fact/event grants, assistant tools,
+contract previews and encrypted backup/restore remain part of the baseline.
+
+| Capability family | Implemented on API 2 | Remaining to satisfy the target |
+|---|---|---|
+| UI, navigation and state | Typed native view tree, controls, accepted action IDs/payloads, tab providers, current object navigation, bounded query continuation | TSX authoring, reusable feature layouts, transient state, declared feature routes and multi-step navigation |
+| Query and Command | Grant-filtered snapshots; spending/portfolio effects; native detail and budget draft commands | Broader exact domain queries/computations, paging and provenance, existing domain record commands |
+| Private data | Namespaced JSON, typed event records, versions, backup/export/restore | Arbitrary declared private tables and indexes, bounded queries, atomic schema migration and rollback |
+| Events | Current UI/action/query-result events and import-committed hook | General scoped foreground subscriptions and receipt-bound acceptance |
+| AI and external effects | AI package proposals, read-only extension assistant tools, specific event model review and picked-file readers | General model effects and allowed foreground network/file capability contracts |
+| Services | Pair-granted published facts and selected record kinds | Callable typed, versioned services with dependency resolution |
+| Package management | Manifest/sample checks, install, grants, update, rollback, disable, uninstall, audit and encrypted backup | Integrated authoring/preview/reload diagnostics and new migration/service contracts |
+| Feature migration | Two selectable first-party tab providers and existing contribution packages | Complete default first-party implementations for Assets, Review, Today, Records and existing in-scope feature workflows |
+
+API 2 development evidence: extension contracts passed 44 tests with runtime
+and 23 without it; the client library passed 215 tests with extensions and
+204 without (three ignored in each); 39 focused extension integration cases
+covered page ownership, exact ledger/portfolio results, detail navigation,
+confirmation and Undo, grants, sample previews, imports and restore. Both
+client and extension crate configurations passed strict Clippy. All ten
+TypeScript packages matched their generated `.nwx` installers.
+
+The first native R4 slice (2026-12-05) ran on the QuickJS already embedded in
+NSH's hosts (`quickjs-jit` 0.14.2), so the app links one engine. Emulator
+(Android 16, x86_64) evidence for that slice: crate tests on device, sandbox
+creation about 0.25 ms, warm run 0.08 ms, about 105 KB per sandbox; the Today
+card rendered from the seeded ledger and revocation removed it. These figures
+are not measurements of the final API 2 whole-page runtime on the physical
+phone. The release `extensions` feature stays off until the physical-device
+gate is met. Development can continue behind the flag.
+
+#### Remaining work and dependency gates
+
+These are delivery gates, not an API 1-to-API 2 compatibility plan. Use the
+current API 2 runtime and evolve its capability families as required by real
+feature consumers; each changed contract includes SDK types, checked samples,
+AI authoring description, permissions and integration tests.
+
+1. **Physical-device runtime baseline and release readiness.** Measure the
+   embedded interpreter binary-size delta, startup and warm runs, memory,
+   time/memory/step enforcement, cancellation and resource bounds on the actual
+   Android phone. Exercise whole-page providers and simultaneous scoped
+   contributions, tab/Back transitions, foreground/resume and failure isolation.
+   Record actual measurements and accepted limits; retain the feature gate
+   until these and signed-upgrade and data-retention checks pass. Repeat the
+   affected checks when later capabilities materially change resource cost.
+2. **Complete the feature interaction and domain-capability foundation.** The
+   existing typed view/effect contract gains composable TSX authoring, page and
+   workflow state, bounded navigation and reusable UI primitives. Complete
+   query and command families over the existing finance and health contracts.
+   Expand the two first-party proofs to exercise exact full-period and
+   portfolio data, paging/provenance, multi-step interaction, typed domain
+   drafts, native confirmation and Undo. Exit: a complete Assets feature can
+   be authored on the SDK and used as the normal tab provider without losing
+   in-scope behavior; permission, stale-result, missing-data and cancellation
+   contracts pass. Native recovery remains available.
+3. **Complete private data and foreground events.** Add extension-owned
+   typed tables, schema versions, atomic migration and bounded storage/query
+   semantics. Generalize foreground event subscriptions and receipt-bound
+   suggestion handling. Use General events and importers as consumers;
+   preserve own namespaces, history, retained units, duplicate handling,
+   disable/uninstall/export, backup/restore and rollback semantics. Exit:
+   migration failure cannot replace current data or revision, and event
+   failure/retry cannot replay or duplicate a confirmed business write.
+4. **Migrate the everyday record and health features.** Move Today and Records
+   composition, calendar/filter/timeline presentation, health analysis and
+   permitted finance/health workflows to first-party packages on the same SDK.
+   Move existing statement readers (including WeChat and CMB) toward checked
+   first-party importers, retaining native file/confirmation and recovery
+   paths. Preserve the current product's capture, original record evidence,
+   measurement and missing-data semantics, hardware connections and Undo.
+   Exit: Today and Records can use accepted extension providers for their full
+   product questions; no record kind or pending draft disappears or duplicates.
+5. **Complete composition, AI and Review.** Build versioned typed service
+   declarations and read-only service calls over the existing pair-grant
+   model; add consent-bound, cancellable general AI effects and the allowed
+   foreground network/file capabilities through native transport. Complete the
+   first-party Review provider for finance, health, events, notes, charts and
+   AI reading. Exit: composed figures match complete domain periods, missing
+   dependencies suspend only dependents, and AI/network consent, exact facts,
+   cancellation and data-access limits hold throughout the chain.
+6. **Developer experience and default provider adoption.** Complete extension
+   authoring ergonomics, sample/visual preview and diagnostics, local reload,
+   management and install/update/rollback flows. Adopt complete first-party
+   extensions as normal feature providers only after their feature coverage
+   and device gates pass; keep an independent native default/recovery path.
+   Exit: a representative new feature installs without an APK update when
+   the required host capabilities already exist. Both themes, small phone
+   layouts, large text, resource/lifecycle limits, backup recovery, signed
+   upgrade and on-device interaction acceptance pass.
+
+R4 exits when the
+[architecture completion criteria](../architecture/extension-first.md#completion-criteria)
+are met. A tested capability or partial page provider settles only that
+contract, not the full feature-ownership transition.
 
 ## Operating Rules
 
 - Product Scope decides features; a new feature needs a daily or weekly
   question and, for a new record type, a removal or written reason.
-- Keep domain truth in `navi-finance` / `navi-health`; the UI only presents
-  and confirms. New crates need a current caller.
+- Keep domain truth in `navi-finance` / `navi-health`; new user-facing features
+  default to extensions under [Extension-first Architecture](../architecture/extension-first.md).
+  The native UI owns rendering, confirmation and system/recovery boundaries.
+  New crates need a current caller.
 - Pin NSH 0.8.0 behind local UI adapters (owner-requested upgrade, 2026-12-03).
   Headless/build checks and physical-device acceptance remain separate; the
   upgrade still needs keyboard/Back, BLE, TLS and signed data-retention evidence.

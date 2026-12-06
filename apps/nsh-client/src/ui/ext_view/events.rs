@@ -129,8 +129,11 @@ fn quick_label(kind: &MountedKind) -> String {
 }
 
 pub fn quick_log() -> AnyElement {
-    dynamic(|| {
-        let kinds = extensions::writable_kinds();
+    // Activation of an unrelated feature package must not replace a visible
+    // quick-log button between pointer down and up.
+    let kinds = computed(extensions::writable_kinds);
+    dynamic(move || {
+        let kinds = kinds.get();
         if kinds.is_empty() {
             return view().into_element();
         }

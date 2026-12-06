@@ -127,7 +127,7 @@ fn HealthProjectionProbe() -> impl IntoElement {
 
     let manifest = Manifest::parse(
         r#"{
-        "id":"health-probe","name":"Projection","version":"1","api":"1",
+        "id":"health-probe","name":"Projection","version":"1","api":"2",
         "slots":["today-cards","review-sections","record-details","settings","extension-page"],
         "permissions":["read-health-series","read-health-records","read-finance","write-events"],
         "record_kinds":[{"id":"water","name":"Water","value":{"type":"occurrence"}}],

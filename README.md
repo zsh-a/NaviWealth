@@ -12,7 +12,7 @@
 
 ---
 
-NaviWealth 是一个本地优先的个人应用：复式记账、证券持仓、拍照记餐和 Garmin 身体数据。客户端以 Rust 页面为主，使用 TSX 接入硬件交互，是 [NSH](https://github.com/longbridge/nsh) 应用，业务真相在 `navi-finance` 与 `navi-health` 两个 Rust crate 里。没有账号、没有后端、没有同步——只有设备上的 SQLite 和口令加密的本地备份。
+NaviWealth 是一个本地优先的个人应用：复式记账、证券持仓、拍照记餐和 Garmin 身体数据。客户端以 Rust 页面为主，使用 TSX 接入硬件交互，是 [NSH](https://github.com/longbridge/nsh) 应用，业务真相在 `navi-finance` 与 `navi-health` 两个 Rust crate 里。当前正在向 [Extension-first 架构](docs/architecture/extension-first.md) 演进：功能层采用 TypeScript 扩展，宿主提供原生领域能力和统一确认；扩展执行尚待 Android 真机验收后正式启用。没有账号、没有后端、没有同步——只有设备上的 SQLite 和口令加密的本地备份。
 
 <p align="center">
   <img src="docs/assets/readme/records.png" width="30%" alt="Records 流水">
@@ -30,7 +30,7 @@ NaviWealth 是一个本地优先的个人应用：复式记账、证券持仓、
 
 ## 功能
 
-- **记账**：复式分录（五类账户），支付宝 / 微信 / 招行账单导入，跨币种（CNY / HKD / USD）与余额核对；月度预算尚未实现。
+- **记账**：复式分录（五类账户），支付宝 / 微信 / 招行账单导入，跨币种（CNY / HKD / USD）与余额核对；月度预算。
 - **统一对话**：底部一个入口继续最近的对话，也可随时新建。文字和图片可生成会话内的记录卡片，补充问答、修改和确认保存都在同一处；保存后保留回执，继续聊天。未发送内容、图片和待确认草稿随会话保留。
 - **通用助手**：查询本地记录、保存经确认的跨任务记忆、执行可停止的多步任务。网页搜索可配置自己的 Brave Search 密钥。财务与健康汇总复用领域计算；长对话可整理早期上下文，保留完整原文并支持重启续接。
 - **持仓**：支持买卖 / 分红，移动平均成本与损益，证券目录搜索（A股 / 港股 / 美股 / ETF），腾讯行情，历史价格与净资产趋势。
@@ -78,6 +78,7 @@ Android 调试（含 WSL2 + Windows 模拟器拓扑）见 [Local Development](do
 | 产品范围 | [Product Scope](docs/product/product-scope.md) |
 | 路线图 | [NSH Roadmap](docs/roadmap/roadmap-nsh.md) |
 | 范围决策 | [Personal Local Scope](docs/architecture/personal-local-scope.md) |
+| Extension-first 目标架构 | [Extension-first Architecture](docs/architecture/extension-first.md) |
 | Agent Runtime | [Current Architecture](docs/architecture/agent-runtime-current.md) |
 | 证券目录 | [Catalog Pipeline](tool/asset_catalog/README.md) |
 | 本地开发 | [Local Development](docs/development/local-development.md) |

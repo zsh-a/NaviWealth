@@ -946,7 +946,11 @@ fn validate_extensions(connection: &Connection) -> Result<(), String> {
         }
         let mut permissions = connection.prepare("SELECT DISTINCT permission FROM ext_grants")?;
         for key in permissions.query_map([], |r| r.get::<_, String>(0))? {
-            if serde_json::from_value::<navi_extensions::Permission>(serde_json::Value::String(key?)).is_err() {
+            if serde_json::from_value::<navi_extensions::Permission>(serde_json::Value::String(
+                key?,
+            ))
+            .is_err()
+            {
                 return Err(rusqlite::Error::InvalidQuery);
             }
         }
@@ -1237,7 +1241,7 @@ mod tests {
     #[test]
     fn extension_backup_roundtrip_and_invalid_storage_are_atomic() {
         let source = navi_storage::memory(MIGRATIONS).unwrap();
-        let body = r#"{"manifest":{"id":"plugin","name":"Example","version":"1.0.0","api":"1","slots":["today-cards"]},"script":"function today() { return {}; }"}"#;
+        let body = r#"{"manifest":{"id":"plugin","name":"Example","version":"1.0.0","api":"2","slots":["today-cards"]},"script":"function today() { return {}; }"}"#;
         source
             .execute("INSERT INTO ext_packages VALUES('plugin',?1)", [body])
             .unwrap();
@@ -1383,7 +1387,7 @@ mod tests {
             .execute("UPDATE ext_events SET body=?1", [&body])
             .unwrap();
         // An active manifest cannot give the same kind id a different unit.
-        let manifest = Manifest::parse(r#"{"id":"events","name":"Events","version":"1","api":"1","slots":[],"permissions":["write-events"],"record_kinds":[{"id":"coffee","name":"Coffee","value":{"type":"quantity","unit":"ml","step":1}}]}"#).unwrap();
+        let manifest = Manifest::parse(r#"{"id":"events","name":"Events","version":"1","api":"2","slots":[],"permissions":["write-events"],"record_kinds":[{"id":"coffee","name":"Coffee","value":{"type":"quantity","unit":"ml","step":1}}]}"#).unwrap();
         let package = navi_extensions::Package {
             manifest,
             script: String::new(),
@@ -1440,7 +1444,7 @@ mod tests {
             .unwrap();
 
         let old = navi_storage::memory(&MIGRATIONS[..28]).unwrap();
-        let old_package = r#"{"manifest":{"id":"other","name":"Old extension","version":"1","api":"1","slots":["today-cards"]},"script":"function today() { return {}; }"}"#;
+        let old_package = r#"{"manifest":{"id":"other","name":"Old extension","version":"1","api":"2","slots":["today-cards"]},"script":"function today() { return {}; }"}"#;
         old.execute("INSERT INTO ext_packages VALUES('other',?1)", [old_package])
             .unwrap();
         old.execute("INSERT INTO ext_state VALUES('other',1)", [])
@@ -1516,7 +1520,7 @@ mod tests {
     #[test]
     fn extension_version_backup_roundtrip_and_older_restore_keep_revision_history() {
         let current = navi_storage::memory(MIGRATIONS).unwrap();
-        let v1 = r#"{"manifest":{"id":"plugin","name":"Example","version":"1","api":"1","slots":["today-cards"]},"script":"function today() { return {}; }"}"#;
+        let v1 = r#"{"manifest":{"id":"plugin","name":"Example","version":"1","api":"2","slots":["today-cards"]},"script":"function today() { return {}; }"}"#;
         let v2 = v1.replace("\"version\":\"1\"", "\"version\":\"2\"");
         current
             .execute("INSERT INTO ext_packages VALUES('plugin',?1)", [&v2])
@@ -1723,8 +1727,8 @@ mod tests {
     #[test]
     fn pair_backups_validate_exact_declarations_and_keep_new_namespaces_on_old_restore() {
         let current = navi_storage::memory(MIGRATIONS).unwrap();
-        let provider = r#"{"manifest":{"id":"provider","name":"Provider","version":"1","api":"1","slots":["today-cards"],"permissions":["publish-facts"]},"script":"function today(){return {}}"}"#;
-        let reader = r#"{"manifest":{"id":"reader","name":"Reader","version":"2","api":"1","slots":["today-cards"],"dependencies":[{"provider":"provider","facts":["total"]}]},"script":"function today(){return {}}"}"#;
+        let provider = r#"{"manifest":{"id":"provider","name":"Provider","version":"1","api":"2","slots":["today-cards"],"permissions":["publish-facts"]},"script":"function today(){return {}}"}"#;
+        let reader = r#"{"manifest":{"id":"reader","name":"Reader","version":"2","api":"2","slots":["today-cards"],"dependencies":[{"provider":"provider","facts":["total"]}]},"script":"function today(){return {}}"}"#;
         current
             .execute(
                 "INSERT INTO ext_packages VALUES('provider',?1),('reader',?2)",
@@ -1829,7 +1833,7 @@ mod tests {
         repository::save(&source, &transaction).unwrap();
         let row = super::super::ext_hook_contract::exact_row(&transaction).unwrap();
         let receipt = "a".repeat(32);
-        let package=serde_json::json!({"manifest":{"id":"hook","name":"Hook","version":"1","api":"1","slots":[],"permissions":["read-finance","import-hook"],"inputs":{"transactions_days":90},"import_committed":true},"script":"function importCommitted(input){return {}}","hook_samples":[{"input":{"today":"2026-12-05","receipt_id":receipt,"rows":[row],"transactions":[],"storage":{}},"expected":{}}]}).to_string();
+        let package=serde_json::json!({"manifest":{"id":"hook","name":"Hook","version":"1","api":"2","slots":[],"permissions":["read-finance","import-hook"],"inputs":{"transactions_days":90},"import_committed":true},"script":"function importCommitted(input){return {}}","hook_samples":[{"input":{"today":"2026-12-05","receipt_id":receipt,"rows":[row],"transactions":[],"storage":{}},"expected":{}}]}).to_string();
         source
             .execute("INSERT INTO ext_packages VALUES('hook',?1)", [package])
             .unwrap();

@@ -3,14 +3,16 @@
 //! replace private storage. A later snapshot or lifecycle invalidates the old
 //! result before it becomes visible.
 use super::{
-    activity_changed, audit, clock, disable, get, host, installed, pairs, revision, save_storage,
-    storage, tasks, with_db,
+    activity_changed, audit, clock, disable, effects, get, host, installed, pairs, revision,
+    save_storage, storage, tasks, with_db,
 };
 use crate::{data::ext_inputs, domain::meal::Day};
 use navi_extensions::{
-    ExtError, Fact, Inputs, Outputs, Permission, Scope, SharedInput, Slot, Suggestion, View,
+    Effect, ExtError, Fact, Inputs, Interaction, Outputs, Permission, Scope, SharedInput, Slot,
+    Suggestion, View,
 };
 use nsh_core::prelude::*;
+use serde_json::{Map, Value};
 use std::{
     cell::{Cell, RefCell},
     collections::{HashMap, VecDeque},
@@ -21,6 +23,29 @@ use std::{
 struct RunKey {
     inputs: Inputs,
     grants: Vec<Permission>,
+    native: NativeInputs,
+}
+/// Native query dependencies are independent of the projected JS input.
+/// Retaining Rc snapshots is cheap and catches category-only edits, net-zero
+/// splits, price/FX updates and account state changes before accepting a result.
+#[derive(Clone, Default, PartialEq)]
+struct NativeInputs {
+    ledger: Option<Rc<Vec<navi_finance::journal::Transaction>>>,
+    portfolio: Option<PortfolioInputs>,
+}
+#[derive(Clone, PartialEq)]
+struct PortfolioInputs {
+    accounts: Rc<Vec<navi_finance::account::Account>>,
+    archived: Rc<Vec<navi_finance::account::Account>>,
+    purposes: Rc<
+        std::collections::BTreeMap<
+            navi_finance::account::Account,
+            navi_finance::account::AccountPurpose,
+        >,
+    >,
+    checks: Rc<Vec<navi_finance::repository::BalanceCheck>>,
+    holdings: Rc<navi_finance::holdings::Book>,
+    rates: Rc<Vec<navi_finance::currency::FxRate>>,
 }
 #[derive(Clone)]
 struct Work {
@@ -30,6 +55,7 @@ struct Work {
     lifecycle: (u64, u64),
     ticket: u64,
     mount: Option<MountedSlot>,
+    action: Option<ActionRun>,
 }
 #[derive(Default)]
 struct Queue {
@@ -42,9 +68,20 @@ thread_local! {
     static TICKET: Cell<u64> = const { Cell::new(0) };
 }
 #[derive(Clone, Default, PartialEq)]
-struct Results(Vec<(String, Slot, Scope, Outputs)>);
+struct Results(Vec<(String, Slot, Scope, Accepted)>);
+#[derive(Clone, PartialEq)]
+struct Accepted {
+    ticket: u64,
+    outputs: Outputs,
+    storage: Map<String, Value>,
+}
 fn results() -> Signal<Results> {
     global::<Results>()
+}
+#[derive(Clone, Default, PartialEq)]
+struct QueueState(u64);
+fn queue_changed() {
+    global::<QueueState>().update(|state| state.0 += 1);
 }
 /// One UI owner of a scoped foreground invocation. The owner may survive a
 /// native sheet's exit animation; active() is the requested selection, not
@@ -138,6 +175,90 @@ impl MountedSlot {
     }
 }
 
+/// UI authorization separate from the host-owned Today/Review fact requests.
+/// Each action must still belong to the visible owner throughout its run.
+#[derive(Clone)]
+pub struct ActionOwner(Rc<ActionOwnerState>);
+struct ActionOwnerState {
+    live: Cell<bool>,
+    epoch: Cell<u64>,
+    observed: RefCell<Option<Scope>>,
+    active: Rc<dyn Fn() -> bool>,
+    scope: Rc<dyn Fn() -> Scope>,
+}
+impl ActionOwner {
+    pub fn new(scope: impl Fn() -> Scope + 'static, active: impl Fn() -> bool + 'static) -> Self {
+        Self(Rc::new(ActionOwnerState {
+            live: Cell::new(true),
+            epoch: Cell::new(0),
+            observed: RefCell::new(None),
+            active: Rc::new(active),
+            scope: Rc::new(scope),
+        }))
+    }
+    pub fn watch(&self) {
+        if !self.0.live.get() {
+            return;
+        }
+        let current = (self.0.active)().then(|| (self.0.scope)());
+        if current != *self.0.observed.borrow() {
+            self.0.observed.replace(current);
+            self.0.epoch.set(self.0.epoch.get() + 1);
+        }
+    }
+    pub fn dispose(&self) {
+        self.0.live.set(false);
+    }
+    pub fn visible(&self, scope: &Scope) -> bool {
+        self.0.live.get() && (self.0.active)() && &(self.0.scope)() == scope
+    }
+}
+#[derive(Clone)]
+pub struct ActionTarget {
+    pub owner: ActionOwner,
+    pub id: String,
+    pub slot: Slot,
+    pub scope: Scope,
+    pub ticket: u64,
+    pub action: String,
+}
+#[derive(Clone)]
+struct ActionRun {
+    target: ActionTarget,
+    epoch: u64,
+    storage: Map<String, Value>,
+    payload: Option<Value>,
+}
+impl ActionRun {
+    fn active(&self) -> bool {
+        self.target.owner.0.epoch.get() == self.epoch
+            && self.target.owner.visible(&self.target.scope)
+    }
+}
+
+fn native_inputs(ext: &super::Extension, scope: &Scope) -> NativeInputs {
+    use crate::data::finance;
+    let general = matches!(
+        scope,
+        Scope::Today | Scope::Review { .. } | Scope::Settings | Scope::Page | Scope::Tab { .. }
+    );
+    let portfolio = general && ext.granted.contains(&Permission::ReadPortfolio);
+    let spending = general
+        && ext.granted.contains(&Permission::ReadFinance)
+        && ext.manifest().inputs.transactions_days.is_some();
+    NativeInputs {
+        ledger: (portfolio || spending).then(finance::transactions_snapshot),
+        portfolio: portfolio.then(|| PortfolioInputs {
+            accounts: finance::accounts_snapshot(),
+            archived: finance::archived_accounts(),
+            purposes: finance::purposes_snapshot(),
+            checks: finance::checks_snapshot(),
+            holdings: finance::holdings_snapshot(),
+            rates: finance::rates_snapshot(),
+        }),
+    }
+}
+
 fn next_ticket() -> u64 {
     TICKET.with(|t| {
         let next = t.get() + 1;
@@ -189,6 +310,7 @@ fn request(slot: Slot, scope: Scope, only: Option<&str>, mount: Option<MountedSl
         }
         let key = RunKey {
             inputs,
+            native: native_inputs(&ext, &scope),
             grants: ext.granted,
         };
         untracked(|| enqueue(id, slot, key, mount.clone()));
@@ -226,6 +348,7 @@ fn enqueue(id: String, slot: Slot, key: RunKey, mount: Option<MountedSlot>) {
             lifecycle: revision(&id),
             ticket: next_ticket(),
             mount,
+            action: None,
         };
         q.latest.insert(identity, work.clone());
         q.pending.retain(|w| w.id != id || w.slot != slot);
@@ -234,11 +357,13 @@ fn enqueue(id: String, slot: Slot, key: RunKey, mount: Option<MountedSlot>) {
     });
     if changed {
         results().update(|r| r.0.retain(|(owner, s, _, _)| owner != &id || *s != slot));
+        queue_changed();
         dispatch(&id);
     }
 }
 fn valid(work: &Work) -> bool {
-    revision(&work.id) == work.lifecycle
+    work.action.as_ref().is_none_or(ActionRun::active)
+        && revision(&work.id) == work.lifecycle
         && work
             .mount
             .as_ref()
@@ -254,7 +379,9 @@ fn valid(work: &Work) -> bool {
         })
 }
 fn matches_current(ext: &super::Extension, work: &Work) -> bool {
-    if ext.granted != work.key.grants {
+    if ext.granted != work.key.grants
+        || native_inputs(ext, &work.key.inputs.scope) != work.key.native
+    {
         return false;
     }
     let Some(shared) = pairs::snapshot(ext.manifest(), &work.key.inputs.scope) else {
@@ -264,6 +391,129 @@ fn matches_current(ext: &super::Extension, work: &Work) -> bool {
     inputs.shared = shared;
     inputs == work.key.inputs
 }
+/// Buttons are bound to the accepted result and the exact currently visible
+/// owner, not a caller-supplied script/entry. A second tap cannot replay it.
+pub fn run_action(target: &ActionTarget) -> Result<(), String> {
+    untracked(|| {
+        let stale = || {
+            crate::i18n::catalog::copy(
+                "This extension view has changed. Open its current view and try again.",
+                "扩展页面已变更，请打开当前页面后重试。",
+            )
+            .to_owned()
+        };
+        if !target.owner.visible(&target.scope)
+            || accepted_ticket(&target.id, target.slot, &target.scope) != Some(target.ticket)
+        {
+            return Err(stale());
+        }
+        let (accepted, payload) = results()
+            .with(|r| {
+                r.0.iter()
+                    .find(|(owner, slot, scope, accepted)| {
+                        owner == &target.id
+                            && *slot == target.slot
+                            && scope == &target.scope
+                            && accepted.ticket == target.ticket
+                    })
+                    .and_then(|(_, _, _, accepted)| {
+                        // The caller carries only action ID and ticket. The
+                        // accepted tree is the sole source of its payload.
+                        let payload = accepted
+                            .outputs
+                            .views
+                            .iter()
+                            .find_map(|v| v.view.button_payload(&target.action))?;
+                        Some((accepted.clone(), payload.cloned()))
+                    })
+            })
+            .ok_or_else(stale)?;
+        let current = storage(&target.id)?;
+        if current != accepted.storage {
+            refresh_scope(&target.id, target.slot);
+            return Err(stale());
+        }
+        let work = QUEUE
+            .with(|q| {
+                let mut q = q.borrow_mut();
+                let identity = (target.id.clone(), target.slot);
+                let mut work = q.latest.get(&identity)?.clone();
+                work.ticket = next_ticket();
+                work.action = Some(ActionRun {
+                    target: target.clone(),
+                    epoch: target.owner.0.epoch.get(),
+                    storage: current,
+                    payload,
+                });
+                q.latest.insert(identity, work.clone());
+                q.pending.push_back(work.clone());
+                Some(work)
+            })
+            .ok_or_else(stale)?;
+        // Keep the previous view visible while dispatching, but its old
+        // ticket is no longer accepted by the button or control handlers.
+        queue_changed();
+        dispatch(&work.id);
+        Ok(())
+    })
+}
+
+fn refresh_scope(id: &str, slot: Slot) {
+    let previous = QUEUE.with(|q| q.borrow().latest.get(&(id.to_owned(), slot)).cloned());
+    if let Some(previous) = previous {
+        suspend_slot(id, slot);
+        if previous
+            .mount
+            .as_ref()
+            .is_none_or(|mount| mount.matches(&previous.key.inputs.scope))
+        {
+            request(slot, previous.key.inputs.scope, Some(id), previous.mount);
+        }
+    }
+}
+
+fn still_current(work: &Work) -> bool {
+    QUEUE.with(|q| {
+        q.borrow()
+            .latest
+            .get(&(work.id.clone(), work.slot))
+            .is_some_and(|latest| latest.ticket == work.ticket)
+    })
+}
+
+fn restore_action_view(work: &Work) {
+    let Some(action) = &work.action else { return };
+    // A newer render or disposed page owns its own lifecycle. Never revive
+    // an old mount. On a still-current owner, a failed/cancelled action may
+    // return to its previously accepted render without rerunning the script.
+    if !still_current(work) {
+        return;
+    }
+    let mut previous = work.clone();
+    previous.ticket = action.target.ticket;
+    previous.action = None;
+    if revision(&work.id) == work.lifecycle
+        && previous
+            .mount
+            .as_ref()
+            .is_none_or(|mount| mount.matches(&work.key.inputs.scope))
+        && untracked(|| {
+            get(&work.id).is_some_and(|ext| ext.enabled && ext.ready && matches_current(&ext, work))
+        })
+        && storage(&work.id).is_ok_and(|current| current == action.storage)
+    {
+        QUEUE.with(|q| {
+            q.borrow_mut()
+                .latest
+                .insert((work.id.clone(), work.slot), previous)
+        });
+    } else {
+        refresh_scope(&work.id, work.slot);
+    }
+}
+
+const MAX_QUERY_ROUNDS: usize = 4;
+
 fn dispatch(id: &str) {
     let next = QUEUE.with(|q| {
         let mut q = q.borrow_mut();
@@ -279,16 +529,27 @@ fn dispatch(id: &str) {
         return;
     };
     if !valid(&work) {
+        restore_action_view(&work);
         finish(&work);
         return;
     }
     let Ok(private) = storage(id) else {
         audit(id, "storage-failed");
+        restore_action_view(&work);
         finish(&work);
         return;
     };
+    if work
+        .action
+        .as_ref()
+        .is_some_and(|action| action.storage != private)
+    {
+        restore_action_view(&work);
+        finish(&work);
+        return;
+    }
     let mut inputs = work.key.inputs.clone();
-    inputs.storage = private;
+    inputs.storage = private.clone();
     let shared_grants = untracked(|| {
         get(id)
             .map(|ext| {
@@ -300,46 +561,222 @@ fn dispatch(id: &str) {
             })
             .unwrap_or_default()
     });
-    let reply = host().run_scoped(
-        id,
-        work.slot.entry(),
-        inputs,
-        &work.key.grants,
-        &shared_grants,
-    );
     tasks::spawn_app(async move {
-        let reply = reply.await;
-        if valid(&work) {
+        let mut event = work.action.as_ref().map(|action| Interaction::Action {
+            id: action.target.action.clone(),
+            payload: action.payload.clone(),
+        });
+        let mut reads = 0;
+        let mut failure = None;
+        let mut applied = false;
+        let mut audited = false;
+        // Every step is freshly sandboxed. Query storage is staged only in
+        // memory; a cancelled, failed or superseded chain commits nothing.
+        loop {
+            if !valid(&work) {
+                break;
+            }
+            let reply = if let Some(event) = event.take() {
+                host().run_interaction(
+                    &work.id,
+                    work.slot.entry(),
+                    inputs.clone(),
+                    &work.key.grants,
+                    &shared_grants,
+                    event,
+                )
+            } else {
+                host().run_scoped(
+                    &work.id,
+                    work.slot.entry(),
+                    inputs.clone(),
+                    &work.key.grants,
+                    &shared_grants,
+                )
+            }
+            .await;
+            if !valid(&work) {
+                break;
+            }
+            if !storage(&work.id).is_ok_and(|current| current == private) {
+                failure = Some("storage-failed");
+                break;
+            }
             match reply {
-                Some(Ok(outputs)) => {
-                    let persisted = outputs
-                        .storage
-                        .as_ref()
-                        .is_none_or(|value| save_storage(&work.id, value).is_ok());
-                    if persisted {
-                        results().update(|r| {
-                            r.0.retain(|(id, s, _, _)| id != &work.id || *s != work.slot);
-                            r.0.push((
-                                work.id.clone(),
-                                work.slot,
-                                work.key.inputs.scope.clone(),
-                                outputs,
-                            ));
-                        });
-                        audit(&work.id, "ran");
-                    } else {
-                        audit(&work.id, "storage-failed");
+                Some(Ok(mut outputs)) => {
+                    if let Some(storage) = outputs.storage.take() {
+                        inputs.storage = storage;
+                    }
+                    match outputs.effect.take() {
+                        Some(Effect::Query { id, query }) => {
+                            if reads >= MAX_QUERY_ROUNDS {
+                                failure = Some("effect-limit");
+                                break;
+                            }
+                            reads += 1;
+                            match effects::query(&query) {
+                                Ok(value) => {
+                                    event = Some(Interaction::QueryResult {
+                                        id,
+                                        query: query.kind(),
+                                        value,
+                                    })
+                                }
+                                Err(_) => {
+                                    failure = Some("effect-failed");
+                                    break;
+                                }
+                            }
+                        }
+                        Some(Effect::Command { command }) => {
+                            if work.action.is_none() || reads != 0 || inputs.storage != private {
+                                failure = Some("effect-failed");
+                                break;
+                            }
+                            match effects::command(&work.id, &command) {
+                                Ok(()) => {
+                                    // A command can navigate to another native
+                                    // page. Keep the previous UI on a command-only result.
+                                    if outputs.views.is_empty() {
+                                        outputs = results()
+                                            .with_untracked(|r| {
+                                                r.0.iter()
+                                                    .find(|(id, slot, _, _)| {
+                                                        id == &work.id && *slot == work.slot
+                                                    })
+                                                    .map(|(_, _, _, accepted)| {
+                                                        accepted.outputs.clone()
+                                                    })
+                                            })
+                                            .unwrap_or_default();
+                                    }
+                                    accept(&work, outputs, private.clone());
+                                    applied = true;
+                                }
+                                Err(_) => failure = Some("effect-failed"),
+                            }
+                            break;
+                        }
+                        None => {
+                            let changed = inputs.storage != private;
+                            let saved = if changed && work.action.is_some() {
+                                save_action_storage(&work.id, &private, &inputs.storage).map(|()| {
+                                    audited = true;
+                                })
+                            } else if changed {
+                                save_storage(&work.id, &inputs.storage)
+                            } else {
+                                Ok(())
+                            };
+                            if saved.is_ok() {
+                                accept(&work, outputs, inputs.storage.clone());
+                                if changed && work.action.is_some() {
+                                    for slot in [
+                                        Slot::TodayCards,
+                                        Slot::TodaySuggestions,
+                                        Slot::ReviewSections,
+                                        Slot::AccountDetails,
+                                        Slot::HoldingDetails,
+                                        Slot::RecordDetails,
+                                        Slot::Settings,
+                                        Slot::ExtensionPage,
+                                    ] {
+                                        if slot != work.slot {
+                                            refresh_scope(&work.id, slot);
+                                        }
+                                    }
+                                }
+                                applied = true;
+                            } else {
+                                failure = Some("storage-failed");
+                            }
+                            break;
+                        }
                     }
                 }
                 Some(Err(ExtError::Disabled)) => {
                     let _ = disable(&work.id);
-                    audit(&work.id, "runtime-disabled");
+                    failure = Some("runtime-disabled");
+                    break;
                 }
-                Some(Err(ExtError::DependencyUnavailable)) => {}
-                _ => audit(&work.id, "run-failed"),
+                Some(Err(ExtError::DependencyUnavailable)) => break,
+                _ => {
+                    failure = Some("run-failed");
+                    break;
+                }
             }
         }
+        if applied && !audited {
+            audit(
+                &work.id,
+                if work.action.is_some() {
+                    "action-ran"
+                } else {
+                    "ran"
+                },
+            );
+        } else if !applied {
+            if let Some(error) = failure {
+                audit(&work.id, error);
+                if work.action.as_ref().is_some_and(ActionRun::active) {
+                    crate::ui::toast::show_toast(
+                        crate::i18n::catalog::copy(
+                            "Could not complete the extension action.",
+                            "未能完成扩展操作。",
+                        ),
+                        None,
+                    );
+                }
+            }
+            restore_action_view(&work);
+        }
         finish(&work);
+    });
+}
+
+fn save_action_storage(
+    id: &str,
+    expected: &Map<String, Value>,
+    storage: &Map<String, Value>,
+) -> Result<(), String> {
+    use rusqlite::OptionalExtension;
+    let body = serde_json::to_string(storage).map_err(|error| error.to_string())?;
+    super::db::with(|connection| -> Result<(), String> {
+        let tx = connection.unchecked_transaction().map_err(|error| error.to_string())?;
+        let kept: Option<String> = tx.query_row("SELECT body FROM ext_storage WHERE ext=?1", [id], |row| row.get(0)).optional().map_err(|error| error.to_string())?;
+        let prior: Map<String, Value> = kept.map(|body| serde_json::from_str(&body)).transpose().map_err(|error| error.to_string())?.unwrap_or_default();
+        if &prior != expected {
+            return Err("extension storage changed".into());
+        }
+        tx.execute("INSERT INTO ext_storage VALUES(?1,?2) ON CONFLICT(ext) DO UPDATE SET body=excluded.body", rusqlite::params![id, body]).map_err(|error| error.to_string())?;
+        super::append_audit(&tx, id, "action-ran").map_err(|error| error.to_string())?;
+        tx.commit().map_err(|error| error.to_string())
+    }).ok_or_else(|| "database unavailable".to_owned())?
+}
+
+fn accept(work: &Work, outputs: Outputs, storage: Map<String, Value>) {
+    if !still_current(work) {
+        return;
+    }
+    let mut latest = work.clone();
+    latest.action = None;
+    QUEUE.with(|q| {
+        q.borrow_mut()
+            .latest
+            .insert((work.id.clone(), work.slot), latest)
+    });
+    results().update(|r| {
+        r.0.retain(|(id, s, _, _)| id != &work.id || *s != work.slot);
+        r.0.push((
+            work.id.clone(),
+            work.slot,
+            work.key.inputs.scope.clone(),
+            Accepted {
+                ticket: work.ticket,
+                outputs,
+                storage,
+            },
+        ));
     });
 }
 fn finish(work: &Work) {
@@ -350,22 +787,79 @@ fn finish(work: &Work) {
         }
     });
     dispatch(&work.id);
+    queue_changed();
     activity_changed();
 }
 
 /// The currently accepted scoped result identity, used by host controls.
 pub fn accepted_ticket(id: &str, slot: Slot, scope: &Scope) -> Option<u64> {
+    global::<QueueState>().with(|_| ());
     let work = QUEUE.with(|q| q.borrow().latest.get(&(id.to_owned(), slot)).cloned())?;
     if &work.key.inputs.scope != scope
         || !valid(&work)
         || !results().with(|r| {
-            r.0.iter()
-                .any(|(owner, s, context, _)| owner == id && *s == slot && context == scope)
+            r.0.iter().any(|(owner, s, context, accepted)| {
+                owner == id && *s == slot && context == scope && accepted.ticket == work.ticket
+            })
         })
     {
         return None;
     }
     Some(work.ticket)
+}
+/// Full pages and settings disclose their own request state. An action in
+/// flight retains its last accepted view; loading/error here refers to a
+/// page that has no accepted result yet.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum PageStatus {
+    Loading,
+    Failed,
+}
+pub fn page_status(id: &str, slot: Slot, scope: &Scope) -> Option<PageStatus> {
+    global::<QueueState>().with(|_| ());
+    let ext = get(id)?;
+    if !matches!(slot, Slot::ExtensionPage | Slot::Settings)
+        || !ext.enabled
+        || !ext.ready
+        || !ext.manifest().slots.contains(&slot)
+        || pairs::snapshot(ext.manifest(), scope).is_none()
+    {
+        return None;
+    }
+    if results().with(|r| {
+        r.0.iter()
+            .any(|(owner, s, context, _)| owner == id && *s == slot && context == scope)
+    }) {
+        return None;
+    }
+    let work = QUEUE.with(|q| q.borrow().latest.get(&(id.to_owned(), slot)).cloned());
+    let Some(work) = work.filter(|work| &work.key.inputs.scope == scope && valid(work)) else {
+        return Some(PageStatus::Loading);
+    };
+    let pending = QUEUE.with(|q| {
+        let q = q.borrow();
+        q.running.get(id) == Some(&work.ticket)
+            || q.pending.iter().any(|queued| queued.ticket == work.ticket)
+    });
+    Some(if pending {
+        PageStatus::Loading
+    } else {
+        PageStatus::Failed
+    })
+}
+
+pub fn retry_page(id: &str, slot: Slot, scope: &Scope) -> Result<(), String> {
+    untracked(|| {
+        if page_status(id, slot, scope) != Some(PageStatus::Failed) {
+            return Err(crate::i18n::catalog::copy(
+                "This extension page has changed.",
+                "扩展页面已变更。",
+            )
+            .into());
+        }
+        refresh_scope(id, slot);
+        Ok(())
+    })
 }
 pub fn storage_changed(id: &str) {
     let mut contexts = QUEUE.with(|q| {
@@ -416,13 +910,14 @@ pub(super) fn published_facts_checked(
         work.key.inputs != inputs
             || work.key.grants != ext.granted
             || revision(id) != work.lifecycle
+            || work.key.native != native_inputs(&ext, scope)
     }) {
         return None;
     }
     results().with(|r| {
         r.0.iter()
             .find(|(owner, s, context, _)| owner == id && *s == slot && context == scope)
-            .map(|(_, _, _, out)| out.facts.clone())
+            .map(|(_, _, _, accepted)| accepted.outputs.facts.clone())
     })
 }
 fn visible(ext: &super::Extension, slot: Slot, scope: &Scope) -> bool {
@@ -455,7 +950,8 @@ pub fn scoped_views(slot: Slot, scope: &Scope, only: Option<&str>) -> Vec<(Strin
                 .find(|(owner, s, context, _)| owner == id && *s == slot && context == scope)
                 .into_iter()
                 .flat_map(|(_, _, _, out)| {
-                    out.views
+                    out.outputs
+                        .views
                         .iter()
                         .map(|v| (id.clone(), name.clone(), v.view.clone()))
                 })
@@ -481,7 +977,7 @@ fn facts_for(scope: Option<&Scope>) -> Vec<(String, String, Fact)> {
                     && (slot == Slot::TodayCards || scope.is_none_or(|wanted| wanted == context))
                     && visible(&ext, slot, context)
             }) {
-                for f in &out.facts {
+                for f in &out.outputs.facts {
                     own.retain(|old| old.id != f.id);
                     own.push(f.clone());
                 }
@@ -568,7 +1064,8 @@ pub fn suggestions() -> Vec<(String, String, Suggestion)> {
                 .find(|(owner, s, _, _)| owner == id && *s == Slot::TodaySuggestions)
                 .into_iter()
                 .flat_map(|(_, _, _, o)| {
-                    o.suggestions
+                    o.outputs
+                        .suggestions
                         .iter()
                         .filter(|s| !dismissed.contains(&(id.clone(), s.key.clone())))
                         .map(|s| (id.clone(), name.clone(), s.clone()))
@@ -610,8 +1107,8 @@ mod tests {
     fn GuardProbe() -> impl IntoElement {
         super::super::db::open().unwrap();
         reset();
-        let provider=Package::parse(br#"{"manifest":{"id":"provider","name":"Provider","version":"1","api":"1","slots":[],"permissions":["write-events"],"record_kinds":[{"id":"water","name":"Water","value":{"type":"occurrence"}}]},"script":""}"#).unwrap();
-        let reader=Package::parse(br#"{"manifest":{"id":"reader","name":"Reader","version":"1","api":"1","slots":["today-cards"],"dependencies":[{"provider":"provider","record_kinds":["water"],"events_days":1}]},"script":"function today(){return {}}"}"#).unwrap();
+        let provider=Package::parse(br#"{"manifest":{"id":"provider","name":"Provider","version":"1","api":"2","slots":[],"permissions":["write-events"],"record_kinds":[{"id":"water","name":"Water","value":{"type":"occurrence"}}]},"script":""}"#).unwrap();
+        let reader=Package::parse(br#"{"manifest":{"id":"reader","name":"Reader","version":"1","api":"2","slots":["today-cards"],"dependencies":[{"provider":"provider","record_kinds":["water"],"events_days":1}]},"script":"function today(){return {}}"}"#).unwrap();
         let dep = reader.manifest.dependencies[0].clone();
         let extension = |package: Package| super::super::Extension {
             granted: package.manifest.permissions.clone(),
@@ -633,10 +1130,12 @@ mod tests {
             key: RunKey {
                 inputs,
                 grants: Vec::new(),
+                native: NativeInputs::default(),
             },
             lifecycle: revision("reader"),
             ticket: next_ticket(),
             mount: None,
+            action: None,
         };
         QUEUE.with(|q| {
             q.borrow_mut()
@@ -689,7 +1188,7 @@ mod tests {
         let active = signal(true);
         let scope = signal(Scope::Settings);
         spawn(async move {
-            let package = Package::parse(br#"{"manifest":{"id":"mount-probe","name":"Mount probe","version":"1","api":"1","slots":["settings"]},"script":"function settings(){return {views:[{slot:'settings',view:{type:'text',text:'Accepted result'}}],storage:{kept:true}};}"}"#).unwrap();
+            let package = Package::parse(br#"{"manifest":{"id":"mount-probe","name":"Mount probe","version":"1","api":"2","slots":["settings"]},"script":"function settings(){return {views:[{slot:'settings',view:{type:'text',text:'Accepted result'}}],storage:{kept:true}};}"}"#).unwrap();
             super::super::activate(package.clone()).await.unwrap();
             super::super::registry().set(super::super::Registry(vec![super::super::Extension {
                 package: Rc::new(package),
@@ -740,6 +1239,239 @@ mod tests {
             status.set("Mounted scope lifecycle checked");
         });
         text(move || status.get())
+    }
+
+    #[component]
+    fn ActionProbe() -> impl IntoElement {
+        super::super::db::open().unwrap();
+        reset();
+        tasks::mark_root();
+        let status = signal("Waiting");
+        let visible = signal(true);
+        spawn(async move {
+            let package = Package::parse(br#"{
+                "manifest":{"id":"action-probe","name":"Action probe","version":"1","api":"2","slots":["today-cards","settings"],"permissions":["read-finance"],"inputs":{"transactions_days":7}},
+                "script":"function today(api) { const event=api.event; const button={slot:'today-cards',view:{type:'button',label:'Increment',action:'increment',payload:{amount:1}}}; const loop={slot:'today-cards',view:{type:'button',label:'Loop',action:'loop'}}; const sum={slot:'today-cards',view:{type:'button',label:'Sum',action:'sum'}}; const count=api.storage.get('count')||0; if (event?.type==='action' && event.id==='increment') return {views:[button,loop,sum],storage:{count:count+event.payload.amount}}; if (event?.type==='action' && ['sum','loop'].includes(event.id)) return {storage:{count:count+1},effect:{type:'query',id:event.id,query:{type:'spending',from:api.today,to:api.today}}}; if (event?.type==='query-result' && event.query==='spending' && event.id==='loop') return {storage:{count:count+1},effect:{type:'query',id:'loop',query:{type:'spending',from:api.today,to:api.today}}}; if (event?.type==='query-result' && event.query==='spending' && event.id==='sum') return {views:[button,loop,sum,{slot:'today-cards',view:{type:'text',text:'Sum '+event.value.total_minor}}]}; return {views:[button,loop,sum]}; } function settings(api) { return {storage:{count:99},effect:{type:'query',id:'loop',query:{type:'spending',from:api.today,to:api.today}}}; }"}
+            "#).unwrap();
+            super::super::activate(package.clone()).await.unwrap();
+            super::super::registry().set(super::super::Registry(vec![super::super::Extension {
+                granted: package.manifest.permissions.clone(),
+                package: Rc::new(package),
+                enabled: true,
+                ready: true,
+                check_failed: false,
+            }]));
+            request_slot(Slot::TodayCards, Scope::Today, None);
+            settled("action-probe").await;
+            let owner = ActionOwner::new(|| Scope::Today, move || visible.get());
+            owner.watch();
+            let target = |action: &str| ActionTarget {
+                owner: owner.clone(),
+                id: "action-probe".into(),
+                slot: Slot::TodayCards,
+                scope: Scope::Today,
+                ticket: accepted_ticket("action-probe", Slot::TodayCards, &Scope::Today).unwrap(),
+                action: action.into(),
+            };
+            let hidden = target("increment");
+            run_action(&hidden).unwrap();
+            assert!(
+                run_action(&hidden).is_err(),
+                "pending action owns a new ticket"
+            );
+            // Disappear and reappear before the worker settles: the visible
+            // epoch changed even though the exact Today scope is back.
+            visible.set(false);
+            owner.watch();
+            visible.set(true);
+            owner.watch();
+            settled("action-probe").await;
+            assert!(storage("action-probe").unwrap().is_empty());
+            let first = target("increment");
+            run_action(&first).unwrap();
+            settled("action-probe").await;
+            assert_eq!(storage("action-probe").unwrap()["count"], 1);
+            assert!(
+                run_action(&first).is_err(),
+                "an accepted action consumes its old ticket"
+            );
+            assert!(run_action(&target("not-rendered")).is_err());
+            // The query stages a private update, then returns a terminal view
+            // without a storage payload. It commits the staged update once.
+            run_action(&target("sum")).unwrap();
+            settled("action-probe").await;
+            assert_eq!(storage("action-probe").unwrap()["count"], 2);
+            assert!(
+                scoped_views(Slot::TodayCards, &Scope::Today, None)
+                    .iter()
+                    .any(|(_, _, v)| matches!(v, View::Text { text } if text == "Sum 0"))
+            );
+            // A query loop over the chain budget cannot commit staged storage.
+            let retry = target("loop");
+            run_action(&retry).unwrap();
+            settled("action-probe").await;
+            assert_eq!(storage("action-probe").unwrap()["count"], 2);
+            assert!(
+                super::super::recent("action-probe")
+                    .iter()
+                    .any(|(_, event)| event == "effect-limit")
+            );
+            assert!(accepted_ticket("action-probe", Slot::TodayCards, &Scope::Today).is_some());
+            // An external storage change invalidates this exact accepted
+            // result rather than letting a script act on a surprising value.
+            let stale = target("increment");
+            save_storage(
+                "action-probe",
+                &serde_json::from_value(serde_json::json!({"count":7})).unwrap(),
+            )
+            .unwrap();
+            assert!(run_action(&stale).is_err());
+            settled("action-probe").await;
+            assert_eq!(storage("action-probe").unwrap()["count"], 7);
+            // No automatic replay on an initial failed page chain. Its
+            // failure remains visible and an explicit retry uses a fresh ticket.
+            let page = MountedSlot::new(|| Scope::Settings, || true);
+            page.refresh(Slot::Settings, Some("action-probe"));
+            settled("action-probe").await;
+            assert_eq!(storage("action-probe").unwrap()["count"], 7);
+            assert!(
+                page_status("action-probe", Slot::Settings, &Scope::Settings)
+                    == Some(PageStatus::Failed)
+            );
+            let failed = QUEUE.with(|q| {
+                q.borrow()
+                    .latest
+                    .get(&("action-probe".into(), Slot::Settings))
+                    .unwrap()
+                    .ticket
+            });
+            page.refresh(Slot::Settings, Some("action-probe"));
+            assert_eq!(
+                QUEUE.with(|q| q
+                    .borrow()
+                    .latest
+                    .get(&("action-probe".into(), Slot::Settings))
+                    .unwrap()
+                    .ticket),
+                failed
+            );
+            retry_page("action-probe", Slot::Settings, &Scope::Settings).unwrap();
+            assert!(
+                QUEUE.with(|q| q
+                    .borrow()
+                    .latest
+                    .get(&("action-probe".into(), Slot::Settings))
+                    .unwrap()
+                    .ticket)
+                    > failed
+            );
+            settled("action-probe").await;
+            assert!(
+                page_status("action-probe", Slot::Settings, &Scope::Settings)
+                    == Some(PageStatus::Failed)
+            );
+            assert_eq!(storage("action-probe").unwrap()["count"], 7);
+            page.dispose();
+            status.set("Action tickets and effect chain checked");
+        });
+        text(move || status.get())
+    }
+
+    #[component]
+    fn NativeFreshnessProbe() -> impl IntoElement {
+        use crate::data::finance;
+        use navi_finance::{
+            account::{Account, defaults},
+            journal::{self, Entry, Source},
+        };
+        super::super::db::open().unwrap();
+        reset();
+        finance::load().unwrap();
+        let package = Package::parse(br#"{"manifest":{"id":"native-freshness","name":"Native freshness","version":"1","api":"2","slots":["extension-page"],"permissions":["read-finance","read-portfolio"],"inputs":{"transactions_days":7}},"script":"function page(){return {}}"}"#).unwrap();
+        let ext = super::super::Extension {
+            granted: package.manifest.permissions.clone(),
+            package: Rc::new(package),
+            enabled: true,
+            ready: true,
+            check_failed: false,
+        };
+        super::super::registry().set(super::super::Registry(vec![ext.clone()]));
+        let cash = Account::parse("资产:Freshness test cash").unwrap();
+        let entry = || Entry {
+            id: "freshness-category".into(),
+            at: clock::today().0.at(12, 0, 0, 0),
+            payee: "Shop".into(),
+            note: String::new(),
+            source: Source::Manual,
+        };
+        let spend =
+            |category| journal::spend(entry(), &cash, &defaults::expense(category), 500).unwrap();
+        finance::save(spend("餐饮")).unwrap();
+        let latest = || {
+            let scope = Scope::Page;
+            let key = RunKey {
+                inputs: ext_inputs::build(ext.manifest(), &ext.granted, scope.clone()),
+                grants: ext.granted.clone(),
+                native: native_inputs(&ext, &scope),
+            };
+            let work = Work {
+                id: "native-freshness".into(),
+                slot: Slot::ExtensionPage,
+                key,
+                lifecycle: revision("native-freshness"),
+                ticket: next_ticket(),
+                mount: None,
+                action: None,
+            };
+            QUEUE.with(|q| {
+                q.borrow_mut()
+                    .latest
+                    .insert((work.id.clone(), work.slot), work.clone())
+            });
+            work
+        };
+        let spending = latest();
+        assert!(valid(&spending));
+        finance::save(spend("购物")).unwrap();
+        // The compact CNY snapshot has the same amount, merchant and cash
+        // account. The native ledger nevertheless changed its category.
+        assert_eq!(
+            spending.key.inputs,
+            ext_inputs::build(ext.manifest(), &ext.granted, Scope::Page)
+        );
+        assert!(!valid(&spending));
+        let portfolio = latest();
+        assert!(valid(&portfolio));
+        finance::create_account(Account::parse("资产:Freshness new account").unwrap()).unwrap();
+        assert_eq!(
+            portfolio.key.inputs,
+            ext_inputs::build(ext.manifest(), &ext.granted, Scope::Page)
+        );
+        assert!(!valid(&portfolio));
+        let portfolio = latest();
+        assert!(valid(&portfolio));
+        finance::set_account_archived(&cash, true).unwrap();
+        assert_eq!(
+            portfolio.key.inputs,
+            ext_inputs::build(ext.manifest(), &ext.granted, Scope::Page)
+        );
+        assert!(!valid(&portfolio));
+        text("Native effect snapshots invalidate stale results")
+    }
+
+    #[test]
+    fn native_query_freshness_tracks_data_omitted_from_compact_inputs() {
+        let mut app =
+            Headless::start(EngineConfig::new(Root::of::<NativeFreshnessProbe>())).unwrap();
+        app.wait_for("Native effect snapshots invalidate stale results")
+            .unwrap();
+    }
+
+    #[test]
+    fn actions_require_current_lease_and_stage_bounded_effects() {
+        let mut app = Headless::start(EngineConfig::new(Root::of::<ActionProbe>())).unwrap();
+        app.wait_for("Action tickets and effect chain checked")
+            .unwrap();
     }
 
     #[test]

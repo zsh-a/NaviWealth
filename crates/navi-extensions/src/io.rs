@@ -83,6 +83,9 @@ pub enum Scope {
     },
     Settings,
     Page,
+    Tab {
+        tab: crate::PageTab,
+    },
 }
 impl Scope {
     pub fn matches(&self, slot: Slot) -> bool {
@@ -101,8 +104,15 @@ impl Scope {
                     Slot::RecordDetails
                 )
                 | (Self::Settings, Slot::Settings)
-                | (Self::Page, Slot::ExtensionPage)
+                | (Self::Page | Self::Tab { .. }, Slot::ExtensionPage)
         )
+    }
+    pub(crate) fn allowed_for(&self, manifest: &Manifest, slot: Slot) -> bool {
+        self.matches(slot)
+            && match self {
+                Self::Tab { tab } => manifest.page_tab == Some(*tab),
+                _ => true,
+            }
     }
     pub fn is_nonfinance_record(&self) -> bool {
         matches!(
@@ -113,7 +123,7 @@ impl Scope {
     pub fn allows_health_series(&self) -> bool {
         matches!(
             self,
-            Self::Today | Self::Review { .. } | Self::Settings | Self::Page
+            Self::Today | Self::Review { .. } | Self::Settings | Self::Page | Self::Tab { .. }
         )
     }
     #[cfg(feature = "runtime")]
@@ -272,6 +282,9 @@ pub struct Outputs {
     /// refreshes and never identify another extension's suggestion.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub suggestions: Vec<Suggestion>,
+    /// One inert, typed host request. Only the current app mount can execute it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effect: Option<crate::Effect>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -298,12 +311,21 @@ impl Outputs {
         }
         let mut budget = crate::view::MAX_VIEW_ELEMENTS;
         let mut control_keys = std::collections::BTreeSet::new();
+        let mut button_actions = std::collections::BTreeSet::new();
         for v in &out.views {
             if v.slot != slot || !manifest.slots.contains(&v.slot) {
                 return Err(format!("view outside current slot {:?}", v.slot));
             }
             v.view.check_with_budget(&mut budget)?;
             v.view.check_controls(slot, &mut control_keys)?;
+            for action in v.view.button_actions() {
+                if !slot.allows_actions() {
+                    return Err("buttons require an interactive contribution".into());
+                }
+                if !button_actions.insert(action) {
+                    return Err("duplicate button action".into());
+                }
+            }
         }
         if !out.facts.is_empty() && !matches!(slot, Slot::TodayCards | Slot::ReviewSections) {
             return Err(
@@ -360,6 +382,12 @@ impl Outputs {
             .is_some_and(|s| storage_len(s) > MAX_STORAGE)
         {
             return Err("storage over 64 KB".into());
+        }
+        if let Some(effect) = &out.effect {
+            effect.check_permission(manifest, granted)?;
+            if matches!(effect, crate::Effect::Command { .. }) && out.storage.is_some() {
+                return Err("a host command cannot also replace storage".into());
+            }
         }
         Ok(out)
     }

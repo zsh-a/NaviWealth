@@ -19,6 +19,7 @@ use super::{clock, db, tasks};
 mod assistant_tool;
 pub use assistant_tool::RegisteredTools;
 mod controls;
+mod effects;
 mod enrich;
 mod event_review;
 pub use enrich::{EnrichmentCard, apply_enrichment, enrich_available, enrich_row};
@@ -30,6 +31,7 @@ mod export;
 pub use export::{Delivered, ExportMode, export};
 mod pairs;
 mod runtime;
+pub mod tab_provider;
 mod versions;
 pub use controls::{ControlTarget, set_control};
 pub use event_review::{event_review_snapshot, review_event};
@@ -41,12 +43,13 @@ pub use events::{
     writable_kinds,
 };
 pub use pairs::{
-    dependencies_available, incoming as incoming_pairs, outgoing as outgoing_pairs,
+    PairDecision, dependencies_available, incoming as incoming_pairs, outgoing as outgoing_pairs,
     set_pair_granted,
 };
 pub use runtime::{
-    MountedSlot, accepted_ticket, dismiss_suggestion, facts, facts_for_period, request_slot,
-    review_pending, scoped_views, suggestions,
+    ActionOwner, ActionTarget, MountedSlot, PageStatus, accepted_ticket, dismiss_suggestion, facts,
+    facts_for_period, page_status, request_slot, retry_page, review_pending, run_action,
+    scoped_views, suggestions,
 };
 use runtime::{clear, forget_inputs};
 pub use versions::{
@@ -127,6 +130,8 @@ pub fn default_install_grant(permission: Permission) -> bool {
             | Permission::EnrichStatement
             | Permission::ReadHealthSeries
             | Permission::ReadHealthRecords
+            | Permission::ProposeBudget
+            | Permission::ReadPortfolio
     )
 }
 

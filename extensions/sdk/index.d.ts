@@ -1,4 +1,4 @@
-/** NaviWealth extension API v1. Types mirror the Rust host's validated wire contract.
+/** NaviWealth extension API v2. Types mirror the Rust host's validated wire contract.
  * No browser, Node, NSH application runtime or writable host handles are provided.
  */
 declare namespace NaviExtension {
@@ -17,7 +17,9 @@ declare namespace NaviExtension {
     | "model-calls"
     | "import-hook"
     | "enrich-statement"
-    | "assistant-tools";
+    | "assistant-tools"
+    | "propose-budget"
+    | "read-portfolio";
   type Slot =
     | "today-cards"
     | "today-suggestions"
@@ -27,8 +29,10 @@ declare namespace NaviExtension {
     | "record-details"
     | "settings"
     | "extension-page";
+  type PageTab = "today" | "records" | "assets" | "review";
   type Scope =
     | { type: "today" | "settings" | "page" }
+    | { type: "tab"; tab: PageTab }
     | { type: "review"; from: string; to: string }
     | { type: "account" | "record" | "holding" | "meal"; id?: string }
     | { type: "body" | "garmin"; day?: string }
@@ -36,6 +40,7 @@ declare namespace NaviExtension {
   /** Samples supply the complete mount identity; the API redacts it when unreadable. */
   type InputScope =
     | { type: "today" | "settings" | "page" }
+    | { type: "tab"; tab: PageTab }
     | { type: "review"; from: string; to: string }
     | { type: "account" | "record" | "holding" | "meal"; id: string }
     | { type: "body" | "garmin"; day: string }
@@ -140,10 +145,74 @@ declare namespace NaviExtension {
     value: number;
     unit?: FactUnit;
   }
+  /** A foreground turn: an exact owner-selected action or a host query result.
+   * An initial render has no event. Query replies are delivered to the same entry.
+   */
+  type Interaction =
+    | { type: "action"; id: string; payload?: Json }
+    | { type: "query-result"; id: string; query: QueryKind; value: Json };
+  type QueryKind = "spending" | "portfolio";
+  type Query =
+    | { type: "spending"; from: string; to: string }
+    | { type: "portfolio" };
+  type Command =
+    | { type: "budget"; monthly_minor: string | null }
+    | { type: "open-account"; id: string }
+    | { type: "open-holding"; id: string };
+  /** Requests executed by the host after permission and scope validation.
+   * A budget draft requires a direct owner action and ordinary confirmation.
+   */
+  type Effect =
+    | { type: "query"; id: string; query: Query }
+    | { type: "command"; command: Command };
+  /** Exact ledger-derived CNY net expense totals, including signed refunds.
+   * from/to are inclusive civil dates. The total and category_count include all
+   * categories; the host returns at most 64 categories in descending net-spending order.
+   */
+  type SpendingSummary = {
+    currency: "CNY";
+    from: string;
+    to: string;
+    total_minor: string;
+    category_count: number;
+    categories: { name: string; minor: string }[];
+  };
+  /** The host values the complete portfolio in CNY on a dated basis. Missing
+   * currencies are excluded from the CNY aggregate, but native account/holding
+   * amounts remain available. The lists are bounded; counts are complete. */
+  type PortfolioSummary = {
+    day: string;
+    currency: "CNY";
+    net_minor: string;
+    assets_minor: string;
+    debt_minor: string;
+    missing_currencies: string[];
+    accounts: {
+      id: string;
+      name: string;
+      currency: string;
+      balance_minor: string;
+      kind: "asset" | "liability";
+    }[];
+    holdings: {
+      id: string;
+      name: string;
+      currency: string;
+      quantity_scaled: string;
+      cost_minor: string;
+      value_minor: string;
+      quote_day: string | null;
+      price_scaled: string | null;
+      basis: "quote" | "cost";
+    }[];
+    account_count: number;
+    holding_count: number;
+  };
   interface API {
-    readonly version: "1";
+    readonly version: "2";
     readonly today: string;
     readonly scope: Readonly<Scope>;
+    readonly event: Readonly<Interaction> | null;
     can(permission: Permission): boolean;
     readonly query: {
       transactions(): Readonly<Txn>[];
@@ -202,6 +271,7 @@ declare namespace NaviExtension {
     | { type: "list"; items: { title: string; sub?: string; value: string }[] }
     | { type: "text"; text: string }
     | { type: "control"; control: Control }
+    | { type: "button"; label: string; action: string; payload?: Json }
     | {
         type: "bars";
         items: { label: string; value: number; max: number; display: string }[];
@@ -255,6 +325,7 @@ declare namespace NaviExtension {
     facts?: Fact[];
     storage?: Storage;
     suggestions?: Suggestion[];
+    effect?: Effect;
   }
   interface ImportFile {
     name: string;
@@ -334,8 +405,10 @@ declare namespace NaviExtension {
     id: string;
     name: string;
     version: string;
-    api: "1";
+    api: "2";
     slots: Slot[];
+    /** Optional full tab page provider. The owner selects it explicitly. */
+    page_tab?: PageTab;
     inputs?: {
       transactions_days?: number;
       events_days?: number;
@@ -377,7 +450,7 @@ declare namespace NaviExtension {
     }[];
     storage: Storage;
   }
-  type Sample = { slot: Slot; inputs: Inputs; expected: Output };
+  type Sample = { slot: Slot; inputs: Inputs; event?: Interaction; expected: Output };
   interface PackageData {
     manifest: Manifest;
     samples?: Sample[];

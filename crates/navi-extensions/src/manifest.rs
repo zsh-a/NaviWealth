@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use crate::{RecordKind, view::Slot};
 
 /// The host API version this crate implements.
-pub const API_VERSION: &str = "1";
+pub const API_VERSION: &str = "2";
 
 /// Storage namespaces have the same identity contract as installed manifests.
 pub fn valid_extension_id(id: &str) -> bool {
@@ -23,6 +23,10 @@ pub fn valid_extension_id(id: &str) -> bool {
 pub enum Permission {
     /// Read CNY transactions (date-bounded, read-only snapshot).
     ReadFinance,
+    /// Propose a monthly CNY spending budget through the normal review.
+    ProposeBudget,
+    /// Read the owner's current portfolio and open its native object details.
+    ReadPortfolio,
     /// Publish facts the Review reading may cite.
     PublishFacts,
     /// Add a record declared by this extension, only on the owner's action.
@@ -51,6 +55,8 @@ impl Permission {
     pub const fn key(self) -> &'static str {
         match self {
             Self::ReadFinance => "read-finance",
+            Self::ProposeBudget => "propose-budget",
+            Self::ReadPortfolio => "read-portfolio",
             Self::PublishFacts => "publish-facts",
             Self::WriteEvents => "write-events",
             Self::ReadHealth => "read-health",
@@ -159,6 +165,16 @@ impl Dependency {
     }
 }
 
+/// One of the stable shell tabs that can be owned by a selected extension.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum PageTab {
+    Today,
+    Records,
+    Assets,
+    Review,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Manifest {
@@ -167,6 +183,9 @@ pub struct Manifest {
     pub version: String,
     pub api: String,
     pub slots: Vec<Slot>,
+    /// Optional claim to own this tab when explicitly selected by the owner.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub page_tab: Option<PageTab>,
     #[serde(default)]
     pub inputs: InputSpec,
     #[serde(default)]
@@ -246,6 +265,11 @@ impl Manifest {
         {
             return Err(ManifestError::Invalid(
                 "an extension contributes to at least one slot".into(),
+            ));
+        }
+        if m.page_tab.is_some() && !m.slots.contains(&Slot::ExtensionPage) {
+            return Err(ManifestError::Invalid(
+                "page_tab requires an extension-page slot".into(),
             ));
         }
         if m.importer.is_some() != m.permissions.contains(&Permission::ImportFile) {
@@ -419,7 +443,7 @@ impl Manifest {
 mod tests {
     use super::*;
 
-    const OK: &str = r#"{"id":"subs","name":"订阅追踪","version":"1.0.0","api":"1","slots":["today-cards"],
+    const OK: &str = r#"{"id":"subs","name":"订阅追踪","version":"1.0.0","api":"2","slots":["today-cards"],
         "inputs":{"transactions_days":90},"permissions":["read-finance","publish-facts"]}"#;
 
     #[test]
@@ -432,7 +456,7 @@ mod tests {
     #[test]
     fn dependency_declarations_are_exact_bounded_and_acyclic() {
         let parse = |id: &str, provider: &str, days: u16| {
-            Manifest::parse(&serde_json::json!({"id":id,"name":"Reader","version":"1","api":"1","slots":["today-cards"],"dependencies":[{"provider":provider,"record_kinds":["coffee"],"events_days":days}]}).to_string())
+            Manifest::parse(&serde_json::json!({"id":id,"name":"Reader","version":"1","api":"2","slots":["today-cards"],"dependencies":[{"provider":provider,"record_kinds":["coffee"],"events_days":days}]}).to_string())
         };
         assert!(parse("a", "a", 1).is_err());
         assert!(parse("a", "b", 0).is_err());
@@ -455,7 +479,7 @@ mod tests {
     #[test]
     fn rejects_other_api_versions_unknown_fields_and_missing_permissions() {
         assert!(matches!(
-            Manifest::parse(&OK.replace(r#""api":"1""#, r#""api":"2""#)),
+            Manifest::parse(&OK.replace(r#""api":"2""#, r#""api":"1""#)),
             Err(ManifestError::Incompatible { .. })
         ));
         assert!(Manifest::parse(&OK.replace(r#""slots""#, r#""shell":true,"slots""#)).is_err());
@@ -487,7 +511,7 @@ mod tests {
             ))
             .is_err()
         );
-        let empty = r#"{"id":"tracking","name":"Tracking","version":"1.0","api":"1","slots":[],"permissions":["write-events"],"owner_defined_kinds":true}"#;
+        let empty = r#"{"id":"tracking","name":"Tracking","version":"1.0","api":"2","slots":[],"permissions":["write-events"],"owner_defined_kinds":true}"#;
         assert!(Manifest::parse(empty).is_ok());
         assert!(Manifest::parse(&empty.replace("\"write-events\"", "")).is_err());
     }

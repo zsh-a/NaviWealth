@@ -6,7 +6,9 @@ use super::{
     get, host, invalidate, pairs, persist_enabled, registry, revise, revision, with_db,
 };
 use crate::data::clock;
-use navi_extensions::{CheckedPackage, Dependency, Manifest, Outputs, Package, Permission, examples};
+use navi_extensions::{
+    CheckedPackage, Dependency, Manifest, Outputs, Package, Permission, examples,
+};
 use nsh_core::prelude::*;
 use rusqlite::{OptionalExtension, params};
 use std::rc::Rc;
@@ -92,9 +94,9 @@ impl Prepared {
             .iter()
             .copied()
             .filter(|p| {
-                self.previous
-                    .as_ref()
-                    .is_none_or(|old| !retains_grant(&old.package.manifest, &self.package().manifest, *p))
+                self.previous.as_ref().is_none_or(|old| {
+                    !retains_grant(&old.package.manifest, &self.package().manifest, *p)
+                })
             })
             .collect()
     }

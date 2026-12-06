@@ -46,6 +46,9 @@ fn mounted(target: &ControlTarget) -> bool {
         | (Slot::ExtensionPage, Scope::Page, Some(Route::ExtensionPage(active))) => {
             active == &target.id
         }
+        (Slot::ExtensionPage, Scope::Tab { tab }, _) => {
+            super::tab_provider::active(*tab, &target.id)
+        }
         _ => false,
     }
 }

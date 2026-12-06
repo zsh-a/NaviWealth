@@ -4,9 +4,12 @@ Status: active native-runtime implementation reference.
 
 ## Document Contract
 
-Owns the runtime boundaries used by NaviWealth: recognition and the general
-assistant share pinned pi-rust through `crates/navi-assistant`. Source and
-contract tests are authoritative for exact APIs. The former Agent Runtime
+Owns the implemented runtime boundaries used by NaviWealth: recognition and
+the general assistant share pinned pi-rust through `crates/navi-assistant`;
+app extensions run in the separate bounded QuickJS kernel. The
+[Extension-first Architecture](extension-first.md) owns the target architecture
+and feature ownership. Source and contract tests are authoritative for exact
+current APIs. The former Agent Runtime
 submodule and its protocol/client crates have been retired.
 
 ## Unified Conversation (2026-11-28)
@@ -174,31 +177,82 @@ never silently borrows provider credentials from the process environment.
 
 ## App Extensions and the Assistant
 
-Authorized by the owner on 2026-12-05. Extensions extend
+Authorized on 2026-12-05; extension-first direction authorized 2026-12-06. Extensions extend
 the app, not pi-rust. [Product Scope](../product/product-scope.md#extension-platform)
-owns what they may do; this section owns how they meet the assistant runtime.
+owns what they may do; [Extension-first Architecture](extension-first.md) owns
+the target design. This section records the current executable contracts.
 
 The native slice remains behind the client's physical-device `extensions`
 gate. A local `.nwx` file is a UTF-8 JSON object with `manifest`, `script`
 and optional `samples` / `import_samples` / `hook_samples` /
 `enrichment_samples` / `tool_samples`. The manifest declares host API
-`"1"`, identity, version, slots, permissions and optional typed `record_kinds`
-and statement `importer`. A package with only record kinds may declare an
+`"2"`, identity, version, slots, permissions, optional `page_tab`, typed
+`record_kinds` and statement `importer`. A package with only record kinds may declare an
 empty script. Record kinds own their native
 Today, Records and Review mounts without needing a scripted renderer.
-The sample contracts contain a slot, an input snapshot and the exact typed
-expected outputs. The host checks all declared entry points and contracts
-against package data before showing an install review and on every enable.
+The sample contracts contain a slot, an input snapshot, optional interaction
+event and the exact typed expected outputs. The host checks all declared entry
+points and contracts against package data before install review and on every
+enable.
 Installing is a separate owner action that commits the package and grants
 together. No live snapshot is supplied during review.
 
 First-party extensions are authored in independent TypeScript packages under
-[`extensions/`](../../extensions/README.md). They use the shared API v1
+[`extensions/`](../../extensions/README.md). They use the shared API v2
 declarations and NSH's pinned native TypeScript compiler; `.nwx` is the
 generated installer, not editable source. Built-ins use those same generated
 packages. The native NSH application bundle and its runtime globals are not
 part of the extension sandbox. CI checks that every committed installer is
 current; Rust builds do not require TypeScript tooling.
+
+### Extension-first page and interaction contract (API 2)
+
+The shell retains Today, Records, Assets, Review, Settings, the conversation
+and recovery. A bundled or installed package declares `page_tab` for one of
+those four tabs together with `extension-page`. Selecting it is a device-local
+presentation preference, changed only through the owner's extension management
+or the default-page action on the tab. The same `page` entry receives
+`Scope::Tab { tab }` instead of `Scope::Page`. The kernel checks the declaration
+against the exact scope. A provider that becomes disabled, uninstalled or
+unavailable cannot block the native page. A covering page or hidden tab ends
+the current mount lease.
+
+In API 2 script handlers receive `api.event`: null for rendering,
+`{type:"action",id,payload?}` for an actual accepted button, or
+`{type:"query-result",id,query,value}` for a typed host reply. The optional
+button payload is bounded and comes from the accepted tree, never the caller.
+Each script turn still runs in a fresh bounded sandbox. Button IDs are validated unique across the
+accepted tree; install previews are inert. The app binds every tap to the
+current provider, scope, lease, grants, package revision and accepted output
+ticket. It serializes work per extension and discards superseded effects and
+results. An interaction can return at most one effect at each turn; at most
+four query rounds are allowed, and intermediate private storage does not become
+visible before the accepted terminal output.
+
+Effects form a typed Query/Command bus. The runtime schedules both uniformly;
+new capabilities do not introduce another callback or execution lifecycle.
+`spending` returns complete signed CNY spending total and at most 64 largest
+category sums from `navi-finance`, full category count, exact integer strings,
+within the declared transaction window and current Review interval. `portfolio`
+requires `read-portfolio` (default-off), returns native current-day valuation,
+missing conversion currencies and bounded native-currency account/holding detail
+with full counts and explicit cost fallback. `open-account` and `open-holding`
+commands require a direct owner action and validate the live object identity.
+The `budget` command requires `propose-budget` (default-off). The
+budget command creates the ordinary editable budget card and its local
+conversation atomically, without a model request or a business commit. The
+existing Confirm and save and Undo remain authoritative. Effects never replay
+on restore/restart; the general snapshot path remains a cheap read path, not a
+parallel compatibility runtime.
+
+The bundled `budget-spending` TypeScript package demonstrates query results,
+period changes and budget proposals on an extension page or selected Review tab;
+`asset-overview` demonstrates native portfolio valuation and payload-bound detail
+navigation on the selected Assets tab. Both native pages remain available.
+The two packages are partial alternative providers, not yet full replacements.
+Further feature migrations and missing capabilities follow the
+[Extension-first Architecture](extension-first.md); delivery is tracked in
+[roadmap R4](../roadmap/roadmap-nsh.md#r4--app-extension-platform).
 
 ### Scoped foreground contributions
 
@@ -226,7 +280,7 @@ write it. Outputs never replace business records. A Review fact is scoped to
 its selected period; existing Today facts remain valid general facts. Each
 mounted view names its provider. When an extension declares a full page, a
 host navigation action opens it from a contribution, with Back returning.
-The full page cannot open a second extension page. Today suggestions use a
+The current full-page navigation opens one extension page at a time. Today suggestions use a
 typed `key`, `title` and `subtitle` result, independent of view nodes. The
 host dismisses an exact result key on the owner's action rather than letting
 scripts write dismissal state. Subscription tracker v1.2 identifies repeated
@@ -368,8 +422,8 @@ Four levels, 24 children or list/bar entries per node, 160 characters per
 ordinary string, 16 per dot column label, and 192 combined nodes and entries
 across all output views bound rendering cost. Unknown node types or fields,
 inconsistent ranges and counts fail contract review and runtime validation.
-No node has callbacks, markup, links, arbitrary colors or native element
-code. Settings and the one-level extension page additionally accept a
+No node has executable callbacks, markup, links, arbitrary colors or native
+element code. A button carries a stable action ID handled by the kernel. Settings and the one-level extension page additionally accept a
 `control` node with a unique bounded storage key, label, primitive current
 value and typed specification: chips with one to eight choices, an integer
 stepper, toggle, civil date with minimum/maximum, or bounded single-line text.

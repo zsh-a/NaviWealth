@@ -22,6 +22,7 @@ pub(super) struct Mount {
     pub slot: Slot,
     pub scope: Scope,
     pub ticket: u64,
+    pub action_owner: Option<crate::data::extensions::ActionOwner>,
 }
 
 fn commit(target: &ControlTarget, next: ControlValue, error: Signal<Option<String>>) {

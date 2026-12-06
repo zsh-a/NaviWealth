@@ -15,7 +15,7 @@ fn pick_package(app: &mut Headless, id: &str, name: &str, views: Vec<Value>) -> 
         "function today(api) {{ return {{views:{views}}}; }}",
         views = serde_json::to_string(&views).unwrap()
     );
-    let package = json!({"manifest":{"id":id,"name":name,"version":"1.0.0","api":"1","slots":["today-cards"]},"script":script});
+    let package = json!({"manifest":{"id":id,"name":name,"version":"1.0.0","api":"2","slots":["today-cards"]},"script":script});
     pick_bytes(app, package.to_string().into_bytes())
 }
 

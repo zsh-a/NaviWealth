@@ -275,7 +275,7 @@ fn published_fact_tool_reads_today_publications_not_the_selected_review_period()
     let mut entries = model.account();
     entries.extend(pasta_today());
     let (mut app, _) = start_in(Some(dir.path()), entries, None);
-    let package = json!({"manifest":{"id":"scope-facts","name":"Scope fact fixture","version":"1.0.0","api":"1","slots":["today-cards","review-sections"],"permissions":["publish-facts","assistant-tools"],"tools":[{"id":"summary","label":"Summary","description":"Fixture summary"}]},
+    let package = json!({"manifest":{"id":"scope-facts","name":"Scope fact fixture","version":"1.0.0","api":"2","slots":["today-cards","review-sections"],"permissions":["publish-facts","assistant-tools"],"tools":[{"id":"summary","label":"Summary","description":"Fixture summary"}]},
         "script":"function today(){return {views:[{slot:'today-cards',view:{type:'text',text:'Today publication'}}],facts:[{id:'total',label:'Today fixture',value:10,unit:'count'}]};} function review(){return {views:[{slot:'review-sections',view:{type:'text',text:'Review publication'}}],facts:[{id:'total',label:'Review fixture',value:999,unit:'count'}]};} function assistantTool(api,id){return {text:'Synthetic fixture',facts:[]};}",
         "tool_samples":[{"tool_id":"summary","inputs":{"today":"2026-12-05","scope":{"type":"today"},"storage":{}},"expected":{"text":"Synthetic fixture","facts":[]}}]});
     install(
@@ -322,7 +322,7 @@ fn published_fact_tool_reads_today_publications_not_the_selected_review_period()
 #[test]
 fn ai_authored_tool_preview_is_inert_until_review_and_separate_grant() -> Result<(), String> {
     let package = json!({
-        "manifest":{"id":"fixture-tool","name":"Fixture tool","version":"1.0.0","api":"1","slots":[],
+        "manifest":{"id":"fixture-tool","name":"Fixture tool","version":"1.0.0","api":"2","slots":[],
             "permissions":["assistant-tools"],"tools":[{"id":"summary","label":"Sample summary","description":"Read the synthetic fixture value"}]},
         "script":"function assistantTool(api,id){return {text:'Synthetic sample only',facts:[{id:'fixture',label:'Fixture value',value:42,unit:'count'}]};}",
         "tool_samples":[{"tool_id":"summary","inputs":{"today":"2026-12-05","scope":{"type":"today"},"storage":{}},"expected":{"text":"Synthetic sample only","facts":[{"id":"fixture","label":"Fixture value","value":42,"unit":"count"}]}}]

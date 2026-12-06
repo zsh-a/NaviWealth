@@ -2,13 +2,15 @@
 
 Status: active product SSOT for the NSH client.
 
-Last reviewed: 2026-12-05.
+Last reviewed: 2026-12-06.
 
 ## Document Contract
 
 Owns what the NSH client is for, which features exist, and which are
 deliberately absent. [Personal Local Scope](../architecture/personal-local-scope.md)
-records the scope decisions; the [roadmap](../roadmap/roadmap-nsh.md) owns delivery order.
+records the scope decisions; [Extension-first Architecture](../architecture/extension-first.md)
+owns the target feature architecture; the [roadmap](../roadmap/roadmap-nsh.md)
+owns delivery order.
 The retired Flutter client's feature inventory is not a parity target.
 
 ## Promise
@@ -37,10 +39,14 @@ whether the owner uses a feature every day or every week.
 6. Business data stays on the device. Encrypted backup files go only to a
    location the owner configures, including their own WebDAV folder; there is
    no NaviWealth account, server backup or record sync.
-7. Extensions add content only inside the four tabs, their record details,
-   the conversation and Settings. They never add a tab, replace a core screen
-   or write business data except through the ordinary confirmation. The owner
-   authorized the [Extension Platform](#extension-platform) on 2026-12-05.
+7. New user-facing features use extensions by default, with first-party and
+   owner-installed packages using the same SDK. Native code owns the four
+   semantic tabs, shared conversation, extension management, recovery,
+   confirmation, domain invariants and system capabilities. An owner-selected
+   extension may provide the entire content of a tab, with the native page
+   always available. Extensions never write core business data except through
+   ordinary confirmation. The owner authorized the
+   [extension-first direction](../architecture/extension-first.md) on 2026-12-06.
 
 ## Tabs
 
@@ -51,9 +57,8 @@ whether the owner uses a feature every day or every week.
 | Assets | What do I own? | Accounts and balances, holdings with quantity, cost and market value, net worth and its trend |
 | Review | How did this week / month go? | Spending by category vs the previous period (optional budget planned), net worth and holdings change, average intake and macros, weight trend, Garmin averages including daily energy expenditure, one line of the owner's own notes |
 
-Enabled extensions may add record kinds, Today quick logging and cards, Review
-sections and record-detail actions inside these tabs; the tab set and each
-tab's question stay fixed.
+Enabled extensions may contribute to a tab or provide its whole content after
+an explicit owner selection; the tab set and each tab's question stay fixed.
 
 ## Interaction Model
 
@@ -248,32 +253,40 @@ Implementation and provider boundaries are defined in
 
 ### Extension Platform
 
-Authorized by the owner on 2026-12-05. A browser prototype (V5, 2026-12-05)
-demonstrates the flows; native delivery is phased as tracked in the roadmap. It lets the owner add their
-own record kinds, analyses and AI helpers without growing the core domains.
+Authorized on 2026-12-05 and widened to extension-first on 2026-12-06.
+Most user-facing features are to be implemented through extensions, including
+bundled features using the same SDK as owner-installed and AI-authored
+packages. [Extension-first Architecture](../architecture/extension-first.md)
+owns the complete target design. The
+[current runtime](../architecture/agent-runtime-current.md#app-extensions-and-the-assistant)
+and [SDK](../../extensions/sdk/index.d.ts) define what is executable today;
+the [roadmap](../roadmap/roadmap-nsh.md#r4--app-extension-platform) tracks
+remaining features and capabilities. Rust domain crates retain the ledger,
+holdings, health calculations and validation; native services own device
+connectivity, credentials, storage, model transport and backup.
 
-- **Boundary (widened by owner decision 2026-12-05).** Extensions contribute
+- **Boundary (widened by owner decision 2026-12-06).** Extensions contribute
   inside the four tabs at declared points: record kinds (Records timeline and
   filter, Today's list, capture drafts); Today quick logging, cards and
   suggestion cards; Review sections and facts the Review reading may cite;
   sections and actions on record, account and holding details; statement
   importers; enrichment suggestions on drafts and import rows; assistant tools;
   a Settings page; and the extension's own full pages, opened from its
-  contributions, one level deep with Back returning. They never add a tab,
-  replace or restyle a core screen, or put their content into another
-  extension's contribution.
-- **Host API (v1).** A versioned API is the only way an extension touches the
-  app; every call is checked against that extension's grants. It offers
-  date-bounded read-only queries over records, transactions, holdings, health
-  series and events; the core's ledger-bound facts (value, calculation,
-  provenance); host-run computations (aggregation, period comparison,
-  co-occurrence with minimum samples) so numbers agree with the core; drafts
-  that pass domain validation and the ordinary Confirm and save; namespaced
-  storage with typed tables and migrations; foreground hooks (page opened,
-  record confirmed, import committed, period closed, the last evaluated when
-  the app is next opened) whose output is suggestions or drafts; model calls;
-  and allowlisted network. The manifest declares the API version; an
-  incompatible extension is disabled with an explanation.
+  contributions. They may register a primary page for one semantic tab; the
+  owner chooses it from extension management and may restore the default page
+  directly from that tab. Disabled, removed or unavailable providers fall back
+  to the native tab. They never add a main tab, alter shell chrome or claim
+  another extension's private contribution.
+- **Host API.** Extensions use the versioned, grant-checked API rather than
+  core internals. API 2 is a breaking package contract; API 1 packages are not
+  accepted. Current support includes scoped read snapshots, interactive typed
+  Query/Command effects and private JSON storage. The first effects query
+  exact CNY spending and current portfolio valuation, open native account or
+  holding details, and create a budget review draft. The target platform also
+  permits broader domain queries and draft commands, structured private
+  tables and migrations, general foreground events, service composition,
+  model effects and allowlisted network effects. These are capability goals,
+  not claims of current runtime support.
 - **Contribution types.** Importers parse a file the owner picked into the
   existing statement review, labelled with the parsing extension. Fact
   providers publish named facts with provenance; the Review reading and the
@@ -290,9 +303,11 @@ own record kinds, analyses and AI helpers without growing the core domains.
   extension.
 - **Views and controls.** Views are host-rendered from a vocabulary of cards,
   metrics, lists, rows, progress, charts (sparkline, bars, calendar heatmap,
-  Sankey) and controls (chips, stepper, toggle, date, single-line text).
-  Controls write the extension's own storage directly or fill a draft;
-  business data still changes only through drafts and Confirm and save.
+  Sankey), controls (chips, stepper, toggle, date, single-line text) and
+  action buttons. A current owner action invokes the extension handler with
+  an event; typed effects request host queries or invoke scoped commands.
+  Controls write the extension's own private storage. Business data still
+  changes only through drafts and Confirm and save.
 - **Package.** A manifest (identity, version, permissions, contributions),
   JavaScript run by an interpreter embedded in the app, and declarative views.
   The host renders views with its own components, so extensions inherit both
@@ -300,19 +315,22 @@ own record kinds, analyses and AI helpers without growing the core domains.
   extension that provided it. Native code and a device shell are not part of
   the package model.
 - **Permissions.** Each capability is granted per extension and can be revoked:
-  namespaced storage; date-bounded reads of finance, health or event data;
-  drafts that pass existing domain validation and the ordinary Confirm and
-  save; model calls through the configured profile, consent and task budget;
-  network only to allowlisted domains after consent, in the foreground; files
-  only when the owner picks them. Extensions cannot run in the background or
-  on a schedule, read another extension's private data or ungranted facts, or
-  write business data directly. Scripts have time, memory and step limits, and
-  per-extension budgets bound run time, model requests and drafts per run.
+  namespaced storage; scoped, date-bounded local reads; drafts that pass
+  existing domain validation and the ordinary Confirm and save; and files
+  only when the owner picks them. Current model review uses a specific
+  host-mediated action. Future general model and network effects require the
+  configured profile or allowlisted destination, explicit consent and bounded
+  foreground execution. Extensions cannot run in the background or on a
+  schedule, read another extension's private data or ungranted facts, or write
+  core business data directly. The platform requires time, memory and step
+  limits, with per-extension budgets for execution, model requests and drafts;
+  the current runtime and device gates define which bounds are verified.
 - **AI-native.** In the conversation the assistant can draft an extension
   package as a proposal showing its mounts, the permissions it uses, the data it
   never accesses, a preview rendered with sample data, and its manifest and code.
   Installing requires a separate permission confirmation; the model cannot
-  install, enable, grant or update. Revisions keep versions with rollback.
+  install, enable, grant, update or choose a primary tab provider. Revisions
+  keep versions with rollback.
   Enabled extensions may contribute assistant tools within their grants.
   Counts and correlations are calculated by scripts or the host; the model
   only explains them.
@@ -589,7 +607,7 @@ The full target is:
 | ExecutionOS (plans, actions, progress) | Whole domain |
 | The seven Flutter named agents, legacy Memory Runtime, voice | The new local general assistant is a separate NSH implementation; retired agents and their data model are not ported |
 | Sync v3, accounts/login, backend dependency | Local backups only |
-| Domain opt-in, `DomainPack` registry, command palette, Life signals | Fixed composition of four tabs. The 2026-12-05 [Extension Platform](#extension-platform) replaces the registry idea with sandboxed extensions that mount inside the four tabs; it does not restore domain opt-in, the command palette or Life signals |
+| Domain opt-in, `DomainPack` registry, command palette, Life signals | Four fixed semantic tabs. The [Extension Platform](#extension-platform) replaces the registry idea with sandboxed contributions and owner-selected page providers; it does not restore domain opt-in, the command palette or Life signals |
 | Web and iOS | Decided 2026-11-13 |
 | Flutter client and the Sync v3 backend | Retired 2026-11-15; archive at the `flutter-final` tag |
 | Multi-axis portfolio analytics / rebalance targets | Replaced by the concise Instrument asset allocation view (authorized 2026-12-01) covering positive assets by type and currency |

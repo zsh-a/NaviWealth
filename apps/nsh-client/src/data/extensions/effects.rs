@@ -1,0 +1,150 @@
+//! Typed native effects for the extension kernel. Only the owning domain
+//! calculates financial figures; scripted business actions prepare review cards.
+use crate::{
+    data::{assistant, clock, finance},
+    domain::capture::{Record, valid_budget},
+    nav::{self, Route},
+};
+use jiff::civil::Date;
+use navi_extensions::{Command, Query};
+use navi_finance::{
+    account::{Account, AccountKind},
+    assets, journal, review,
+};
+use serde_json::{Value, json};
+
+/// The kernel has already validated the requested capability and exact date
+/// range. Read the complete journal, not a filtered transaction projection.
+fn spending(from: &str, to: &str) -> Result<Value, String> {
+    let first = from.parse::<Date>().map_err(|_| "invalid spending start")?;
+    let last = to.parse::<Date>().map_err(|_| "invalid spending end")?;
+    let summary = review::spending(&finance::transactions_snapshot(), first, last);
+    let category_count = summary.categories.len();
+    let categories = summary
+        .categories
+        .into_iter()
+        .take(64)
+        .map(|(name, minor)| {
+            let label = Account::parse(&name).ok().map_or(name.clone(), |account| {
+                crate::pages::finance::rows::category_label(&account)
+            });
+            json!({"name": label, "minor": minor.to_string()})
+        })
+        .collect::<Vec<_>>();
+    Ok(json!({
+        "currency": "CNY", "from": from, "to": to,
+        "total_minor": summary.total.to_string(), "category_count": category_count, "categories": categories,
+    }))
+}
+
+/// Only a current owner action may reach this adapter. Confirmation remains
+/// in the existing conversation card, with the existing atomic capture/Undo.
+fn propose_budget(extension: &str, monthly_minor: Option<&str>) -> Result<(), String> {
+    let monthly = monthly_minor
+        .map(|value| {
+            value
+                .parse::<i64>()
+                .ok()
+                .filter(|minor| valid_budget(*minor))
+                .ok_or("invalid monthly budget")
+        })
+        .transpose()?;
+    let provider = super::get(extension).ok_or("extension is no longer installed")?;
+    assistant::conversation::open_extension_record(
+        &provider.manifest().name,
+        Record::Budget {
+            day: clock::today(),
+            monthly,
+        },
+    )
+}
+
+/// Domain-neutral dispatch boundary for the interaction loop. Adding a
+/// capability does not add a new scheduling, lifetime or UI action path.
+pub(super) fn query(query: &Query) -> Result<Value, String> {
+    match query {
+        Query::Spending { from, to } => spending(from, to),
+        Query::Portfolio => portfolio(),
+    }
+}
+
+pub(super) fn command(extension: &str, command: &Command) -> Result<(), String> {
+    match command {
+        Command::Budget { monthly_minor } => propose_budget(extension, monthly_minor.as_deref()),
+        Command::OpenAccount { id } => {
+            let account = Account::parse(id).map_err(|_| "invalid account identity")?;
+            if account.as_str() != id
+                || !account.is_cash()
+                || !finance::active_accounts().contains(&account)
+            {
+                return Err("account is no longer available".into());
+            }
+            nav::push(Route::Account(id.clone()));
+            Ok(())
+        }
+        Command::OpenHolding { id } => {
+            let book = finance::holdings_snapshot();
+            if !book.securities.iter().any(|security| {
+                security.id == *id
+                    && book
+                        .position(security, clock::today().0)
+                        .is_ok_and(|position| position.quantity != 0)
+            }) {
+                return Err("holding is no longer available".into());
+            }
+            nav::push(Route::Holding(id.clone()));
+            Ok(())
+        }
+    }
+}
+
+/// The portfolio query uses the same domain valuation as the native asset
+/// headline. Native-currency detail lists are bounded, their total counts
+/// disclose truncation, and missing FX / unquoted positions are explicit.
+fn portfolio() -> Result<Value, String> {
+    let day = clock::today().0;
+    let entries = finance::transactions_snapshot();
+    let book = finance::holdings_snapshot();
+    let rates = finance::rates_snapshot();
+    let overview = book
+        .overview_with_rates(&entries, day, &rates)
+        .map_err(|error| error.to_string())?;
+    let balances = journal::balances(entries.iter().filter(|entry| entry.at.date() <= day));
+    let account_ids = finance::active_accounts()
+        .into_iter()
+        .filter(Account::is_cash)
+        .collect::<Vec<_>>();
+    let accounts = account_ids.iter().take(32).map(|account| json!({
+        "id": account.as_str(), "name": account.name(), "currency": account.currency().to_string(),
+        "balance_minor": assets::displayed(account, balances.get(account).copied().unwrap_or_default()).to_string(),
+        "kind": if account.kind() == AccountKind::Liabilities { "liability" } else { "asset" },
+    })).collect::<Vec<_>>();
+    let mut holdings = Vec::new();
+    let mut holding_count = 0usize;
+    for security in &book.securities {
+        let position = book
+            .position(security, day)
+            .map_err(|error| error.to_string())?;
+        if position.quantity == 0 {
+            continue;
+        }
+        holding_count += 1;
+        if holdings.len() >= 32 {
+            continue;
+        }
+        holdings.push(json!({
+            "id": security.id, "name": security.name, "currency": security.currency().to_string(),
+            "quantity_scaled": position.quantity.to_string(), "cost_minor": position.cost.to_string(),
+            "value_minor": position.value.unwrap_or(position.cost).to_string(),
+            "quote_day": position.quote.as_ref().map(|quote| quote.day.to_string()),
+            "price_scaled": position.quote.as_ref().map(|quote| quote.price.to_string()),
+            "basis": if position.value.is_some() { "quote" } else { "cost" },
+        }));
+    }
+    Ok(json!({
+        "day": day.to_string(), "currency":"CNY", "net_minor": overview.snapshot.net.to_string(),
+        "assets_minor": overview.snapshot.assets.to_string(), "debt_minor": overview.snapshot.debt.to_string(),
+        "missing_currencies": overview.missing.iter().map(ToString::to_string).collect::<Vec<_>>(),
+        "accounts":accounts, "account_count":account_ids.len(), "holdings":holdings, "holding_count":holding_count,
+    }))
+}

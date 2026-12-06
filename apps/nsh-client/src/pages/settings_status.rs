@@ -420,6 +420,13 @@ fn extension_flow() -> Option<AnyElement> {
                         .granted
                         .iter()
                         .map(|p| match p {
+                            Permission::ReadPortfolio => copy(
+                                "Current portfolio and account balances",
+                                "当前资产与账户余额",
+                            ),
+                            Permission::ProposeBudget => {
+                                copy("Budget change review drafts", "预算变更待确认草稿")
+                            }
                             Permission::ReadFinance => {
                                 copy("Recent CNY transactions", "近期人民币交易")
                             }

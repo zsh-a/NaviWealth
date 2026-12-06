@@ -788,6 +788,39 @@ fn draft_session(draft: &Draft) -> Session {
     session
 }
 
+/// Admit a locally proposed record into the same durable review flow as an
+/// assistant proposal. No model request or domain write takes place here.
+#[cfg(feature = "extensions")]
+pub(in crate::data) fn open_extension_record(
+    provider: &str,
+    record: crate::domain::capture::Record,
+) -> Result<(), String> {
+    let mut draft = capture::new();
+    draft.input = format!("{}: {provider}", copy("Extension proposal", "扩展提案"));
+    draft.records.push(record);
+    draft.status = crate::domain::capture::Status::Ready;
+    if !capture::ready(&draft) {
+        return Err("invalid extension record proposal".into());
+    }
+    let mut session = draft_session(&draft);
+    session.composer.clear();
+    session.messages[0].text = draft.input.clone();
+    local(|c| {
+        let tx = c.unchecked_transaction().map_err(|_| "assistant_storage")?;
+        let body = serde_json::to_string(&draft).map_err(|_| "assistant_storage")?;
+        tx.execute(
+            "INSERT INTO capture_drafts(id,created_at_ms,body) VALUES(?1,?2,?3)",
+            rusqlite::params![draft.id, draft.created_at_ms, body],
+        )
+        .map_err(|_| "assistant_storage")?;
+        store::create_session(&tx, &session)?;
+        tx.commit().map_err(|_| "assistant_storage".into())
+    })?;
+    capture::load()?;
+    state().update(|s| s.sessions.insert(0, session));
+    open_capture_session(&draft.id)
+}
+
 fn adopt_draft(draft: &Draft) -> Result<Session, String> {
     let session = draft_session(draft);
     local(|c| store::create_session(c, &session))?;
