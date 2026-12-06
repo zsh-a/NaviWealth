@@ -920,7 +920,7 @@ contract previews and encrypted backup/restore remain part of the baseline.
 | Events | Current UI/action/query-result events and import-committed hook | General scoped foreground subscriptions and receipt-bound acceptance |
 | AI and external effects | AI package proposals, read-only extension assistant tools, specific event model review and picked-file readers | General model effects and allowed foreground network/file capability contracts |
 | Services | Pair-granted published facts and selected record kinds | Callable typed, versioned services with dependency resolution |
-| Package management | Manifest/sample checks, install, grants, update, rollback, disable, uninstall, audit and encrypted backup | Integrated authoring/preview/reload diagnostics and new migration/service contracts |
+| Package management | Manifest/sample checks, modular TypeScript authoring with locked formatter/linter/compiler/linker checks, install, grants, update, rollback, disable, uninstall, audit and encrypted backup | Integrated visual preview/reload diagnostics and new migration/service contracts |
 | Feature migration | Two selectable first-party tab providers and existing contribution packages | Complete default first-party implementations for Assets, Review, Today, Records and existing in-scope feature workflows |
 
 API 2 development evidence: extension contracts passed 44 tests with runtime

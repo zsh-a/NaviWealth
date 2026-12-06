@@ -8,40 +8,71 @@ identity, permissions, contributions and sample cases in `extension.json`, and
 build the portable `.nwx` installer. The sample inputs and expected outputs are
 ordinary JSON data, not strings embedded in source code.
 
-Use the same NSH CLI pinned for the Android client (currently 0.8.0). From the
-repository root:
+Use the same NSH CLI pinned for the Android client (currently 0.8.0). Install
+the locked, development-only tools once, from the repository root:
 
 ```sh
-node tool/build-extensions.mjs caffeine       # compile and package one extension
-node tool/build-extensions.mjs                # compile every source package
-node tool/build-extensions.mjs --check        # CI: type check and detect stale installers
+npm ci --prefix extensions --ignore-scripts --no-audit
+npm --prefix extensions run format          # format all TS/TSX sources
+npm --prefix extensions run lint            # static analysis only
+npm --prefix extensions run fix             # apply safe fixes and organize imports
+npm --prefix extensions run build           # type-check, bundle, regenerate installers
+npm --prefix extensions run check           # CI: style, types and installer freshness
+node tool/build-extensions.mjs caffeine     # rebuild just one extension
 ```
 
-From an individual package, `nsh check` reports TypeScript errors. The build
-uses `nsh check -- --noEmit false` to emit sandbox-compatible JavaScript; no
-additional TypeScript compiler, bundler or `npm install` is required. The API
-v2 SDK [`sdk/index.d.ts`](sdk/index.d.ts) describes the host API, views, storage,
-statement readers, hooks and assistant tools. Every executable script exposes
-one global `handle(request)` function; the request discriminant chooses the
-operation and the `slot` chooses the view contribution. For example:
+Biome enforces the shared format and lint rules from [`biome.json`](biome.json).
+NSH's pinned TypeScript compiler checks and emits ES modules independently for
+each package. The pinned esbuild linker bundles that emitted JavaScript; it
+is not a second TypeScript compiler or an app runtime. A build rejects imports
+outside the current package and shared SDK. Only the bundled `handle(request)`
+entry is exposed to the sandbox; `.nwx` remains ordinary JavaScript with no
+module loader or runtime dependency. Rust builds and the phone do not require
+these development tools.
+
+## Source conventions
+
+Use `index.ts` or `index.tsx` for the exported handler. Keep the handler focused
+on dispatching typed requests and delegating to the feature's logic. Use named
+exports and relative imports for normal internal modules. For a larger feature,
+separate data/model functions, workflows and view components where the boundaries
+are meaningful; small contributions can stay in one file. Shared stateless
+helpers belong in `sdk/` only when more than one feature actually uses them.
+For example, the Assets package separates current portfolio and history views
+from its action/query workflow, and the subscription package separates detection,
+views and import-hook proposals.
+
+Use strict TypeScript, explicit control-flow blocks and readable names. The
+formatter sets two-space indentation, double quotes and a 100-column line
+width; lint checks unused declarations/imports, explicit `any`, non-null
+assertions, brace conventions and other recommended rules. The native TSX
+vocabulary is not HTML: the browser-only button-type rule does not apply, and the classic JSX factory
+import is retained with a narrowly scoped lint annotation. Use the SDK's
+snake_case wire fields unchanged; do not rename serialized fields for style.
+Prefer typed input/output boundaries and pure formatting/calculation helpers.
+Host-owned accounting and health rules remain in Rust. Do not store business
+records in extension state or reimplement native totals.
+
+The API v2 SDK [`sdk/index.d.ts`](sdk/index.d.ts) describes the host API, views,
+storage, statement readers, hooks and assistant tools. The request discriminant
+chooses the operation and the `slot` chooses the view contribution. For example:
 
 ```ts
-function handle(request: NaviExtension.Invocation): NaviExtension.InvocationResult {
-  if (request.type !== "view" || request.slot !== "today-cards")
+export function handle(request: NaviExtension.Invocation): NaviExtension.InvocationResult {
+  if (request.type !== "view" || request.slot !== "today-cards") {
     throw new Error("Unsupported invocation");
+  }
   return {
     views: [{ slot: request.slot, view: { type: "text", text: request.api.today } }],
   };
 }
 ```
 
-Use a single global script per executable package. NSH's normal app bundler
-adds its application runtime and bytecode, which a NaviWealth extension does
-not use. There are no NSH app globals, DOM, imports of host modules or Node
-APIs in the extension sandbox. The phone runs the generated JavaScript with
-NaviWealth's bounded QuickJS host, which filters the snapshot by grants and
-validates the returned data. Install the generated file from Settings →
-AI & extensions → Extensions; sample checks precede explicit permission review.
+There are no NSH app globals, DOM, imports of host modules or Node APIs in the
+extension sandbox. The phone runs the generated JavaScript with NaviWealth's
+bounded QuickJS host, which filters the snapshot by grants and validates the
+returned data. Install the generated file from Settings → AI & extensions →
+Extensions; sample checks precede explicit permission review.
 
 ## Author views with TSX
 
@@ -53,13 +84,24 @@ factory rather than React or NSH app elements. All existing view types are
 intrinsics with the same properties as their JSON nodes:
 
 ```tsx
-function handle(request: NaviExtension.Invocation): NaviExtension.InvocationResult {
-  if (request.type !== "view" || request.slot !== "extension-page")
+// biome-ignore lint/correctness/noUnusedImports: NSH classic JSX uses NaviUI.h
+import * as NaviUI from "../sdk/ui";
+
+export function handle(request: NaviExtension.Invocation): NaviExtension.InvocationResult {
+  if (request.type !== "view" || request.slot !== "extension-page") {
     throw new Error("Unsupported invocation");
-  return { views: [{ slot: request.slot, view: <card title="Today">
-    <metric value={request.api.today} />
-    <text text="Rendered using the native view vocabulary." />
-  </card> }] };
+  }
+  return {
+    views: [{
+      slot: request.slot,
+      view: (
+        <card title="Today">
+          <metric value={request.api.today} />
+          <text text="Rendered using the native view vocabulary." />
+        </card>
+      ),
+    }],
+  };
 }
 ```
 
@@ -67,8 +109,8 @@ Cards and stacks accept nested nodes, arrays and conditional children; leaf
 nodes take their declared properties directly. Function components return the
 same view type and can be composed inside JSX. This is only compile-time
 syntax and a JSON factory: the host still validates every returned node and
-renders it with its native components. The build encloses the compiled
-factory and author code in one ordinary script exposing only `handle`.
+renders it with its native components. The build links the imported factory
+with the author modules into one ordinary script exposing only `handle`.
 
 ## Interactive views and host requests
 
@@ -79,29 +121,42 @@ and supplies that exact payload to the same entry as an `api.event` of type
 `effect` to request a host operation, for example an exact ledger aggregate:
 
 ```ts
-function handle(request: NaviExtension.Invocation): NaviExtension.InvocationResult {
-  if (request.type !== "view" || request.slot !== "extension-page")
+export function handle(request: NaviExtension.Invocation): NaviExtension.InvocationResult {
+  if (request.type !== "view" || request.slot !== "extension-page") {
     throw new Error("Unsupported invocation");
-  const api = request.api;
-  if (!api.can("read-finance")) return {};
-  if (api.event?.type === "query-result" && api.event.query === "spending") {
-    const summary = api.event.value as NaviExtension.SpendingSummary;
-    return { views: [{ slot: "extension-page", view: {
-      type: "metric", value: `${summary.total_minor} fen`,
-      caption: `${summary.from} – ${summary.to}`,
-    } }] };
   }
-  return { effect: {
-    type: "query", id: "today",
-    query: { type: "spending", from: api.today, to: api.today },
-  } };
+  const { api, slot } = request;
+  if (!api.can("read-finance")) {
+    return {};
+  }
+  if (api.event?.type === "query-result" && api.event.query === "spending") {
+    const summary = api.event.value;
+    return {
+      views: [{
+        slot,
+        view: {
+          type: "metric",
+          value: `${summary.total_minor} fen`,
+          caption: `${summary.from} – ${summary.to}`,
+        },
+      }],
+    };
+  }
+  return {
+    effect: {
+      type: "query",
+      id: "today",
+      query: { type: "spending", from: api.today, to: api.today },
+    },
+  };
 }
 ```
 
 Declare `extension-page`, `read-finance`, and a `transactions_days` bound in the
-manifest. The response is CNY spending with date bounds and exact minor-unit
-strings; refunds can reduce the total. The full category count accompanies up
-to 64 largest categories. Contract samples can supply an `event`
+manifest. The `query-result` event is discriminated by `query`, so the SDK
+infers the reply type without casts. The response is CNY spending with date
+bounds and exact minor-unit strings; refunds can reduce the total. The full
+category count accompanies up to 64 largest categories. Contract samples can supply an `event`
 so installation validates initial renders, user actions and query-result
 renders without accessing live data. `budget-spending` shows a complete flow,
 including a `command` effect of type `propose-records` that requires the

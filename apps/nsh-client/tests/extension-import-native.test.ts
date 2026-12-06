@@ -15,7 +15,7 @@ test("V5 native CCB extension import review", async () => {
       host: { params: { testMode: true } },
     });
     const snap = (name: string) => app.screenshot(`.nsh/v5-ccb-${colorScheme}-${name}.png`);
-    await app.waitFor("text:Parsed locally by extension 建设银行导入 · 1.0.0");
+    await app.waitFor("text:/^Parsed locally by extension 建设银行导入 · /");
     await snap("review");
     await app.press("label:Map 建设银行储蓄卡(0457)");
     await app.waitFor("task-sheet >> label:Account name");

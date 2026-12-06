@@ -2,7 +2,7 @@
   "manifest": {
     "id": "supplement-tracker",
     "name": "Supplements",
-    "version": "1.0.0",
+    "version": "1.0.1",
     "api": "2",
     "slots": [
       "today-cards"
@@ -32,7 +32,7 @@
       }
     ]
   },
-  "script": "\"use strict\";\nfunction handle(request) {\n    function today(api) {\n        const kinds = new Set(api.query\n            .events()\n            .filter((e) => e.day === api.today)\n            .map((e) => e.kind_id));\n        return {\n            views: [\n                {\n                    slot: \"today-cards\",\n                    view: {\n                        type: \"card\",\n                        title: \"Supplements today\",\n                        children: [\n                            {\n                                type: \"progress\",\n                                label: \"Daily check-in\",\n                                value: kinds.size,\n                                max: 2,\n                            },\n                        ],\n                    },\n                },\n            ],\n        };\n    }\n    switch (request.type) {\n        case \"view\":\n            switch (request.slot) {\n                case \"today-cards\": return today(request.api);\n            }\n            break;\n    }\n    throw new Error(\"Unsupported invocation\");\n}\n",
+  "script": "\"use strict\";\nfunction handle(request) {\nvar extensionModule = (() => {\n  var __defProp = Object.defineProperty;\n  var __getOwnPropDesc = Object.getOwnPropertyDescriptor;\n  var __getOwnPropNames = Object.getOwnPropertyNames;\n  var __hasOwnProp = Object.prototype.hasOwnProperty;\n  var __export = (target, all) => {\n    for (var name in all)\n      __defProp(target, name, { get: all[name], enumerable: true });\n  };\n  var __copyProps = (to, from, except, desc) => {\n    if (from && typeof from === \"object\" || typeof from === \"function\") {\n      for (let key of __getOwnPropNames(from))\n        if (!__hasOwnProp.call(to, key) && key !== except)\n          __defProp(to, key, { get: () => from[key], enumerable: !(desc = __getOwnPropDesc(from, key)) || desc.enumerable });\n    }\n    return to;\n  };\n  var __toCommonJS = (mod) => __copyProps(__defProp({}, \"__esModule\", { value: true }), mod);\n\n  // extension-entry.js\n  var extension_entry_exports = {};\n  __export(extension_entry_exports, {\n    handle: () => handle\n  });\n\n  // supplement-tracker/index.js\n  function handle(request) {\n    if (request.type !== \"view\" || request.slot !== \"today-cards\") {\n      throw new Error(\"Unsupported invocation\");\n    }\n    const { api } = request;\n    const loggedKinds = new Set(api.query.events().filter((event) => event.day === api.today).map((event) => event.kind_id));\n    return {\n      views: [\n        {\n          slot: \"today-cards\",\n          view: {\n            type: \"card\",\n            title: \"Supplements today\",\n            children: [\n              {\n                type: \"progress\",\n                label: \"Daily check-in\",\n                value: loggedKinds.size,\n                max: 2\n              }\n            ]\n          }\n        }\n      ]\n    };\n  }\n  return __toCommonJS(extension_entry_exports);\n})();\n\n  return extensionModule.handle(request);\n}\n",
   "samples": [
     {
       "slot": "today-cards",

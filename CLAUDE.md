@@ -99,10 +99,14 @@ Android packaging remains a separate manual workflow.
 
 Author extensions as independent TypeScript source packages in `extensions/`
 using the shared API declarations and pinned NSH CLI (see
-`extensions/README.md`). Run `rtk node tool/build-extensions.mjs` after editing
-one; the committed `.nwx` installers in `crates/navi-extensions/examples/`
-are generated artifacts, including the built-ins. CI checks freshness with
-`--check` and exercises the client with `--features extensions` as well as
+`extensions/README.md`). Install the locked tooling with `rtk npm ci --prefix
+extensions --ignore-scripts --no-audit`. Run `rtk npm --prefix extensions run
+build` after editing; `rtk npm --prefix extensions run check` checks formatting,
+lint, types and installer freshness. Use ordinary TypeScript modules with one
+exported `handle` entry; the linker exposes only that handler to the sandbox.
+The committed `.nwx` installers in `crates/navi-extensions/examples/` are
+generated artifacts, including the built-ins. CI exercises the client with
+`--features extensions` as well as
 the default build. Keep execution off by default until the physical-device
 gate is met.
 

@@ -3,6 +3,6 @@
   "compilerOptions": {
     "outDir": ".nsh/extension-build"
   },
-  "files": ["../sdk/index.d.ts", "../sdk/ui.ts", "index.tsx"],
+  "files": ["../sdk/index.d.ts", "index.tsx"],
   "include": []
 }

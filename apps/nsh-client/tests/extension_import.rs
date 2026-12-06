@@ -43,6 +43,11 @@ fn enter(app: &mut Headless) -> Result<(), String> {
 fn ccb_parser_requires_owner_grant_and_picked_file_then_draft_survives_uninstall_and_restore()
 -> Result<(), String> {
     use naviwealth_app::domain::{backup, backup_bundle::Bundle};
+    let package_version = navi_extensions::Package::parse(PACKAGE)
+        .unwrap()
+        .manifest
+        .version;
+    let provenance = format!("text:Parsed locally by extension 建设银行导入 · {package_version}");
     let source = tempfile::tempdir().unwrap();
     let network = Arc::new(StubNetwork::new(Vec::<(String, StubResponse)>::new()));
     let (mut app, _) = start_in(Some(source.path()), Vec::new(), Some(network.clone()));
@@ -96,7 +101,7 @@ fn ccb_parser_requires_owner_grant_and_picked_file_then_draft_survives_uninstall
     assert_eq!(parse_count(), 0);
     pick(&mut app, "ccb-statement.csv", CSV);
     app.press("label:Choose 建设银行导入")?;
-    app.wait_for("text:Parsed locally by extension 建设银行导入 · 1.0.0")?;
+    app.wait_for(&provenance)?;
     app.wait_for("id:import-summary >> text:Selected 0")?;
     assert_eq!(parse_count(), 1);
     app.press("label:Map 建设银行储蓄卡(0457)")?;
@@ -141,7 +146,7 @@ fn ccb_parser_requires_owner_grant_and_picked_file_then_draft_survives_uninstall
     drop(app);
     let (mut app, _) = start_in(Some(source.path()), Vec::new(), Some(network.clone()));
     enter(&mut app)?;
-    app.wait_for("text:Parsed locally by extension 建设银行导入 · 1.0.0")?;
+    app.wait_for(&provenance)?;
     app.wait_for("id:import-summary >> text:Selected 5")?;
     assert_eq!(store::active(&db).unwrap().unwrap(), draft);
     assert_eq!(parse_count(), 1, "resume must not reparse");
@@ -182,7 +187,7 @@ fn ccb_parser_requires_owner_grant_and_picked_file_then_draft_survives_uninstall
     app.press("label:Back")?;
     app.press("label:Back")?;
     enter(&mut app)?;
-    app.wait_for("text:Parsed locally by extension 建设银行导入 · 1.0.0")?;
+    app.wait_for(&provenance)?;
     app.wait_for("id:import-summary >> text:Selected 5")?;
     let db = rusqlite::Connection::open(database_in(target.path())).unwrap();
     assert_eq!(store::active(&db).unwrap().unwrap(), draft);

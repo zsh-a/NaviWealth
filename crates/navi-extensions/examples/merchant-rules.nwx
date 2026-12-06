@@ -2,7 +2,7 @@
   "manifest": {
     "id": "merchant-rules",
     "name": "Merchant rules",
-    "version": "1.0.0",
+    "version": "1.0.1",
     "api": "2",
     "slots": [],
     "permissions": [
@@ -10,7 +10,7 @@
     ],
     "statement_enricher": true
   },
-  "script": "\"use strict\";\nfunction handle(request) {\n    function enrichStatement(input) {\n        if (/^FRESH MARKET(?: #\\d+)?$/i.test(input.row.payee || \"\"))\n            return {\n                suggestions: [\n                    {\n                        payee: \"Fresh Market\",\n                        category_hint: \"groceries\",\n                        reason: \"Recognized merchant\",\n                    },\n                ],\n            };\n        return { suggestions: [] };\n    }\n    switch (request.type) {\n        case \"statement-enrichment\": return enrichStatement(request.input);\n    }\n    throw new Error(\"Unsupported invocation\");\n}\n",
+  "script": "\"use strict\";\nfunction handle(request) {\nvar extensionModule = (() => {\n  var __defProp = Object.defineProperty;\n  var __getOwnPropDesc = Object.getOwnPropertyDescriptor;\n  var __getOwnPropNames = Object.getOwnPropertyNames;\n  var __hasOwnProp = Object.prototype.hasOwnProperty;\n  var __export = (target, all) => {\n    for (var name in all)\n      __defProp(target, name, { get: all[name], enumerable: true });\n  };\n  var __copyProps = (to, from, except, desc) => {\n    if (from && typeof from === \"object\" || typeof from === \"function\") {\n      for (let key of __getOwnPropNames(from))\n        if (!__hasOwnProp.call(to, key) && key !== except)\n          __defProp(to, key, { get: () => from[key], enumerable: !(desc = __getOwnPropDesc(from, key)) || desc.enumerable });\n    }\n    return to;\n  };\n  var __toCommonJS = (mod) => __copyProps(__defProp({}, \"__esModule\", { value: true }), mod);\n\n  // extension-entry.js\n  var extension_entry_exports = {};\n  __export(extension_entry_exports, {\n    handle: () => handle\n  });\n\n  // merchant-rules/index.js\n  function handle(request) {\n    if (request.type !== \"statement-enrichment\") {\n      throw new Error(\"Unsupported invocation\");\n    }\n    if (!/^FRESH MARKET(?: #\\d+)?$/i.test(request.input.row.payee ?? \"\")) {\n      return { suggestions: [] };\n    }\n    return {\n      suggestions: [\n        {\n          payee: \"Fresh Market\",\n          category_hint: \"groceries\",\n          reason: \"Recognized merchant\"\n        }\n      ]\n    };\n  }\n  return __toCommonJS(extension_entry_exports);\n})();\n\n  return extensionModule.handle(request);\n}\n",
   "samples": [],
   "enrichment_samples": [
     {

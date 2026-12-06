@@ -66,7 +66,7 @@ rtk cargo test --manifest-path crates/navi-extensions/Cargo.toml --locked
 ```
 
 PR 和相关 push 自动运行领域、客户端、混合 TSX 与 Android 宿主检查，无需发布密钥。
-开发扩展见 [TypeScript 扩展开发指南](extensions/README.md)，使用 `node tool/build-extensions.mjs` 构建安装包。
+开发扩展见 [TypeScript 扩展开发指南](extensions/README.md)。先运行 `npm ci --prefix extensions --ignore-scripts --no-audit`，再用 `npm --prefix extensions run build` 构建安装包，`npm --prefix extensions run check` 检查代码规范、类型与生成物。
 Android 调试（含 WSL2 + Windows 模拟器拓扑）见 [Local Development](docs/development/local-development.md)；发布 APK 由 `nsh client` 手动工作流构建签名，使用 `nsh-vX.Y.Z` 标签。
 
 ## 文档导航

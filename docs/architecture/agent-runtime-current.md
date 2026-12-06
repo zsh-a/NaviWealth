@@ -199,10 +199,12 @@ together. No live snapshot is supplied during review.
 
 First-party extensions are authored in independent TypeScript packages under
 [`extensions/`](../../extensions/README.md). They use the shared API v2
-declarations and NSH's pinned native TypeScript compiler; `.nwx` is the
-generated installer, not editable source. Built-ins use those same generated
-packages. The native NSH application bundle and its runtime globals are not
-part of the extension sandbox. CI checks that every committed installer is
+declarations, ordinary TypeScript modules, NSH's pinned native TypeScript
+compiler and a pinned build-time esbuild linker. `.nwx` is the generated
+installer, not editable source. Biome enforces formatting and static analysis. Built-ins use those same generated
+packages. The linker consumes emitted JavaScript, not source TypeScript; only the
+package and SDK modules can be linked. The native NSH application bundle and
+its runtime globals are not part of the extension sandbox. CI checks that every committed installer is
 current; Rust builds do not require TypeScript tooling. TSX packages compile
 through the same NSH compiler, with the shared pure-data JSX factory in
 [`sdk/ui.ts`](../../extensions/sdk/ui.ts). Function components and conditional

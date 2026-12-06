@@ -38,8 +38,10 @@ before signing. Keep each workspace's
 explicit `cargo update` changes reviewed with their lockfile diffs.
 
 For extension source packages, use the installed pinned NSH CLI as for the
-client. `node tool/build-extensions.mjs` compiles all TypeScript packages and
-refreshes the committed installers; `--check` detects stale installers in CI.
+client. Install the locked development tooling with `npm ci --prefix extensions
+--ignore-scripts --no-audit`. Run `npm --prefix extensions run build` to type-check,
+bundle and refresh installers; `npm --prefix extensions run check` enforces
+Biome formatting/lint, TypeScript checks and installer freshness in CI.
 See the [extension development guide](../../extensions/README.md).
 
 The NSH Linux host needs Clang/libclang, GTK 4 and GStreamer development

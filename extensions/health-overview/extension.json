@@ -2,7 +2,7 @@
   "manifest": {
     "id": "health-overview",
     "name": "健康记录",
-    "version": "1.1.0",
+    "version": "1.1.1",
     "api": "2",
     "slots": [
       "extension-page"

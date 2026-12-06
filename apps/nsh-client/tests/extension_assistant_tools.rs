@@ -10,6 +10,13 @@ const GRANT: &str = "Allow assistant to call read-only tools";
 const PAIR: &str = "Read from 通用事件";
 const CAFFEINE: &[u8] = include_bytes!("../../../crates/navi-extensions/examples/caffeine.nwx");
 
+fn caffeine_version() -> String {
+    navi_extensions::Package::parse(CAFFEINE)
+        .unwrap()
+        .manifest
+        .version
+}
+
 fn pick(app: &mut Headless, package: &[u8]) {
     let bytes = package.to_vec();
     app.on_pick(move |_| {
@@ -28,7 +35,7 @@ fn manager(app: &mut Headless) -> Result<(), String> {
 fn caffeine_detail(app: &mut Headless) -> Result<(), String> {
     manager(app)?;
     app.press("text:咖啡因估算")?;
-    app.wait_for("text:v1.3.0 · Local package")
+    app.wait_for(&format!("text:v{} · Local package", caffeine_version()))
 }
 fn leave_detail(app: &mut Headless) -> Result<(), String> {
     for _ in 0..3 {
@@ -162,7 +169,7 @@ fn caffeine_is_opt_in_and_returns_exact_owner_parameters_on_today_only() -> Resu
     let raw = result(&requests[3], "call-caffeine");
     let data: Value = serde_json::from_str(&raw).unwrap();
     assert_eq!(data["extension_id"], "caffeine");
-    assert_eq!(data["version"], "1.3.0");
+    assert_eq!(data["version"], caffeine_version());
     assert_eq!(data["as_of"], today().to_string());
     let fact = |id: &str| {
         data["facts"]

@@ -1,7 +1,6 @@
 {
   "extends": "./tsconfig.base.json",
   "compilerOptions": {
-    "rootDir": ".",
     "jsx": "react",
     "jsxFactory": "NaviUI.h",
     "jsxImportSource": null

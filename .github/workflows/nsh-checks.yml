@@ -62,8 +62,10 @@ jobs:
         with:
           cache-key: checks-client
       - name: Check TypeScript extension packages
-        run: node tool/build-extensions.mjs --check
-        working-directory: .
+        run: |
+          npm ci --ignore-scripts --no-audit
+          npm run check
+        working-directory: extensions
       - name: Check Rust
         run: |
           cargo fmt --all -- --check

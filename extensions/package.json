@@ -1,0 +1,17 @@
+{
+  "name": "naviwealth-extension-tooling",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "format": "biome format --write .",
+    "lint": "biome lint --error-on-warnings .",
+    "fix": "biome check --write .",
+    "check": "biome check --error-on-warnings . && node ../tool/build-extensions.mjs --check",
+    "build": "node ../tool/build-extensions.mjs",
+    "build:check": "node ../tool/build-extensions.mjs --check"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.10",
+    "esbuild": "0.28.2"
+  }
+}

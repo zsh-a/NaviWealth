@@ -392,7 +392,10 @@ resource and lifecycle acceptance is recorded.
 
 The package identity, host API, version, declarations, permissions, dependencies,
 source-compiled script and synthetic contract samples form the portable `.nwx`
-installer. Build with the pinned NSH compiler. The same checked output is used
+installer. Author regular TypeScript modules with an exported handler, validate
+style with Biome, and compile with the pinned NSH compiler. A pinned esbuild
+linker bundles the emitted JS into one private script exposing the handler.
+The same checked output is used
 by built-in packaging, file installation and AI proposals; do not maintain
 hand-edited generated installers or hidden first-party APIs. API compatibility
 is checked before runtime dispatch. New capabilities must be reflected in the
