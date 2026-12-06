@@ -432,6 +432,12 @@ fn extension_flow() -> Option<AnyElement> {
                             Permission::ReadHealth => {
                                 copy("Recent Garmin sleep summaries", "近期 Garmin 睡眠摘要")
                             }
+                            Permission::ReadHealthSeries => {
+                                copy("Granted recent health series", "授权的近期健康序列")
+                            }
+                            Permission::ReadHealthRecords => {
+                                copy("Owner-selected health record", "你打开的健康记录")
+                            }
                             Permission::ImportHook => {
                                 copy("Recently committed statement rows", "近期已确认账单行")
                             }

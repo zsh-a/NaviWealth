@@ -937,12 +937,18 @@ fn validate_extensions(connection: &Connection) -> Result<(), String> {
         }
         let invalid: bool = connection.query_row(
             "SELECT EXISTS(SELECT 1 FROM ext_state WHERE enabled NOT IN (0,1) OR enabled IS NULL)
-                 OR EXISTS(SELECT 1 FROM ext_grants WHERE granted NOT IN (0,1) OR granted IS NULL OR permission IS NULL OR permission NOT IN ('read-finance','publish-facts','write-events','read-health','import-file','read-holdings','model-calls','import-hook','enrich-statement','assistant-tools'))
+                 OR EXISTS(SELECT 1 FROM ext_grants WHERE granted NOT IN (0,1) OR granted IS NULL OR permission IS NULL)
                  OR EXISTS(SELECT ext FROM ext_audit GROUP BY ext HAVING count(*) > 20)
                  OR EXISTS(SELECT ext FROM ext_event_kinds GROUP BY ext HAVING count(*) > 24)",
             [], |r| r.get(0))?;
         if invalid {
             return Err(rusqlite::Error::InvalidQuery);
+        }
+        let mut permissions = connection.prepare("SELECT DISTINCT permission FROM ext_grants")?;
+        for key in permissions.query_map([], |r| r.get::<_, String>(0))? {
+            if serde_json::from_value::<navi_extensions::Permission>(serde_json::Value::String(key?)).is_err() {
+                return Err(rusqlite::Error::InvalidQuery);
+            }
         }
         let mut namespaces = connection.prepare(
             "SELECT ext FROM ext_state UNION SELECT ext FROM ext_grants UNION SELECT ext FROM ext_audit",

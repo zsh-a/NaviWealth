@@ -52,7 +52,7 @@ mod enabled {
             toggle::bound_switch,
         },
     };
-    use navi_extensions::{Dependency, Limits, Manifest, Permission, Slot, ValueSpec};
+    use navi_extensions::{Dependency, HealthRecordKind, HealthSeriesKind, Limits, Manifest, Permission, Slot, ValueSpec};
 
     pub(crate) fn permission_label(p: Permission) -> &'static str {
         match p {
@@ -65,6 +65,8 @@ mod enabled {
                 "为回顾解读提供数字",
             ),
             Permission::ReadHealth => copy("Read health summary", "读取健康摘要"),
+            Permission::ReadHealthSeries => copy("Read recent health series", "读取近期健康序列"),
+            Permission::ReadHealthRecords => copy("Read selected health record", "读取当前健康记录"),
             Permission::ReadHoldings => copy("Read selected holding position", "读取当前持仓详情"),
             Permission::ImportHook => {
                 copy("Check committed statement imports", "检查已确认的账单导入")
@@ -89,6 +91,28 @@ mod enabled {
                 "Add own event records (only when tapped)",
                 "新增自有事件记录（仅在你点击时）",
             ),
+        }
+    }
+    /// Disclose the actual requested window and categories, not just the grant name.
+    pub(crate) fn permission_description(manifest: &Manifest, p: Permission) -> String {
+        let scope = match p {
+            Permission::ReadHealthSeries => manifest.inputs.health.as_ref().map(|spec| (spec.days, spec.series.iter().map(|kind| match kind {
+                HealthSeriesKind::Nutrition => copy("Nutrition totals", "营养汇总"),
+                HealthSeriesKind::Weight => copy("Weight", "体重"),
+                HealthSeriesKind::Body => copy("Body composition", "身体成分"),
+                HealthSeriesKind::Garmin => copy("Garmin daily summaries", "Garmin 每日摘要"),
+            }).collect::<Vec<_>>())),
+            Permission::ReadHealthRecords => manifest.inputs.health_records.as_ref().map(|spec| (spec.days, spec.kinds.iter().map(|kind| match kind {
+                HealthRecordKind::Meal => copy("Saved meal", "已保存餐食"),
+                HealthRecordKind::Body => copy("Saved body measurement", "已保存身体记录"),
+                HealthRecordKind::Garmin => copy("Saved Garmin daily record", "已保存 Garmin 日记录"),
+            }).collect::<Vec<_>>())),
+            _ => None,
+        };
+        let label = permission_label(p);
+        match scope {
+            Some((days,kinds)) => format!("{label}\n{days} {} · {}",copy("calendar days", "个自然日"),kinds.join(" · ")),
+            None => label.to_owned(),
         }
     }
     pub(crate) fn slot_label(s: Slot) -> &'static str {
@@ -479,21 +503,22 @@ mod enabled {
             })))
     }
 
-    fn permission_choices(added: Vec<Permission>, selected: Signal<Vec<Permission>>) -> AnyElement {
+    fn permission_choices(manifest: &Manifest, added: Vec<Permission>, selected: Signal<Vec<Permission>>) -> AnyElement {
         detail_kit::group(
             copy("New permissions", "新增权限"),
             view()
                 .gap_2()
                 .child(
                     text(copy(
-                        "Turn on only the capabilities you want to grant. They are off by default.",
-                        "只开启你愿意授予的新权限，默认关闭。",
+                        "New or expanded access is off by default. Turn on only the scope you want to grant.",
+                        "新增或扩大的访问范围默认关闭，只开启你愿意授予的范围。",
                     ))
                     .typo(Type::Subhead)
                     .text_color(color::MUTED)
                     .py_2(),
                 )
                 .children(added.into_iter().map(move |p| {
+                    let description = permission_description(manifest, p);
                     view()
                         .child(hairline(0.0))
                         .child(bound_switch(
@@ -506,7 +531,7 @@ mod enabled {
                                     }
                                 })
                             },
-                            move || permission_label(p).into(),
+                            move || description.clone().into(),
                         ))
                         .children((p == Permission::AssistantTools).then(assistant_tool_disclosure))
                 })),
@@ -517,6 +542,7 @@ mod enabled {
         text(copy("Read-only tool results and granted Today published facts can go to your configured model during the conversation you requested.","在你请求的对话中，只读工具结果及获准公开的今日事实可能发送给你配置的模型。")).typo(Type::Subhead).text_color(color::MUTED)
     }
     fn permission_review(p: &Prepared, selected: Signal<Vec<Permission>>) -> AnyElement {
+        let manifest = &p.package().manifest;
         if p.mode() == ReviewMode::Install {
             let (base, optional): (Vec<_>, Vec<_>) = p
                 .added_permissions()
@@ -534,7 +560,7 @@ mod enabled {
                         )])
                         .collect(),
                 ))
-                .children((!optional.is_empty()).then(|| permission_choices(optional, selected)))
+                .children((!optional.is_empty()).then(|| permission_choices(manifest, optional, selected)))
                 .into_element();
         }
         let retained = p.retained_permissions();
@@ -549,7 +575,7 @@ mod enabled {
                         .into_iter()
                         .map(|(p, on)| {
                             (
-                                permission_label(p).into(),
+                                permission_description(manifest, p),
                                 if on {
                                     copy("Keep allowed", "继续允许").into()
                                 } else {
@@ -574,7 +600,7 @@ mod enabled {
                         .collect(),
                 )
             }))
-            .children((!added.is_empty()).then(|| permission_choices(added, selected)))
+            .children((!added.is_empty()).then(|| permission_choices(manifest, added, selected)))
             .into_element()
     }
 
@@ -893,6 +919,7 @@ mod enabled {
             .map(|p| {
                 let read_id = id.clone();
                 let write_id = id.clone();
+                let description = permission_description(manifest, p);
                 view()
                     .child(hairline(0.0))
                     .child(bound_switch(
@@ -902,7 +929,7 @@ mod enabled {
                                 error.set(Some(e));
                             }
                         },
-                        move || permission_label(p).into(),
+                        move || description.clone().into(),
                     ))
                     .children((p == Permission::AssistantTools).then(assistant_tool_disclosure))
             })
@@ -1209,4 +1236,4 @@ pub use enabled::{
     content_page as extension_content_page, detail_page as extension_detail_page,
     management_page as extensions_page, proposal_page as extension_proposal_page,
 };
-pub(crate) use enabled::{permission_label, slot_label};
+pub(crate) use enabled::{permission_description, slot_label};

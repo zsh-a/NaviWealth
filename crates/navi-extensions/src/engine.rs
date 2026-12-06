@@ -34,6 +34,13 @@ impl Default for Limits {
 const PRELUDE: &str = r#"
 Object.defineProperty(globalThis, "__invoke", { writable: false, configurable: false, value: (entry, json) => {
   const input = JSON.parse(json);
+  const deepFreeze = value => {
+    if (value !== null && typeof value === "object" && !Object.isFrozen(value)) {
+      Object.values(value).forEach(deepFreeze);
+      Object.freeze(value);
+    }
+    return value;
+  };
   if (entry === "parseStatement" || entry === "importCommitted" || entry === "enrichStatement") {
     const fn = globalThis[entry];
     if (typeof fn !== "function") throw new Error("missing entry: " + entry);
@@ -78,6 +85,14 @@ Object.defineProperty(globalThis, "__invoke", { writable: false, configurable: f
       holding: () => {
         if (!input.holding) throw new Error("permission denied or no selected holding");
         return Object.freeze({ ...input.holding });
+      },
+      health: () => {
+        if (!input.health) throw new Error("health series not granted or requested in this scope");
+        return deepFreeze(input.health);
+      },
+      record: () => {
+        if (!input.record) throw new Error("selected record not granted or available");
+        return deepFreeze(input.record);
       },
     }),
     storage: Object.freeze({ get: (key) => (key in input.storage ? input.storage[key] : null) }),

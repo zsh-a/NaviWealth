@@ -142,9 +142,9 @@ pub fn meals_of(meals: &[Meal], day: Day) -> Vec<Meal> {
 }
 
 /// What `day`'s meals add up to.
-pub fn summarize(meals: &[Meal], day: Day) -> DaySummary {
+pub fn summarize<'a>(meals: impl IntoIterator<Item = &'a Meal>, day: Day) -> DaySummary {
     meals
-        .iter()
+        .into_iter()
         .filter(|meal| meal.day == day)
         .fold(DaySummary::default(), |summary, meal| DaySummary {
             total: summary.total + meal.total(),

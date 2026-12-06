@@ -68,6 +68,19 @@ pub enum Scope {
     Record {
         id: String,
     },
+    Meal {
+        id: String,
+    },
+    Body {
+        day: String,
+    },
+    Garmin {
+        day: String,
+    },
+    Event {
+        owner: String,
+        id: String,
+    },
     Settings,
     Page,
 }
@@ -79,9 +92,28 @@ impl Scope {
                 | (Self::Review { .. }, Slot::ReviewSections)
                 | (Self::Account { .. }, Slot::AccountDetails)
                 | (Self::Holding { .. }, Slot::HoldingDetails)
-                | (Self::Record { .. }, Slot::RecordDetails)
+                | (
+                    Self::Record { .. }
+                        | Self::Meal { .. }
+                        | Self::Body { .. }
+                        | Self::Garmin { .. }
+                        | Self::Event { .. },
+                    Slot::RecordDetails
+                )
                 | (Self::Settings, Slot::Settings)
                 | (Self::Page, Slot::ExtensionPage)
+        )
+    }
+    pub fn is_nonfinance_record(&self) -> bool {
+        matches!(
+            self,
+            Self::Meal { .. } | Self::Body { .. } | Self::Garmin { .. } | Self::Event { .. }
+        )
+    }
+    pub fn allows_health_series(&self) -> bool {
+        matches!(
+            self,
+            Self::Today | Self::Review { .. } | Self::Settings | Self::Page
         )
     }
     #[cfg(feature = "runtime")]
@@ -120,6 +152,10 @@ pub struct Inputs {
     pub events: Option<Vec<EventInput>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub holding: Option<HoldingInput>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub health: Option<crate::HealthInput>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub record: Option<crate::RecordInput>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub shared: Vec<SharedInput>,
     pub storage: Map<String, Value>,

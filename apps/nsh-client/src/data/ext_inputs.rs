@@ -1,10 +1,14 @@
 //! The snapshot an extension runs on, built from the data modules and filtered by its grants.
 //! Reads are tracked, so a change to the ledger reruns the extensions that use it.
 
-use navi_extensions::{EventInput, HoldingInput, Inputs, Manifest, Permission, Scope, Txn};
+use navi_extensions::{
+    EventInput, HoldingInput, Inputs, Manifest, Permission, RecordInput, Scope, Txn,
+};
 use navi_finance::{account::AccountKind, currency::Currency};
 
-use super::{clock, finance};
+use super::{clock, extensions, finance};
+
+mod health;
 use crate::domain::meal::Day;
 
 /// Builds `manifest`'s inputs: only what it asked for and was granted.
@@ -23,7 +27,8 @@ pub fn build(manifest: &Manifest, granted: &[Permission], scope: Scope) -> Input
     let transactions = match manifest.inputs.transactions_days {
         Some(days)
             if granted.contains(&Permission::ReadFinance)
-                && !matches!(scope, Scope::Holding { .. }) =>
+                && !matches!(scope, Scope::Holding { .. })
+                && !scope.is_nonfinance_record() =>
         {
             let (first, last) = bounds(days);
             Some(
@@ -114,7 +119,7 @@ pub fn build(manifest: &Manifest, granted: &[Permission], scope: Scope) -> Input
                 !matches!(
                     scope,
                     Scope::Account { .. } | Scope::Holding { .. } | Scope::Record { .. }
-                )
+                ) && !scope.is_nonfinance_record()
             })
             .map(|days| {
                 let (first, last) = bounds(days);
@@ -135,6 +140,56 @@ pub fn build(manifest: &Manifest, granted: &[Permission], scope: Scope) -> Input
         storage: Default::default(),
         holding,
         shared: Vec::new(),
+        health: health::series(manifest, granted, &scope, today),
+        record: health::record(manifest, granted, &scope, today)
+            .or_else(|| selected_event(manifest, &scope, today)),
         scope,
     }
 }
+
+/// Selected event details are not permission to read the owner's unrelated
+/// records. Own kinds use the manifest's event window; foreign kinds require
+/// the exact current pair grant and matching stored kind semantics.
+fn selected_event(manifest: &Manifest, scope: &Scope, today: Day) -> Option<RecordInput> {
+    let Scope::Event { owner, id } = scope else {
+        return None;
+    };
+    let event = extensions::selected_event(owner, id)?;
+    if event.day > today {
+        return None;
+    }
+    let kind = event.recorded_kind();
+    let permitted = if owner == &manifest.id {
+        manifest.inputs.events_days.is_some_and(|days| {
+            event.day >= today.plus_days(-i32::from(days))
+                && (manifest
+                    .record_kinds
+                    .iter()
+                    .any(|declared| declared.id == kind.id && declared.value == kind.value)
+                    || (manifest.owner_defined_kinds
+                        && navi_extensions::is_owner_kind_id(&kind.id)))
+        })
+    } else {
+        extensions::outgoing_pairs(&manifest.id).iter().any(|pair| {
+            pair.granted
+                && &pair.dependency.provider == owner
+                && manifest.dependencies.contains(&pair.dependency)
+                && pair.dependency.record_kinds.contains(&kind.id)
+                && pair
+                    .dependency
+                    .events_days
+                    .is_some_and(|days| event.day >= today.plus_days(1 - i32::from(days)))
+        })
+    };
+    permitted.then(|| RecordInput::Event {
+        id: event.id.clone(),
+        owner: event.extension_id.clone(),
+        day: event.day.to_string(),
+        at_ms: event.at_ms,
+        kind: kind.clone(),
+        value: event.value,
+    })
+}
+
+#[cfg(test)]
+mod tests;

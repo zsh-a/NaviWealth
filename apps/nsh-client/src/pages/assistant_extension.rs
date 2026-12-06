@@ -52,12 +52,12 @@ fn mount_labels(manifest: &navi_extensions::Manifest) -> Vec<&'static str> {
 #[cfg(feature = "extensions")]
 fn proposal_details(draft: &ExtensionDraft) -> impl IntoElement {
     let manifest = &draft.package.manifest;
-    let uses = std::iter::once(copy("Its own private storage", "扩展自有数据空间"))
+    let uses = std::iter::once(copy("Its own private storage", "扩展自有数据空间").to_owned())
         .chain(
             manifest
                 .permissions
                 .iter()
-                .map(|permission| crate::pages::extensions_page::permission_label(*permission)),
+                .map(|permission| crate::pages::extensions_page::permission_description(manifest, *permission)),
         )
         .collect::<Vec<_>>();
     let matches = |key: &str| manifest.permissions.iter().any(|p| p.key() == key);
@@ -68,8 +68,15 @@ fn proposal_details(draft: &ExtensionDraft) -> impl IntoElement {
     if !matches("read-finance") {
         excludes.push(copy("Finance transactions", "财务交易"));
     }
-    if !matches("read-health") {
+    if !matches("read-health") && !matches("read-health-series") && !matches("read-health-records") {
         excludes.push(copy("Garmin sleep / health data", "Garmin 睡眠与健康数据"));
+    } else {
+        if !matches("read-health-series") {
+            excludes.push(copy("Historical health series", "历史健康序列"));
+        }
+        if !matches("read-health-records") {
+            excludes.push(copy("Selected meal/body records", "当前餐食与身体记录"));
+        }
     }
     if !matches("read-holdings") {
         excludes.push(copy("Holding values and quantities", "持仓价值与数量"));

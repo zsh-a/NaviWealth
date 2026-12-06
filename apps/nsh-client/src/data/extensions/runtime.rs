@@ -14,6 +14,7 @@ use nsh_core::prelude::*;
 use std::{
     cell::{Cell, RefCell},
     collections::{HashMap, VecDeque},
+    rc::Rc,
 };
 
 #[derive(Clone, PartialEq)]
@@ -28,6 +29,7 @@ struct Work {
     key: RunKey,
     lifecycle: (u64, u64),
     ticket: u64,
+    mount: Option<MountedSlot>,
 }
 #[derive(Default)]
 struct Queue {
@@ -44,6 +46,98 @@ struct Results(Vec<(String, Slot, Scope, Outputs)>);
 fn results() -> Signal<Results> {
     global::<Results>()
 }
+/// One UI owner of a scoped foreground invocation. The owner may survive a
+/// native sheet's exit animation; active() is the requested selection, not
+/// whether its old view still exists. Only this lease may release its runs.
+#[derive(Clone)]
+pub struct MountedSlot(Rc<MountState>);
+struct MountState {
+    id: u64,
+    scope: Rc<dyn Fn() -> Scope>,
+    active: Rc<dyn Fn() -> bool>,
+    live: Cell<bool>,
+    results: Signal<Results>,
+}
+
+impl MountedSlot {
+    pub fn new(scope: impl Fn() -> Scope + 'static, active: impl Fn() -> bool + 'static) -> Self {
+        Self(Rc::new(MountState {
+            id: next_ticket(),
+            scope: Rc::new(scope),
+            active: Rc::new(active),
+            live: Cell::new(true),
+            results: results(),
+        }))
+    }
+
+    fn active(&self) -> bool {
+        self.0.live.get() && (self.0.active)()
+    }
+
+    fn matches(&self, scope: &Scope) -> bool {
+        self.active() && &(self.0.scope)() == scope
+    }
+
+    pub fn owns(&self, id: &str, slot: Slot, scope: &Scope) -> bool {
+        self.matches(scope)
+            && QUEUE.with(|q| {
+                q.borrow()
+                    .latest
+                    .get(&(id.to_owned(), slot))
+                    .is_some_and(|work| {
+                        work.mount
+                            .as_ref()
+                            .is_some_and(|mount| mount.0.id == self.0.id)
+                    })
+            })
+    }
+
+    pub fn refresh(&self, slot: Slot, only: Option<&str>) {
+        if self.active() {
+            request(slot, (self.0.scope)(), only, Some(self.clone()));
+        } else {
+            self.release();
+        }
+    }
+
+    pub fn dispose(&self) {
+        self.0.live.set(false);
+        self.release();
+    }
+
+    fn release(&self) {
+        // No lookup through the disposing UI owner's context: capture the
+        // root result signal while mounted, and tolerate root disposal.
+        untracked(|| {
+            let released = QUEUE.with(|q| {
+                let mut q = q.borrow_mut();
+                let owned = |work: &Work| {
+                    work.mount
+                        .as_ref()
+                        .is_some_and(|mount| mount.0.id == self.0.id)
+                };
+                let keys = q
+                    .latest
+                    .iter()
+                    .filter(|(_, work)| owned(work))
+                    .map(|(key, _)| key.clone())
+                    .collect::<Vec<_>>();
+                q.latest.retain(|_, work| !owned(work));
+                q.pending.retain(|work| !owned(work));
+                keys
+            });
+            if !released.is_empty()
+                && let Some(mut current) = self.0.results.try_get()
+            {
+                current
+                    .0
+                    .retain(|(id, slot, _, _)| !released.contains(&(id.clone(), *slot)));
+                self.0.results.try_set(current);
+            }
+        });
+    }
+}
+
 fn next_ticket() -> u64 {
     TICKET.with(|t| {
         let next = t.get() + 1;
@@ -67,6 +161,10 @@ pub(super) fn reset() {
 }
 
 pub fn request_slot(slot: Slot, scope: Scope, only: Option<&str>) {
+    request(slot, scope, only, None);
+}
+
+fn request(slot: Slot, scope: Scope, only: Option<&str>, mount: Option<MountedSlot>) {
     for ext in installed() {
         if !ext.enabled
             || !ext.ready
@@ -82,11 +180,18 @@ pub fn request_slot(slot: Slot, scope: Scope, only: Option<&str>) {
         };
         let mut inputs = ext_inputs::build(ext.manifest(), &ext.granted, scope.clone());
         inputs.shared = shared;
+        // A RecordDetails declaration predates typed health/event details.
+        // Do not run an unrelated finance-only script on a redacted object.
+        // New scopes require a real, exact authorized selected record.
+        if scope.is_nonfinance_record() && inputs.record.is_none() {
+            suspend_slot(&id, slot);
+            continue;
+        }
         let key = RunKey {
             inputs,
             grants: ext.granted,
         };
-        untracked(|| enqueue(id, slot, key));
+        untracked(|| enqueue(id, slot, key, mount.clone()));
     }
 }
 fn suspend_slot(id: &str, slot: Slot) {
@@ -103,44 +208,15 @@ fn suspend_slot(id: &str, slot: Slot) {
         }
     });
 }
-/// A pushed detail page can cover another detail while its effects remain
-/// alive. Drop only the now-covered matching context, not the new page's.
-pub fn release_slot(slot: Slot, scope: &Scope, only: Option<&str>) {
-    untracked(|| {
-        QUEUE.with(|q| {
-            let mut q = q.borrow_mut();
-            q.latest.retain(|(id, s), w| {
-                !(*s == slot
-                    && &w.key.inputs.scope == scope
-                    && only.is_none_or(|owner| owner == id))
-            });
-            q.pending.retain(|w| {
-                !(w.slot == slot
-                    && &w.key.inputs.scope == scope
-                    && only.is_none_or(|owner| owner == w.id))
-            });
-        });
-        if results().with_untracked(|r| {
-            r.0.iter().any(|(id, s, context, _)| {
-                *s == slot && context == scope && only.is_none_or(|owner| owner == id)
-            })
-        }) {
-            results().update(|r| {
-                r.0.retain(|(id, s, context, _)| {
-                    !(*s == slot && context == scope && only.is_none_or(|owner| owner == id))
-                })
-            });
-        }
-    });
-}
-fn enqueue(id: String, slot: Slot, key: RunKey) {
+fn enqueue(id: String, slot: Slot, key: RunKey, mount: Option<MountedSlot>) {
     let changed = QUEUE.with(|q| {
         let mut q = q.borrow_mut();
         let identity = (id.clone(), slot);
-        if q.latest
-            .get(&identity)
-            .is_some_and(|w| w.key == key && w.lifecycle == revision(&id))
-        {
+        if q.latest.get(&identity).is_some_and(|w| {
+            w.key == key
+                && w.lifecycle == revision(&id)
+                && w.mount.as_ref().map(|m| m.0.id) == mount.as_ref().map(|m| m.0.id)
+        }) {
             return false;
         }
         let work = Work {
@@ -149,6 +225,7 @@ fn enqueue(id: String, slot: Slot, key: RunKey) {
             key,
             lifecycle: revision(&id),
             ticket: next_ticket(),
+            mount,
         };
         q.latest.insert(identity, work.clone());
         q.pending.retain(|w| w.id != id || w.slot != slot);
@@ -162,6 +239,10 @@ fn enqueue(id: String, slot: Slot, key: RunKey) {
 }
 fn valid(work: &Work) -> bool {
     revision(&work.id) == work.lifecycle
+        && work
+            .mount
+            .as_ref()
+            .is_none_or(|mount| mount.matches(&work.key.inputs.scope))
         && QUEUE.with(|q| {
             q.borrow()
                 .latest
@@ -292,14 +373,23 @@ pub fn storage_changed(id: &str) {
             .latest
             .values()
             .filter(|w| w.id == id)
-            .map(|w| (w.ticket, w.slot, w.key.inputs.scope.clone()))
+            .map(|w| {
+                (
+                    w.ticket,
+                    w.slot,
+                    w.key.inputs.scope.clone(),
+                    w.mount.clone(),
+                )
+            })
             .collect::<Vec<_>>()
     });
-    contexts.sort_by_key(|(ticket, _, _)| *ticket);
+    contexts.sort_by_key(|(ticket, _, _, _)| *ticket);
     forget_inputs(id);
     clear(id);
-    for (_, slot, scope) in contexts {
-        untracked(|| request_slot(slot, scope, Some(id)));
+    for (_, slot, scope, mount) in contexts {
+        if mount.as_ref().is_none_or(|mount| mount.matches(&scope)) {
+            untracked(|| request(slot, scope, Some(id), mount));
+        }
     }
     activity_changed();
 }
@@ -340,6 +430,7 @@ fn visible(ext: &super::Extension, slot: Slot, scope: &Scope) -> bool {
     let work = QUEUE.with(|q| q.borrow().latest.get(&(id.clone(), slot)).cloned());
     work.is_some_and(|work| {
         &work.key.inputs.scope == scope
+            && work.mount.as_ref().is_none_or(|mount| mount.matches(scope))
             && revision(id) == work.lifecycle
             && matches_current(ext, &work)
     })
@@ -545,6 +636,7 @@ mod tests {
             },
             lifecycle: revision("reader"),
             ticket: next_ticket(),
+            mount: None,
         };
         QUEUE.with(|q| {
             q.borrow_mut()
@@ -576,6 +668,84 @@ mod tests {
         super::super::registry().update(|r| r.0[0].enabled = false);
         assert!(!valid(&work));
         text("Stale pair output rejected")
+    }
+
+    async fn settled(id: &str) {
+        for _ in 0..100 {
+            if !QUEUE.with(|q| q.borrow().running.contains_key(id)) {
+                return;
+            }
+            timer(std::time::Duration::from_millis(10)).await;
+        }
+        panic!("extension run did not settle");
+    }
+
+    #[component]
+    fn MountProbe() -> impl IntoElement {
+        super::super::db::open().unwrap();
+        reset();
+        tasks::mark_root();
+        let status = signal("Waiting");
+        let active = signal(true);
+        let scope = signal(Scope::Settings);
+        spawn(async move {
+            let package = Package::parse(br#"{"manifest":{"id":"mount-probe","name":"Mount probe","version":"1","api":"1","slots":["settings"]},"script":"function settings(){return {views:[{slot:'settings',view:{type:'text',text:'Accepted result'}}],storage:{kept:true}};}"}"#).unwrap();
+            super::super::activate(package.clone()).await.unwrap();
+            super::super::registry().set(super::super::Registry(vec![super::super::Extension {
+                package: Rc::new(package),
+                enabled: true,
+                ready: true,
+                granted: vec![],
+                check_failed: false,
+            }]));
+            let first = MountedSlot::new(move || scope.get(), move || active.get());
+            first.refresh(Slot::Settings, None);
+            let old = QUEUE.with(|q| {
+                q.borrow()
+                    .latest
+                    .get(&("mount-probe".into(), Slot::Settings))
+                    .unwrap()
+                    .clone()
+            });
+            assert!(valid(&old));
+            // Change selection before the reactive release runs: the actual
+            // host reply is already queued, but neither storage nor view may
+            // survive a covered/closed owner.
+            scope.set(Scope::Page);
+            assert!(!valid(&old));
+            scope.set(Scope::Settings);
+            active.set(false);
+            assert!(!valid(&old));
+            settled("mount-probe").await;
+            assert!(storage("mount-probe").unwrap().is_empty());
+            assert!(scoped_views(Slot::Settings, &Scope::Settings, None).is_empty());
+
+            // Even if a new owner requests the identical scope before old
+            // native cleanup, the old lease must not release the new ticket.
+            let second = MountedSlot::new(|| Scope::Settings, || true);
+            second.refresh(Slot::Settings, None);
+            first.dispose();
+            assert!(second.owns("mount-probe", Slot::Settings, &Scope::Settings));
+            settled("mount-probe").await;
+            assert_eq!(
+                storage("mount-probe").unwrap().get("kept"),
+                Some(&serde_json::json!(true))
+            );
+            assert_eq!(
+                scoped_views(Slot::Settings, &Scope::Settings, None).len(),
+                1
+            );
+            second.dispose();
+            assert!(scoped_views(Slot::Settings, &Scope::Settings, None).is_empty());
+            status.set("Mounted scope lifecycle checked");
+        });
+        text(move || status.get())
+    }
+
+    #[test]
+    fn closing_a_mount_discards_real_late_storage_and_preserves_new_owner() {
+        let mut app = Headless::start(EngineConfig::new(Root::of::<MountProbe>())).unwrap();
+        app.wait_for("Mounted scope lifecycle checked").unwrap();
     }
 
     #[test]

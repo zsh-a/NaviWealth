@@ -567,7 +567,10 @@ fn filtered_inputs(
                 .is_ok_and(|date| date >= from && date <= to)
         })
     };
-    if !finance || matches!(inputs.scope, Scope::Holding { .. }) {
+    if !finance
+        || matches!(inputs.scope, Scope::Holding { .. })
+        || inputs.scope.is_nonfinance_record()
+    {
         inputs.transactions = None;
     } else if let Some(rows) = &mut inputs.transactions {
         rows.retain(|row| {
@@ -580,6 +583,7 @@ fn filtered_inputs(
         });
     }
     if manifest.inputs.events_days.is_none()
+        || inputs.scope.is_nonfinance_record()
         || matches!(
             inputs.scope,
             Scope::Account { .. } | Scope::Holding { .. } | Scope::Record { .. }
@@ -609,6 +613,15 @@ fn filtered_inputs(
     if !holding {
         inputs.holding = None;
     }
+    inputs.health = inputs.health.take().and_then(|health| {
+        let spec = manifest.inputs.health.as_ref().filter(|_| {
+            inputs.scope.allows_health_series() && granted.contains(&Permission::ReadHealthSeries)
+        })?;
+        health.filter(
+            spec,
+            crate::health::series_range(&inputs.today, &inputs.scope, spec.days),
+        )
+    });
     // Sample invocations have only their packaged snapshots. Live runs must
     // supply every exact grant and requested definition/fact; unavailable
     // dependencies are a suspension, not a script failure.
@@ -642,7 +655,11 @@ fn filtered_inputs(
         }
         let range = dep.events_days.and_then(|days| dates(days - 1));
         for kind in &mut input.records {
-            kind.events.retain(|event| in_range(&event.day, range));
+            if inputs.scope.is_nonfinance_record() {
+                kind.events.clear();
+            } else {
+                kind.events.retain(|event| in_range(&event.day, range));
+            }
         }
         if shared_grants.is_some()
             && (dep
@@ -657,6 +674,19 @@ fn filtered_inputs(
             return Err(ExtError::DependencyUnavailable);
         }
     }
+    if let Some(crate::RecordInput::Garmin { summary }) = &mut inputs.record {
+        summary.sanitize();
+    }
+    inputs.record = inputs.record.take().filter(|record| {
+        record.allowed(
+            manifest,
+            &inputs.scope,
+            &inputs.today,
+            &granted,
+            shared_grants,
+            &inputs.shared,
+        )
+    });
     let mut json =
         serde_json::to_value(&*inputs).map_err(|e| ExtError::InvalidOutput(e.to_string()))?;
     let reveal_id = match &inputs.scope {
@@ -664,10 +694,15 @@ fn filtered_inputs(
         Scope::Account { .. } | Scope::Record { .. } => {
             finance && inputs.transactions.as_ref().is_some_and(|t| !t.is_empty())
         }
+        Scope::Meal { .. } | Scope::Body { .. } | Scope::Garmin { .. } | Scope::Event { .. } => {
+            inputs.record.is_some()
+        }
         _ => true,
     };
     if !reveal_id && let Some(scope) = json["scope"].as_object_mut() {
         scope.remove("id");
+        scope.remove("day");
+        scope.remove("owner");
     }
     json["permissions"] = serde_json::json!(granted);
     Ok((json, granted))
@@ -823,6 +858,8 @@ fn check(package: &Package, limits: Limits) -> Result<Vec<Outputs>, ExtError> {
                     transactions: manifest.inputs.transactions_days.map(|_| Vec::new()),
                     events: manifest.inputs.events_days.map(|_| Vec::new()),
                     holding: None,
+                    health: None,
+                    record: None,
                     shared: Vec::new(),
                     storage: Default::default(),
                 },
@@ -955,6 +992,8 @@ mod tests {
             transactions,
             events: None,
             holding: None,
+            health: None,
+            record: None,
             shared: Vec::new(),
             storage: Default::default(),
         }

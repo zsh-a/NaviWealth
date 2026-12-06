@@ -10,6 +10,8 @@ declare namespace NaviExtension {
     | "publish-facts"
     | "write-events"
     | "read-health"
+    | "read-health-series"
+    | "read-health-records"
     | "import-file"
     | "read-holdings"
     | "model-calls"
@@ -28,7 +30,16 @@ declare namespace NaviExtension {
   type Scope =
     | { type: "today" | "settings" | "page" }
     | { type: "review"; from: string; to: string }
-    | { type: "account" | "record" | "holding"; id: string };
+    | { type: "account" | "record" | "holding" | "meal"; id?: string }
+    | { type: "body" | "garmin"; day?: string }
+    | { type: "event"; owner?: string; id?: string };
+  /** Samples supply the complete mount identity; the API redacts it when unreadable. */
+  type InputScope =
+    | { type: "today" | "settings" | "page" }
+    | { type: "review"; from: string; to: string }
+    | { type: "account" | "record" | "holding" | "meal"; id: string }
+    | { type: "body" | "garmin"; day: string }
+    | { type: "event"; owner: string; id: string };
   /** CNY income/spending in exact fen; negative means spending. */
   interface Txn {
     day: string;
@@ -67,6 +78,61 @@ declare namespace NaviExtension {
     at_ms: number;
     value: EventValue;
   }
+  type HealthSeriesKind = "nutrition" | "weight" | "body" | "garmin";
+  type HealthRecordKind = "meal" | "body" | "garmin";
+  /** Inclusive local calendar days: 1 means today, up to 366. */
+  interface HealthSpec { days: number; series: HealthSeriesKind[] }
+  interface HealthRecordSpec { days: number; kinds: HealthRecordKind[] }
+  interface NutritionDay {
+    day: string;
+    meals: number;
+    kcal: number;
+    protein_g: number;
+    carbs_g: number;
+    fat_g: number;
+  }
+  interface WeightDay { day: string; kg: number }
+  interface BodyDay {
+    day: string;
+    body_fat_percent: number;
+    muscle_percent: number;
+    water_percent: number;
+  }
+  interface GarminDayInput {
+    day: string;
+    sleep_seconds?: number;
+    sleep_score?: number;
+    resting_hr?: number;
+    hrv_ms?: number;
+    body_battery_high?: number;
+    steps?: number;
+    stress_avg?: number;
+    burned_kcal?: number;
+  }
+  /** Only declared series are present; unmeasured days and fields are absent. */
+  interface HealthInput {
+    nutrition?: readonly Readonly<NutritionDay>[];
+    weight?: readonly Readonly<WeightDay>[];
+    body?: readonly Readonly<BodyDay>[];
+    garmin?: readonly Readonly<GarminDayInput>[];
+  }
+  interface MealFoodInput {
+    name: string;
+    grams: number;
+    kcal: number;
+    protein_g: number;
+    carbs_g: number;
+    fat_g: number;
+  }
+  type RecordInput =
+    | { type: "meal"; id: string; day: string; logged_at_ms: number;
+        slot: "breakfast" | "lunch" | "dinner" | "snack";
+        title?: string; foods: readonly Readonly<MealFoodInput>[] }
+    | { type: "body"; day: string; kg: number; logged_at_ms: number;
+        composition?: Readonly<BodyDay> }
+    | { type: "garmin"; summary: Readonly<GarminDayInput> }
+    | { type: "event"; id: string; owner: string; day: string; at_ms: number;
+        kind: Readonly<RecordKind>; value: Readonly<EventValue> };
   type FactUnit = "count" | "cny_minor" | "milligrams" | "milligrams_per_cup";
   interface Fact {
     id: string;
@@ -83,6 +149,10 @@ declare namespace NaviExtension {
       transactions(): Readonly<Txn>[];
       events(): Readonly<Event>[];
       holding(): Readonly<Holding>;
+      /** Throws when the declaration, grant or current scope does not allow series. */
+      health(): Readonly<HealthInput>;
+      /** Throws when this exact selected record cannot be read. */
+      record(): Readonly<RecordInput>;
       sharedSource(
         provider: string,
       ): Readonly<{ provider: string; version: string }>;
@@ -266,7 +336,12 @@ declare namespace NaviExtension {
     version: string;
     api: "1";
     slots: Slot[];
-    inputs?: { transactions_days?: number; events_days?: number };
+    inputs?: {
+      transactions_days?: number;
+      events_days?: number;
+      health?: HealthSpec;
+      health_records?: HealthRecordSpec;
+    };
     permissions?: Permission[];
     record_kinds?: RecordKind[];
     owner_defined_kinds?: boolean;
@@ -288,10 +363,12 @@ declare namespace NaviExtension {
   }
   interface Inputs {
     today: string;
-    scope?: Scope;
+    scope?: InputScope;
     transactions?: Txn[];
     events?: Event[];
     holding?: Holding;
+    health?: HealthInput;
+    record?: RecordInput;
     shared?: {
       provider: string;
       version: string;

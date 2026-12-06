@@ -12,6 +12,7 @@ mod engine;
 #[cfg(feature = "runtime")]
 mod error;
 pub mod examples;
+mod health;
 #[cfg(feature = "runtime")]
 mod host;
 pub mod importer;
@@ -32,6 +33,10 @@ pub use actions::{
 pub use engine::Limits;
 #[cfg(feature = "runtime")]
 pub use error::ExtError;
+pub use health::{
+    BodyDay, GarminDayInput, HealthInput, HealthRecordKind, HealthRecordSpec, HealthSeriesKind,
+    HealthSpec, MealFoodInput, NutritionDay, RecordInput, WeightDay,
+};
 #[cfg(feature = "runtime")]
 pub use host::{Activation, CheckedPackage, Host};
 pub use importer::{

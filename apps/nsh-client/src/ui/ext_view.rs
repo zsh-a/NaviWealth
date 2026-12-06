@@ -33,35 +33,82 @@ pub fn mounted_slot(
     scope: impl Fn() -> Scope + Clone + 'static,
     only: Option<String>,
 ) -> AnyElement {
-    let request_scope = scope.clone();
+    // Today and Review also serve host-owned requests (a Review reading).
+    // Their existing slot lifecycle is independent of a detail page owner.
+    if matches!(slot, Slot::TodayCards | Slot::ReviewSections) {
+        let request_scope = scope.clone();
+        let only_id = only.clone();
+        effect(move || extensions::request_slot(slot, request_scope(), only_id.as_deref()));
+        return render_slot(slot, scope, only, None);
+    }
+    let active_scope = scope.clone();
     let only_id = only.clone();
-    effect(move || {
-        let context = request_scope();
-        let active = match &context {
-            Scope::Account { id } => {
-                matches!(crate::nav::open().last(),Some(crate::nav::Route::Account(active)|crate::nav::Route::AccountCheck(active)) if active==id)
-            }
-            Scope::Holding { id } => {
-                matches!(crate::nav::open().last(),Some(crate::nav::Route::Holding(active)|crate::nav::Route::SavedTrade{security:active,..}) if active==id)
-            }
-            Scope::Settings => {
-                matches!(crate::nav::open().last(),Some(crate::nav::Route::ExtensionDetail(active)) if only_id.as_ref()==Some(active))
-            }
-            Scope::Page => {
-                matches!(crate::nav::open().last(),Some(crate::nav::Route::ExtensionPage(active)) if only_id.as_ref()==Some(active))
-            }
-            _ => true,
-        };
-        if active {
-            extensions::request_slot(slot, context, only_id.as_deref());
-        } else {
-            extensions::release_slot(slot, &context, only_id.as_deref());
+    let active = move || match active_scope() {
+        Scope::Account { id } => {
+            matches!(crate::nav::open().last(),Some(crate::nav::Route::Account(active)|crate::nav::Route::AccountCheck(active)) if active==&id)
         }
-    });
+        Scope::Holding { id } => {
+            matches!(crate::nav::open().last(),Some(crate::nav::Route::Holding(active)|crate::nav::Route::SavedTrade{security:active,..}) if active==&id)
+        }
+        Scope::Settings => {
+            matches!(crate::nav::open().last(),Some(crate::nav::Route::ExtensionDetail(active)) if only_id.as_ref()==Some(active))
+        }
+        Scope::Page => {
+            matches!(crate::nav::open().last(),Some(crate::nav::Route::ExtensionPage(active)) if only_id.as_ref()==Some(active))
+        }
+        _ => false,
+    };
+    tracked_slot(slot, scope, only, active)
+}
+
+/// A saved record sheet supplies its exact requested selection. Native
+/// sheets retain the departing body; the extension lease ends on close,
+/// on switching records or editor panels, and when another page covers it.
+pub fn record_slot(scope: Scope, selected: impl Fn() -> bool + 'static) -> AnyElement {
+    record_slot_for(move || scope.clone(), selected)
+}
+
+/// Garmin's sheet steps across exact saved days within one native owner.
+pub fn record_slot_for(
+    scope: impl Fn() -> Scope + Clone + 'static,
+    selected: impl Fn() -> bool + 'static,
+) -> AnyElement {
+    let origin = untracked(crate::nav::open);
+    tracked_slot(Slot::RecordDetails, scope, None, move || {
+        selected() && crate::nav::open() == origin
+    })
+}
+
+fn tracked_slot(
+    slot: Slot,
+    scope: impl Fn() -> Scope + Clone + 'static,
+    only: Option<String>,
+    active: impl Fn() -> bool + 'static,
+) -> AnyElement {
+    let lease = extensions::MountedSlot::new(scope.clone(), active);
+    let release = lease.clone();
+    cleanup(move || release.dispose());
+    let request = lease.clone();
+    let only_id = only.clone();
+    effect(move || request.refresh(slot, only_id.as_deref()));
+    render_slot(slot, scope, only, Some(lease))
+}
+
+fn render_slot(
+    slot: Slot,
+    scope: impl Fn() -> Scope + Clone + 'static,
+    only: Option<String>,
+    mount: Option<extensions::MountedSlot>,
+) -> AnyElement {
     dynamic(move || {
         let context = scope();
         extensions::scoped_views(slot, &context, only.as_deref())
             .into_iter()
+            .filter(|(id, _, _)| {
+                mount
+                    .as_ref()
+                    .is_none_or(|owner| owner.owns(id, slot, &context))
+            })
             .map(|(id, name, node)| {
                 let mount = matches!(slot, Slot::Settings | Slot::ExtensionPage)
                     .then(|| extensions::accepted_ticket(&id, slot, &context))

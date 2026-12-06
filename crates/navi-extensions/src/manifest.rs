@@ -29,6 +29,10 @@ pub enum Permission {
     WriteEvents,
     /// Read the locally stored, date-bounded sleep summary for event observations.
     ReadHealth,
+    /// Read explicitly selected aggregate local health series.
+    ReadHealthSeries,
+    /// Read the exact opened meal or body record, never a history of raw records.
+    ReadHealthRecords,
     /// Parse a file explicitly picked by the owner into a statement draft.
     ImportFile,
     /// Read the selected holding's current position, not other holdings.
@@ -50,6 +54,8 @@ impl Permission {
             Self::PublishFacts => "publish-facts",
             Self::WriteEvents => "write-events",
             Self::ReadHealth => "read-health",
+            Self::ReadHealthSeries => "read-health-series",
+            Self::ReadHealthRecords => "read-health-records",
             Self::ImportFile => "import-file",
             Self::ReadHoldings => "read-holdings",
             Self::ModelCalls => "model-calls",
@@ -70,6 +76,10 @@ pub struct InputSpec {
     /// Days of this package's own event records; never another namespace.
     #[serde(default)]
     pub events_days: Option<u16>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub health: Option<crate::HealthSpec>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub health_records: Option<crate::HealthRecordSpec>,
 }
 
 /// A required, independently owner-granted reader/provider pair. Every
@@ -339,6 +349,45 @@ impl Manifest {
             if !m.permissions.contains(&Permission::ReadFinance) {
                 return Err(ManifestError::Invalid(
                     "transactions need the read-finance permission".into(),
+                ));
+            }
+        }
+        if m.inputs.health.is_some() != m.permissions.contains(&Permission::ReadHealthSeries) {
+            return Err(ManifestError::Invalid(
+                "health input requires read-health-series and vice versa".into(),
+            ));
+        }
+        if let Some(spec) = &m.inputs.health {
+            spec.check().map_err(ManifestError::Invalid)?;
+            if m.tools.is_empty()
+                && !m.slots.iter().any(|slot| {
+                    matches!(
+                        slot,
+                        Slot::TodayCards
+                            | Slot::TodaySuggestions
+                            | Slot::ReviewSections
+                            | Slot::Settings
+                            | Slot::ExtensionPage
+                    )
+                })
+            {
+                return Err(ManifestError::Invalid(
+                    "health series require a non-object contribution or assistant tool".into(),
+                ));
+            }
+        }
+        if m.inputs.health_records.is_some()
+            != m.permissions.contains(&Permission::ReadHealthRecords)
+        {
+            return Err(ManifestError::Invalid(
+                "health_records requires read-health-records and vice versa".into(),
+            ));
+        }
+        if let Some(spec) = &m.inputs.health_records {
+            spec.check().map_err(ManifestError::Invalid)?;
+            if !m.slots.contains(&Slot::RecordDetails) {
+                return Err(ManifestError::Invalid(
+                    "selected health records require record-details".into(),
                 ));
             }
         }

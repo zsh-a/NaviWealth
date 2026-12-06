@@ -139,6 +139,42 @@ impl Package {
                 .expected
                 .check_control_storage(&sample.inputs.storage)?;
         }
+        if let Some(spec) = &self.manifest.inputs.health {
+            for kind in &spec.series {
+                if !self
+                    .samples
+                    .iter()
+                    .map(|sample| &sample.inputs)
+                    .chain(self.tool_samples.iter().map(|sample| &sample.inputs))
+                    .any(|input| {
+                        input
+                            .health
+                            .as_ref()
+                            .is_some_and(|health| health.includes(*kind))
+                    })
+                {
+                    return Err("each declared health series requires a matching sample".into());
+                }
+            }
+        }
+        if let Some(spec) = &self.manifest.inputs.health_records {
+            for kind in &spec.kinds {
+                if !self.samples.iter().any(|sample| {
+                    sample.slot == Slot::RecordDetails
+                        && sample
+                            .inputs
+                            .record
+                            .as_ref()
+                            .and_then(crate::RecordInput::health_kind)
+                            == Some(*kind)
+                }) {
+                    return Err(
+                        "each declared selected health record kind requires a matching sample"
+                            .into(),
+                    );
+                }
+            }
+        }
         Ok(())
     }
 }
@@ -157,6 +193,29 @@ fn validate_inputs(manifest: &Manifest, inputs: &Inputs) -> Result<(), String> {
             return Err("duplicate shared sample".into());
         }
         shared.check(dep)?;
+    }
+    if let Some(health) = &inputs.health {
+        let spec = manifest
+            .inputs
+            .health
+            .as_ref()
+            .filter(|_| inputs.scope.allows_health_series())
+            .ok_or("sample health series require a declared non-object scope")?;
+        health.check_sample(spec)?;
+    }
+    if let Some(record) = &inputs.record {
+        if !record.allowed(
+            manifest,
+            &inputs.scope,
+            &inputs.today,
+            &manifest.permissions,
+            None,
+            &inputs.shared,
+        ) {
+            return Err(
+                "sample selected record does not match its declared scope, kind or date".into(),
+            );
+        }
     }
     if serde_json::to_vec(&inputs.storage)
         .map_err(|e| e.to_string())?

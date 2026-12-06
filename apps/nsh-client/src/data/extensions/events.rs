@@ -55,6 +55,11 @@ impl EventRecord {
             value: self.value,
         }
     }
+    /// The immutable kind stored with this event, not today's renamed or
+    /// repinned definition. Value semantics remain the same across updates.
+    pub(crate) fn recorded_kind(&self) -> &RecordKind {
+        &self.kind
+    }
     pub fn value_label(&self) -> String {
         match (&self.kind.value, self.value) {
             (ValueSpec::Quantity { unit, .. }, EventValue::Quantity(n)) => format!("{n} {unit}"),
@@ -406,6 +411,24 @@ pub fn events() -> Vec<EventRecord> {
             .collect()
     })
 }
+/// Read exactly one visible event without cloning unrelated history.
+pub(crate) fn selected_event(owner: &str, id: &str) -> Option<EventRecord> {
+    let extension = super::get(owner).filter(|extension| extension.enabled && extension.ready)?;
+    let kinds = mounted_kinds(&extension);
+    rows().with(|rows| {
+        rows.0
+            .iter()
+            .find(|event| {
+                event.extension_id == owner
+                    && event.id == id
+                    && kinds.iter().any(|kind| {
+                        kind.kind.id == event.kind_id && kind.kind.value == event.kind.value
+                    })
+            })
+            .cloned()
+    })
+}
+
 pub fn events_on(day: Day) -> Vec<EventRecord> {
     events().into_iter().filter(|e| e.day == day).collect()
 }

@@ -33,6 +33,7 @@ mod runtime;
 mod versions;
 pub use controls::{ControlTarget, set_control};
 pub use event_review::{event_review_snapshot, review_event};
+pub(crate) use events::selected_event;
 pub use events::{
     EventRecord, EventStat, MountedKind, add_owner_kind, can_manage_kinds, event_facts, events,
     events_on, has_event_kinds, headache_sleep_observation, log_event, managed_kinds,
@@ -44,7 +45,7 @@ pub use pairs::{
     set_pair_granted,
 };
 pub use runtime::{
-    accepted_ticket, dismiss_suggestion, facts, facts_for_period, release_slot, request_slot,
+    MountedSlot, accepted_ticket, dismiss_suggestion, facts, facts_for_period, request_slot,
     review_pending, scoped_views, suggestions,
 };
 use runtime::{clear, forget_inputs};
@@ -121,7 +122,11 @@ fn with_db<T>(f: impl FnOnce(&rusqlite::Connection) -> rusqlite::Result<T>) -> R
 pub fn default_install_grant(permission: Permission) -> bool {
     !matches!(
         permission,
-        Permission::AssistantTools | Permission::ImportHook | Permission::EnrichStatement
+        Permission::AssistantTools
+            | Permission::ImportHook
+            | Permission::EnrichStatement
+            | Permission::ReadHealthSeries
+            | Permission::ReadHealthRecords
     )
 }
 

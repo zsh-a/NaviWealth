@@ -6,7 +6,7 @@ use super::{
     get, host, invalidate, pairs, persist_enabled, registry, revise, revision, with_db,
 };
 use crate::data::clock;
-use navi_extensions::{CheckedPackage, Dependency, Outputs, Package, Permission, examples};
+use navi_extensions::{CheckedPackage, Dependency, Manifest, Outputs, Package, Permission, examples};
 use nsh_core::prelude::*;
 use rusqlite::{OptionalExtension, params};
 use std::rc::Rc;
@@ -44,6 +44,32 @@ pub struct Prepared {
     token: (u64, u64),
 }
 
+/// Increasing the window or adding a data category is a new authorization,
+/// even if the capability name exists in the old manifest. Narrowing retains
+/// the owner's previous choice; rolling back to a wider version does not.
+fn retains_grant(old: &Manifest, new: &Manifest, permission: Permission) -> bool {
+    if !old.permissions.contains(&permission) {
+        return false;
+    }
+    match permission {
+        Permission::ReadHealthSeries => match (&old.inputs.health, &new.inputs.health) {
+            (Some(old), Some(new)) => {
+                new.days <= old.days && new.series.iter().all(|kind| old.series.contains(kind))
+            }
+            _ => false,
+        },
+        Permission::ReadHealthRecords => {
+            match (&old.inputs.health_records, &new.inputs.health_records) {
+                (Some(old), Some(new)) => {
+                    new.days <= old.days && new.kinds.iter().all(|kind| old.kinds.contains(kind))
+                }
+                _ => false,
+            }
+        }
+        _ => true,
+    }
+}
+
 impl Prepared {
     pub fn package(&self) -> &Package {
         self.checked.package()
@@ -68,7 +94,7 @@ impl Prepared {
             .filter(|p| {
                 self.previous
                     .as_ref()
-                    .is_none_or(|old| !old.package.manifest.permissions.contains(p))
+                    .is_none_or(|old| !retains_grant(&old.package.manifest, &self.package().manifest, *p))
             })
             .collect()
     }
@@ -81,7 +107,7 @@ impl Prepared {
             .permissions
             .iter()
             .copied()
-            .filter(|p| old.package.manifest.permissions.contains(p))
+            .filter(|p| retains_grant(&old.package.manifest, &self.package().manifest, *p))
             .map(|p| (p, old.granted.contains(&p)))
             .collect()
     }
