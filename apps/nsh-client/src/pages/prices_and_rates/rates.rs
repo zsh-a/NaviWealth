@@ -21,6 +21,40 @@ use navi_finance::{
 use nsh_base::{tab, tabs};
 use nsh_core::prelude::*;
 
+/// Native longer-window rate backfill policy. All may need rates before the
+/// first existing observation when the owner has older currency movements.
+pub(crate) fn backfill_start(
+    currency: Currency,
+    window: Window,
+    today: jiff::civil::Date,
+    entries: &[navi_finance::journal::Transaction],
+    rates: &[FxRate],
+) -> Option<jiff::civil::Date> {
+    let from = window.backfill_start(today, today)?;
+    if window != Window::All {
+        return Some(from);
+    }
+    Some(
+        entries
+            .iter()
+            .filter(|entry| {
+                entry.at.date() <= today
+                    && entry
+                        .postings
+                        .iter()
+                        .any(|p| p.account.currency() == currency)
+            })
+            .map(|entry| entry.at.date())
+            .chain(
+                rates
+                    .iter()
+                    .filter(|rate| rate.currency == currency && rate.day <= today)
+                    .map(|rate| rate.day),
+            )
+            .fold(from, std::cmp::min),
+    )
+}
+
 pub(super) fn panel(choice: Signal<Option<Currency>>) -> impl IntoElement {
     let from_overview = matches!(
         crate::nav::open().last(),
@@ -45,7 +79,6 @@ pub(super) fn panel(choice: Signal<Option<Currency>>) -> impl IntoElement {
     let request = computed(move || {
         let period = window.get();
         let day = clock::today().0;
-        let mut from = period.backfill_start(day, day)?;
         if lifecycle() != nsh_core::platform::Lifecycle::Active
             || !matches!(
                 nav::open().last(),
@@ -55,16 +88,13 @@ pub(super) fn panel(choice: Signal<Option<Currency>>) -> impl IntoElement {
             return None;
         }
         let c = selected.get();
-        if period == Window::All {
-            let ledger = finance::transactions_snapshot();
-            let rates = finance::rates_snapshot();
-            from = ledger
-                .iter()
-                .filter(|entry| entry.postings.iter().any(|p| p.account.currency() == c))
-                .map(|entry| entry.at.date())
-                .chain(rates.iter().filter(|r| r.currency == c).map(|r| r.day))
-                .fold(from, std::cmp::min);
-        }
+        let from = backfill_start(
+            c,
+            period,
+            day,
+            &finance::transactions_snapshot(),
+            &finance::rates_snapshot(),
+        )?;
         Some((c, from, day))
     });
     effect(move || {
@@ -265,6 +295,27 @@ fn manual_rate_sheet(
     selected: Memo<Currency>,
     default_day: Signal<Day>,
 ) -> impl IntoElement {
+    manual_rate_sheet_after_close(open, selected, default_day, || {})
+}
+
+fn manual_rate_sheet_after_close(
+    open: Signal<bool>,
+    selected: Memo<Currency>,
+    default_day: Signal<Day>,
+    after_close: impl Fn() + 'static,
+) -> impl IntoElement {
+    sheet::retained_after_close(
+        move || open.get().then_some(()),
+        move |_| manual_rate_form(open, selected, default_day).into_element(),
+        after_close,
+    )
+}
+
+fn manual_rate_form(
+    open: Signal<bool>,
+    selected: Memo<Currency>,
+    default_day: Signal<Day>,
+) -> impl IntoElement {
     let rate_text = signal(String::new());
     let day = signal(clock::today().to_string());
     let picking_date = signal(false);
@@ -297,6 +348,7 @@ fn manual_rate_sheet(
         if picking_date.get_untracked() {
             picking_date.set(false);
         } else {
+            dismiss_keyboard();
             open.set(false);
         }
     };
@@ -326,6 +378,7 @@ fn manual_rate_sheet(
         };
         match finance::store_rates(&[row]).and_then(|_| market::reload_prices()) {
             Ok(()) => {
+                dismiss_keyboard();
                 open.set(false);
                 toast::show_toast(copy("Exchange rate saved", "汇率已保存"), None);
             }
@@ -435,6 +488,31 @@ fn manual_rate_sheet(
                 },
             )),
     )
+}
+
+/// Native editor only; the invoking extension page resumes after the native
+/// sheet actually closes (save, close, or system Back).
+#[cfg(feature = "extensions")]
+pub(crate) fn rate_task_page(currency: Currency, day: Day) -> nsh_core::element::NavPage {
+    let open = signal(true);
+    let selected = computed(move || currency);
+    let initial = signal(day);
+    nsh_base::nav_page()
+        .title(move || format!("{currency} → CNY"))
+        .header_visible(false)
+        .status_bar(super::super::parts::status_bar)
+        .child(
+            view()
+                .flex_1()
+                .bg(color::CANVAS)
+                .child(crate::ui::surface::light_field())
+                .child(manual_rate_sheet_after_close(
+                    open,
+                    selected,
+                    initial,
+                    move || nav::finish_rate_task(currency, day),
+                )),
+        )
 }
 
 fn attempt_label(status: Option<RateStatus>) -> Option<String> {

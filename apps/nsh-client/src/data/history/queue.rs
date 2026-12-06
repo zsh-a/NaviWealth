@@ -128,6 +128,7 @@ pub(in crate::data) fn reset() {
 
 pub(in crate::data) fn binding_changed(security: &str) {
     global::<Queue>().update(|q| q.retire_binding(security));
+    invalidate();
 }
 
 /// User-selected chart dates. All data already on disk stays immediately available.
@@ -249,10 +250,12 @@ async fn run_job(job: &Job, fetch: fn(&Job, Date) -> Result<Observations, String
     let queue = global::<Queue>();
     if saved.is_some_and(|(_, n)| n > 0) {
         queue.update(|q| q.needs_publish = true);
+        if matches!(job.instrument, Instrument::Security(_)) {
+            invalidate();
+        }
     }
     if queue.with_untracked(|q| q.needs_publish) && market::reload_prices().is_ok() {
         queue.update(|q| q.needs_publish = false);
-        invalidate();
     }
     let (rows, status) = match saved {
         Some((n, _)) if !queue.with_untracked(|q| q.needs_publish) => (

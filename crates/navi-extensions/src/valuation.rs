@@ -1,0 +1,925 @@
+//! Read-only local valuation archive. The native repositories own observations,
+//! revisions and valuation calculations; the kernel bounds their wire projection.
+use std::collections::{BTreeMap, BTreeSet};
+
+use jiff::{Timestamp, civil::Date};
+use serde::{Deserialize, Serialize};
+
+use crate::{
+    EntryPointKind, HoldingPeriod, Manifest, Page, RouteParam, Scope,
+    holding_detail::valid_holding_detail_id,
+    io::{civil, exact_integer, required_nullable},
+};
+
+/// The maximum page+trend includes 108 observed rates (2 current, 16 page,
+/// 90 trend) with at most 640 UTF-8 bytes of source each, 16 affected rows
+/// with 640-byte names, and bounded date/status/page metadata (< 90 KiB).
+pub const MAX_VALUATION_RATES_RESULT_BYTES: usize = 96 * 1024;
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ValuationRatePoint {
+    pub day: String,
+    pub rate_scaled: String,
+    pub source: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ValuationRateStatus {
+    pub state: String,
+    #[serde(deserialize_with = "required_nullable")]
+    pub failed_at: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ValuationRateCurrent {
+    pub currency: String,
+    #[serde(deserialize_with = "required_nullable")]
+    pub rate: Option<ValuationRatePoint>,
+    #[serde(deserialize_with = "required_nullable")]
+    pub status: Option<ValuationRateStatus>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ValuationAffected {
+    pub kind: String,
+    pub name: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ValuationRatesResult {
+    pub day: String,
+    pub currency: String,
+    pub period: HoldingPeriod,
+    pub from: String,
+    pub to: String,
+    pub current: Vec<ValuationRateCurrent>,
+    #[serde(deserialize_with = "required_nullable")]
+    pub history_status: Option<ValuationRateStatus>,
+    pub rates: Page<ValuationRatePoint>,
+    pub trend: Vec<ValuationRatePoint>,
+    #[serde(deserialize_with = "required_nullable")]
+    pub affected: Option<Page<ValuationAffected>>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ValuationCloseKey {
+    pub market: String,
+    pub symbol: String,
+    pub currency: String,
+    pub day: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ValuationBar {
+    pub provider: String,
+    pub open_scaled: String,
+    pub high_scaled: String,
+    pub low_scaled: String,
+    pub close_scaled: String,
+    #[serde(deserialize_with = "required_nullable")]
+    pub volume: Option<String>,
+    pub fetched_at: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ValuationCloseGroup {
+    pub key: ValuationCloseKey,
+    pub latest: ValuationBar,
+    pub version_count: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ValuationClosesResult {
+    #[serde(deserialize_with = "required_nullable")]
+    pub security: Option<String>,
+    pub page: Page<ValuationCloseGroup>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ValuationCloseVersionsResult {
+    #[serde(deserialize_with = "required_nullable")]
+    pub security: Option<String>,
+    pub group: ValuationCloseKey,
+    pub page: Page<ValuationBar>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ValuationChange {
+    pub id: String,
+    pub kind: String,
+    #[serde(deserialize_with = "required_nullable")]
+    pub security: Option<String>,
+    pub name: String,
+    #[serde(deserialize_with = "required_nullable")]
+    pub currency: Option<String>,
+    pub day: String,
+    pub received_at: String,
+    pub value_scaled: String,
+    #[serde(deserialize_with = "required_nullable")]
+    pub source: Option<String>,
+    #[serde(deserialize_with = "required_nullable")]
+    pub symbol: Option<String>,
+    pub previous_binding: bool,
+    pub baseline: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ValuationChangesResult {
+    #[serde(deserialize_with = "required_nullable")]
+    pub security: Option<String>,
+    pub page: Page<ValuationChange>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "kebab-case", deny_unknown_fields)]
+pub enum ValuationAction {
+    NativeDetail {},
+    EditRate {
+        currency: String,
+        day: String,
+    },
+    RetryRate {
+        currency: String,
+    },
+    RefreshRates {
+        currency: String,
+        period: HoldingPeriod,
+    },
+}
+
+pub(crate) fn valid_rate_currency(value: &str) -> bool {
+    matches!(value, "USD" | "HKD")
+}
+
+pub(crate) fn check_security(value: Option<&str>) -> Result<(), String> {
+    if value.is_some_and(|id| !valid_holding_detail_id(id)) {
+        return Err("invalid valuation security identity".into());
+    }
+    Ok(())
+}
+
+/// Empty string is the global archive, never an implicit wildcard on a
+/// security-specific route. Currency and section are initial navigation hints.
+pub(crate) fn valuation_feature_scope<'a>(
+    manifest: &Manifest,
+    scope: &'a Scope,
+) -> Option<&'a str> {
+    let Scope::Feature { route, params } = scope else {
+        return None;
+    };
+    if manifest.entry_point(EntryPointKind::ValuationMaintenance) != Some(route.as_str()) {
+        return None;
+    }
+    valuation_route_security(params)
+}
+
+pub(crate) fn valuation_route_security(params: &BTreeMap<String, RouteParam>) -> Option<&str> {
+    if params.len() != 3 {
+        return None;
+    }
+    let text = |key| match params.get(key)? {
+        RouteParam::Text(value) => Some(value.as_str()),
+        _ => None,
+    };
+    let security = text("security")?;
+    let currency = text("currency")?;
+    let section = text("section")?;
+    if !matches!(section, "rates" | "closes" | "changes")
+        || (!security.is_empty()
+            && (!valid_holding_detail_id(security) || !currency.is_empty() || section == "rates"))
+        || (!currency.is_empty() && (!valid_rate_currency(currency) || section != "rates"))
+    {
+        return None;
+    }
+    Some(security)
+}
+
+pub(crate) fn valuation_security_scope(
+    manifest: &Manifest,
+    scope: &Scope,
+    security: Option<&str>,
+) -> bool {
+    valuation_feature_scope(manifest, scope) == Some(security.unwrap_or("")) && security != Some("")
+}
+
+fn amount(value: &str) -> Result<i64, String> {
+    if !exact_integer(value) {
+        return Err("invalid exact valuation amount".into());
+    }
+    value.parse().map_err(|_| "invalid valuation amount".into())
+}
+
+fn bounded_text(value: &str, max: usize) -> bool {
+    !value.trim().is_empty() && value.chars().count() <= max && !value.chars().any(char::is_control)
+}
+
+fn timestamp(value: &str) -> Result<Timestamp, String> {
+    let at = value
+        .parse::<Timestamp>()
+        .map_err(|_| "invalid valuation timestamp")?;
+    if at.to_string() != value {
+        return Err("noncanonical valuation timestamp".into());
+    }
+    Ok(at)
+}
+
+impl ValuationRatePoint {
+    fn check(&self, from: Date, to: Date) -> Result<Date, String> {
+        let day = civil(&self.day)
+            .filter(|day| *day >= from && *day <= to)
+            .ok_or("rate observation outside interval")?;
+        if amount(&self.rate_scaled)? <= 0 || !bounded_text(&self.source, 160) {
+            return Err("invalid rate observation".into());
+        }
+        Ok(day)
+    }
+}
+
+impl ValuationRateStatus {
+    fn check(&self) -> Result<(), String> {
+        match (self.state.as_str(), self.failed_at.as_deref()) {
+            ("failed", Some(at)) => {
+                timestamp(at)?;
+            }
+            ("loading" | "ready" | "empty", None) => {}
+            _ => return Err("invalid rate status/provenance".into()),
+        }
+        Ok(())
+    }
+}
+
+impl ValuationRatesResult {
+    pub fn check(&self, today: &str) -> Result<(), String> {
+        let today = civil(today).ok_or("invalid host day")?;
+        let from = civil(&self.from).ok_or("invalid rate start")?;
+        let to = civil(&self.to).ok_or("invalid rate end")?;
+        if civil(&self.day) != Some(today)
+            || to != today
+            || from > to
+            || self
+                .period
+                .expected_start(today)
+                .is_some_and(|expected| expected != from)
+            || !valid_rate_currency(&self.currency)
+            || self.current.len() != 2
+            || self.current[0].currency == self.current[1].currency
+        {
+            return Err("invalid rate period or selected currencies".into());
+        }
+        for row in &self.current {
+            if !valid_rate_currency(&row.currency) {
+                return Err("invalid current rate currency".into());
+            }
+            if let Some(rate) = &row.rate {
+                rate.check(Date::MIN, today)?;
+            }
+            if let Some(status) = &row.status {
+                status.check()?;
+            }
+        }
+        if let Some(status) = &self.history_status {
+            status.check()?;
+        }
+        self.rates.check()?;
+        let selected = self
+            .current
+            .iter()
+            .find(|row| row.currency == self.currency)
+            .unwrap();
+        if self.trend.len() != self.rates.total.min(90) as usize {
+            return Err("rate trend must retain bounded actual observations".into());
+        }
+        let mut last = None;
+        for point in &self.trend {
+            let day = point.check(from, to)?;
+            if last.is_some_and(|last| last >= day) {
+                return Err("rate trend days must ascend".into());
+            }
+            last = Some(day);
+        }
+        let mut last = None;
+        for point in &self.rates.items {
+            let day = point.check(from, to)?;
+            if last.is_some_and(|last| last <= day) {
+                return Err("rate observations must descend".into());
+            }
+            last = Some(day);
+            if self
+                .trend
+                .iter()
+                .find(|p| p.day == point.day)
+                .is_some_and(|p| p != point)
+            {
+                return Err("rate trend and page disagree".into());
+            }
+        }
+        if self.rates.total <= 90 {
+            let expected = self
+                .trend
+                .iter()
+                .rev()
+                .skip(self.rates.offset as usize)
+                .take(self.rates.limit as usize);
+            if !self.rates.items.iter().eq(expected) {
+                return Err("complete rate trend and page disagree".into());
+            }
+        }
+        if self.rates.offset == 0 && self.rates.items.first() != self.trend.last() {
+            return Err("rate trend omits latest observation".into());
+        }
+        if self
+            .rates
+            .offset
+            .saturating_add(self.rates.items.len() as u32)
+            == self.rates.total
+            && !self.rates.items.is_empty()
+            && self.rates.items.last() != self.trend.first()
+        {
+            return Err("rate trend omits earliest observation".into());
+        }
+        if self.period == HoldingPeriod::All
+            && self
+                .trend
+                .first()
+                .map_or(self.day.as_str(), |point| point.day.as_str())
+                != self.from
+        {
+            return Err("all rate history must start at earliest actual observation".into());
+        }
+        if selected
+            .rate
+            .as_ref()
+            .filter(|rate| civil(&rate.day).is_some_and(|day| day >= from))
+            != self.trend.last()
+        {
+            return Err("current rate must match latest in-period observation".into());
+        }
+        if let Some(affected) = &self.affected {
+            affected.check()?;
+            if affected.items.iter().any(|row| {
+                !matches!(row.kind.as_str(), "cash" | "debt" | "holding")
+                    || !bounded_text(&row.name, 160)
+            }) {
+                return Err("invalid affected valuation object".into());
+            }
+        }
+        Ok(())
+    }
+}
+
+impl ValuationCloseKey {
+    pub fn check(&self) -> Result<(), String> {
+        let valid = match (self.market.as_str(), self.currency.as_str()) {
+            ("cn_a", "CNY") => self.symbol.split_once('.').is_some_and(|(code, exchange)| {
+                code.len() == 6
+                    && code.bytes().all(|v| v.is_ascii_digit())
+                    && match code.as_bytes()[0] {
+                        b'5' | b'6' => exchange == "SH",
+                        b'0' | b'1' | b'3' => exchange == "SZ",
+                        b'4' | b'8' => exchange == "BJ",
+                        b'9' if code.starts_with("920") => exchange == "BJ",
+                        _ => false,
+                    }
+            }),
+            ("hk_stock", "HKD") => self.symbol.strip_suffix(".HK").is_some_and(|code| {
+                code.len() == 5 && code.bytes().all(|v| v.is_ascii_digit()) && code != "00000"
+            }),
+            ("us_stock", "USD") => self.symbol.strip_suffix(".US").is_some_and(|code| {
+                (1..=15).contains(&code.len())
+                    && code.as_bytes()[0].is_ascii_uppercase()
+                    && code.bytes().all(|v| {
+                        v.is_ascii_uppercase() || v.is_ascii_digit() || matches!(v, b'.' | b'-')
+                    })
+            }),
+            _ => false,
+        };
+        if !valid || civil(&self.day).is_none() {
+            return Err("invalid canonical close group".into());
+        }
+        Ok(())
+    }
+}
+
+impl ValuationBar {
+    fn check(&self) -> Result<Timestamp, String> {
+        let open = amount(&self.open_scaled)?;
+        let close = amount(&self.close_scaled)?;
+        let low = amount(&self.low_scaled)?;
+        let high = amount(&self.high_scaled)?;
+        if open <= 0
+            || close <= 0
+            || low <= 0
+            || low > open.min(close)
+            || high < open.max(close)
+            || !bounded_text(&self.provider, 80)
+            || !self
+                .provider
+                .bytes()
+                .all(|v| v.is_ascii_alphanumeric() || b":_-".contains(&v))
+        {
+            return Err("invalid immutable close bar".into());
+        }
+        if let Some(volume) = &self.volume
+            && amount(volume)? < 0
+        {
+            return Err("invalid close volume".into());
+        }
+        timestamp(&self.fetched_at)
+    }
+}
+
+impl ValuationClosesResult {
+    pub fn check(&self) -> Result<(), String> {
+        check_security(self.security.as_deref())?;
+        self.page.check()?;
+        let mut last: Option<&ValuationCloseKey> = None;
+        for group in &self.page.items {
+            group.key.check()?;
+            group.latest.check()?;
+            if group.version_count == 0
+                || last.is_some_and(|key| {
+                    civil(&key.day) < civil(&group.key.day)
+                        || (key.day == group.key.day
+                            && (&key.market, &key.symbol, &key.currency)
+                                >= (&group.key.market, &group.key.symbol, &group.key.currency))
+                })
+            {
+                return Err("invalid close group count or order".into());
+            }
+            last = Some(&group.key);
+        }
+        Ok(())
+    }
+}
+
+impl ValuationCloseVersionsResult {
+    pub fn check(&self) -> Result<(), String> {
+        check_security(self.security.as_deref())?;
+        self.group.check()?;
+        self.page.check()?;
+        let mut last = None;
+        let mut identities = BTreeSet::new();
+        for bar in &self.page.items {
+            let at = bar.check()?;
+            if !identities.insert((&bar.provider, at)) {
+                return Err("duplicate close revision provenance".into());
+            }
+            if last.is_some_and(|last| last < at) {
+                return Err("close revisions must be newest first".into());
+            }
+            last = Some(at);
+        }
+        Ok(())
+    }
+}
+
+impl ValuationChangesResult {
+    pub fn check(&self) -> Result<(), String> {
+        check_security(self.security.as_deref())?;
+        self.page.check()?;
+        let mut last = None;
+        for row in &self.page.items {
+            let id = amount(&row.id)?;
+            let value = amount(&row.value_scaled)?;
+            if id <= 0
+                || last.is_some_and(|last| last <= id)
+                || civil(&row.day).is_none()
+                || !bounded_text(&row.name, 160)
+                || row.source.as_ref().is_some_and(|s| !bounded_text(s, 160))
+                || row.symbol.as_ref().is_some_and(|s| !bounded_text(s, 32))
+                || row
+                    .currency
+                    .as_deref()
+                    .is_some_and(|s| !matches!(s, "CNY" | "USD" | "HKD"))
+            {
+                return Err("invalid price audit revision".into());
+            }
+            timestamp(&row.received_at)?;
+            match row.kind.as_str() {
+                "rate"
+                    if self.security.is_none()
+                        && row.security.is_none()
+                        && row.currency.is_some()
+                        && row.symbol.is_none()
+                        && !row.previous_binding
+                        && value > 0
+                        && (row.currency.as_deref() != Some("CNY") || value == 1_000_000) => {}
+                "security"
+                    if row.security.as_deref().is_some_and(valid_holding_detail_id)
+                        && self
+                            .security
+                            .as_ref()
+                            .is_none_or(|security| row.security.as_ref() == Some(security))
+                        && value >= 0 => {}
+                _ => {
+                    return Err("valuation change outside selected security or invalid kind".into());
+                }
+            }
+            last = Some(id);
+        }
+        Ok(())
+    }
+}
+
+impl ValuationAction {
+    pub(crate) fn check(&self, today: Option<Date>) -> Result<(), String> {
+        match self {
+            Self::NativeDetail {} => {}
+            Self::EditRate { currency, day } => {
+                if !valid_rate_currency(currency)
+                    || civil(day).is_none_or(|day| today.is_some_and(|today| day > today))
+                {
+                    return Err("invalid exchange rate edit target".into());
+                }
+            }
+            Self::RetryRate { currency } => {
+                if !valid_rate_currency(currency) {
+                    return Err("invalid rate retry currency".into());
+                }
+            }
+            Self::RefreshRates { currency, period } => {
+                if !valid_rate_currency(currency)
+                    || !matches!(
+                        period,
+                        HoldingPeriod::Quarter
+                            | HoldingPeriod::YearToDate
+                            | HoldingPeriod::Year
+                            | HoldingPeriod::All
+                    )
+                {
+                    return Err("rate refresh requires supported long window".into());
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use super::*;
+    use crate::{
+        Command, Effect, Inputs, Interaction, PageRequest, Permission, Query, QueryKind, Slot,
+    };
+    use serde_json::json;
+
+    pub(crate) fn manifest() -> Manifest {
+        Manifest::parse(r#"{"id":"valuation","name":"Valuation","version":"1","api":"2","slots":["extension-page"],"permissions":["read-valuation-records"],"routes":[{"id":"valuation","title":"Valuation","params":{"security":"text","currency":"text","section":"text"}}],"entry_points":[{"kind":"valuation-maintenance","route":"valuation"}]}"#).unwrap()
+    }
+
+    pub(crate) fn feature(security: &str, currency: &str, section: &str) -> Scope {
+        Scope::Feature {
+            route: "valuation".into(),
+            params: [
+                ("security", security),
+                ("currency", currency),
+                ("section", section),
+            ]
+            .map(|(key, value)| (key.into(), RouteParam::Text(value.into())))
+            .into(),
+        }
+    }
+
+    #[test]
+    fn valuation_manifest_and_semantic_scope_require_exact_independent_grant() {
+        let manifest = manifest();
+        let mut changed = manifest.clone();
+        changed.permissions.clear();
+        assert!(changed.check().is_err());
+        let mut changed = manifest.clone();
+        changed.entry_points.clear();
+        assert!(changed.check().is_err());
+        let mut changed = manifest.clone();
+        changed.routes[0].params.remove("section");
+        assert!(changed.check().is_err());
+
+        for (scope, valid, global) in [
+            (feature("", "", "rates"), true, true),
+            (feature("", "USD", "rates"), true, true),
+            (feature("", "", "closes"), true, true),
+            (feature("stock-1", "", "changes"), true, false),
+            (feature("stock-1", "", "closes"), true, false),
+            (feature("stock-1", "", "rates"), false, false),
+            (feature("stock-1", "HKD", "closes"), false, false),
+            (feature("", "USD", "changes"), false, false),
+            (feature("", "CNY", "rates"), false, false),
+            (feature("", "", "other"), false, false),
+            (feature("bad/id", "", "closes"), false, false),
+            (Scope::Page, false, false),
+        ] {
+            if let Scope::Feature { route, params } = &scope {
+                assert_eq!(manifest.route(route, params).is_ok(), valid);
+            }
+            let inputs = Inputs {
+                today: "2026-12-06".into(),
+                scope,
+                ..Default::default()
+            };
+            let page = PageRequest {
+                offset: 0,
+                limit: 16,
+            };
+            let rate = Effect::Query {
+                id: "rate".into(),
+                query: Query::ValuationRates {
+                    currency: "USD".into(),
+                    period: HoldingPeriod::Month,
+                    rates: page,
+                    affected: page,
+                },
+            };
+            let command = Effect::Command {
+                command: Command::ValuationAction {
+                    target: ValuationAction::RetryRate {
+                        currency: "HKD".into(),
+                    },
+                },
+            };
+            let native = Effect::Command {
+                command: Command::ValuationAction {
+                    target: ValuationAction::NativeDetail {},
+                },
+            };
+            let action = Interaction::Action {
+                id: "open".into(),
+                payload: None,
+            };
+            let grant = [Permission::ReadValuationRecords];
+            assert_eq!(
+                rate.check_context(&manifest, &grant, &inputs, None).is_ok(),
+                global
+            );
+            assert_eq!(
+                command
+                    .check_context(&manifest, &grant, &inputs, Some(&action))
+                    .is_ok(),
+                global
+            );
+            assert_eq!(
+                native
+                    .check_context(&manifest, &grant, &inputs, Some(&action))
+                    .is_ok(),
+                valid
+            );
+            assert!(
+                native
+                    .check_context(&manifest, &grant, &inputs, None)
+                    .is_err()
+            );
+            assert!(
+                native
+                    .check_context(&manifest, &[], &inputs, Some(&action))
+                    .is_err()
+            );
+            assert!(
+                rate.check_context(&manifest, &[Permission::ReadPortfolio], &inputs, None)
+                    .is_err()
+            );
+            for security in [None, Some("stock-1".into()), Some("stock-2".into())] {
+                let result = Interaction::QueryResult {
+                    id: "changes".into(),
+                    query: QueryKind::ValuationChanges,
+                    value: json!({"security":security,"page":{"offset":0,"limit":16,"total":0,"items":[]}}),
+                };
+                let expected = valid
+                    && if global {
+                        security.is_none()
+                    } else {
+                        security.as_deref() == Some("stock-1")
+                    };
+                let query = Effect::Query {
+                    id: "changes".into(),
+                    query: Query::ValuationChanges { security, page },
+                };
+                assert_eq!(
+                    query
+                        .check_context(&manifest, &grant, &inputs, None)
+                        .is_ok(),
+                    expected
+                );
+                assert_eq!(
+                    result
+                        .check(&manifest, &grant, &inputs, Slot::ExtensionPage)
+                        .is_ok(),
+                    expected
+                );
+                assert!(
+                    result
+                        .check(&manifest, &[], &inputs, Slot::ExtensionPage)
+                        .is_err()
+                );
+            }
+        }
+        let inputs = Inputs {
+            today: "2026-12-06".into(),
+            scope: feature("", "", "rates"),
+            ..Default::default()
+        };
+        for target in [
+            ValuationAction::EditRate {
+                currency: "USD".into(),
+                day: "2026-12-07".into(),
+            },
+            ValuationAction::RefreshRates {
+                currency: "USD".into(),
+                period: HoldingPeriod::Month,
+            },
+            ValuationAction::RetryRate {
+                currency: "CNY".into(),
+            },
+        ] {
+            let effect = Effect::Command {
+                command: Command::ValuationAction { target },
+            };
+            assert!(
+                effect
+                    .check_context(
+                        &manifest,
+                        &manifest.permissions,
+                        &inputs,
+                        Some(&Interaction::Action {
+                            id: "run".into(),
+                            payload: None
+                        })
+                    )
+                    .is_err()
+            );
+        }
+        assert!(
+            serde_json::from_value::<ValuationAction>(
+                json!({"type":"native-detail","security":"other"})
+            )
+            .is_err()
+        );
+        assert!(
+            serde_json::from_value::<Query>(
+                json!({"type":"valuation-changes","page":{"offset":0,"limit":1}})
+            )
+            .is_err()
+        );
+    }
+
+    pub(crate) fn large_result() -> ValuationRatesResult {
+        let today = civil("2026-12-06").unwrap();
+        let mut points = Vec::new();
+        for day in 0..90 {
+            points.push(ValuationRatePoint {
+                day: today
+                    .saturating_sub(jiff::Span::new().days(89 - day))
+                    .to_string(),
+                rate_scaled: i64::MAX.to_string(),
+                source: "🌿".repeat(160),
+            });
+        }
+        ValuationRatesResult {
+            day: today.to_string(),
+            currency: "USD".into(),
+            period: HoldingPeriod::Quarter,
+            from: points[0].day.clone(),
+            to: today.to_string(),
+            current: vec![
+                ValuationRateCurrent {
+                    currency: "USD".into(),
+                    rate: points.last().cloned(),
+                    status: Some(ValuationRateStatus {
+                        state: "failed".into(),
+                        failed_at: Some("2026-12-06T00:00:00Z".into()),
+                    }),
+                },
+                ValuationRateCurrent {
+                    currency: "HKD".into(),
+                    rate: points.last().cloned(),
+                    status: None,
+                },
+            ],
+            history_status: Some(ValuationRateStatus {
+                state: "loading".into(),
+                failed_at: None,
+            }),
+            rates: Page {
+                offset: 0,
+                limit: 16,
+                total: 90,
+                items: points.iter().rev().take(16).cloned().collect(),
+            },
+            trend: points,
+            affected: Some(Page {
+                offset: 0,
+                limit: 16,
+                total: 16,
+                items: (0..16)
+                    .map(|_| ValuationAffected {
+                        kind: "cash".into(),
+                        name: "🌿".repeat(160),
+                    })
+                    .collect(),
+            }),
+        }
+    }
+
+    #[test]
+    fn valuation_rates_are_dated_exact_and_bounded() {
+        let result = large_result();
+        result.check("2026-12-06").unwrap();
+        let encoded = serde_json::to_vec(&result).unwrap().len();
+        assert!(
+            encoded > 64 * 1024 && encoded < MAX_VALUATION_RATES_RESULT_BYTES,
+            "{encoded}"
+        );
+        let invalid = [
+            ("from", json!("2026-12-04")),
+            ("currency", json!("CNY")),
+            ("history_status", json!({"state":"failed","failed_at":null})),
+            (
+                "history_status",
+                json!({"state":"ready","failed_at":"2026-12-06T00:00:00Z"}),
+            ),
+            (
+                "history_status",
+                json!({"state":"failed","failed_at":"2026-12-06"}),
+            ),
+        ];
+        for (field, value) in invalid {
+            let mut changed = serde_json::to_value(&result).unwrap();
+            changed[field] = value;
+            assert!(
+                serde_json::from_value::<ValuationRatesResult>(changed)
+                    .unwrap()
+                    .check("2026-12-06")
+                    .is_err()
+            );
+        }
+        let mut changed = result.clone();
+        changed.rates.items[1].rate_scaled = "01".into();
+        assert!(changed.check("2026-12-06").is_err());
+        let mut changed = result.clone();
+        changed.trend.swap(1, 2);
+        assert!(changed.check("2026-12-06").is_err());
+        let mut changed = result.clone();
+        changed.current[0].rate = None;
+        assert!(changed.check("2026-12-06").is_err());
+        let mut changed = result;
+        changed.rates.offset = 1;
+        assert!(changed.check("2026-12-06").is_err());
+    }
+
+    #[test]
+    fn valuation_archive_checks_ohlc_identity_provenance_and_exact_audit_scope() {
+        let key =
+            json!({"market":"hk_stock","symbol":"00700.HK","currency":"HKD","day":"2026-12-04"});
+        let bar = json!({"provider":"tencent","open_scaled":"100","high_scaled":"200","low_scaled":"90","close_scaled":"190","volume":null,"fetched_at":"2026-12-05T00:00:00Z"});
+        let groups = json!({"security":null,"page":{"offset":0,"limit":16,"total":1,"items":[{"key":key,"latest":bar,"version_count":1}]}});
+        let parsed: ValuationClosesResult = serde_json::from_value(groups.clone()).unwrap();
+        parsed.check().unwrap();
+        for (field, value) in [
+            ("low_scaled", json!("101")),
+            ("high_scaled", json!("189")),
+            ("volume", json!("-1")),
+            ("provider", json!("a/b")),
+        ] {
+            let mut changed = groups.clone();
+            changed["page"]["items"][0]["latest"][field] = value;
+            assert!(
+                serde_json::from_value::<ValuationClosesResult>(changed)
+                    .unwrap()
+                    .check()
+                    .is_err()
+            );
+        }
+        let mut changed = parsed;
+        changed.page.items[0].key.symbol = "0700.HK".into();
+        assert!(changed.check().is_err());
+        let versions = json!({"security":"stock-1","group":key,"page":{"offset":0,"limit":16,"total":2,"items":[bar,bar]}});
+        assert!(
+            serde_json::from_value::<ValuationCloseVersionsResult>(versions)
+                .unwrap()
+                .check()
+                .is_err()
+        );
+        let rate = json!({"id":"2","kind":"rate","security":null,"name":"USD","currency":"USD","day":"2026-12-04","received_at":"2026-12-05T00:00:00Z","value_scaled":"7123456","source":"manual","symbol":null,"previous_binding":false,"baseline":false});
+        let old = json!({"id":"1","kind":"security","security":"stock-1","name":"Unknown stock","currency":null,"day":"2026-11-01","received_at":"2026-12-05T00:00:00Z","value_scaled":"0","source":"manual_retracted","symbol":null,"previous_binding":false,"baseline":false});
+        let changes =
+            json!({"security":null,"page":{"offset":0,"limit":16,"total":2,"items":[rate,old]}});
+        let mut changes: ValuationChangesResult = serde_json::from_value(changes).unwrap();
+        changes.check().unwrap();
+        changes.security = Some("stock-1".into());
+        assert!(changes.check().is_err());
+        changes.page.items.remove(0);
+        changes.page.total = 1;
+        changes.check().unwrap();
+        changes.security = Some("stock-2".into());
+        assert!(changes.check().is_err());
+    }
+}

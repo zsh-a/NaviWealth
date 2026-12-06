@@ -153,7 +153,7 @@ fn gross(quantity: i64, price: i64) -> Option<i64> {
 }
 
 impl HoldingPeriod {
-    fn expected_start(self, today: Date) -> Option<Date> {
+    pub(crate) fn expected_start(self, today: Date) -> Option<Date> {
         match self {
             Self::Week => Some(today.saturating_sub(Span::new().days(6))),
             Self::Month => Some(today.saturating_sub(Span::new().days(29))),

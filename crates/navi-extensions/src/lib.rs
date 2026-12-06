@@ -35,6 +35,7 @@ mod review;
 mod service;
 mod source_task;
 mod today;
+mod valuation;
 mod view;
 
 pub use account_detail::{
@@ -131,6 +132,12 @@ pub use source_task::{
     SourceResult, SourceTask,
 };
 pub use today::{TodayAction, TodayBody, TodayGarmin, TodayNutrition, TodaySummary};
+pub use valuation::{
+    MAX_VALUATION_RATES_RESULT_BYTES, ValuationAction, ValuationAffected, ValuationBar,
+    ValuationChange, ValuationChangesResult, ValuationCloseGroup, ValuationCloseKey,
+    ValuationCloseVersionsResult, ValuationClosesResult, ValuationRateCurrent, ValuationRatePoint,
+    ValuationRateStatus, ValuationRatesResult,
+};
 pub use view::{
     BarItem, CalendarDayAction, Control, ControlBinding, ControlOption, ControlSpec, ControlValue,
     FlowLink, FlowNode, Item, ProgressMarker, Slot, SparkPoint, SparkReference, View,

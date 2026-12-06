@@ -61,17 +61,31 @@ pub(crate) fn retained_after_close<T: Clone + PartialEq + 'static>(
 ) -> impl IntoElement {
     let requested = Rc::new(requested);
     let render = Rc::new(render);
-    let after_close = Rc::new(after_close);
     let mounted = signal(None::<T>);
+    let opened = signal(false);
+    let finish = Rc::new(move || {
+        if mounted.with_untracked(Option::is_some) {
+            mounted.set(None);
+            after_close();
+        }
+    });
     let watch = requested.clone();
     let host = use_context::<TaskHost>();
     let embedded = host.is_some();
+    let early_finish = finish.clone();
     effect(move || {
         if let Some(next) = watch() {
-            mounted.set(Some(next));
+            if mounted.with_untracked(|value| value.as_ref() != Some(&next)) {
+                opened.set(false);
+                mounted.set(Some(next));
+            }
         } else if host.as_ref().is_some_and(|h| (h.open)()) {
             // Inner Back changes only the frame; closing the host retains it.
             mounted.set(None);
+        } else if !embedded && !opened.get_untracked() {
+            // NSH emits neither Open nor Close when a popup is cancelled
+            // during its entrance. There is no settled modal to retain.
+            untracked(|| early_finish());
         }
     });
     dynamic(move || {
@@ -80,15 +94,14 @@ pub(crate) fn retained_after_close<T: Clone + PartialEq + 'static>(
         };
         let requested = requested.clone();
         let render = render.clone();
-        let after_close = after_close.clone();
+        let finish = finish.clone();
         untracked(move || {
             if !embedded {
                 provide_context(Lifecycle {
-                    opened: signal(false),
+                    opened,
                     closed: Rc::new(move || {
                         if requested().is_none() {
-                            mounted.set(None);
-                            after_close();
+                            finish();
                         }
                     }),
                 });

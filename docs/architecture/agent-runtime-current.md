@@ -290,6 +290,21 @@ for the selected supported period and security; reading never fetches.
 A `holding-contributions` node composes independently granted exact-scope
 providers without exposing their data to the parent.
 
+Standalone semantic entries have an independent owner preference
+(`extension.entry-providers.v2`); they are not tied to the selected main
+tab. `valuation-maintenance` uses the `read-valuation-records` grant and
+exact `security/currency/section` feature parameters. The native resolver
+handles global valuation source, holding price history and current FX
+links with native recovery if the provider is absent or unauthorized.
+The typed valuation queries disclose complete paged rates, listing/date
+groups, their actual OHLC versions, and audit records. Scoped security
+pages cannot query global history or rates. Rate data includes exact
+scaled observations, current/historical request status and affected names,
+with a bounded actual-dated chart projection; the rate result cap is 96 KiB.
+Native archive and rate status dependencies participate in accepted-result
+identity. Direct owner commands mount the native rate editor or request
+the existing native rate transport; no query fetches or writes.
+
 `portfolio-history` requires the independent default-off
 `read-portfolio-history` grant and `inputs.portfolio_history_days` (1–366
 inclusive calendar days); widening the declaration requires fresh approval.

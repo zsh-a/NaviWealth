@@ -16,6 +16,8 @@ use serde_json::{Value, json};
 
 mod account_detail;
 mod holding_detail;
+mod valuation;
+pub(super) use valuation::{ValuationFreshness, freshness as valuation_freshness};
 mod portfolio;
 mod records;
 mod review_summary;
@@ -218,6 +220,27 @@ pub(super) async fn query(
             prices,
         } => serde_json::to_value(holding_detail::query(id, *period, trades, prices)?)
             .map_err(|error| error.to_string()),
+        Query::ValuationRates {
+            currency,
+            period,
+            rates,
+            affected,
+        } => serde_json::to_value(valuation::rates(currency, *period, rates, affected)?)
+            .map_err(|error| error.to_string()),
+        Query::ValuationCloses { security, page } => {
+            serde_json::to_value(valuation::closes(security.as_deref(), page)?)
+                .map_err(|error| error.to_string())
+        }
+        Query::ValuationCloseVersions {
+            security,
+            group,
+            page,
+        } => serde_json::to_value(valuation::versions(security.as_deref(), group, page)?)
+            .map_err(|error| error.to_string()),
+        Query::ValuationChanges { security, page } => {
+            serde_json::to_value(valuation::changes(security.as_deref(), page)?)
+                .map_err(|error| error.to_string())
+        }
         Query::Portfolio {
             accounts,
             holdings,
@@ -518,6 +541,7 @@ pub(super) fn command(
         Command::OpenPage { route, params } => nav::open_extension_page(extension, route, params),
         Command::AccountAction { id, target } => account_detail::action(id, target),
         Command::HoldingAction { id, target } => holding_detail::action(id, target),
+        Command::ValuationAction { target } => valuation::action(scope, target),
         Command::OpenAccount { id } => {
             let account = Account::parse(id).map_err(|_| "invalid account identity")?;
             if account.as_str() != id || !portfolio::account_available(&account) {

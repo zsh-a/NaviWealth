@@ -33,6 +33,8 @@ pub enum Permission {
     ReadAccountDetails,
     /// Read the exact selected holding and its local price/trade history.
     ReadHoldingDetails,
+    /// Read local valuation archive, rate observations and provenance.
+    ReadValuationRecords,
     /// Read bounded estimated portfolio history on civil dates.
     ReadPortfolioHistory,
     /// Read explicitly declared native record kinds within the granted dates.
@@ -83,6 +85,7 @@ impl Permission {
             Self::ReadPortfolio => "read-portfolio",
             Self::ReadAccountDetails => "read-account-details",
             Self::ReadHoldingDetails => "read-holding-details",
+            Self::ReadValuationRecords => "read-valuation-records",
             Self::ReadPortfolioHistory => "read-portfolio-history",
             Self::ReadRecords => "read-records",
             Self::ReadReview => "read-review",
@@ -317,6 +320,7 @@ pub enum EntryPointKind {
     RecordsDay,
     AccountDetail,
     HoldingDetail,
+    ValuationMaintenance,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -423,6 +427,11 @@ impl Manifest {
             .filter(|_| self.slots.contains(&Slot::ExtensionPage))
             .ok_or("unknown extension route")?;
         spec.check_params(params)?;
+        if self.entry_point(EntryPointKind::ValuationMaintenance) == Some(route)
+            && crate::valuation::valuation_route_security(params).is_none()
+        {
+            return Err("invalid valuation-maintenance route parameters".into());
+        }
         Ok(spec)
     }
 
@@ -757,6 +766,20 @@ impl Manifest {
                 ));
             }
             match entry.kind {
+                EntryPointKind::ValuationMaintenance => {
+                    let route = m.routes.iter().find(|route| route.id == entry.route);
+                    if !m.slots.contains(&Slot::ExtensionPage)
+                        || !m.permissions.contains(&Permission::ReadValuationRecords)
+                        || !route.is_some_and(|route| {
+                            route.params.len() == 3
+                                && ["security", "currency", "section"].iter().all(|field| {
+                                    route.params.get(*field) == Some(&RouteParamKind::Text)
+                                })
+                        })
+                    {
+                        return Err(ManifestError::Invalid("valuation-maintenance entry requires valuation read grant and exact security/currency/section route".into()));
+                    }
+                }
                 EntryPointKind::HoldingDetail => {
                     let route = m.routes.iter().find(|route| route.id == entry.route);
                     let valid = m.page_tab == Some(PageTab::Assets)
@@ -806,6 +829,14 @@ impl Manifest {
                     }
                 }
             }
+        }
+        if m.permissions.contains(&Permission::ReadValuationRecords)
+            && m.entry_point(EntryPointKind::ValuationMaintenance)
+                .is_none()
+        {
+            return Err(ManifestError::Invalid(
+                "read-valuation-records requires a valuation-maintenance semantic entry".into(),
+            ));
         }
         if m.permissions.contains(&Permission::ReadHoldingDetails)
             && (!m.permissions.contains(&Permission::ReadPortfolio)

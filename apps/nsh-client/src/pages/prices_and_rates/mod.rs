@@ -1,6 +1,8 @@
 //! One workspace for dated prices, rates and their provenance.
 mod rates;
 pub(crate) use rates::historical_rate;
+#[cfg(feature = "extensions")]
+pub(crate) use rates::{backfill_start as rate_backfill_start, rate_task_page};
 
 use crate::{
     data::{
@@ -20,7 +22,7 @@ use crate::{
 use navi_finance::holdings::format_units;
 use navi_finance::{
     currency::Currency,
-    history::{DailyBar, Instrument, PriceChange},
+    history::{ArchivePage, CloseGroup, Instrument, PriceChange},
 };
 use nsh_core::{element::NavPage, prelude::*};
 
@@ -49,6 +51,15 @@ fn initial_section(security: Option<&str>) -> Section {
     match source {
         Some(PriceSource::Manual | PriceSource::Sampled { .. }) => Section::Changes,
         Some(PriceSource::Close(_)) | None => Section::Closes,
+    }
+}
+
+#[cfg(feature = "extensions")]
+pub(crate) fn initial_archive_section(security: Option<&str>) -> &'static str {
+    match initial_section(security) {
+        Section::Rates => "rates",
+        Section::Closes => "closes",
+        Section::Changes => "changes",
     }
 }
 
@@ -93,14 +104,19 @@ pub fn page(security: Option<String>, initial_rate: Option<Currency>) -> NavPage
                     untracked(move || {
                         let content = match tab {
                             Section::Rates => rates::panel(pair).into_element(),
-                            Section::Closes => archive(
-                                move |limit| history::daily_history(selected.as_deref(), limit),
-                                bar_row,
-                                || copy("No daily closes yet", "暂无收盘价"),
-                            )
-                            .into_element(),
+                            Section::Closes => {
+                                let scope = selected.clone();
+                                archive(
+                                    move |limit| {
+                                        history::close_groups(selected.as_deref(), 0, limit)
+                                    },
+                                    move |group| bar_row(group, scope.clone()),
+                                    || copy("No daily closes yet", "暂无收盘价"),
+                                )
+                                .into_element()
+                            }
                             Section::Changes => archive(
-                                move |limit| history::changes(selected.as_deref(), limit),
+                                move |limit| history::changes_page(selected.as_deref(), 0, limit),
                                 audit_row,
                                 || copy("No changes yet", "暂无变更记录"),
                             )
@@ -121,17 +137,18 @@ pub fn page(security: Option<String>, initial_rate: Option<Currency>) -> NavPage
 }
 
 fn archive<T: 'static, E: IntoElement + 'static>(
-    read: impl Fn(i64) -> Result<Vec<T>, String> + 'static,
-    row: fn(T) -> E,
+    read: impl Fn(u32) -> Result<ArchivePage<T>, String> + 'static,
+    row: impl Fn(T) -> E + Clone + 'static,
     empty: fn() -> &'static str,
 ) -> impl IntoElement {
-    let limit = signal(30usize);
+    let limit = signal(30u32);
     dynamic(move || {
         let _ = finance::holdings_snapshot();
         let _ = finance::rates_snapshot();
         history::watch();
         let count = limit.get();
-        let result = read(count as i64 + 1);
+        let result = read(count);
+        let row = row.clone();
         untracked(move || {
             let mut list = view().gap_1();
             match result {
@@ -142,7 +159,7 @@ fn archive<T: 'static, E: IntoElement + 'static>(
                             .text_color(color::DANGER),
                     )
                 }
-                Ok(rows) if rows.is_empty() => {
+                Ok(page) if page.items.is_empty() => {
                     list = list.child(
                         text(empty())
                             .typo(Type::Body)
@@ -150,14 +167,14 @@ fn archive<T: 'static, E: IntoElement + 'static>(
                             .py_5(),
                     )
                 }
-                Ok(rows) => {
-                    let more = rows.len() > count;
-                    list = list.children(rows.into_iter().take(count).map(row));
+                Ok(page) => {
+                    let more = page.total > count;
+                    list = list.children(page.items.into_iter().map(row));
                     if more {
                         list = list.child(
                             Btn::ghost()
                                 .label(|| copy("Show more", "查看更多").into())
-                                .on_press(move || limit.update(|n| *n += 30)),
+                                .on_press(move || limit.update(|n| *n = n.saturating_add(30))),
                         );
                     }
                 }
@@ -192,58 +209,82 @@ fn observation_row(
         .child(disclosure_chevron(expanded))
 }
 
-fn bar_row(rows: Vec<DailyBar>) -> impl IntoElement {
-    let last = rows.last().expect("group is nonempty").clone();
+fn bar_row(group: CloseGroup, security: Option<String>) -> impl IntoElement {
+    let last = group.latest;
+    let key = last.key();
     let expanded = signal(false);
+    let shown = signal(30u32);
     let title = format!("{} · {}", last.symbol, last.day);
     let value = crate::ui::currency::observed_price(last.close, Currency::parse(&last.currency));
     let detail = format!(
         "{} · {} {}",
         source_label(&last.provider),
-        rows.len(),
+        group.version_count,
         copy("versions", "个版本")
     );
     view()
         .child(observation_row(title, detail, value, expanded))
         .child(dynamic(move || {
-            let mut v = view().gap_2();
-            if expanded.get() {
-                for r in rows.iter().rev() {
-                    v = v
-                        .child(
-                            text(format!(
-                                "{} {} · {} {} · {} {} · {} {}",
-                                copy("Open", "开"),
-                                format_units(r.open),
-                                copy("High", "高"),
-                                format_units(r.high),
-                                copy("Low", "低"),
-                                format_units(r.low),
-                                copy("Close", "收"),
-                                format_units(r.close)
-                            ))
-                            .typo(Type::Subhead)
-                            .text_color(color::BODY),
-                        )
-                        .child(
-                            text(format!(
-                                "{} · {} {}{}",
-                                source_label(&r.provider),
-                                copy("Fetched", "获取于"),
-                                observation_time(r.fetched_at),
-                                r.volume
-                                    .map(|n| format!(
-                                        " · {} {n}",
-                                        copy("Volume (provider units)", "成交量（源单位）")
-                                    ))
-                                    .unwrap_or_default()
-                            ))
-                            .typo(Type::Caption)
-                            .text_color(color::MUTED),
+            let mut content = view().gap_2();
+            if !expanded.get() {
+                return content.into_element();
+            }
+            history::watch();
+            let page = history::close_versions(security.as_deref(), &key, 0, shown.get());
+            match page {
+                Err(_) => {
+                    content = content.child(
+                        text(copy("Could not load records", "暂时无法读取记录"))
+                            .typo(Type::Body)
+                            .text_color(color::DANGER),
+                    )
+                }
+                Ok(page) => {
+                    content = content.children(page.items.into_iter().map(|r| {
+                        view()
+                            .gap_1()
+                            .child(
+                                text(format!(
+                                    "{} {} · {} {} · {} {} · {} {}",
+                                    copy("Open", "开"),
+                                    format_units(r.open),
+                                    copy("High", "高"),
+                                    format_units(r.high),
+                                    copy("Low", "低"),
+                                    format_units(r.low),
+                                    copy("Close", "收"),
+                                    format_units(r.close)
+                                ))
+                                .typo(Type::Subhead)
+                                .text_color(color::BODY),
+                            )
+                            .child(
+                                text(format!(
+                                    "{} · {} {}{}",
+                                    source_label(&r.provider),
+                                    copy("Fetched", "获取于"),
+                                    observation_time(r.fetched_at),
+                                    r.volume
+                                        .map(|n| format!(
+                                            " · {} {n}",
+                                            copy("Volume (provider units)", "成交量（源单位）")
+                                        ))
+                                        .unwrap_or_default()
+                                ))
+                                .typo(Type::Caption)
+                                .text_color(color::MUTED),
+                            )
+                    }));
+                    if shown.get() < page.total {
+                        content = content.child(
+                            Btn::ghost()
+                                .label(|| copy("Show more", "查看更多").into())
+                                .on_press(move || shown.update(|n| *n = n.saturating_add(30))),
                         );
+                    }
                 }
             }
-            v.into_element()
+            content.into_element()
         }))
         .child(hairline(0.0))
 }

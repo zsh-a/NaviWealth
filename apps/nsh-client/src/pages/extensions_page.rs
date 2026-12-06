@@ -70,6 +70,7 @@ mod enabled {
             Permission::ReadHoldingDetails => {
                 copy("Read selected holding details", "读取所选持仓详情")
             }
+            Permission::ReadValuationRecords => copy("Read valuation records", "读取估值记录"),
             Permission::ReadPortfolioHistory => {
                 copy("Read estimated portfolio history", "读取历史资产估值")
             }
@@ -319,6 +320,16 @@ mod enabled {
 
     /// Disclose the actual requested window and categories, not just the grant name.
     pub(crate) fn permission_description(manifest: &Manifest, p: Permission) -> String {
+        if p == Permission::ReadValuationRecords {
+            return format!(
+                "{}\n{}",
+                permission_label(p),
+                copy(
+                    "Saved exchange rates, daily price revisions, valuation audit records and the names affected by missing rates. Native manual-rate and refresh workflows require your tap.",
+                    "已保存汇率、每日价格版本、估值变更记录及缺少汇率影响的资产名称。手工汇率录入和刷新须你点击。",
+                )
+            );
+        }
         if p == Permission::ReadHoldingDetails {
             return format!(
                 "{}\n{}",
@@ -622,6 +633,36 @@ mod enabled {
                 let next =
                     (tab_provider::selected(tab).as_deref() != Some(&id)).then_some(id.as_str());
                 if let Err(problem) = tab_provider::choose(tab, next) {
+                    error.set(Some(problem));
+                }
+            })
+            .into_element()
+    }
+    fn entry_choice(
+        kind: navi_extensions::EntryPointKind,
+        id: String,
+        error: Signal<Option<String>>,
+    ) -> AnyElement {
+        use extensions::entry_provider;
+        let label_id = id.clone();
+        Btn::secondary()
+            .label(move || {
+                let chosen = entry_provider::selected(kind).as_deref() == Some(&label_id);
+                match kind {
+                    navi_extensions::EntryPointKind::ValuationMaintenance if chosen => {
+                        copy("Restore native prices and rates", "恢复原生价格与汇率")
+                    }
+                    navi_extensions::EntryPointKind::ValuationMaintenance => {
+                        copy("Use for prices and rates", "用于价格与汇率")
+                    }
+                    _ => unreachable!("standalone entry choice"),
+                }
+                .into()
+            })
+            .on_press(move || {
+                let next =
+                    (entry_provider::selected(kind).as_deref() != Some(&id)).then_some(id.as_str());
+                if let Err(problem) = entry_provider::choose(kind, next) {
                     error.set(Some(problem));
                 }
             })
@@ -1551,6 +1592,7 @@ mod enabled {
             .child(Btn::tonal().icon(Icon::Conversation).label(||copy("Edit with AI","用 AI 修改").into()).on_press(move||crate::pages::assistant::ask(&format!("{} {ai_id} v{ai_version}. ",copy("Revise extension", "修改扩展")))))
             .child(dynamic(move || view().children((can_open_page && extensions::dependencies_available(&open_id)).then(|| { let page_id=open_id.clone(); Btn::tonal().label(||copy("Open extension page","打开扩展页面").into()).on_press(move||if let Err(error) = nav::open_extension_root(&page_id) { crate::ui::toast::show_toast(error, None); }) }))))
             .children(manifest.page_tab.map(|tab| tab_choice(tab, id.clone(), error)))
+            .children(manifest.entry_points.iter().filter(|entry| extensions::entry_provider::permission(entry.kind).is_some()).map(|entry| entry_choice(entry.kind, id.clone(), error)))
             .child(dynamic(move || view().children(extensions::bundled_update(&bundled_id).map(|version| {
                 let bundled_id = bundled_id.clone();
                 view().gap_2()

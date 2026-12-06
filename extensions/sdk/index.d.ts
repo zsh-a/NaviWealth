@@ -32,6 +32,7 @@ declare namespace NaviExtension {
     | "read-portfolio"
     | "read-account-details"
     | "read-holding-details"
+    | "read-valuation-records"
     | "read-portfolio-history"
     | "read-records"
     | "observe-events"
@@ -207,6 +208,10 @@ declare namespace NaviExtension {
     "portfolio-allocation": PortfolioAllocationResult;
     "account-detail": AccountDetailResult;
     "holding-detail": HoldingDetailResult;
+    "valuation-rates": ValuationRatesResult;
+    "valuation-closes": ValuationClosesResult;
+    "valuation-close-versions": ValuationCloseVersionsResult;
+    "valuation-changes": ValuationChangesResult;
     "portfolio-history": PortfolioHistory;
     health: HealthSummary;
     records: RecordsResult;
@@ -257,6 +262,21 @@ declare namespace NaviExtension {
   type PageRequest = { offset: number; limit: number };
   type Page<T> = PageRequest & { total: number; items: T[] };
   type Query =
+    | {
+        type: "valuation-rates";
+        currency: ValuationRateCurrency;
+        period: HoldingPeriod;
+        rates: PageRequest;
+        affected: PageRequest;
+      }
+    | { type: "valuation-closes"; security: string | null; page: PageRequest }
+    | {
+        type: "valuation-close-versions";
+        security: string | null;
+        group: ValuationCloseKey;
+        page: PageRequest;
+      }
+    | { type: "valuation-changes"; security: string | null; page: PageRequest }
     | { type: "today-summary" }
     | { type: "spending"; from: string; to: string }
     | { type: "portfolio"; accounts: PageRequest; holdings: PageRequest; debts: PageRequest }
@@ -386,6 +406,7 @@ declare namespace NaviExtension {
   );
   type DraftKind = RecordProposal["kind"];
   type Command =
+    | { type: "valuation-action"; target: ValuationActionTarget }
     | { type: "today-action"; target: TodayAction }
     | { type: "propose-records"; records: RecordProposal[] }
     | { type: "open-account"; id: string }
@@ -881,6 +902,69 @@ declare namespace NaviExtension {
       }
     | { type: "open-trade"; id: string; day: string }
     | { type: "refresh-prices"; period: HoldingPeriod };
+  type ValuationRateCurrency = "USD" | "HKD";
+  type ValuationRate = { day: string; rate_scaled: string; source: string };
+  type ValuationRateStatus = {
+    state: "loading" | "ready" | "empty" | "failed";
+    failed_at: string | null;
+  };
+  type ValuationRatesResult = {
+    day: string;
+    currency: ValuationRateCurrency;
+    period: HoldingPeriod;
+    from: string;
+    to: string;
+    current: {
+      currency: ValuationRateCurrency;
+      rate: ValuationRate | null;
+      status: ValuationRateStatus | null;
+    }[];
+    history_status: ValuationRateStatus | null;
+    rates: Page<ValuationRate>;
+    trend: ValuationRate[];
+    affected: Page<{ kind: "cash" | "debt" | "holding"; name: string }> | null;
+  };
+  type ValuationCloseKey = { market: string; symbol: string; currency: CurrencyCode; day: string };
+  type ValuationBar = {
+    provider: string;
+    open_scaled: string;
+    high_scaled: string;
+    low_scaled: string;
+    close_scaled: string;
+    volume: string | null;
+    fetched_at: string;
+  };
+  type ValuationCloseGroup = {
+    key: ValuationCloseKey;
+    latest: ValuationBar;
+    version_count: number;
+  };
+  type ValuationClosesResult = { security: string | null; page: Page<ValuationCloseGroup> };
+  type ValuationCloseVersionsResult = {
+    security: string | null;
+    group: ValuationCloseKey;
+    page: Page<ValuationBar>;
+  };
+  type ValuationChange = {
+    id: string;
+    kind: "rate" | "security";
+    security: string | null;
+    name: string;
+    currency: CurrencyCode | null;
+    day: string;
+    received_at: string;
+    value_scaled: string;
+    source: string | null;
+    symbol: string | null;
+    previous_binding: boolean;
+    baseline: boolean;
+  };
+  type ValuationChangesResult = { security: string | null; page: Page<ValuationChange> };
+  type ValuationActionTarget =
+    | { type: "native-detail" }
+    | { type: "edit-rate"; currency: ValuationRateCurrency; day: string }
+    | { type: "retry-rate"; currency: ValuationRateCurrency }
+    | { type: "refresh-rates"; currency: ValuationRateCurrency; period: HoldingPeriod };
   /** Complete CNY totals, independent of the paginated native-currency lists.
    * Missing currencies are excluded from aggregates and explicitly reported. */
   type PortfolioSummary = {
@@ -1421,7 +1505,10 @@ declare namespace NaviExtension {
     /** Feature pages use extension-page views and typed route parameters. */
     routes?: FeatureRoute[];
     /** Native semantic navigation resolves to these declared typed routes. */
-    entry_points?: { kind: "records-day" | "account-detail" | "holding-detail"; route: string }[];
+    entry_points?: {
+      kind: "records-day" | "account-detail" | "holding-detail" | "valuation-maintenance";
+      route: string;
+    }[];
     private_data?: PrivateSchema;
     /** Exact event kinds tied to the separate observe-events grant. */
     subscriptions?: ForegroundEventKind[];

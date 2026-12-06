@@ -25,6 +25,8 @@ pub(crate) use automatic::retry_quotes;
 pub use automatic::start;
 pub(super) use fx::set_rate_status;
 use fx::{FetchRates, fetch_fx};
+#[cfg(feature = "extensions")]
+pub(crate) use fx::{RateRequests, rate_requests_snapshot};
 pub(crate) use fx::{RateStatus, rate_status};
 
 /// Immediately retry fetching the latest exchange rate for one currency.
@@ -406,6 +408,11 @@ async fn update(
                 quote_result = Some(QuoteRefresh::Failed);
             }
         }
+    }
+    // The archive sees committed provider revisions even if a later
+    // publication of the effective valuation fails.
+    if changed {
+        super::history::invalidate();
     }
     if !currencies.is_empty() && generation() == epoch {
         fx::refresh(fetch_rates, currencies, day, epoch, changed).await;

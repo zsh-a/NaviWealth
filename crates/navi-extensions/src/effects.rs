@@ -16,13 +16,17 @@ use crate::{
     ReviewEventDetail, ReviewEventQuery, ReviewEventRef, ReviewFinanceDetail,
     ReviewFinanceDetailKind, ReviewFinanceTarget, ReviewReadingDetail, ReviewReadingTarget,
     ReviewSelection, ReviewSummary, Scope, ServiceCall, ServiceCallResult, SourceInput,
-    SourceResult, TextFile, TodayAction, TodaySummary,
+    SourceResult, TextFile, TodayAction, TodaySummary, ValuationAction, ValuationChangesResult,
+    ValuationCloseKey, ValuationCloseVersionsResult, ValuationClosesResult, ValuationRatesResult,
     io::{civil, recent_range},
     portfolio::valid_portfolio_id,
     record_query::{checked_day_interval, checked_interval, valid_kinds},
     review::review_scope,
     today::today_scope,
     valid_extension_id,
+    valuation::{
+        check_security, valid_rate_currency, valuation_feature_scope, valuation_security_scope,
+    },
 };
 
 /// The host supplies an event only for a current owner action or a response
@@ -143,6 +147,7 @@ impl Interaction {
                             QueryKind::Records => crate::MAX_RECORDS_RESULT_BYTES,
                             QueryKind::Portfolio => crate::MAX_PORTFOLIO_RESULT_BYTES,
                             QueryKind::HoldingDetail => crate::MAX_HOLDING_DETAIL_RESULT_BYTES,
+                            QueryKind::ValuationRates => crate::MAX_VALUATION_RATES_RESULT_BYTES,
                             _ => 64 * 1024,
                         };
                         json.len() <= limit
@@ -184,6 +189,34 @@ impl Interaction {
                     }
                     QueryKind::Health => {
                         HealthResult::parse(value)?.check(manifest, granted, inputs)
+                    }
+                    QueryKind::ValuationRates => {
+                        let result: ValuationRatesResult = serde_json::from_value(value.clone())
+                            .map_err(|error| error.to_string())?;
+                        result.check(&inputs.today)?;
+                        if !valuation_security_scope(manifest, &inputs.scope, None) {
+                            return Err("rates outside global valuation scope".into());
+                        }
+                        Ok(())
+                    }
+                    QueryKind::ValuationCloses => {
+                        let result: ValuationClosesResult = serde_json::from_value(value.clone())
+                            .map_err(|error| error.to_string())?;
+                        result.check()?;
+                        check_valuation_scope(manifest, inputs, result.security.as_deref())
+                    }
+                    QueryKind::ValuationCloseVersions => {
+                        let result: ValuationCloseVersionsResult =
+                            serde_json::from_value(value.clone())
+                                .map_err(|error| error.to_string())?;
+                        result.check()?;
+                        check_valuation_scope(manifest, inputs, result.security.as_deref())
+                    }
+                    QueryKind::ValuationChanges => {
+                        let result: ValuationChangesResult = serde_json::from_value(value.clone())
+                            .map_err(|error| error.to_string())?;
+                        result.check()?;
+                        check_valuation_scope(manifest, inputs, result.security.as_deref())
                     }
                     QueryKind::HoldingDetail => {
                         let detail: HoldingDetailResult = serde_json::from_value(value.clone())
@@ -349,6 +382,28 @@ pub enum Effect {
 #[serde(tag = "type", rename_all = "kebab-case", deny_unknown_fields)]
 pub enum Query {
     TodaySummary {},
+    ValuationRates {
+        currency: String,
+        period: HoldingPeriod,
+        rates: PageRequest,
+        affected: PageRequest,
+    },
+    ValuationCloses {
+        #[serde(deserialize_with = "crate::io::required_nullable")]
+        security: Option<String>,
+        page: PageRequest,
+    },
+    ValuationCloseVersions {
+        #[serde(deserialize_with = "crate::io::required_nullable")]
+        security: Option<String>,
+        group: ValuationCloseKey,
+        page: PageRequest,
+    },
+    ValuationChanges {
+        #[serde(deserialize_with = "crate::io::required_nullable")]
+        security: Option<String>,
+        page: PageRequest,
+    },
     HoldingDetail {
         id: String,
         period: HoldingPeriod,
@@ -445,6 +500,10 @@ pub enum Query {
 #[serde(rename_all = "kebab-case")]
 pub enum QueryKind {
     TodaySummary,
+    ValuationRates,
+    ValuationCloses,
+    ValuationCloseVersions,
+    ValuationChanges,
     AccountDetail,
     HoldingDetail,
     Spending,
@@ -470,6 +529,9 @@ pub enum QueryKind {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "kebab-case", deny_unknown_fields)]
 pub enum Command {
+    ValuationAction {
+        target: ValuationAction,
+    },
     HoldingAction {
         id: String,
         target: HoldingAction,
@@ -749,6 +811,10 @@ impl Query {
     pub const fn kind(&self) -> QueryKind {
         match self {
             Self::TodaySummary {} => QueryKind::TodaySummary,
+            Self::ValuationRates { .. } => QueryKind::ValuationRates,
+            Self::ValuationCloses { .. } => QueryKind::ValuationCloses,
+            Self::ValuationCloseVersions { .. } => QueryKind::ValuationCloseVersions,
+            Self::ValuationChanges { .. } => QueryKind::ValuationChanges,
             Self::AccountDetail { .. } => QueryKind::AccountDetail,
             Self::HoldingDetail { .. } => QueryKind::HoldingDetail,
             Self::Spending { .. } => QueryKind::Spending,
@@ -789,6 +855,32 @@ impl Query {
 
     fn check_shape(&self, manifest: &Manifest) -> Result<(), String> {
         match self {
+            Self::ValuationRates {
+                currency,
+                rates,
+                affected,
+                ..
+            } => {
+                if !valid_rate_currency(currency) {
+                    return Err("invalid selected foreign currency".into());
+                }
+                rates.check()?;
+                affected.check()?;
+            }
+            Self::ValuationCloses { security, page }
+            | Self::ValuationChanges { security, page } => {
+                check_security(security.as_deref())?;
+                page.check()?;
+            }
+            Self::ValuationCloseVersions {
+                security,
+                group,
+                page,
+            } => {
+                check_security(security.as_deref())?;
+                group.check()?;
+                page.check()?;
+            }
             Self::HoldingDetail {
                 id, trades, prices, ..
             } => {
@@ -947,6 +1039,15 @@ impl Query {
     ) -> Result<(), String> {
         self.kind().check_scope(manifest, granted, inputs)?;
         self.check_shape(manifest)?;
+        match self {
+            Self::ValuationRates { .. } => check_valuation_scope(manifest, inputs, None)?,
+            Self::ValuationCloses { security, .. }
+            | Self::ValuationCloseVersions { security, .. }
+            | Self::ValuationChanges { security, .. } => {
+                check_valuation_scope(manifest, inputs, security.as_deref())?
+            }
+            _ => {}
+        }
         if let Self::HoldingDetail { id, .. } = self
             && !crate::holding_detail::holding_read_scope(manifest, &inputs.scope, id)
         {
@@ -1019,9 +1120,35 @@ impl Query {
     }
 }
 
+fn check_valuation_scope(
+    manifest: &Manifest,
+    inputs: &Inputs,
+    security: Option<&str>,
+) -> Result<(), String> {
+    if valuation_security_scope(manifest, &inputs.scope, security) {
+        Ok(())
+    } else {
+        Err("query outside exact valuation-maintenance security scope".into())
+    }
+}
+
 impl QueryKind {
     fn check_permission(self, manifest: &Manifest, granted: &[Permission]) -> Result<(), String> {
         match self {
+            Self::ValuationRates
+            | Self::ValuationCloses
+            | Self::ValuationCloseVersions
+            | Self::ValuationChanges
+                if has(manifest, granted, Permission::ReadValuationRecords) =>
+            {
+                Ok(())
+            }
+            Self::ValuationRates
+            | Self::ValuationCloses
+            | Self::ValuationCloseVersions
+            | Self::ValuationChanges => {
+                Err("valuation archive requires read-valuation-records".into())
+            }
             Self::HoldingDetail
                 if has(manifest, granted, Permission::ReadPortfolio)
                     && has(manifest, granted, Permission::ReadHoldingDetails) =>
@@ -1166,6 +1293,10 @@ impl QueryKind {
     ) -> Result<(), String> {
         self.check_permission(manifest, granted)?;
         match self {
+            Self::ValuationRates | Self::ValuationCloses | Self::ValuationCloseVersions | Self::ValuationChanges
+                if civil(&inputs.today).is_some() && valuation_feature_scope(manifest, &inputs.scope).is_some() => Ok(()),
+            Self::ValuationRates | Self::ValuationCloses | Self::ValuationCloseVersions | Self::ValuationChanges
+                => Err("valuation archive requires exact semantic feature scope".into()),
             Self::HoldingDetail if civil(&inputs.today).is_some() && (
                 crate::holding_detail::holding_feature_id(manifest,&inputs.scope).is_some()
                 || matches!(&inputs.scope,Scope::Holding{id} if crate::holding_detail::valid_holding_detail_id(id))
@@ -1223,6 +1354,10 @@ impl QueryKind {
 impl Command {
     fn check_permission(&self, manifest: &Manifest, granted: &[Permission]) -> Result<(), String> {
         match self {
+            Self::ValuationAction { target } => {
+                QueryKind::ValuationRates.check_permission(manifest, granted)?;
+                target.check(None)?;
+            }
             Self::HoldingAction { id, target } => {
                 QueryKind::HoldingDetail.check_permission(manifest, granted)?;
                 if !crate::holding_detail::valid_holding_detail_id(id) {
@@ -1508,6 +1643,20 @@ impl Effect {
                     return Err("host command needs a current owner button action".into());
                 }
                 match command {
+                    Command::ValuationAction { target } => {
+                        command.check_permission(manifest, granted)?;
+                        let security = valuation_feature_scope(manifest, &inputs.scope).ok_or(
+                            "valuation action requires exact semantic feature owner scope",
+                        )?;
+                        if !security.is_empty()
+                            && !matches!(target, ValuationAction::NativeDetail {})
+                        {
+                            return Err("rate action requires global valuation scope".into());
+                        }
+                        target.check(Some(
+                            civil(&inputs.today).ok_or("invalid valuation action date")?,
+                        ))?;
+                    }
                     Command::HoldingAction { id, target } => {
                         command.check_permission(manifest, granted)?;
                         if crate::holding_detail::holding_feature_id(manifest, &inputs.scope)

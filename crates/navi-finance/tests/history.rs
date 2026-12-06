@@ -129,6 +129,80 @@ fn backfill_revision_retries_stale_results_and_binding_archive() {
     );
 }
 #[test]
+fn bounded_archive_pages_select_actual_timestamp_and_revision_order() {
+    let (c, security) = fixture();
+    let binding = catalog::bindings(&c).unwrap().remove(0);
+    let now = ts("2026-11-15T04:00:00Z");
+    let earlier = bar(12, 5_000_000);
+    let mut later = bar(12, 6_000_000);
+    later.fetched_at = ts("2026-11-15T01:00:00.000000001Z");
+    let tied = DailyBar {
+        provider: "tencent".into(),
+        close: 7_000_000,
+        high: 7_000_000,
+        ..later.clone()
+    };
+    for row in [bar(2, 4_100_000), earlier, later, tied] {
+        assert_eq!(history::save_bars(&c, &binding, &[row], now).unwrap(), 1);
+    }
+    // Valid restored timestamps need not have the writer's canonical UTC
+    // spelling. Actual instants and the revision key still decide ties.
+    c.execute(
+        "UPDATE finance_daily_bars SET fetched_at=?1 WHERE provider='tencent'",
+        ["2026-11-15T09:00:00.000000001+08:00"],
+    )
+    .unwrap();
+    let newest = history::close_groups_page(&c, Some(&security.id), 0, 1).unwrap();
+    assert_eq!(newest.total, 2);
+    let group = &newest.items[0];
+    assert_eq!(group.version_count, 3);
+    assert_eq!(group.latest.close, 7_000_000);
+    assert_eq!(
+        group.latest.fetched_at,
+        ts("2026-11-15T01:00:00.000000001Z")
+    );
+    let key = group.latest.key();
+    let versions = history::close_versions_page(&c, Some(&security.id), &key, 1, 2).unwrap();
+    assert_eq!(versions.total, 3);
+    assert_eq!(
+        versions
+            .items
+            .iter()
+            .map(|row| row.close)
+            .collect::<Vec<_>>(),
+        [6_000_000, 5_000_000]
+    );
+    let old = history::close_groups_page(&c, Some(&security.id), 1, 1).unwrap();
+    assert_eq!(old.total, 2);
+    assert_eq!(old.items[0].latest.day, date(2026, 11, 2));
+    let beyond = history::close_groups_page(&c, None, 9, 1).unwrap();
+    assert_eq!(beyond.total, 2);
+    assert!(beyond.items.is_empty());
+    assert!(history::close_groups_page(&c, None, 0, 0).is_err());
+    catalog::bind(
+        &c,
+        &SecurityBinding {
+            symbol: "510500".into(),
+            ..binding
+        },
+    )
+    .unwrap();
+    assert_eq!(
+        history::close_groups_page(&c, Some(&security.id), 0, 2)
+            .unwrap()
+            .total,
+        0
+    );
+    assert!(history::close_versions_page(&c, Some(&security.id), &key, 0, 2).is_err());
+    assert_eq!(
+        history::close_versions_page(&c, None, &key, 0, 2)
+            .unwrap()
+            .total,
+        3
+    );
+}
+
+#[test]
 fn invalid_batch_is_atomic_and_current_day_is_not_final() {
     let (c, _) = fixture();
     let b = catalog::bindings(&c).unwrap().remove(0);
@@ -193,6 +267,17 @@ fn audit_is_transactional_manual_fx_and_rebinding_preserve_revisions() {
     assert_eq!(history::audit_rows(&c, None, 1).unwrap().len(), 1);
     assert_eq!(history::audit_rows(&c, Some("etf"), 10).unwrap().len(), 2);
     assert!(history::audit_rows(&c, Some("USD"), 10).unwrap().is_empty());
+    let global_page = history::audit_page(&c, None, 2, 1).unwrap();
+    assert_eq!(global_page.total, 4);
+    let scoped = history::audit_page(&c, Some("etf"), 1, 1).unwrap();
+    assert_eq!(scoped.total, 2);
+    let observed = scoped.items.into_iter().next().unwrap();
+    assert_eq!(observed.id, 1);
+    let projected = observed
+        .price_change(&store::load(&c).unwrap().securities)
+        .unwrap();
+    assert_eq!(projected.id, 1);
+    assert_eq!(projected.security.as_deref(), Some("etf"));
     c.execute_batch("CREATE TRIGGER reject_audit BEFORE INSERT ON finance_price_audit BEGIN SELECT RAISE(ABORT,'audit unavailable'); END;").unwrap();
     assert!(
         store::set_quote(

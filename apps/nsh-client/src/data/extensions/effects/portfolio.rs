@@ -139,6 +139,29 @@ pub(super) fn holding_row(
     }
 }
 
+pub(super) fn period_window(period: navi_extensions::HoldingPeriod) -> crate::ui::trend::Window {
+    match period {
+        navi_extensions::HoldingPeriod::Week => crate::ui::trend::Window::Week,
+        navi_extensions::HoldingPeriod::Month => crate::ui::trend::Window::Month,
+        navi_extensions::HoldingPeriod::Quarter => crate::ui::trend::Window::Quarter,
+        navi_extensions::HoldingPeriod::YearToDate => crate::ui::trend::Window::YearToDate,
+        navi_extensions::HoldingPeriod::Year => crate::ui::trend::Window::Year,
+        navi_extensions::HoldingPeriod::All => crate::ui::trend::Window::All,
+    }
+}
+
+/// Deterministic uniform sampling over observation indices, retaining the
+/// first and last actual observations. A sparse range stays sparse.
+pub(super) fn sample_indices(length: usize) -> Vec<usize> {
+    if length <= 90 {
+        (0..length).collect()
+    } else {
+        (0..90)
+            .map(|index| ((index as u128 * (length - 1) as u128) / 89) as usize)
+            .collect()
+    }
+}
+
 fn subtotal(group: &current::GroupSubtotal) -> PortfolioSubtotal {
     PortfolioSubtotal {
         minor: group.has_included.then(|| group.cny_total.to_string()),

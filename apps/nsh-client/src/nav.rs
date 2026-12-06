@@ -108,6 +108,11 @@ pub enum Route {
     StatementImport,
     PricesAndRates(Option<String>),
     ExchangeRate(navi_finance::currency::Currency),
+    #[cfg(feature = "extensions")]
+    FxRateTask {
+        currency: navi_finance::currency::Currency,
+        day: Day,
+    },
     HistoricalRate {
         currency: navi_finance::currency::Currency,
         from: Day,
@@ -274,6 +279,14 @@ pub fn push(route: Route) {
         }
         Route::Holding(id) => {
             open_asset_detail(AssetDetail::Holding, id);
+            return;
+        }
+        Route::PricesAndRates(security) => {
+            open_valuation(security, None);
+            return;
+        }
+        Route::ExchangeRate(currency) => {
+            open_valuation(None, Some(currency));
             return;
         }
         other => other,
@@ -469,6 +482,61 @@ pub fn open_native_holding(id: String) {
 #[cfg(feature = "extensions")]
 pub(crate) fn finish_holding_task(id: &str) {
     if matches!(open().last(), Some(Route::HoldingTask { id: current, .. }) if current == id) {
+        pop();
+    }
+}
+
+/// Prices & rates is an independent feature selection, not a dependency on
+/// the selected Assets tab package. Both native entry paths retain their scope.
+#[cfg(feature = "extensions")]
+fn open_valuation(security: Option<String>, currency: Option<navi_finance::currency::Currency>) {
+    use crate::data::extensions;
+    use navi_extensions::{EntryPointKind, RouteParam};
+    let kind = EntryPointKind::ValuationMaintenance;
+    if currency != Some(navi_finance::currency::Currency::CNY)
+        && let Some(id) = extensions::entry_provider::available(kind)
+        && let Some(extension) = extensions::get(&id)
+        && let Some(route) = extension.manifest().entry_point(kind)
+    {
+        let section = crate::pages::prices_and_rates::initial_archive_section(security.as_deref());
+        let params = std::collections::BTreeMap::from([
+            (
+                "security".into(),
+                RouteParam::Text(security.clone().unwrap_or_default()),
+            ),
+            (
+                "currency".into(),
+                RouteParam::Text(currency.map_or(String::new(), |value| value.code().into())),
+            ),
+            ("section".into(), RouteParam::Text(section.into())),
+        ]);
+        let feature = Route::ExtensionFeature {
+            extension: id.clone(),
+            route: route.to_owned(),
+            params: params.clone(),
+        };
+        if open().contains(&feature) || open_extension_page(&id, route, &params).is_ok() {
+            return;
+        }
+    }
+    open_native_valuation(security, currency);
+}
+
+#[cfg(feature = "extensions")]
+pub fn open_native_valuation(
+    security: Option<String>,
+    currency: Option<navi_finance::currency::Currency>,
+) {
+    push_native(match currency {
+        Some(currency) => Route::ExchangeRate(currency),
+        None => Route::PricesAndRates(security),
+    });
+}
+
+#[cfg(feature = "extensions")]
+pub(crate) fn finish_rate_task(currency: navi_finance::currency::Currency, day: Day) {
+    if matches!(open().last(), Some(Route::FxRateTask { currency: active, day: selected }) if *active == currency && *selected == day)
+    {
         pop();
     }
 }

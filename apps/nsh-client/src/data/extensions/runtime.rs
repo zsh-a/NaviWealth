@@ -34,6 +34,7 @@ struct RunKey {
 struct NativeInputs {
     ledger: Option<Rc<Vec<navi_finance::journal::Transaction>>>,
     portfolio: Option<PortfolioInputs>,
+    valuation: Option<effects::ValuationFreshness>,
     records: Option<Rc<effects::RecordSnapshot>>,
     review: Option<Rc<effects::ReviewSnapshot>>,
     today: Option<Rc<navi_extensions::TodaySummary>>,
@@ -320,9 +321,13 @@ fn native_inputs(ext: &super::Extension, scope: &Scope) -> NativeInputs {
             | Scope::Tab { .. }
             | Scope::Feature { .. }
     );
-    let portfolio = (general
-        && (ext.granted.contains(&Permission::ReadPortfolio)
-            || ext.granted.contains(&Permission::ReadPortfolioHistory)))
+    let valuation = ext.granted.contains(&Permission::ReadValuationRecords)
+        && matches!(scope, Scope::Feature { route, .. }
+            if ext.manifest().entry_point(navi_extensions::EntryPointKind::ValuationMaintenance) == Some(route.as_str()));
+    let portfolio = valuation
+        || (general
+            && (ext.granted.contains(&Permission::ReadPortfolio)
+                || ext.granted.contains(&Permission::ReadPortfolioHistory)))
         || (ext.granted.contains(&Permission::ReadPortfolio)
             && match scope {
                 Scope::Account { .. } => ext.granted.contains(&Permission::ReadAccountDetails),
@@ -361,6 +366,7 @@ fn native_inputs(ext: &super::Extension, scope: &Scope) -> NativeInputs {
         ))
     .then(|| Rc::new(effects::today_snapshot()));
     NativeInputs {
+        valuation: valuation.then(effects::valuation_freshness),
         today,
         records,
         review,

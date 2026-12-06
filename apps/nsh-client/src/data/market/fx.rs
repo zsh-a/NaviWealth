@@ -18,18 +18,23 @@ pub(crate) enum RateStatus {
 
 type Period = (Date, Date);
 
-#[derive(Clone, Default, PartialEq)]
-struct Requests {
+#[derive(Clone, Default, PartialEq, Eq)]
+pub(crate) struct RateRequests {
     current: BTreeMap<Currency, RateStatus>,
     history: BTreeMap<Currency, Vec<(Period, RateStatus)>>,
 }
 
 pub(super) fn reset() {
-    global::<Requests>().set(Requests::default());
+    global::<RateRequests>().set(RateRequests::default());
+}
+
+#[cfg(feature = "extensions")]
+pub(crate) fn rate_requests_snapshot() -> RateRequests {
+    global::<RateRequests>().get()
 }
 
 pub(crate) fn rate_status(currency: Currency, period: Option<Period>) -> Option<RateStatus> {
-    global::<Requests>().with(|requests| match period {
+    global::<RateRequests>().with(|requests| match period {
         None => requests.current.get(&currency).copied(),
         Some(period) => history_status(requests.history.get(&currency)?, period),
     })
@@ -94,7 +99,7 @@ pub(in crate::data) fn set_rate_status(
     period: Option<Period>,
     state: RateStatus,
 ) {
-    global::<Requests>().update(|requests| match period {
+    global::<RateRequests>().update(|requests| match period {
         Some(period) => {
             mark_period(requests.history.entry(currency).or_default(), period, state);
         }

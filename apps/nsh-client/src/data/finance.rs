@@ -176,9 +176,13 @@ pub fn holdings() -> navi_finance::holdings::Book {
     (*holdings_snapshot()).clone()
 }
 pub(crate) fn store_rates(rates: &[navi_finance::currency::FxRate]) -> Result<usize, String> {
-    db::with(|c| navi_finance::currency::save_rates(c, rates))
+    let changed = db::with(|c| navi_finance::currency::save_rates(c, rates))
         .ok_or("database unavailable")?
-        .map_err(|error| error.to_string())
+        .map_err(|error| error.to_string())?;
+    if changed > 0 {
+        super::history::invalidate();
+    }
+    Ok(changed)
 }
 
 fn reflect(saved: navi_finance::holdings::store::Saved) {

@@ -62,6 +62,17 @@ from the extension. The declared history page separately requires
 with explicit gaps, not immutable snapshots. The TSX extension stores no
 portfolio data and is a selectable Assets provider.
 
+## Valuation maintenance
+
+`valuation-maintenance.nwx` is an independent installable **估值维护**
+provider. Approve `read-valuation-records`, choose **Use for prices and
+rates**, and open valuation source, holding price history or a current FX
+link. It presents saved native rate observations, exact OHLC listing/date
+groups and complete version pages, and dated audit rows (including prior
+binding and baseline provenance). The native rate editor and explicit
+refresh remain owner-driven; a holding scope only sees its own archive.
+The native prices/rates page remains available.
+
 ## Health observation example
 
 `health-overview.nwx` is an installable **健康记录** extension. Its full page

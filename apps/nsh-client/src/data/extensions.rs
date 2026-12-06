@@ -36,6 +36,7 @@ pub(crate) use hooks::{after_commit, cancel_undo};
 pub use hooks::{hook_suggestions, resolve_hook};
 mod export;
 pub use export::{Delivered, ExportMode, export};
+pub mod entry_provider;
 mod pairs;
 mod private_data;
 mod runtime;
@@ -149,6 +150,7 @@ pub fn default_install_grant(permission: Permission) -> bool {
             | Permission::ReadPortfolio
             | Permission::ReadAccountDetails
             | Permission::ReadHoldingDetails
+            | Permission::ReadValuationRecords
             | Permission::ReadPortfolioHistory
             | Permission::ReadRecords
             | Permission::ReadReview

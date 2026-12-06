@@ -1,6 +1,7 @@
 //! One live native security identity, including closed positions. Price windows
 //! contain only saved observations, never interpolated values or query-triggered
 //! network work. Trade pages remain independent of the chart's date window.
+use super::portfolio::{period_window, sample_indices};
 use std::collections::BTreeMap;
 
 use crate::{
@@ -10,7 +11,6 @@ use crate::{
     },
     nav::{self, HoldingTask, Route},
     pages::holdings::detail_data,
-    ui::trend::Window,
 };
 use jiff::civil::Date;
 use navi_extensions::{
@@ -26,34 +26,11 @@ fn resolve<'a>(book: &'a Book, id: &str) -> Result<&'a Security, String> {
         .ok_or_else(|| "This holding is no longer available.".into())
 }
 
-fn period_window(period: HoldingPeriod) -> Window {
-    match period {
-        HoldingPeriod::Week => Window::Week,
-        HoldingPeriod::Month => Window::Month,
-        HoldingPeriod::Quarter => Window::Quarter,
-        HoldingPeriod::YearToDate => Window::YearToDate,
-        HoldingPeriod::Year => Window::Year,
-        HoldingPeriod::All => Window::All,
-    }
-}
-
 fn price_point(quote: &Quote, source: Option<&PriceSource>) -> HoldingPricePoint {
     HoldingPricePoint {
         day: quote.day.to_string(),
         price_scaled: quote.price.to_string(),
         source: source.map(super::portfolio::quote_source),
-    }
-}
-
-/// Deterministic uniform sampling over observation indices, retaining the
-/// first and last actual observations. A sparse range stays sparse.
-fn sample_indices(length: usize) -> Vec<usize> {
-    if length <= 90 {
-        (0..length).collect()
-    } else {
-        (0..90)
-            .map(|index| ((index as u128 * (length - 1) as u128) / 89) as usize)
-            .collect()
     }
 }
 
@@ -230,6 +207,7 @@ pub(super) fn action(id: &str, action: &HoldingAction) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ui::trend::Window;
     use navi_finance::{
         account::Account,
         holdings::{self, Trade},

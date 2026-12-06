@@ -16,28 +16,51 @@ pub(crate) use range::HistoryScope;
 #[derive(Clone, Default, PartialEq)]
 struct Revision(u64);
 
-pub fn watch() {
-    global::<Revision>().with(|_| ());
+pub fn revision() -> u64 {
+    global::<Revision>().with(|revision| revision.0)
 }
-fn invalidate() {
+pub fn watch() {
+    let _ = revision();
+}
+pub(super) fn invalidate() {
     global::<Revision>().update(|rev| rev.0 = rev.0.wrapping_add(1));
 }
-pub fn daily_history(
+pub fn close_groups(
     security: Option<&str>,
-    limit: i64,
-) -> Result<Vec<Vec<store::DailyBar>>, String> {
-    db::with(|c| store::daily_history(c, security, limit))
+    offset: u32,
+    limit: u32,
+) -> Result<store::ArchivePage<store::CloseGroup>, String> {
+    db::with(|c| store::close_groups_page(c, security, offset, limit))
+        .ok_or("database unavailable")?
+        .map_err(|e| e.to_string())
+}
+pub fn close_versions(
+    security: Option<&str>,
+    key: &store::CloseKey,
+    offset: u32,
+    limit: u32,
+) -> Result<store::ArchivePage<store::DailyBar>, String> {
+    db::with(|c| store::close_versions_page(c, security, key, offset, limit))
         .ok_or("database unavailable")?
         .map_err(|e| e.to_string())
 }
 
-pub fn changes(security: Option<&str>, limit: i64) -> Result<Vec<store::PriceChange>, String> {
+pub(crate) fn changes_page(
+    security: Option<&str>,
+    offset: u32,
+    limit: u32,
+) -> Result<store::ArchivePage<store::PriceChange>, String> {
     let book = finance::holdings_snapshot();
     db::with(|c| {
-        store::audit_rows(c, security, limit)?
-            .into_iter()
-            .map(|row| row.price_change(&book.securities))
-            .collect::<Result<Vec<_>, store::Error>>()
+        let page = store::audit_page(c, security, offset, limit)?;
+        Ok::<_, store::Error>(store::ArchivePage {
+            total: page.total,
+            items: page
+                .items
+                .into_iter()
+                .map(|row| row.price_change(&book.securities))
+                .collect::<Result<_, _>>()?,
+        })
     })
     .ok_or("database unavailable")?
     .map_err(|e| e.to_string())

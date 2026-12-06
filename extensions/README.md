@@ -913,6 +913,49 @@ numeric chart geometry, and keeps out-of-scope or unavailable values as gaps.
 Page offsets and period choices are view state; no asset or history data is
 stored by the package.
 
+### Independently selected valuation maintenance
+
+The installable `valuation-maintenance` package is independent of the
+Assets tab provider. Declare `read-valuation-records` and:
+
+```json
+"entry_points": [{ "kind": "valuation-maintenance", "route": "valuation" }],
+"routes": [{ "id": "valuation", "title": "Prices & rates",
+             "params": { "security": "text", "currency": "text", "section": "text" } }]
+```
+
+The extension manager offers **Use for prices and rates**. Once selected and
+granted, native valuation-source, holding price-history and current FX links
+resolve this provider regardless of the selected Assets main page. Empty
+`security` and `currency` are global/default; a nonempty security limits
+the page to that holding and does not permit rates or global archive reads.
+The initial section is `rates`, `closes` or `changes`. If disabled, removed
+or revoked, the same links recover natively.
+
+- `valuation-rates` accepts USD or HKD, a standard six-window period and
+  independent `rates` and `affected` page requests. The host supplies
+  both current pairs, exact dated rate/source/status, the selected complete
+  stored rate page and at most 90 actual chart observations, plus a page of
+  names affected by missing FX (null when valuation is unavailable).
+- `valuation-closes` accepts exact scoped `security` (null when global)
+  and a page. It returns complete listing/date groups with the latest
+  native OHLC observation and complete version count.
+- `valuation-close-versions` additionally accepts the exact returned
+  `group:{market,symbol,currency,day}` and a bounded page. Each observed
+  version retains exact prices, source, volume and fetched timestamp.
+- `valuation-changes` pages actual dated audit observations, including
+  baseline, previous-binding, symbol, provider and receipt timestamp.
+
+Amounts are exact native millionths; unknown data and missing rates are
+explicit. The rate result uses a scoped 96 KiB bound. Queries never fetch
+or modify price observations. An accepted owner action
+`{type:"valuation-action",target:{type:"edit-rate",currency:"USD",day:api.today}}`
+opens the native rate editor. Other targets include `retry-rate`,
+`refresh-rates` for supported longer windows, and `native-detail`.
+The owner controls saving and refresh; no script commits money data.
+
+### Records overview
+
 `records-overview` is an installable Records tab provider. Its
 `read-records` grant declares the exact readable timeline categories and an
 inclusive manifest window of up to 3,660 days. A `records` query requests an
@@ -1034,6 +1077,7 @@ use the ordinary capture editor and never commit without confirmation.
 | Source package | Example |
 |---|---|
 | `activity-journal` | Installable foreground metadata observer with reviewed receipt summaries in private tables |
+| `valuation-maintenance` | Independently selectable prices/rates, source versions and audit archive |
 | `asset-overview` | Built-in paginated portfolio, estimated history and native maintenance; optional Assets tab provider |
 | `budget-spending` | Built-in spending page, live ledger query and budget proposal; optional Review tab provider |
 | `caffeine` | Coffee event estimate, private settings, assistant tool |

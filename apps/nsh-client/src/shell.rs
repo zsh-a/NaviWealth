@@ -135,6 +135,10 @@ pub fn shell() -> impl IntoElement {
                             Route::ExchangeRate(currency) => {
                                 crate::pages::prices_and_rates::page(None, Some(currency))
                             }
+                            #[cfg(feature = "extensions")]
+                            Route::FxRateTask { currency, day } => {
+                                crate::pages::prices_and_rates::rate_task_page(currency, day)
+                            }
                             Route::HistoricalRate { currency, from, to } => {
                                 crate::pages::prices_and_rates::historical_rate(currency, from, to)
                             }

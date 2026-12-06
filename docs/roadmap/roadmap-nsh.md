@@ -1385,8 +1385,32 @@ at its source. Kernel passes 162 runtime and 117 no-runtime cases,
 including the legal 96 KiB holding-detail response and sparse chart
 contracts; the client passes 276 extension-enabled and 236 default-build
 regression cases (three ignored in each configuration). All twenty
-installers, TypeScript quality and strict Clippy pass. Physical
-device acceptance and extension-owned valuation maintenance remain open.
+installers, TypeScript quality and strict Clippy pass.
+
+Valuation Maintenance 1.0.0 (schema 51) introduces standalone semantic feature
+selection independent of the Assets tab. Its separately granted
+`read-valuation-records` queries provide the latest saved USD/HKD rates,
+complete dated rate and affected-object pages, sparse actual-date trends,
+daily-close groups and immutable versions, and valuation audit pages.
+Holding entry points retain the original security scope; missing-rate entry
+points retain the original currency. The existing native manual-rate editor
+and supported refresh actions remain the owner-controlled write path. Native
+archive and extension queries share database pagination and exact timestamp
+ordering, including equal-instant revision ties. Disabling or revoking the
+provider restores the native entry path without changing the Assets provider.
+The generated installer flow verifies selection without the Assets provider,
+grant denial and revocation, saved-rate paging, missing-rate exclusions,
+native editor cancellation and save, stored close versions and scoped holding
+history. A shared native sheet lifecycle fix handles cancellation before the
+Open event settles, so a task cannot strand the invoking page. Kernel passes
+166 runtime and 120 no-runtime cases; Finance passes 107 and Storage three.
+The extension-enabled client passes 274 library and focused integration
+cases, including account and holding task regressions; the default build
+passes 239 cases (three ignored in each configuration). Strict Clippy,
+all twenty-one installers, including eight valuation samples, and TypeScript
+quality checks pass.
+Recorded net-worth snapshots, the exact historical Review rate entry and
+physical-device acceptance remain open.
 
 The first native R4 slice (2026-12-05) ran on the QuickJS already embedded in
 NSH's hosts (`quickjs-jit` 0.14.2), so the app links one engine. Emulator
@@ -1424,8 +1448,11 @@ AI authoring description, permissions and integration tests.
    by type/currency with paged members. Account detail has a semantic
    exact-account route with separately granted history and native editor
    tasks. Holding detail uses the same resolver with independently approved
-   price/trade history and native editing/refresh tasks. Valuation maintenance
-   remains native. Exit: a complete Assets feature can
+   price/trade history and native editing/refresh tasks. Prices and rates are
+   independently selectable through the semantic feature entry registry,
+   with stored observations, revisions and audit pages; the native rate
+   editor and refresh remain shared. Recorded net-worth snapshots and
+   exact historical Review rate entry remain native. Exit: a complete Assets feature can
    be authored on the SDK and used as the normal tab provider without losing
    in-scope behavior; permission, stale-result, missing-data and cancellation
    contracts pass. Native recovery remains available.

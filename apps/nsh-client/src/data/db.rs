@@ -206,6 +206,8 @@ const MIGRATIONS: &[&str] = &[
     "SELECT 1;",
     // 50: exact holding detail entry, price/trade history and native holding tasks.
     "SELECT 1;",
+    // 51: standalone valuation maintenance provider and exact saved observation history.
+    "SELECT 1;",
 ];
 
 #[derive(Clone, Default)]
@@ -1759,6 +1761,50 @@ mod tests {
         ] {
             assert_eq!(target.query_row("SELECT granted FROM ext_grants WHERE ext='asset-overview' AND permission=?1", [permission], |row| row.get::<_, bool>(0)).unwrap(), granted);
         }
+    }
+
+    #[test]
+    fn standalone_valuation_provider_restores_its_entry_and_grant() {
+        use navi_extensions::{
+            EntryPointKind, Package, Permission, examples::VALUATION_MAINTENANCE,
+        };
+        let source = navi_storage::memory(MIGRATIONS).unwrap();
+        let target = navi_storage::memory(MIGRATIONS).unwrap();
+        let package = Package::parse(VALUATION_MAINTENANCE).unwrap();
+        assert_eq!(package.manifest.page_tab, None);
+        assert_eq!(
+            package
+                .manifest
+                .entry_point(EntryPointKind::ValuationMaintenance),
+            Some("valuation")
+        );
+        assert!(
+            package
+                .manifest
+                .permissions
+                .contains(&Permission::ReadValuationRecords)
+        );
+        let encoded = package.encode().unwrap();
+        source
+            .execute(
+                "INSERT INTO ext_packages VALUES('valuation-maintenance',?1)",
+                [&encoded],
+            )
+            .unwrap();
+        source.execute_batch("INSERT INTO ext_state VALUES('valuation-maintenance',1); INSERT INTO ext_grants VALUES('valuation-maintenance','read-valuation-records',1);").unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("valuation-provider.sqlite");
+        snapshot_file(&source, &path).unwrap();
+        restore_file(&target, &path).unwrap();
+        let restored: String = target
+            .query_row(
+                "SELECT body FROM ext_packages WHERE ext='valuation-maintenance'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(restored, encoded);
+        assert!(target.query_row("SELECT granted FROM ext_grants WHERE ext='valuation-maintenance' AND permission='read-valuation-records'", [], |row| row.get::<_, bool>(0)).unwrap());
     }
 
     #[test]

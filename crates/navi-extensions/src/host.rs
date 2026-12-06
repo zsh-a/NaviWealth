@@ -1296,6 +1296,27 @@ mod tests {
     };
 
     #[test]
+    fn complete_valuation_rates_run_under_existing_sandbox_limits() {
+        let manifest = crate::valuation::tests::manifest();
+        let event = Interaction::QueryResult {
+            id: "rates".into(),
+            query: crate::QueryKind::ValuationRates,
+            value: serde_json::to_value(crate::valuation::tests::large_result()).unwrap(),
+        };
+        let output=run(&manifest,
+            "function handle({api,slot}) {const v=api.event.value;return {views:[{slot,view:{type:'text',text:[v.trend.length,v.rates.items.length,v.affected.items.length,Object.isFrozen(v.trend[0])].join(':')}}]};}",
+            Invocation{slot:Slot::ExtensionPage,event:Some(&event)},
+            Inputs{today:"2026-12-06".into(),scope:crate::valuation::tests::feature("","","rates"),..Default::default()},
+            &[Permission::ReadValuationRecords],None,Limits::default()).unwrap();
+        assert_eq!(
+            output.views[0].view,
+            View::Text {
+                text: "90:16:16:true".into()
+            }
+        );
+    }
+
+    #[test]
     fn complete_holding_detail_runs_under_existing_sandbox_limits() {
         let manifest = crate::holding_detail::tests::manifest();
         let event = Interaction::QueryResult {
