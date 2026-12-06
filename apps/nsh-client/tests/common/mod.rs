@@ -513,3 +513,20 @@ pub fn seed_accounts(
         }
     }
 }
+
+/// Opens Review's Body page for the week in progress (the tab opens on last week, as the
+/// design does); its controls step to other weeks and months.
+pub fn review_body(app: &mut Headless) -> Result<(), String> {
+    app.press("label:Review")?;
+    app.press("id:period-strip >> text:This week")?;
+    app.scroll("label:/^Body, /", nsh_core::geometry::Points(300.0))?;
+    app.press("label:/^Body, /")
+}
+
+/// Opens Review's Finance page for the week in progress.
+pub fn review_finance(app: &mut Headless) -> Result<(), String> {
+    app.press("label:Review")?;
+    app.press("id:period-strip >> text:This week")?;
+    app.scroll("label:/^Finance, /", nsh_core::geometry::Points(300.0))?;
+    app.press("label:/^Finance, /")
+}

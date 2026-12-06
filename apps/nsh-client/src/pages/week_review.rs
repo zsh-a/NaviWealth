@@ -7,8 +7,7 @@
 
 use std::rc::Rc;
 
-use navi_finance::{attribution::Outcome, currency::Currency, review as finance_review};
-use nsh_base::button;
+use navi_finance::{currency::Currency, review as finance_review};
 use nsh_core::{geometry::Point, prelude::*};
 
 use super::{
@@ -30,14 +29,11 @@ use crate::{
     },
     nav::{self, Tab},
     ui::{
-        Btn, Icon, IconBtn, Size, Type, Typo, chip, color, currency,
+        Btn, Icon, Size, Type, Typo, chip, color,
         feedback::appear,
         figures::{Scale, macro_ribbon, stat},
-        icon, radius,
-        segmented::{Segment, pill_segmented},
-        space,
+        icon, radius, space,
         surface::{HAIRLINE, disclosure_chevron, hairline, row_button, section},
-        theme::motion,
     },
 };
 
@@ -48,27 +44,6 @@ pub(super) fn locate(day: Day) {
     global::<RequestedWeek>().set(RequestedWeek(Some(day)));
 }
 
-#[derive(Clone, Copy)]
-struct Anchors {
-    spending: Signal<f32>,
-    net_worth: Signal<f32>,
-    intake: Signal<f32>,
-    weight: Signal<f32>,
-    recovery: Signal<f32>,
-}
-
-impl Anchors {
-    fn new() -> Self {
-        Self {
-            spending: signal(0.0),
-            net_worth: signal(0.0),
-            intake: signal(0.0),
-            weight: signal(0.0),
-            recovery: signal(0.0),
-        }
-    }
-}
-
 /// The Review tab's content.
 pub fn review_tab() -> impl IntoElement {
     let period = signal(Period::Week);
@@ -77,7 +52,8 @@ pub fn review_tab() -> impl IntoElement {
         period.set(Period::Month);
     }
     // Periods back from the current one.
-    let back = signal(0_i32);
+    // Opens on the last complete week, as the prototype does.
+    let back = signal(1_i32);
     effect(move || {
         if let Some(day) = global::<RequestedWeek>().get().0 {
             untracked(|| {
@@ -101,8 +77,8 @@ pub fn review_tab() -> impl IntoElement {
             s().week_start(),
         )
     });
-    let has_ledger = computed(|| !finance::transactions_snapshot().is_empty());
     let selected_currency = signal(Currency::CNY);
+    super::review_v5::share(period, back, selected_currency);
     // Keep Briefing and Recorded Spending on the exact same currency: if CNY has
     // no spending in the current period while a foreign currency does, switch
     // seamlessly so the two views never contradict each other.
@@ -121,18 +97,6 @@ pub fn review_tab() -> impl IntoElement {
         }
     });
     let list = element_ref();
-    let anchors = Anchors::new();
-    let scroll_to_anchor = move |target: Signal<f32>| {
-        let inset = untracked(|| safe_area().top.0) + 12.0;
-        let y = (target.get_untracked() - inset).max(0.0);
-        list.scroll_to(
-            Point {
-                x: px(0.0),
-                y: px(y),
-            },
-            !untracked(reduce_motion),
-        );
-    };
     let seen = stored(untracked(|| nav::retap_count(Tab::Review)));
     effect(move || {
         let count = nav::retap_count(Tab::Review);
@@ -160,18 +124,14 @@ pub fn review_tab() -> impl IntoElement {
                         .pt_safe_area_plus(px(12.0))
                         .pb(move || px(crate::pages::home::dock_top_inset() + 28.0))
                         .gap(px(20.0))
-                        // Unified compact header: page title, Week/Month switch, and centered date stepper.
-                        .child(top_controls(period, back, days))
-                        .child(super::review_reading::period_strip(period, back))
-                        // Period briefing: one observed headline + jumpable cross-domain snapshot strip.
-                        .child(briefing(
-                            period,
-                            days,
-                            before,
-                            selected_currency,
-                            anchors,
-                            scroll_to_anchor,
-                        ))
+                        .child(
+                            text(|| s().review)
+                                .typo(Type::LargeTitle)
+                                .text_color(color::INK)
+                                .role(AccessibilityRole::Header),
+                        )
+                        .child(super::review_v5::period_tabs(period, back))
+                        .child(super::review_v5::figures(days, selected_currency))
                         .child(super::review_reading::reading_section(
                             period,
                             back,
@@ -180,79 +140,7 @@ pub fn review_tab() -> impl IntoElement {
                             selected_currency,
                         ))
                         .child(super::review_reading::ask_bar(days))
-                        // Chapter 1: Finance (shown only once the ledger has records — no phantom gaps).
-                        .child(when(
-                            move || has_ledger.get(),
-                            move || chapter_heading(|| copy("Finance", "财务")),
-                        ))
-                        .child(when(
-                            move || has_ledger.get(),
-                            move || {
-                                view()
-                                    .on_layout(move |b: &Bounds<Points>| {
-                                        anchors.spending.set(b.origin.y.0)
-                                    })
-                                    .child(super::finance_review::spending_section(
-                                        days,
-                                        before,
-                                        period,
-                                        selected_currency,
-                                        true,
-                                    ))
-                            },
-                        ))
-                        .child(when(
-                            move || has_ledger.get(),
-                            move || {
-                                super::review_cashflow::cash_flow_section(
-                                    period,
-                                    days,
-                                    selected_currency,
-                                )
-                            },
-                        ))
-                        .child(when(
-                            move || has_ledger.get(),
-                            move || {
-                                view()
-                                    .on_layout(move |b: &Bounds<Points>| {
-                                        anchors.net_worth.set(b.origin.y.0)
-                                    })
-                                    .child(super::net_worth_review::net_worth_section(days))
-                            },
-                        ))
-                        // Chapter 2: Health (chapter heading appears when paired with Finance).
-                        .child(when(
-                            move || has_ledger.get(),
-                            move || chapter_heading(|| copy("Health", "健康")),
-                        ))
-                        .child(
-                            view()
-                                .on_layout(move |b: &Bounds<Points>| {
-                                    anchors.intake.set(b.origin.y.0)
-                                })
-                                .child(intake_section(period, days, has_ledger)),
-                        )
-                        .child(when(
-                            move || !weights::all().is_empty(),
-                            move || {
-                                view()
-                                    .on_layout(move |b: &Bounds<Points>| {
-                                        anchors.weight.set(b.origin.y.0)
-                                    })
-                                    .child(weight_section(days))
-                            },
-                        ))
-                        .child(when(
-                            || garmin::connected() || garmin::has_any_data(),
-                            move || {
-                                view()
-                                    .on_layout(move |b: &Bounds<Points>| {
-                                        anchors.recovery.set(b.origin.y.0)
-                                    })
-                                    .child(recovery_section(days, before))
-                            },
-                        ))
+                        .child(super::review_v5::domains(period, days, selected_currency))
                         // Closing reflection note.
                         .child(super::review_note::note_editor(days)),
                 ),
@@ -273,480 +161,9 @@ pub fn review_tab() -> impl IntoElement {
         )
 }
 
-/// Compact title + Week/Month switcher paired tightly with the period stepper.
-fn top_controls(
-    period: Signal<Period>,
-    back: Signal<i32>,
-    days: Memo<Vec<Day>>,
-) -> impl IntoElement {
-    let month = move || period.get() == Period::Month;
-    view()
-        .gap(px(8.0))
-        .child(
-            view()
-                .flex_row()
-                .flex_wrap()
-                .items_center()
-                .justify_between()
-                .gap_2()
-                .child(
-                    text(|| s().review)
-                        .typo(Type::LargeTitle)
-                        .text_color(color::INK)
-                        .role(AccessibilityRole::Header),
-                )
-                .child(
-                    view()
-                        .flex_row()
-                        .items_center()
-                        .gap_2()
-                        .ml(auto())
-                        // Weeks return through the period strip; months keep a quick return.
-                        .child(when(
-                            move || back.get() > 0 && month(),
-                            move || {
-                                Btn::ghost()
-                                    .size(Size::Small)
-                                    .label(move || copy("This month", "本月").into())
-                                    .on_press(move || back.set(0))
-                            },
-                        ))
-                        .child(
-                            view()
-                                .min_w(|| px(132.0 * font_scale().max(1.0)))
-                                .max_w(relative(1.0))
-                                .child(pill_segmented(
-                                    vec![
-                                        Segment::new(Period::Week, || s().week_label.into()),
-                                        Segment::new(Period::Month, || s().month_label.into()),
-                                    ],
-                                    move || period.get(),
-                                    move |p| {
-                                        if p == period.get_untracked() {
-                                            return;
-                                        }
-                                        let next_back = if back.get_untracked() == 0 {
-                                            0
-                                        } else {
-                                            let today = clock::today();
-                                            let anchor =
-                                                days.with_untracked(|d| d[d.len() - 1].min(today));
-                                            match p {
-                                                Period::Month => {
-                                                    let months = (today.0.year() as i32
-                                                        - anchor.0.year() as i32)
-                                                        * 12
-                                                        + (today.0.month() as i32
-                                                            - anchor.0.month() as i32);
-                                                    months.max(0)
-                                                }
-                                                Period::Week => {
-                                                    let start = review::period_days_starting(
-                                                        Period::Week,
-                                                        today,
-                                                        0,
-                                                        s().week_start(),
-                                                    )[0];
-                                                    (start.days_since(anchor) + 6)
-                                                        .div_euclid(7)
-                                                        .max(0)
-                                                }
-                                            }
-                                        };
-                                        period.set(p);
-                                        back.set(next_back);
-                                    },
-                                )),
-                        ),
-                ),
-        )
-        .child(
-            view()
-                .flex_row()
-                .items_center()
-                .gap_1()
-                .child(
-                    IconBtn::new(Icon::ChevronLeft, move || {
-                        if month() {
-                            s().previous_month
-                        } else {
-                            s().previous_week
-                        }
-                        .into()
-                    })
-                    .on_press(move || back.update(|b| *b += 1)),
-                )
-                .child(
-                    text(move || {
-                        let today = clock::today();
-                        days.with(|d| {
-                            if month() {
-                                s().month_name(d[0])
-                            } else {
-                                s().week_span_for(d[0], d[d.len() - 1], today)
-                            }
-                        })
-                    })
-                    .flex_1()
-                    .text_center()
-                    .typo(Type::Headline)
-                    .tabular_nums()
-                    .text_color(color::INK),
-                )
-                .child(
-                    IconBtn::new(Icon::ChevronRight, move || {
-                        if month() {
-                            s().next_month
-                        } else {
-                            s().next_week
-                        }
-                        .into()
-                    })
-                    .on_press(move || back.update(|b| *b = (*b - 1).max(0)))
-                    .disabled(move || back.get() == 0),
-                ),
-        )
-}
-
-fn chapter_heading(title: fn() -> &'static str) -> impl IntoElement {
-    view()
-        .pt(px(10.0))
-        .gap(px(8.0))
-        .child(view().h(px(1.0)).bg(color::LINE_STRONG))
-        .child(
-            text(title)
-                .typo(Type::Label)
-                .text_color(color::MUTED)
-                .role(AccessibilityRole::Header),
-        )
-}
-
 fn intake_of(days: Vec<Day>) -> Intake {
     let summaries: Vec<_> = days.into_iter().map(meals::summary).collect();
     review::intake(&summaries)
-}
-
-struct SnapshotCell {
-    label: &'static str,
-    value: Option<String>,
-    unit: String,
-    caption: String,
-    target: Signal<f32>,
-}
-
-/// Executive briefing at the top of Review: one observed change sentence
-/// paired with a jumpable cross-domain index sharing exact state with the chapters below.
-fn briefing(
-    period: Signal<Period>,
-    days: Memo<Vec<Day>>,
-    before: Memo<Vec<Day>>,
-    selected_currency: Signal<Currency>,
-    anchors: Anchors,
-    jump: impl Fn(Signal<f32>) + Copy + 'static,
-) -> impl IntoElement {
-    view()
-        .gap(px(14.0))
-        .child(summary(period, days, before))
-        .child(dynamic(move || {
-            let current_days = days.get();
-            let previous_days = before.get();
-            let from = current_days[0];
-            let to = Day(current_days[current_days.len() - 1].0.min(clock::today().0));
-            let full_end = match period.get() {
-                Period::Week => from.plus_days(6).0,
-                Period::Month => from.0.last_of_month(),
-            };
-            let previous_to = finance_review::comparison_end(
-                from.0,
-                full_end,
-                previous_days[0].0,
-                previous_days[previous_days.len() - 1].0,
-                clock::today().0,
-            );
-            let entries = finance::transactions_snapshot();
-            let has_ledger = !entries.is_empty();
-            let mut cells: Vec<SnapshotCell> = Vec::with_capacity(4);
-
-            if has_ledger {
-                // Use the exact same selected currency as Recorded Spending,
-                // noting any additional active currencies in the same period.
-                let spending_currency = selected_currency.get();
-                let extra_currencies: Vec<&'static str> = Currency::ALL
-                    .into_iter()
-                    .filter(|&c| {
-                        c != spending_currency
-                            && finance_review::spending_in(&entries, from.0, to.0, c).records > 0
-                    })
-                    .map(|c| c.code())
-                    .collect();
-                let cur_spend =
-                    finance_review::spending_in(&entries, from.0, to.0, spending_currency);
-                let prev_spend = finance_review::spending_in(
-                    &entries,
-                    previous_days[0].0,
-                    previous_to,
-                    spending_currency,
-                );
-                let spend_value = (cur_spend.records > 0)
-                    .then(|| currency::format(cur_spend.total, spending_currency));
-                let mut spend_caption = if cur_spend.records == 0 {
-                    copy("No spending", "暂无支出").to_owned()
-                } else if prev_spend.records > 0 {
-                    let delta = i128::from(cur_spend.total) - i128::from(prev_spend.total);
-                    if delta == 0 {
-                        copy("Same as prior", "与上期持平").to_owned()
-                    } else {
-                        let mag = currency::difference_magnitude(
-                            cur_spend.total,
-                            prev_spend.total,
-                            spending_currency,
-                        );
-                        let sign = if delta > 0 { "+" } else { "−" };
-                        format!("{} {sign}{mag}", copy("vs prior", "较上期"))
-                    }
-                } else {
-                    copy("No prior data", "无上期对比").to_owned()
-                };
-                if !extra_currencies.is_empty() {
-                    spend_caption.push_str(&format!(" · +{}", extra_currencies.join("/")));
-                }
-                cells.push(SnapshotCell {
-                    label: copy("Spending", "支出"),
-                    value: spend_value,
-                    unit: String::new(),
-                    caption: spend_caption,
-                    target: anchors.spending,
-                });
-
-                // Net worth cell.
-                let outcome = super::net_worth_review::period_outcome(&current_days);
-                let (nw_value, nw_caption) = match outcome {
-                    Some(Outcome::Complete(a)) => {
-                        let change = a.change();
-                        let top_driver = a
-                            .parts()
-                            .into_iter()
-                            .filter(|(_, amt)| *amt != 0)
-                            .max_by_key(|(_, amt)| amt.unsigned_abs())
-                            .map(|(part, amt)| {
-                                format!(
-                                    "{} {}",
-                                    s().net_worth_part(part),
-                                    currency::signed(amt, Currency::CNY)
-                                )
-                            })
-                            .unwrap_or_else(|| copy("Unchanged", "本期持平").to_owned());
-                        (Some(currency::signed(change, Currency::CNY)), top_driver)
-                    }
-                    Some(Outcome::Missing(missing)) => (None, s().net_worth_missing(&missing)),
-                    None => (None, String::new()),
-                };
-                cells.push(SnapshotCell {
-                    label: copy("Net worth", "净资产"),
-                    value: nw_value,
-                    unit: String::new(),
-                    caption: nw_caption,
-                    target: anchors.net_worth,
-                });
-            }
-
-            // Intake cell (when meals exist in this period).
-            let intake = intake_of(current_days.clone());
-            if let Some(avg) = intake.average {
-                cells.push(SnapshotCell {
-                    label: s().daily_intake,
-                    value: Some(format::kcal(avg.kcal)),
-                    unit: s().kcal.to_owned(),
-                    caption: if is_zh() {
-                        format!("{}/{} 天", intake.logged_days, intake.kcal.len())
-                    } else {
-                        format!("{}/{} days", intake.logged_days, intake.kcal.len())
-                    },
-                    target: anchors.intake,
-                });
-            }
-
-            // Weight cell, falling back to Garmin sleep when no weight exists.
-            let period_weights = weights::window(to, to.days_since(from) + 1);
-            if let Some(latest) = period_weights.last().copied() {
-                let all_w = weights::all();
-                let trend = crate::domain::weight::trend_weight(&all_w, to);
-                let shown_kg = trend.unwrap_or(latest.kg);
-                let delta = review::weight_change(&all_w, from, to);
-                let caption = match delta {
-                    Some(d) => {
-                        let sign = if d > 0.05 {
-                            "+"
-                        } else if d < -0.05 {
-                            "−"
-                        } else {
-                            ""
-                        };
-                        if sign.is_empty() {
-                            copy("Steady", "走势平稳").to_owned()
-                        } else {
-                            format!("{sign}{} kg", s().kg(d.abs()))
-                        }
-                    }
-                    None => s().short_date(latest.day),
-                };
-                cells.push(SnapshotCell {
-                    label: s().weight_week,
-                    value: Some(s().kg(shown_kg)),
-                    unit: "kg".to_owned(),
-                    caption,
-                    target: anchors.weight,
-                });
-            } else if garmin::connected() || garmin::has_any_data() {
-                let measured: Vec<_> = current_days
-                    .iter()
-                    .copied()
-                    .filter_map(garmin::on)
-                    .collect();
-                let rec = review::recovery(&measured);
-                if rec.days > 0 {
-                    cells.push(SnapshotCell {
-                        label: s().avg_sleep,
-                        value: rec.sleep_seconds.map(|v| s().sleep_time(v as u32)),
-                        unit: String::new(),
-                        caption: rec
-                            .sleep_score
-                            .map(|v| s().sleep_score(v.round() as u8))
-                            .unwrap_or_else(|| days_count_label(rec.days)),
-                        target: anchors.recovery,
-                    });
-                }
-            }
-
-            untracked(move || {
-                // Only render the executive strip when at least two dimensions are active;
-                // a single-metric period leads directly with its section without duplication.
-                if cells.len() < 2 {
-                    return view().into_element();
-                }
-                let mut rows = Vec::new();
-                let mut iter = cells.into_iter();
-                while let Some(first_cell) = iter.next() {
-                    rows.push((first_cell, iter.next()));
-                }
-                let stacked = || font_scale() > 1.2 || window().width.0 < 340.0;
-                view()
-                    .test_id("review-briefing")
-                    .child(hairline(0.0))
-                    .children(
-                        rows.into_iter()
-                            .enumerate()
-                            .map(move |(idx, (left, right))| {
-                                view()
-                                    .child((idx > 0).then(|| hairline(0.0)))
-                                    .child(match right {
-                                        Some(right) => view()
-                                            .flex_row()
-                                            .items_stretch()
-                                            .style_when(stacked, |s| s.flex_col())
-                                            .child(snapshot_tile(left, jump))
-                                            .child(grid_divider(stacked))
-                                            .child(snapshot_tile(right, jump))
-                                            .into_element(),
-                                        None => snapshot_tile(left, jump).into_element(),
-                                    })
-                            }),
-                    )
-                    .child(hairline(0.0))
-                    .into_element()
-            })
-        }))
-}
-
-fn snapshot_tile(
-    cell: SnapshotCell,
-    jump: impl Fn(Signal<f32>) + Copy + 'static,
-) -> impl IntoElement {
-    let SnapshotCell {
-        label,
-        value,
-        unit,
-        caption,
-        target,
-    } = cell;
-    let accessible = {
-        let reading = match (&value, unit.is_empty()) {
-            (Some(v), true) => v.clone(),
-            (Some(v), false) => format!("{v} {unit}"),
-            (None, _) => "—".to_owned(),
-        };
-        if caption.is_empty() {
-            format!("{label}, {reading}")
-        } else {
-            format!("{label}, {reading}, {caption}")
-        }
-    };
-    let stacked = || font_scale() > 1.2 || window().width.0 < 340.0;
-    button()
-        .on_press(move || jump(target))
-        .flex_1()
-        .min_w(px(0.0))
-        .style_when(stacked, |s| s.flex_grow(0.0).basis(auto()))
-        .px(px(6.0))
-        .py(px(12.0))
-        .gap(px(4.0))
-        .rounded(px(radius::FIELD))
-        .transition_colors()
-        .duration(motion::INSTANT)
-        .hover(|s| s.bg(color::SURFACE_2))
-        .active(|s| s.bg(color::SUNKEN))
-        .focus_visible(|s| s.bg(color::SURFACE_2))
-        .accessibility_label(move || Some(accessible.clone().into()))
-        .child(
-            view()
-                .flex_row()
-                .items_center()
-                .justify_between()
-                .gap_1()
-                .child(
-                    text(label)
-                        .typo(Type::Caption)
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(color::MUTED)
-                        .number_of_lines(1)
-                        .flex_1(),
-                )
-                .child(icon(Icon::ChevronDown, 12.0, color::FAINT)),
-        )
-        .child(
-            view()
-                .flex_row()
-                .items_baseline()
-                .gap(px(3.0))
-                .min_w(px(0.0))
-                .child(
-                    text(value.clone().unwrap_or_else(|| "—".to_owned()))
-                        .typo(Type::Figure)
-                        .tabular_nums()
-                        .number_of_lines(1)
-                        .shrink_to_fit(0.72)
-                        .flex_shrink(1.0_f32)
-                        .min_w(px(0.0))
-                        .text_color(if value.is_some() {
-                            color::INK
-                        } else {
-                            color::MUTED
-                        }),
-                )
-                .child((value.is_some() && !unit.is_empty()).then(|| {
-                    text(unit)
-                        .typo(Type::Caption)
-                        .text_color(color::MUTED)
-                        .number_of_lines(1)
-                })),
-        )
-        .child(
-            text(caption)
-                .typo(Type::Caption)
-                .tabular_nums()
-                .text_color(color::MUTED)
-                .number_of_lines(1),
-        )
 }
 
 /// Hairline between two columns; turns horizontal when stacked.
@@ -761,65 +178,7 @@ fn grid_divider(stacked: impl Fn() -> bool + Copy + 'static) -> impl IntoElement
         .bg(color::LINE)
 }
 
-/// One measured change across the period.
-fn summary(
-    period: Signal<Period>,
-    days: Memo<Vec<Day>>,
-    before: Memo<Vec<Day>>,
-) -> impl IntoElement {
-    let line = computed(move || {
-        let current_days = days.get();
-        let previous_days = before.get();
-        let from = current_days[0];
-        let to = *current_days.last().unwrap();
-        let full_end = if period.get() == Period::Month {
-            from.0.last_of_month()
-        } else {
-            from.plus_days(6).0
-        };
-        let previous_to = finance_review::comparison_end(
-            from.0,
-            full_end,
-            previous_days[0].0,
-            previous_days.last().unwrap().0,
-            clock::today().0,
-        );
-        let net_worth = super::net_worth_review::period_outcome(&current_days);
-        let average = intake_of(current_days).average.map(|a| a.kcal);
-        let previous = intake_of(
-            previous_days
-                .into_iter()
-                .filter(|d| d.0 <= previous_to)
-                .collect(),
-        )
-        .average
-        .map(|a| a.kcal);
-        let change = average.zip(previous).map(|(a, p)| a - p);
-        let weight = (from != to)
-            .then(|| review::weight_change(&weights::all(), from, to))
-            .flatten();
-        // Health leads when it has a real period change; a ledger-only or
-        // steady-health period still surfaces its net-worth change.
-        s().review_summary(change, weight)
-            .or_else(|| match net_worth {
-                Some(Outcome::Complete(a)) if a.change() != 0 => Some(s().net_worth_summary(
-                    &currency::format(a.change().abs(), Currency::CNY),
-                    a.change() > 0,
-                )),
-                _ => None,
-            })
-    });
-    when(
-        move || line.with(Option::is_some),
-        move || {
-            text(move || line.get().unwrap_or_default())
-                .typo(Type::Title)
-                .text_color(color::INK)
-        },
-    )
-}
-
-fn intake_section(
+pub(super) fn intake_section(
     period: Signal<Period>,
     days: Memo<Vec<Day>>,
     has_ledger: Memo<bool>,
@@ -893,6 +252,8 @@ fn intake_section(
                                 untracked(move || {
                                     let sheets = Sheets::get();
                                     let pick: Pick = Rc::new(move |day| {
+                                        // From Review's Body page: back to the tabs, on Records.
+                                        nav::truncate(0);
                                         nav::select(Tab::Records);
                                         sheets.jump_to.set(Some(day));
                                     });
@@ -961,7 +322,7 @@ impl WeightRange {
     }
 }
 
-fn weight_section(days: Memo<Vec<Day>>) -> impl IntoElement {
+pub(super) fn weight_section(days: Memo<Vec<Day>>) -> impl IntoElement {
     let range = signal(WeightRange::D30);
     let fat_open = signal(false);
     // Show whenever there is any weight recorded in the trailing 90-day chart
@@ -1286,7 +647,7 @@ fn days_count_label(n: usize) -> String {
     }
 }
 
-fn recovery_section(days: Memo<Vec<Day>>, before: Memo<Vec<Day>>) -> impl IntoElement {
+pub(super) fn recovery_section(days: Memo<Vec<Day>>, before: Memo<Vec<Day>>) -> impl IntoElement {
     effect(move || {
         if nav::tab() != Tab::Review || !garmin::connected() {
             return;

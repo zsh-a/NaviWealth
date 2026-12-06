@@ -224,7 +224,7 @@ fn the_calendar_goes_to_a_day_beyond_the_first_page() -> Result<(), String> {
 #[test]
 fn a_day_in_reviews_month_opens_in_records() -> Result<(), String> {
     let (mut app, _) = start(pasta_every_day(3), None);
-    app.press("label:Review")?;
+    review_body(&mut app)?;
     app.press("Month")?;
     let day = today();
     app.press(&format!("label:{day}"))?;

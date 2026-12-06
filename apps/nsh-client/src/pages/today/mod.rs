@@ -17,7 +17,7 @@ pub use weight::weight_editor;
 
 use nsh_core::prelude::*;
 
-use super::{drafts::drafts_section, home::Sheets};
+use super::home::Sheets;
 use crate::{
     data::{clock, settings},
     i18n::s,
@@ -65,8 +65,14 @@ pub fn today_tab() -> impl IntoElement {
                         // groups, 32 pt before the day's records.
                         .gap_6()
                         .child(header())
+                        // The desktop legacy capture harness keeps its inline draft list.
+                        .child(if use_context::<crate::LegacyCaptureMode>().is_some() {
+                            super::drafts::drafts_section(true).into_element()
+                        } else {
+                            pending_card().into_element()
+                        })
+                        .child(ritual_card())
                         .child(hero::hero(day))
-                        .child(drafts_section(true))
                         .child(vitals::vitals(day))
                         .children(extension_cards())
                         .child(view().mt_2().child(meal_list::meal_list(day)))
@@ -110,17 +116,17 @@ fn header() -> impl IntoElement {
                 .min_w(px(0.0))
                 .gap(px(2.0))
                 .child(
-                    text(move || s().long_date(day()))
-                        .typo(Type::Subhead)
-                        .text_color(color::MUTED)
-                        .number_of_lines(1),
-                )
-                .child(
                     text(|| s().today)
                         .typo(Type::LargeTitle)
                         .text_color(color::INK)
                         .number_of_lines(1)
                         .role(AccessibilityRole::Header),
+                )
+                .child(
+                    text(move || s().long_date(day()))
+                        .typo(Type::Subhead)
+                        .text_color(color::MUTED)
+                        .number_of_lines(1),
                 ),
         )
         .child(
@@ -198,5 +204,148 @@ pub fn setup_sheet(sheets: Sheets) -> impl IntoElement {
                             }),
                     ),
             ),
+    )
+}
+
+/// A compact glass card while drafts wait (V5): how many, what they are, and that nothing is
+/// saved before confirming; it opens them on Records.
+fn pending_card() -> impl IntoElement {
+    use crate::data::{capture, pending};
+    let count = move || pending::all().len() + capture::all().len();
+    let names = move || {
+        let mut names: Vec<String> = capture::all()
+            .iter()
+            .map(|d| d.input.trim().chars().take(14).collect::<String>())
+            .filter(|n| !n.is_empty())
+            .collect();
+        names.extend(pending::all().iter().map(|m| {
+            m.title
+                .clone()
+                .unwrap_or_else(|| slot_name(s(), m.slot).to_owned())
+        }));
+        names.truncate(2);
+        names.join("、")
+    };
+    when(
+        move || count() > 0,
+        move || {
+            let label = move || {
+                crate::i18n::catalog::copy("{n} to confirm", "{n} 条待确认")
+                    .replace("{n}", &count().to_string())
+            };
+            card().overflow_hidden().child(
+                row_button(|| {
+                    nav::select(nav::Tab::Records);
+                })
+                .test_id("today-pending")
+                .min_h(px(64.0))
+                .px(px(space::CARD))
+                .gap_3()
+                .accessibility_label(move || Some(format!("{}, {}", label(), names()).into()))
+                .child(icon(Icon::Photo, 20.0, color::ACCENT_INK))
+                .child(
+                    view()
+                        .flex_1()
+                        .min_w(px(0.0))
+                        .gap(px(2.0))
+                        .child(text(label).typo(Type::Headline).text_color(color::INK))
+                        .child(
+                            text(move || {
+                                format!(
+                                    "{} · {}",
+                                    names(),
+                                    crate::i18n::catalog::copy(
+                                        "saved only after you confirm",
+                                        "确认后才会保存"
+                                    )
+                                )
+                            })
+                            .typo(Type::Caption)
+                            .text_color(color::MUTED)
+                            .number_of_lines(1),
+                        ),
+                )
+                .child(
+                    text(|| crate::i18n::catalog::copy("Check", "检查"))
+                        .typo(Type::Subhead)
+                        .text_color(color::MUTED),
+                )
+                .child(icon(Icon::ChevronRight, 15.0, color::FAINT)),
+            )
+        },
+    )
+}
+
+/// The weekly ritual (V5): until last week's reading exists, a quiet card invites it.
+fn ritual_card() -> impl IntoElement {
+    use crate::data::review_reading::{self, Status};
+    let last_week = move || {
+        crate::domain::review::period_days_starting(
+            crate::domain::review::Period::Week,
+            clock::today(),
+            1,
+            s().week_start(),
+        )
+    };
+    let key = move || {
+        format!(
+            "week-{}",
+            last_week()
+                .first()
+                .map(ToString::to_string)
+                .unwrap_or_default()
+        )
+    };
+    let span = move || {
+        let days = last_week();
+        match (days.first(), days.last()) {
+            (Some(a), Some(b)) => format!("{} – {}", s().short_date(*a), s().short_date(*b)),
+            _ => String::new(),
+        }
+    };
+    when(
+        move || {
+            settings::ready_account().is_some()
+                && matches!(review_reading::status(&key()), Status::Idle)
+        },
+        move || {
+            card().overflow_hidden().child(
+                row_button(|| nav::select(nav::Tab::Review))
+                    .test_id("today-ritual")
+                    .min_h(px(64.0))
+                    .px(px(space::CARD))
+                    .gap_3()
+                    .child(icon(Icon::Bolt, 20.0, color::ACCENT_INK))
+                    .child(
+                        view()
+                            .flex_1()
+                            .min_w(px(0.0))
+                            .gap(px(2.0))
+                            .child(
+                                text(|| {
+                                    crate::i18n::catalog::copy(
+                                        "Last week's review is ready",
+                                        "上周回顾已就绪",
+                                    )
+                                })
+                                .typo(Type::Headline)
+                                .text_color(color::INK),
+                            )
+                            .child(
+                                text(move || {
+                                    format!(
+                                        "{} {}",
+                                        crate::i18n::catalog::copy("Let AI read", "让 AI 读一读"),
+                                        span()
+                                    )
+                                })
+                                .typo(Type::Caption)
+                                .text_color(color::MUTED)
+                                .number_of_lines(1),
+                            ),
+                    )
+                    .child(icon(Icon::ChevronRight, 15.0, color::FAINT)),
+            )
+        },
     )
 }

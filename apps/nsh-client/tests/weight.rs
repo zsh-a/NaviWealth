@@ -123,22 +123,14 @@ fn today_and_review_use_the_shared_average_at_large_text() -> Result<(), String>
         "caption fits without ellipsis with Garmin too"
     );
 
-    app.press("label:Review")?;
+    review_body(&mut app)?;
     // The preceding complete calendar week spans six days between endpoints.
     app.press("label:Previous week")?;
-    // Review leads with what changed.
-    app.wait_for("text:7-day average weight fell 0.6\u{a0}kg over this period.")?;
-    app.wait_for("label:One sentence")?;
+    app.wait_for("text:Weight")?;
     app.press("label:Next week")?;
     assert!(!app.screen().enabled("label:Next week")?);
     app.press("Month")?;
-    let delta = -f64::from(today().0.day() - 1) * 0.1;
-    if delta != 0.0 {
-        app.wait_for(&format!(
-            "text:7-day average weight fell {:.1}\u{a0}kg over this period.",
-            delta.abs()
-        ))?;
-    }
+    app.wait_for("text:Weight")?;
     Ok(())
 }
 
@@ -202,7 +194,7 @@ fn scale_context_shows_on_today_in_the_editor_in_review_and_records() -> Result<
     app.press("label:Back")?;
 
     // Review: the longer window and the body-fat line.
-    app.press("label:Review")?;
+    review_body(&mut app)?;
     app.wait_for("text:30 days")?;
     assert!(!app.shows("id:trend-period-more"));
     app.press("90 days")?;
@@ -220,6 +212,7 @@ fn scale_context_shows_on_today_in_the_editor_in_review_and_records() -> Result<
     app.wait_for("text:Body fat")?;
 
     // Records: the body view carries the weight row and estimate.
+    app.press("label:Back")?;
     app.press("label:Records")?;
     app.press("Body")?;
     app.wait_for("label:/^Weight, 70\\.0 kg/")?;

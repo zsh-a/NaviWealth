@@ -10,7 +10,11 @@ fn an_empty_day_explains_what_to_do() -> Result<(), String> {
     let (app, _) = start(Vec::new(), None);
     assert!(app.shows("Nothing recorded today"));
     assert!(app.shows("Connect a recognition model"));
-    assert!(app.shows("Nothing logged yet"));
+    assert!(
+        app.screen().enabled("label:Nothing logged yet").is_ok(),
+        "the empty intake says so, without a zero"
+    );
+    assert!(app.shows("Describe or photograph a meal in Conversation"));
     Ok(())
 }
 

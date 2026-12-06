@@ -149,6 +149,8 @@ fn opening_an_old_pending_card_loads_and_scrolls_to_it_then_returns_to_latest() 
     let dir = tempfile::tempdir().unwrap();
     seed(dir.path(), 85);
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
+    // Today summarizes the waiting drafts; they open on Records.
+    app.press("id:today-pending")?;
     app.press("label:Review records")?;
     app.wait_for("id:conversation-message-review-card")?;
     app.wait(Duration::from_millis(250))?;

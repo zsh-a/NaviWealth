@@ -137,7 +137,7 @@ fn review_labels_each_algorithm_instead_of_joining_different_models() -> Result<
     }
     drop(c);
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
-    app.press("label:Review")?;
+    review_body(&mut app)?;
     app.wait_for("text:Body fat")?;
     app.press("label:/^Body fat, .*, Show details/")?;
     app.wait_for("text:Segal BIA")?;

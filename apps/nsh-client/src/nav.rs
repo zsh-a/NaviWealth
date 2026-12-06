@@ -49,6 +49,9 @@ pub enum Route {
     EditBudget,
     /// Installed extensions and their permissions, from Settings.
     Extensions,
+    /// Review's Finance and Body pages, for the period chosen on the tab.
+    ReviewFinance,
+    ReviewBody,
     /// An own financial account.
     Account(String),
     AccountCheck(String),

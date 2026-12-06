@@ -84,7 +84,7 @@ fn a_reading_cites_app_facts_and_a_written_number_is_rejected() -> Result<(), St
         );
         nsh_testing::DialogAnswer::Press("Done".into())
     });
-    app.press("Spending ¥120.00")?;
+    app.press("id:reading-facts >> Spending ¥120.00")?;
     app.wait_for("Regenerate")?;
     // A reading that writes its own figure is not shown.
     let dir = tempfile::tempdir().unwrap();

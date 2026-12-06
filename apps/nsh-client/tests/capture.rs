@@ -1401,8 +1401,9 @@ fn batch_view_returns_to_both_records_and_opens_a_note_on_its_own_day() -> Resul
         app.press("label:Back")?;
         app.wait_for(saved_meal)?;
         app.press("label:Back")?;
+        // Review opens on the note's own week, an older one than this week.
         app.press("label:Review")?;
-        assert!(app.screen().enabled("label:Next week")?);
+        assert!(!app.shows("This week is still in progress."));
         app.wait_for("Evening walk")?;
     }
     Ok(())

@@ -13,18 +13,14 @@ use crate::{
     pages::{home::Sheets, rows::PRESS_BLEED},
     ui::{
         Icon, Type, Typo, color,
-        figures::{Scale, counted, macro_ribbon, stat},
+        figures::{Scale, counted, stat},
         icon, radius,
-        ring::goal_ring,
-        surface::{hairline, row_button},
+        surface::row_button,
     },
 };
 
-const RING: f32 = 84.0;
-const STROKE: f32 = 9.0;
-
-/// The glance of `day`: intake is the one headline number; the day's
-/// spending sits beneath it once the ledger has any entry.
+/// The glance of `day` (V5): intake and the day's spending side by side as large light figures,
+/// the goal as a bar with what is left, and the macros in grams.
 pub fn hero(day: impl Fn() -> Day + Copy + 'static) -> impl IntoElement {
     let summary = computed(move || meals::summary(day()));
     let goal = computed(settings::goal);
@@ -34,129 +30,174 @@ pub fn hero(day: impl Fn() -> Day + Copy + 'static) -> impl IntoElement {
     let over_goal = move || progress().is_some_and(|p| p > 1.0);
     let legacy = use_context::<crate::LegacyCaptureMode>().is_some();
     let sheets = Sheets::get();
-    // The page's one headline figure lies on the canvas, not in a card.
+    let ledger = computed(|| !finance::transactions_snapshot().is_empty());
+    let intake = view()
+        .flex_1()
+        .min_w(px(0.0))
+        .gap(px(6.0))
+        .child(
+            text(|| s().intake)
+                .typo(Type::Label)
+                .text_color(color::MUTED),
+        )
+        .child(
+            when(logged, move || figure(total, logged)).otherwise(move || {
+                // Before the first meal: tapping opens Conversation directly.
+                nsh_base::button()
+                    .on_press(move || {
+                        if legacy {
+                            sheets.capture_draft.set(None);
+                            sheets.capture.set(true);
+                        } else {
+                            nav::push(nav::Route::Assistant);
+                        }
+                    })
+                    .accessibility_label(|| Some(s().nothing_logged.into()))
+                    .self_start()
+                    .rounded(px(radius::FIELD))
+                    .active(|s| s.opacity(0.7))
+                    // Missing records never read as zero: a quiet dash.
+                    .child(
+                        text("—")
+                            .typo(Type::Display)
+                            .font_weight(FontWeight::LIGHT)
+                            .text_color(color::MUTED),
+                    )
+            }),
+        );
     view()
         .pt(px(4.0))
-        .gap(px(18.0))
+        .gap(px(14.0))
+        .child(
+            view()
+                .flex_row()
+                .gap_4()
+                .style_when(|| font_scale() > 1.2, |s| s.flex_col())
+                .child(intake)
+                .child(when(
+                    move || ledger.get(),
+                    || view().w(px(0.5)).bg(color::LINE_STRONG).my_1(),
+                ))
+                .child(spending(day)),
+        )
+        .child(when(
+            move || logged() && progress().is_some(),
+            move || {
+                view()
+                    .h(px(6.0))
+                    .rounded_full()
+                    .bg(color::TRACK)
+                    .overflow_hidden()
+                    .child(
+                        view()
+                            .h_full()
+                            .rounded_full()
+                            .w(move || {
+                                relative(progress().unwrap_or_default().clamp(0.0, 1.0) as f32)
+                            })
+                            .bg(move || {
+                                if over_goal() {
+                                    color::CAUTION
+                                } else {
+                                    color::INK
+                                }
+                            }),
+                    )
+            },
+        ))
         .child(
             view()
                 .flex_row()
                 .items_center()
                 .justify_between()
-                .gap_4()
-                .style_when(|| font_scale() > 1.2, |s| s.flex_col().items_start())
+                .gap_3()
                 .child(
-                    view()
-                        .flex_1()
-                        .min_w(px(0.0))
-                        .gap(px(6.0))
+                    // The goal line edits the goal in place.
+                    nsh_base::button()
+                        .on_press(|| crate::nav::push(crate::nav::Route::EditGoal))
+                        .accessibility_label(move || {
+                            Some(
+                                format!(
+                                    "{}, {}",
+                                    goal_label(goal.get()),
+                                    crate::i18n::catalog::copy("edit goal", "修改目标")
+                                )
+                                .into(),
+                            )
+                        })
+                        .min_h(px(32.0))
+                        .flex_row()
+                        .items_center()
+                        .gap_1()
                         .child(
-                            text(|| s().intake)
-                                .typo(Type::Label)
+                            text(move || goal_label(goal.get()))
+                                .typo(Type::Subhead)
+                                .tabular_nums()
                                 .text_color(color::MUTED),
                         )
-                        .child(
-                            when(logged, move || figure(total, logged))
-                                // Before the first meal: tapping opens Conversation directly.
-                                .otherwise(move || {
-                                    nsh_base::button()
-                                        .on_press(move || {
-                                            if legacy {
-                                                sheets.capture_draft.set(None);
-                                                sheets.capture.set(true);
-                                            } else {
-                                                nav::push(nav::Route::Assistant);
-                                            }
-                                        })
-                                        .mx(px(-PRESS_BLEED))
-                                        .px(px(PRESS_BLEED))
-                                        .py_1()
-                                        .rounded(px(radius::FIELD))
-                                        .active(|s| s.bg(color::SURFACE_2))
-                                        .child(
-                                            text(|| s().nothing_logged)
-                                                .typo(Type::Title)
-                                                .text_color(color::INK),
-                                        )
-                                }),
-                        )
-                        .child(when(
-                            move || !logged() || goal.get().is_some_and(|goal| goal > 0.0),
-                            move || {
-                                // The goal line edits the goal in place.
-                                nsh_base::button()
-                                    .on_press(|| crate::nav::push(crate::nav::Route::EditGoal))
-                                    .accessibility_label(move || {
-                                        Some(
-                                            format!(
-                                                "{}, {}",
-                                                caption(total(), logged(), goal.get()),
-                                                crate::i18n::catalog::copy("edit goal", "修改目标")
-                                            )
-                                            .into(),
-                                        )
-                                    })
-                                    .min_h(px(32.0))
-                                    .justify_center()
-                                    .child(
-                                        text(move || caption(total(), logged(), goal.get()))
-                                            .typo(Type::Subhead)
-                                            .tabular_nums()
-                                            .text_color(move || {
-                                                if over_goal() {
-                                                    color::CAUTION
-                                                } else {
-                                                    color::MUTED
-                                                }
-                                            }),
-                                    )
-                            },
-                        )),
+                        .child(icon(Icon::Pencil, 13.0, color::MUTED)),
                 )
-                .child(when(
-                    move || logged() && progress().is_some(),
-                    move || {
-                        view()
-                            .size(px(RING))
-                            .flex_shrink_0()
-                            .child(goal_ring(RING, STROKE, move || {
-                                progress().unwrap_or_default() as f32
-                            }))
-                            .child(
-                                view()
-                                    .absolute()
-                                    .inset_0()
-                                    .items_center()
-                                    .justify_center()
-                                    .child(
-                                        text(move || {
-                                            format!(
-                                                "{:.0}%",
-                                                progress().unwrap_or_default() * 100.0
-                                            )
-                                        })
-                                        .typo(Type::Callout)
-                                        .font_weight(FontWeight::SEMIBOLD)
-                                        .tabular_nums()
-                                        .text_color(
-                                            move || {
-                                                if over_goal() {
-                                                    color::CAUTION
-                                                } else {
-                                                    color::INK
-                                                }
-                                            },
-                                        ),
-                                    ),
-                            )
-                    },
-                )),
+                .child(when(logged, move || {
+                    text(move || caption(total(), logged(), goal.get()))
+                        .typo(Type::Subhead)
+                        .tabular_nums()
+                        .text_right()
+                        .flex_shrink(1.0)
+                        .text_color(move || {
+                            if over_goal() {
+                                color::CAUTION
+                            } else {
+                                color::MUTED
+                            }
+                        })
+                })),
         )
-        .child(when(logged, move || {
-            macro_ribbon([|| s().protein, || s().carbs, || s().fat], total, logged)
-        }))
+        .child(when(
+            move || !logged(),
+            || {
+                text(|| s().intake_hint)
+                    .typo(Type::Subhead)
+                    .text_color(color::MUTED)
+            },
+        ))
+        .child(when(logged, move || macros(total)))
         .child(energy_burn(day))
-        .child(spending(day))
+}
+
+fn goal_label(goal: Option<f64>) -> String {
+    match goal.filter(|g| *g > 0.0) {
+        Some(g) => format!(
+            "{} {} kcal",
+            crate::i18n::catalog::copy("Goal", "目标"),
+            format::kcal(g)
+        ),
+        None => crate::i18n::catalog::copy("Set a daily goal", "设置每日目标").to_owned(),
+    }
+}
+
+/// Protein, carbs and fat in grams, on one line.
+fn macros(total: impl Fn() -> Nutrients + Copy + 'static) -> impl IntoElement {
+    let item = move |label: fn() -> &'static str, grams: fn(&Nutrients) -> f64| {
+        view()
+            .flex_row()
+            .items_baseline()
+            .gap(px(6.0))
+            .child(text(label).typo(Type::Subhead).text_color(color::MUTED))
+            .child(
+                text(move || format!("{:.0} g", grams(&total())))
+                    .typo(Type::Headline)
+                    .tabular_nums()
+                    .text_color(color::INK),
+            )
+    };
+    view()
+        .flex_row()
+        .flex_wrap()
+        .justify_between()
+        .gap_3()
+        .child(item(|| s().protein, |n| n.protein))
+        .child(item(|| s().carbs, |n| n.carbs))
+        .child(item(|| s().fat, |n| n.fat))
 }
 
 fn energy_burn(day: impl Fn() -> Day + Copy + 'static) -> impl IntoElement {
@@ -232,8 +273,8 @@ fn energy_burn(day: impl Fn() -> Day + Copy + 'static) -> impl IntoElement {
     )
 }
 
-/// The day's spending in each currency (exact, never converted; opening
-/// balances, adjustments, income and transfers are not spending). A dash
+/// The day's spending in each currency (exact, never converted; opening balances,
+/// adjustments, income and transfers are not spending), as the hero's second figure. A dash
 /// when nothing was spent; absent until the ledger has any entry.
 fn spending(day: impl Fn() -> Day + Copy + 'static) -> impl IntoElement {
     let sheets = Sheets::get();
@@ -245,8 +286,7 @@ fn spending(day: impl Fn() -> Day + Copy + 'static) -> impl IntoElement {
             .into_iter()
             .filter_map(|currency| {
                 let spending = navi_finance::review::spending_in(&entries, date, date, currency);
-                (spending.records > 0)
-                    .then(|| crate::ui::currency::format(spending.total, currency))
+                (spending.records > 0).then_some((spending.total, currency))
             })
             .collect::<Vec<_>>()
     });
@@ -255,51 +295,49 @@ fn spending(day: impl Fn() -> Day + Copy + 'static) -> impl IntoElement {
             if spent.is_empty() {
                 "—".to_owned()
             } else {
-                spent.join(" / ")
+                spent
+                    .iter()
+                    .map(|(v, c)| crate::ui::currency::format(*v, *c))
+                    .collect::<Vec<_>>()
+                    .join(" / ")
             }
         })
     };
     when(
         move || ledger.get(),
         move || {
-            view().gap(px(6.0)).child(hairline(0.0)).child(
-                row_button(move || {
+            nsh_base::button()
+                .on_press(move || {
                     nav::select(Tab::Records);
                     sheets.jump_transactions.set(Some(day()));
                 })
-                .mx(px(-PRESS_BLEED))
-                .px(px(PRESS_BLEED))
-                .py_2()
-                .min_h(px(48.0))
-                .rounded(px(radius::FIELD))
-                .gap_2()
-                .flex_wrap()
+                .flex_1()
+                .min_w(px(0.0))
+                .gap(px(6.0))
                 .accessibility_label(move || {
                     Some(format!("{}, {}", s().spent_today, value()).into())
                 })
                 .child(
                     text(|| s().spent_today)
-                        .typo(Type::Subhead)
-                        .text_color(color::MUTED)
-                        .flex_1(),
+                        .typo(Type::Label)
+                        .text_color(color::MUTED),
                 )
-                .child(
-                    text(value)
-                        .typo(Type::Headline)
-                        .tabular_nums()
-                        .text_color(move || {
-                            if spent.with(Vec::is_empty) {
-                                color::MUTED
-                            } else {
-                                color::INK
-                            }
-                        }),
-                )
-                .child(when(
-                    move || !spent.with(Vec::is_empty),
-                    || icon(Icon::ChevronRight, 15.0, color::FAINT),
-                )),
-            )
+                .child(dynamic(move || {
+                    let list = spent.get();
+                    untracked(move || match list.as_slice() {
+                        [(v, c)] => crate::pages::assets::money_hero(*v, *c).into_element(),
+                        [] => text("—")
+                            .typo(Type::Display)
+                            .font_weight(FontWeight::LIGHT)
+                            .text_color(color::MUTED)
+                            .into_element(),
+                        _ => text(value())
+                            .typo(Type::Figure)
+                            .tabular_nums()
+                            .text_color(color::INK)
+                            .into_element(),
+                    })
+                }))
         },
     )
 }
@@ -318,8 +356,8 @@ fn figure(
     )
 }
 
-/// What is left of the goal (the ring shows how much of it is eaten), or
-/// that nothing is logged yet.
+/// What is left of the goal (the bar shows how much of it is eaten), or that nothing is
+/// logged yet.
 fn caption(total: Nutrients, logged: bool, goal: Option<f64>) -> String {
     match (logged, goal) {
         (false, _) => s().intake_hint.to_owned(),

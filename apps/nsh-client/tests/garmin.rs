@@ -80,7 +80,7 @@ fn a_garmin_key_connects_in_its_region_and_brings_todays_numbers() -> Result<(),
     app.wait_for("text:546 kcal")?;
     app.wait_for("text:1,768 kcal")?;
     app.press("label:Close")?;
-    app.press("label:Review")?;
+    review_body(&mut app)?;
     app.wait_for("text:Average daily burn")?;
     drop(app);
 
@@ -268,7 +268,7 @@ fn garmin_backfills_ninety_days_in_chunks_and_keeps_review_history_after_disconn
     app.press("Disconnect")?;
     app.wait_for("text:Connect")?;
     app.press("label:Back")?;
-    app.press("label:Review")?;
+    review_body(&mut app)?;
     app.wait_for("text:Recovery")?;
     app.wait_for("text:Average daily burn")?;
     Ok(())

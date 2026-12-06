@@ -34,6 +34,8 @@ pub fn shell() -> impl IntoElement {
                     Route::EditGoal => crate::pages::quick_edit::goal_page(),
                     Route::EditBudget => crate::pages::quick_edit::budget_page(),
                     Route::Extensions => crate::pages::extensions_page::extensions_page(),
+                    Route::ReviewFinance => crate::pages::review_v5::finance_page(),
+                    Route::ReviewBody => crate::pages::review_v5::body_page(),
                     Route::Account(name) => crate::pages::assets::account_page(&name, false),
                     Route::AccountCheck(name) => crate::pages::assets::account_page(&name, true),
                     Route::ArchivedAccounts => crate::pages::assets::archived_accounts_page(),

@@ -61,12 +61,11 @@ fn recorded_parts_explain_the_change_and_corrections_open_their_entry() -> Resul
             repository::save(db, &t.unwrap()).unwrap();
         }
     });
-    app.press("label:Review")?;
+    review_finance(&mut app)?;
     app.wait_for("Net worth change")?;
     app.wait_for("text:+¥4,948.50")?;
     app.wait_for("text:/ close ¥1,000.00 → ¥5,948.50$/")?;
     // The only change of a ledger-only period leads the page.
-    app.wait_for("text:Net worth rose ¥4,948.50 this period.")?;
     for part in ["Income", "+¥5,000.00", "Spending", "−¥31.50"] {
         app.wait_for(&format!("text:{part}"))?;
     }
@@ -107,7 +106,7 @@ fn investments_open_per_holding() -> Result<(), String> {
             store::set_quote(db, &quote, today().0).unwrap();
         }
     });
-    app.press("label:Review")?;
+    review_finance(&mut app)?;
     app.wait_for("text:+¥200.00")?;
     app.press("label:/^Investments, \\+¥200.00, Show details/")?;
     app.wait_for("text:Test ETF")?;
@@ -121,7 +120,7 @@ fn a_missing_rate_is_said_instead_of_a_partial_split() -> Result<(), String> {
         let t = journal::opening(entry("USD", long_ago(), Source::Manual), &usd, 10_000);
         repository::save(db, &t.unwrap()).unwrap();
     });
-    app.press("label:Review")?;
+    review_finance(&mut app)?;
     app.wait_for("text:Missing exchange rates · USD")?;
     assert!(!app.shows("text:/^Net worth (rose|fell)/"));
     assert!(!app.shows("text:/close ¥/"));
@@ -131,8 +130,8 @@ fn a_missing_rate_is_said_instead_of_a_partial_split() -> Result<(), String> {
 #[test]
 fn health_only_review_has_no_net_worth() -> Result<(), String> {
     let (mut app, _) = start(pasta_today(), None);
-    app.press("label:Review")?;
-    app.wait_for("text:300")?;
+    review_finance(&mut app)?;
+    app.wait_for("label:Previous week")?;
     assert!(!app.shows("Net worth change"));
     Ok(())
 }

@@ -18,12 +18,6 @@ impl Strings {
         self.week_span_with_year(first, last, first.0.year() != last.0.year())
     }
 
-    /// Like [`week_span`], including the year when outside `today`'s year or spanning years.
-    pub fn week_span_for(&self, first: Day, last: Day, today: Day) -> String {
-        let with_year = first.0.year() != today.0.year() || last.0.year() != today.0.year();
-        self.week_span_with_year(first, last, with_year)
-    }
-
     fn week_span_with_year(&self, first: Day, last: Day, with_year: bool) -> String {
         let (a, b) = (first.0, last.0);
         if first == last {
@@ -141,29 +135,6 @@ impl Strings {
                 format::kcal(kcal)
             )
         }
-    }
-
-    /// Lead with one measured change, using comparable intake when weight is unavailable.
-    pub fn review_summary(&self, change: Option<f64>, weight: Option<f64>) -> Option<String> {
-        if let Some(weight) = weight.filter(|v| v.is_finite()) {
-            let phrase = if (weight * 10.0).round() == 0.0 {
-                self.review_weight_same
-            } else if weight > 0.0 {
-                self.review_weight_up
-            } else {
-                self.review_weight_down
-            };
-            return Some(phrase.replace("{value}", &self.kg(weight.abs())));
-        }
-        let change = change.filter(|v| v.is_finite())?;
-        let phrase = if change.round() == 0.0 {
-            self.review_intake_same
-        } else if change > 0.0 {
-            self.review_intake_more
-        } else {
-            self.review_intake_less
-        };
-        Some(phrase.replace("{value}", &format::kcal(change.abs())))
     }
 
     /// Coverage beside the average and, for a calendar, its goal context.
@@ -310,19 +281,6 @@ mod tests {
             } else {
                 "超出 2 天"
             }));
-        }
-    }
-
-    #[test]
-    fn review_sentence_does_not_invent_a_missing_comparison() {
-        for lang in [Lang::En, Lang::Zh] {
-            let s = strings(lang);
-            assert!(s.review_summary(None, None).is_none());
-            let line = s.review_summary(Some(-100.0), Some(-0.5)).unwrap();
-            assert!(line.contains("0.5"));
-            assert!(!line.contains("100"));
-            let compared = s.review_summary(Some(-100.0), None).unwrap();
-            assert!(compared.contains("100"));
         }
     }
 

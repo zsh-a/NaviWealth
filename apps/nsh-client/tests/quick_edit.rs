@@ -53,7 +53,7 @@ fn reviews_budget_line_edits_the_budget() -> Result<(), String> {
         vec![("settings.v1".into(), settings)],
         None,
     );
-    app.press("label:Review")?;
+    review_finance(&mut app)?;
     app.press("Month")?;
     app.scroll(
         "label:Monthly budget, edit",
@@ -66,7 +66,7 @@ fn reviews_budget_line_edits_the_budget() -> Result<(), String> {
     app.clear("label:Monthly budget")?;
     app.type_text("label:Monthly budget", "4500")?;
     app.press("Save")?;
-    app.wait_for("Monthly budget saved")?;
+    app.wait_for("text:/¥4,500.00/")?;
     assert_eq!(kept(&storage)["monthly_budget_minor"], 450_000);
     Ok(())
 }

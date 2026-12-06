@@ -21,7 +21,7 @@ use crate::{
     i18n::{catalog::copy, s},
     nav::{self, Route},
     ui::{
-        Btn, Icon, Size, Type, Typo, Variant, chip, color, field::text_input, icon, surface::card,
+        Btn, Icon, Size, Type, Typo, Variant, color, field::text_input, icon, surface::card,
         toast::show_toast,
     },
 };
@@ -29,39 +29,6 @@ use crate::{
 thread_local! {
     /// Asked once per app run whether summary figures may go to the model.
     static CONSENTED: Cell<bool> = const { Cell::new(false) };
-}
-
-/// The strip's three quick periods: the week in progress, the last complete week, last month.
-pub fn period_strip(period: Signal<Period>, back: Signal<i32>) -> impl IntoElement {
-    let choice = move |p: Period, b: i32| move || period.get() == p && back.get() == b;
-    let pick = move |p: Period, b: i32| {
-        move || {
-            batch(|| {
-                period.set(p);
-                back.set(b);
-            })
-        }
-    };
-    view()
-        .test_id("period-strip")
-        .flex_row()
-        .flex_wrap()
-        .gap_2()
-        .child(chip(
-            || copy("This week", "本周").into(),
-            choice(Period::Week, 0),
-            pick(Period::Week, 0),
-        ))
-        .child(chip(
-            || copy("Last week", "上周").into(),
-            choice(Period::Week, 1),
-            pick(Period::Week, 1),
-        ))
-        .child(chip(
-            || copy("Last month", "上个月").into(),
-            choice(Period::Month, 1),
-            pick(Period::Month, 1),
-        ))
 }
 
 fn key(period: Period, days: &[Day]) -> String {
@@ -306,7 +273,7 @@ pub fn reading_section(
                 Status::Idle => view()
                     .gap_2()
                     .child(text(if p == Period::Month { copy("Let AI read this month and say what changed.", "让 AI 读一读这一月，说说哪里变了。") } else { copy("Let AI read this week and say what changed.", "让 AI 读一读这一周，说说哪里变了。") }).typo(Type::Body).text_color(color::INK))
-                    .child(Btn::new(Variant::Tonal).icon(Icon::Bolt).label(|| copy("Generate reading", "生成解读").into()).on_press(regenerate))
+                    .child(Btn::new(Variant::Tonal).icon(Icon::Bolt).label(|| copy("Generate reading", "生成解读").into()).on_press(regenerate).self_start())
                     .child(text(|| copy("Sends summary figures only, never individual records or photos. Figures in the reading always come from your records.", "只发送汇总数字，不含逐条记录或照片。解读中的数字始终来自你的记录。")).typo(Type::Caption).text_color(color::MUTED))
                     .into_element(),
             })
@@ -344,13 +311,18 @@ pub fn ask_bar(days: Memo<Vec<Day>>) -> impl IntoElement {
             }
         }
     };
-    view()
+    let pill = view()
         .test_id("review-ask")
         .flex_row()
         .items_center()
         .gap_2()
+        .p(px(4.0))
+        .pl_3()
+        .rounded_full()
+        .style_with(crate::ui::material::glass_float)
         .child(
             text_input(value)
+                .bg(AdaptiveColor::TRANSPARENT)
                 .flex_1()
                 .label(|| SharedString::from(copy("Ask about this period", "问问这一期")))
                 .placeholder(|| {
@@ -361,5 +333,35 @@ pub fn ask_bar(days: Memo<Vec<Day>>) -> impl IntoElement {
                 })
                 .on_submit(move |_: &str| submit()),
         )
-        .child(crate::ui::IconBtn::new(Icon::Send, || copy("Send", "发送").into()).on_press(submit))
+        .child(
+            crate::ui::IconBtn::new(Icon::Send, || copy("Send", "发送").into())
+                .variant(Variant::Primary)
+                .on_press(submit),
+        );
+    // Suggested questions continue in the conversation.
+    let suggestions = [
+        copy("Where did the money go?", "钱都花在哪了？"),
+        copy("How does this compare?", "和上一期比呢？"),
+        copy("How is my weight trending?", "体重有什么变化？"),
+    ];
+    view()
+        .gap_3()
+        .child(pill)
+        .child(
+            view()
+                .flex_row()
+                .flex_wrap()
+                .gap_2()
+                .children(suggestions.into_iter().map(|q| {
+                    nsh_base::button()
+                        .on_press(move || crate::pages::assistant::ask(q))
+                        .accessibility_label(move || Some(q.into()))
+                        .min_h(px(40.0))
+                        .px_4()
+                        .justify_center()
+                        .rounded_full()
+                        .style_with(crate::ui::material::glass_card)
+                        .child(text(q).typo(Type::Subhead).text_color(color::INK))
+                })),
+        )
 }

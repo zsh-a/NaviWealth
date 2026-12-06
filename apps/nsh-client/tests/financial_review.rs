@@ -29,7 +29,7 @@ fn category_drilldown_edits_the_original_transaction() -> Result<(), String> {
     }
     drop(db);
     let (mut app, _) = start_in(Some(dir.path()), vec![], None);
-    app.press("label:Review")?;
+    review_finance(&mut app)?;
     app.wait_for("Recorded spending")?;
     app.wait_for("text:¥33.50")?;
     app.press("text:Dining")?;
@@ -46,8 +46,8 @@ fn category_drilldown_edits_the_original_transaction() -> Result<(), String> {
 #[test]
 fn health_only_review_does_not_invent_financial_zero() -> Result<(), String> {
     let (mut app, _) = start(pasta_today(), None);
-    app.press("label:Review")?;
-    app.wait_for("text:300")?;
+    review_finance(&mut app)?;
+    app.wait_for("label:Previous week")?;
     assert!(!app.shows("Recorded spending"));
     assert!(!app.shows("text:¥0.00"));
     Ok(())
@@ -85,7 +85,7 @@ fn current_month_compares_only_elapsed_days() -> Result<(), String> {
     }
     drop(db);
     let (mut app, _) = start_in(Some(dir.path()), vec![], None);
-    app.press("label:Review")?;
+    review_finance(&mut app)?;
     app.press("Month")?;
     app.wait_for("No spending recorded in the comparison period")?;
     Ok(())
@@ -114,7 +114,7 @@ fn the_month_cash_flow_balances_income_spending_and_kept() -> Result<(), String>
     }
     drop(db);
     let (mut app, _) = start_in(Some(dir.path()), vec![], None);
-    app.press("label:Review")?;
+    review_finance(&mut app)?;
     // A week links to the month view instead of drawing a partial flow.
     app.wait_for("Where money went, by month")?;
     app.press("Month")?;

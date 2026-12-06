@@ -9,7 +9,7 @@ fn week_days() -> usize {
 #[test]
 fn weekly_intake_uses_logged_days_and_past_weeks_stay_empty() -> Result<(), String> {
     let (mut app, _) = start(pasta_today(), None);
-    app.press("label:Review")?;
+    review_body(&mut app)?;
     app.wait_for("text:300")?;
     app.wait_for(&format!("text:1 of {} days logged", week_days()))?;
     assert!(!app.screen().enabled("label:Next week")?);
@@ -17,6 +17,7 @@ fn weekly_intake_uses_logged_days_and_past_weeks_stay_empty() -> Result<(), Stri
     app.wait_for("Nothing logged in this period.")?;
     app.press("label:Next week")?;
     app.wait_for("text:300")?;
+    app.press("label:Back")?;
     app.press("label:Today")?;
     app.wait_for("Tomato pasta")?;
     Ok(())
@@ -25,7 +26,7 @@ fn weekly_intake_uses_logged_days_and_past_weeks_stay_empty() -> Result<(), Stri
 #[test]
 fn an_empty_week_never_displays_zero_intake() -> Result<(), String> {
     let (mut app, _) = start(vec![], None);
-    app.press("label:Review")?;
+    review_body(&mut app)?;
     app.wait_for("Nothing logged in this period.")?;
     assert!(!app.shows("text:0"));
     Ok(())
@@ -34,7 +35,7 @@ fn an_empty_week_never_displays_zero_intake() -> Result<(), String> {
 #[test]
 fn a_month_runs_from_its_first_day_and_steps_back_a_month() -> Result<(), String> {
     let (mut app, _) = start(pasta_today(), None);
-    app.press("label:Review")?;
+    review_body(&mut app)?;
     app.press("Month")?;
     let days = today().0.day();
     app.wait_for(&format!("text:1 of {days} days logged"))?;
@@ -79,7 +80,7 @@ fn sparse_logging_hides_the_over_goal_count() -> Result<(), String> {
         ),
     ];
     let (mut app, _) = start(entries, None);
-    app.press("label:Review")?;
+    review_body(&mut app)?;
     app.wait_for("text:Goal 500")?;
     app.wait_for(&format!("text:1 of {} days logged", week_days()))?;
     assert!(!app.shows("text:/Goal 500 ·/"));
@@ -93,6 +94,7 @@ fn a_note_survives_restart_and_stays_with_its_day() -> Result<(), String> {
     let dir = tempfile::tempdir().unwrap();
     let (mut app, _) = start_in(Some(dir.path()), vec![], None);
     app.press("label:Review")?;
+    app.press("id:period-strip >> text:This week")?;
     app.type_text("label:One sentence", "Dinner was lighter.")?;
     drop(app);
     let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
@@ -107,10 +109,11 @@ fn a_note_survives_restart_and_stays_with_its_day() -> Result<(), String> {
     drop(db);
     let (mut app, _) = start_in(Some(dir.path()), vec![], None);
     app.press("label:Review")?;
+    app.press("id:period-strip >> text:This week")?;
     app.wait_for("Dinner was lighter.")?;
-    app.press("label:Previous week")?;
+    app.press("id:period-strip >> text:Last week")?;
     assert!(!app.shows("Dinner was lighter."));
-    app.press("label:Next week")?;
+    app.press("id:period-strip >> text:This week")?;
     app.wait_for("Dinner was lighter.")?;
     Ok(())
 }
@@ -130,11 +133,26 @@ fn chinese_and_iso_reviews_start_monday() -> Result<(), String> {
         } else {
             "label:Review"
         })?;
+        app.press(if tag == "zh-CN" {
+            "id:period-strip >> text:本周"
+        } else {
+            "id:period-strip >> text:This week"
+        })?;
+        app.press(if tag == "zh-CN" {
+            "label:/^身体, /"
+        } else {
+            "label:/^Body, /"
+        })?;
         let logged = today().0.weekday().to_monday_zero_offset() + 1;
         app.wait_for(&if tag == "zh-CN" {
             format!("text:记录 1/{logged} 天")
         } else {
             format!("text:1 of {logged} days logged")
+        })?;
+        app.press(if tag == "zh-CN" {
+            "label:返回"
+        } else {
+            "label:Back"
         })?;
     }
     Ok(())
@@ -147,13 +165,14 @@ fn the_note_limit_matches_storage_and_failed_writes_can_be_retried() -> Result<(
     let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
     db.execute_batch("CREATE TRIGGER reject_note BEFORE INSERT ON review_notes BEGIN SELECT RAISE(ABORT,'fixture refuses writes'); END;").unwrap();
     app.press("label:Review")?;
+    app.press("id:period-strip >> text:This week")?;
     let line = "记".repeat(279) + "😀";
     app.type_text("label:One sentence", &format!("{line}尾"))?;
     app.wait_for("280 / 280")?;
     app.wait_for("Could not save changes. Check device storage and try again.")?;
     assert!(!app.shows(&format!("{line}尾")));
-    app.press("label:Previous week")?;
-    app.press("label:Next week")?;
+    app.press("id:period-strip >> text:Last week")?;
+    app.press("id:period-strip >> text:This week")?;
     app.wait_for(&line)?;
     db.execute("DROP TRIGGER reject_note", []).unwrap();
     app.press("Try again")?;
@@ -165,6 +184,7 @@ fn the_note_limit_matches_storage_and_failed_writes_can_be_retried() -> Result<(
     drop(app);
     let (mut app, _) = start_in(Some(dir.path()), vec![], None);
     app.press("label:Review")?;
+    app.press("id:period-strip >> text:This week")?;
     app.wait_for(&line)?;
     Ok(())
 }
@@ -203,13 +223,15 @@ fn briefing_strip_quick_return_and_interactive_bars_work_together() -> Result<()
     drop(db);
     let (mut app, _) = start_in(Some(dir.path()), pasta_today(), None);
     app.press("label:Review")?;
-    // Executive briefing strip appears with Finance + Health chapters.
-    app.wait_for("id:review-briefing")?;
-    app.wait_for("text:Finance")?;
-    app.wait_for("text:Health")?;
-    // Quick return shortcut appears on past periods and returns to current week.
-    app.press("label:Previous week")?;
+    // The tab folds the charts into Finance and Body, each with its summary.
     app.press("id:period-strip >> text:This week")?;
+    app.wait_for("id:review-figures")?;
+    app.wait_for("label:/^Finance, Spending /")?;
+    app.wait_for("label:/^Body, /")?;
+    app.press("label:/^Finance, /")?;
+    // The page steps to an older week and back; the newest has no Next.
+    app.press("label:Previous week")?;
+    app.press("label:Next week")?;
     assert!(!app.screen().enabled("label:Next week")?);
     // Spending categories expand and collapse cleanly.
     app.scroll("Recorded spending", nsh_core::geometry::Points(260.0))?;
@@ -219,8 +241,9 @@ fn briefing_strip_quick_return_and_interactive_bars_work_together() -> Result<()
     app.wait_for("text:Show fewer")?;
     app.press("text:Show fewer")?;
     app.wait_for("text:More categories (1)")?;
+    app.press("label:Back")?;
     // Tapping a logged weekly bar reveals its exact day readout; tapping again clears it.
-    app.scroll("Health", nsh_core::geometry::Points(560.0))?;
+    app.press("label:/^Body, /")?;
     app.press("label:/, 300 kcal$/")?;
     app.wait_for("text:/ · 300 kcal$/")?;
     app.press("label:/, 300 kcal$/")?;
