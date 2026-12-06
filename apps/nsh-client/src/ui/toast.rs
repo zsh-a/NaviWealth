@@ -241,13 +241,13 @@ fn bubble(message: ReadSignal<Visible>) -> impl IntoElement {
         .pr(px(if initial.action.is_some() { 8.0 } else { 20.0 }))
         .min_h(px(52.0))
         .rounded_full()
-        .bg(color::INK)
+        .style_with(super::material::glass_float)
         .lift(&shadow::FLOAT)
         .dark(|s| s.shadow(shadow::FLOAT_DARK))
         .child(
             text(initial.text)
                 .typo(Type::Callout)
-                .text_color(color::CANVAS)
+                .text_color(color::INK)
                 .min_w(px(0.0))
                 .flex_shrink(1.0),
         )

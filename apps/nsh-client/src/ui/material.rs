@@ -14,6 +14,40 @@ pub enum Glass {
     Sheet,
 }
 
+/// V5 level-1 glass for in-page cards: a vertical tint over a translucent base that blurs what
+/// is behind it (the page light field), a 0.5 pt rim and a specular top line. Where the
+/// platform cannot blur, the tint is opaque.
+pub fn glass_card<E: Styled>(element: E) -> E {
+    let element = if backdrop_available() {
+        element
+            .bg_linear_to_b()
+            .gradient_from(color::GLASS_1_TOP)
+            .gradient_to(color::GLASS_1_BOTTOM)
+            .backdrop_blur(px(material::GLASS_BLUR))
+    } else {
+        element.bg(color::GLASS_1_SOLID).backdrop_filter_none()
+    };
+    element
+        .border(px(0.5))
+        .border_color(color::GLASS_RIM)
+        .shadow(shadow::GLASS_1)
+        .dark(|s| s.shadow(shadow::GLASS_1_DARK))
+}
+
+/// V5 level-2 glass for what floats over the page (sheets, toasts).
+pub fn glass_float<E: Styled>(element: E) -> E {
+    let element = if backdrop_available() {
+        element
+            .bg_linear_to_b()
+            .gradient_from(color::GLASS_2_TOP)
+            .gradient_to(color::GLASS_2_BOTTOM)
+            .backdrop_blur(px(material::GLASS_BLUR))
+    } else {
+        element.bg(color::GLASS_2_SOLID).backdrop_filter_none()
+    };
+    element.border(px(0.5)).border_color(color::GLASS_RIM)
+}
+
 /// Android reports its API level; backdrop rendering starts at API 31.
 /// The GTK preview uses a solid dock, as do older Android versions.
 fn backdrop_available() -> bool {
@@ -26,10 +60,9 @@ fn backdrop_available() -> bool {
 
 pub fn glass<E: Styled>(element: E, kind: Glass) -> E {
     if matches!(kind, Glass::Sheet) {
-        // No shadow: the opaque surface over the scrim separates it, and a
-        // large blurred shadow is costly to redraw while the sheet moves
-        // with the keyboard.
-        return element.bg(color::SURFACE).backdrop_filter_none();
+        // Level-2 glass. No shadow: a large blurred shadow is costly to redraw
+        // while the sheet moves with the keyboard.
+        return glass_float(element);
     }
     if matches!(kind, Glass::DockAction) {
         let element = if backdrop_available() {

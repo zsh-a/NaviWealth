@@ -71,6 +71,34 @@ pub mod color {
         dark: super::rgba(0xFFFFFF29).to_hsla(),
     };
 
+    /// V5 glass, level 1 (in-page cards): a vertical tint over a translucent base, a 0.5 pt rim
+    /// and a specular top highlight (the prototype's `--glass-1-*`, composited).
+    pub const GLASS_1_TOP: AdaptiveColor = AdaptiveColor {
+        light: super::rgba(0xFFFFFFA8).to_hsla(),
+        dark: super::rgba(0x42455457).to_hsla(),
+    };
+    pub const GLASS_1_BOTTOM: AdaptiveColor = AdaptiveColor {
+        light: super::rgba(0xFEFEFF75).to_hsla(),
+        dark: super::rgba(0x25283A4F).to_hsla(),
+    };
+    /// Level 2 (floating: dock, sheets, toasts): the same recipe, denser.
+    pub const GLASS_2_TOP: AdaptiveColor = AdaptiveColor {
+        light: super::rgba(0xFFFFFFCA).to_hsla(),
+        dark: super::rgba(0x3C3F4D8C).to_hsla(),
+    };
+    pub const GLASS_2_BOTTOM: AdaptiveColor = AdaptiveColor {
+        light: super::rgba(0xFEFEFFA3).to_hsla(),
+        dark: super::rgba(0x1F223282).to_hsla(),
+    };
+    /// Opaque fallbacks where the platform cannot blur behind a view.
+    pub const GLASS_1_SOLID: AdaptiveColor = c(0xFAFAFD, 0x15171F);
+    pub const GLASS_2_SOLID: AdaptiveColor = c(0xF7F7FB, 0x181A24);
+    /// The glass rim.
+    pub const GLASS_RIM: AdaptiveColor = AdaptiveColor {
+        light: super::rgba(0x2A2E6012).to_hsla(),
+        dark: super::rgba(0xFFFFFF12).to_hsla(),
+    };
+
     /// Destructive actions and errors.
     pub const DANGER: AdaptiveColor = c(0xA2382F, 0xF0ADA3);
     pub const DANGER_SOFT: AdaptiveColor = c(0xF7E6E4, 0x2A1715);
@@ -105,12 +133,6 @@ pub mod color {
     /// Empty tracks for rings, ribbons and bar charts; distinct from CANVAS in dark.
     pub const TRACK: AdaptiveColor = c(0xE2E2E7, 0x1B1D22);
 
-    /// The page's light field: iris light falling from the top of each tab,
-    /// fading to the canvas (V5's immersion; never behind text it would dim).
-    pub const FIELD: AdaptiveColor = AdaptiveColor {
-        light: super::rgba(0x4D56D11A).to_hsla(),
-        dark: super::rgba(0x5A64E02E).to_hsla(),
-    };
     /// Behind modal surfaces. The alpha is part of the material on both hosts.
     pub const SCRIM: AdaptiveColor = AdaptiveColor {
         light: super::rgba(0x0A0A0B4D).to_hsla(),
@@ -131,7 +153,7 @@ pub mod radius {
     /// Sheets' top corners and the content rising over a photo.
     pub const SHEET: f32 = 28.0;
     /// Cards.
-    pub const CARD: f32 = 20.0;
+    pub const CARD: f32 = 22.0;
     /// Wells inside cards: tiles, detail groups.
     pub const WELL: f32 = 14.0;
     /// Fields.
@@ -169,6 +191,8 @@ pub mod material {
     /// backdrop at this opacity.
     pub const DOCK_OPACITY: f32 = 0.84;
     pub const DOCK_BLUR: f32 = 24.0;
+    /// V5 glass blur behind cards, sheets and toasts.
+    pub const GLASS_BLUR: f32 = 40.0;
     /// Readable even over an entirely white photo, with or without blur.
     pub const MEDIA_OPACITY: f32 = 0.64;
     pub const MEDIA_PRESSED_OPACITY: f32 = 0.74;
@@ -223,6 +247,29 @@ impl Type {
     }
 }
 
+/// The page light field per tab (V5): two lights, each repeated dimmer lower on the page
+/// (the prototype's `--l1`/`--l2`).
+pub mod field {
+    use super::AdaptiveColor;
+
+    const fn ad(light: u32, dark: u32) -> AdaptiveColor {
+        AdaptiveColor {
+            light: super::rgba(light).to_hsla(),
+            dark: super::rgba(dark).to_hsla(),
+        }
+    }
+
+    /// (first light, second light) for Today, Records, Assets and Review.
+    pub const TODAY: (AdaptiveColor, AdaptiveColor) =
+        (ad(0x7092FF80, 0x687CD6B8), ad(0xAAA0FF4D, 0x3856A066));
+    pub const RECORDS: (AdaptiveColor, AdaptiveColor) =
+        (ad(0x7896FF66, 0x586CC8A3), ad(0x76C4F042, 0x28609650));
+    pub const ASSETS: (AdaptiveColor, AdaptiveColor) =
+        (ad(0x50B0F675, 0x4884C8AD), ad(0x60D6C847, 0x28748C57));
+    pub const REVIEW: (AdaptiveColor, AdaptiveColor) =
+        (ad(0xA086FF75, 0x7A6ED2AD), ad(0xFFA0C43D, 0x4852AA5C));
+}
+
 /// Shadows belong only to what floats; everything else separates by tone
 /// and hairlines.
 pub mod shadow {
@@ -247,6 +294,29 @@ pub mod shadow {
     pub const FLOAT: [BoxShadow; 2] = [CONTACT[0], layer(8.0, 18.0, -6.0, 0x1111131A)];
     /// Floating navigation depth in dark appearance so glass clears dark surfaces.
     pub const FLOAT_DARK: [BoxShadow; 1] = [layer(8.0, 22.0, -4.0, 0x0000008C)];
+    /// Level-1 glass: a specular top line inside, and a soft fall below.
+    pub const GLASS_1: [BoxShadow; 2] = [
+        BoxShadow {
+            offset_x: px(0.0),
+            offset_y: px(0.5),
+            blur: px(0.0),
+            spread: px(0.0),
+            color: rgba(0xFFFFFFFF).to_packed(),
+            inset: true,
+        },
+        layer(8.0, 22.0, -14.0, 0x2A2E6029),
+    ];
+    pub const GLASS_1_DARK: [BoxShadow; 2] = [
+        BoxShadow {
+            offset_x: px(0.0),
+            offset_y: px(0.5),
+            blur: px(0.0),
+            spread: px(0.0),
+            color: rgba(0xFFFFFF33).to_packed(),
+            inset: true,
+        },
+        layer(8.0, 20.0, -14.0, 0x02030C99),
+    ];
     /// The dock's lifted lens.
     pub const LENS: [BoxShadow; 1] = [layer(6.0, 16.0, -6.0, 0x1111131A)];
 }

@@ -10,20 +10,73 @@ use super::{
     theme::{Type, color, motion, radius, space},
 };
 
-/// The tab pages' light field: an absolute layer of iris light fading down
-/// from the top, behind content and never interactive.
+/// The tab pages' light field (V5): soft elliptical lights over the canvas, each tab its own
+/// pair, painted behind content and never interactive. The prototype's five radial gradients
+/// (`.phone::before`), at the same centers, sizes and fall-offs.
 pub fn light_field() -> View {
+    use nsh_core::canvas::CanvasGradient;
+    let size = signal((0.0_f32, 0.0_f32));
+    let paint = move || {
+        let (w, h) = size.get();
+        let (l1, l2) = match crate::nav::tab() {
+            crate::nav::Tab::Today => super::theme::field::TODAY,
+            crate::nav::Tab::Records => super::theme::field::RECORDS,
+            crate::nav::Tab::Assets => super::theme::field::ASSETS,
+            crate::nav::Tab::Review => super::theme::field::REVIEW,
+        };
+        // (center x, center y, radius x, radius y) as fractions of the page, the light,
+        // its strength and where it has faded out.
+        let lights = [
+            (0.82, 0.0, 0.95, 0.44, l1, 1.0, 0.72),
+            (-0.04, 0.32, 0.72, 0.38, l2, 1.0, 0.72),
+            (0.18, 0.96, 0.90, 0.42, l2, 0.85, 0.74),
+            (1.04, 0.82, 0.70, 0.34, l1, 0.55, 0.72),
+        ];
+        let mut p = Painter::new();
+        if w <= 0.0 || h <= 0.0 {
+            return p;
+        }
+        for (cx, cy, rx, ry, light, strength, fade) in lights {
+            let full = nsh_core::prelude::color(light);
+            let tint = full.opacity(full.a * strength);
+            let clear = full.opacity(0.0);
+            let gradient = CanvasGradient::radial(
+                point(px(0.0), px(0.0)),
+                px(0.0),
+                point(px(0.0), px(0.0)),
+                px(1.0),
+            )
+            .add_color_stop(Percentage(0.0), tint)
+            .add_color_stop(Percentage(fade), clear)
+            .add_color_stop(Percentage(1.0), clear);
+            let (sx, sy) = ((rx * w).max(1.0), (ry * h).max(1.0));
+            p = p
+                .save()
+                .translate(cx * w, cy * h)
+                .scale(sx, sy)
+                .fill_style(gradient)
+                .fill_rect(
+                    -cx * w / sx - 1.0,
+                    -cy * h / sy - 1.0,
+                    w / sx + 2.0,
+                    h / sy + 2.0,
+                )
+                .restore();
+        }
+        p
+    };
     view()
         .absolute()
-        .top_0()
-        .left_0()
-        .right_0()
-        .h(px(420.0))
+        .inset_0()
         .pointer_events(PointerEvents::None)
         .accessibility_elements_hidden(true)
-        .bg_linear_to_b()
-        .gradient_from(color::FIELD)
-        .gradient_to(color::CANVAS.opacity(0.0))
+        .on_layout(move |b: &Bounds<Points>| {
+            let next = (b.size.width.0, b.size.height.0);
+            if size.get_untracked() != next {
+                size.set(next);
+            }
+        })
+        .child(canvas(paint).absolute().inset_0())
 }
 
 /// A hairline's thickness.
@@ -32,12 +85,11 @@ pub const HAIRLINE: f32 = 0.5;
 /// A card: an object on the page, a surface with a hairline edge. Groups of figures do not take one; they lie on the
 /// canvas, divided by space and hairlines.
 pub fn card() -> View {
-    view()
-        .bg(color::SURFACE)
-        .rounded(px(radius::CARD))
-        .border_curve(BorderCurve::Continuous)
-        .border(px(HAIRLINE))
-        .border_color(color::LINE)
+    super::material::glass_card(
+        view()
+            .rounded(px(radius::CARD))
+            .border_curve(BorderCurve::Continuous),
+    )
 }
 
 /// A flat section of a page: a hairline above, then its title and figures
