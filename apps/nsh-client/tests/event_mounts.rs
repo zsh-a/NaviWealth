@@ -62,8 +62,20 @@ fn general_events_quick_log_joins_today_records_and_review() -> Result<(), Strin
     app.wait_for("text:咖啡")?;
     ready(&mut app, "text:咖啡")?;
     app.wait_for("text:记录详情")?;
-    app.on_dialog(|_| nsh_testing::DialogAnswer::Press("Delete record".into()));
+    // The extension worker can open native confirmation after the press
+    // step returns. Observe the actual dialog before answering it.
+    app.answer_dialogs_myself();
+    let dialogs = app.screen().dialogs().len();
     action(&mut app, "record-delete")?;
+    app.wait_until("native record deletion confirmation", GONE, |screen| {
+        screen.dialogs().len() > dialogs
+    })?;
+    assert_eq!(
+        app.pending_dialog()
+            .and_then(|dialog| dialog.title.as_deref()),
+        Some("Delete record?")
+    );
+    app.answer_dialog(nsh_testing::DialogAnswer::Press("Delete record".into()))?;
     app.wait_for("text:Deleted")?;
     app.wait_for("Undo")?;
     let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();

@@ -17,7 +17,7 @@ fn action(app: &mut Headless, id: &str) -> Result<(), String> {
     app.press(&selector)
 }
 fn holding(app: &mut Headless, name: &str) -> Result<(), String> {
-    app.wait_for(name)?;
+    app.wait_until(name, GONE, |screen| screen.enabled(name).unwrap_or(false))?;
     app.press(name)?;
     app.wait_for("text:持仓详情")
 }
@@ -340,12 +340,14 @@ fn holding_rename_unbind_manual_price_override_and_trade_edit_undo_stay_atomic()
 
     // 1. Linked holding allows manual price override and withdrawing back to provider close.
     action(&mut app, "holding-update-price")?;
+    app.wait_for("label:Price")?;
     app.type_text("label:Price", "6")?;
     app.press("task-sheet >> text:Update price")?;
     app.wait_for("Price updated")?;
     app.wait_for_gone("task-sheet", GONE)?;
     app.wait_for("text:CNY 360.00")?;
     action(&mut app, "holding-update-price")?;
+    app.wait_for("label:Withdraw manual price")?;
     app.press("label:Withdraw manual price")?;
     app.wait_for("Manual price withdrawn")?;
     app.wait_for_gone("task-sheet", GONE)?;
@@ -418,6 +420,7 @@ fn holding_rename_unbind_manual_price_override_and_trade_edit_undo_stay_atomic()
     store::validate(&db).unwrap();
 
     action(&mut app, "holding-edit-holding")?;
+    app.wait_for("Unlink code")?;
     app.on_dialog(|_| DialogAnswer::Press("Unlink code".into()));
     app.press("Unlink code")?;
     app.wait_for("Code unlinked")?;

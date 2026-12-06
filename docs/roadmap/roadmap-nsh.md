@@ -1020,8 +1020,11 @@ These results establish emulator default-provider and recovery behavior. The
 owner explicitly authorized publishing version 0.31.0 after CI and fixed-key
 signing checks pass, deferring physical-device performance and signed-upgrade
 acceptance for this release only. The unpublished 0.31.0 tag failed CI;
-0.31.1 is its replacement candidate with test synchronization and documentation
-fixes. Those physical-device acceptance items remain open.
+the 0.31.1 retry was canceled when a local regression exposed asynchronous
+confirmation races. The 0.31.2 replacement corrects test synchronization and
+documentation paths without changing the application’s business behavior.
+All 583 client tests passed across the full run and corrected target retests;
+the physical-device acceptance items remain open.
 
 #### Remaining work and dependency gates
 
