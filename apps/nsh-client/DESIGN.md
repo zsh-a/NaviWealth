@@ -288,20 +288,20 @@ AI capture drafts and a general assistant using the owner's model account.
   have a discard guard. Opening and adjustment entries open a readable
   summary linked to the account; corrections go through another balance check.
 - **Review:** a calendar week (Monday first in Chinese and ISO locales) or
-  month. The compact header pairs the title and Week / Month selector tightly
-  with the dated stepper; when browsing earlier periods, a quiet This week /
-  This month action jumps back in one tap. The Week / Month switch keeps the
-  same labels while browsing history, and same-month date spans share the month.
-  The briefing leads with one observed change (Title, preferring weight change,
-  then intake per logged day, then net-worth change for a ledger-only period)
-  paired with a flat hairline 2×2 snapshot grid across active domains (spending,
-  net worth, daily intake, and weight or sleep fallback; tapping any cell
-  scrolls smoothly to its chapter, and single-domain periods omit redundant
-  cells). Partial periods compare matching elapsed days; missing observations
-  never imply a zero or an invented comparison.
-  Content unfolds in two coherent chapters — **Finance** (once the ledger has
-  records) followed by **Health** — each section using a single `Type::Lead`
-  figure and flat `0.5 pt` hairlines on the canvas rather than cards.
+  month. The V5 overview opens on the last complete week. The three period
+  choices expose the current week, previous week and previous month with their
+  actual dates; an earlier period selected in a detail page or receipt stays
+  visible and selected in its corresponding slot. In-progress dates end at
+  today, and the status wraps below the date instead of abbreviating it.
+  The overview shows recorded spending, net-worth change, seven-day trend
+  weight change and average intake on a flat row (two rows at larger text
+  scales), then the consented reading and contextual ask bar. Partial periods
+  compare matching elapsed days; missing observations never imply a zero or
+  an invented comparison. The selected dates and currency accompany questions.
+  Finance and Body open their own pages with a Week / Month selector and
+  dated stepper; same-month date spans share the month, and the newest period
+  has no forward step. Each section uses a single `Type::Lead` figure and
+  flat `0.5 pt` hairlines on the canvas rather than cards.
   In Finance, Recorded spending shows its rolling total with a Details chevron,
   exact comparison caption, and category rows with share percentages, `ALLOCATION`
   iris-ramp bars, `0.5 pt` between-row hairlines and bidirectional More
@@ -542,7 +542,7 @@ existing meanings.
 | Dock | `GLASS` at 0.84 opacity, 24 pt backdrop blur | 0.75 pt `GLASS_EDGE` around the pill | `shadow::FLOAT` (light), `shadow::FLOAT_DARK` (dark) |
 | Dock conversation button (`DockAction`) | `SURFACE` at 0.92 opacity, 24 pt backdrop blur | 1 pt iris-tinted rim (`ACCENT` 22% light / 34% dark) | `shadow::ACTION` (light), `shadow::FLOAT_DARK` (dark) |
 | Dock lens (while a finger is down) | `SURFACE` at 0.46 over the glass, replacing the `ACCENT_SOFT` platter | 0.75 pt `GLASS_EDGE` | `shadow::LENS` |
-| Sheet | Level-2 gradient and 40 pt backdrop blur, opaque fallback | Shared modal scrim at 30% in light, 55% in dark | None: a large blurred shadow is costly to redraw while the sheet moves with the keyboard |
+| Sheet | Dense level-2 tint on Android native dialogs, where the app window is outside the dialog's backdrop; local backdrop blur on supported single-window hosts | Shared modal scrim at 30% in light, 55% in dark | None: a large blurred shadow is costly to redraw while the sheet moves with the keyboard |
 | Media controls and captions | `MEDIA_SCRIM` at 0.64 opacity, 18 pt backdrop blur; pressed buttons use 0.74 opacity | White `ON_MEDIA`; caption secondary text at 0.8 opacity | No additional shadow |
 
 The glass edge is white at `#D9` alpha in light appearance and `#29`
@@ -564,7 +564,8 @@ even when backdrop blur is unavailable.
 
 The dock falls back to fully opaque `GLASS`, with no
 backdrop filter, on Linux and Android below API 31. Android API 31 and above takes the blur
-path; its rendering and performance remain unverified on a real device.
+path. Its rendering has been exercised on an Android x86_64 emulator; the
+hardware frame-pacing gate remains open.
 The home dock also becomes opaque while a home-owned sheet is open or a
 pushed route is active. This is a local home lifecycle rule, not a global
 limit on simultaneous materials.
@@ -574,8 +575,9 @@ with no horizontal slide; the departing pane cannot receive input or be read
 by assistive technology. The four iris palettes crossfade over 900 ms, and
 their static radial layers are translated together at 0.22× vertical scroll,
 capped at 6% of the viewport height beneath an 8% overhang. Slow, bounded
-drift uses compositor transforms and stops when the home is covered or the
-app is inactive. Header opacity recedes by up to 35%; the hero fades by up to
+drift samples a 48-second wave every 250 ms (at most 0.27 pt per sample) rather
+than redrawing backdrop layers at display refresh while idle. It stops when
+the home is covered or the app is inactive. Header opacity recedes by up to 35%; the hero fades by up to
 60%, translates by 22 pt and scales to 97.5% over the first 260 pt of scroll.
 Reduced motion switches immediately and disables receding, parallax and drift.
 Android Back first gives the native modal/stack its normal dismissal; at the

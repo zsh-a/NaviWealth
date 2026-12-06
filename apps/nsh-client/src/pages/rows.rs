@@ -62,13 +62,14 @@ pub fn time_marker(time: String) -> View {
         .flex_row()
         .self_stretch()
         .child(
-            text(time)
+            // Preserve the locale's AM/PM suffix instead of ellipsizing it
+            // inside a narrow timeline column at Android font scales.
+            text(time.replace(' ', "\n"))
                 .typo(Type::Caption)
                 .tabular_nums()
                 .text_color(color::MUTED)
                 .w(px(48.0))
-                .mt(px(3.0))
-                .number_of_lines(1),
+                .mt(px(3.0)),
         )
         .child(
             view()

@@ -322,7 +322,7 @@ pub fn records_tab() -> impl IntoElement {
             expanded.with(|open| timeline::project(days, filter, only_w, focus, shown, open))
         })
     });
-    scroll()
+    view().flex_1().relative().child(scroll()
         .flex_1()
         .element_ref(&list)
         .on_scroll(crate::pages::dock::follow_scroll(crate::nav::Tab::Records))
@@ -543,7 +543,15 @@ pub fn records_tab() -> impl IntoElement {
                             ))
                     }),
                 ),
-        )
+        ))
+        // The sticky band starts below the Android status inset. Mask the
+        // scrolled rows above the band so they cannot compete with system icons.
+        .child(view().absolute().top_0().left_0().right_0()
+            .h(move || safe_area().top)
+            .bg(color::CANVAS)
+            .opacity(move || (crate::pages::dock::scroll_offset(crate::nav::Tab::Records) / 40.0).clamp(0.0, 1.0))
+            .pointer_events(PointerEvents::None)
+            .accessibility_elements_hidden(true))
 }
 
 /// Keep individual rows inset while the day glass band spans the scroll view.

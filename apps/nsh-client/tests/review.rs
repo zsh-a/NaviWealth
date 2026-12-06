@@ -34,6 +34,33 @@ fn first_use_review_never_displays_zero_intake() -> Result<(), String> {
 }
 
 #[test]
+fn review_strip_keeps_actual_dates_and_historical_selection_at_large_text() -> Result<(), String> {
+    use nsh_core::geometry::{Points, Size};
+    let (mut app, _) = start(pasta_today(), None);
+    app.set_viewport(Size::new(Points(360.0), Points(640.0)))?;
+    app.set_environment("large text", |e| e.font_scale = 1.3)?;
+    app.press("label:Review")?;
+    app.wait_for("id:period-strip >> text:In progress")?;
+    let progress = app
+        .screen()
+        .layout("id:period-strip >> text:In progress")?
+        .unwrap();
+    assert!(!progress.clipped && !progress.hidden);
+    app.press("id:period-strip >> text:This week")?;
+    app.wait_for("This week is still in progress.")?;
+    app.press("label:/^Body, /")?;
+    app.press("label:Previous week")?;
+    app.press("label:Previous week")?;
+    app.press("label:Back")?;
+    app.wait_for("id:period-strip >> text:Earlier week")?;
+    assert!(app.screen().selected("label:/^Earlier week, /")?);
+    app.wait_for("Let AI read the selected period and say what changed.")?;
+    app.press("id:period-strip >> text:This week")?;
+    app.wait_for("id:period-strip >> text:Last week")?;
+    Ok(())
+}
+
+#[test]
 fn a_month_runs_from_its_first_day_and_steps_back_a_month() -> Result<(), String> {
     let (mut app, _) = start(pasta_today(), None);
     review_body(&mut app)?;

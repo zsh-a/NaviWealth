@@ -340,7 +340,7 @@ pub fn reading_section(
                     .items_center()
                     .gap_2()
                     .child(crate::ui::feedback::spinner(14.0, color::ACCENT_INK))
-                    .child(text(if p == Period::Month { copy("Reading this month…", "正在读这一月…") } else { copy("Reading this week…", "正在读这一周…") }).typo(Type::Subhead).text_color(color::BODY).flex_1())
+                    .child(text(copy("Reading the selected period…", "正在读所选期间…")).typo(Type::Subhead).text_color(color::BODY).flex_1())
                     .child(Btn::ghost().size(Size::Small).label(|| copy("Stop", "停止").into()).on_press(move || review_reading::stop(&k)))
                     .into_element(),
                 Status::Done { reading, facts: kept, by } => done(reading, kept, by, context, regenerate),
@@ -357,7 +357,7 @@ pub fn reading_section(
                     .into_element(),
                 Status::Idle => view()
                     .gap_2()
-                    .child(text(if p == Period::Month { copy("Let AI read this month and say what changed.", "让 AI 读一读这一月，说说哪里变了。") } else { copy("Let AI read this week and say what changed.", "让 AI 读一读这一周，说说哪里变了。") }).typo(Type::Body).text_color(color::INK))
+                    .child(text(copy("Let AI read the selected period and say what changed.", "让 AI 读一读所选期间，说说哪里变了。")).typo(Type::Body).text_color(color::INK))
                     .child(Btn::new(Variant::Tonal).icon(Icon::Bolt).label(|| copy("Generate reading", "生成解读").into()).disabled(move||awaiting).on_press(regenerate).self_start())
                     .children(awaiting.then(||text(copy("Preparing extension figures…","正在准备扩展数字…")).typo(Type::Caption).text_color(color::MUTED)))
                     .child(text(|| copy("Sends summary figures only, never individual records or photos. Figures in the reading always come from your records.", "只发送汇总数字，不含逐条记录或照片。解读中的数字始终来自你的记录。")).typo(Type::Caption).text_color(color::MUTED))

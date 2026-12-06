@@ -790,10 +790,30 @@ GTK flows exercise the scrolling timeline, date selection and confirmation,
 and tab/field transitions in both themes. The date picker was also exercised
 at a 1.3× GTK DPI setting on a 360×480 window. The desktop FPS monitor reports
 near 60 Hz in steady motion, with startup and transition stalls on the
-software-rendered host. The Android x86_64 emulator passed the native modal,
-Records filter, conversation and Settings Back hierarchy at font scale 1.3.
-Physical-device font-scale, blur cost and frame-pacing acceptance remains
-open. Extension implementation is paused at the owner's direction.
+software-rendered host. Android emulator acceptance used ADB `emulator-5554`,
+API 36, 1080×1920 at 480 dpi (360×640 dp), both font scales 1.15 and 1.3 and
+both themes. The native test
+`nsh test --target android --device emulator-5554 tests/v5-android-native.test.ts`
+exercised populated Today and Records, sticky scrolling, date choice and
+explicit confirmation, Assets, Review period selection, conversation and
+Settings navigation and Back. Both runs passed. Emulator rendering exposed
+text ghosting through the separate native date dialog, clipped 12-hour
+timestamps and an abbreviated Review period strip. Dense sheet tint,
+two-line AM/PM, full period dates, large-text figure reflow and a protected
+status inset fixed these on the inspected captures. The earlier reduced-motion
+Back test also passed on the emulator.
+
+Actual rendered contrast samples (WCAG 2 from glyph-core and local background
+pixels) covered 26 text roles/locations per theme in GTK (minima 4.90:1 light,
+4.77:1 dark) and 16 per theme on Android at 1.15 (5.13:1 light, 5.05:1 dark).
+These are sampled text/background pairs, not whole-app accessibility evidence.
+The Android GPU reports SwiftShader software rendering. ADB `gfxinfo` after
+reducing ambient drift to 4 Hz counted 20 idle frames in each five-second
+window; interaction samples still missed deadlines (1.15: 215/259, p50 69 ms,
+p95 250 ms; 1.3: 217/250, p50 69 ms, p95 150 ms). Thus emulator functional
+acceptance passes, but hardware frame-pacing and blur-cost acceptance remain
+open. Capture directories: `apps/nsh-client/.nsh/android-v5-1.15/` and
+`android-v5-1.3/`. Extension implementation is paused at the owner's direction.
 
 Current headless verification: the client passed 448 tests with execution
 off (4 ignored); after fitting the date sheet to the available height, the

@@ -47,16 +47,20 @@ fn days_of(period: Period, back: i32) -> Vec<Day> {
 
 /// A compact span: "11月23日—29日" / "Nov 23 – 29", naming the month again only when it changes.
 fn range(days: &[Day]) -> String {
-    let (Some(a), Some(b)) = (days.first(), days.last()) else {
+    let Some((a, b)) = super::review_facts::span(days) else {
         return String::new();
     };
     let (a, b) = (a.0, b.0);
     if crate::i18n::catalog::is_zh() {
-        if a.month() == b.month() {
+        if a == b {
+            format!("{}月{}日", a.month(), a.day())
+        } else if a.month() == b.month() {
             format!("{}月{}日—{}日", a.month(), a.day(), b.day())
         } else {
             format!("{}月{}日—{}月{}日", a.month(), a.day(), b.month(), b.day())
         }
+    } else if a == b {
+        a.strftime("%b %-d").to_string()
     } else if a.month() == b.month() {
         format!("{} – {}", a.strftime("%b %-d"), b.day())
     } else {
@@ -77,44 +81,64 @@ fn month_name(days: &[Day]) -> String {
 
 /// The three periods: the week in progress, the last complete week, the last complete month.
 pub(super) fn period_tabs(period: Signal<Period>, back: Signal<i32>) -> impl IntoElement {
-    let tab = move |p: Period, b: i32| {
-        let selected = move || period.get() == p && back.get() == b;
-        // Labels follow the language and the day as they change.
-        let title = move || match (p, b) {
-            (Period::Week, 0) => copy("This week", "本周").to_owned(),
-            (Period::Week, _) => copy("Last week", "上周").to_owned(),
-            _ => month_name(&days_of(p, b)),
-        };
-        let sub = move || {
-            let days = days_of(p, b);
-            if b == 0 {
-                format!("{} · {}", copy("In progress", "进行中"), range(&days))
+    let tab = move |p: Period, slot: i32| {
+        // A detail page or dated receipt can select a period outside the
+        // three defaults. Keep that period visible in its corresponding slot.
+        let offset = move || {
+            if slot == 1 && period.get() == p && (p == Period::Month || back.get() > 0) {
+                back.get()
             } else {
-                range(&days)
+                slot
             }
         };
+        let selected = move || period.get() == p && back.get() == offset();
+        // Labels follow the language and the day as they change.
+        let title = move || match (p, offset()) {
+            (Period::Week, 0) => copy("This week", "本周").to_owned(),
+            (Period::Week, 1) => copy("Last week", "上周").to_owned(),
+            (Period::Week, _) => copy("Earlier week", "较早一周").to_owned(),
+            _ => month_name(&days_of(p, offset())),
+        };
+        let dates = move || range(&days_of(p, offset()));
         nsh_base::button()
             .on_press(move || {
+                let b = offset();
                 batch(|| {
                     period.set(p);
                     back.set(b);
                 })
             })
-            .accessibility_label(move || Some(format!("{}, {}", title(), sub()).into()))
+            .accessibility_label(move || {
+                let status = if offset() == 0 {
+                    copy(", in progress", "，进行中")
+                } else {
+                    ""
+                };
+                Some(format!("{}, {}{status}", title(), dates()).into())
+            })
             .selected(selected)
             .flex_1()
+            .min_w(px(0.0))
             .min_h(px(48.0))
-            .gap(px(2.0))
+            .gap_1()
             .child(
-                text(title)
-                    .typo(Type::Headline)
-                    .text_color(move || if selected() { color::INK } else { color::MUTED }),
-            )
-            .child(
-                text(sub)
-                    .typo(Type::Caption)
-                    .text_color(color::MUTED)
-                    .number_of_lines(1),
+                view()
+                    .gap(px(2.0))
+                    .flex_1()
+                    .child(
+                        text(title)
+                            .typo(Type::Headline)
+                            .text_color(move || if selected() { color::INK } else { color::MUTED }),
+                    )
+                    .child(text(dates).typo(Type::Caption).text_color(color::MUTED))
+                    .child(when(
+                        move || offset() == 0,
+                        || {
+                            text(copy("In progress", "进行中"))
+                                .typo(Type::Caption)
+                                .text_color(color::MUTED)
+                        },
+                    )),
             )
             .child(view().w(px(20.0)).h(px(2.0)).rounded_full().bg(move || {
                 if selected() {
@@ -127,6 +151,7 @@ pub(super) fn period_tabs(period: Signal<Period>, back: Signal<i32>) -> impl Int
     view()
         .test_id("period-strip")
         .flex_row()
+        .items_stretch()
         .gap_3()
         .child(tab(Period::Week, 0))
         .child(tab(Period::Week, 1))
@@ -185,19 +210,20 @@ pub(super) fn figures(days: Memo<Vec<Day>>, currency: Signal<Currency>) -> impl 
     let cell = |value: String, label: &'static str, tint: AdaptiveColor| {
         view()
             .flex_1()
+            .min_w(px(0.0))
             .gap(px(2.0))
             .child(
                 text(value)
                     .typo(Type::Headline)
                     .tabular_nums()
-                    .text_color(tint)
-                    .number_of_lines(1),
+                    .text_color(tint),
             )
             .child(text(label).typo(Type::Caption).text_color(color::MUTED))
     };
     view().test_id("review-figures").child(dynamic(move || {
         let (d, c) = (days.get(), currency.get());
         let f = figures_of(&d, c);
+        let large = font_scale() > 1.2;
         // Read here so the labels follow the language.
         let labels = (
             copy("Spending", "支出"),
@@ -206,15 +232,13 @@ pub(super) fn figures(days: Memo<Vec<Day>>, currency: Signal<Currency>) -> impl 
             copy("Daily kcal", "日均 kcal"),
         );
         untracked(move || {
-            view()
-                .flex_row()
-                .gap_3()
-                .child(cell(
+            let mut cells = [
+                cell(
                     f.spend.map_or("—".into(), |v| format(v, c)),
                     labels.0,
                     color::INK,
-                ))
-                .child(cell(
+                ),
+                cell(
                     f.net.map_or("—".into(), |v| {
                         crate::ui::currency::signed(v, Currency::CNY)
                     }),
@@ -224,18 +248,28 @@ pub(super) fn figures(days: Memo<Vec<Day>>, currency: Signal<Currency>) -> impl 
                     } else {
                         color::INK
                     },
-                ))
-                .child(cell(
+                ),
+                cell(
                     f.weight.map_or("—".into(), weight_text),
                     labels.2,
                     color::INK,
-                ))
-                .child(cell(
+                ),
+                cell(
                     f.kcal.map_or("—".into(), |k| format!("{k:.0}")),
                     labels.3,
                     color::INK,
-                ))
-                .into_element()
+                ),
+            ]
+            .into_iter();
+            if large {
+                view()
+                    .gap_3()
+                    .child(view().flex_row().gap_3().children(cells.by_ref().take(2)))
+                    .child(view().flex_row().gap_3().children(cells))
+                    .into_element()
+            } else {
+                view().flex_row().gap_3().children(cells).into_element()
+            }
         })
     }))
 }

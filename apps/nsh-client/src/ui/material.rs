@@ -1,5 +1,5 @@
 //! Floating materials share one tint, light direction and opaque fallback.
-//! Blur is confined to navigation; task sheets stay on matte surfaces.
+//! Local glass blurs its backdrop; native dialog sheets use a dense tint.
 
 use nsh_core::{platform::Os, prelude::*};
 
@@ -100,8 +100,17 @@ fn backdrop_available() -> bool {
 
 pub fn glass<E: Styled>(element: E, kind: Glass) -> E {
     if matches!(kind, Glass::Sheet) {
-        // Level-2 glass. No shadow: a large blurred shadow is costly to redraw
-        // while the sheet moves with the keyboard.
+        // Android puts the sheet in a separate native dialog. Its backdrop
+        // filter cannot sample the underlying app window: transparency just
+        // ghosts the page's text through the controls. Use the dense level-2
+        // finish there, as on hosts without local backdrop blur.
+        if os() == Os::Android {
+            return element
+                .bg(color::GLASS_2_SOLID)
+                .backdrop_filter_none()
+                .border(px(0.5))
+                .border_color(color::GLASS_RIM);
+        }
         return glass_float(element);
     }
     if matches!(kind, Glass::DockAction) {

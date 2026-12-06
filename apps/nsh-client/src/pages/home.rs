@@ -5,7 +5,7 @@
 
 use nsh_base::nav_page;
 use nsh_core::{
-    element::{AnimatedValue, Animation, Easing, NavPage, Timing},
+    element::{AnimatedValue, Easing, NavPage},
     prelude::*,
 };
 
@@ -285,23 +285,24 @@ fn field_offset(scroll: f32, height: f32) -> f32 {
 /// The overhang keeps all four edges behind the viewport even on long lists.
 fn home_field(sheets: Sheets) -> impl IntoElement {
     let height = signal(0.0_f32);
-    let drift = animated_value(0.0);
+    // A 48-second drift moves at most 0.27 pt between these quarter-second
+    // samples. That is imperceptible on the broad radial light, and avoids
+    // invalidating Android's backdrop layers at display refresh while idle.
+    const DRIFT_STEPS: u32 = 192;
+    let phase = signal(0_u32);
+    let drift = move || (std::f32::consts::TAU * phase.get() as f32 / DRIFT_STEPS as f32).sin();
     effect(move || {
         let active = nav::open().is_empty()
             && !sheets.any_open()
             && lifecycle() == nsh_core::platform::Lifecycle::Active
             && !reduce_motion();
         if active {
-            let animation = Animation::sequence([
-                Animation::timing(&drift, 1.0, Timing::new(12_000.0, Easing::EaseInOut)),
-                Animation::timing(&drift, -1.0, Timing::new(24_000.0, Easing::EaseInOut)),
-                Animation::timing(&drift, 0.0, Timing::new(12_000.0, Easing::EaseInOut)),
-            ])
-            .looped(None);
-            animation.start();
-            cleanup(move || animation.stop());
+            let interval = set_interval(std::time::Duration::from_millis(250), move || {
+                phase.update(|step| *step = (*step + 1) % DRIFT_STEPS);
+            });
+            cleanup(move || interval.cancel());
         } else if reduce_motion() {
-            drift.set(0.0);
+            phase.set(0);
         }
     });
     view()
@@ -335,8 +336,8 @@ fn home_field(sheets: Sheets) -> impl IntoElement {
                     view()
                         .absolute()
                         .inset_0()
-                        .bind_translate_x(&drift.interpolate(&[-1.0, 1.0], &[-6.0, 6.0]))
-                        .bind_translate_y(&drift.interpolate(&[-1.0, 1.0], &[-8.0, 8.0]))
+                        .translate_x(move || px(6.0 * drift()))
+                        .translate_y(move || px(8.0 * drift()))
                         .children(Tab::ALL.into_iter().map(|tab| {
                             let (visible, shown) = fade_tab(tab, FIELD_FADE_MS);
                             crate::ui::surface::light_field_for(tab)
