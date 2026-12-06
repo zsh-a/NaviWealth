@@ -142,10 +142,13 @@ pub fn home_page() -> NavPage {
                 .flex_1()
                 .bg(color::CANVAS)
                 .child(home_field(sheets))
-                .child(pane(Tab::Today, today_tab()))
-                .child(pane(Tab::Records, records_tab()))
-                .child(pane(Tab::Assets, super::assets::assets_tab()))
-                .child(pane(Tab::Review, review_tab()))
+                .child(pane(Tab::Today, tab_content(Tab::Today, today_tab)))
+                .child(pane(Tab::Records, tab_content(Tab::Records, records_tab)))
+                .child(pane(
+                    Tab::Assets,
+                    tab_content(Tab::Assets, super::assets::assets_tab),
+                ))
+                .child(pane(Tab::Review, tab_content(Tab::Review, review_tab)))
                 .child(dock::dock(sheets))
                 .child(
                     view()
@@ -212,6 +215,100 @@ pub(in crate::pages) fn body_sheet(
             .into_element()
         },
     )
+}
+
+/// The shell owns the four questions and navigation. An owner-selected
+/// extension may implement the entire content of one tab.
+fn tab_content<E: IntoElement + 'static>(tab: Tab, native: impl Fn() -> E + 'static) -> AnyElement {
+    #[cfg(not(feature = "extensions"))]
+    {
+        let _ = tab;
+        native().into_element()
+    }
+    #[cfg(feature = "extensions")]
+    {
+        let page_tab = crate::data::extensions::tab_provider::from_tab(tab);
+        let selected = computed(move || crate::data::extensions::tab_provider::available(page_tab));
+        dynamic(move || match selected.get() {
+            Some(id) => extension_tab(tab, page_tab, id),
+            None => native().into_element(),
+        })
+        .into_element()
+    }
+}
+
+#[cfg(feature = "extensions")]
+fn extension_tab(tab: Tab, page_tab: navi_extensions::PageTab, id: String) -> AnyElement {
+    use crate::{
+        data::extensions::{self, tab_provider},
+        i18n::catalog::copy,
+        ui::{Btn, Icon, Type, Typo, space, toolbar::ToolbarIcon},
+    };
+    let provider = extensions::get(&id)
+        .map(|ext| ext.manifest().name.clone())
+        .unwrap_or_default();
+    let list = element_ref();
+    let seen = stored(untracked(|| nav::retap_count(tab)));
+    effect(move || {
+        let count = nav::retap_count(tab);
+        if count != seen.replace(count) {
+            list.scroll_to(
+                nsh_core::geometry::Point {
+                    x: px(0.0),
+                    y: px(0.0),
+                },
+                !untracked(reduce_motion),
+            );
+        }
+    });
+    scroll()
+        .flex_1()
+        .element_ref(&list)
+        .on_scroll(dock::follow_scroll(tab))
+        .child(
+            view()
+                .px(px(space::GUTTER))
+                .pt_safe_area_plus(px(12.0))
+                .pb(move || px(dock_top_inset() + 28.0))
+                .gap_4()
+                .child(
+                    view()
+                        .flex_row()
+                        .items_center()
+                        .gap_3()
+                        .child(
+                            view()
+                                .flex_1()
+                                .gap_1()
+                                .child(
+                                    text(move || tab_name(tab))
+                                        .typo(Type::LargeTitle)
+                                        .text_color(color::INK)
+                                        .role(AccessibilityRole::Header),
+                                )
+                                .child(text(provider).typo(Type::Subhead).text_color(color::MUTED)),
+                        )
+                        .child(
+                            ToolbarIcon::new(Icon::Sliders, || s().settings.into())
+                                .on_press(|| nav::push(Route::Settings)),
+                        ),
+                )
+                .child(
+                    Btn::ghost()
+                        .label(|| copy("Use default page", "恢复默认页面").into())
+                        .on_press(move || {
+                            if let Err(error) = tab_provider::choose(page_tab, None) {
+                                show_toast(error, None);
+                            }
+                        }),
+                )
+                .child(crate::ui::ext_view::mounted_slot(
+                    navi_extensions::Slot::ExtensionPage,
+                    move || navi_extensions::Scope::Tab { tab: page_tab },
+                    Some(id),
+                )),
+        )
+        .into_element()
 }
 
 const TAB_FADE_MS: f32 = 220.0;

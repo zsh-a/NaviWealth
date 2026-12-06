@@ -89,6 +89,31 @@ impl MealSlot {
     }
 }
 
+/// Origin of a confirmed estimate prepared by a reviewed extension package.
+/// It is deliberately separate from model/prompt provenance.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MealExtensionOrigin {
+    pub id: String,
+    pub version: String,
+}
+impl MealExtensionOrigin {
+    pub fn is_valid(&self) -> bool {
+        !self.id.is_empty()
+            && self.id.len() <= 40
+            && self
+                .id
+                .bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+            && !self.version.is_empty()
+            && self.version.len() <= 40
+            && self
+                .version
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'+'))
+    }
+}
+
 /// A confirmed meal.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Meal {
@@ -111,6 +136,8 @@ pub struct Meal {
     /// The shared recognition prompt that produced the editable estimate.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub prompt_version: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub extension_origin: Option<MealExtensionOrigin>,
 }
 
 impl Meal {
@@ -124,6 +151,14 @@ impl Meal {
         !self.id.is_empty()
             && (1..=MAX_FOODS_PER_MEAL).contains(&self.foods.len())
             && self.foods.iter().all(|food| food.validate().is_ok())
+            && (self.extension_origin.is_some()
+                || !self
+                    .foods
+                    .iter()
+                    .any(|food| food.source == crate::nutrition::FoodSource::ExtensionEstimate))
+            && self.extension_origin.as_ref().is_none_or(|origin| {
+                origin.is_valid() && self.model.is_none() && self.prompt_version.is_none()
+            })
     }
 }
 
@@ -142,9 +177,9 @@ pub fn meals_of(meals: &[Meal], day: Day) -> Vec<Meal> {
 }
 
 /// What `day`'s meals add up to.
-pub fn summarize(meals: &[Meal], day: Day) -> DaySummary {
+pub fn summarize<'a>(meals: impl IntoIterator<Item = &'a Meal>, day: Day) -> DaySummary {
     meals
-        .iter()
+        .into_iter()
         .filter(|meal| meal.day == day)
         .fold(DaySummary::default(), |summary, meal| DaySummary {
             total: summary.total + meal.total(),
@@ -239,6 +274,7 @@ mod tests {
             photo: None,
             model: None,
             prompt_version: None,
+            extension_origin: None,
         }
     }
 

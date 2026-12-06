@@ -1,0 +1,958 @@
+//! Interactive extensions still communicate only through typed data.
+//! Effects ask the host for a capability; no JavaScript host handle exists.
+
+use jiff::{Span, civil::Date};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+use crate::{DraftKind, HealthInput, Inputs, Manifest, Permission, Scope, valid_extension_id};
+
+/// The host supplies an event only for a current owner action or a response
+/// to the extension's own checked query. Render calls have no event.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "kebab-case", deny_unknown_fields)]
+pub enum Interaction {
+    Action {
+        id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        payload: Option<Value>,
+    },
+    QueryResult {
+        id: String,
+        query: QueryKind,
+        value: Value,
+    },
+}
+
+impl Interaction {
+    /// A health query result also supplies the declared series sample contract.
+    pub(crate) fn health_sample(&self) -> Option<HealthInput> {
+        match self {
+            Self::QueryResult {
+                query: QueryKind::Health,
+                value,
+                ..
+            } => HealthResult::parse(value).ok().map(|r| r.series),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn check(
+        &self,
+        manifest: &Manifest,
+        granted: &[Permission],
+        inputs: &Inputs,
+        slot: crate::Slot,
+    ) -> Result<(), String> {
+        match self {
+            Self::Action { id, payload }
+                if valid_extension_id(id)
+                    && slot.allows_actions()
+                    && valid_action_payload(payload.as_ref()) =>
+            {
+                Ok(())
+            }
+            Self::QueryResult { id, query, value }
+                if valid_extension_id(id)
+                    && serde_json::to_vec(value).is_ok_and(|json| json.len() <= 64 * 1024) =>
+            {
+                // Never feed query data back into JS after either its grant
+                // or its invocation scope has ceased to authorize that kind.
+                query.check_scope(manifest, granted, inputs)?;
+                if *query == QueryKind::Health {
+                    HealthResult::parse(value)?.check(manifest, granted, inputs)?;
+                }
+                Ok(())
+            }
+            _ => Err("invalid or oversized interaction".into()),
+        }
+    }
+}
+
+/// At most one effect is returned per invocation. The client binds effects
+/// to a current invocation and checks its grants again before execution.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "kebab-case", deny_unknown_fields)]
+pub enum Effect {
+    Query { id: String, query: Query },
+    Command { command: Command },
+}
+
+/// Read-only host computations. The data returned is typed by query kind,
+/// and never a general-purpose database or reflection handle.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "kebab-case", deny_unknown_fields)]
+pub enum Query {
+    Spending {
+        from: String,
+        to: String,
+    },
+    /// Today's portfolio, not the balance at a historical Review date.
+    Portfolio,
+    Health {
+        from: String,
+        to: String,
+    },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum QueryKind {
+    Spending,
+    Portfolio,
+    Health,
+}
+
+/// Owner-initiated operations. Budget changes still require native review;
+/// navigation requests target a currently existing native object.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "kebab-case", deny_unknown_fields)]
+pub enum Command {
+    ProposeRecords { records: Vec<Value> },
+    OpenAccount { id: String },
+    OpenHolding { id: String },
+}
+
+pub(crate) fn valid_action_payload(payload: Option<&Value>) -> bool {
+    payload.is_none_or(|value| serde_json::to_vec(value).is_ok_and(|json| json.len() <= 1024))
+}
+
+fn has(manifest: &Manifest, granted: &[Permission], permission: Permission) -> bool {
+    manifest.permissions.contains(&permission) && granted.contains(&permission)
+}
+
+fn civil(value: &str) -> Option<Date> {
+    let date = value.parse::<Date>().ok()?;
+    (date.to_string() == value).then_some(date)
+}
+
+fn general_scope(scope: &Scope) -> bool {
+    matches!(
+        scope,
+        Scope::Today | Scope::Review { .. } | Scope::Page | Scope::Settings | Scope::Tab { .. }
+    )
+}
+
+fn spending_range(manifest: &Manifest, inputs: &Inputs) -> Result<(Date, Date), String> {
+    if !general_scope(&inputs.scope) {
+        return Err("spending needs a general scope".into());
+    }
+    let days = manifest
+        .inputs
+        .transactions_days
+        .ok_or("spending needs transactions_days")?;
+    let today = civil(&inputs.today).ok_or("invalid spending query origin date")?;
+    let first = today
+        .checked_sub(Span::new().days(i64::from(days)))
+        .map_err(|_| "invalid spending query window")?;
+    let range = match &inputs.scope {
+        Scope::Review { from, to } => (
+            civil(from).ok_or("invalid review start")?.max(first),
+            civil(to).ok_or("invalid review end")?.min(today),
+        ),
+        _ => (first, today),
+    };
+    if range.0 > range.1 {
+        return Err("empty spending query window".into());
+    }
+    Ok(range)
+}
+
+fn health_range(manifest: &Manifest, inputs: &Inputs) -> Result<(Date, Date), String> {
+    if !general_scope(&inputs.scope) {
+        return Err("health query needs a general scope".into());
+    }
+    let days = manifest
+        .inputs
+        .health
+        .as_ref()
+        .ok_or("health query needs a declared health spec")?
+        .days;
+    crate::health::series_range(&inputs.today, &inputs.scope, days)
+        .filter(|(first, last)| first <= last)
+        .ok_or_else(|| "empty or invalid health query window".into())
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct HealthResult {
+    from: String,
+    to: String,
+    series: HealthInput,
+}
+
+impl HealthResult {
+    fn parse(value: &Value) -> Result<Self, String> {
+        serde_json::from_value(value.clone()).map_err(|e| e.to_string())
+    }
+
+    fn check(
+        &self,
+        manifest: &Manifest,
+        granted: &[Permission],
+        inputs: &Inputs,
+    ) -> Result<(), String> {
+        Query::Health {
+            from: self.from.clone(),
+            to: self.to.clone(),
+        }
+        .check_context(manifest, granted, inputs)?;
+        let spec = manifest
+            .inputs
+            .health
+            .as_ref()
+            .ok_or("health response needs a declared health spec")?;
+        self.series.check_sample(spec)?;
+        let from = civil(&self.from).ok_or("invalid health response start")?;
+        let to = civil(&self.to).ok_or("invalid health response end")?;
+        if self
+            .series
+            .clone()
+            .filter(spec, Some((from, to)))
+            .unwrap_or_default()
+            != self.series
+        {
+            return Err("health response series exceed their authorized interval".into());
+        }
+        Ok(())
+    }
+}
+
+impl Query {
+    pub const fn kind(&self) -> QueryKind {
+        match self {
+            Self::Spending { .. } => QueryKind::Spending,
+            Self::Portfolio => QueryKind::Portfolio,
+            Self::Health { .. } => QueryKind::Health,
+        }
+    }
+
+    fn check_context(
+        &self,
+        manifest: &Manifest,
+        granted: &[Permission],
+        inputs: &Inputs,
+    ) -> Result<(), String> {
+        self.kind().check_scope(manifest, granted, inputs)?;
+        if let Self::Spending { from, to } = self {
+            let (first, last) = spending_range(manifest, inputs)?;
+            let from = civil(from).ok_or("invalid spending query start")?;
+            let to = civil(to).ok_or("invalid spending query end")?;
+            if from < first || to > last || from > to {
+                return Err("spending query exceeds granted date or Review scope".into());
+            }
+        }
+        if let Self::Health { from, to } = self {
+            let (first, last) = health_range(manifest, inputs)?;
+            let from = civil(from).ok_or("invalid health query start")?;
+            let to = civil(to).ok_or("invalid health query end")?;
+            if from < first
+                || to > last
+                || from > to
+                || from
+                    .checked_add(Span::new().days(30))
+                    .is_ok_and(|cap| to > cap)
+            {
+                return Err("health query exceeds authorized dates or 31 inclusive days".into());
+            }
+        }
+        Ok(())
+    }
+}
+
+impl QueryKind {
+    fn check_permission(self, manifest: &Manifest, granted: &[Permission]) -> Result<(), String> {
+        match self {
+            Self::Spending
+                if has(manifest, granted, Permission::ReadFinance)
+                    && manifest.inputs.transactions_days.is_some() =>
+            {
+                Ok(())
+            }
+            Self::Portfolio if has(manifest, granted, Permission::ReadPortfolio) => Ok(()),
+            Self::Health
+                if has(manifest, granted, Permission::ReadHealthSeries)
+                    && manifest.inputs.health.is_some() =>
+            {
+                Ok(())
+            }
+            Self::Spending => {
+                Err("spending query needs finance grant and transactions_days".into())
+            }
+            Self::Portfolio => Err("portfolio query needs the read-portfolio grant".into()),
+            Self::Health => {
+                Err("health query needs granted health series and a health spec".into())
+            }
+        }
+    }
+
+    fn check_scope(
+        self,
+        manifest: &Manifest,
+        granted: &[Permission],
+        inputs: &Inputs,
+    ) -> Result<(), String> {
+        self.check_permission(manifest, granted)?;
+        match self {
+            Self::Spending => spending_range(manifest, inputs).map(|_| ()),
+            Self::Health => health_range(manifest, inputs).map(|_| ()),
+            Self::Portfolio
+                if general_scope(&inputs.scope)
+                    && !matches!(inputs.scope, Scope::Review { .. }) =>
+            {
+                Ok(())
+            }
+            Self::Portfolio => Err("today's portfolio is unavailable in this scope".into()),
+        }
+    }
+}
+
+impl Command {
+    fn check_permission(&self, manifest: &Manifest, granted: &[Permission]) -> Result<(), String> {
+        match self {
+            Self::ProposeRecords { records } => {
+                if !has(manifest, granted, Permission::ProposeRecords) {
+                    return Err("record proposal needs the propose-records grant".into());
+                }
+                if !(1..=10).contains(&records.len())
+                    || !serde_json::to_vec(records).is_ok_and(|json| json.len() <= 64 * 1024)
+                {
+                    return Err("record proposal must have 1–10 records within 64 KiB".into());
+                }
+                for record in records {
+                    let kind: DraftKind = record
+                        .get("kind")
+                        .and_then(|kind| serde_json::from_value(kind.clone()).ok())
+                        .ok_or("record proposal needs a recognized draft kind")?;
+                    if !manifest.draft_kinds.contains(&kind) {
+                        return Err(
+                            "record proposal kind was not declared by this extension".into()
+                        );
+                    }
+                }
+            }
+            Self::OpenAccount { id } | Self::OpenHolding { id } => {
+                if !has(manifest, granted, Permission::ReadPortfolio) {
+                    return Err("opening portfolio objects needs the read-portfolio grant".into());
+                }
+                // Account IDs are canonical account/currency names and may
+                // contain Unicode. The native domain validates actual identity.
+                if id.is_empty()
+                    || id.len() > 180
+                    || id.trim() != id
+                    || id.chars().any(char::is_control)
+                {
+                    return Err("invalid portfolio object identity".into());
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+impl Effect {
+    /// Validate declarative output even before applying the invocation context.
+    pub(crate) fn check_permission(
+        &self,
+        manifest: &Manifest,
+        granted: &[Permission],
+    ) -> Result<(), String> {
+        match self {
+            Self::Query { id, query } => {
+                if !valid_extension_id(id) {
+                    return Err("invalid query identity".into());
+                }
+                query.kind().check_permission(manifest, granted)
+            }
+            Self::Command { command } => command.check_permission(manifest, granted),
+        }
+    }
+
+    pub(crate) fn check_context(
+        &self,
+        manifest: &Manifest,
+        granted: &[Permission],
+        inputs: &Inputs,
+        event: Option<&Interaction>,
+    ) -> Result<(), String> {
+        match self {
+            Self::Query { query, .. } => query.check_context(manifest, granted, inputs),
+            Self::Command { .. } => {
+                if !matches!(event, Some(Interaction::Action { .. }))
+                    || !general_scope(&inputs.scope)
+                {
+                    return Err("host command needs a current owner button action".into());
+                }
+                Ok(())
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Outputs, Slot};
+    use serde_json::json;
+
+    fn manifest() -> Manifest {
+        Manifest::parse(
+            r#"{"id":"test","name":"Test","version":"1","api":"2","slots":["extension-page","review-sections","record-details"],"inputs":{"transactions_days":10},"permissions":["read-finance","propose-records"],"draft_kinds":["budget"]}"#,
+        ).unwrap()
+    }
+
+    fn review() -> Inputs {
+        Inputs {
+            today: "2026-12-06".into(),
+            scope: Scope::Review {
+                from: "2026-12-01".into(),
+                to: "2026-12-05".into(),
+            },
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn spending_queries_are_date_and_scope_bounded() {
+        let manifest = manifest();
+        let inputs = review();
+        let query = |from: &str, to: &str| Effect::Query {
+            id: "q".into(),
+            query: Query::Spending {
+                from: from.into(),
+                to: to.into(),
+            },
+        };
+        assert!(
+            query("2026-12-01", "2026-12-05")
+                .check_context(&manifest, &manifest.permissions, &inputs, None)
+                .is_ok()
+        );
+        for (from, to) in [
+            ("2026-11-30", "2026-12-05"),
+            ("2026-12-01", "2026-12-06"),
+            ("2026-12-04", "2026-12-03"),
+            ("2026-12-01", "2026-12-32"),
+        ] {
+            assert!(
+                query(from, to)
+                    .check_context(&manifest, &manifest.permissions, &inputs, None)
+                    .is_err()
+            );
+        }
+        let mut page = inputs.clone();
+        page.scope = Scope::Page;
+        assert!(
+            query("2026-11-25", "2026-12-06")
+                .check_context(&manifest, &manifest.permissions, &page, None)
+                .is_err()
+        );
+        assert!(
+            query("2026-11-26", "2026-12-06")
+                .check_context(&manifest, &manifest.permissions, &page, None)
+                .is_ok()
+        );
+        assert!(
+            query("2026-12-01", "2026-12-05")
+                .check_context(&manifest, &[], &page, None)
+                .is_err()
+        );
+        page.scope = Scope::Account { id: "cash".into() };
+        assert!(
+            query("2026-12-01", "2026-12-05")
+                .check_context(&manifest, &manifest.permissions, &page, None)
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn record_proposals_are_bounded_declared_and_require_a_direct_current_action() {
+        let manifest = manifest();
+        let inputs = review();
+        let action = Interaction::Action {
+            id: "set".into(),
+            payload: None,
+        };
+        let result = Interaction::QueryResult {
+            id: "q".into(),
+            query: QueryKind::Spending,
+            value: json!({}),
+        };
+        let parse = |value: Value, granted: &[Permission]| {
+            Outputs::parse(&value.to_string(), &manifest, granted, Slot::ReviewSections)
+        };
+        let output = |records: Value| json!({"effect":{"type":"command","command":{"type":"propose-records","records":records}}});
+        let budget = json!({"kind":"budget","day":"2026-12-06","budget":{"monthly":"1.00"}});
+        for records in [
+            json!([]),
+            json!([{}]),
+            json!([{"kind":"unknown"}]),
+            json!([{"kind":"weight"}]),
+            json!([{"kind":null}]),
+            json!([{"kind":"budget","data":"x".repeat(64 * 1024)}]),
+            json!(vec![budget.clone(); 11]),
+            json!({"kind":"budget"}),
+        ] {
+            assert!(parse(output(records), &manifest.permissions).is_err());
+        }
+        let mut storage = output(json!([budget]));
+        storage["storage"] = json!({});
+        assert!(parse(storage, &manifest.permissions).is_err());
+        assert!(parse(output(json!([budget])), &[Permission::ReadFinance]).is_err());
+        // The kernel validates declared kinds and size. Their owning domain
+        // parser, not this wire layer, determines semantic validity of amounts.
+        let effect = parse(output(json!([budget])), &manifest.permissions)
+            .unwrap()
+            .effect
+            .unwrap();
+        assert!(
+            effect
+                .check_context(&manifest, &manifest.permissions, &inputs, None)
+                .is_err()
+        );
+        assert!(
+            effect
+                .check_context(&manifest, &manifest.permissions, &inputs, Some(&result))
+                .is_err()
+        );
+        assert!(
+            effect
+                .check_context(&manifest, &manifest.permissions, &inputs, Some(&action))
+                .is_ok()
+        );
+
+        let mut manifest = manifest.clone();
+        manifest.draft_kinds.clear();
+        assert!(manifest.check().is_err());
+        manifest
+            .draft_kinds
+            .extend([DraftKind::Budget, DraftKind::Budget]);
+        assert!(manifest.check().is_err());
+        manifest.draft_kinds.pop();
+        manifest
+            .permissions
+            .retain(|p| *p != Permission::ProposeRecords);
+        assert!(manifest.check().is_err());
+    }
+
+    #[test]
+    fn health_queries_and_results_respect_inclusive_window_and_declared_series() {
+        let mut manifest = manifest();
+        manifest.permissions.push(Permission::ReadHealthSeries);
+        manifest.inputs.health = Some(crate::HealthSpec {
+            days: 40,
+            series: vec![crate::HealthSeriesKind::Weight],
+        });
+        let query = |from: &str, to: &str| Effect::Query {
+            id: "health".into(),
+            query: Query::Health {
+                from: from.into(),
+                to: to.into(),
+            },
+        };
+        let mut inputs = Inputs {
+            scope: Scope::Page,
+            ..review()
+        };
+        assert_eq!(
+            Query::Health {
+                from: "2026-12-01".into(),
+                to: "2026-12-06".into()
+            }
+            .kind(),
+            QueryKind::Health
+        );
+        for (from, to) in [
+            ("2026-10-27", "2026-10-28"),
+            ("2026-11-05", "2026-12-06"), // 32 inclusive days
+            ("2026-12-07", "2026-12-08"),
+            ("2026-12-04", "2026-12-03"),
+            ("2026-12-01", "2026-12-32"),
+        ] {
+            assert!(
+                query(from, to)
+                    .check_context(&manifest, &manifest.permissions, &inputs, None)
+                    .is_err()
+            );
+        }
+        assert!(
+            query("2026-10-28", "2026-10-28")
+                .check_context(&manifest, &manifest.permissions, &inputs, None)
+                .is_ok()
+        );
+        assert!(
+            query("2026-11-06", "2026-12-06")
+                .check_context(&manifest, &manifest.permissions, &inputs, None)
+                .is_ok()
+        );
+        assert!(
+            query("2026-12-01", "2026-12-06")
+                .check_context(&manifest, &[Permission::ReadFinance], &inputs, None)
+                .is_err()
+        );
+        inputs.scope = review().scope;
+        assert!(
+            query("2026-12-01", "2026-12-06")
+                .check_context(&manifest, &manifest.permissions, &inputs, None)
+                .is_err()
+        );
+        assert!(
+            query("2026-12-01", "2026-12-05")
+                .check_context(&manifest, &manifest.permissions, &inputs, None)
+                .is_ok()
+        );
+        let response = |series: Value| Interaction::QueryResult {
+            id: "health".into(),
+            query: QueryKind::Health,
+            value: json!({"from":"2026-12-01","to":"2026-12-05","series":series}),
+        };
+        assert!(
+            response(json!({"weight":[{"day":"2026-12-03","kg":72.0}]}))
+                .check(
+                    &manifest,
+                    &manifest.permissions,
+                    &inputs,
+                    Slot::ReviewSections
+                )
+                .is_ok()
+        );
+        assert!(
+            response(json!({}))
+                .check(
+                    &manifest,
+                    &manifest.permissions,
+                    &inputs,
+                    Slot::ReviewSections
+                )
+                .is_ok()
+        );
+        for series in [
+            json!({"weight":[{"day":"2026-12-06","kg":72.0}]}),
+            json!({"weight":[{"day":"2026-12-03","kg":0}]}),
+            json!({"nutrition":[]}),
+        ] {
+            assert!(
+                response(series)
+                    .check(
+                        &manifest,
+                        &manifest.permissions,
+                        &inputs,
+                        Slot::ReviewSections
+                    )
+                    .is_err()
+            );
+        }
+        assert!(
+            response(json!({"weight":[]}))
+                .check(
+                    &manifest,
+                    &[Permission::ReadFinance],
+                    &inputs,
+                    Slot::ReviewSections
+                )
+                .is_err()
+        );
+        inputs.scope = Scope::Body {
+            day: "2026-12-06".into(),
+        };
+        assert!(
+            query("2026-12-01", "2026-12-05")
+                .check_context(&manifest, &manifest.permissions, &inputs, None)
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn healthy_query_result_samples_satisfy_declared_series_contract() {
+        let mut source = json!({
+            "manifest":{"id":"health","name":"Health","version":"1","api":"2",
+                "slots":["extension-page"],"permissions":["read-health-series"],
+                "inputs":{"health":{"days":31,"series":["weight"]}}},
+            "script":"function handle(){return {}}",
+            "samples":[{"slot":"extension-page","inputs":{"today":"2026-12-06","scope":{"type":"page"},"storage":{}},
+                "event":{"type":"query-result","id":"health","query":"health","value":{
+                    "from":"2026-12-01","to":"2026-12-06","series":{"weight":[{"day":"2026-12-06","kg":72.0}]}}},
+                "expected":{}}]
+        });
+        let parse = |value: &Value| crate::Package::parse(value.to_string().as_bytes());
+        assert!(parse(&source).is_ok());
+        source["samples"][0]["event"]["value"]["series"] = json!({});
+        assert!(parse(&source).is_err());
+        source["samples"][0]["event"]["value"]["series"] =
+            json!({"weight":[{"day":"2026-11-30","kg":72.0}]});
+        assert!(parse(&source).is_err());
+    }
+
+    #[test]
+    fn portfolio_query_and_response_need_current_scope_and_exact_grant() {
+        let mut manifest = manifest();
+        manifest.permissions.push(Permission::ReadPortfolio);
+        let effect = Effect::Query {
+            id: "portfolio".into(),
+            query: Query::Portfolio,
+        };
+        assert_eq!(Query::Portfolio.kind(), QueryKind::Portfolio);
+        let parse = |grant: &[Permission]| {
+            Outputs::parse(
+                &json!({"effect":effect}).to_string(),
+                &manifest,
+                grant,
+                Slot::ExtensionPage,
+            )
+        };
+        assert!(parse(&[Permission::ReadPortfolio]).is_ok());
+        assert!(parse(&[Permission::ReadFinance]).is_err());
+        let response = Interaction::QueryResult {
+            id: "portfolio".into(),
+            query: QueryKind::Portfolio,
+            value: json!({}),
+        };
+        let mut inputs = review();
+        assert!(
+            effect
+                .check_context(&manifest, &manifest.permissions, &inputs, None)
+                .is_err()
+        );
+        assert!(
+            response
+                .check(
+                    &manifest,
+                    &manifest.permissions,
+                    &inputs,
+                    Slot::ReviewSections
+                )
+                .is_err()
+        );
+        inputs.scope = Scope::Page;
+        assert!(
+            effect
+                .check_context(&manifest, &[Permission::ReadPortfolio], &inputs, None)
+                .is_ok()
+        );
+        assert!(
+            response
+                .check(
+                    &manifest,
+                    &[Permission::ReadPortfolio],
+                    &inputs,
+                    Slot::ExtensionPage
+                )
+                .is_ok()
+        );
+        // A generic finance grant must not authorize a current portfolio result.
+        assert!(
+            response
+                .check(
+                    &manifest,
+                    &[Permission::ReadFinance],
+                    &inputs,
+                    Slot::ExtensionPage
+                )
+                .is_err()
+        );
+        inputs.scope = Scope::Holding { id: "one".into() };
+        assert!(
+            effect
+                .check_context(&manifest, &manifest.permissions, &inputs, None)
+                .is_err()
+        );
+        inputs.scope = Scope::Tab {
+            tab: crate::PageTab::Assets,
+        };
+        assert!(
+            effect
+                .check_context(&manifest, &manifest.permissions, &inputs, None)
+                .is_ok()
+        );
+        assert!(
+            response
+                .check(
+                    &manifest,
+                    &manifest.permissions,
+                    &inputs,
+                    Slot::ExtensionPage
+                )
+                .is_ok()
+        );
+        // A grant absent from the manifest is never enough.
+        manifest
+            .permissions
+            .retain(|grant| *grant != Permission::ReadPortfolio);
+        assert!(
+            response
+                .check(
+                    &manifest,
+                    &[Permission::ReadPortfolio],
+                    &inputs,
+                    Slot::ExtensionPage
+                )
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn portfolio_navigation_commands_need_read_portfolio_and_current_owner_action() {
+        let mut manifest = manifest();
+        manifest.permissions.push(Permission::ReadPortfolio);
+        let inputs = Inputs {
+            scope: Scope::Page,
+            ..review()
+        };
+        let action = Interaction::Action {
+            id: "open".into(),
+            payload: None,
+        };
+        let response = Interaction::QueryResult {
+            id: "portfolio".into(),
+            query: QueryKind::Portfolio,
+            value: json!({}),
+        };
+        for kind in ["open-account", "open-holding"] {
+            let parse = |id: &str, grants: &[Permission], storage: Option<Value>| {
+                let mut output =
+                    json!({"effect":{"type":"command","command":{"type":kind,"id":id}}});
+                if let Some(storage) = storage {
+                    output["storage"] = storage;
+                }
+                Outputs::parse(&output.to_string(), &manifest, grants, Slot::ExtensionPage)
+            };
+            for invalid in [
+                "",
+                " cash",
+                "cash ",
+                "cash
+",
+                &"x".repeat(181),
+            ] {
+                assert!(parse(invalid, &manifest.permissions, None).is_err());
+            }
+            assert!(parse("资产:银行卡", &[Permission::ReadFinance], None).is_err());
+            assert!(parse("资产:银行卡", &manifest.permissions, Some(json!({}))).is_err());
+            let effect = parse("资产:银行卡", &manifest.permissions, None)
+                .unwrap()
+                .effect
+                .unwrap();
+            assert!(
+                effect
+                    .check_context(&manifest, &manifest.permissions, &inputs, Some(&action))
+                    .is_ok()
+            );
+            assert!(
+                effect
+                    .check_context(&manifest, &manifest.permissions, &inputs, Some(&response))
+                    .is_err()
+            );
+            assert!(
+                effect
+                    .check_context(&manifest, &manifest.permissions, &inputs, None)
+                    .is_err()
+            );
+        }
+    }
+
+    #[test]
+    fn action_payloads_are_bounded_and_resolved_by_stable_button_id() {
+        let manifest = manifest();
+        let payload = json!({"id":"资产:银行卡"});
+        let tree: crate::View = serde_json::from_value(json!({
+            "type":"card","title":"Account",
+            "children":[{"type":"button","label":"Open","action":"open","payload":payload},
+                        {"type":"button","label":"Other","action":"other"}]
+        }))
+        .unwrap();
+        assert!(tree.check().is_ok());
+        assert_eq!(tree.button_payload("open"), Some(Some(&payload)));
+        assert_eq!(tree.button_payload("other"), Some(None));
+        assert_eq!(tree.button_payload("missing"), None);
+        let huge = json!("x".repeat(1023)); // two quote bytes also count
+        let bad: crate::View = serde_json::from_value(json!({
+            "type":"button","label":"Open","action":"open","payload":huge
+        }))
+        .unwrap();
+        assert!(bad.check().is_err());
+        let inputs = Inputs {
+            scope: Scope::Page,
+            ..review()
+        };
+        let event = |payload| Interaction::Action {
+            id: "open".into(),
+            payload: Some(payload),
+        };
+        assert!(
+            event(payload)
+                .check(
+                    &manifest,
+                    &manifest.permissions,
+                    &inputs,
+                    Slot::ExtensionPage
+                )
+                .is_ok()
+        );
+        assert!(
+            event(huge)
+                .check(
+                    &manifest,
+                    &manifest.permissions,
+                    &inputs,
+                    Slot::ExtensionPage
+                )
+                .is_err()
+        );
+        assert!(
+            event(json!("x".repeat(1022)))
+                .check(
+                    &manifest,
+                    &manifest.permissions,
+                    &inputs,
+                    Slot::ExtensionPage
+                )
+                .is_ok()
+        );
+    }
+
+    #[test]
+    fn buttons_have_unique_bounded_ids_and_only_owner_action_slots() {
+        let manifest = manifest();
+        let parse = |view: Value, slot| {
+            Outputs::parse(
+                &json!({"views":[{"slot":slot,"view":view}]}).to_string(),
+                &manifest,
+                &manifest.permissions,
+                slot,
+            )
+        };
+        let button = json!({"type":"button","label":"Run","action":"refresh"});
+        assert!(parse(button.clone(), Slot::ExtensionPage).is_ok());
+        assert!(parse(button.clone(), Slot::RecordDetails).is_err());
+        assert!(
+            parse(
+                json!({"type":"stack","children":[button.clone(),button]}),
+                Slot::ExtensionPage
+            )
+            .is_err()
+        );
+        for invalid in [
+            json!({"type":"button","label":"Run","action":"other/id"}),
+            json!({"type":"button","label":" ","action":"refresh"}),
+            json!({"type":"button","label":"Run","action":"refresh","onclick":"native"}),
+        ] {
+            assert!(parse(invalid, Slot::ExtensionPage).is_err());
+        }
+    }
+
+    #[test]
+    fn sample_tab_claim_must_match_manifest() {
+        let manifest = manifest();
+        let mut source = json!({"manifest":manifest,"script":"function handle(){return {}}","samples":[
+            {"slot":"extension-page","inputs":{"today":"2026-12-06","scope":{"type":"tab","tab":"assets"},"storage":{}},"expected":{}}
+        ]});
+        let parse = |value: &Value| crate::Package::parse(value.to_string().as_bytes());
+        assert!(parse(&source).is_err());
+        source["manifest"]["page_tab"] = json!("review");
+        assert!(parse(&source).is_err());
+        source["manifest"]["page_tab"] = json!("assets");
+        assert!(parse(&source).is_ok());
+        source["manifest"]["slots"] = json!(["review-sections"]);
+        assert!(parse(&source).is_err());
+    }
+}

@@ -443,6 +443,9 @@ fn food_editor_parts(draft: Draft, editing: Editing) -> (View, View, View) {
         .child(
             text(move || match &source {
                 FoodSource::Estimate => s().source_estimate(model.as_deref().unwrap_or("AI")),
+                FoodSource::ExtensionEstimate => {
+                    crate::i18n::catalog::copy("Extension estimate", "扩展估算").to_owned()
+                }
                 FoodSource::Catalog { fdc_id } => s().source_catalog(fdc_id),
                 FoodSource::Manual => s().source_manual.to_owned(),
             })

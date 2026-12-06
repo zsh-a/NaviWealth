@@ -176,6 +176,12 @@ fn source_badge(source: &FoodSource, check: bool) -> AnyElement {
         (FoodSource::Estimate, false) => {
             badge(|| s().badge_estimate, Tone::Neutral, None).into_element()
         }
+        (FoodSource::ExtensionEstimate, false) => badge(
+            || crate::i18n::catalog::copy("Extension estimate", "扩展估算"),
+            Tone::Neutral,
+            None,
+        )
+        .into_element(),
         (FoodSource::Catalog { .. }, false) => badge("USDA", Tone::Neutral, None).into_element(),
         (FoodSource::Manual, false) => {
             badge(|| s().badge_edited, Tone::Neutral, Some(Icon::Pencil)).into_element()

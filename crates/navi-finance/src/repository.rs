@@ -410,6 +410,20 @@ fn validate_entry(entry: &Transaction) -> Result<(), Error> {
     {
         return Err(Error::Invalid("statement identity"));
     }
+    if let Source::Extension { id, version } = &entry.source
+        && (id.is_empty()
+            || id.len() > 40
+            || !id
+                .bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+            || version.is_empty()
+            || version.len() > 40
+            || !version
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'+')))
+    {
+        return Err(Error::Invalid("extension source"));
+    }
     Ok(())
 }
 

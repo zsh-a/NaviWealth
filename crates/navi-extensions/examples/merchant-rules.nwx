@@ -3,14 +3,14 @@
     "id": "merchant-rules",
     "name": "Merchant rules",
     "version": "1.0.0",
-    "api": "1",
+    "api": "2",
     "slots": [],
     "permissions": [
       "enrich-statement"
     ],
     "statement_enricher": true
   },
-  "script": "\"use strict\";\nfunction enrichStatement(input) {\n    if (/^FRESH MARKET(?: #\\d+)?$/i.test(input.row.payee || \"\"))\n        return {\n            suggestions: [\n                {\n                    payee: \"Fresh Market\",\n                    category_hint: \"groceries\",\n                    reason: \"Recognized merchant\",\n                },\n            ],\n        };\n    return { suggestions: [] };\n}\n",
+  "script": "\"use strict\";\nfunction handle(request) {\n    function enrichStatement(input) {\n        if (/^FRESH MARKET(?: #\\d+)?$/i.test(input.row.payee || \"\"))\n            return {\n                suggestions: [\n                    {\n                        payee: \"Fresh Market\",\n                        category_hint: \"groceries\",\n                        reason: \"Recognized merchant\",\n                    },\n                ],\n            };\n        return { suggestions: [] };\n    }\n    switch (request.type) {\n        case \"statement-enrichment\": return enrichStatement(request.input);\n    }\n    throw new Error(\"Unsupported invocation\");\n}\n",
   "samples": [],
   "enrichment_samples": [
     {

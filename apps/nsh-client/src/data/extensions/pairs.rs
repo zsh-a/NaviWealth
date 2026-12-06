@@ -225,7 +225,14 @@ fn collect(
                     to = to.min(last.parse().ok()?);
                 }
                 let kinds = events::package_kinds(&dep.provider);
-                let all = events::events();
+                // A selected nonfinance detail receives named shared kinds,
+                // not the provider's event history. The exact selected event
+                // travels separately through RecordInput with its pair grant.
+                let all = if scope.is_nonfinance_record() {
+                    Vec::new()
+                } else {
+                    events::events()
+                };
                 dep.record_kinds
                     .iter()
                     .map(|id| {
@@ -276,4 +283,260 @@ pub fn dependencies_available(id: &str) -> bool {
     // Detail status reports today's provider readiness; Review-specific facts
     // settle only in their selected period.
     snapshot(ext.manifest(), &Scope::Today).is_some()
+}
+
+#[cfg(test)]
+mod projection_tests {
+    use super::*;
+    use crate::data::{db, ext_inputs};
+    use navi_extensions::{EventValue, Package, RecordInput, RecordKind, StoredEvent, ValueSpec};
+    use nsh_engine::{EngineConfig, Root};
+    use nsh_testing::Headless;
+    use std::rc::Rc;
+
+    #[component]
+    fn SelectedEventProbe() -> impl IntoElement {
+        db::open().unwrap();
+        let provider = Package::parse(br#"{
+            "manifest":{"id":"provider","name":"Provider","version":"1","api":"2","slots":["record-details"],
+                "permissions":["write-events"],"owner_defined_kinds":true,"inputs":{"events_days":1},
+                "record_kinds":[{"id":"water","name":"Current water","value":{"type":"quantity","unit":"cups","step":1}}]},
+            "script":"function handle(){return {}}"}"#).unwrap();
+        let reader = Package::parse(br#"{
+            "manifest":{"id":"reader","name":"Reader","version":"1","api":"2","slots":["record-details"],
+                "permissions":["write-events","read-finance"],"inputs":{"events_days":1,"transactions_days":1},
+                "record_kinds":[{"id":"other","name":"Other","value":{"type":"occurrence"}}],
+                "dependencies":[{"provider":"provider","record_kinds":["water"],"events_days":1}]},
+            "script":"function handle(){return {}}"}"#).unwrap();
+        let extension = |package: Package| super::super::Extension {
+            granted: package.manifest.permissions.clone(),
+            package: Rc::new(package),
+            enabled: true,
+            ready: true,
+            check_failed: false,
+        };
+        super::super::registry().set(super::super::Registry(vec![
+            extension(provider.clone()),
+            extension(reader.clone()),
+        ]));
+        let today = clock::today();
+        let old_kind = RecordKind {
+            id: "water".into(),
+            name: "Original water".into(),
+            value: ValueSpec::Quantity {
+                unit: "cups".into(),
+                step: 1,
+            },
+            pinned: true,
+        };
+        let other_kind = RecordKind {
+            id: "other".into(),
+            name: "Other".into(),
+            value: ValueSpec::Occurrence,
+            pinned: true,
+        };
+        let custom = RecordKind {
+            id: "owner-111111111111111111111111".into(),
+            name: "Owner kind".into(),
+            value: ValueSpec::Occurrence,
+            pinned: false,
+        };
+        let first = "1".repeat(32);
+        let second = "2".repeat(32);
+        let old = "3".repeat(32);
+        let future = "4".repeat(32);
+        let custom_id = "5".repeat(32);
+        let own = "6".repeat(32);
+        let dep = reader.manifest.dependencies[0].clone();
+        with_db(|c| {
+            store_decisions(c, "reader", &[(dep.clone(), true)])?;
+            c.execute(
+                "INSERT INTO ext_event_kinds VALUES('provider',?1,?2)",
+                params![
+                    custom.id,
+                    serde_json::to_string(&navi_extensions::OwnerKind {
+                        kind: custom.clone(),
+                        archived: false,
+                        custom: true
+                    })
+                    .unwrap()
+                ],
+            )?;
+            for (id, owner, day, kind, value) in [
+                (
+                    &first,
+                    "provider",
+                    today,
+                    &old_kind,
+                    EventValue::Quantity(2),
+                ),
+                (
+                    &second,
+                    "provider",
+                    today,
+                    &old_kind,
+                    EventValue::Quantity(4),
+                ),
+                (
+                    &old,
+                    "provider",
+                    today.plus_days(-1),
+                    &old_kind,
+                    EventValue::Quantity(3),
+                ),
+                (
+                    &future,
+                    "provider",
+                    today.plus_days(1),
+                    &old_kind,
+                    EventValue::Quantity(1),
+                ),
+                (
+                    &custom_id,
+                    "provider",
+                    today,
+                    &custom,
+                    EventValue::Occurrence,
+                ),
+                (&own, "reader", today, &other_kind, EventValue::Occurrence),
+            ] {
+                let event = StoredEvent {
+                    id: id.clone(),
+                    extension_id: owner.into(),
+                    extension_name: owner.into(),
+                    kind: kind.clone(),
+                    day: day.to_string(),
+                    at_ms: 1000,
+                    value,
+                };
+                c.execute(
+                    "INSERT INTO ext_events VALUES(?1,?2,?3)",
+                    params![id, owner, serde_json::to_string(&event).unwrap()],
+                )?;
+            }
+            Ok(())
+        })
+        .unwrap();
+        events::load().unwrap();
+        let own_scope = |id: &str| Scope::Event {
+            owner: "provider".into(),
+            id: id.into(),
+        };
+        let scoped = own_scope(&first);
+        let all = snapshot(&reader.manifest, &Scope::Today).unwrap();
+        assert_eq!(all[0].records[0].events.len(), 2);
+        let series = snapshot(&reader.manifest, &scoped).unwrap();
+        assert_eq!(series[0].records[0].kind.name, "Current water");
+        assert!(series[0].records[0].events.is_empty());
+        for scope in [
+            Scope::Meal { id: "meal".into() },
+            Scope::Body {
+                day: today.to_string(),
+            },
+            Scope::Garmin {
+                day: today.to_string(),
+            },
+        ] {
+            assert!(
+                snapshot(&reader.manifest, &scope).unwrap()[0].records[0]
+                    .events
+                    .is_empty()
+            );
+        }
+        let selected = ext_inputs::build(
+            &reader.manifest,
+            &reader.manifest.permissions,
+            scoped.clone(),
+        );
+        assert!(
+            selected.events.is_none()
+                && selected.transactions.is_none()
+                && selected.health.is_none()
+        );
+        let Some(RecordInput::Event {
+            id,
+            owner,
+            day,
+            kind,
+            value,
+            ..
+        }) = selected.record
+        else {
+            panic!("missing selected event")
+        };
+        assert_eq!(id, first);
+        assert_eq!(owner, "provider");
+        assert_eq!(day, today.to_string());
+        assert_eq!(
+            kind, old_kind,
+            "use the immutable stored label, not renamed definition"
+        );
+        assert_eq!(value, EventValue::Quantity(2));
+        // A pair's one-day declaration means today only; the owner's own
+        // legacy event read window includes yesterday.
+        for id in [&old, &future, &custom_id] {
+            assert!(
+                ext_inputs::build(
+                    &reader.manifest,
+                    &reader.manifest.permissions,
+                    own_scope(id)
+                )
+                .record
+                .is_none()
+            );
+        }
+        assert!(
+            ext_inputs::build(&provider.manifest, &[], own_scope(&old))
+                .record
+                .is_some()
+        );
+        assert!(
+            ext_inputs::build(&provider.manifest, &[], own_scope(&custom_id))
+                .record
+                .is_some()
+        );
+        assert!(
+            ext_inputs::build(&provider.manifest, &[], own_scope(&future))
+                .record
+                .is_none()
+        );
+        assert!(
+            ext_inputs::build(
+                &reader.manifest,
+                &reader.manifest.permissions,
+                Scope::Event {
+                    owner: "reader".into(),
+                    id: first.clone()
+                }
+            )
+            .record
+            .is_none()
+        );
+
+        set_pair_granted("reader", &dep, false).unwrap();
+        assert!(snapshot(&reader.manifest, &scoped).is_none());
+        assert!(
+            ext_inputs::build(
+                &reader.manifest,
+                &reader.manifest.permissions,
+                scoped.clone()
+            )
+            .record
+            .is_none()
+        );
+        set_pair_granted("reader", &dep, true).unwrap();
+        super::super::registry().update(|r| r.0[0].enabled = false);
+        assert!(
+            ext_inputs::build(&reader.manifest, &reader.manifest.permissions, scoped)
+                .record
+                .is_none()
+        );
+        text("Selected event projection checked")
+    }
+
+    #[test]
+    fn selected_event_has_exact_pair_scope_and_immutable_kind() {
+        let mut app = Headless::start(EngineConfig::new(Root::of::<SelectedEventProbe>())).unwrap();
+        app.wait_for("Selected event projection checked").unwrap();
+    }
 }

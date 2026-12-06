@@ -57,6 +57,9 @@ pub(super) fn body(
         Source::Recognition { model, .. } => {
             format!("{} · {model}", copy("AI recognition", "AI 识别"))
         }
+        Source::Extension { id, version } => {
+            format!("{} · {id} v{version}", copy("Extension", "扩展"))
+        }
         Source::BalanceCheck | Source::Investment { .. } => {
             unreachable!("special records have their own detail")
         }
@@ -154,7 +157,7 @@ pub(super) fn body(
             )
         }))
         .child(detail_kit::group(copy("Details", "详情"), divided(facts)))
-        .children(record_extensions(entry.id.clone()))
+        .children(record_extensions(entry.id.clone(), open, panel))
         .child((!related.is_empty()).then(|| {
             detail_kit::group(
                 copy("Around the same time", "同一时间"),
@@ -243,16 +246,26 @@ fn divided(rows: Vec<AnyElement>) -> impl IntoElement {
     )
 }
 
-fn record_extensions(id: String) -> Option<AnyElement> {
+fn record_extensions(
+    id: String,
+    open: Signal<Option<String>>,
+    panel: Signal<Panel>,
+) -> Option<AnyElement> {
     #[cfg(feature = "extensions")]
-    return Some(crate::ui::ext_view::mounted_slot(
-        navi_extensions::Slot::RecordDetails,
-        move || navi_extensions::Scope::Record { id: id.clone() },
-        None,
+    return Some(crate::ui::ext_view::record_slot(
+        navi_extensions::Scope::Record { id: id.clone() },
+        move || {
+            open.try_get()
+                .is_some_and(|selected| selected.as_ref() == Some(&id))
+                && panel.try_get() == Some(Panel::Detail)
+                && crate::data::finance::transactions_snapshot()
+                    .iter()
+                    .any(|t| t.id == id)
+        },
     ));
     #[cfg(not(feature = "extensions"))]
     {
-        let _ = id;
+        let _ = (id, open, panel);
         None
     }
 }

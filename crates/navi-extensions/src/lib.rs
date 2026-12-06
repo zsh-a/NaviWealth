@@ -7,11 +7,13 @@
 //! receive a handle to app data and never write business data.
 
 mod actions;
+mod effects;
 #[cfg(feature = "runtime")]
 mod engine;
 #[cfg(feature = "runtime")]
 mod error;
 pub mod examples;
+mod health;
 #[cfg(feature = "runtime")]
 mod host;
 pub mod importer;
@@ -28,10 +30,15 @@ pub use actions::{
     HookOutput, HookSample, HookSuggestion, MAX_HOOK_BATCH_BYTES, MAX_HOOK_BATCHES, StorageChange,
     StoredHookBatch, ToolOutput, ToolSample, ToolSpec, valid_hook_receipt,
 };
+pub use effects::{Command, Effect, Interaction, Query, QueryKind};
 #[cfg(feature = "runtime")]
 pub use engine::Limits;
 #[cfg(feature = "runtime")]
 pub use error::ExtError;
+pub use health::{
+    BodyDay, GarminDayInput, HealthInput, HealthRecordKind, HealthRecordSpec, HealthSeriesKind,
+    HealthSpec, MealFoodInput, NutritionDay, RecordInput, WeightDay,
+};
 #[cfg(feature = "runtime")]
 pub use host::{Activation, CheckedPackage, Host};
 pub use importer::{
@@ -43,7 +50,7 @@ pub use io::{
     SharedKind, SlotView, Suggestion, Txn,
 };
 pub use manifest::{
-    API_VERSION, Dependency, InputSpec, Manifest, ManifestError, Permission,
+    API_VERSION, Dependency, DraftKind, InputSpec, Manifest, ManifestError, PageTab, Permission,
     check_dependency_graph, valid_extension_id,
 };
 pub use package::{MAX_PACKAGE_BYTES, Package, Sample};

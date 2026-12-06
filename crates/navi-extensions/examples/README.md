@@ -18,6 +18,44 @@ The five valid rows total CNY 806.40 spending and CNY 12,003.12 income. With a n
 
 The package's contract samples use two synthetic cups, giving 190 mg; no install preview reads the phone's events or writes its settings. The declared shared-kind unit is `杯` with step 1. Incompatible kinds and counts outside the estimate range are reported instead of inventing a total.
 
+## Spending and budget example
+
+`budget-spending.nwx` is the built-in **消费与预算** feature. Its full page
+requests net CNY expense postings for the current month or last seven
+calendar days, then displays the exact host total
+and the largest ten categories with the full category count. Period taps
+retain the selection, while every opening requests fresh ledger data.
+Refunds retain their signed values; currency strings never pass through a
+floating-point conversion. The extension is also a selectable Review provider.
+
+After granting `propose-records` for the declared `budget` kind, the owner sets a proposed amount with a native
+stepper and taps 预览月预算草稿. The host prepares an ordinary budget draft;
+this private amount is not the current ledger budget. The business change
+still depends on explicit confirmation. Initial request, button and response
+sample contracts exercise the interactive protocol without live device data.
+
+## Portfolio example
+
+`asset-overview.nwx` is the built-in **资产概览** feature, separately granted
+`read-portfolio`. Its complete CNY portfolio totals come from the native
+valuation service; missing exchange rates explicitly exclude the affected
+currencies from those totals, and cost-based holding values are labeled.
+Accounts and holdings retain their native currencies, with up to eight of
+each shown alongside the full count. Tapping a visible account or holding
+opens its native detail through a host-validated button identity and payload.
+The extension stores no portfolio data and is a selectable Assets provider.
+
+## Health observation example
+
+`health-overview.nwx` is an installable **健康记录** extension. Its full page
+requests seven or thirty days of measured weight and nutrition series. The
+weight chart leaves unmeasured dates as gaps; nutrition shows logged days,
+never zero values for missing days. The owner may separately grant
+`propose-records` for the declared `weight` kind. Enter and save a measured
+weight (in kilograms), then tap 预览体重草稿; the ordinary capture editor
+owns the final confirmation. Granting health reads alone does not enable any
+record proposal.
+
 ## Native private settings
 
 A package declares a control in a `settings` or `extension-page` view, for example:
@@ -44,4 +82,9 @@ The native host owns the interaction. A control edits one unique, safe private s
 | `date` | Civil date string | `min`, `max` (`YYYY-MM-DD`, between 1900 and 2100) |
 | `text` | Single-line string | `max_chars` (1–160), optional `allow_empty` |
 
-Settings and dedicated extension pages accept only the currently mounted descriptor. Changing (or revoking) the package or its input grant, navigating away, or a newer storage value makes an old action invalid. There are no script callbacks, arbitrary buttons, cross-namespace writes or business record writes in these controls.
+Settings and extension pages accept only the currently mounted descriptor.
+Changing (or revoking) the package or its input grant, navigating away, or a
+newer storage value makes an old action invalid. There are no script
+callbacks, cross-namespace writes or business record writes in these controls.
+Separate `button` nodes dispatch accepted action identities to the script;
+host requests and drafts are checked independently.

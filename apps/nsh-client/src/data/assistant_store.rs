@@ -740,7 +740,7 @@ fn validate_session(session: &Session) -> Result<(), String> {
                         text.trim().is_empty() || text.len() > 4_000
                     }
                     PendingKind::Records { proposal } => {
-                        crate::domain::assistant_proposal::parse(proposal).is_err()
+                        crate::domain::record_proposal::parse(proposal).is_err()
                     }
                     PendingKind::Extension { proposal } => proposal.check().is_err(),
                 }
@@ -1084,6 +1084,9 @@ fn linked_drafts(connection: &Connection) -> Result<Vec<Draft>, String> {
             || draft.correction.chars().count() > MAX_INPUT
             || draft.question.len() > MAX_TEXT_BYTES
             || draft.model.len() > 2048
+            || draft.extension_origin.as_ref().is_some_and(|origin| {
+                !origin.check() || !draft.model.is_empty() || draft.legacy_meal.is_some()
+            })
             || !valid_images(&draft.attachments)
             || !valid_images(&draft.image_names())
             || !valid_records(&draft.records, false)

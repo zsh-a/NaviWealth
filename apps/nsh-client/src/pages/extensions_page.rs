@@ -52,10 +52,21 @@ mod enabled {
             toggle::bound_switch,
         },
     };
-    use navi_extensions::{Dependency, Limits, Manifest, Permission, Slot, ValueSpec};
+    use navi_extensions::{
+        Dependency, DraftKind, HealthRecordKind, HealthSeriesKind, Limits, Manifest, Permission,
+        Slot, ValueSpec,
+    };
 
     pub(crate) fn permission_label(p: Permission) -> &'static str {
         match p {
+            Permission::ReadPortfolio => copy(
+                "Read current portfolio (account balances and holdings)",
+                "读取当前资产（账户余额与持仓）",
+            ),
+            Permission::ProposeRecords => copy(
+                "Prepare record drafts (confirmation required)",
+                "发起记录草稿（须你确认）",
+            ),
             Permission::ReadFinance => copy(
                 "Read CNY transactions (recent days only)",
                 "读取人民币交易（仅近期）",
@@ -65,6 +76,10 @@ mod enabled {
                 "为回顾解读提供数字",
             ),
             Permission::ReadHealth => copy("Read health summary", "读取健康摘要"),
+            Permission::ReadHealthSeries => copy("Read recent health series", "读取近期健康序列"),
+            Permission::ReadHealthRecords => {
+                copy("Read selected health record", "读取当前健康记录")
+            }
             Permission::ReadHoldings => copy("Read selected holding position", "读取当前持仓详情"),
             Permission::ImportHook => {
                 copy("Check committed statement imports", "检查已确认的账单导入")
@@ -91,6 +106,80 @@ mod enabled {
             ),
         }
     }
+    fn draft_kind_label(kind: DraftKind) -> &'static str {
+        match kind {
+            DraftKind::Money => copy("Transactions", "收支交易"),
+            DraftKind::Meal => copy("Meals", "餐食"),
+            DraftKind::Weight => copy("Weight", "体重"),
+            DraftKind::Trade => copy("Investment trades", "投资交易"),
+            DraftKind::Balance => copy("Balance checks", "余额核对"),
+            DraftKind::Price => copy("Prices", "价格"),
+            DraftKind::Note => copy("Review notes", "回顾笔记"),
+            DraftKind::Account => copy("New accounts", "新建账户"),
+            DraftKind::Budget => copy("Monthly budget", "月度预算"),
+        }
+    }
+    /// Disclose the actual requested window and categories, not just the grant name.
+    pub(crate) fn permission_description(manifest: &Manifest, p: Permission) -> String {
+        if p == Permission::ProposeRecords {
+            return format!(
+                "{}\n{}",
+                permission_label(p),
+                manifest
+                    .draft_kinds
+                    .iter()
+                    .copied()
+                    .map(draft_kind_label)
+                    .collect::<Vec<_>>()
+                    .join(" · ")
+            );
+        }
+        let scope = match p {
+            Permission::ReadHealthSeries => manifest.inputs.health.as_ref().map(|spec| {
+                (
+                    spec.days,
+                    spec.series
+                        .iter()
+                        .map(|kind| match kind {
+                            HealthSeriesKind::Nutrition => copy("Nutrition totals", "营养汇总"),
+                            HealthSeriesKind::Weight => copy("Weight", "体重"),
+                            HealthSeriesKind::Body => copy("Body composition", "身体成分"),
+                            HealthSeriesKind::Garmin => {
+                                copy("Garmin daily summaries", "Garmin 每日摘要")
+                            }
+                        })
+                        .collect::<Vec<_>>(),
+                )
+            }),
+            Permission::ReadHealthRecords => manifest.inputs.health_records.as_ref().map(|spec| {
+                (
+                    spec.days,
+                    spec.kinds
+                        .iter()
+                        .map(|kind| match kind {
+                            HealthRecordKind::Meal => copy("Saved meal", "已保存餐食"),
+                            HealthRecordKind::Body => {
+                                copy("Saved body measurement", "已保存身体记录")
+                            }
+                            HealthRecordKind::Garmin => {
+                                copy("Saved Garmin daily record", "已保存 Garmin 日记录")
+                            }
+                        })
+                        .collect::<Vec<_>>(),
+                )
+            }),
+            _ => None,
+        };
+        let label = permission_label(p);
+        match scope {
+            Some((days, kinds)) => format!(
+                "{label}\n{days} {} · {}",
+                copy("calendar days", "个自然日"),
+                kinds.join(" · ")
+            ),
+            None => label.to_owned(),
+        }
+    }
     pub(crate) fn slot_label(s: Slot) -> &'static str {
         match s {
             Slot::TodayCards => copy("Today cards", "今日卡片"),
@@ -103,12 +192,54 @@ mod enabled {
             Slot::ExtensionPage => copy("Extension page", "扩展页面"),
         }
     }
+    pub(crate) fn tab_label(tab: navi_extensions::PageTab) -> &'static str {
+        use navi_extensions::PageTab;
+        match tab {
+            PageTab::Today => copy("Today", "今日"),
+            PageTab::Records => copy("Records", "记录"),
+            PageTab::Assets => copy("Assets", "资产"),
+            PageTab::Review => copy("Review", "回顾"),
+        }
+    }
+    fn tab_choice(
+        tab: navi_extensions::PageTab,
+        id: String,
+        error: Signal<Option<String>>,
+    ) -> AnyElement {
+        use extensions::tab_provider;
+        let chosen = tab_provider::selected(tab).as_deref() == Some(&id);
+        let title = if chosen {
+            copy("Restore default page", "恢复默认页面").to_owned()
+        } else {
+            format!(
+                "{} · {}",
+                copy("Use as main page", "设为主页"),
+                tab_label(tab)
+            )
+        };
+        Btn::secondary()
+            .label(move || title.clone().into())
+            .on_press(move || {
+                let next =
+                    (tab_provider::selected(tab).as_deref() != Some(&id)).then_some(id.as_str());
+                if let Err(problem) = tab_provider::choose(tab, next) {
+                    error.set(Some(problem));
+                }
+            })
+            .into_element()
+    }
     fn mounts(manifest: &Manifest, effective_pins: Option<usize>) -> Vec<(String, String)> {
         let mut rows: Vec<_> = manifest
             .slots
             .iter()
             .map(|s| (slot_label(*s).into(), copy("Declared", "已声明").into()))
             .collect();
+        if let Some(tab) = manifest.page_tab {
+            rows.push((
+                copy("Main page provider", "主页提供方").into(),
+                tab_label(tab).into(),
+            ));
+        }
         if let Some(importer) = &manifest.importer {
             rows.push((
                 copy("Statement importer", "账单导入器").into(),
@@ -479,21 +610,26 @@ mod enabled {
             })))
     }
 
-    fn permission_choices(added: Vec<Permission>, selected: Signal<Vec<Permission>>) -> AnyElement {
+    fn permission_choices(
+        manifest: &Manifest,
+        added: Vec<Permission>,
+        selected: Signal<Vec<Permission>>,
+    ) -> AnyElement {
         detail_kit::group(
             copy("New permissions", "新增权限"),
             view()
                 .gap_2()
                 .child(
                     text(copy(
-                        "Turn on only the capabilities you want to grant. They are off by default.",
-                        "只开启你愿意授予的新权限，默认关闭。",
+                        "New or expanded access is off by default. Turn on only the scope you want to grant.",
+                        "新增或扩大的访问范围默认关闭，只开启你愿意授予的范围。",
                     ))
                     .typo(Type::Subhead)
                     .text_color(color::MUTED)
                     .py_2(),
                 )
                 .children(added.into_iter().map(move |p| {
+                    let description = permission_description(manifest, p);
                     view()
                         .child(hairline(0.0))
                         .child(bound_switch(
@@ -506,7 +642,7 @@ mod enabled {
                                     }
                                 })
                             },
-                            move || permission_label(p).into(),
+                            move || description.clone().into(),
                         ))
                         .children((p == Permission::AssistantTools).then(assistant_tool_disclosure))
                 })),
@@ -517,6 +653,7 @@ mod enabled {
         text(copy("Read-only tool results and granted Today published facts can go to your configured model during the conversation you requested.","在你请求的对话中，只读工具结果及获准公开的今日事实可能发送给你配置的模型。")).typo(Type::Subhead).text_color(color::MUTED)
     }
     fn permission_review(p: &Prepared, selected: Signal<Vec<Permission>>) -> AnyElement {
+        let manifest = &p.package().manifest;
         if p.mode() == ReviewMode::Install {
             let (base, optional): (Vec<_>, Vec<_>) = p
                 .added_permissions()
@@ -534,7 +671,10 @@ mod enabled {
                         )])
                         .collect(),
                 ))
-                .children((!optional.is_empty()).then(|| permission_choices(optional, selected)))
+                .children(
+                    (!optional.is_empty())
+                        .then(|| permission_choices(manifest, optional, selected)),
+                )
                 .into_element();
         }
         let retained = p.retained_permissions();
@@ -549,7 +689,7 @@ mod enabled {
                         .into_iter()
                         .map(|(p, on)| {
                             (
-                                permission_label(p).into(),
+                                permission_description(manifest, p),
                                 if on {
                                     copy("Keep allowed", "继续允许").into()
                                 } else {
@@ -574,7 +714,7 @@ mod enabled {
                         .collect(),
                 )
             }))
-            .children((!added.is_empty()).then(|| permission_choices(added, selected)))
+            .children((!added.is_empty()).then(|| permission_choices(manifest, added, selected)))
             .into_element()
     }
 
@@ -628,8 +768,8 @@ mod enabled {
                 })))))
             .into_element()
     }
-    fn pair_section(id: &str, error: Signal<Option<String>>) -> Option<AnyElement> {
-        let rows = extensions::outgoing_pairs(id)
+    fn pair_rows(id: &str) -> Vec<(bool, extensions::PairDecision)> {
+        extensions::outgoing_pairs(id)
             .into_iter()
             .map(|pair| (false, pair))
             .chain(
@@ -637,7 +777,12 @@ mod enabled {
                     .into_iter()
                     .map(|pair| (true, pair)),
             )
-            .collect::<Vec<_>>();
+            .collect()
+    }
+    fn pair_section(
+        rows: Vec<(bool, extensions::PairDecision)>,
+        error: Signal<Option<String>>,
+    ) -> Option<AnyElement> {
         if rows.is_empty() {
             return None;
         }
@@ -893,6 +1038,7 @@ mod enabled {
             .map(|p| {
                 let read_id = id.clone();
                 let write_id = id.clone();
+                let description = permission_description(manifest, p);
                 view()
                     .child(hairline(0.0))
                     .child(bound_switch(
@@ -902,49 +1048,37 @@ mod enabled {
                                 error.set(Some(e));
                             }
                         },
-                        move || permission_label(p).into(),
+                        move || description.clone().into(),
                     ))
                     .children((p == Permission::AssistantTools).then(assistant_tool_disclosure))
             })
             .collect::<Vec<_>>();
-        let today = clock::today();
-        let fact_rows = extensions::facts()
-            .into_iter()
-            .chain(extensions::event_facts(today.plus_days(-6), today, true))
-            .filter(|(x, _, _)| x == &id)
-            .map(|(_, _, fact)| (fact.label, copy("Review may cite", "回顾解读可引用").into()))
-            .collect::<Vec<_>>();
-        let audits = extensions::recent(&id)
-            .into_iter()
-            .map(|(ms, event)| {
-                (
-                    audit_label(&event).into(),
-                    format!("{} {}", clock::day_of(ms), clock::time_label(ms)),
-                )
-            })
-            .collect::<Vec<_>>();
-        let count = extensions::record_count(&id);
-        let mut data_rows = vec![(
-            copy("Private storage", "自有数据空间").into(),
-            format!("{} B", extensions::storage_bytes(&id)),
-        )];
-        if count > 0 || !manifest.record_kinds.is_empty() || manifest.owner_defined_kinds {
-            data_rows.push((copy("Event records", "事件记录").into(), count.to_string()));
-        }
-        data_rows.push((
-            copy("Encrypted backup", "加密备份").into(),
-            copy("Included", "已包含").into(),
-        ));
+        // Keep the active extension UI mounted while query/action activity,
+        // facts and audit history update; only those small sections refresh.
+        let status_extension = ext.clone();
+        let status_id = id.clone();
+        let open_id = id.clone();
+        let can_open_page = ext.ready && manifest.slots.contains(&Slot::ExtensionPage);
+        let pair_id = id.clone();
+        let pairs = computed(move || pair_rows(&pair_id));
+        let facts_id = id.clone();
+        let audits_id = id.clone();
+        let data_id = id.clone();
+        let has_kinds = !manifest.record_kinds.is_empty() || manifest.owner_defined_kinds;
         view().gap_4().child(detail_kit::identity(Icon::Chip, manifest.name.clone(), format!("v{} · {}", manifest.version, copy("Local package", "本地扩展"))))
-            .child(text(status(&ext)).typo(Type::Title).text_color(if ext.ready && extensions::dependencies_available(&id) { color::POSITIVE } else if ext.check_failed { color::DANGER } else { color::INK }))
+            .child(dynamic(move || text(status(&status_extension)).typo(Type::Title).text_color(if status_extension.ready && extensions::dependencies_available(&status_id) { color::POSITIVE } else if status_extension.check_failed { color::DANGER } else { color::INK })))
             .child(view().flex_row().flex_wrap().gap_2()
                 .child(Btn::secondary().icon(if enabled { Icon::Close } else { Icon::Check }).label(move || if enabled { copy("Disable", "停用").into() } else { copy("Enable", "启用").into() }).busy(move || busy.get()).on_press(move || set_enabled(toggle_id.clone(), !enabled, busy, error)))
                 .child(Btn::secondary().icon(Icon::Archive).label(|| copy("Update from file", "从文件更新").into()).disabled(move || busy.get()).on_press(move || ui.pick(Some(update_id.clone())))))
             .child(Btn::tonal().icon(Icon::Conversation).label(||copy("Edit with AI","用 AI 修改").into()).on_press(move||crate::pages::assistant::ask(&format!("{} {ai_id} v{ai_version}. ",copy("Revise extension", "修改扩展")))))
-            .children((ext.ready && extensions::dependencies_available(&id) && manifest.slots.contains(&Slot::ExtensionPage)).then(||{let page_id=id.clone();Btn::tonal().label(||copy("Open extension page","打开扩展页面").into()).on_press(move||nav::push(Route::ExtensionPage(page_id.clone())))}))
-            .children(extensions::bundled_update(&id).map(|version| view().gap_2()
-                .child(text(format!("{} · v{version}", copy("Built-in update available", "有内置更新"))).typo(Type::Subhead).text_color(color::MUTED))
-                .child(Btn::tonal().label(|| copy("Review built-in update", "审查内置更新").into()).busy(move || busy.get()).on_press(move || ui.bundled(bundled_id.clone())))))
+            .child(dynamic(move || view().children((can_open_page && extensions::dependencies_available(&open_id)).then(|| { let page_id=open_id.clone(); Btn::tonal().label(||copy("Open extension page","打开扩展页面").into()).on_press(move||nav::push(Route::ExtensionPage(page_id.clone()))) }))))
+            .children(manifest.page_tab.map(|tab| tab_choice(tab, id.clone(), error)))
+            .child(dynamic(move || view().children(extensions::bundled_update(&bundled_id).map(|version| {
+                let bundled_id = bundled_id.clone();
+                view().gap_2()
+                    .child(text(format!("{} · v{version}", copy("Built-in update available", "有内置更新"))).typo(Type::Subhead).text_color(color::MUTED))
+                    .child(Btn::tonal().label(|| copy("Review built-in update", "审查内置更新").into()).busy(move || busy.get()).on_press(move || ui.bundled(bundled_id.clone())))
+            }))))
             .child(detail_kit::facts(copy("Mounts", "挂载位置"), mounts(manifest, Some(pinned))))
             .children((!current_kind_rows.is_empty()).then(|| detail_kit::facts(copy("Record kinds", "记录类型"), current_kind_rows)))
             .children(manifest.owner_defined_kinds.then(|| Btn::secondary()
@@ -952,14 +1086,35 @@ mod enabled {
                 .disabled(move || busy.get() || !extensions::can_manage_kinds(&manage_id))
                 .on_press({ let id = id.clone(); move || crate::ui::ext_view::manage_event_kinds(id.clone()) })))
             .child(detail_kit::group(copy("Permissions", "权限"), view().child(view().min_h(px(52.0)).flex_row().justify_between().items_center().child(text(copy("Private storage", "自有数据空间")).typo(Type::Body).text_color(color::INK)).child(text(copy("Always on", "始终开启")).typo(Type::Subhead).text_color(color::MUTED))).children(permissions)))
-            .children(pair_section(&id,error))
-            .children((!fact_rows.is_empty()).then(|| detail_kit::facts(copy("Published facts", "公开的事实"), fact_rows)))
+            .child(dynamic(move || view().children(pair_section(pairs.get(), error))))
+            .child(dynamic(move || {
+                let today = clock::today();
+                let rows = extensions::facts().into_iter()
+                    .chain(extensions::event_facts(today.plus_days(-6), today, true))
+                    .filter(|(x, _, _)| x == &facts_id)
+                    .map(|(_, _, fact)| (fact.label, copy("Review may cite", "回顾解读可引用").into()))
+                    .collect::<Vec<_>>();
+                view().children((!rows.is_empty()).then(|| detail_kit::facts(copy("Published facts", "公开的事实"), rows)))
+            }))
             .child(detail_kit::facts(copy("Compatibility and tests", "兼容与测试"), vec![(copy("Host API", "宿主 API").into(), format!("v{}", manifest.api)), (copy("Contract check", "契约检查").into(), if ext.check_failed { copy("Failed", "未通过").into() } else if ext.ready { copy("Passed", "通过").into() } else { copy("Checked on enabling", "启用时检查").into() })]))
             .children((!manifest.slots.is_empty() || manifest.importer.is_some() || manifest.import_committed || manifest.statement_enricher || !manifest.tools.is_empty()).then(|| detail_kit::facts(copy("Budget", "预算"), vec![(copy("Time per call", "单次运行时间").into(), format!("{} ms", limits.run_budget.as_millis())), (copy("Memory", "内存").into(), format!("{} MB", limits.memory_bytes / (1024 * 1024)))])))
             .children(manifest.slots.contains(&Slot::Settings).then(||crate::ui::ext_view::mounted_slot(Slot::Settings,||navi_extensions::Scope::Settings,Some(id.clone()))))
-            .child(version_history(version_id, ui))
-            .children((!audits.is_empty()).then(|| detail_kit::facts(copy("Recent activity", "最近调用"), audits)))
-            .child(detail_kit::facts(copy("Data", "数据"), data_rows))
+            .child(dynamic(move || version_history(version_id.clone(), ui)))
+            .child(dynamic(move || {
+                let audits = extensions::recent(&audits_id).into_iter().map(|(ms,event)| (
+                    audit_label(&event).into(), format!("{} {}", clock::day_of(ms), clock::time_label(ms)),
+                )).collect::<Vec<_>>();
+                view().children((!audits.is_empty()).then(|| detail_kit::facts(copy("Recent activity", "最近调用"), audits)))
+            }))
+            .child(dynamic(move || {
+                let count = extensions::record_count(&data_id);
+                let mut rows = vec![(copy("Private storage", "自有数据空间").into(), format!("{} B", extensions::storage_bytes(&data_id)))];
+                if count > 0 || has_kinds {
+                    rows.push((copy("Event records", "事件记录").into(), count.to_string()));
+                }
+                rows.push((copy("Encrypted backup", "加密备份").into(), copy("Included", "已包含").into()));
+                detail_kit::facts(copy("Data", "数据"), rows)
+            }))
             .child(crate::pages::extension_export::action(id.clone(), busy, error, export_status))
             .child(Btn::new(Variant::Danger).label(|| copy("Uninstall extension", "卸载扩展").into()).disabled(move || busy.get()).on_press(move || {
                 let id = uninstall_id.clone();
@@ -1038,6 +1193,9 @@ mod enabled {
             "contract-passed" => copy("Contract check passed", "契约检查通过"),
             "contract-failed" => copy("Contract check failed", "契约检查未通过"),
             "ran" => copy("Foreground run", "前台运行"),
+            "action-ran" => copy("Owner action completed", "已完成你的操作"),
+            "effect-failed" => copy("Host request failed", "宿主请求失败"),
+            "effect-limit" => copy("Host request limit reached", "已达宿主请求上限"),
             "run-failed" | "storage-failed" => copy("Run failed", "运行失败"),
             "runtime-disabled" => copy("Disabled after failures", "连续失败后停用"),
             "enabled" => copy("Enabled", "已启用"),
@@ -1209,4 +1367,4 @@ pub use enabled::{
     content_page as extension_content_page, detail_page as extension_detail_page,
     management_page as extensions_page, proposal_page as extension_proposal_page,
 };
-pub(crate) use enabled::{permission_label, slot_label};
+pub(crate) use enabled::{permission_description, slot_label, tab_label};

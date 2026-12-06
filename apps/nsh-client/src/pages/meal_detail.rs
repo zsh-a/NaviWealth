@@ -58,7 +58,7 @@ pub(crate) fn host() -> impl IntoElement {
                 close,
                 || false,
                 header,
-                body(meal.clone(), close),
+                body(meal.clone(), close, active),
                 actions(meal.id, close),
             )
             .into_element()
@@ -66,7 +66,7 @@ pub(crate) fn host() -> impl IntoElement {
     )
 }
 
-fn body(meal: Meal, close: impl Fn() + Copy + 'static) -> impl IntoElement {
+fn body(meal: Meal, close: impl Fn() + Copy + 'static, active: Signal<Active>) -> impl IntoElement {
     let photo = meal.photo.clone();
     if let Some(name) = &photo {
         spawn(photos::load(vec![name.clone()]));
@@ -74,7 +74,14 @@ fn body(meal: Meal, close: impl Fn() + Copy + 'static) -> impl IntoElement {
     let id = meal.id.clone();
     let liked = stored(id.clone());
     let total = meal.total();
-    let source = if let Some(model) = &meal.model {
+    let source = if let Some(origin) = &meal.extension_origin {
+        format!(
+            "{} · {} v{}",
+            copy("Extension", "扩展"),
+            origin.id,
+            origin.version
+        )
+    } else if let Some(model) = &meal.model {
         format!("{} · {model}", copy("AI recognition", "AI 识别"))
     } else {
         copy("Manual record", "手动记录").to_owned()
@@ -212,6 +219,7 @@ fn body(meal: Meal, close: impl Fn() + Copy + 'static) -> impl IntoElement {
                 })
                 .collect(),
         ))
+        .children(record_extensions(meal.id.clone(), active))
         .child((!related.is_empty()).then(|| {
             detail_kit::group(
                 copy("Around the same time", "同一时间"),
@@ -251,6 +259,21 @@ fn body(meal: Meal, close: impl Fn() + Copy + 'static) -> impl IntoElement {
                 })),
             )
         }))
+}
+
+fn record_extensions(id: String, active: Signal<Active>) -> Option<AnyElement> {
+    #[cfg(feature = "extensions")]
+    return Some(crate::ui::ext_view::record_slot(
+        navi_extensions::Scope::Meal { id: id.clone() },
+        move || {
+            active.try_get().is_some_and(|a| a.0.as_ref() == Some(&id)) && meals::get(&id).is_some()
+        },
+    ));
+    #[cfg(not(feature = "extensions"))]
+    {
+        let _ = (id, active);
+        None
+    }
 }
 
 fn actions(id: String, close: impl Fn() + Copy + 'static) -> impl IntoElement {

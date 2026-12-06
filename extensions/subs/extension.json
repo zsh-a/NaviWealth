@@ -3,7 +3,7 @@
     "id": "subs",
     "name": "订阅追踪",
     "version": "1.2.0",
-    "api": "1",
+    "api": "2",
     "slots": [
       "today-cards",
       "today-suggestions",

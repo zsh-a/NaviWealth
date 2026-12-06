@@ -3,7 +3,8 @@
 Status: accepted.
 
 Date: 2026-11-13. Updated 2026-11-27 for the owner-authorized local general assistant
-and 2026-12-05 for the owner-authorized app extension platform.
+and 2026-12-05/06 for the owner-authorized app extension platform and
+extension-first direction.
 
 ## Context
 
@@ -41,12 +42,12 @@ features. The migration became a reduced rewrite, not a port.
    | `crates/navi-health` | Meal/favorite models and validated repositories, nutrition, weight and review calculations, Garmin request/parsing contracts |
    | `crates/navi-assistant` | Embedded pi-rust Agent loop, provider adaptation, bounded execution and replay contracts |
    | `apps/nsh-client` | Four tabs, settings, reactive adapters, device clock/photos/network, encrypted backup orchestration and cross-domain capture/scale transactions |
-   | `navi-extensions` (first slice, client feature `extensions`) | Extension manifest validation, embedded JavaScript sandbox, capability checks, namespaced extension storage and audit (decision 8) |
+   | `navi-extensions` (client feature `extensions`) | Extension manifest validation, embedded JavaScript sandbox, capability checks, namespaced extension storage and audit (decision 8) |
 
    No `knowledge-core`, `execution-core` or domain registry; the extension
-   platform (decision 8) mounts sandboxed extensions inside the fixed four tabs
-   and is not a domain registry. Recognition and
-   the general assistant use pinned pi-rust `rpi-agent` / `rpi-ai` through
+   platform (decision 8) provides sandboxed contributions and owner-selected
+   page implementations within the fixed four tabs; it is not a domain registry.
+   Recognition and the general assistant use pinned pi-rust `rpi-agent` / `rpi-ai` through
    `navi-assistant`. Recognition is a single-turn draft operation; only the
    general assistant uses the multi-step Agent loop. The app owns SQLite sessions,
    memory, permissions and business tools; NSH remains the UI. The pi-rust CLI,
@@ -77,30 +78,31 @@ features. The migration became a reduced rewrite, not a port.
    app itself, not the embedded agent runtime. Extensions run on the phone in an
    interpreter embedded in the app, with per-extension capability grants,
    namespaced storage and time, memory and step limits. They mount inside the
-   four tabs and change business data only through confirmed drafts. The
-   owner widened the boundary the same day: a versioned host API (queries,
-   core facts, computations, drafts, storage, foreground hooks), importers,
-   fact providers, enrichers, suggestion cards, detail sections, extension
-   pages one level deep, controls bound to the extension's own storage or a
-   draft, and reading another extension's published facts after a per-pair
-   grant. Background or scheduled runs, native code, direct business writes,
-   new tabs and model-initiated installs or grants remain excluded.
+   four tabs or supply the whole content of a tab selected by the owner
+   (extension-first decision 2026-12-06), and change business data only through
+   confirmed drafts.
+   [Extension-first Architecture](extension-first.md) owns the target
+   capability families and feature migration boundaries; the
+   [current runtime](agent-runtime-current.md#app-extensions-and-the-assistant)
+   owns the supported API and its implementation. Background or scheduled runs,
+   native extension code, direct business writes, new main tabs and
+   model-initiated installs, grants or provider selection remain excluded.
    [Product Scope](../product/product-scope.md#extension-platform) defines the
    boundary. It is consistent with the local-only scope:
    - **No backend.** There is no marketplace, account, sync or remote code
      source. Packages come from owner-picked files or assistant drafts, and
      both are treated as untrusted until reviewed.
-   - **No native code or shell.** Native code and a device shell stay out of
-     Android releases. Interpreting scripts avoids Android's restrictions on
-     executing code from app-writable storage.
-   - **Network by consent.** Network access is an explicit, allowlisted and
-     foreground-only grant.
+   - **No native extension code or shell.** Packages cannot contain native
+     executable plugins or access a device shell. Interpreting scripts avoids
+     Android's restrictions on executing code from app-writable storage.
+   - **Network by consent.** Any future general network effect must be an
+     explicit, allowlisted and foreground-only grant.
    - **Backups.** Packages, grants and extension data enter encrypted backups;
      extension credentials stay in app-private storage outside backups.
 
 Also holds: Android only (no Web, no iOS), domain truth in Rust crates with
-UI only in `apps/nsh-client`, no backend AI relay, NSH 0.8.0 pinned behind
-local UI adapters.
+native UI rendering in `apps/nsh-client` and feature declarations in
+`extensions/`, no backend AI relay, NSH 0.8.0 pinned behind local UI adapters.
 
 ## Consequences
 

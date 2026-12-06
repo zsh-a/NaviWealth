@@ -29,6 +29,7 @@ fn seed(dir: &Path, later_messages: usize) -> Draft {
         transcript: vec![],
         status: Status::Ready,
         model: String::new(),
+        extension_origin: None,
         legacy_meal: None,
     };
     let mut messages = vec![

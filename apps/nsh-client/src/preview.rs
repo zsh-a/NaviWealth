@@ -1158,6 +1158,7 @@ fn seed_meals() {
             photo,
             model: Some("claude-opus-5-5".into()),
             prompt_version: None,
+            extension_origin: None,
         })
         .expect("preview meal");
     }

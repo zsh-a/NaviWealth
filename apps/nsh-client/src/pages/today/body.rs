@@ -390,9 +390,35 @@ pub fn body_overview(
         move || body_open.get().is_some(),
         close,
         header,
-        body,
+        view()
+            .gap_3()
+            .child(body)
+            .children(record_extensions(day, body_open, weight_open)),
         actions,
     )
+}
+
+fn record_extensions(
+    day: Day,
+    body_open: Signal<Option<Day>>,
+    weight_open: Signal<Option<Day>>,
+) -> Option<AnyElement> {
+    #[cfg(feature = "extensions")]
+    return Some(crate::ui::ext_view::record_slot(
+        navi_extensions::Scope::Body {
+            day: day.to_string(),
+        },
+        move || {
+            body_open.try_get() == Some(Some(day))
+                && weight_open.try_get() == Some(None)
+                && weights::on(day).is_some()
+        },
+    ));
+    #[cfg(not(feature = "extensions"))]
+    {
+        let _ = (day, body_open, weight_open);
+        None
+    }
 }
 
 /// Details are formatted from the original confirmed measurement, never

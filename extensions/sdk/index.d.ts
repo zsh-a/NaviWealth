@@ -1,4 +1,4 @@
-/** NaviWealth extension API v1. Types mirror the Rust host's validated wire contract.
+/** NaviWealth extension API v2. Types mirror the Rust host's validated wire contract.
  * No browser, Node, NSH application runtime or writable host handles are provided.
  */
 declare namespace NaviExtension {
@@ -10,12 +10,16 @@ declare namespace NaviExtension {
     | "publish-facts"
     | "write-events"
     | "read-health"
+    | "read-health-series"
+    | "read-health-records"
     | "import-file"
     | "read-holdings"
     | "model-calls"
     | "import-hook"
     | "enrich-statement"
-    | "assistant-tools";
+    | "assistant-tools"
+    | "propose-records"
+    | "read-portfolio";
   type Slot =
     | "today-cards"
     | "today-suggestions"
@@ -25,10 +29,22 @@ declare namespace NaviExtension {
     | "record-details"
     | "settings"
     | "extension-page";
+  type PageTab = "today" | "records" | "assets" | "review";
   type Scope =
     | { type: "today" | "settings" | "page" }
+    | { type: "tab"; tab: PageTab }
     | { type: "review"; from: string; to: string }
-    | { type: "account" | "record" | "holding"; id: string };
+    | { type: "account" | "record" | "holding" | "meal"; id?: string }
+    | { type: "body" | "garmin"; day?: string }
+    | { type: "event"; owner?: string; id?: string };
+  /** Samples supply the complete mount identity; the API redacts it when unreadable. */
+  type InputScope =
+    | { type: "today" | "settings" | "page" }
+    | { type: "tab"; tab: PageTab }
+    | { type: "review"; from: string; to: string }
+    | { type: "account" | "record" | "holding" | "meal"; id: string }
+    | { type: "body" | "garmin"; day: string }
+    | { type: "event"; owner: string; id: string };
   /** CNY income/spending in exact fen; negative means spending. */
   interface Txn {
     day: string;
@@ -67,6 +83,61 @@ declare namespace NaviExtension {
     at_ms: number;
     value: EventValue;
   }
+  type HealthSeriesKind = "nutrition" | "weight" | "body" | "garmin";
+  type HealthRecordKind = "meal" | "body" | "garmin";
+  /** Inclusive local calendar days: 1 means today, up to 366. */
+  interface HealthSpec { days: number; series: HealthSeriesKind[] }
+  interface HealthRecordSpec { days: number; kinds: HealthRecordKind[] }
+  interface NutritionDay {
+    day: string;
+    meals: number;
+    kcal: number;
+    protein_g: number;
+    carbs_g: number;
+    fat_g: number;
+  }
+  interface WeightDay { day: string; kg: number }
+  interface BodyDay {
+    day: string;
+    body_fat_percent: number;
+    muscle_percent: number;
+    water_percent: number;
+  }
+  interface GarminDayInput {
+    day: string;
+    sleep_seconds?: number;
+    sleep_score?: number;
+    resting_hr?: number;
+    hrv_ms?: number;
+    body_battery_high?: number;
+    steps?: number;
+    stress_avg?: number;
+    burned_kcal?: number;
+  }
+  /** Only declared series are present; unmeasured days and fields are absent. */
+  interface HealthInput {
+    nutrition?: readonly Readonly<NutritionDay>[];
+    weight?: readonly Readonly<WeightDay>[];
+    body?: readonly Readonly<BodyDay>[];
+    garmin?: readonly Readonly<GarminDayInput>[];
+  }
+  interface MealFoodInput {
+    name: string;
+    grams: number;
+    kcal: number;
+    protein_g: number;
+    carbs_g: number;
+    fat_g: number;
+  }
+  type RecordInput =
+    | { type: "meal"; id: string; day: string; logged_at_ms: number;
+        slot: "breakfast" | "lunch" | "dinner" | "snack";
+        title?: string; foods: readonly Readonly<MealFoodInput>[] }
+    | { type: "body"; day: string; kg: number; logged_at_ms: number;
+        composition?: Readonly<BodyDay> }
+    | { type: "garmin"; summary: Readonly<GarminDayInput> }
+    | { type: "event"; id: string; owner: string; day: string; at_ms: number;
+        kind: Readonly<RecordKind>; value: Readonly<EventValue> };
   type FactUnit = "count" | "cny_minor" | "milligrams" | "milligrams_per_cup";
   interface Fact {
     id: string;
@@ -74,15 +145,138 @@ declare namespace NaviExtension {
     value: number;
     unit?: FactUnit;
   }
+  /** A foreground turn: an exact owner-selected action or a host query result.
+   * An initial render has no event. Query replies are delivered to the same entry.
+   */
+  type Interaction =
+    | { type: "action"; id: string; payload?: Json }
+    | { type: "query-result"; id: string; query: QueryKind; value: Json };
+  type QueryKind = "spending" | "portfolio" | "health";
+  type Query =
+    | { type: "spending"; from: string; to: string }
+    | { type: "portfolio" }
+    | { type: "health"; from: string; to: string };
+  type CurrencyCode = "CNY" | "HKD" | "USD";
+  /** Amounts are exact major-currency decimal strings; quantities and prices
+   * are unscaled decimal strings, never read API's scaled integer values. */
+  type MoneyProposal = {
+    kind: "expense" | "income" | "transfer";
+    currency: CurrencyCode;
+    amount?: string | null;
+    account?: string | null;
+    other_account?: string | null;
+    category?: string | null;
+    time?: string | null;
+    payee?: string;
+    note?: string;
+  };
+  type MealProposal = {
+    title: string;
+    foods: {
+      name: string;
+      grams: number;
+      per_100g: {
+        kcal: number; protein: number; carbs: number; fat: number;
+        fiber?: number | null; sugars?: number | null;
+        sat_fat?: number | null; sodium_mg?: number | null;
+      };
+      catalog_id?: string | null;
+      confidence?: "high" | "medium" | "low";
+    }[];
+    /** Extension proposals never include recognition images. */
+    source_image?: null;
+  };
+  type TradeProposal = {
+    security: string;
+    currency: CurrencyCode;
+    fee?: string | null;
+    cash?: string | null;
+  } & (
+    | { kind: "opening" | "buy" | "sell"; quantity: string; unit_price: string; amount?: null }
+    | { kind: "dividend"; amount: string; quantity?: null; unit_price?: null }
+  );
+  /** Only the payload matching kind is accepted by the existing capture editor. */
+  type RecordProposal = { day: string } & (
+    | { kind: "money"; money: MoneyProposal }
+    | { kind: "meal"; meal: MealProposal; slot: "breakfast" | "lunch" | "dinner" | "snack" }
+    | { kind: "weight"; weight_kg: number }
+    | { kind: "trade"; trade: TradeProposal }
+    | { kind: "balance"; balance: { account: string; actual: string } }
+    | { kind: "price"; price: { security: string; currency: CurrencyCode; unit_price: string } }
+    | { kind: "note"; note: string }
+    | { kind: "account"; account: { name: string; purpose: "cash" | "bank" | "wallet" | "brokerage" | "credit" | "loan"; currency: CurrencyCode; opening: string | null } }
+    | { kind: "budget"; budget: { monthly: string | null } }
+  );
+  type DraftKind = RecordProposal["kind"];
+  type Command =
+    | { type: "propose-records"; records: RecordProposal[] }
+    | { type: "open-account"; id: string }
+    | { type: "open-holding"; id: string };
+  /** Requests executed by the host after permission and scope validation.
+   * A record draft requires a declared kind, a direct owner action and ordinary confirmation.
+   */
+  type Effect =
+    | { type: "query"; id: string; query: Query }
+    | { type: "command"; command: Command };
+  /** Exact ledger-derived CNY net expense totals, including signed refunds.
+   * from/to are inclusive civil dates. The total and category_count include all
+   * categories; the host returns at most 64 categories in descending net-spending order.
+   */
+  type SpendingSummary = {
+    currency: "CNY";
+    from: string;
+    to: string;
+    total_minor: string;
+    category_count: number;
+    categories: { name: string; minor: string }[];
+  };
+  /** The host values the complete portfolio in CNY on a dated basis. Missing
+   * currencies are excluded from the CNY aggregate, but native account/holding
+   * amounts remain available. The lists are bounded; counts are complete. */
+  type PortfolioSummary = {
+    day: string;
+    currency: "CNY";
+    net_minor: string;
+    assets_minor: string;
+    debt_minor: string;
+    missing_currencies: string[];
+    accounts: {
+      id: string;
+      name: string;
+      currency: string;
+      balance_minor: string;
+      kind: "asset" | "liability";
+    }[];
+    holdings: {
+      id: string;
+      name: string;
+      currency: string;
+      quantity_scaled: string;
+      cost_minor: string;
+      value_minor: string;
+      quote_day: string | null;
+      price_scaled: string | null;
+      basis: "quote" | "cost";
+    }[];
+    account_count: number;
+    holding_count: number;
+  };
+  /** Inclusive query interval; only declared series and measured days are returned. */
+  type HealthSummary = { from: string; to: string; series: HealthInput };
   interface API {
-    readonly version: "1";
+    readonly version: "2";
     readonly today: string;
     readonly scope: Readonly<Scope>;
+    readonly event: Readonly<Interaction> | null;
     can(permission: Permission): boolean;
     readonly query: {
       transactions(): Readonly<Txn>[];
       events(): Readonly<Event>[];
       holding(): Readonly<Holding>;
+      /** Throws when the declaration, grant or current scope does not allow series. */
+      health(): Readonly<HealthInput>;
+      /** Throws when this exact selected record cannot be read. */
+      record(): Readonly<RecordInput>;
       sharedSource(
         provider: string,
       ): Readonly<{ provider: string; version: string }>;
@@ -132,6 +326,7 @@ declare namespace NaviExtension {
     | { type: "list"; items: { title: string; sub?: string; value: string }[] }
     | { type: "text"; text: string }
     | { type: "control"; control: Control }
+    | { type: "button"; label: string; action: string; payload?: Json }
     | {
         type: "bars";
         items: { label: string; value: number; max: number; display: string }[];
@@ -185,6 +380,7 @@ declare namespace NaviExtension {
     facts?: Fact[];
     storage?: Storage;
     suggestions?: Suggestion[];
+    effect?: Effect;
   }
   interface ImportFile {
     name: string;
@@ -260,14 +456,32 @@ declare namespace NaviExtension {
     text: string;
     facts?: Fact[];
   }
+  /** Every executable package exports one global handle(request) function.
+   * Dispatch by type and for view requests by slot; return that variant's result. */
+  type Invocation =
+    | { type: "view"; slot: Slot; api: API }
+    | { type: "statement-import"; file: ImportFile }
+    | { type: "import-committed"; input: HookInput }
+    | { type: "statement-enrichment"; input: EnrichmentInput }
+    | { type: "assistant-tool"; id: string; api: API };
+  type InvocationResult = Output | ImportReport | HookOutput | EnrichmentOutput | ToolOutput;
   interface Manifest {
     id: string;
     name: string;
     version: string;
-    api: "1";
+    api: "2";
     slots: Slot[];
-    inputs?: { transactions_days?: number; events_days?: number };
+    /** Optional full tab page provider. The owner selects it explicitly. */
+    page_tab?: PageTab;
+    inputs?: {
+      transactions_days?: number;
+      events_days?: number;
+      health?: HealthSpec;
+      health_records?: HealthRecordSpec;
+    };
     permissions?: Permission[];
+    /** Required, nonempty kinds for the propose-records grant. */
+    draft_kinds?: DraftKind[];
     record_kinds?: RecordKind[];
     owner_defined_kinds?: boolean;
     importer?: { extensions: ("csv" | "txt")[] };
@@ -288,10 +502,12 @@ declare namespace NaviExtension {
   }
   interface Inputs {
     today: string;
-    scope?: Scope;
+    scope?: InputScope;
     transactions?: Txn[];
     events?: Event[];
     holding?: Holding;
+    health?: HealthInput;
+    record?: RecordInput;
     shared?: {
       provider: string;
       version: string;
@@ -300,7 +516,7 @@ declare namespace NaviExtension {
     }[];
     storage: Storage;
   }
-  type Sample = { slot: Slot; inputs: Inputs; expected: Output };
+  type Sample = { slot: Slot; inputs: Inputs; event?: Interaction; expected: Output };
   interface PackageData {
     manifest: Manifest;
     samples?: Sample[];

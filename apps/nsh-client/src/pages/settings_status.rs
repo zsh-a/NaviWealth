@@ -419,39 +419,59 @@ fn extension_flow() -> Option<AnyElement> {
                     let mut grants: Vec<String> = e
                         .granted
                         .iter()
-                        .map(|p| match p {
-                            Permission::ReadFinance => {
-                                copy("Recent CNY transactions", "近期人民币交易")
-                            }
-                            Permission::PublishFacts => {
-                                copy("Publish Review facts", "发布回顾事实")
-                            }
-                            Permission::WriteEvents => {
-                                copy("Add own event records", "新增自有事件记录")
-                            }
-                            Permission::ReadHealth => {
-                                copy("Recent Garmin sleep summaries", "近期 Garmin 睡眠摘要")
-                            }
-                            Permission::ImportHook => {
-                                copy("Recently committed statement rows", "近期已确认账单行")
-                            }
-                            Permission::EnrichStatement => {
-                                copy("Owner-selected statement row", "你选择的账单行")
-                            }
-                            Permission::AssistantTools => {
-                                copy("Read-only assistant tool results", "只读对话工具结果")
-                            }
-                            Permission::ModelCalls => {
-                                copy("Owner-approved event model review", "你授权的事件模型解读")
-                            }
-                            Permission::ReadHoldings => {
-                                copy("Selected holding position", "当前持仓详情")
-                            }
-                            Permission::ImportFile => {
-                                copy("Owner-picked statement files", "你选择的账单文件")
-                            }
+                        .map(|p| {
+                            let label = match p {
+                                Permission::ReadPortfolio => copy(
+                                    "Current portfolio and account balances",
+                                    "当前资产与账户余额",
+                                ),
+                                Permission::ProposeRecords => {
+                                    return crate::pages::extensions_page::permission_description(
+                                        e.manifest(),
+                                        *p,
+                                    )
+                                    .replace('\n', ": ");
+                                }
+                                Permission::ReadFinance => {
+                                    copy("Recent CNY transactions", "近期人民币交易")
+                                }
+                                Permission::PublishFacts => {
+                                    copy("Publish Review facts", "发布回顾事实")
+                                }
+                                Permission::WriteEvents => {
+                                    copy("Add own event records", "新增自有事件记录")
+                                }
+                                Permission::ReadHealth => {
+                                    copy("Recent Garmin sleep summaries", "近期 Garmin 睡眠摘要")
+                                }
+                                Permission::ReadHealthSeries => {
+                                    copy("Granted recent health series", "授权的近期健康序列")
+                                }
+                                Permission::ReadHealthRecords => {
+                                    copy("Owner-selected health record", "你打开的健康记录")
+                                }
+                                Permission::ImportHook => {
+                                    copy("Recently committed statement rows", "近期已确认账单行")
+                                }
+                                Permission::EnrichStatement => {
+                                    copy("Owner-selected statement row", "你选择的账单行")
+                                }
+                                Permission::AssistantTools => {
+                                    copy("Read-only assistant tool results", "只读对话工具结果")
+                                }
+                                Permission::ModelCalls => copy(
+                                    "Owner-approved event model review",
+                                    "你授权的事件模型解读",
+                                ),
+                                Permission::ReadHoldings => {
+                                    copy("Selected holding position", "当前持仓详情")
+                                }
+                                Permission::ImportFile => {
+                                    copy("Owner-picked statement files", "你选择的账单文件")
+                                }
+                            };
+                            label.to_owned()
                         })
-                        .map(str::to_owned)
                         .collect();
                     for pair in crate::data::extensions::outgoing_pairs(&e.manifest().id)
                         .into_iter()

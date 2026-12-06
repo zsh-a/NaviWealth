@@ -300,6 +300,8 @@ pub enum FoodSource {
     Catalog { fdc_id: String },
     /// A vision model's estimate.
     Estimate,
+    /// A value estimated by an owner-reviewed extension package.
+    ExtensionEstimate,
     /// Entered or corrected by the user.
     Manual,
 }

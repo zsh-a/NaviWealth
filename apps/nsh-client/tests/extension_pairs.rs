@@ -6,10 +6,10 @@ use common::*;
 use nsh_testing::DialogAnswer;
 
 fn provider() -> Value {
-    json!({"manifest":{"id":"provider","name":"Provider package","version":"1","api":"1","slots":["today-cards"],"permissions":["write-events","publish-facts"],"record_kinds":[{"id":"water","name":"Pair water","value":{"type":"occurrence"},"pinned":true},{"id":"private","name":"Pair private","value":{"type":"occurrence"},"pinned":true}]},"script":"function today(api){return {facts:api.can('publish-facts')?[{id:'total',label:'Total',value:7}]:[]}}"})
+    json!({"manifest":{"id":"provider","name":"Provider package","version":"1","api":"2","slots":["today-cards"],"permissions":["write-events","publish-facts"],"record_kinds":[{"id":"water","name":"Pair water","value":{"type":"occurrence"},"pinned":true},{"id":"private","name":"Pair private","value":{"type":"occurrence"},"pinned":true}]},"script":"function handle({api}){return {facts:api.can('publish-facts')?[{id:'total',label:'Total',value:7}]:[]}}"})
 }
 fn reader(version: &str, days: u16) -> Value {
-    json!({"manifest":{"id":"reader","name":"Reader package","version":version,"api":"1","slots":["today-cards"],"dependencies":[{"provider":"provider","facts":["total"],"record_kinds":["water"],"events_days":days}]},"script":"function today(api){try{const rows=api.query.sharedEvents('provider','water');const fact=api.query.sharedFacts('provider')[0];let hidden=false;try{api.query.sharedEvents('provider','private')}catch{hidden=true}return {views:[{slot:'today-cards',view:{type:'text',text:'Reader count '+rows.length+' total '+fact.value+' hidden '+hidden}}],storage:{seen:rows.length}}}catch{return {}}}"})
+    json!({"manifest":{"id":"reader","name":"Reader package","version":version,"api":"2","slots":["today-cards"],"dependencies":[{"provider":"provider","facts":["total"],"record_kinds":["water"],"events_days":days}]},"script":"function handle({api}){try{const rows=api.query.sharedEvents('provider','water');const fact=api.query.sharedFacts('provider')[0];let hidden=false;try{api.query.sharedEvents('provider','private')}catch{hidden=true}return {views:[{slot:'today-cards',view:{type:'text',text:'Reader count '+rows.length+' total '+fact.value+' hidden '+hidden}}],storage:{seen:rows.length}}}catch{return {}}}"})
 }
 fn pick(app: &mut Headless, package: Value) {
     let bytes = package.to_string().into_bytes();

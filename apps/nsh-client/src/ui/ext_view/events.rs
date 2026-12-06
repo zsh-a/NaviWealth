@@ -129,8 +129,11 @@ fn quick_label(kind: &MountedKind) -> String {
 }
 
 pub fn quick_log() -> AnyElement {
-    dynamic(|| {
-        let kinds = extensions::writable_kinds();
+    // Activation of an unrelated feature package must not replace a visible
+    // quick-log button between pointer down and up.
+    let kinds = computed(extensions::writable_kinds);
+    dynamic(move || {
+        let kinds = kinds.get();
         if kinds.is_empty() {
             return view().into_element();
         }
@@ -713,7 +716,8 @@ pub fn event_host() -> impl IntoElement {
                                 (copy("Source", "来源").into(), event.extension_name.clone()),
                             ],
                         ))
-                        .child(event_review_action(event.clone())),
+                        .child(event_review_action(event.clone()))
+                        .child(record_extensions(&event)),
                     detail_kit::delete_action(
                         || copy("Delete record", "删除记录").into(),
                         || false,
@@ -764,6 +768,22 @@ pub fn event_host() -> impl IntoElement {
                     ),
                 )
             }
+        },
+    )
+}
+
+fn record_extensions(event: &EventRecord) -> AnyElement {
+    let owner = event.extension_id.clone();
+    let id = event.id.clone();
+    let requested = active();
+    super::record_slot(
+        navi_extensions::Scope::Event {
+            owner: owner.clone(),
+            id: id.clone(),
+        },
+        move || {
+            requested.try_get().is_some_and(|a| matches!(a.0, Some(Panel::Detail(current)) if current.extension_id==owner && current.id==id))
+            && extensions::selected_event(&owner,&id).is_some()
         },
     )
 }

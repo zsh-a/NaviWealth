@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use crate::{RecordKind, view::Slot};
 
 /// The host API version this crate implements.
-pub const API_VERSION: &str = "1";
+pub const API_VERSION: &str = "2";
 
 /// Storage namespaces have the same identity contract as installed manifests.
 pub fn valid_extension_id(id: &str) -> bool {
@@ -23,12 +23,20 @@ pub fn valid_extension_id(id: &str) -> bool {
 pub enum Permission {
     /// Read CNY transactions (date-bounded, read-only snapshot).
     ReadFinance,
+    /// Propose declared record kinds through the normal owner review.
+    ProposeRecords,
+    /// Read the owner's current portfolio and open its native object details.
+    ReadPortfolio,
     /// Publish facts the Review reading may cite.
     PublishFacts,
     /// Add a record declared by this extension, only on the owner's action.
     WriteEvents,
     /// Read the locally stored, date-bounded sleep summary for event observations.
     ReadHealth,
+    /// Read explicitly selected aggregate local health series.
+    ReadHealthSeries,
+    /// Read the exact opened meal or body record, never a history of raw records.
+    ReadHealthRecords,
     /// Parse a file explicitly picked by the owner into a statement draft.
     ImportFile,
     /// Read the selected holding's current position, not other holdings.
@@ -47,9 +55,13 @@ impl Permission {
     pub const fn key(self) -> &'static str {
         match self {
             Self::ReadFinance => "read-finance",
+            Self::ProposeRecords => "propose-records",
+            Self::ReadPortfolio => "read-portfolio",
             Self::PublishFacts => "publish-facts",
             Self::WriteEvents => "write-events",
             Self::ReadHealth => "read-health",
+            Self::ReadHealthSeries => "read-health-series",
+            Self::ReadHealthRecords => "read-health-records",
             Self::ImportFile => "import-file",
             Self::ReadHoldings => "read-holdings",
             Self::ModelCalls => "model-calls",
@@ -58,6 +70,21 @@ impl Permission {
             Self::AssistantTools => "assistant-tools",
         }
     }
+}
+
+/// Domain draft kinds that executable packages may ask the owner to confirm.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum DraftKind {
+    Money,
+    Meal,
+    Weight,
+    Trade,
+    Balance,
+    Price,
+    Note,
+    Account,
+    Budget,
 }
 
 /// Inputs an extension asks the host to prepare for each run.
@@ -70,6 +97,10 @@ pub struct InputSpec {
     /// Days of this package's own event records; never another namespace.
     #[serde(default)]
     pub events_days: Option<u16>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub health: Option<crate::HealthSpec>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub health_records: Option<crate::HealthRecordSpec>,
 }
 
 /// A required, independently owner-granted reader/provider pair. Every
@@ -149,6 +180,16 @@ impl Dependency {
     }
 }
 
+/// One of the stable shell tabs that can be owned by a selected extension.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum PageTab {
+    Today,
+    Records,
+    Assets,
+    Review,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Manifest {
@@ -157,10 +198,16 @@ pub struct Manifest {
     pub version: String,
     pub api: String,
     pub slots: Vec<Slot>,
+    /// Optional claim to own this tab when explicitly selected by the owner.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub page_tab: Option<PageTab>,
     #[serde(default)]
     pub inputs: InputSpec,
     #[serde(default)]
     pub permissions: Vec<Permission>,
+    /// Exact record kinds the owner is asked to grant for draft proposals.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub draft_kinds: Vec<DraftKind>,
     #[serde(default)]
     pub record_kinds: Vec<RecordKind>,
     /// The owner can maintain additional kinds and pin or archive package kinds.
@@ -236,6 +283,11 @@ impl Manifest {
         {
             return Err(ManifestError::Invalid(
                 "an extension contributes to at least one slot".into(),
+            ));
+        }
+        if m.page_tab.is_some() && !m.slots.contains(&Slot::ExtensionPage) {
+            return Err(ManifestError::Invalid(
+                "page_tab requires an extension-page slot".into(),
             ));
         }
         if m.importer.is_some() != m.permissions.contains(&Permission::ImportFile) {
@@ -342,11 +394,61 @@ impl Manifest {
                 ));
             }
         }
+        if m.inputs.health.is_some() != m.permissions.contains(&Permission::ReadHealthSeries) {
+            return Err(ManifestError::Invalid(
+                "health input requires read-health-series and vice versa".into(),
+            ));
+        }
+        if let Some(spec) = &m.inputs.health {
+            spec.check().map_err(ManifestError::Invalid)?;
+            if m.tools.is_empty()
+                && !m.slots.iter().any(|slot| {
+                    matches!(
+                        slot,
+                        Slot::TodayCards
+                            | Slot::TodaySuggestions
+                            | Slot::ReviewSections
+                            | Slot::Settings
+                            | Slot::ExtensionPage
+                    )
+                })
+            {
+                return Err(ManifestError::Invalid(
+                    "health series require a non-object contribution or assistant tool".into(),
+                ));
+            }
+        }
+        if m.inputs.health_records.is_some()
+            != m.permissions.contains(&Permission::ReadHealthRecords)
+        {
+            return Err(ManifestError::Invalid(
+                "health_records requires read-health-records and vice versa".into(),
+            ));
+        }
+        if let Some(spec) = &m.inputs.health_records {
+            spec.check().map_err(ManifestError::Invalid)?;
+            if !m.slots.contains(&Slot::RecordDetails) {
+                return Err(ManifestError::Invalid(
+                    "selected health records require record-details".into(),
+                ));
+            }
+        }
         if let Some(days) = m.inputs.events_days
             && (!(1..=366).contains(&days) || !records)
         {
             return Err(ManifestError::Invalid(
                 "events_days requires own record kinds and 1–366 days".into(),
+            ));
+        }
+        if m.permissions.contains(&Permission::ProposeRecords) == m.draft_kinds.is_empty()
+            || m.draft_kinds
+                .iter()
+                .enumerate()
+                .any(|(i, kind)| m.draft_kinds[..i].contains(kind))
+        {
+            return Err(ManifestError::Invalid(
+                "propose-records requires a nonempty list of unique draft kinds and vice versa"
+                    .into(),
             ));
         }
         if m.slots
@@ -370,7 +472,7 @@ impl Manifest {
 mod tests {
     use super::*;
 
-    const OK: &str = r#"{"id":"subs","name":"订阅追踪","version":"1.0.0","api":"1","slots":["today-cards"],
+    const OK: &str = r#"{"id":"subs","name":"订阅追踪","version":"1.0.0","api":"2","slots":["today-cards"],
         "inputs":{"transactions_days":90},"permissions":["read-finance","publish-facts"]}"#;
 
     #[test]
@@ -383,7 +485,7 @@ mod tests {
     #[test]
     fn dependency_declarations_are_exact_bounded_and_acyclic() {
         let parse = |id: &str, provider: &str, days: u16| {
-            Manifest::parse(&serde_json::json!({"id":id,"name":"Reader","version":"1","api":"1","slots":["today-cards"],"dependencies":[{"provider":provider,"record_kinds":["coffee"],"events_days":days}]}).to_string())
+            Manifest::parse(&serde_json::json!({"id":id,"name":"Reader","version":"1","api":"2","slots":["today-cards"],"dependencies":[{"provider":provider,"record_kinds":["coffee"],"events_days":days}]}).to_string())
         };
         assert!(parse("a", "a", 1).is_err());
         assert!(parse("a", "b", 0).is_err());
@@ -406,7 +508,7 @@ mod tests {
     #[test]
     fn rejects_other_api_versions_unknown_fields_and_missing_permissions() {
         assert!(matches!(
-            Manifest::parse(&OK.replace(r#""api":"1""#, r#""api":"2""#)),
+            Manifest::parse(&OK.replace(r#""api":"2""#, r#""api":"1""#)),
             Err(ManifestError::Incompatible { .. })
         ));
         assert!(Manifest::parse(&OK.replace(r#""slots""#, r#""shell":true,"slots""#)).is_err());
@@ -438,7 +540,7 @@ mod tests {
             ))
             .is_err()
         );
-        let empty = r#"{"id":"tracking","name":"Tracking","version":"1.0","api":"1","slots":[],"permissions":["write-events"],"owner_defined_kinds":true}"#;
+        let empty = r#"{"id":"tracking","name":"Tracking","version":"1.0","api":"2","slots":[],"permissions":["write-events"],"owner_defined_kinds":true}"#;
         assert!(Manifest::parse(empty).is_ok());
         assert!(Manifest::parse(&empty.replace("\"write-events\"", "")).is_err());
     }

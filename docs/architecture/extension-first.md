@@ -1,0 +1,461 @@
+# Extension-first Architecture
+
+Status: active target architecture, authorized 2026-12-06.
+
+## Document Contract
+
+This document owns the target architecture of NaviWealth as an extension-first
+application, including layer boundaries, the platform capability model,
+feature ownership and the conditions for completing the transition. It is a
+direction decision, not a claim that every proposed capability ships today.
+
+- [Product Scope](../product/product-scope.md) owns which user-facing features
+  are in scope; this document does not authorize a removed or unrelated feature.
+- [Personal Local Scope](personal-local-scope.md) owns the device, privacy and
+  security policy.
+- [Agent Runtime Current Architecture](agent-runtime-current.md#app-extensions-and-the-assistant)
+  and the [SDK declarations](../../extensions/sdk/index.d.ts) document current
+  wire contracts; source and contract tests are authoritative.
+- [NSH Roadmap](../roadmap/roadmap-nsh.md#r4--app-extension-platform) owns
+  outstanding work, sequencing and release gates.
+- [Extension Development](../../extensions/README.md) is the developer-facing
+  guide for capabilities that can actually be used.
+
+## Decision
+
+NaviWealth will implement most user-facing features as TypeScript extensions
+running in the app's existing bounded QuickJS runtime. First-party bundled
+features, owner-installed packages and AI-authored packages use the same SDK,
+capability checks and native renderer. Adding a product feature should normally
+mean authoring or revising an extension, without requiring a new APK once the
+necessary host capabilities exist.
+
+The Rust application is a small, reliable shell and a provider of native
+services. The financial ledger, holdings, valuation, nutrition and health
+calculations remain authoritative Rust models. Moving a feature to an extension
+means moving its presentation, workflow, composition and feature-specific logic,
+not porting the accounting or health domain into JavaScript.
+
+The previous add-on model remains useful for smaller contributions, but fixed
+mount points alone cannot support complete features. API 2 is the breaking
+platform contract; there is no API 1 adapter or parallel compatibility runtime.
+This does not remove the requirement to preserve confirmed domain data,
+provenance and recovery. Do not use a package API break to delete user records.
+
+**Architecture rule:** implement new user-facing functionality as an extension
+by default. Add native code for a new generic host capability, domain invariant,
+system permission, device adapter, security boundary or essential shell and
+recovery interaction. A feature-specific Rust page is a migration exception, not
+the preferred way to add product behavior. Before adding a host capability,
+identify its reusable contract and the extension or extensions that consume it.
+
+## Layer And Ownership Model
+
+```text
+Native App Shell (NSH)
+  Four semantic tabs, shared conversation, Settings, extension management,
+  navigation chrome, confirmation and recovery
+                  |
+Feature Extensions (TypeScript)
+  First-party bundled packages | Owner-installed | AI-authored
+  Full pages, cards, controls, feature state, analysis, workflows, tools
+                  |
+Versioned Extension SDK
+  UI, Navigation, State, Query, Command, Storage, Events, AI, Services
+                  |
+Extension Kernel (Rust / QuickJS)
+  Manifest + grants, invocation scheduler, validation, resource budgets,
+  lifecycle and cancellation, effect dispatch, audit, package management
+                  |
+Native Capability Providers (Rust / device APIs)
+  navi-finance | navi-health | navi-storage | navi-assistant
+  SQLite, Android adapters, clock, network/credentials, encrypted backup
+```
+
+| Layer | Owns | Does not own |
+|---|---|---|
+| Shell | Stable navigation and system surfaces, provider selection, confirmation, extension management and safe recovery | Individual feature layouts or calculations that can use the SDK |
+| Feature extension | Views, feature-specific interaction, preferences, derived analysis, draft intent, its own record types and public services | Direct SQLite access, ledger truth, shared credentials, system UI or permission changes |
+| SDK | Versioned typed data and effect protocol, authoring ergonomics, component vocabulary | Privileged app globals or mutable native object handles |
+| Kernel | Package identity and validation, bounded execution, dispatch and result acceptance, permission/dependency enforcement, lifecycle, audit | Feature-specific business calculations or UI decisions |
+| Native capabilities | Canonical domain queries and commands, exact calculations, transactions, storage, devices, model and network transport | Feature-specific composition and presentation |
+
+The kernel sits in `crates/navi-extensions/`; application adapters in
+`apps/nsh-client/src/data/extensions/` bridge neutral typed effects to domain and
+system operations. The native renderer in `apps/nsh-client/src/ui/ext_view/`
+uses the shared theme and components. Extension sources live in `extensions/`,
+with the common SDK in `extensions/sdk/`. Native services do not depend on
+feature packages; extensions consume native services through the SDK. Rust
+domain crates remain mutually independent.
+
+## Extension Contributions And Navigation
+
+The four main tabs retain their semantic questions: Today, Records, Assets and
+Review. The single conversation entry, Settings, global chrome, system access,
+and recovery remain native shell responsibilities. No extension may add main
+tabs, replace the conversation shell or intercept system Back.
+
+A package declares its named contributions and capabilities. It may provide:
+
+- A primary page for a semantic tab; a single selected provider owns the tab's
+  content. Multiple providers can be installed, but the owner, not an extension
+  or model, selects the active one.
+- Composable sections, cards, summaries, quick-log controls, suggestion cards,
+  record/detail views and extension settings at declared contribution points.
+- Its own feature pages and explicit actions linking to relevant native objects,
+  drafts or other declared pages.
+- Typed record kinds, importers, enrichers, fact providers, foreground event
+  handlers and assistant tools. Contributions may exist without a page.
+
+The target is first-party extension implementations as the normal providers of
+core product pages after coverage and device acceptance. A package that covers
+only a subset may be offered as an explicitly selected alternative, but must
+not silently replace complete native functionality. The shell retains a
+built-in default/recovery path independent of executing a package; the owner
+can restore it directly from the tab. Disabling, uninstalling, incompatible
+updates, missing dependencies or a failed provider must never prevent access to
+records, Settings, backups, the conversation or extension management. Retain
+existing complete native pages until their functionality has been accepted in
+the extension-owned replacement; after acceptance, keep a reliable recovery
+surface rather than developing duplicate feature implementations.
+
+Within an extension, the target navigation interface supports declared page and
+sheet routes, typed route parameters, and bounded workflows or drill-downs.
+Navigation is an owner-initiated host effect and the shell validates the target
+and owns the back stack, safe areas and lifecycle. This does not introduce a
+second tab bar, nested navigation system or arbitrary native route access.
+Opening a page never automatically commits a draft or sends model data.
+
+The owner may configure composition and provider selection through the shell.
+Extensions cannot inject into another extension's private contribution, replace
+its UI or claim identifiers outside their own namespace. Shared feature
+capabilities use the service contract below.
+
+## SDK Capability Model
+
+The SDK should grow through a small set of reusable capability families rather
+than a dedicated callback for each feature. Available capabilities at any point
+are exactly those in the versioned SDK and host registry, not everything named
+in this target document.
+
+### UI And Actions
+
+Authors should be able to build a whole native-feeling feature from reusable
+layout, text, list, form, search/filter, chart, button and feedback primitives.
+The target authoring experience is declarative TypeScript/JSX (TSX), compiled
+into the validated view tree. JSX is authoring syntax; it does not add a native
+component handle, arbitrary HTML, WebView, injected application runtime or an
+unbounded renderer to the sandbox. The current JSON view vocabulary is the wire
+foundation for this tree, not a second rendering system.
+
+Use the host's typography, spacing, colors, light/dark theme, accessibility,
+touch targets, keyboard and focus behavior from the
+[NSH design system](../../apps/nsh-client/DESIGN.md). The host validates view depth,
+size, numeric bounds and supported node types; long collections need bounded
+paging or rendering rather than an unbounded tree. Loading, empty, unavailable,
+error and retry states are part of the supported page contract. Shared
+components should express semantic actions and data; custom feature layout
+belongs to the extension. Sensitive confirmation, consent and credential forms
+remain native.
+
+An action has a stable identity and an optional bounded typed payload from the
+currently accepted view. Inputs and controls may change private preferences or
+transient feature state; business fields may populate a review draft but never
+commit a core record on change. Compose existing host-owned capture and review
+flows rather than restoring deleted manual core entry forms or bypassing the
+unified conversation. Native confirmation, receipts and Undo retain their
+meaning even if the initiating UI is scripted.
+
+### Query And Computation
+
+Use typed, versioned queries for data and calculations rather than raw SQL or
+arbitrary Rust calls. Each query declares the required capability, data scope,
+allowed filters and bounds. Read-only queries cover the permitted finance,
+health, record, portfolio, event and published-fact domains and return only the
+fields needed for the invocation. A query may be driven by the selected object,
+page, civil-date interval, user-provided filter or bounded cursor. Broad and
+sensitive reads require distinct grants. Existing small grant-filtered
+snapshots remain useful for cheap passive contributions; they are not a
+separate compatibility API or a reason to deliver full databases into scripts.
+
+Rust owns reusable calculations and invariants (spending and income,
+valuation and attribution, nutrition and weight aggregates, period comparison,
+co-occurrence with defined samples). Return canonical typed data with exact
+units, dates, calculation basis, observation or quote provenance and missing
+values where they affect interpretation. Money, currency conversion, prices
+and quantities use the domain's exact integer or decimal semantics; use exact
+strings at the JS boundary where numeric range would lose precision. The host
+returns complete totals separately from bounded detail, page sizes and total
+counts. An extension must not calculate a total from a truncated list or
+silently substitute cost, zero or a historical observation for missing data.
+Scripts may compute feature-specific deterministic analyses over granted
+inputs, but must not invent a competing definition of domain truth.
+
+Current API 2 on-demand queries are `spending`, `portfolio` and date-bounded
+`health`. Broader query families are added as feature migrations need them,
+with contract tests
+for complete calculations, exact money and authorization. A successful model
+request does not replace a domain query or produce authoritative figures.
+
+### Command And Drafts
+
+Commands express typed intent, not access to a write function. They are
+classified as navigation, owner-controlled private state operations or domain
+proposals; the kernel selects the correct validation and confirmation path.
+The target catalogue covers existing transaction, meal, weight, trade,
+balance-check, account, budget, price, note and supported record edit/delete
+workflows as authorized by Product Scope. Reuse domain validation and the
+existing draft/review transactions; model suggestions, imported data and
+extension proposals follow the same trusted confirmation boundary. Commands
+identify exact current objects or reviewed batches, preserve source/evidence
+and reject stale or invalid input. They never guess missing fields.
+
+Direct navigation or opening a review requires a current owner action. A
+foreground hook, assistant tool or model reply may produce an inert suggestion
+or proposal, never an autonomous business write or an unexpected navigation.
+Only explicit confirmation commits core business changes atomically with the
+normal receipt and Undo. Repeating a stale tap, resuming a task, retrying a
+query, restoring a backup or restarting cannot duplicate a confirmed write.
+Current `propose-records`, `open-account` and `open-holding` commands exercise
+these boundaries. The generic proposal command shares the assistant record
+parser, limits the permission to manifest-declared record kinds and records
+package provenance. Existing record-edit/delete and other navigation
+capabilities still need implementation and tests.
+
+### State And Storage
+
+Keep three distinct lifetimes:
+
+| State | Owner and lifetime |
+|---|---|
+| View/interaction state | Host-owned mount or workflow; bounded and disposable on scope change, including filter and form input that need not survive restart |
+| Extension private data | Package identity namespace; explicit persisted configuration, typed records and private tables |
+| Core business data | Owning Rust domain; committed only through host validation and confirmation |
+
+The target state model is pure rendering plus event handling, not a permanently
+resident JS object with stale capabilities. Transient state is conveyed between
+turns by the host. The current JSON private storage has a 64 KiB bound; the
+planned API adds package-declared typed tables, schemas, bounded queries and
+indexes, atomic transactions, versioned migrations and per-package resource
+quotas. Scripts can read or modify tables only in their own package namespace;
+no arbitrary SQL, storage path or other package namespace is exposed. A named
+custom record kind has stable identity, typed fields, date/unit semantics and
+explicit owner actions; shared timeline/filter/detail contributions reference
+the same persisted record rather than keeping duplicates. Keep current General
+events behavior, including preserved historical units and archive semantics.
+
+Storage migration is a deterministic, bounded, local operation validated on
+sample data, then staged against the real namespace. Install/update accepts
+only a validated revision and migration. Commit the revision, grants and
+private-data migration atomically; failure leaves the installed version and
+its data intact. Rollback must be compatible with the data schema or require an
+explicit reviewed resolution; it must not silently overwrite newer user data.
+An API version break is separate from the duty to protect persisted data.
+
+Installed packages, grants, versions and private data/records are covered by
+encrypted backup and atomic restore. Credentials stay outside backups. Package
+exports contain the portable reviewed package; readable data exports are an
+explicit owner choice distinct from recovery backups. Disable retains data;
+uninstall offers keep/delete after export. Restore validates namespaces,
+references and migrations before replacement; it never re-executes a handler
+as a side effect of loading a package.
+
+### Foreground Events
+
+Use a typed host event vocabulary and manifest-declared subscriptions instead
+of new feature-specific hooks. Planned events include `page.opened`,
+`record.confirmed`, `import.committed`, `holding.updated` and `period.closed`.
+The owning service emits confirmation events after a successful durable
+transaction, with a bounded receipt identity/scope; only authorized data reaches
+the extension. The kernel isolates event handler failure from the committed
+business transaction. Outputs may invalidate derived views, offer suggestions,
+or propose reviewed private-data changes and business drafts. Duplicate
+handling is prevented by stable event identity and idempotent acceptance.
+
+Execution remains foreground-only. Period eligibility may be evaluated from
+current committed state when the app is next opened, not by running scripts on
+a schedule. Restart/restore does not replay earlier events or effects. No
+background agent, service worker, arbitrary timer or daemon is introduced.
+The current import-committed hook, UI actions and query replies provide the
+implementation patterns, but are not a general subscription registry yet.
+
+### AI And External Effects
+
+The target general AI effect lets an extension prepare a bounded task,
+structured input and output schema using the owner's configured model profile.
+The extension declares requested access, the host discloses the exact data and
+destination under the normal consent policy, and the owner explicitly starts
+the operation. `navi-assistant` owns provider protocols, cancellation, timeout,
+request budgets, credentials and checked results. Extensions receive only the
+permitted typed result, not the key, raw provider handle or a bypass of the
+shared conversation. Deterministic values remain host/script-calculated facts;
+AI explains or proposes, with normal review before any business action. A
+cancelled, revoked, superseded or interrupted call produces no late write.
+
+AI authors extensions through inert, sample-checked package/revision proposals;
+it never installs, enables, grants, selects a provider or changes live data by
+a proposal alone. Extensions may register bounded tools for the shared
+assistant subject to the same capabilities and request scope. Read-only tools
+return named facts/results; any future proposal capability must reuse the
+trusted draft and confirmation path.
+
+External network effects, where authorized by Product Scope, are explicit,
+allowlisted, consent-bound and foreground-only. They use native transport with
+bounded destinations, duration, response size and request counts. Scripts have
+no ambient `fetch`, sockets, credential access, filesystem or device shell.
+File reads use the owner-picked file boundary; no package may inspect arbitrary
+user files. Device connections stay native and are exposed only as scoped
+capabilities. Current host-mediated event AI reviews, assistant tools and file
+importers remain useful; general scripted model/network effects are pending.
+
+### Services And Composition
+
+Extensions may publish versioned, schema-defined services and facts, with a
+manifest declaration of provider identity, contract identity/version, required
+capabilities and dependencies. The target service registry provides typed,
+bounded read-only service calls and named facts/record kinds, rather than direct
+calls into another script or access to its storage. Example: a weekly review
+extension consumes finance summaries and a nutrition-analysis extension's
+published summary without depending on either implementation's tables.
+
+Both sides of a dependency expose the exact owner-approved pair access and
+scope. A service call is evaluated through the kernel; grants, data scope,
+provider version, output schema and resource budgets remain in force, including
+when a result is forwarded to a caller. The released data must satisfy the
+provider's own grants, the exact authorized service/pair contract and caller
+scope; a provider cannot become a proxy for ungranted data. Resolve dependencies before dispatch;
+cycles, unsupported versions and excessive call depth fail safely. Disable,
+revoke, missing data or provider failure suspends only the dependent feature,
+with an actionable reason. Keep private data isolated. Existing paired grants
+for published facts and selected event kinds form the current basis; callable
+service contracts and dependency-version resolution still need implementation.
+
+## Execution, Trust And Lifecycle
+
+Each invocation is a short deterministic step on a grant-filtered snapshot.
+The host owns effect execution and returns a typed result to the same handler;
+the script requests operations as data rather than using ambient capabilities.
+All executable contributions now enter through `handle(request)`; kind-specific
+validation belongs to the host. The API event/Query/Command protocol is the
+starting point for the following target interaction model:
+
+```text
+mount / accepted user action / authorized foreground event
+  -> validated scope + inputs + current state
+  -> fresh bounded QuickJS invocation
+  -> validated view/state/draft intent or typed effect
+  -> capability broker (check grants and scope again)
+  -> native domain / storage / navigation / model / service
+  -> typed result event -> next bounded invocation
+  -> accepted terminal view + permitted private-state commit
+```
+
+Keep the scheduler and capability families independent: adding a native query
+or command should not create new scheduling or page-lifecycle code. Bind each
+turn to extension identity, version, grants, dependency versions, selected
+scope, mount/workflow lease, state and relevant committed-data revision. The
+host authenticates a UI action by its accepted tree and ticket; a script or an
+install preview cannot fabricate an actual owner action. Do not copy private
+storage into other namespaces or persist intermediate query state before the
+current chain succeeds. Each turn and complete chain has explicit time, memory,
+step/output, query, command/draft, storage, model and network budgets. The
+current runtime allows one effect per step and up to four query rounds; changes
+to limits require evidence. Slow services do not block the UI; cancellation or
+revocation stops further effects and makes late results inert. Hidden or covered
+pages lose their interactive lease. No mutable interpreter globals survive an
+invocation. Restart/backup restore cannot repeat side effects.
+
+Permissions are narrow, declared per package and granted explicitly where
+needed; new sensitive permissions start off. The actual capability broker
+checks them at every boundary, not merely at installation or in the UI.
+Treat package code and model-generated code as untrusted, including bundled
+packages for runtime authorization. No direct schema access to core tables,
+native FFI, shell, unrestricted network or secret retrieval. Audit identity,
+permitted scope, operation and outcome locally without exposing credentials or
+unnecessary sensitive values. Isolate errors to the contribution, show recovery
+and disable repeated failures. Critical shell and recovery continue independently.
+
+Keep one embedded QuickJS engine; do not add a WebView/server runtime, second
+JS engine, native dynamic plugin loader, backend, account system, marketplace
+or Sync. Execution remains gated off in release builds until physical-device
+resource and lifecycle acceptance is recorded.
+
+## Authoring And Packaging
+
+The package identity, host API, version, declarations, permissions, dependencies,
+source-compiled script and synthetic contract samples form the portable `.nwx`
+installer. Build with the pinned NSH compiler. The same checked output is used
+by built-in packaging, file installation and AI proposals; do not maintain
+hand-edited generated installers or hidden first-party APIs. API compatibility
+is checked before runtime dispatch. New capabilities must be reflected in the
+SDK types, validation and AI authoring contract together.
+
+The intended developer workflow is one independent source package per feature,
+with sample fixtures for initial render, controls, actions, query replies,
+permission-denied states and expected drafts. Develop toward an extension
+studio/preview with contract diagnostics, native visual previews in both themes,
+local development reload and bounded audit traces. Live-data execution is a
+separate owner-reviewed action; sample checking never accesses user records or
+performs effects. Version history, grant review, update/rollback, disable,
+export and data/backup management stay available in native extension management.
+
+## Feature Ownership And Migration Acceptance
+
+Migration must preserve the current Product Scope behavior and data semantics.
+A demonstration of one card or aggregate is not acceptance for a complete
+replacement page. The following matrix describes target ownership and the
+conditions for adopting a provider as the normal feature implementation; it is
+not delivery order and does not authorize additional product features.
+
+| Feature area | Target extension responsibilities | Native authority and acceptance |
+|---|---|---|
+| Today | Daily layout, spend/intake overview, health/vitals, recent records, event/suggestion composition | Clock and daily facts, record detail/capture and device status; today only, missing observations and pending drafts stay explicit, all existing entry points remain usable |
+| Records | Timeline, date and kind filters/calendar, row/record-kind presentation, drill-down actions | Typed date-bounded record queries, draft and saved-record detail/write contracts; all confirmed kinds and pending drafts appear without duplicate records |
+| Assets | Net-worth overview/trends, accounts, holdings, allocation presentation, value and object detail pages, actions | Ledger and complete portfolio/FX/holding computations; preserve exact balances, missing rates, quote/cost basis, history and account/trade draft entry; native confirmation and object recovery remain available |
+| Review | Period selection and composed finance/health/event summaries, comparisons, charts, notes and AI reading | Complete-period calculations, fact provenance, selected interval, precise attribution; preserve all current sections, note and AI consent/retry behavior |
+| Finance workflows | Importer packages, mapping/enrichment suggestions, budget and domain proposal presentation | Exact row decoding, duplicate review, balanced postings and atomic import/confirmation/Undo; currently supported native readers remain usable until equivalent checked implementations exist |
+| Health workflows | Meal/nutrition and weight/body insights, Garmin display, habit/event analyses | Existing `navi-health` repositories and calculations, recognition review, Garmin and scale native adapters; keep original measurement/food provenance, missing days and hardware/error recovery |
+| Conversation integration | Feature tools, structured proposal intents and optional feature-specific AI tasks | Shared conversation, memory, consent, configured providers, bounded assistant execution and native confirmation |
+| Extensions and system | Package configuration and extension-specific pages | Native shell owns global settings, permission review, package manager, device/credential forms, backup/restore and emergency fallback |
+
+The two bundled proofs on the API 2 branch, `budget-spending` and
+`asset-overview`, validate full-tab ownership and the native effect boundary.
+They are selectable partial alternatives, not yet feature-complete replacements
+for Review or Assets. Their package source and tests are the current examples;
+the installable health overview exercises date-scoped health queries and
+weight proposals. All eleven package installers use the same SDK and validation.
+Further migrations must close actual capability gaps through the shared
+platform rather than obtain private access to app internals.
+
+## Completion Criteria
+
+The extension-first transition is complete when:
+
+1. Default first-party implementations cover the in-scope user-facing feature
+   areas above, with existing behavior, data semantics and daily workflows
+   accepted. Feature-specific presentation and workflow are in independent
+   packages; no second privileged first-party SDK is required.
+2. A new representative complete feature can be authored, checked and installed
+   using the published SDK without an APK update when its necessary native
+   capabilities already exist. It can compose approved services, read only
+   granted data, keep private state, create an ordinary reviewed draft and
+   navigate within the shell.
+3. The capability families support typed UI/interaction and scoped navigation,
+   domain queries/computations and commands, private schema/data migrations,
+   foreground events, cross-package service composition, and consent-bound AI
+   and external effects allowed by Product Scope. Each has a real feature
+   consumer and checked failure/authorization behavior.
+4. Extensions cannot corrupt domain truth or bypass user consent. Integration
+   and contract tests cover malformed/ungranted input, revocation and stale
+   results, cancellation, update/rollback/migration failure, dependency failure,
+   exact figures, explicit confirmation/Undo, atomic restore and no replay.
+   A disabled or failed provider leaves recovery and the core user data usable.
+5. Native light/dark renderings and the key interactions work at small phone
+   sizes, large text and reduced motion. The physical Android device meets the
+   roadmap gate for resource bounds, startup, interactive responsiveness,
+   lifecycle, signed upgrade and data-retention/recovery. No headless or emulator
+   result substitutes for the physical-device gate.
+
+The roadmap tracks these gates and the remaining capability/feature work. The
+current runtime reference, SDK and tests are updated as implementation lands;
+this target architecture does not change every time a new query is added.

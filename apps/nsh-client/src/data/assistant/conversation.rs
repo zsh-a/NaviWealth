@@ -3,8 +3,9 @@
 use super::*;
 use crate::data::{capture, photos};
 use crate::domain::{
-    assistant_proposal, backup_bundle,
+    backup_bundle,
     capture::{AskAnswer, AskUser, Draft, Turn},
+    record_proposal,
 };
 use std::collections::HashMap;
 
@@ -493,7 +494,7 @@ pub(in crate::data) fn propose_records(
     if explicit_target.is_some() {
         capture::remember_previous(&draft.id, &draft.records);
     }
-    assistant_proposal::apply_with_images(value, &mut draft, &images, &owner_text)?;
+    record_proposal::apply_with_images(value, &mut draft, &images, &owner_text)?;
     if explicit_target.is_none() {
         // A retry of the same submitted message never creates another batch.
         if let Some(existing) = capture::get(&draft.id) {
@@ -793,6 +794,65 @@ fn draft_session(draft: &Draft) -> Session {
     session
 }
 
+/// Admit a locally proposed record into the same durable review flow as an
+/// assistant proposal. No model request or domain write takes place here.
+#[cfg(feature = "extensions")]
+pub(in crate::data) fn open_extension_records(
+    provider: crate::domain::extension_proposal::ExtensionReceipt,
+    records: &[Value],
+) -> Result<(), String> {
+    if !provider.check() {
+        return Err("invalid extension provenance".into());
+    }
+    // The same structured input parser used by the assistant owns domain
+    // validation. Missing but editable fields stay missing; inferred accounts
+    // require the same explicit review. No model transcript is fabricated.
+    let label = format!(
+        "{}: {} · {} v{}",
+        copy("Extension proposal", "扩展提案"),
+        provider.name,
+        provider.id,
+        provider.version
+    );
+    let proposal = record_proposal::parse(&json!({"text": label, "records": records}))?;
+    let mut draft = capture::new();
+    draft.input = label;
+    draft.evidence = proposal
+        .records
+        .iter()
+        .map(record_proposal::account_evidence)
+        .collect();
+    draft.records = proposal.records;
+    for record in &mut draft.records {
+        if let crate::domain::capture::Record::Meal { estimate, .. } = record {
+            for food in &mut estimate.foods {
+                if food.source == navi_health::nutrition::FoodSource::Estimate {
+                    food.source = navi_health::nutrition::FoodSource::ExtensionEstimate;
+                }
+            }
+        }
+    }
+    draft.status = crate::domain::capture::Status::Ready;
+    draft.extension_origin = Some(provider);
+    let mut session = draft_session(&draft);
+    session.composer.clear();
+    session.messages[0].text = draft.input.clone();
+    local(|c| {
+        let tx = c.unchecked_transaction().map_err(|_| "assistant_storage")?;
+        let body = serde_json::to_string(&draft).map_err(|_| "assistant_storage")?;
+        tx.execute(
+            "INSERT INTO capture_drafts(id,created_at_ms,body) VALUES(?1,?2,?3)",
+            rusqlite::params![draft.id, draft.created_at_ms, body],
+        )
+        .map_err(|_| "assistant_storage")?;
+        store::create_session(&tx, &session)?;
+        tx.commit().map_err(|_| "assistant_storage".into())
+    })?;
+    capture::load()?;
+    state().update(|s| s.sessions.insert(0, session));
+    open_capture_session(&draft.id)
+}
+
 fn adopt_draft(draft: &Draft) -> Result<Session, String> {
     let session = draft_session(draft);
     local(|c| store::create_session(c, &session))?;
@@ -890,6 +950,7 @@ pub(super) fn migrate_pending_meals() -> Result<(), String> {
                     DraftStatus::Failed
                 },
                 model: meal.model.clone().unwrap_or_default(),
+                extension_origin: None,
                 legacy_meal: Some(MealOrigin {
                     status: meal.status,
                     model: meal.model,
@@ -968,7 +1029,7 @@ pub(super) fn import_proposal(
 ) -> Result<(), String> {
     let mut draft = capture::new();
     draft.id = format!("{}-record", session.pending[index].id);
-    assistant_proposal::apply(&value, &mut draft)?;
+    record_proposal::apply(&value, &mut draft)?;
     session.messages.push(Message {
         id: id(),
         role: Role::Assistant,

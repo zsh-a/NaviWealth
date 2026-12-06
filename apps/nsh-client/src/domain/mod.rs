@@ -6,13 +6,13 @@ mod recognition_failure;
 pub use recognition_failure::ResponseFailure;
 
 pub mod account;
-pub mod assistant_proposal;
 pub mod backup;
 pub mod backup_bundle;
 pub mod favorite;
 pub mod format;
 pub mod legacy_meal;
 pub mod meal;
+pub mod record_proposal;
 pub mod review;
 pub mod review_reading;
 pub mod weight;

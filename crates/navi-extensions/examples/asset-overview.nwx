@@ -1,0 +1,1058 @@
+{
+  "manifest": {
+    "id": "asset-overview",
+    "name": "资产概览",
+    "version": "1.0.0",
+    "api": "2",
+    "slots": [
+      "extension-page"
+    ],
+    "page_tab": "assets",
+    "permissions": [
+      "read-portfolio"
+    ]
+  },
+  "script": "\"use strict\";\nfunction handle(request) {\n    // The Rust portfolio service owns conversion, valuation and totals. This\n    // extension formats the exact supplied strings and never saves portfolio data.\n    function assetMoney(minor, currency) {\n        const negative = minor.startsWith(\"-\");\n        const digits = (negative ? minor.slice(1) : minor).padStart(3, \"0\");\n        const major = digits.slice(0, -2).replace(/\\B(?=(\\d{3})+(?!\\d))/g, \",\");\n        return `${currency} ${negative ? \"−\" : \"\"}${major}.${digits.slice(-2)}`;\n    }\n    function units(scaled) {\n        const negative = scaled.startsWith(\"-\");\n        const digits = (negative ? scaled.slice(1) : scaled).padStart(7, \"0\");\n        const fraction = digits.slice(-6).replace(/0+$/, \"\");\n        return `${negative ? \"−\" : \"\"}${digits.slice(0, -6)}${fraction ? `.${fraction}` : \"\"}`;\n    }\n    function portfolioTotals(data) {\n        const partial = data.missing_currencies.length > 0;\n        const children = [\n            { type: \"metric\", value: assetMoney(data.net_minor, data.currency), caption: data.day },\n            { type: \"list\", items: [\n                    { title: \"资产合计\", value: assetMoney(data.assets_minor, data.currency) },\n                    { title: \"负债合计\", value: assetMoney(data.debt_minor, data.currency) },\n                ] },\n        ];\n        if (partial) {\n            children.push({ type: \"text\", text: `缺少 ${data.missing_currencies.join(\"、\")} 汇率，以上仅为可折算部分。明细保留原币金额。` });\n        }\n        children.push({ type: \"text\", text: \"没有报价的持仓按成本估值，明细标明估值依据。\" });\n        return { type: \"card\", title: partial ? \"可折算净资产\" : \"净资产\", children };\n    }\n    function portfolioAccounts(data) {\n        const shown = data.accounts.slice(0, 8);\n        const children = shown.map((row, i) => ({\n            type: \"stack\", children: [\n                { type: \"button\", label: row.name, action: `account-${i}`, payload: { id: row.id } },\n                { type: \"list\", items: [{ title: row.kind === \"liability\" ? \"负债余额\" : \"资产余额\", value: assetMoney(row.balance_minor, row.currency) }] },\n            ],\n        }));\n        if (data.account_count === 0)\n            children.push({ type: \"text\", text: \"暂无账户。\" });\n        else if (data.account_count > shown.length)\n            children.push({ type: \"text\", text: `仅展示 ${data.account_count} 个账户中的前 ${shown.length} 个；总额涵盖全部可折算账户。` });\n        return { type: \"card\", title: \"账户\", children };\n    }\n    function portfolioHoldings(data) {\n        const shown = data.holdings.slice(0, 8);\n        const children = shown.map((row, i) => ({\n            type: \"stack\", children: [\n                { type: \"button\", label: row.name, action: `holding-${i}`, payload: { id: row.id } },\n                { type: \"list\", items: [{\n                            title: row.basis === \"quote\" ? \"市值\" : \"成本估值\",\n                            sub: row.basis === \"quote\" ? `数量 ${units(row.quantity_scaled)} · 报价 ${row.quote_day}` : `数量 ${units(row.quantity_scaled)} · 暂无报价`,\n                            value: assetMoney(row.value_minor, row.currency),\n                        }] },\n            ],\n        }));\n        if (data.holding_count === 0)\n            children.push({ type: \"text\", text: \"暂无持仓。\" });\n        else if (data.holding_count > shown.length)\n            children.push({ type: \"text\", text: `仅展示 ${data.holding_count} 个持仓中的前 ${shown.length} 个；总额涵盖全部可折算持仓。` });\n        return { type: \"card\", title: \"持仓\", children };\n    }\n    function portfolioAction(event) {\n        if (event?.type !== \"action\" || typeof event.payload !== \"object\" || event.payload === null || Array.isArray(event.payload))\n            return null;\n        const id = event.payload.id;\n        if (typeof id !== \"string\")\n            return null;\n        if (event.id.startsWith(\"account-\"))\n            return { type: \"open-account\", id };\n        if (event.id.startsWith(\"holding-\"))\n            return { type: \"open-holding\", id };\n        return null;\n    }\n    function page(api) {\n        const slot = \"extension-page\";\n        if (!api.can(\"read-portfolio\")) {\n            return { views: [{ slot, view: { type: \"text\", text: \"允许读取资产概览后，即可查看账本的净资产、账户与持仓。权限可在扩展详情中更改。\" } }] };\n        }\n        const event = api.event;\n        const command = portfolioAction(event);\n        if (command)\n            return { effect: { type: \"command\", command } };\n        if (event?.type !== \"query-result\" || event.query !== \"portfolio\" || event.id !== \"portfolio\") {\n            return { effect: { type: \"query\", id: \"portfolio\", query: { type: \"portfolio\" } } };\n        }\n        const data = event.value;\n        return { views: [{ slot, view: { type: \"stack\", children: [\n                            portfolioTotals(data), portfolioAccounts(data), portfolioHoldings(data),\n                        ] } }] };\n    }\n    switch (request.type) {\n        case \"view\":\n            switch (request.slot) {\n                case \"extension-page\": return page(request.api);\n            }\n            break;\n    }\n    throw new Error(\"Unsupported invocation\");\n}\n",
+  "samples": [
+    {
+      "slot": "extension-page",
+      "inputs": {
+        "today": "2026-12-05",
+        "scope": {
+          "type": "page"
+        },
+        "storage": {}
+      },
+      "expected": {
+        "effect": {
+          "type": "query",
+          "id": "portfolio",
+          "query": {
+            "type": "portfolio"
+          }
+        }
+      }
+    },
+    {
+      "slot": "extension-page",
+      "inputs": {
+        "today": "2026-12-05",
+        "scope": {
+          "type": "tab",
+          "tab": "assets"
+        },
+        "storage": {}
+      },
+      "expected": {
+        "effect": {
+          "type": "query",
+          "id": "portfolio",
+          "query": {
+            "type": "portfolio"
+          }
+        }
+      }
+    },
+    {
+      "slot": "extension-page",
+      "inputs": {
+        "today": "2026-12-05",
+        "scope": {
+          "type": "tab",
+          "tab": "assets"
+        },
+        "storage": {}
+      },
+      "event": {
+        "type": "query-result",
+        "id": "portfolio",
+        "query": "portfolio",
+        "value": {
+          "day": "2026-12-05",
+          "currency": "CNY",
+          "net_minor": "9007199254766794",
+          "assets_minor": "9007199254776794",
+          "debt_minor": "10000",
+          "missing_currencies": [
+            "USD"
+          ],
+          "accounts": [
+            {
+              "id": "资产:银行",
+              "name": "银行",
+              "currency": "CNY",
+              "balance_minor": "9007199254740993",
+              "kind": "asset"
+            },
+            {
+              "id": "负债:信用卡",
+              "name": "信用卡",
+              "currency": "CNY",
+              "balance_minor": "10000",
+              "kind": "liability"
+            },
+            {
+              "id": "资产/USD:海外账户",
+              "name": "海外账户",
+              "currency": "USD",
+              "balance_minor": "5000",
+              "kind": "asset"
+            }
+          ],
+          "holdings": [
+            {
+              "id": "fund-1",
+              "name": "基金 A",
+              "currency": "CNY",
+              "quantity_scaled": "1500000",
+              "cost_minor": "10000",
+              "value_minor": "12345",
+              "quote_day": "2026-12-04",
+              "price_scaled": "82300000",
+              "basis": "quote"
+            },
+            {
+              "id": "fund-2",
+              "name": "基金 B",
+              "currency": "CNY",
+              "quantity_scaled": "2000000",
+              "cost_minor": "23456",
+              "value_minor": "23456",
+              "quote_day": null,
+              "price_scaled": null,
+              "basis": "cost"
+            }
+          ],
+          "account_count": 3,
+          "holding_count": 2
+        }
+      },
+      "expected": {
+        "views": [
+          {
+            "slot": "extension-page",
+            "view": {
+              "type": "stack",
+              "children": [
+                {
+                  "type": "card",
+                  "title": "可折算净资产",
+                  "children": [
+                    {
+                      "type": "metric",
+                      "value": "CNY 90,071,992,547,667.94",
+                      "caption": "2026-12-05"
+                    },
+                    {
+                      "type": "list",
+                      "items": [
+                        {
+                          "title": "资产合计",
+                          "value": "CNY 90,071,992,547,767.94"
+                        },
+                        {
+                          "title": "负债合计",
+                          "value": "CNY 100.00"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "text",
+                      "text": "缺少 USD 汇率，以上仅为可折算部分。明细保留原币金额。"
+                    },
+                    {
+                      "type": "text",
+                      "text": "没有报价的持仓按成本估值，明细标明估值依据。"
+                    }
+                  ]
+                },
+                {
+                  "type": "card",
+                  "title": "账户",
+                  "children": [
+                    {
+                      "type": "stack",
+                      "children": [
+                        {
+                          "type": "button",
+                          "label": "银行",
+                          "action": "account-0",
+                          "payload": {
+                            "id": "资产:银行"
+                          }
+                        },
+                        {
+                          "type": "list",
+                          "items": [
+                            {
+                              "title": "资产余额",
+                              "value": "CNY 90,071,992,547,409.93"
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "type": "stack",
+                      "children": [
+                        {
+                          "type": "button",
+                          "label": "信用卡",
+                          "action": "account-1",
+                          "payload": {
+                            "id": "负债:信用卡"
+                          }
+                        },
+                        {
+                          "type": "list",
+                          "items": [
+                            {
+                              "title": "负债余额",
+                              "value": "CNY 100.00"
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "type": "stack",
+                      "children": [
+                        {
+                          "type": "button",
+                          "label": "海外账户",
+                          "action": "account-2",
+                          "payload": {
+                            "id": "资产/USD:海外账户"
+                          }
+                        },
+                        {
+                          "type": "list",
+                          "items": [
+                            {
+                              "title": "资产余额",
+                              "value": "USD 50.00"
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "type": "card",
+                  "title": "持仓",
+                  "children": [
+                    {
+                      "type": "stack",
+                      "children": [
+                        {
+                          "type": "button",
+                          "label": "基金 A",
+                          "action": "holding-0",
+                          "payload": {
+                            "id": "fund-1"
+                          }
+                        },
+                        {
+                          "type": "list",
+                          "items": [
+                            {
+                              "title": "市值",
+                              "sub": "数量 1.5 · 报价 2026-12-04",
+                              "value": "CNY 123.45"
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "type": "stack",
+                      "children": [
+                        {
+                          "type": "button",
+                          "label": "基金 B",
+                          "action": "holding-1",
+                          "payload": {
+                            "id": "fund-2"
+                          }
+                        },
+                        {
+                          "type": "list",
+                          "items": [
+                            {
+                              "title": "成本估值",
+                              "sub": "数量 2 · 暂无报价",
+                              "value": "CNY 234.56"
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "slot": "extension-page",
+      "inputs": {
+        "today": "2026-12-05",
+        "scope": {
+          "type": "page"
+        },
+        "storage": {}
+      },
+      "event": {
+        "type": "action",
+        "id": "account-0",
+        "payload": {
+          "id": "资产:银行"
+        }
+      },
+      "expected": {
+        "effect": {
+          "type": "command",
+          "command": {
+            "type": "open-account",
+            "id": "资产:银行"
+          }
+        }
+      }
+    },
+    {
+      "slot": "extension-page",
+      "inputs": {
+        "today": "2026-12-05",
+        "scope": {
+          "type": "tab",
+          "tab": "assets"
+        },
+        "storage": {}
+      },
+      "event": {
+        "type": "action",
+        "id": "holding-0",
+        "payload": {
+          "id": "fund-1"
+        }
+      },
+      "expected": {
+        "effect": {
+          "type": "command",
+          "command": {
+            "type": "open-holding",
+            "id": "fund-1"
+          }
+        }
+      }
+    },
+    {
+      "slot": "extension-page",
+      "inputs": {
+        "today": "2026-12-05",
+        "scope": {
+          "type": "page"
+        },
+        "storage": {}
+      },
+      "event": {
+        "type": "query-result",
+        "id": "portfolio",
+        "query": "portfolio",
+        "value": {
+          "day": "2026-12-05",
+          "currency": "CNY",
+          "net_minor": "0",
+          "assets_minor": "0",
+          "debt_minor": "0",
+          "missing_currencies": [],
+          "accounts": [],
+          "holdings": [],
+          "account_count": 0,
+          "holding_count": 0
+        }
+      },
+      "expected": {
+        "views": [
+          {
+            "slot": "extension-page",
+            "view": {
+              "type": "stack",
+              "children": [
+                {
+                  "type": "card",
+                  "title": "净资产",
+                  "children": [
+                    {
+                      "type": "metric",
+                      "value": "CNY 0.00",
+                      "caption": "2026-12-05"
+                    },
+                    {
+                      "type": "list",
+                      "items": [
+                        {
+                          "title": "资产合计",
+                          "value": "CNY 0.00"
+                        },
+                        {
+                          "title": "负债合计",
+                          "value": "CNY 0.00"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "text",
+                      "text": "没有报价的持仓按成本估值，明细标明估值依据。"
+                    }
+                  ]
+                },
+                {
+                  "type": "card",
+                  "title": "账户",
+                  "children": [
+                    {
+                      "type": "text",
+                      "text": "暂无账户。"
+                    }
+                  ]
+                },
+                {
+                  "type": "card",
+                  "title": "持仓",
+                  "children": [
+                    {
+                      "type": "text",
+                      "text": "暂无持仓。"
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "slot": "extension-page",
+      "inputs": {
+        "today": "2026-12-05",
+        "scope": {
+          "type": "page"
+        },
+        "storage": {}
+      },
+      "event": {
+        "type": "query-result",
+        "id": "portfolio",
+        "query": "portfolio",
+        "value": {
+          "day": "2026-12-05",
+          "currency": "CNY",
+          "net_minor": "10000",
+          "assets_minor": "10000",
+          "debt_minor": "0",
+          "missing_currencies": [],
+          "accounts": [
+            {
+              "id": "资产:账户 1",
+              "name": "账户 1",
+              "currency": "CNY",
+              "balance_minor": "100",
+              "kind": "asset"
+            },
+            {
+              "id": "资产:账户 2",
+              "name": "账户 2",
+              "currency": "CNY",
+              "balance_minor": "200",
+              "kind": "asset"
+            },
+            {
+              "id": "资产:账户 3",
+              "name": "账户 3",
+              "currency": "CNY",
+              "balance_minor": "300",
+              "kind": "asset"
+            },
+            {
+              "id": "资产:账户 4",
+              "name": "账户 4",
+              "currency": "CNY",
+              "balance_minor": "400",
+              "kind": "asset"
+            },
+            {
+              "id": "资产:账户 5",
+              "name": "账户 5",
+              "currency": "CNY",
+              "balance_minor": "500",
+              "kind": "asset"
+            },
+            {
+              "id": "资产:账户 6",
+              "name": "账户 6",
+              "currency": "CNY",
+              "balance_minor": "600",
+              "kind": "asset"
+            },
+            {
+              "id": "资产:账户 7",
+              "name": "账户 7",
+              "currency": "CNY",
+              "balance_minor": "700",
+              "kind": "asset"
+            },
+            {
+              "id": "资产:账户 8",
+              "name": "账户 8",
+              "currency": "CNY",
+              "balance_minor": "800",
+              "kind": "asset"
+            },
+            {
+              "id": "资产:账户 9",
+              "name": "账户 9",
+              "currency": "CNY",
+              "balance_minor": "900",
+              "kind": "asset"
+            },
+            {
+              "id": "资产:账户 10",
+              "name": "账户 10",
+              "currency": "CNY",
+              "balance_minor": "1000",
+              "kind": "asset"
+            }
+          ],
+          "holdings": [
+            {
+              "id": "security-1",
+              "name": "持仓 1",
+              "currency": "CNY",
+              "quantity_scaled": "1000000",
+              "cost_minor": "500",
+              "value_minor": "500",
+              "quote_day": null,
+              "price_scaled": null,
+              "basis": "cost"
+            },
+            {
+              "id": "security-2",
+              "name": "持仓 2",
+              "currency": "CNY",
+              "quantity_scaled": "1000000",
+              "cost_minor": "500",
+              "value_minor": "500",
+              "quote_day": null,
+              "price_scaled": null,
+              "basis": "cost"
+            },
+            {
+              "id": "security-3",
+              "name": "持仓 3",
+              "currency": "CNY",
+              "quantity_scaled": "1000000",
+              "cost_minor": "500",
+              "value_minor": "500",
+              "quote_day": null,
+              "price_scaled": null,
+              "basis": "cost"
+            },
+            {
+              "id": "security-4",
+              "name": "持仓 4",
+              "currency": "CNY",
+              "quantity_scaled": "1000000",
+              "cost_minor": "500",
+              "value_minor": "500",
+              "quote_day": null,
+              "price_scaled": null,
+              "basis": "cost"
+            },
+            {
+              "id": "security-5",
+              "name": "持仓 5",
+              "currency": "CNY",
+              "quantity_scaled": "1000000",
+              "cost_minor": "500",
+              "value_minor": "500",
+              "quote_day": null,
+              "price_scaled": null,
+              "basis": "cost"
+            },
+            {
+              "id": "security-6",
+              "name": "持仓 6",
+              "currency": "CNY",
+              "quantity_scaled": "1000000",
+              "cost_minor": "500",
+              "value_minor": "500",
+              "quote_day": null,
+              "price_scaled": null,
+              "basis": "cost"
+            },
+            {
+              "id": "security-7",
+              "name": "持仓 7",
+              "currency": "CNY",
+              "quantity_scaled": "1000000",
+              "cost_minor": "500",
+              "value_minor": "500",
+              "quote_day": null,
+              "price_scaled": null,
+              "basis": "cost"
+            },
+            {
+              "id": "security-8",
+              "name": "持仓 8",
+              "currency": "CNY",
+              "quantity_scaled": "1000000",
+              "cost_minor": "500",
+              "value_minor": "500",
+              "quote_day": null,
+              "price_scaled": null,
+              "basis": "cost"
+            },
+            {
+              "id": "security-9",
+              "name": "持仓 9",
+              "currency": "CNY",
+              "quantity_scaled": "1000000",
+              "cost_minor": "500",
+              "value_minor": "500",
+              "quote_day": null,
+              "price_scaled": null,
+              "basis": "cost"
+            }
+          ],
+          "account_count": 10,
+          "holding_count": 9
+        }
+      },
+      "expected": {
+        "views": [
+          {
+            "slot": "extension-page",
+            "view": {
+              "type": "stack",
+              "children": [
+                {
+                  "type": "card",
+                  "title": "净资产",
+                  "children": [
+                    {
+                      "type": "metric",
+                      "value": "CNY 100.00",
+                      "caption": "2026-12-05"
+                    },
+                    {
+                      "type": "list",
+                      "items": [
+                        {
+                          "title": "资产合计",
+                          "value": "CNY 100.00"
+                        },
+                        {
+                          "title": "负债合计",
+                          "value": "CNY 0.00"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "text",
+                      "text": "没有报价的持仓按成本估值，明细标明估值依据。"
+                    }
+                  ]
+                },
+                {
+                  "type": "card",
+                  "title": "账户",
+                  "children": [
+                    {
+                      "type": "stack",
+                      "children": [
+                        {
+                          "type": "button",
+                          "label": "账户 1",
+                          "action": "account-0",
+                          "payload": {
+                            "id": "资产:账户 1"
+                          }
+                        },
+                        {
+                          "type": "list",
+                          "items": [
+                            {
+                              "title": "资产余额",
+                              "value": "CNY 1.00"
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "type": "stack",
+                      "children": [
+                        {
+                          "type": "button",
+                          "label": "账户 2",
+                          "action": "account-1",
+                          "payload": {
+                            "id": "资产:账户 2"
+                          }
+                        },
+                        {
+                          "type": "list",
+                          "items": [
+                            {
+                              "title": "资产余额",
+                              "value": "CNY 2.00"
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "type": "stack",
+                      "children": [
+                        {
+                          "type": "button",
+                          "label": "账户 3",
+                          "action": "account-2",
+                          "payload": {
+                            "id": "资产:账户 3"
+                          }
+                        },
+                        {
+                          "type": "list",
+                          "items": [
+                            {
+                              "title": "资产余额",
+                              "value": "CNY 3.00"
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "type": "stack",
+                      "children": [
+                        {
+                          "type": "button",
+                          "label": "账户 4",
+                          "action": "account-3",
+                          "payload": {
+                            "id": "资产:账户 4"
+                          }
+                        },
+                        {
+                          "type": "list",
+                          "items": [
+                            {
+                              "title": "资产余额",
+                              "value": "CNY 4.00"
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "type": "stack",
+                      "children": [
+                        {
+                          "type": "button",
+                          "label": "账户 5",
+                          "action": "account-4",
+                          "payload": {
+                            "id": "资产:账户 5"
+                          }
+                        },
+                        {
+                          "type": "list",
+                          "items": [
+                            {
+                              "title": "资产余额",
+                              "value": "CNY 5.00"
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "type": "stack",
+                      "children": [
+                        {
+                          "type": "button",
+                          "label": "账户 6",
+                          "action": "account-5",
+                          "payload": {
+                            "id": "资产:账户 6"
+                          }
+                        },
+                        {
+                          "type": "list",
+                          "items": [
+                            {
+                              "title": "资产余额",
+                              "value": "CNY 6.00"
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "type": "stack",
+                      "children": [
+                        {
+                          "type": "button",
+                          "label": "账户 7",
+                          "action": "account-6",
+                          "payload": {
+                            "id": "资产:账户 7"
+                          }
+                        },
+                        {
+                          "type": "list",
+                          "items": [
+                            {
+                              "title": "资产余额",
+                              "value": "CNY 7.00"
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "type": "stack",
+                      "children": [
+                        {
+                          "type": "button",
+                          "label": "账户 8",
+                          "action": "account-7",
+                          "payload": {
+                            "id": "资产:账户 8"
+                          }
+                        },
+                        {
+                          "type": "list",
+                          "items": [
+                            {
+                              "title": "资产余额",
+                              "value": "CNY 8.00"
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "type": "text",
+                      "text": "仅展示 10 个账户中的前 8 个；总额涵盖全部可折算账户。"
+                    }
+                  ]
+                },
+                {
+                  "type": "card",
+                  "title": "持仓",
+                  "children": [
+                    {
+                      "type": "stack",
+                      "children": [
+                        {
+                          "type": "button",
+                          "label": "持仓 1",
+                          "action": "holding-0",
+                          "payload": {
+                            "id": "security-1"
+                          }
+                        },
+                        {
+                          "type": "list",
+                          "items": [
+                            {
+                              "title": "成本估值",
+                              "sub": "数量 1 · 暂无报价",
+                              "value": "CNY 5.00"
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "type": "stack",
+                      "children": [
+                        {
+                          "type": "button",
+                          "label": "持仓 2",
+                          "action": "holding-1",
+                          "payload": {
+                            "id": "security-2"
+                          }
+                        },
+                        {
+                          "type": "list",
+                          "items": [
+                            {
+                              "title": "成本估值",
+                              "sub": "数量 1 · 暂无报价",
+                              "value": "CNY 5.00"
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "type": "stack",
+                      "children": [
+                        {
+                          "type": "button",
+                          "label": "持仓 3",
+                          "action": "holding-2",
+                          "payload": {
+                            "id": "security-3"
+                          }
+                        },
+                        {
+                          "type": "list",
+                          "items": [
+                            {
+                              "title": "成本估值",
+                              "sub": "数量 1 · 暂无报价",
+                              "value": "CNY 5.00"
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "type": "stack",
+                      "children": [
+                        {
+                          "type": "button",
+                          "label": "持仓 4",
+                          "action": "holding-3",
+                          "payload": {
+                            "id": "security-4"
+                          }
+                        },
+                        {
+                          "type": "list",
+                          "items": [
+                            {
+                              "title": "成本估值",
+                              "sub": "数量 1 · 暂无报价",
+                              "value": "CNY 5.00"
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "type": "stack",
+                      "children": [
+                        {
+                          "type": "button",
+                          "label": "持仓 5",
+                          "action": "holding-4",
+                          "payload": {
+                            "id": "security-5"
+                          }
+                        },
+                        {
+                          "type": "list",
+                          "items": [
+                            {
+                              "title": "成本估值",
+                              "sub": "数量 1 · 暂无报价",
+                              "value": "CNY 5.00"
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "type": "stack",
+                      "children": [
+                        {
+                          "type": "button",
+                          "label": "持仓 6",
+                          "action": "holding-5",
+                          "payload": {
+                            "id": "security-6"
+                          }
+                        },
+                        {
+                          "type": "list",
+                          "items": [
+                            {
+                              "title": "成本估值",
+                              "sub": "数量 1 · 暂无报价",
+                              "value": "CNY 5.00"
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "type": "stack",
+                      "children": [
+                        {
+                          "type": "button",
+                          "label": "持仓 7",
+                          "action": "holding-6",
+                          "payload": {
+                            "id": "security-7"
+                          }
+                        },
+                        {
+                          "type": "list",
+                          "items": [
+                            {
+                              "title": "成本估值",
+                              "sub": "数量 1 · 暂无报价",
+                              "value": "CNY 5.00"
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "type": "stack",
+                      "children": [
+                        {
+                          "type": "button",
+                          "label": "持仓 8",
+                          "action": "holding-7",
+                          "payload": {
+                            "id": "security-8"
+                          }
+                        },
+                        {
+                          "type": "list",
+                          "items": [
+                            {
+                              "title": "成本估值",
+                              "sub": "数量 1 · 暂无报价",
+                              "value": "CNY 5.00"
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "type": "text",
+                      "text": "仅展示 9 个持仓中的前 8 个；总额涵盖全部可折算持仓。"
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

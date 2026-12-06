@@ -43,6 +43,7 @@ pub fn new() -> Draft {
         transcript: Vec::new(),
         status: Status::Editing,
         model: String::new(),
+        extension_origin: None,
         legacy_meal: None,
     }
 }
@@ -153,10 +154,16 @@ fn entry(draft: &Draft, index: usize, day: crate::domain::meal::Day) -> Entry {
             .to_datetime(clock::zoned(draft.created_at_ms).datetime().time()),
         payee: String::new(),
         note: String::new(),
-        source: Source::Recognition {
-            model: draft.model.clone(),
-            prompt_version: PROMPT_VERSION.into(),
-        },
+        source: draft.extension_origin.as_ref().map_or_else(
+            || Source::Recognition {
+                model: draft.model.clone(),
+                prompt_version: PROMPT_VERSION.into(),
+            },
+            |origin| Source::Extension {
+                id: origin.id.clone(),
+                version: origin.version.clone(),
+            },
+        ),
     }
 }
 

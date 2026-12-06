@@ -524,14 +524,28 @@ fn commit_in(
                     title: estimate.title.clone(),
                     foods: estimate.foods.clone(),
                     photo: draft.meal_photo(*source_image)?,
-                    model: draft
-                        .legacy_meal
-                        .as_ref()
-                        .map_or_else(|| Some(draft.model.clone()), |origin| origin.model.clone()),
-                    prompt_version: draft.legacy_meal.as_ref().map_or_else(
-                        || Some(PROMPT_VERSION.into()),
-                        |origin| origin.prompt_version.clone(),
-                    ),
+                    model: if draft.extension_origin.is_some() {
+                        None
+                    } else {
+                        draft.legacy_meal.as_ref().map_or_else(
+                            || Some(draft.model.clone()),
+                            |origin| origin.model.clone(),
+                        )
+                    },
+                    prompt_version: if draft.extension_origin.is_some() {
+                        None
+                    } else {
+                        draft.legacy_meal.as_ref().map_or_else(
+                            || Some(PROMPT_VERSION.into()),
+                            |origin| origin.prompt_version.clone(),
+                        )
+                    },
+                    extension_origin: draft.extension_origin.as_ref().map(|origin| {
+                        navi_health::meal::MealExtensionOrigin {
+                            id: origin.id.clone(),
+                            version: origin.version.clone(),
+                        }
+                    }),
                 };
                 navi_health::store::insert_meal(&tx, &meal)?;
                 undo.written.push(Written::Meal(meal));

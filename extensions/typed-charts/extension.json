@@ -3,7 +3,7 @@
     "id": "typed-charts",
     "name": "Typed charts",
     "version": "1.0.0",
-    "api": "1",
+    "api": "2",
     "slots": ["today-cards"]
   },
   "samples": [

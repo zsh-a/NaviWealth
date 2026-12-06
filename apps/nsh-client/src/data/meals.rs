@@ -81,6 +81,22 @@ pub fn summary(day: Day) -> DaySummary {
     meals().with(|meals| summarize(&meals.0, day))
 }
 
+/// Only days with kept meals, summarized without cloning food or photo
+/// records. The shared domain calculation still owns nutrient totals.
+#[cfg(feature = "extensions")]
+pub(super) fn summaries_between(from: Day, to: Day) -> Vec<(Day, DaySummary)> {
+    use std::collections::BTreeMap;
+    meals().with(|m| {
+        let mut days = BTreeMap::<Day, Vec<&Meal>>::new();
+        for meal in m.0.iter().filter(|m| m.day >= from && m.day <= to) {
+            days.entry(meal.day).or_default().push(meal);
+        }
+        days.into_iter()
+            .map(|(day, meals)| (day, summarize(meals, day)))
+            .collect()
+    })
+}
+
 /// The meal `id`, while it exists (tracked).
 pub fn get(id: &str) -> Option<Meal> {
     meals().with(|meals| meals.0.iter().find(|meal| meal.id == id).cloned())
@@ -189,6 +205,7 @@ mod tests {
             photo: None,
             model: None,
             prompt_version: None,
+            extension_origin: None,
         }
     }
 

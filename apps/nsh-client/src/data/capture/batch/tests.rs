@@ -332,6 +332,7 @@ fn conversation_receipt_failure_rolls_back_real_batch_save_and_undo() {
         transcript: Vec::new(),
         status: Status::Ready,
         model: "fixture".into(),
+        extension_origin: None,
         legacy_meal: None,
     };
     let session = Session {

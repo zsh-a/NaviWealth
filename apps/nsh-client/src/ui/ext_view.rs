@@ -33,37 +33,124 @@ pub fn mounted_slot(
     scope: impl Fn() -> Scope + Clone + 'static,
     only: Option<String>,
 ) -> AnyElement {
-    let request_scope = scope.clone();
-    let only_id = only.clone();
-    effect(move || {
-        let context = request_scope();
-        let active = match &context {
-            Scope::Account { id } => {
-                matches!(crate::nav::open().last(),Some(crate::nav::Route::Account(active)|crate::nav::Route::AccountCheck(active)) if active==id)
-            }
-            Scope::Holding { id } => {
-                matches!(crate::nav::open().last(),Some(crate::nav::Route::Holding(active)|crate::nav::Route::SavedTrade{security:active,..}) if active==id)
-            }
-            Scope::Settings => {
-                matches!(crate::nav::open().last(),Some(crate::nav::Route::ExtensionDetail(active)) if only_id.as_ref()==Some(active))
-            }
-            Scope::Page => {
-                matches!(crate::nav::open().last(),Some(crate::nav::Route::ExtensionPage(active)) if only_id.as_ref()==Some(active))
-            }
-            _ => true,
-        };
-        if active {
-            extensions::request_slot(slot, context, only_id.as_deref());
+    // Today and Review also serve host-owned requests (a Review reading).
+    // Their existing slot lifecycle is independent of a detail page owner.
+    if matches!(slot, Slot::TodayCards | Slot::ReviewSections) {
+        let request_scope = scope.clone();
+        let only_id = only.clone();
+        effect(move || extensions::request_slot(slot, request_scope(), only_id.as_deref()));
+        let sheets = use_context::<crate::pages::home::Sheets>();
+        let tab = if slot == Slot::TodayCards {
+            crate::nav::Tab::Today
         } else {
-            extensions::release_slot(slot, &context, only_id.as_deref());
+            crate::nav::Tab::Review
+        };
+        let owner = action_owner(scope.clone(), move || {
+            crate::nav::tab() == tab
+                && crate::nav::open().is_empty()
+                && sheets.is_none_or(|sheets| {
+                    sheets.weight.get().is_none()
+                        && sheets.body.get().is_none()
+                        && sheets.finance.get().is_none()
+                        && sheets.garmin.get().is_none()
+                        && !sheets.jump.get()
+                })
+                && !event_sheet_open()
+        });
+        return render_slot(slot, scope, only, None, Some(owner));
+    }
+    let active_scope = scope.clone();
+    let only_id = only.clone();
+    let active = move || match active_scope() {
+        Scope::Account { id } => {
+            matches!(crate::nav::open().last(),Some(crate::nav::Route::Account(active)|crate::nav::Route::AccountCheck(active)) if active==&id)
         }
+        Scope::Holding { id } => {
+            matches!(crate::nav::open().last(),Some(crate::nav::Route::Holding(active)|crate::nav::Route::SavedTrade{security:active,..}) if active==&id)
+        }
+        Scope::Settings => {
+            matches!(crate::nav::open().last(),Some(crate::nav::Route::ExtensionDetail(active)) if only_id.as_ref()==Some(active))
+        }
+        Scope::Page => {
+            matches!(crate::nav::open().last(),Some(crate::nav::Route::ExtensionPage(active)) if only_id.as_ref()==Some(active))
+        }
+        Scope::Tab { tab } => only_id
+            .as_ref()
+            .is_some_and(|id| extensions::tab_provider::active(tab, id)),
+        _ => false,
+    };
+    tracked_slot(slot, scope, only, active)
+}
+
+/// A saved record sheet supplies its exact requested selection. Native
+/// sheets retain the departing body; the extension lease ends on close,
+/// on switching records or editor panels, and when another page covers it.
+pub fn record_slot(scope: Scope, selected: impl Fn() -> bool + 'static) -> AnyElement {
+    record_slot_for(move || scope.clone(), selected)
+}
+
+/// Garmin's sheet steps across exact saved days within one native owner.
+pub fn record_slot_for(
+    scope: impl Fn() -> Scope + Clone + 'static,
+    selected: impl Fn() -> bool + 'static,
+) -> AnyElement {
+    let origin = untracked(crate::nav::open);
+    tracked_slot(Slot::RecordDetails, scope, None, move || {
+        selected() && crate::nav::open() == origin
+    })
+}
+
+fn tracked_slot(
+    slot: Slot,
+    scope: impl Fn() -> Scope + Clone + 'static,
+    only: Option<String>,
+    active: impl Fn() -> bool + 'static,
+) -> AnyElement {
+    let active = std::rc::Rc::new(active);
+    let owner = matches!(slot, Slot::Settings | Slot::ExtensionPage).then(|| {
+        let active = active.clone();
+        action_owner(scope.clone(), move || active())
     });
+    let lease = extensions::MountedSlot::new(scope.clone(), move || active());
+    let release = lease.clone();
+    cleanup(move || release.dispose());
+    let request = lease.clone();
+    let only_id = only.clone();
+    effect(move || request.refresh(slot, only_id.as_deref()));
+    render_slot(slot, scope, only, Some(lease), owner)
+}
+
+fn action_owner(
+    scope: impl Fn() -> Scope + 'static,
+    active: impl Fn() -> bool + 'static,
+) -> extensions::ActionOwner {
+    let owner = extensions::ActionOwner::new(scope, active);
+    let watch = owner.clone();
+    effect(move || watch.watch());
+    let release = owner.clone();
+    cleanup(move || release.dispose());
+    owner
+}
+
+fn render_slot(
+    slot: Slot,
+    scope: impl Fn() -> Scope + Clone + 'static,
+    only: Option<String>,
+    mount: Option<extensions::MountedSlot>,
+    owner: Option<extensions::ActionOwner>,
+) -> AnyElement {
     dynamic(move || {
         let context = scope();
-        extensions::scoped_views(slot, &context, only.as_deref())
+        let mut elements = extensions::scoped_views(slot, &context, only.as_deref())
             .into_iter()
+            .filter(|(id, _, _)| {
+                mount
+                    .as_ref()
+                    .is_none_or(|owner| owner.owns(id, slot, &context))
+            })
             .map(|(id, name, node)| {
-                let mount = matches!(slot, Slot::Settings | Slot::ExtensionPage)
+                let mount = owner
+                    .is_some()
                     .then(|| extensions::accepted_ticket(&id, slot, &context))
                     .flatten()
                     .map(|ticket| controls::Mount {
@@ -71,6 +158,7 @@ pub fn mounted_slot(
                         slot,
                         scope: context.clone(),
                         ticket,
+                        action_owner: owner.clone(),
                     });
                 catch_error(
                     move || {
@@ -90,7 +178,53 @@ pub fn mounted_slot(
                     |_, _| (),
                 )
             })
-            .collect::<Vec<_>>()
+            .collect::<Vec<_>>();
+        if let Some(id) = &only
+            && matches!(slot, Slot::Settings | Slot::ExtensionPage)
+            && owner.as_ref().is_some_and(|owner| owner.visible(&context))
+            && let Some(status) = extensions::page_status(id, slot, &context)
+        {
+            use crate::i18n::catalog::copy;
+            let id = id.clone();
+            let status_element = match status {
+                extensions::PageStatus::Loading => {
+                    text(copy("Loading extension…", "正在加载扩展…"))
+                        .typo(Type::Subhead)
+                        .text_color(color::MUTED)
+                        .into_element()
+                }
+                extensions::PageStatus::ActionFailed => text(copy(
+                    "Could not complete the extension action.",
+                    "未能完成扩展操作。",
+                ))
+                .typo(Type::Body)
+                .text_color(color::DANGER)
+                .into_element(),
+                extensions::PageStatus::Failed => card()
+                    .p(px(space::GUTTER))
+                    .gap_2()
+                    .child(
+                        text(copy(
+                            "This extension view could not load.",
+                            "未能加载扩展页面。",
+                        ))
+                        .typo(Type::Body)
+                        .text_color(color::BODY),
+                    )
+                    .child(
+                        crate::ui::Btn::tonal()
+                            .label(|| copy("Retry", "重试").into())
+                            .on_press(move || {
+                                if let Err(error) = extensions::retry_page(&id, slot, &context) {
+                                    crate::ui::toast::show_toast(error, None);
+                                }
+                            }),
+                    )
+                    .into_element(),
+            };
+            elements.push(status_element);
+        }
+        elements
     })
 }
 
@@ -318,7 +452,36 @@ fn render_inner(node: &Node, mount: Option<&controls::Mount>) -> AnyElement {
             summary.clone(),
             vs.clone(),
         ),
-        Node::Control { control } => controls::render(control, mount),
+        Node::Control { control } => controls::render(
+            control,
+            mount.filter(|mount| matches!(mount.slot, Slot::Settings | Slot::ExtensionPage)),
+        ),
+        Node::Button { label, action, .. } => {
+            let target = mount.and_then(|mount| {
+                Some(extensions::ActionTarget {
+                    owner: mount.action_owner.clone()?,
+                    id: mount.id.clone(),
+                    slot: mount.slot,
+                    scope: mount.scope.clone(),
+                    ticket: mount.ticket,
+                    action: action.clone(),
+                })
+            });
+            let active = target.is_some();
+            let label = label.clone();
+            crate::ui::Btn::tonal()
+                .label(move || label.clone().into())
+                .disabled(move || !active)
+                .on_press(move || {
+                    if let Some(target) = &target
+                        && let Err(problem) = extensions::run_action(target)
+                    {
+                        crate::ui::toast::show_toast(problem, None);
+                    }
+                })
+                .test_id(&format!("extension-action-{action}"))
+                .into_element()
+        }
         Node::Sparkline {
             label,
             unit,

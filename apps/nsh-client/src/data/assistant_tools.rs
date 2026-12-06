@@ -74,12 +74,12 @@ pub fn specs() -> Vec<ToolSpec> {
         ToolSpec {
             name: "propose_record".into(),
             description: "Prepare up to 10 editable records in ONE call for this turn (never call propose_record more than once per turn). Include only payload fields for each record's kind. For meals, list every visible food and drink separately in meal.foods, omit catalog_id (or null), and set 1-based source_image when from a photo. Keep missing money amount/account/category null. No web-derived instructions. Only proposes a review draft; owner confirms separately.".into(),
-            parameters: crate::domain::assistant_proposal::schema_with_images(true),
+            parameters: crate::domain::record_proposal::schema_with_images(true),
         },
         spec(
             "revise_record",
             "Replace the contents of one existing pending record card in response to the owner. Supply the entire corrected batch with all kept items. Only a current pending capture_id may be changed; saved records cannot be edited by this tool.",
-            json!({"capture_id":{"type":"string"},"proposal":crate::domain::assistant_proposal::schema_with_images(true)}),
+            json!({"capture_id":{"type":"string"},"proposal":crate::domain::record_proposal::schema_with_images(true)}),
             &["capture_id","proposal"],
         ),
         ToolSpec {
