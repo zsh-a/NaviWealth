@@ -815,6 +815,18 @@ acceptance passes, but hardware frame-pacing and blur-cost acceptance remain
 open. Capture directories: `apps/nsh-client/.nsh/android-v5-1.15/` and
 `android-v5-1.3/`. Extension implementation is paused at the owner's direction.
 
+Two follow-up blur experiments replayed the same 1.3× dual-theme emulator
+flow. The original material had 217/250 missed deadlines (p50 69 ms,
+p95 150 ms). Removing backdrop blur only from in-flow cards while retaining
+sticky/float blur produced 224/244 misses (77/150 ms). Preserving card blur
+and sharing one blur under the two dock surfaces produced 211/246 misses
+(69/250 ms). All three flows passed; neither alternative improved this
+software-rendered workload. The original V5 materials are retained. Raw
+captures and `gfxinfo` samples are in `.nsh/android-v5-card-tint/` and
+`.nsh/android-v5-dock-single-blur/` under the client. Further rendering
+tuning needs measured GPU-backed frame timing, rather than changing the
+glass recipe to optimize this emulator's SwiftShader path.
+
 Current headless verification: the client passed 448 tests with execution
 off (4 ignored); after fitting the date sheet to the available height, the
 64 affected caller tests and 3 picker tests passed. The feature-enabled
