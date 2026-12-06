@@ -146,6 +146,7 @@ fn edited_date_is_reachable_from_calendar_and_delete_can_be_undone() -> Result<(
     let previous = today().plus_days(-1);
     app.press("Date")?;
     app.press("Yesterday")?;
+    app.press("text:/^Choose /")?;
     app.clear("label:Amount")?;
     app.type_text("label:Amount", "42.25")?;
     app.press("Save transaction")?;
@@ -158,7 +159,8 @@ fn edited_date_is_reachable_from_calendar_and_delete_can_be_undone() -> Result<(
     if previous.0.month() != today().0.month() {
         app.press("label:Previous month")?;
     }
-    app.press(&format!("label:{}", previous.0.strftime("%A, %B %-d")))?;
+    app.press(&format!("id:date-{previous}"))?;
+    app.press("text:/^Choose /")?;
     app.wait_for("All days")?;
     app.press("label:/^Lunch shop, −¥42.25/")?;
     app.wait_for("text:Details")?;

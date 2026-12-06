@@ -5,7 +5,7 @@ use crate::ui::{
     account_purpose::{label as purpose_label, settlement_accounts},
     field::{field, text_input},
     radius,
-    sheet::{initial_focus, retained, task_sheet},
+    sheet::{initial_focus, retained},
 };
 use navi_finance::{
     account::Account,
@@ -209,6 +209,8 @@ pub fn price_editor(
                 let focus = initial_focus();
                 let day = signal(clock::today().to_string());
                 let calendar = signal(false);
+                let date_choice =
+                    crate::ui::date_picker::DraftPicker::new(day, None, move || calendar.get());
                 let error = signal(None::<String>);
                 let discard = guarded(
                     move || !value.get_untracked().is_empty(),
@@ -259,10 +261,7 @@ pub fn price_editor(
                     let show = calendar.get();
                     untracked(move || {
                         if show {
-                            return super::super::finance::date_picker(day, move || {
-                                calendar.set(false)
-                            })
-                            .into_element();
+                            return date_choice.body().into_element();
                         }
                         view()
                             .gap_4()
@@ -411,21 +410,15 @@ pub fn price_editor(
                 });
                 let action = view()
                     .gap_2()
+                    .child(when(
+                        move || calendar.get(),
+                        move || date_choice.actions(move || calendar.set(false)),
+                    ))
                     .child(note(move || error.get().map(Into::into), || true))
                     .child(
                         Btn::primary()
-                            .label(move || {
-                                if calendar.get() {
-                                    s().done.into()
-                                } else {
-                                    s().update_price.into()
-                                }
-                            })
+                            .label(|| s().update_price.into())
                             .on_press(move || {
-                                if calendar.get_untracked() {
-                                    calendar.set(false);
-                                    return;
-                                }
                                 let proposal = || -> Result<Quote, holdings::Error> {
                                     Ok(Quote {
                                         security: sec.id.clone(),
@@ -449,9 +442,18 @@ pub fn price_editor(
                                         error.set(Some(failure(&cause).into()));
                                     }
                                 }
-                            }),
+                            })
+                            .style_when(move || calendar.get(), |s| s.hidden()),
                     );
-                task_sheet(move || open.get(), close, header, body, action).into_element()
+                crate::ui::sheet::record_task_sheet(
+                    move || open.get(),
+                    close,
+                    move || !calendar.get(),
+                    header,
+                    body,
+                    action,
+                )
+                .into_element()
             })
         },
     )
@@ -714,6 +716,9 @@ pub fn trade_edit_editor(open: Signal<Option<Trade>>) -> impl IntoElement {
                 let original_cash = stored(initial.cash.clone());
                 let original = stored(initial);
                 let panel = signal(EditPanel::Main);
+                let date_choice = crate::ui::date_picker::DraftPicker::new(day, None, move || {
+                    panel.get() == EditPanel::Date
+                });
                 let error = signal(None::<String>);
                 let dirty = move || {
                     original_qty.with(|v| v != &quantity.get_untracked())
@@ -766,10 +771,7 @@ pub fn trade_edit_editor(open: Signal<Option<Trade>>) -> impl IntoElement {
                 let body = dynamic(move || {
                     let active = panel.get();
                     untracked(move || match active {
-                        EditPanel::Date => super::super::finance::date_picker(day, move || {
-                            panel.set(EditPanel::Main);
-                        })
-                        .into_element(),
+                        EditPanel::Date => date_choice.body().into_element(),
                         EditPanel::Cash => {
                             let accounts = settlement_accounts(sec_currency);
                             let chosen = cash.get_untracked();
@@ -934,6 +936,10 @@ pub fn trade_edit_editor(open: Signal<Option<Trade>>) -> impl IntoElement {
                 });
                 let action = view()
                     .gap_2()
+                    .child(when(
+                        move || panel.get() == EditPanel::Date,
+                        move || date_choice.actions(move || panel.set(EditPanel::Main)),
+                    ))
                     .child(note(move || error.get().map(Into::into), || true))
                     .child(when(
                         move || panel.get() == EditPanel::Main && kind.get() != Kind::Opening,
@@ -1012,9 +1018,18 @@ pub fn trade_edit_editor(open: Signal<Option<Trade>>) -> impl IntoElement {
                                         error.set(Some(failure(&cause).into()));
                                     }
                                 }
-                            }),
+                            })
+                            .style_when(move || panel.get() == EditPanel::Date, |s| s.hidden()),
                     );
-                task_sheet(move || open.get().is_some(), close, header, body, action).into_element()
+                crate::ui::sheet::record_task_sheet(
+                    move || open.get().is_some(),
+                    close,
+                    move || panel.get() != EditPanel::Date,
+                    header,
+                    body,
+                    action,
+                )
+                .into_element()
             })
         },
     )

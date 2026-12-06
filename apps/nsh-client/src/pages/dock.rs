@@ -51,6 +51,15 @@ const COMPACT_BAR: f32 = 52.0;
 #[derive(Clone, Copy, Default, PartialEq)]
 struct Compact(bool);
 
+/// Each mounted tab retains its own scroll reading. A hidden pane finishing
+/// a programmatic scroll must not move the active tab's dock or light field.
+#[derive(Clone, Copy, Default, PartialEq)]
+struct ScrollOffsets([f32; 4]);
+
+pub(crate) fn scroll_offset(tab: Tab) -> f32 {
+    global::<ScrollOffsets>().get().0[tab_index(tab)]
+}
+
 /// Whether the dock is compact (tracked).
 pub(crate) fn compact() -> bool {
     global::<Compact>().get().0
@@ -58,11 +67,19 @@ pub(crate) fn compact() -> bool {
 
 /// A tab scroll's handler: the dock compacts while reading downward past the top and
 /// expands near the top or on any upward scroll.
-pub(crate) fn follow_scroll() -> impl Fn(&ScrollEvent) + 'static {
+pub(crate) fn follow_scroll(tab: Tab) -> impl Fn(&ScrollEvent) + 'static {
     let last = stored(0.0_f32);
     move |event: &ScrollEvent| {
-        let y = event.offset.y.0;
+        let y = event.offset.y.0.max(0.0);
         let delta = y - last.replace(y);
+        let offsets = global::<ScrollOffsets>();
+        let index = tab_index(tab);
+        if offsets.get_untracked().0[index] != y {
+            offsets.update(|offsets| offsets.0[index] = y);
+        }
+        if untracked(nav::tab) != tab {
+            return;
+        }
         let next = if y < 40.0 || delta < -4.0 {
             false
         } else if delta > 4.0 && y > 80.0 {
@@ -172,10 +189,7 @@ pub(super) fn dock(sheets: Sheets) -> impl IntoElement {
                 .h(move || px(super::home::dock_top_inset() + 26.0))
                 .pointer_events(PointerEvents::None)
                 .accessibility_elements_hidden(true)
-                .bg_linear_to_t()
-                .gradient_from(color::CANVAS.opacity(0.96))
-                .gradient_via(color::CANVAS.opacity(0.76))
-                .gradient_to(color::CANVAS.opacity(0.0)),
+                .style_with(material::dock_feather),
         )
         .child(
             view()

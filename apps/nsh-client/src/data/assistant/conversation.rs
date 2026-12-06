@@ -42,13 +42,18 @@ fn ensure_session() -> Result<Session, String> {
     current().ok_or_else(|| "session_missing".into())
 }
 
-pub fn set_composer(text: String) -> Result<(), String> {
+pub(super) fn validate_composer(text: &str) -> Result<(), String> {
     if text.chars().count() > 8000 {
         return Err(copy(
             "Enter up to 8,000 characters",
             "请输入不超过 8,000 字的消息",
         ));
     }
+    Ok(())
+}
+
+pub fn set_composer(text: String) -> Result<(), String> {
+    validate_composer(&text)?;
     let mut session = ensure_session()?;
     if session.composer == text {
         return Ok(());

@@ -1,5 +1,4 @@
-//! The day a meal counts toward: a chip on the review page, and the last
-//! four weeks in a sheet for logging late.
+//! The day a meal counts toward: a chip and a confirmed calendar choice.
 
 use nsh_base::button;
 use nsh_core::prelude::*;
@@ -8,12 +7,10 @@ use super::draft::Draft;
 use crate::{
     data::clock,
     i18n::s,
-    pages::today::day_strip,
     ui::{Icon, Type, Typo, color, icon},
 };
 
-/// The day the meal counts toward, as a chip: Today unless the owner is
-/// logging late, which opens the four-week strip.
+/// The day the meal counts toward, as a chip that opens the date picker.
 pub fn day_chip(draft: Draft) -> impl IntoElement {
     view().flex_row().child(
         button()
@@ -48,63 +45,37 @@ pub fn day_chip(draft: Draft) -> impl IntoElement {
     )
 }
 
-/// The last four weeks, with an optional full calendar for earlier dates.
+/// A date choice stays local until confirmed; saving the meal is separate.
 pub fn day_sheet(draft: Draft) -> impl IntoElement {
-    let calendar_mode = signal(false);
-    let offset = signal(untracked(|| draft.day.get().days_since(clock::today())));
-    let iso_day = signal(untracked(|| draft.day.get().0.to_string()));
+    use crate::ui::date_picker::{Limits, Picker, month_days, sheet};
+    // This content can outlive a closed sheet, so start from the draft on open.
+    let today = clock::today();
+    let state = Picker::new(Some(draft.day.get_untracked()), today);
     effect(move || {
-        let day = clock::today().plus_days(offset.get());
-        if untracked(|| draft.day.get()) != day {
-            draft.day.set(day);
-            draft.dirty.set(true);
-            draft.choosing_day.set(false);
+        if draft.choosing_day.get() {
+            state.reset(Some(draft.day.get_untracked()), clock::today());
         }
     });
-    view()
-        .gap_4()
-        .child(
-            view()
-                .flex_row()
-                .items_center()
-                .justify_between()
-                .gap_2()
-                .child(
-                    text(|| s().meal_day)
-                        .typo(Type::Title)
-                        .text_color(color::INK)
-                        .role(AccessibilityRole::Header),
-                )
-                .child(
-                    crate::ui::Btn::ghost()
-                        .size(crate::ui::Size::Small)
-                        .label(move || {
-                            if calendar_mode.get() {
-                                crate::i18n::statement_import::copy("Recent 4 weeks", "最近 4 周")
-                            } else {
-                                crate::i18n::statement_import::copy("Calendar", "完整日历")
-                            }
-                            .into()
-                        })
-                        .on_press(move || calendar_mode.update(|v| *v = !*v)),
-                ),
-        )
-        .child(dynamic(move || {
-            if calendar_mode.get() {
-                crate::pages::finance::date_picker_through(
-                    iso_day,
-                    Some(clock::today()),
-                    move || {
-                        if let Ok(date) = iso_day.get_untracked().parse::<jiff::civil::Date>() {
-                            draft.day.set(crate::domain::meal::Day(date));
-                            draft.dirty.set(true);
-                        }
-                        draft.choosing_day.set(false);
-                    },
-                )
-                .into_element()
-            } else {
-                day_strip(offset).into_element()
+    let marks = computed(move || {
+        month_days(state.month.get())
+            .filter(|&day| day <= clock::today() && crate::data::meals::summary(day).meals > 0)
+            .collect::<std::collections::BTreeSet<_>>()
+    });
+    sheet(
+        draft.choosing_day,
+        || s().meal_day.into(),
+        state,
+        Limits {
+            no_future: true,
+            quick: true,
+            ..Default::default()
+        },
+        Some(marks),
+        move |day| {
+            if draft.day.get_untracked() != day {
+                draft.day.set(day);
+                draft.dirty.set(true);
             }
-        }))
+        },
+    )
 }

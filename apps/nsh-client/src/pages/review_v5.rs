@@ -141,7 +141,7 @@ struct Figures {
 }
 
 fn figures_of(days: &[Day], currency: Currency) -> Figures {
-    let Some((first, last)) = days.first().zip(days.last()) else {
+    let Some((first, to)) = super::review_facts::span(days) else {
         return Figures {
             spend: None,
             net: None,
@@ -149,18 +149,18 @@ fn figures_of(days: &[Day], currency: Currency) -> Figures {
             kcal: None,
         };
     };
-    let to = Day(last.0.min(clock::today().0));
     let spent = review::spending_in(&finance::transactions_snapshot(), first.0, to.0, currency);
     let net = match super::net_worth_review::period_outcome(days) {
         Some(Outcome::Complete(a)) => Some(a.end - a.start),
         _ => None,
     };
-    let weighed: Vec<_> = weights::all()
-        .into_iter()
-        .filter(|w| w.day >= *first && w.day <= to)
+    let weight = navi_health::review::weight_change(&weights::all(), first, to);
+    let summaries: Vec<_> = days
+        .iter()
+        .copied()
+        .filter(|day| *day <= to)
+        .map(meals::summary)
         .collect();
-    let weight = (weighed.len() > 1).then(|| weighed[weighed.len() - 1].kg - weighed[0].kg);
-    let summaries: Vec<_> = days.iter().copied().map(meals::summary).collect();
     let kcal = navi_health::review::intake(&summaries)
         .average
         .map(|a| a.kcal);

@@ -2,7 +2,7 @@
 
 Status: active sequencing SSOT; replaces the previous Now/Next plans.
 
-Last reviewed: 2026-12-05.
+Last reviewed: 2026-12-06.
 
 ## Contract And Baseline
 
@@ -765,6 +765,27 @@ during the native host lifecycle; the assertions passed, but the diagnostic
 still needs investigation.
 The release feature remains off; Linux appearance does not establish Android
 performance or resource bounds.
+
+The subsequent V5 non-extension increment aligns the remaining reading and
+navigation paths:
+
+- Review's period figures, cited facts and assistant health summaries use the
+  same trailing seven-day measured weight trend. Contextual questions retain
+  the selected exact dates, comparison interval and currency; an existing
+  unsent draft is preserved in its own conversation.
+- Records uses native sticky section rows with a safe-area offset, stable
+  timeline keys and an explicit empty focused day. Back resets search, focused
+  day and filters before returning to Today.
+- One date chooser serves Records, profile and dated edits, with explicit
+  date confirmation, local week start, record dots where available, month
+  and year navigation where appropriate, and caller-owned date bounds.
+- The home composites four iris palettes with parallax, bounded drift,
+  receding headers and heroes, tab crossfades and a progressive dock feather.
+  Reduced motion disables these effects. The root Back hierarchy preserves
+  normal modal and pushed-page dismissal.
+
+Physical-device font-scale, blur cost and frame-pacing acceptance remains
+open. Extension implementation is paused at the owner's direction.
 
 Current headless verification: the client passes 435 tests with execution
 off. The feature-enabled full run passed 469 tests; five asynchronous

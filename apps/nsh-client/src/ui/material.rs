@@ -60,6 +60,34 @@ pub fn page_header<E: Styled>(element: E) -> E {
     }
 }
 
+/// The bottom edge is a progressive optical blur, not an opaque footer.
+/// On hosts without backdrop filters, the same falloff becomes a quiet
+/// translucent gradient rather than a hard cutoff.
+pub fn dock_feather<E: Styled>(element: E) -> E {
+    let element = element
+        .bg_linear_to_t()
+        .gradient_to(color::CANVAS.opacity(0.0));
+    if backdrop_available() {
+        element
+            .gradient_from(color::CANVAS.opacity(0.50))
+            .gradient_via(color::CANVAS.opacity(0.25))
+            .backdrop_blur(px(18.0))
+            .backdrop_saturate(1.4)
+            .mask_linear(
+                deg(0.0),
+                [
+                    (black(), percentage(0.0)),
+                    (black(), percentage(0.52)),
+                    (transparent_black(), percentage(1.0)),
+                ],
+            )
+    } else {
+        element
+            .gradient_from(color::CANVAS.opacity(0.90))
+            .gradient_via(color::CANVAS.opacity(0.58))
+    }
+}
+
 /// Android reports its API level; backdrop rendering starts at API 31.
 /// The GTK preview uses a solid dock, as do older Android versions.
 fn backdrop_available() -> bool {

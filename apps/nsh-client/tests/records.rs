@@ -94,10 +94,12 @@ fn moving_a_saved_meal_changes_its_day_in_records() -> Result<(), String> {
     ));
     let (mut app, _) = start_in(Some(dir.path()), meal_entries(&seed), None);
     open_meal_editor(&mut app, "label:Rice, 260 kcal")?;
-    // Today unless moved: the chip opens the last four weeks.
+    // Choosing a date does not change the meal before confirmation.
     app.press("label:/^Day, /")?;
     let yesterday = today().plus_days(-1);
-    app.press(&format!("label:{}", long_date(yesterday)))?;
+    app.press("text:Yesterday")?;
+    assert!(app.screen().matches("text:/^Choose /")?);
+    app.press("text:/^Choose /")?;
     app.wait_for("text:Yesterday")?;
     app.press("text:/^Save meal/")?;
     app.wait_for_gone("text:/^Save meal/", GONE)?;
@@ -207,7 +209,9 @@ fn the_calendar_goes_to_a_day_beyond_the_first_page() -> Result<(), String> {
     for _ in 0..months_back {
         app.press("label:Previous month")?;
     }
-    app.press(&format!("label:{target}"))?;
+    app.press(&format!("id:date-{target}"))?;
+    assert!(app.screen().matches("text:Go to a day")?);
+    app.press("text:/^Choose /")?;
     app.wait_for_gone("text:Go to a day", GONE)?;
     // The day alone, not the list from today.
     app.wait_for(&format!("text:{}", long_date(target)))?;
@@ -219,6 +223,32 @@ fn the_calendar_goes_to_a_day_beyond_the_first_page() -> Result<(), String> {
     app.wait_for_gone(&format!("text:{}", long_date(target)), GONE)?;
     app.press("All days")?;
     app.wait_for("text:Today")?;
+    Ok(())
+}
+
+#[test]
+fn jump_picker_can_confirm_an_empty_day_but_cancel_does_not_navigate() -> Result<(), String> {
+    let (mut app, _) = start(pasta_every_day(1), None);
+    app.press("label:Records")?;
+    app.press("label:Go to a day")?;
+    let empty = today().plus_days(-1);
+    app.press("text:Yesterday")?;
+    app.wait_for(&format!("id:date-{empty}"))?;
+    assert_eq!(
+        app.screen().count(&format!("label:{empty}, Has records"))?,
+        0
+    );
+    app.press("text:Cancel")?;
+    app.wait_for_gone("text:Go to a day", GONE)?;
+    assert!(!app.screen().matches("text:All days")?);
+
+    app.press("label:Go to a day")?;
+    app.press("text:Yesterday")?;
+    app.press("text:/^Choose /")?;
+    app.wait_for("text:Nothing recorded on this day")?;
+    app.wait_for("text:All days")?;
+    app.press("label:Next day")?;
+    app.wait_for("label:Tomato pasta, 300 kcal")?;
     Ok(())
 }
 
@@ -337,7 +367,8 @@ fn body_filter_merges_weight_composition_and_garmin_with_weights_only_chip() -> 
     for _ in 0..months_back {
         app.press("label:Previous month")?;
     }
-    app.press(&format!("label:{d2}"))?;
+    app.press(&format!("id:date-{d2}"))?;
+    app.press("text:/^Choose /")?;
     app.wait_for_gone("text:Go to a day", GONE)?;
     app.wait_for(&format!("label:/^Garmin, {d2}, /"))?;
     Ok(())
@@ -380,7 +411,21 @@ fn showing_earlier_adds_days_to_the_filtered_timeline() -> Result<(), String> {
     app.scroll("text:Meals", Points(5000.0))?;
     let last = format!("text:{}", long_date(today().plus_days(-22)));
     assert!(!app.shows(&last));
+    let timeline_id = |app: &Headless| {
+        app.screen()
+            .layout_nodes()
+            .into_iter()
+            .find(|n| n.test_id.as_deref() == Some("records-timeline") && !n.hidden)
+            .unwrap()
+            .id
+    };
+    let before = timeline_id(&app);
     app.press("text:Show earlier")?;
+    assert_eq!(
+        timeline_id(&app),
+        before,
+        "new sticky boundaries reconcile the same list"
+    );
     app.scroll("text:Meals", Points(800.0))?;
     app.wait_for(&last)?;
     assert!(!app.shows("text:Show earlier"));
@@ -491,5 +536,197 @@ fn meal_and_money_detail_sheets_link_nearby_records_without_editing() -> Result<
     assert!(!app.shows("label:Amount"));
     assert_eq!(repository::transactions(&db).unwrap(), [transaction]);
     assert_eq!(stored_meals(dir.path()).len(), 1);
+    Ok(())
+}
+
+/// The actual header cell (not a duplicate overlay) stays mounted while
+/// dense entries recycle, and the next section replaces it.
+#[test]
+fn continuous_records_retains_one_sticky_header_and_anchor_through_filter_changes()
+-> Result<(), String> {
+    use nsh_core::geometry::{Points, Size};
+    let template = decode_meals(&pasta_today()[0].1).remove(0);
+    let day = today();
+    let meals: Vec<_> = [day, day.plus_days(-1), day.plus_days(-2)]
+        .into_iter()
+        .enumerate()
+        .flat_map(|(d, day)| {
+            let template = template.clone();
+            (0..48).map(move |i| Meal {
+                id: format!("sticky-{d}-{i}"),
+                title: Some(format!("Day {d} lunch {i}")),
+                day,
+                logged_at_ms: template.logged_at_ms + i * 1000,
+                ..template.clone()
+            })
+        })
+        .collect();
+    let (mut app, _) = start(meal_entries(&meals), None);
+    app.set_viewport(Size::new(Points(360.0), Points(640.0)))?;
+    app.press("label:Records")?;
+    app.press("text:Meals")?;
+    let list_id = |app: &Headless| {
+        app.screen()
+            .layout_nodes()
+            .into_iter()
+            .find(|node| node.test_id.as_deref() == Some("records-timeline") && !node.hidden)
+            .map(|node| node.id)
+    };
+    let headers = |app: &Headless, day: Day| {
+        let id = format!("records-day-{day}");
+        app.screen()
+            .layout_nodes()
+            .into_iter()
+            .filter(|node| node.test_id.as_deref() == Some(id.as_str()) && !node.hidden)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(headers(&app, day).len(), 1);
+    let header_id = headers(&app, day)[0].id;
+    let id = list_id(&app).unwrap();
+    app.scroll("id:records-scroll", Points(1450.0))?;
+    assert!(!app.shows("label:Day 0 lunch 47, 300 kcal"));
+    let retained = headers(&app, day);
+    assert_eq!(
+        retained.len(),
+        1,
+        "only one header cell for the active section"
+    );
+    assert_eq!(retained[0].id, header_id);
+    assert!(
+        retained[0].bounds.origin.y.0 < 0.0,
+        "natural position is past the viewport"
+    );
+    assert_eq!(list_id(&app), Some(id));
+
+    app.scroll("id:records-scroll", Points(4000.0))?;
+    assert_eq!(
+        headers(&app, day.plus_days(-1)).len(),
+        1,
+        "the next section is mounted"
+    );
+    // NSH also keeps the immediately preceding sticky cell ready for a
+    // reverse scroll; it is pushed out of the visible viewport, not a copy.
+    assert_eq!(headers(&app, day).len(), 1);
+    app.scroll("id:records-scroll", Points(10000.0))?;
+    assert_eq!(headers(&app, day.plus_days(-2)).len(), 1);
+    assert!(
+        headers(&app, day).is_empty(),
+        "older non-neighbor cells recycle"
+    );
+    assert_eq!(list_id(&app), Some(id));
+    // The first Back resets the active filter; its structural update keeps
+    // the same keyed native timeline node and does not navigate Today.
+    app.back()?;
+    assert_eq!(list_id(&app), Some(id));
+    app.wait_for("label:Records")?;
+    app.back()?;
+    app.wait_for("text:Intake")?;
+    Ok(())
+}
+
+#[test]
+fn records_back_closes_search_then_focus_then_filter_before_today() -> Result<(), String> {
+    let (mut app, _) = start(pasta_every_day(3), None);
+    app.press("label:Records")?;
+    app.press("text:Meals")?;
+    app.press("label:Search records")?;
+    app.type_text("id:records-search-input", "pasta")?;
+    app.back()?;
+    // NSH may first close a visible soft keyboard. A second Back closes
+    // search if the actual field is still shown.
+    if app.screen().matches("id:records-search-input")? {
+        app.back()?;
+    }
+    app.wait_for_gone("id:records-search-input", GONE)?;
+    app.wait_for("text:Meals")?;
+    app.press("label:Go to a day")?;
+    app.wait_for("text:Go to a day")?;
+    app.press(&format!("id:date-{}", today().plus_days(-1)))?;
+    app.press("text:/^Choose /")?;
+    app.wait_for("text:All days")?;
+    app.back()?;
+    app.wait_for_gone("text:All days", GONE)?;
+    app.wait_for("text:Meals")?;
+    // Calendar focus reset to All by its existing contract, so the next
+    // Back on the normal timeline returns to Today.
+    app.press("text:Meals")?;
+    app.back()?;
+    app.wait_for("text:All")?;
+    app.back()?;
+    app.wait_for("text:Intake")?;
+    Ok(())
+}
+
+#[test]
+fn sticky_day_band_wraps_all_exact_totals_and_body_actions_at_large_text() -> Result<(), String> {
+    use navi_finance::{
+        account::{Account, AccountKind},
+        currency::Currency,
+        journal, repository,
+    };
+    use nsh_core::geometry::{Points, Size};
+    let dir = tempfile::tempdir().unwrap();
+    let (app, _) = start_in(Some(dir.path()), pasta_today(), None);
+    drop(app);
+    let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
+    let day = today();
+    for (i, currency) in Currency::ALL.into_iter().enumerate() {
+        let account = Account::new_in(AccountKind::Assets, "Wallet", currency).unwrap();
+        let category = Account::new_in(AccountKind::Expenses, "Purchases", currency).unwrap();
+        let transaction = journal::spend(
+            journal::Entry {
+                id: format!("large-{i}"),
+                at: day.0.at(9, 0, 0, 0),
+                payee: format!("Long amount {i}"),
+                note: String::new(),
+                source: journal::Source::Manual,
+            },
+            &account,
+            &category,
+            12_345_678_900,
+        )
+        .unwrap();
+        repository::save(&db, &transaction).unwrap();
+    }
+    db.execute("INSERT INTO weights VALUES(?1,70.0,1)", [day.to_string()])
+        .unwrap();
+    db.execute(
+        "INSERT INTO garmin_days VALUES(?1,?2,1)",
+        rusqlite::params![
+            day.to_string(),
+            json!({"day":day.to_string(),"sleep_seconds":25200}).to_string()
+        ],
+    )
+    .unwrap();
+    drop(db);
+    let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
+    app.set_viewport(Size::new(Points(360.0), Points(640.0)))?;
+    app.set_environment("large text", |e| e.font_scale = 2.0)?;
+    app.press("label:Records")?;
+    app.wait_for("text:Spending ¥123,456,789.00")?;
+    app.wait_for("text:Spending HKD 123,456,789.00")?;
+    app.wait_for("text:Spending USD 123,456,789.00")?;
+    app.wait_for("label:/^Body metrics, .*70.0 kg$/")?;
+    app.wait_for("label:/^Garmin, /")?;
+    let nodes = app.screen().layout_nodes();
+    let id = format!("records-day-{day}");
+    let band = nodes
+        .iter()
+        .find(|n| n.test_id.as_deref() == Some(id.as_str()))
+        .expect("day band");
+    assert!(band.bounds.size.width.0 <= 360.5);
+    let mut descendants = std::collections::HashSet::from([band.id]);
+    for node in &nodes {
+        if descendants.contains(&node.parent) {
+            descendants.insert(node.id);
+            assert!(
+                node.bounds.origin.x.0 >= band.bounds.origin.x.0 - 0.5
+                    && node.bounds.origin.x.0 + node.bounds.size.width.0
+                        <= band.bounds.origin.x.0 + band.bounds.size.width.0 + 0.5,
+                "day-band child overlaps screen: {:?}",
+                node
+            );
+        }
+    }
     Ok(())
 }

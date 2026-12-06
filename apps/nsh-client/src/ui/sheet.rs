@@ -195,7 +195,7 @@ pub fn task_sheet(
     body: impl IntoElement,
     actions: impl IntoElement,
 ) -> impl IntoElement {
-    task_layout(open, close, header, body, actions, || Some(540.0))
+    task_layout(open, close, header, body, actions, || Some(540.0), false)
 }
 
 /// Saved record details use the available screen, not an assumed keyboard.
@@ -209,9 +209,15 @@ pub fn record_task_sheet(
     actions: impl IntoElement,
 ) -> impl IntoElement {
     provide_context(KeyboardBudget(Rc::new(editing)));
-    task_layout(open, close, header, body, actions, move || {
-        editing().then_some(540.0)
-    })
+    task_layout(
+        open,
+        close,
+        header,
+        body,
+        actions,
+        move || editing().then_some(540.0),
+        false,
+    )
 }
 
 /// Content-led capture: short drafts stay compact; long results scroll under
@@ -223,7 +229,19 @@ pub fn fitted_task_sheet(
     body: impl IntoElement,
     actions: impl IntoElement,
 ) -> impl IntoElement {
-    task_layout(open, close, header, body, actions, || None)
+    task_layout(open, close, header, body, actions, || None, false)
+}
+
+/// Content-led, non-text task: no estimated keyboard allocation, with a
+/// fixed header/footer and a scrollable middle if the viewport is short.
+pub(crate) fn fitted_read_sheet(
+    open: impl Fn() -> bool + 'static,
+    close: impl Fn() + 'static,
+    header: impl IntoElement,
+    body: impl IntoElement,
+    actions: impl IntoElement,
+) -> impl IntoElement {
+    task_layout(open, close, header, body, actions, || None, true)
 }
 
 fn task_layout(
@@ -233,10 +251,18 @@ fn task_layout(
     body: impl IntoElement,
     actions: impl IntoElement,
     fill_height: impl Fn() -> Option<f32> + Copy + 'static,
+    read_only: bool,
 ) -> impl IntoElement {
     // One height calculation, shared with the outer shell. The grabber uses 20pt.
     let planned = untracked(planned_keyboard);
-    let height = height_budget(planned);
+    let budget = height_budget(planned);
+    let height = move || {
+        if read_only {
+            (window().height.0 * 0.92 - keyboard_height().0).max(140.0)
+        } else {
+            budget()
+        }
+    };
     let available = move || (height() - 20.0).max(100.0);
     let layout = view()
         .max_h(move || px(available()))
@@ -309,7 +335,7 @@ fn task_layout(
         host.close.replace(Some(Rc::new(close)));
         layout.into_element()
     } else {
-        shell(open, move |_| close(), layout).into_element()
+        shell_with_height(open, move |_| close(), layout, height).into_element()
     }
 }
 
@@ -359,10 +385,18 @@ fn shell(
     close: impl Fn(OpenChangeReason) + 'static,
     content: impl IntoElement,
 ) -> impl IntoElement {
+    let height = height_budget(untracked(planned_keyboard));
+    shell_with_height(open, close, content, height)
+}
+
+fn shell_with_height(
+    open: impl Fn() -> bool + 'static,
+    close: impl Fn(OpenChangeReason) + 'static,
+    content: impl IntoElement,
+    height: impl Fn() -> f32 + Copy + 'static,
+) -> impl IntoElement {
     let lifecycle = use_context::<Lifecycle>();
     let opened = lifecycle.as_ref().map(|l| l.opened);
-    let planned = untracked(planned_keyboard);
-    let height = height_budget(planned);
     sheet()
         .open(move || Some(open()))
         .on_open(move |_: &()| {

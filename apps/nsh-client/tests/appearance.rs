@@ -153,3 +153,45 @@ fn the_dock_compacts_while_reading_down_and_expands_on_the_way_back() -> Result<
     app.wait_for("text:Today")?;
     Ok(())
 }
+
+#[test]
+fn tab_switches_and_root_back_keep_one_active_pane_at_large_text() -> Result<(), String> {
+    use nsh_core::geometry::{Points, Size};
+    let (mut app, _) = start(Vec::new(), None);
+    for (width, scale, reduced) in [(390.0, 1.15, false), (360.0, 1.3, true)] {
+        app.set_viewport(Size::new(Points(width), Points(720.0)))?;
+        app.set_environment("font scale and motion", |e| {
+            e.font_scale = scale;
+            e.reduce_motion = reduced;
+        })?;
+        for (tab, pane) in [
+            ("Records", "pane-records"),
+            ("Assets", "pane-assets"),
+            ("Review", "pane-review"),
+        ] {
+            app.press(&format!("label:{tab}"))?;
+            app.wait_for(&format!("id:{pane}"))?;
+            let active = app
+                .screen()
+                .layout(&format!("id:{pane}"))?
+                .expect("active pane");
+            assert!(!active.hidden && active.bounds.size.width.0 <= width + 0.1);
+            for other in ["pane-today", "pane-records", "pane-assets", "pane-review"]
+                .into_iter()
+                .filter(|other| *other != pane)
+            {
+                app.wait_for_gone(&format!("id:{other}"), GONE)?;
+            }
+            assert!(app.screen().enabled("label:Conversation")?);
+        }
+        app.back()?;
+        app.wait_for("label:Settings")?;
+        app.wait_for_gone("id:pane-review", GONE)?;
+    }
+    // A pushed page still owns Back before the tab-level listener.
+    app.press("label:Settings")?;
+    app.wait_for("id:settings-status")?;
+    app.back()?;
+    app.wait_for("label:Settings")?;
+    Ok(())
+}

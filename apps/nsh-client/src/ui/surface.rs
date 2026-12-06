@@ -11,19 +11,23 @@ use super::{
 };
 
 /// The tab pages' light field (V5): soft elliptical lights over the canvas, each tab its own
-/// pair, painted behind content and never interactive. The prototype's five radial gradients
-/// (`.phone::before`), at the same centers, sizes and fall-offs.
+/// pair, painted behind content and never interactive. The four radial lights
+/// use the prototype's final palette and full-page fall-off.
 pub fn light_field() -> View {
+    light_field_using(|| super::theme::field::for_tab(crate::nav::tab()))
+}
+
+/// One fixed palette, composited by the home during a tab transition.
+pub(crate) fn light_field_for(tab: crate::nav::Tab) -> View {
+    light_field_using(move || super::theme::field::for_tab(tab))
+}
+
+fn light_field_using(palette: impl Fn() -> (AdaptiveColor, AdaptiveColor) + 'static) -> View {
     use nsh_core::canvas::CanvasGradient;
     let size = signal((0.0_f32, 0.0_f32));
     let paint = move || {
         let (w, h) = size.get();
-        let (l1, l2) = match crate::nav::tab() {
-            crate::nav::Tab::Today => super::theme::field::TODAY,
-            crate::nav::Tab::Records => super::theme::field::RECORDS,
-            crate::nav::Tab::Assets => super::theme::field::ASSETS,
-            crate::nav::Tab::Review => super::theme::field::REVIEW,
-        };
+        let (l1, l2) = palette();
         // (center x, center y, radius x, radius y) as fractions of the page, the light,
         // its strength and where it has faded out.
         let lights = [

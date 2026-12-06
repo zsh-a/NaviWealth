@@ -161,26 +161,37 @@ AI capture drafts and a general assistant using the owner's model account.
   A draft never contributes to totals. Recognized food nutrition remains an
   estimate, and unknown payment accounts are never silently guessed.
 - **Records:** days appear newest first. The date and optional weight / Garmin
-  actions head each group, followed by its recorded totals. Meals and money use
-  the same flat timeline rows as Today. The filters cover all records, money,
+  actions head each group, followed by its recorded totals. The full-width
+  glass day band is the actual sticky row of the virtualized timeline, pinned
+  below the safe area and pushed away by the next section. The same measured
+  row identities preserve scroll position as earlier days load or a run expands.
+  At large text the title, body actions and exact totals wrap and stack.
+  Meals and money use the same flat timeline rows as Today. The filters cover all records, money,
   meals and body (merging weight, estimated body composition and Garmin daily
   summaries, with a compact `With weight` toggle chip when both weigh-ins and
   Garmin data exist). Tapping a weight row with body composition opens its
   dated `Body metrics` overview; tapping a Garmin row opens the day-stepping
   Garmin sheet. The timeline loads 21 days at a time, and Body offers loading
   earlier 90-day Garmin windows on demand when connected. The calendar button
-  opens a month calendar (including Garmin-only days) and shares the header
+  opens the shared date picker (record-day dots include Garmin-only days),
+  selects any day through today, and shares the header
   with the statement import action. In All days, consecutive body-only entries
   (weight-only or Garmin-only/mixed) collapse into one light summary with the
   date span as its title and logged-day count plus oldest → newest weight when
   present as secondary text. The whole row is one accessible button, labelled
   Show daily records / 展开每日记录 with the full summary and a visible right
-  chevron; its expanded state exposes Collapse with a downward chevron. Mixed
-  days break runs, single days remain individual, and filters or a chosen day
-  show individual entries. Day headers show spending only for currencies with
+  chevron; its expanded state exposes Collapse with a downward chevron. A run
+  is itself a sticky section boundary, so the previous day's date does not
+  remain over the collapsed span. Mixed days break runs, single days remain
+  individual, and filters or a chosen day
+  show individual entries. A date choice is separate from confirmation; an empty
+  date shows Nothing recorded on this day. Day headers show spending only for currencies with
   expense records; opening balances, adjustments, income and transfers alone
   never create a zero-spending summary. A chosen day is shown alone, under a bar
-  with its date, steps to adjacent days with records, and All days.
+  with its date, steps to adjacent matching days with records, and All days.
+  System Back closes search and clears its query first, then leaves a focused
+  day, then resets a non-All filter or weight-only selection; Back from
+  the ordinary Records timeline returns to Today.
 - **Assets:** net worth leads, flat on the canvas. Asset and debt totals sit together
   in `Type::Headline` above an optional 8 pt iris-ramp segmented allocation ribbon
   (present when at least two positive asset buckets or currencies exist; opens the
@@ -339,8 +350,9 @@ AI capture drafts and a general assistant using the owner's model account.
   inputs explain why composition is unavailable and offer a model switch or
   weight-only saving. Saved body metrics show their own model; body-fat charts
   never join observations from different algorithms.
-  Body profile asks for an actual birth date using a calendar/year selector
-  or ISO date entry. Age is computed on the current local day; previous
+  Body profile asks for an actual birth date using the shared calendar with
+  year navigation or ISO date entry. The calendar confirms the chosen birth date
+  before saving; cancel never changes the profile. Age is computed on the current local day; previous
   entered ages are labelled legacy and never converted to invented birthdays.
   The daily calorie goal and goal weight expand in place. Garmin shows its
   connection or sync state and has explicit connect and disconnect actions.
@@ -412,7 +424,7 @@ white text keeps 4.5:1.
 | Status | `DANGER(_SOFT)`, `CAUTION(_SOFT)` (past a goal, estimates to check), `POSITIVE` |
 | Data | `PROTEIN` / `CARBS` / `FAT` (iris steps), `ALLOCATION` (6-step iris-to-stone ramp), `TRACK`, `HEAT` (calendar shade) |
 | Media | `ON_MEDIA`, `MEDIA_SCRIM`, `PHOTO_WELL` |
-| Immersion | `FIELD`: the tab pages' light field, iris light fading down from the top 420 pt behind content (`surface::light_field`, laid once under all four tabs in `pages/home.rs`); never interactive, never under a sheet |
+| Immersion | `FIELD`: four full-height iris radial lights behind content (`surface::light_field`; the home composites the per-tab palettes). Pointer-transparent, never an interactive surface. |
 
 Core palette from `src/ui/theme.rs`; each adaptive token switches with the
 chosen or system appearance.
@@ -520,7 +532,7 @@ behavior.
 
 ### Materials
 
-Cards, rows, fields and reading surfaces remain opaque. `src/ui/material.rs`
+Field wells remain matte; cards and floating surfaces use the two glass levels when backdrop filtering is available. `src/ui/material.rs`
 shares the floating materials' surface tint, reflected edge and fallback;
 `src/ui/theme.rs` owns their values. Status and data colors keep their
 existing meanings.
@@ -530,12 +542,13 @@ existing meanings.
 | Dock | `GLASS` at 0.84 opacity, 24 pt backdrop blur | 0.75 pt `GLASS_EDGE` around the pill | `shadow::FLOAT` (light), `shadow::FLOAT_DARK` (dark) |
 | Dock conversation button (`DockAction`) | `SURFACE` at 0.92 opacity, 24 pt backdrop blur | 1 pt iris-tinted rim (`ACCENT` 22% light / 34% dark) | `shadow::ACTION` (light), `shadow::FLOAT_DARK` (dark) |
 | Dock lens (while a finger is down) | `SURFACE` at 0.46 over the glass, replacing the `ACCENT_SOFT` platter | 0.75 pt `GLASS_EDGE` | `shadow::LENS` |
-| Sheet | Opaque `SURFACE`, no backdrop blur or highlight wash | Shared modal scrim at 30% in light, 55% in dark | None: a large blurred shadow is costly to redraw while the sheet moves with the keyboard |
+| Sheet | Level-2 gradient and 40 pt backdrop blur, opaque fallback | Shared modal scrim at 30% in light, 55% in dark | None: a large blurred shadow is costly to redraw while the sheet moves with the keyboard |
 | Media controls and captions | `MEDIA_SCRIM` at 0.64 opacity, 18 pt backdrop blur; pressed buttons use 0.74 opacity | White `ON_MEDIA`; caption secondary text at 0.8 opacity | No additional shadow |
 
 The glass edge is white at `#D9` alpha in light appearance and `#29`
-in dark. A soft pointer-transparent `CANVAS` gradient feather sits behind
-the floating dock so scrolling text dissolves cleanly instead of peeking
+in dark. A pointer-transparent, masked 18 pt backdrop blur and subtle `CANVAS`
+gradient feather sit behind the floating dock; on hosts without backdrop
+filters the feather is a translucent gradient. Scrolling text dissolves instead of peeking
 through the bottom gap; scroll clearance still lets the final row move
 fully above it. Re-tapping the already-active tab smoothly scrolls that
 tab back to the top (and clears a focused day in Records).
@@ -555,6 +568,19 @@ path; its rendering and performance remain unverified on a real device.
 The home dock also becomes opaque while a home-owned sheet is open or a
 pushed route is active. This is a local home lifecycle rule, not a global
 limit on simultaneous materials.
+
+The home retains each tab's scroll position. Tab switches crossfade for 220 ms
+with no horizontal slide; the departing pane cannot receive input or be read
+by assistive technology. The four iris palettes crossfade over 900 ms, and
+their static radial layers are translated together at 0.22× vertical scroll,
+capped at 6% of the viewport height beneath an 8% overhang. Slow, bounded
+drift uses compositor transforms and stops when the home is covered or the
+app is inactive. Header opacity recedes by up to 35%; the hero fades by up to
+60%, translates by 22 pt and scales to 97.5% over the first 260 pt of scroll.
+Reduced motion switches immediately and disables receding, parallax and drift.
+Android Back first gives the native modal/stack its normal dismissal; at the
+home, Records resets its search, focused date or filter before returning to
+Today, and a plain Today does not intercept system exit.
 
 ### Shadow vocabulary
 
@@ -639,9 +665,12 @@ share the quiet `SUNKEN`/`FAINT` disabled state of primary buttons. Account deta
 food portions and chart ranges use an accent fill on the current value. Portion
 shortcuts wrap in groups of three when space is tight. Pushed pages use
 light-surface `ToolbarIcon` / `toolbar_cluster` header controls and a centered
-title. Meal controls use glass over a photo. The month calendar
-(`pages/review_calendar.rs`) serves Review's month and the go-to-day sheet in
-Records.
+title. Meal controls use glass over a photo. The shared date picker
+(`ui/date_picker.rs`) uses the local week-start preference, 44 pt day targets,
+accent today/selection, quiet record-day dots, date-naming confirmation, and
+caller-owned bounds. Review retains a separate calendar heat visualization
+(`pages/review_calendar.rs`) with direct links to recorded days. Both use the
+same calendar-month enumeration.
 
 Button feedback is restrained: buttons and chips press to 98%, icon buttons
 to 96%. Primary buttons lose their sheen and settle to `shadow::CONTACT`

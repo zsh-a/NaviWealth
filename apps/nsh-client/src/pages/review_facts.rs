@@ -5,7 +5,7 @@ use navi_finance::{attribution::Outcome, currency::Currency, review};
 
 use crate::{
     data::{clock, finance, meals, review_reading::Fact, weights},
-    domain::meal::Day,
+    domain::{meal::Day, review::Period},
     i18n::catalog::copy,
     ui::currency::{format, signed},
 };
@@ -26,11 +26,32 @@ fn percent(part: i64, whole: i64) -> String {
     format!("{}.{}%", tenths / 10, tenths % 10)
 }
 
-fn span(days: &[Day]) -> Option<(Day, Day)> {
+pub(super) fn span(days: &[Day]) -> Option<(Day, Day)> {
     let first = *days.first()?;
     let last = Day(days.last()?.0.min(clock::today().0));
     (first <= last).then_some((first, last))
 }
+/// Finance's comparison rule: current periods compare only elapsed days;
+/// completed periods compare their full calendar predecessor.
+pub(super) fn comparison_span(period: Period, days: &[Day], before: &[Day]) -> Option<(Day, Day)> {
+    let (from, _) = span(days)?;
+    let (pf, pt) = span(before)?;
+    let full_end = match period {
+        Period::Week => from.plus_days(6).0,
+        Period::Month => from.0.last_of_month(),
+    };
+    Some((
+        pf,
+        Day(review::comparison_end(
+            from.0,
+            full_end,
+            pf.0,
+            pt.0,
+            clock::today().0,
+        )),
+    ))
+}
+
 pub fn pending(days: &[Day]) -> bool {
     #[cfg(feature = "extensions")]
     return span(days).is_some_and(|(from, to)| crate::data::extensions::review_pending(from, to));
@@ -42,7 +63,7 @@ pub fn pending(days: &[Day]) -> bool {
 }
 
 /// Facts for `days` against the preceding `before`, money in `currency`.
-pub fn facts(days: &[Day], before: &[Day], currency: Currency) -> Vec<Fact> {
+pub fn facts(period: Period, days: &[Day], before: &[Day], currency: Currency) -> Vec<Fact> {
     let mut out = Vec::new();
     let Some((from, to)) = span(days) else {
         return out;
@@ -74,7 +95,7 @@ pub fn facts(days: &[Day], before: &[Day], currency: Currency) -> Vec<Fact> {
                 vec![format!("{label} {}", money(*amount))],
             ));
         }
-        if let Some((pf, pt)) = span(before) {
+        if let Some((pf, pt)) = comparison_span(period, days, before) {
             let prev = review::spending_in(&entries, pf.0, pt.0, currency);
             if prev.records > 0 && prev.total > 0 {
                 let delta = spent.total - prev.total;
@@ -151,29 +172,24 @@ pub fn facts(days: &[Day], before: &[Day], currency: Currency) -> Vec<Fact> {
             ],
         ));
     }
-    let weighed: Vec<_> = weights::all()
-        .into_iter()
-        .filter(|w| w.day >= from && w.day <= to)
-        .collect();
-    if let (Some(first), Some(last)) = (weighed.first(), weighed.last())
-        && weighed.len() > 1
+    let history = weights::all();
+    if let Some(change) = navi_health::review::weight_change(&history, from, to)
+        && let Some(first) = crate::domain::weight::trend_weight(&history, from)
+        && let Some(last) = crate::domain::weight::trend_weight(&history, to)
     {
-        let change = last.kg - first.kg;
         out.push(fact(
             "weight_change",
-            copy("Weight change", "体重变化"),
+            copy("Weight trend change", "体重趋势变化"),
             format!(
                 "{}{:.1} kg",
                 if change < 0.0 { "−" } else { "+" },
                 change.abs()
             ),
-            vec![format!(
-                "{:.1} kg → {:.1} kg ({} {})",
-                first.kg,
-                last.kg,
-                weighed.len(),
-                copy("weigh-ins", "次称重")
-            )],
+            vec![
+                copy("Trailing seven-calendar-day means at the period's start and end.", "期初和期末各自向前七个自然日的平均体重。").into(),
+                format!("{from}: {first:.2} kg → {to}: {last:.2} kg"),
+                copy("At least three measured days, including a recent weigh-in, at each endpoint. Missing days are not filled in.", "两端各需至少三个实测日且近期有称重；缺测日期不补值。").into(),
+            ],
         ));
     }
     #[cfg(feature = "extensions")]

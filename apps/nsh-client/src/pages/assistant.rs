@@ -55,6 +55,14 @@ pub fn ask(prefill: &str) {
     nav::push(Route::Assistant);
 }
 
+/// Open an explicit question with its originating context, preserving any
+/// different unsent conversation in history. Only Send starts the model.
+pub fn ask_context(prefill: String) -> Result<(), String> {
+    assistant::prefill_question(prefill)?;
+    nav::push(Route::Assistant);
+    Ok(())
+}
+
 /// With asking before sending on (V5), shows exactly what this message sends — its text, how many
 /// photos, the local context the assistant may add, and where it goes — and offers to stop asking
 /// for the rest of this conversation. Nothing is sent before an answer.
@@ -626,16 +634,11 @@ fn empty(input: Signal<String>, error: Signal<Option<String>>) -> impl IntoEleme
                 input.set(text_val.clone());
                 report(error, assistant::set_composer(text_val));
             })
-            .min_h(px(36.0))
+            .min_h(px(size::TOUCH))
+            .min_w(px(size::TOUCH))
             .px_3()
             .py(px(6.0))
             .rounded_full()
-            .hit_slop(EdgeInsets {
-                top: px(6.0),
-                bottom: px(6.0),
-                left: px(2.0),
-                right: px(2.0),
-            })
             .bg(color::SURFACE)
             .border(px(HAIRLINE))
             .border_color(color::LINE)
@@ -1247,7 +1250,6 @@ fn composer(
                                 |name| name.clone(),
                                 move |name, _| {
                                     spawn(photos::load(vec![name.get_untracked()]));
-                                    let badge_slop = (size::TOUCH - 22.0) / 2.0;
                                     view()
                                         .size(px(64.0))
                                         .child(
@@ -1282,23 +1284,30 @@ fn composer(
                                                     )
                                                 })
                                                 .absolute()
-                                                .top(px(-4.0))
-                                                .right(px(-4.0))
-                                                .size(px(22.0))
+                                                .top_0()
+                                                .right_0()
+                                                .size(px(size::TOUCH))
                                                 .rounded_full()
-                                                .items_center()
-                                                .justify_center()
-                                                .bg(color::MEDIA_SCRIM
-                                                    .opacity(material::MEDIA_OPACITY))
-                                                .hit_slop(EdgeInsets::all(px(badge_slop)))
-                                                .active(|s| {
-                                                    s.bg(color::MEDIA_SCRIM
-                                                        .opacity(material::MEDIA_PRESSED_OPACITY))
-                                                })
+                                                .items_end()
+                                                .justify_start()
+                                                .active(|s| s.bg(color::MEDIA_SCRIM.opacity(0.12)))
                                                 .focus_visible(|s| {
                                                     s.outline(px(2.0)).outline_color(color::INK)
                                                 })
-                                                .child(icon(Icon::Close, 12.0, color::ON_MEDIA)),
+                                                .child(
+                                                    view()
+                                                        .size(px(22.0))
+                                                        .rounded_full()
+                                                        .items_center()
+                                                        .justify_center()
+                                                        .bg(color::MEDIA_SCRIM
+                                                            .opacity(material::MEDIA_OPACITY))
+                                                        .child(icon(
+                                                            Icon::Close,
+                                                            12.0,
+                                                            color::ON_MEDIA,
+                                                        )),
+                                                ),
                                         )
                                 },
                             ))

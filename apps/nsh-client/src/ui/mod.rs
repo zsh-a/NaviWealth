@@ -6,6 +6,7 @@ pub mod account_purpose;
 pub mod button;
 pub mod confirm;
 pub mod currency;
+pub mod date_picker;
 #[cfg(feature = "extensions")]
 pub mod ext_view;
 pub mod feedback;

@@ -21,8 +21,8 @@ use crate::{
     i18n::{catalog::copy, s},
     nav::{self, Route},
     ui::{
-        Btn, Icon, Size, Type, Typo, Variant, color, field::text_input, icon, surface::card,
-        toast::show_toast,
+        Btn, Icon, Size, Type, Typo, Variant, color, field::composer_input, icon, surface::card,
+        theme::size, toast::show_toast,
     },
 };
 
@@ -53,6 +53,74 @@ fn name(period: Period, days: &[Day]) -> String {
         _ => copy(" (week)", "（周）"),
     };
     range + kind
+}
+
+/// The dates and currency actually selected in Review. A question keeps
+/// those dates even after the owner changes tabs or opens a historical span.
+#[derive(Clone, Copy)]
+struct Context {
+    from: Day,
+    to: Day,
+    before: Option<(Day, Day)>,
+    currency: Currency,
+}
+
+impl Context {
+    fn selected(period: Period, days: &[Day], before: &[Day], currency: Currency) -> Option<Self> {
+        let (from, to) = super::review_facts::span(days)?;
+        Some(Self {
+            from,
+            to,
+            before: super::review_facts::comparison_span(period, days, before),
+            currency,
+        })
+    }
+
+    fn question(self, question: &str) -> String {
+        let Self {
+            from,
+            to,
+            before,
+            currency,
+        } = self;
+        let mut context = if crate::i18n::catalog::is_zh() {
+            format!("回顾期间：{from} 至 {to}（含首尾）")
+        } else {
+            format!("Review period: {from} to {to} (inclusive)")
+        };
+        if let Some((a, b)) = before {
+            context.push_str(&if crate::i18n::catalog::is_zh() {
+                format!("；对比期间：{a} 至 {b}")
+            } else {
+                format!("; previous comparison: {a} to {b}")
+            });
+        }
+        context.push_str(&if crate::i18n::catalog::is_zh() {
+            format!("；支出币种：{}。", currency.code())
+        } else {
+            format!("; spending currency: {}.", currency.code())
+        });
+        // Put the owner's question first, so the draft's history title is
+        // recognisable rather than a list of dates.
+        format!("{}\n\n{context}", question.trim())
+    }
+}
+
+fn ask_question(context: Option<Context>, question: &str) -> Result<(), String> {
+    let context = context.ok_or_else(|| {
+        copy(
+            "The selected Review period is unavailable.",
+            "所选回顾期间不可用。",
+        )
+        .to_owned()
+    })?;
+    crate::pages::assistant::ask_context(context.question(question))
+}
+
+fn open_question(context: Option<Context>, question: &str) {
+    if let Err(problem) = ask_question(context, question) {
+        show_toast(problem, None);
+    }
 }
 
 fn joined(segments: &[Segment], facts: &[Fact]) -> String {
@@ -128,6 +196,7 @@ fn done(
     reading: Reading,
     facts: Vec<Fact>,
     by: String,
+    context: Option<Context>,
     regenerate: impl Fn() + 'static,
 ) -> AnyElement {
     let cited: Vec<Fact> = reading
@@ -187,7 +256,7 @@ fn done(
             let ask = h.ask.clone();
             crate::ui::surface::row_button(move || {
                 if let Some(q) = &ask {
-                    crate::pages::assistant::ask(q);
+                    open_question(context, q);
                 }
             })
             .accessibility_label({
@@ -212,7 +281,7 @@ fn done(
                     Btn::ghost()
                         .size(Size::Small)
                         .label(move || label.clone().into())
-                        .on_press(move || crate::pages::assistant::ask(&q))
+                        .on_press(move || open_question(context, &q))
                 })),
         )
         .into_element()
@@ -249,10 +318,11 @@ pub fn reading_section(
             }
             let k = key(p, &d);
             let label = name(p, &d);
+            let context = Context::selected(p, &d, &before.get(), currency.get());
             let status = review_reading::status(&k);
             let awaiting=super::review_facts::pending(&d);
             let facts = move || {
-                untracked(|| super::review_facts::facts(&days.get(), &before.get(), currency.get()))
+                untracked(|| super::review_facts::facts(period.get(), &days.get(), &before.get(), currency.get()))
             };
             let regenerate = {
                 let (k, label) = (k.clone(), label.clone());
@@ -273,7 +343,7 @@ pub fn reading_section(
                     .child(text(if p == Period::Month { copy("Reading this month…", "正在读这一月…") } else { copy("Reading this week…", "正在读这一周…") }).typo(Type::Subhead).text_color(color::BODY).flex_1())
                     .child(Btn::ghost().size(Size::Small).label(|| copy("Stop", "停止").into()).on_press(move || review_reading::stop(&k)))
                     .into_element(),
-                Status::Done { reading, facts: kept, by } => done(reading, kept, by, regenerate),
+                Status::Done { reading, facts: kept, by } => done(reading, kept, by, context, regenerate),
                 Status::Failed { title, detail, code, setup } => view()
                     .gap_2()
                     .child(text(title).typo(Type::Headline).text_color(color::INK))
@@ -297,9 +367,20 @@ pub fn reading_section(
 }
 
 /// Ask about the period, or keep a line for it with 「记一下：…」 / "Note: …".
-pub fn ask_bar(days: Memo<Vec<Day>>) -> impl IntoElement {
+pub fn ask_bar(
+    period: Signal<Period>,
+    days: Memo<Vec<Day>>,
+    before: Memo<Vec<Day>>,
+    currency: Signal<Currency>,
+) -> impl IntoElement {
     let value = signal(String::new());
+    let error = signal(None::<String>);
+    let context = move || {
+        untracked(|| Context::selected(period.get(), &days.get(), &before.get(), currency.get()))
+    };
+
     let submit = move || {
+        error.set(None);
         let input = value.get_untracked();
         let trimmed = input.trim();
         if trimmed.is_empty() {
@@ -311,7 +392,7 @@ pub fn ask_bar(days: Memo<Vec<Day>>) -> impl IntoElement {
             .map(str::trim);
         match note {
             Some(line) if !line.is_empty() => {
-                let day = untracked(|| days.get().last().copied());
+                let day = context().map(|c| c.to);
                 if let Some(day) = day
                     && notes::set(day, line)
                 {
@@ -321,10 +402,10 @@ pub fn ask_bar(days: Memo<Vec<Day>>) -> impl IntoElement {
                     show_toast(copy("Could not keep the note", "无法保存这句备注"), None);
                 }
             }
-            _ => {
-                value.set(String::new());
-                crate::pages::assistant::ask(trimmed);
-            }
+            _ => match ask_question(context(), trimmed) {
+                Ok(()) => value.set(String::new()),
+                Err(problem) => error.set(Some(problem)),
+            },
         }
     };
     let pill = view()
@@ -337,8 +418,9 @@ pub fn ask_bar(days: Memo<Vec<Day>>) -> impl IntoElement {
         .rounded_full()
         .style_with(crate::ui::material::glass_float)
         .child(
-            text_input(value)
-                .bg(AdaptiveColor::TRANSPARENT)
+            composer_input(value)
+                .min_h(px(size::TOUCH))
+                .min_w(px(0.0))
                 .flex_1()
                 .label(|| SharedString::from(copy("Ask about this period", "问问这一期")))
                 .placeholder(|| {
@@ -363,6 +445,14 @@ pub fn ask_bar(days: Memo<Vec<Day>>) -> impl IntoElement {
     view()
         .gap_3()
         .child(pill)
+        .child(when(
+            move || error.get().is_some(),
+            move || {
+                text(move || error.get().unwrap_or_default())
+                    .typo(Type::Subhead)
+                    .text_color(color::DANGER)
+            },
+        ))
         .child(when(super::week_review::has_review_data, move || {
             view()
                 .flex_row()
@@ -370,9 +460,14 @@ pub fn ask_bar(days: Memo<Vec<Day>>) -> impl IntoElement {
                 .gap_2()
                 .children(suggestions.into_iter().map(|q| {
                     nsh_base::button()
-                        .on_press(move || crate::pages::assistant::ask(q))
+                        .on_press(move || {
+                            error.set(None);
+                            if let Err(problem) = ask_question(context(), q) {
+                                error.set(Some(problem));
+                            }
+                        })
                         .accessibility_label(move || Some(q.into()))
-                        .min_h(px(40.0))
+                        .min_h(px(size::TOUCH))
                         .px_4()
                         .justify_center()
                         .rounded_full()

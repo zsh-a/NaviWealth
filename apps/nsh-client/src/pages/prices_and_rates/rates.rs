@@ -268,6 +268,10 @@ fn manual_rate_sheet(
     let rate_text = signal(String::new());
     let day = signal(clock::today().to_string());
     let picking_date = signal(false);
+    let date_choice =
+        crate::ui::date_picker::DraftPicker::new(day, Some(clock::today()), move || {
+            picking_date.get()
+        });
     let error = signal(None::<String>);
     effect(move || {
         if open.get() {
@@ -328,6 +332,7 @@ fn manual_rate_sheet(
             Err(e) => error.set(Some(e)),
         }
     };
+    sheet::reserve_keyboard_when(move || !picking_date.get());
     sheet::fitted_task_sheet(
         move || open.get(),
         close,
@@ -356,12 +361,7 @@ fn manual_rate_sheet(
         ),
         dynamic(move || {
             if picking_date.get() {
-                return crate::pages::finance::date_picker_through(
-                    day,
-                    Some(clock::today()),
-                    move || picking_date.set(false),
-                )
-                .into_element();
+                return date_choice.body().into_element();
             }
             untracked(move || {
                 view()
@@ -421,14 +421,19 @@ fn manual_rate_sheet(
                     .into_element()
             })
         }),
-        when(
-            move || !picking_date.get(),
-            move || {
-                Btn::primary()
-                    .label(|| copy("Save rate", "保存汇率").into())
-                    .on_press(save)
-            },
-        ),
+        view()
+            .child(when(
+                move || picking_date.get(),
+                move || date_choice.actions(move || picking_date.set(false)),
+            ))
+            .child(when(
+                move || !picking_date.get(),
+                move || {
+                    Btn::primary()
+                        .label(|| copy("Save rate", "保存汇率").into())
+                        .on_press(save)
+                },
+            )),
     )
 }
 

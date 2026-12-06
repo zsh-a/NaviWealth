@@ -33,7 +33,6 @@ use crate::{
     ui::{
         Btn, Icon, IconBtn, Size, Type, Typo, Variant, color, motion, radius,
         segmented::{Segment, segmented},
-        sheet::bottom_sheet,
         space,
         theme::size,
     },
@@ -153,11 +152,7 @@ fn page(draft: Draft) -> NavPage {
                         .disabled(move || !draft.can_save())
                         .on_press(move || draft.save()),
                 ))
-                .child(bottom_sheet(
-                    move || draft.choosing_day.get(),
-                    move || draft.choosing_day.set(false),
-                    day_sheet(draft),
-                ))
+                .child(day_sheet(draft))
                 .child(food_editor::food_editor_sheet(draft)),
         )
 }

@@ -1,9 +1,6 @@
 //! Body profile and weight goals. Valid changes are kept as they are made.
 
-use nsh_base::{
-    CalendarEntry, CalendarItemKind, DateTime, PickedDate, collapsible, date_picker, nav_page,
-    radio, radio_group,
-};
+use nsh_base::{collapsible, nav_page, radio, radio_group};
 use nsh_core::{element::NavPage, prelude::*};
 
 use super::parts::{status_bar, top_bar};
@@ -316,86 +313,58 @@ fn profile_form() -> impl IntoElement {
         ))
 }
 
-/// Native calendar popup/sheet with a year selector; typing an ISO date is
-/// also available for birthdays decades before today. No date is preselected
-/// or persisted when an empty picker opens.
+/// An empty calendar is anchored to the latest valid birth-date month,
+/// without preselecting or saving any date. ISO entry remains available.
 fn birth_date_picker(date: Signal<String>) -> impl IntoElement {
-    date_picker()
-        .accessibility_label(|| Some(s().pick_birth_date.into()))
-        .value(move || {
-            DateTime::Single(
-                nsh_base::Date::Single(date.with(|text| text.parse().ok()))
-                    .start()
-                    .and_then(|day| day.and_hms_opt(0, 0, 0)),
-            )
-        })
-        .disabled_matcher(Some(nsh_base::Matcher::Custom(std::rc::Rc::new(|day| {
-            day.to_string()
-                .parse::<Day>()
-                .ok()
-                .is_none_or(|day| settings::age_on(day, clock::today()).is_none())
-        }))))
-        .year_range(move || {
-            Some(nsh_base::YearRange::new(
-                i32::from(clock::today().0.year()) - 121,
-                i32::from(clock::today().0.year()) - 4,
-            ))
-        })
-        .first_day_of_week(|| {
-            if s().week_start() == crate::domain::review::WeekStart::Monday {
-                1u32
-            } else {
-                0u32
-            }
-        })
-        .previous_accessibility_label(|| Some(s().previous_month.into()))
-        .next_accessibility_label(|| Some(s().next_month.into()))
-        .trigger(
-            view()
-                .min_w(px(48.0))
-                .min_h(px(48.0))
+    use crate::ui::date_picker::{Limits, Picker, sheet};
+    let open = signal(false);
+    let today = clock::today();
+    let latest = Day(today
+        .0
+        .checked_sub(jiff::Span::new().years(5))
+        .unwrap_or(today.0));
+    let earliest = Day(today
+        .0
+        .checked_sub(jiff::Span::new().years(121))
+        .unwrap_or(today.0));
+    let state = Picker::new(None, latest);
+    view()
+        .child(
+            nsh_base::button()
+                .accessibility_label(|| Some(s().pick_birth_date.into()))
+                .size(px(48.0))
                 .items_center()
                 .justify_center()
                 .bg(color::SUNKEN)
                 .rounded(px(12.0))
-                .child(icon(Icon::Calendar, 20.0, color::INK)),
+                .child(icon(Icon::Calendar, 20.0, color::INK))
+                .on_press(move || {
+                    dismiss_keyboard();
+                    let current = date
+                        .get_untracked()
+                        .parse::<Day>()
+                        .ok()
+                        .filter(|day| settings::age_on(*day, clock::today()).is_some());
+                    state.reset(current, latest);
+                    open.set(true);
+                }),
         )
-        .popup_style(|s| s.bg(color::SURFACE).p_3().rounded(px(12.0)))
-        .header_style(|s| s.gap_2().pb_3())
-        .row_style(|s| s.gap_1())
-        .month_style(|s| s.gap_1())
-        .item_style(|s| {
-            s.min_h(px(48.0))
-                .rounded(px(8.0))
-                .typo(Type::Body)
-                .text_color(color::INK)
-                .selected(|s| s.bg(color::SURFACE_2))
-        })
-        .render_item(|item: &CalendarEntry| match item.kind {
-            CalendarItemKind::Previous => icon(Icon::ChevronLeft, 18.0, color::INK).into_element(),
-            CalendarItemKind::Next => icon(Icon::ChevronRight, 18.0, color::INK).into_element(),
-            CalendarItemKind::Weekday => {
-                text(s().weekday_short(Day(jiff::civil::date(2026, 11, 1)).plus_days(item.value)))
-                    .typo(Type::Caption)
-                    .text_color(color::MUTED)
-                    .into_element()
-            }
-            CalendarItemKind::MonthToggle => text(format!("{}-{:02}", item.year, item.month))
-                .typo(Type::Subhead)
-                .into_element(),
-            CalendarItemKind::Month => text(format!("{:02}", item.month))
-                .typo(Type::Body)
-                .into_element(),
-            _ => text(item.value.to_string())
-                .typo(Type::Body)
-                .tabular_nums()
-                .into_element(),
-        })
-        .on_change(move |picked: &PickedDate| {
-            if let Some(day) = picked.value.start() {
-                date.set(day.date().to_string());
-            }
-        })
+        .child(sheet(
+            open,
+            || s().birth_date.into(),
+            state,
+            Limits {
+                earliest: Some(earliest),
+                latest: Some(latest),
+                year_nav: true,
+                allowed: Some(std::rc::Rc::new(move |day| {
+                    settings::age_on(day, today).is_some()
+                })),
+                ..Default::default()
+            },
+            None,
+            move |day| date.set(day.to_string()),
+        ))
 }
 
 /// The optional goal weight, kept once it is a weight in range or empty.

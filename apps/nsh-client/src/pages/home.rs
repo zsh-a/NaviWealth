@@ -5,12 +5,12 @@
 
 use nsh_base::nav_page;
 use nsh_core::{
-    element::{Easing, NavPage},
+    element::{AnimatedValue, Animation, Easing, NavPage, Timing},
     prelude::*,
 };
 
 use super::{
-    dock::{self, tab_index, tab_name},
+    dock::{self, tab_name},
     parts::status_bar,
     records::records_tab,
     records_jump::jump_sheet,
@@ -23,7 +23,7 @@ use crate::{
     i18n::s,
     nav::{self, Route, Tab},
     ui::{
-        color, motion,
+        color,
         sheet::{bottom_sheet, retained, task_host_with_keyboard},
         toast::{show_toast, toast_host},
     },
@@ -109,6 +109,17 @@ fn open_shared(sheets: Sheets) {
 }
 
 pub fn home_page() -> NavPage {
+    // NSH gives the newest modal and pushed stack their native Back behavior.
+    // Once those are clear, a tab-specific listener (Records' filters or
+    // focus) gets the first chance; the home then returns to Today.
+    on_back_press(|| {
+        if nav::open().is_empty() && nav::tab() != Tab::Today {
+            nav::select(Tab::Today);
+            true
+        } else {
+            false
+        }
+    });
     let sheets = Sheets {
         weight: signal(None),
         body: signal(None),
@@ -130,7 +141,7 @@ pub fn home_page() -> NavPage {
             view()
                 .flex_1()
                 .bg(color::CANVAS)
-                .child(crate::ui::surface::light_field())
+                .child(home_field(sheets))
                 .child(pane(Tab::Today, today_tab()))
                 .child(pane(Tab::Records, records_tab()))
                 .child(pane(Tab::Assets, super::assets::assets_tab()))
@@ -161,11 +172,7 @@ pub fn home_page() -> NavPage {
                     move || sheets.garmin.set(None),
                     garmin_sheet(sheets.garmin),
                 ))
-                .child(bottom_sheet(
-                    move || sheets.jump.get(),
-                    move || sheets.jump.set(false),
-                    jump_sheet(sheets),
-                )),
+                .child(jump_sheet(sheets)),
         )
 }
 
@@ -207,42 +214,173 @@ pub(in crate::pages) fn body_sheet(
     )
 }
 
-/// A tab's content, laid out only while it is chosen. Content scrolls
-/// beneath the glass dock; the tab's tail keeps its own clearance. A chosen
-/// tab fades in over the previous one, quick enough to read as a state
-/// change rather than a wait.
-fn pane(tab: Tab, content: impl IntoElement) -> impl IntoElement {
-    let shown = animated_value(1.0);
-    let mounted = stored(false);
-    let was_index = stored(untracked(|| tab_index(nav::tab())));
-    // The incoming pane arrives from where the user went: right for a step
-    // right, left for a step left, so the tabs read as places on one line.
-    let slide = animated_value(0.0);
+const TAB_FADE_MS: f32 = 220.0;
+const FIELD_FADE_MS: f32 = 900.0;
+
+/// Each layer remains visible through its departure, but only the selected
+/// pane is interactive. A retap or a quick switch never resets its scroll.
+fn fade_tab(tab: Tab, duration: f32) -> (Signal<bool>, AnimatedValue) {
+    let selected = computed(move || nav::tab() == tab);
+    let visible = signal(selected.get_untracked());
+    let shown = animated_value(if selected.get_untracked() { 1.0 } else { 0.0 });
+    let generation = signal(0_u64);
     effect(move || {
-        let now = nav::tab();
-        let prev = was_index.replace(tab_index(now));
-        if now != tab {
-            return;
-        }
-        if !mounted.replace(true) {
-            return; // The first tab is already on screen; it does not arrive.
-        }
+        let selected = selected.get();
+        let transition = generation.get_untracked() + 1;
+        generation.set(transition);
         if reduce_motion() {
-            shown.set(1.0);
-            slide.set(0.0);
-            return;
+            shown.set(if selected { 1.0 } else { 0.0 });
+            visible.set(selected);
+        } else if selected {
+            visible.set(true);
+            shown.timing(1.0, duration, Easing::EaseOut);
+        } else if visible.get_untracked() {
+            shown.timing(0.0, duration, Easing::EaseOut);
+            spawn(async move {
+                timer(std::time::Duration::from_millis(duration as u64)).await;
+                if untracked(|| generation.try_get()) == Some(transition) {
+                    visible.try_set(false);
+                }
+            });
         }
-        shown.set(0.0);
-        slide.set(if tab_index(now) >= prev { 12.0 } else { -12.0 });
-        shown.timing(1.0, motion::FAST, Easing::EaseOut);
-        slide.timing(0.0, motion::FAST, motion::SETTLE);
     });
+    (visible, shown)
+}
+
+/// Crossfade only: tab navigation is a change of the reading plane, unlike
+/// pushing a detail page. Keep the departing pane mounted and inert.
+fn pane(tab: Tab, content: impl IntoElement) -> impl IntoElement {
+    let (visible, shown) = fade_tab(tab, TAB_FADE_MS);
     view()
+        .test_id(pane_id(tab))
         .absolute()
         .inset_0()
         .bind_opacity(&shown)
-        .bind_translate_x(&slide)
-        .style_when(move || nav::tab() != tab, |s| s.hidden())
+        .style_when(move || !visible.get(), |s| s.hidden())
+        .pointer_events(move || {
+            if nav::tab() == tab {
+                PointerEvents::Auto
+            } else {
+                PointerEvents::None
+            }
+        })
         .accessibility_elements_hidden(move || nav::tab() != tab)
         .child(content)
+}
+
+fn pane_id(tab: Tab) -> &'static str {
+    match tab {
+        Tab::Today => "pane-today",
+        Tab::Records => "pane-records",
+        Tab::Assets => "pane-assets",
+        Tab::Review => "pane-review",
+    }
+}
+
+fn field_offset(scroll: f32, height: f32) -> f32 {
+    -(scroll.max(0.0) * 0.22).min(height.max(0.0) * 0.06)
+}
+
+/// Static radial canvases are composited rather than repainted during motion.
+/// The overhang keeps all four edges behind the viewport even on long lists.
+fn home_field(sheets: Sheets) -> impl IntoElement {
+    let height = signal(0.0_f32);
+    let drift = animated_value(0.0);
+    effect(move || {
+        let active = nav::open().is_empty()
+            && !sheets.any_open()
+            && lifecycle() == nsh_core::platform::Lifecycle::Active
+            && !reduce_motion();
+        if active {
+            let animation = Animation::sequence([
+                Animation::timing(&drift, 1.0, Timing::new(12_000.0, Easing::EaseInOut)),
+                Animation::timing(&drift, -1.0, Timing::new(24_000.0, Easing::EaseInOut)),
+                Animation::timing(&drift, 0.0, Timing::new(12_000.0, Easing::EaseInOut)),
+            ])
+            .looped(None);
+            animation.start();
+            cleanup(move || animation.stop());
+        } else if reduce_motion() {
+            drift.set(0.0);
+        }
+    });
+    view()
+        .test_id("home-light-field")
+        .absolute()
+        .inset_0()
+        .overflow_hidden()
+        .pointer_events(PointerEvents::None)
+        .accessibility_elements_hidden(true)
+        .on_layout(move |bounds: &Bounds<Points>| {
+            let h = bounds.size.height.0;
+            if height.get_untracked() != h {
+                height.set(h);
+            }
+        })
+        .child(
+            view()
+                .absolute()
+                .top(relative(-0.08))
+                .bottom(relative(-0.08))
+                .left(relative(-0.04))
+                .right(relative(-0.04))
+                .translate_y(move || {
+                    px(if reduce_motion() {
+                        0.0
+                    } else {
+                        field_offset(dock::scroll_offset(nav::tab()), height.get())
+                    })
+                })
+                .child(
+                    view()
+                        .absolute()
+                        .inset_0()
+                        .bind_translate_x(&drift.interpolate(&[-1.0, 1.0], &[-6.0, 6.0]))
+                        .bind_translate_y(&drift.interpolate(&[-1.0, 1.0], &[-8.0, 8.0]))
+                        .children(Tab::ALL.into_iter().map(|tab| {
+                            let (visible, shown) = fade_tab(tab, FIELD_FADE_MS);
+                            crate::ui::surface::light_field_for(tab)
+                                .bind_opacity(&shown)
+                                .style_when(move || !visible.get(), |s| s.hidden())
+                        })),
+                ),
+        )
+}
+
+fn scroll_progress(tab: Tab) -> f32 {
+    if reduce_motion() {
+        0.0
+    } else {
+        (dock::scroll_offset(tab) / 260.0).clamp(0.0, 1.0)
+    }
+}
+
+/// The page header softens as it leaves, without shifting its controls.
+pub(crate) fn receding_header(tab: Tab, content: impl IntoElement) -> impl IntoElement {
+    view()
+        .opacity(move || 1.0 - 0.35 * scroll_progress(tab))
+        .child(content)
+}
+
+/// The upper reading plane recedes under the scroll, while its layout and
+/// activation remain part of the original scroll content.
+pub(crate) fn receding_hero(tab: Tab, content: impl IntoElement) -> impl IntoElement {
+    view()
+        .origin_top()
+        .opacity(move || 1.0 - 0.6 * scroll_progress(tab))
+        .translate_y(move || px(22.0 * scroll_progress(tab)))
+        .scale(move || 1.0 - 0.025 * scroll_progress(tab))
+        .child(content)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::field_offset;
+    #[test]
+    fn parallax_is_proportional_and_stays_inside_the_overhang() {
+        assert_eq!(field_offset(-40.0, 640.0), 0.0);
+        assert_eq!(field_offset(100.0, 640.0), -22.0);
+        assert!((field_offset(1600.0, 640.0) + 38.4).abs() < 0.001);
+        assert_eq!(field_offset(1600.0, 0.0), 0.0);
+    }
 }

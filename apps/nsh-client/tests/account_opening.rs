@@ -81,7 +81,7 @@ fn first_spending_can_be_preceded_by_an_explicit_zero_opening() -> Result<(), St
     app.press("label:/^Date, /")?;
     assert!(!app.screen().enabled("task-sheet >> Today")?);
     assert!(!app.screen().enabled("task-sheet >> Yesterday")?);
-    app.press("Done")?;
+    app.press("text:/^Choose /")?;
     app.type_text("label:Actual balance", "0")?;
     app.press("Review difference")?;
     app.press("Confirm balance")?;

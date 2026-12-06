@@ -5,12 +5,11 @@ use navi_finance::{
     account::{Account, AccountKind, AccountPurpose},
     currency::Currency,
 };
-use nsh_base::{CalendarEntry, CalendarItemKind, calendar};
 use nsh_core::prelude::*;
 
 use super::{form::*, rows::*};
 use crate::{
-    data::{clock, finance},
+    data::finance,
     i18n::s,
     ui::{
         Btn, Icon, Type, Typo, color,
@@ -137,125 +136,6 @@ pub(crate) fn purpose_field(purpose: Signal<AccountPurpose>) -> impl IntoElement
                 expanded.set(false);
             })
         }))
-}
-
-pub(crate) fn date_picker(
-    day: Signal<String>,
-    selected: impl Fn() + Copy + 'static,
-) -> impl IntoElement {
-    date_picker_through(day, None, selected)
-}
-
-pub(crate) fn date_picker_through(
-    day: Signal<String>,
-    latest: Option<crate::domain::meal::Day>,
-    selected: impl Fn() + Copy + 'static,
-) -> impl IntoElement {
-    let matcher = latest
-        .and_then(|last| last.to_string().parse().ok())
-        .map(|last| nsh_base::Matcher::interval(None, Some(last)));
-    view()
-        .gap_3()
-        .child(
-            view()
-                .flex_row()
-                .gap_2()
-                .child(
-                    Btn::tonal()
-                        .label(|| s().today.into())
-                        .disabled(move || latest.is_some_and(|last| clock::today() > last))
-                        .on_press(move || {
-                            day.set(clock::today().to_string());
-                            selected();
-                        })
-                        .flex_1(),
-                )
-                .child(
-                    Btn::tonal()
-                        .label(|| s().yesterday.into())
-                        .disabled(move || {
-                            latest.is_some_and(|last| clock::today().plus_days(-1) > last)
-                        })
-                        .on_press(move || {
-                            day.set(clock::today().plus_days(-1).to_string());
-                            selected();
-                        })
-                        .flex_1(),
-                ),
-        )
-        .child(
-            calendar()
-                .default_value(nsh_base::Date::Single(day.get().parse().ok()))
-                .disabled_matcher(matcher)
-                .first_day_of_week(
-                    if s().week_start() == crate::domain::review::WeekStart::Monday {
-                        1
-                    } else {
-                        0
-                    },
-                )
-                .previous_accessibility_label(|| Some(s().previous_month.into()))
-                .next_accessibility_label(|| Some(s().next_month.into()))
-                .header_style(|s| s.gap_2().pb_3())
-                .row_style(|s| s.gap_1())
-                .month_style(|s| s.gap_1())
-                .item_style(|s| {
-                    s.min_h(px(40.0))
-                        .rounded(px(8.0))
-                        .text_color(color::INK)
-                        .selected(|s| s.bg(color::SURFACE_2))
-                })
-                .render_item(|item: &CalendarEntry| match item.kind {
-                    CalendarItemKind::Previous => {
-                        icon(Icon::ChevronLeft, 18.0, color::INK).into_element()
-                    }
-                    CalendarItemKind::Next => {
-                        icon(Icon::ChevronRight, 18.0, color::INK).into_element()
-                    }
-                    CalendarItemKind::Weekday => text(
-                        s().weekday_short(
-                            crate::domain::meal::Day(jiff::civil::date(2026, 11, 1))
-                                .plus_days(item.value),
-                        ),
-                    )
-                    .typo(Type::Caption)
-                    .text_color(color::MUTED)
-                    .into_element(),
-                    CalendarItemKind::MonthToggle | CalendarItemKind::Month => {
-                        text(if s().lang == crate::domain::recognition::Lang::Zh {
-                            format!("{}月", item.month)
-                        } else {
-                            [
-                                "January",
-                                "February",
-                                "March",
-                                "April",
-                                "May",
-                                "June",
-                                "July",
-                                "August",
-                                "September",
-                                "October",
-                                "November",
-                                "December",
-                            ][(item.month.clamp(1, 12) - 1) as usize]
-                                .into()
-                        })
-                        .typo(Type::Subhead)
-                        .into_element()
-                    }
-                    _ => text(item.value.to_string())
-                        .typo(Type::Body)
-                        .tabular_nums()
-                        .into_element(),
-                })
-                .on_change(move |value: &nsh_base::Date| {
-                    if let Some(date) = value.start() {
-                        day.set(date.to_string());
-                        selected();
-                    }
-                }),
-        )
 }
 
 /// Expense or income categories in the own account's currency.

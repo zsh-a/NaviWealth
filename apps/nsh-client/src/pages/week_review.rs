@@ -168,24 +168,30 @@ pub fn review_tab() -> impl IntoElement {
             scroll()
                 .flex_1()
                 .element_ref(&list)
-                .on_scroll(crate::pages::dock::follow_scroll())
+                .on_scroll(crate::pages::dock::follow_scroll(Tab::Review))
                 .child(
                     view()
                         .px(px(space::GUTTER))
                         .pt_safe_area_plus(px(12.0))
                         .pb(move || px(crate::pages::home::dock_top_inset() + 28.0))
                         .gap(px(20.0))
-                        .child(
+                        .child(crate::pages::home::receding_header(
+                            Tab::Review,
                             text(|| s().review)
                                 .typo(Type::LargeTitle)
                                 .text_color(color::INK)
                                 .role(AccessibilityRole::Header),
-                        )
+                        ))
                         .child(crate::ui::feedback::offline_notice())
-                        .child(super::review_v5::period_tabs(period, back))
-                        .child(when(has_review_data, move || {
-                            super::review_v5::figures(days, selected_currency)
-                        }))
+                        .child(crate::pages::home::receding_hero(
+                            Tab::Review,
+                            view()
+                                .gap_3()
+                                .child(super::review_v5::period_tabs(period, back))
+                                .child(when(has_review_data, move || {
+                                    super::review_v5::figures(days, selected_currency)
+                                })),
+                        ))
                         .child(super::review_reading::reading_section(
                             period,
                             back,
@@ -193,7 +199,12 @@ pub fn review_tab() -> impl IntoElement {
                             before,
                             selected_currency,
                         ))
-                        .child(super::review_reading::ask_bar(days))
+                        .child(super::review_reading::ask_bar(
+                            period,
+                            days,
+                            before,
+                            selected_currency,
+                        ))
                         .child(when(has_review_data, move || {
                             view()
                                 .gap_5()

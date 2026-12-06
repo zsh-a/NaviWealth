@@ -38,14 +38,14 @@ pub fn assets_tab() -> impl IntoElement {
             scroll()
                 .flex_1()
                 .element_ref(&list)
-                .on_scroll(crate::pages::dock::follow_scroll())
+                .on_scroll(crate::pages::dock::follow_scroll(nav::Tab::Assets))
                 .child(
                 view()
                     .px(px(space::GUTTER))
                     .pt_safe_area_plus(px(12.0))
                     .pb(move || px(crate::pages::home::dock_top_inset() + 28.0))
                     .gap_5()
-                    .child(
+                    .child(crate::pages::home::receding_header(nav::Tab::Assets,
                         view()
                             .flex_row()
                             .items_center()
@@ -67,7 +67,7 @@ pub fn assets_tab() -> impl IntoElement {
                                 })
                                 .on_press(move || menu.set(true)),
                             ),
-                    )
+                    ))
                     .child(crate::ui::feedback::offline_notice())
                     .child(quote_notice())
                     .child(dynamic(move || {
@@ -154,7 +154,7 @@ pub fn assets_tab() -> impl IntoElement {
                                 || !portfolio.securities.is_empty();
                             view()
                                 .gap_5()
-                                .child(if has_values {
+                                .child(crate::pages::home::receding_hero(nav::Tab::Assets, if has_values {
                                     net_summary(
                                         overview.clone(),
                                         super::trend::NetWorthHistory::load(
@@ -188,7 +188,7 @@ pub fn assets_tab() -> impl IntoElement {
                                             .text_color(color::MUTED),
                                         )
                                         .into_element()
-                                })
+                                }))
                                 // V5: the lists sit together in one glass sheet.
                                 .child(
                                     crate::ui::surface::card()

@@ -203,7 +203,7 @@ pub(super) static STRINGS: Strings = Strings {
     previous_day: "前一天",
     next_day: "后一天",
     all_days: "全部日期",
-    go_to_day: "跳到某天",
+    go_to_day: "跳到日期",
     previous_month: "上个月",
     next_month: "下个月",
     daily_intake: "日均摄入",

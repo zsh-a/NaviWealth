@@ -6,13 +6,11 @@ mod garmin;
 mod hero;
 mod meal_list;
 mod vitals;
-mod week;
 mod weight;
 
 pub use body::body_overview;
 pub use garmin::garmin_sheet;
 pub use meal_list::{meal_title, slot_name};
-pub use week::day_strip;
 pub use weight::weight_editor;
 
 use nsh_core::prelude::*;
@@ -52,7 +50,7 @@ pub fn today_tab() -> impl IntoElement {
             scroll()
                 .flex_1()
                 .element_ref(&list)
-                .on_scroll(crate::pages::dock::follow_scroll())
+                .on_scroll(crate::pages::dock::follow_scroll(nav::Tab::Today))
                 .child(
                     view()
                         .px(px(space::GUTTER))
@@ -61,14 +59,20 @@ pub fn today_tab() -> impl IntoElement {
                         // Groups breathe more than their parts: 24 pt between the summary
                         // groups, 32 pt before the day's records.
                         .gap_6()
-                        .child(header())
+                        .child(crate::pages::home::receding_header(
+                            nav::Tab::Today,
+                            header(),
+                        ))
                         .child(crate::ui::feedback::offline_notice())
                         .child(pending_card())
                         .child(when(first_use, first_use_card).otherwise(move || {
                             view()
                                 .gap_6()
                                 .child(ritual_card())
-                                .child(hero::hero(day))
+                                .child(crate::pages::home::receding_hero(
+                                    nav::Tab::Today,
+                                    hero::hero(day),
+                                ))
                                 .child(vitals::vitals(day))
                         }))
                         .children(extension_quick_log())
@@ -288,44 +292,47 @@ fn pending_card() -> impl IntoElement {
                 crate::i18n::catalog::copy("{n} to confirm", "{n} 条待确认")
                     .replace("{n}", &count().to_string())
             };
-            card().overflow_hidden().child(
-                row_button(|| {
-                    nav::select(nav::Tab::Records);
-                })
-                .test_id("today-pending")
-                .min_h(px(64.0))
-                .px(px(space::CARD))
-                .gap_3()
-                .accessibility_label(move || Some(format!("{}, {}", label(), names()).into()))
-                .child(icon(Icon::Photo, 20.0, color::ACCENT_INK))
-                .child(
-                    view()
-                        .flex_1()
-                        .min_w(px(0.0))
-                        .gap(px(2.0))
-                        .child(text(label).typo(Type::Headline).text_color(color::INK))
-                        .child(
-                            text(move || {
-                                format!(
-                                    "{} · {}",
-                                    names(),
-                                    crate::i18n::catalog::copy(
-                                        "saved only after you confirm",
-                                        "确认后才会保存"
+            crate::pages::home::receding_hero(
+                nav::Tab::Today,
+                card().overflow_hidden().child(
+                    row_button(|| {
+                        nav::select(nav::Tab::Records);
+                    })
+                    .test_id("today-pending")
+                    .min_h(px(64.0))
+                    .px(px(space::CARD))
+                    .gap_3()
+                    .accessibility_label(move || Some(format!("{}, {}", label(), names()).into()))
+                    .child(icon(Icon::Photo, 20.0, color::ACCENT_INK))
+                    .child(
+                        view()
+                            .flex_1()
+                            .min_w(px(0.0))
+                            .gap(px(2.0))
+                            .child(text(label).typo(Type::Headline).text_color(color::INK))
+                            .child(
+                                text(move || {
+                                    format!(
+                                        "{} · {}",
+                                        names(),
+                                        crate::i18n::catalog::copy(
+                                            "saved only after you confirm",
+                                            "确认后才会保存"
+                                        )
                                     )
-                                )
-                            })
-                            .typo(Type::Caption)
-                            .text_color(color::MUTED)
-                            .number_of_lines(1),
-                        ),
-                )
-                .child(
-                    text(|| crate::i18n::catalog::copy("Check", "检查"))
-                        .typo(Type::Subhead)
-                        .text_color(color::MUTED),
-                )
-                .child(icon(Icon::ChevronRight, 15.0, color::FAINT)),
+                                })
+                                .typo(Type::Caption)
+                                .text_color(color::MUTED)
+                                .number_of_lines(1),
+                            ),
+                    )
+                    .child(
+                        text(|| crate::i18n::catalog::copy("Check", "检查"))
+                            .typo(Type::Subhead)
+                            .text_color(color::MUTED),
+                    )
+                    .child(icon(Icon::ChevronRight, 15.0, color::FAINT)),
+                ),
             )
         },
     )

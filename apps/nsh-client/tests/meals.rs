@@ -599,7 +599,7 @@ fn body_profile_birth_date_copy_and_calendar_are_available_in_chinese() -> Resul
     app.press("label:/^身体档案 · 目标 · 预算, 资料待补全/")?;
     app.wait_for("label:出生日期")?;
     app.press("label:选择出生日期")?;
-    app.press("label:选择出生日期")?;
+    app.press("text:取消")?;
     assert!(
         !storage.entries().contains_key("settings.v1"),
         "opening the calendar must not save a date"
@@ -607,8 +607,11 @@ fn body_profile_birth_date_copy_and_calendar_are_available_in_chinese() -> Resul
     app.type_text("label:出生日期", "2000-02-29")?;
     app.wait_for("text:/^年龄 · /")?;
     app.press("label:选择出生日期")?;
-    app.press("label:2000-02-28")?;
-    app.wait_for("label:出生日期")?;
+    app.press("id:date-2000-02-28")?;
+    let saved: Value = serde_json::from_str(&storage.entries()["settings.v1"]).unwrap();
+    assert_eq!(saved["birth_date"], "2000-02-29");
+    app.press("text:选择 2000年2月28日")?;
+    app.wait_for_gone("text:选择 2000年2月28日", GONE)?;
     let saved: Value = serde_json::from_str(&storage.entries()["settings.v1"]).unwrap();
     assert_eq!(saved["birth_date"], "2000-02-28");
     Ok(())

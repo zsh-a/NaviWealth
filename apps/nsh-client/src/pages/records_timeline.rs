@@ -49,12 +49,16 @@ impl Row {
         }
     }
 
-    fn render(&self, top: bool, expanded: Signal<BTreeSet<Day>>) -> AnyElement {
+    /// A collapsed body-only span is a section boundary too: the previous
+    /// day's title must not stay pinned above an unrelated span.
+    fn starts_section(&self) -> bool {
+        matches!(self, Self::Header(_) | Self::Run { .. })
+    }
+
+    fn render(&self, before_section: bool, expanded: Signal<BTreeSet<Day>>) -> AnyElement {
+        let bottom = px(if before_section { 20.0 } else { 0.0 });
         match self {
-            Self::Header(day) => view()
-                .pt(if top { px(0.0) } else { px(20.0) })
-                .child(day_header(day))
-                .into_element(),
+            Self::Header(day) => day_header(day).into_element(),
             Self::Entry {
                 entry,
                 first,
@@ -79,6 +83,8 @@ impl Row {
                     Entry::Event(e) => crate::ui::ext_view::event_row(e.as_ref().clone()),
                 };
                 view()
+                    .px(px(space::GUTTER))
+                    .pb(bottom)
                     .pt(if *first { px(12.0) } else { px(0.0) })
                     .child((!*first).then(|| divider(text_inset(*leading))))
                     .child(row)
@@ -88,6 +94,8 @@ impl Row {
                 let sheets = Sheets::get();
                 let day = w.day;
                 view()
+                    .px(px(space::GUTTER))
+                    .pb(bottom)
                     .pt_2()
                     .child(weight_row(*w, move || sheets.body.set(Some(day))))
                     .into_element()
@@ -100,6 +108,8 @@ impl Row {
                 let sheets = Sheets::get();
                 let day = *day;
                 view()
+                    .px(px(space::GUTTER))
+                    .pb(bottom)
                     .pt(if *after_weight { px(0.0) } else { px(8.0) })
                     .child((*after_weight).then(|| divider(text_inset(ICON_COLUMN))))
                     .child(garmin_row(summary.clone(), move || {
@@ -116,8 +126,8 @@ impl Row {
                 garmin_days,
                 count,
                 open,
-            } => view()
-                .pt(if top { px(0.0) } else { px(20.0) })
+            } => crate::ui::material::glass_card(view().px(px(space::GUTTER)))
+                .test_id(&format!("records-run-{newest_day}"))
                 .child(disclosure(
                     *newest_day,
                     *oldest_day,
@@ -248,26 +258,54 @@ fn append_day(rows: &mut Vec<Row>, day: &DayRecords, filter: Filter, focused: bo
     }
 }
 
+impl Timeline {
+    pub(super) fn section_indices(&self) -> Vec<usize> {
+        self.rows
+            .iter()
+            .enumerate()
+            .filter_map(|(index, row)| row.starts_section().then_some(index))
+            .collect()
+    }
+}
+
 pub(super) fn list(timeline: Memo<Timeline>, expanded: Signal<BTreeSet<Day>>) -> impl IntoElement {
-    virtual_list(
-        move || timeline.with(|t| t.rows.len()),
-        move |at| {
-            let cell = computed(move || {
-                let index = at.index();
-                timeline.with(|t| t.rows.get(index).cloned().map(|r| (r, index == 0)))
-            });
-            dynamic(move || {
-                cell.with(|value| {
-                    value
-                        .as_ref()
-                        .map(|(row, top)| untracked(|| row.render(*top, expanded)))
+    let sections = computed(move || timeline.with(Timeline::section_indices));
+    // The Rust host takes sticky indices as a static property. Reconcile the
+    // same keyed virtual list only when that set changes. NSH keeps the
+    // measured cell positions/keys, pins the actual header cell (including
+    // its accessible actions), and lets the next section push it away.
+    // Row sizes and the parent scroll offset remain native truth.
+    dynamic(move || {
+        virtual_list(
+            move || timeline.with(|t| t.rows.len()),
+            move |at| {
+                let cell = computed(move || {
+                    let index = at.index();
+                    timeline.with(|t| {
+                        t.rows.get(index).cloned().map(|row| {
+                            let before_section =
+                                t.rows.get(index + 1).is_some_and(Row::starts_section);
+                            (row, before_section)
+                        })
+                    })
+                });
+                dynamic(move || {
+                    cell.with(|value| {
+                        value.as_ref().map(|(row, before_section)| {
+                            untracked(|| row.render(*before_section, expanded))
+                        })
+                    })
                 })
-            })
-        },
-    )
-    .keys(move || timeline.with(|t| t.rows.iter().map(Row::key).collect::<Vec<_>>()))
-    .estimated_item_size(px(80.0))
-    .viewport(nsh_core::ListViewport::Parent)
+            },
+        )
+        .key("records-timeline")
+        .test_id("records-timeline")
+        .keys(move || timeline.with(|t| t.rows.iter().map(Row::key).collect::<Vec<_>>()))
+        .estimated_item_size(px(80.0))
+        .viewport(nsh_core::ListViewport::Parent)
+        .sticky_header_indices(sections.get())
+        .sticky_header_offset(safe_area().top)
+    })
 }
 
 #[allow(clippy::too_many_arguments)]

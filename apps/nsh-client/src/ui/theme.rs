@@ -261,13 +261,22 @@ pub mod field {
 
     /// (first light, second light) for Today, Records, Assets and Review.
     pub const TODAY: (AdaptiveColor, AdaptiveColor) =
-        (ad(0x7092FF80, 0x687CD6B8), ad(0xAAA0FF4D, 0x3856A066));
+        (ad(0x8092FF75, 0x687AE8B3), ad(0xB098FF4D, 0x8C74E261));
     pub const RECORDS: (AdaptiveColor, AdaptiveColor) =
-        (ad(0x7896FF66, 0x586CC8A3), ad(0x76C4F042, 0x28609650));
+        (ad(0x7C8EFA66, 0x6074E09E), ad(0x96A0FF47, 0x7680E657));
     pub const ASSETS: (AdaptiveColor, AdaptiveColor) =
-        (ad(0x50B0F675, 0x4884C8AD), ad(0x60D6C847, 0x28748C57));
+        (ad(0x7696FF70, 0x5C80ECA8), ad(0xA894FF47, 0x8470DE57));
     pub const REVIEW: (AdaptiveColor, AdaptiveColor) =
-        (ad(0xA086FF75, 0x7A6ED2AD), ad(0xFFA0C43D, 0x4852AA5C));
+        (ad(0xA08CFF75, 0x7C70E8AD), ad(0x7E96FF4D, 0x647CE65C));
+
+    pub const fn for_tab(tab: crate::nav::Tab) -> (AdaptiveColor, AdaptiveColor) {
+        match tab {
+            crate::nav::Tab::Today => TODAY,
+            crate::nav::Tab::Records => RECORDS,
+            crate::nav::Tab::Assets => ASSETS,
+            crate::nav::Tab::Review => REVIEW,
+        }
+    }
 }
 
 /// Shadows belong only to what floats; everything else separates by tone

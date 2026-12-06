@@ -16,7 +16,7 @@ pub(crate) mod rows;
 
 pub(super) use delete::confirm_delete;
 pub(crate) use editor::{host, open_record, record_signal};
-pub(super) use panels::{date_picker, date_picker_through, purpose_field};
+pub(super) use panels::purpose_field;
 pub use rows::transaction_row;
 pub(super) use rows::{
     account_option, account_option_with_purpose, category_label, selected_account_label,

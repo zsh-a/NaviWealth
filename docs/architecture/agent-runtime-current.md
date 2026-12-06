@@ -577,12 +577,18 @@ tools (`data::vision::read_review`), started only by the
 owner's Generate reading after a consent dialog, and stoppable. Its input is the
 period's summary facts (id, label, app-computed value) built in
 `pages/review_facts.rs`; no individual records, notes or photos are sent.
+Weight change uses the same trailing seven-day endpoint means as the Review
+figures and assistant summaries, including measurements before the selected
+range. Insufficient observations do not produce a change fact.
 `domain::review_reading` is the untrusted-output boundary: the reply must cite
 only supplied fact ids and may not contain any digit, otherwise it is rejected
 with a code (`READING-NUMBER`, `READING-FACT`, `READING-SHAPE`). Readings are
 kept per period with the facts they cited (`review_readings`, created on first
-use); there is no rule-written fallback. Highlights and questions only prefill
-the conversation composer; nothing is sent until the owner presses Send.
+use); there is no rule-written fallback. Highlights and questions prefill the
+conversation composer with the selected inclusive calendar dates, elapsed comparison dates and spending currency. An existing
+unsent message, attachment or edit target stays in its original conversation;
+a different question opens a separately persisted draft. Nothing is sent until
+the owner presses Send.
 
 ## Historical Draft Migration and Bounded Provider Calls
 

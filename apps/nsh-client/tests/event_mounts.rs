@@ -65,7 +65,8 @@ fn general_events_quick_log_joins_today_records_and_review() -> Result<(), Strin
     app.press("text:Events")?;
     app.wait_for("text:咖啡")?;
     app.press("label:Go to a day")?;
-    app.press(&format!("label:{}", today()))?;
+    app.press(&format!("id:date-{}", today()))?;
+    app.press("text:/^Choose /")?;
     app.wait_for("All days")?;
     app.wait_for("text:咖啡")?;
     drop(app);

@@ -5,7 +5,7 @@ use crate::{
     ui::{
         Btn, Type, Typo, account_purpose, color,
         field::{field, note, text_input},
-        sheet::{fitted_task_sheet, initial_focus, retained, task_sheet},
+        sheet::{fitted_task_sheet, initial_focus, retained},
         surface::row_button,
         toast::show_toast,
     },
@@ -361,6 +361,10 @@ pub fn balance_editor(
                 };
                 let day = signal(latest.to_string());
                 let date_panel = signal(false);
+                let date_choice =
+                    crate::ui::date_picker::DraftPicker::new(day, Some(latest), move || {
+                        date_panel.get()
+                    });
                 let preview = signal(None::<Preview>);
                 #[cfg(not(any(target_os = "android", target_os = "ios")))]
                 if let Some(actual) = crate::preview::balance_value() {
@@ -416,12 +420,7 @@ pub fn balance_editor(
                     let a = own.get();
                     untracked(move || {
                         if selecting_date {
-                            return super::super::finance::date_picker_through(
-                                day,
-                                Some(latest),
-                                move || date_panel.set(false),
-                            )
-                            .into_element();
+                            return date_choice.body().into_element();
                         }
                         let title = if a.kind() == AccountKind::Liabilities {
                             s().actual_debt
@@ -513,23 +512,21 @@ pub fn balance_editor(
                 });
                 let actions = view()
                     .gap_2()
+                    .child(when(
+                        move || date_panel.get(),
+                        move || date_choice.actions(move || date_panel.set(false)),
+                    ))
                     .child(note(move || error.get().map(Into::into), || true))
                     .child(
                         Btn::primary()
                             .label(move || {
-                                if date_panel.get() {
-                                    s().done.into()
-                                } else if preview.get().is_some() {
+                                if preview.get().is_some() {
                                     s().balance_confirm.into()
                                 } else {
                                     s().balance_preview.into()
                                 }
                             })
                             .on_press(move || {
-                                if date_panel.get_untracked() {
-                                    date_panel.set(false);
-                                    return;
-                                }
                                 error.set(None);
                                 let a = own.get_untracked();
                                 if let Some(p) = preview.get_untracked() {
@@ -579,9 +576,18 @@ pub fn balance_editor(
                                     book,
                                     actual,
                                 }));
-                            }),
+                            })
+                            .style_when(move || date_panel.get(), |s| s.hidden()),
                     );
-                task_sheet(move || open.get(), close, header, body, actions).into_element()
+                crate::ui::sheet::record_task_sheet(
+                    move || open.get(),
+                    close,
+                    move || !date_panel.get(),
+                    header,
+                    body,
+                    actions,
+                )
+                .into_element()
             })
         },
     )

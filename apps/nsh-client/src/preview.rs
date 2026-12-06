@@ -99,6 +99,9 @@ pub fn apply() {
     if has("meals") && untracked(meals::all).is_empty() {
         seed_meals();
     }
+    if has("records-sticky") && untracked(finance::transactions).is_empty() {
+        seed_records_sticky();
+    }
     if has("finance") && untracked(finance::transactions).is_empty() {
         use navi_finance::{
             account::{Account, AccountKind, defaults},
@@ -1035,6 +1038,36 @@ fn catalog_food(id: &str, name: &str, grams: f64) -> Food {
             fdc_id: id.to_owned(),
         },
     )
+}
+
+/// Dense real ledger rows exercise sticky headers and the measured list
+/// window, plus an intervening collapsed body-only span.
+fn seed_records_sticky() {
+    use navi_finance::{
+        account::{Account, defaults},
+        journal::{self, Entry, Source},
+    };
+    let today = clock::today();
+    let wallet = Account::parse("资产:Wallet").unwrap();
+    for (back, count, label) in [(0, 18, "Today"), (1, 12, "Yesterday"), (4, 8, "Earlier")] {
+        let day = today.plus_days(-back);
+        for i in 0..count {
+            let entry = Entry {
+                id: format!("preview-sticky-{back}-{i}"),
+                at: day.0.at(8 + i / 2, i % 2 * 30, 0, 0),
+                payee: format!("{label} purchase {:02}", i + 1),
+                note: String::new(),
+                source: Source::Manual,
+            };
+            finance::save(
+                journal::spend(entry, &wallet, &defaults::other_expense(), 1000).unwrap(),
+            )
+            .expect("preview timeline entry");
+        }
+    }
+    for (back, kg) in [(0, 70.0), (2, 70.3), (3, 70.4)] {
+        assert!(weights::set(today.plus_days(-back), kg));
+    }
 }
 
 fn seed_meals() {

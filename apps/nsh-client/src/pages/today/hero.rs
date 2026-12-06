@@ -116,7 +116,8 @@ pub fn hero(day: impl Fn() -> Day + Copy + 'static) -> impl IntoElement {
                                 .into(),
                             )
                         })
-                        .min_h(px(32.0))
+                        .min_h(px(48.0))
+                        .min_w(px(48.0))
                         .flex_row()
                         .items_center()
                         .gap_1()

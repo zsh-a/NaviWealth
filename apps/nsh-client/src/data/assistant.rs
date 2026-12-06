@@ -215,10 +215,40 @@ pub fn new_session() -> Result<(), String> {
         state().update(|s| s.error = None);
         return Ok(());
     }
+    create_composed_session(String::new())
+}
+
+/// A deliberate contextual question must never replace a different unsent
+/// message, absorb its photos, or revise the card the owner was editing.
+/// A new draft is kept as one durable session, not as an empty chat followed
+/// by a second write which might fail.
+pub fn prefill_question(text: String) -> Result<(), String> {
+    conversation::validate_composer(&text)?;
+    match current_view() {
+        Some(session)
+            if !busy()
+                && session.attachments.is_empty()
+                && session.editing_capture.is_none()
+                && session.editing_extension.is_none()
+                && (session.composer.trim().is_empty() || session.composer == text) =>
+        {
+            set_composer(text)
+        }
+        _ => create_composed_session(text),
+    }
+}
+
+fn create_composed_session(composer: String) -> Result<(), String> {
     let now = clock::now_ms();
+    let title = if composer.trim().is_empty() {
+        copy("New conversation", "新对话")
+    } else {
+        composer.trim().chars().take(48).collect()
+    };
     let session = Session {
         id: id(),
-        title: copy("New conversation", "新对话"),
+        title,
+        composer,
         created_at_ms: now,
         updated_at_ms: now,
         ..Session::default()
@@ -233,6 +263,7 @@ pub fn new_session() -> Result<(), String> {
     });
     Ok(())
 }
+
 pub fn delete_session(id: &str) -> Result<(), String> {
     if state().with_untracked(|s| s.running.as_deref() == Some(id)) {
         return Err(copy(

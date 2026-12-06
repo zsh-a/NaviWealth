@@ -149,6 +149,9 @@ fn editor(
             .unwrap_or_else(|| defaults::other_income().to_string())
     });
     let panel = signal(Panel::Detail);
+    let date_choice = crate::ui::date_picker::DraftPicker::new(form.day, None, move || {
+        panel.get() == Panel::Date
+    });
     let initial = stored(form.values());
     let error = signal(None::<String>);
     let asking = signal(false);
@@ -273,7 +276,7 @@ fn editor(
                 accounts_panel(form, panel, selected == Panel::Other).into_element()
             }
             Panel::Category => category_panel(form, panel).into_element(),
-            Panel::Date => date_picker(form.day, move || panel.set(Panel::Main)).into_element(),
+            Panel::Date => date_choice.body().into_element(),
             Panel::Details => details_panel(form).into_element(),
         })
     });
@@ -294,6 +297,10 @@ fn editor(
     });
     let actions = view()
         .gap_2()
+        .child(when(
+            move || panel.get() == Panel::Date,
+            move || date_choice.actions(move || panel.set(Panel::Main)),
+        ))
         .child(note(move || error.get().map(Into::into), || true))
         .child(when(
             move || panel.get() == Panel::Detail,
@@ -328,7 +335,7 @@ fn editor(
     record_task_sheet(
         move || open.get().is_some(),
         close,
-        move || panel.get() != Panel::Detail,
+        move || !matches!(panel.get(), Panel::Detail | Panel::Date),
         header,
         body,
         actions,

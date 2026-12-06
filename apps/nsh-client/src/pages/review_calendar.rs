@@ -25,9 +25,6 @@ pub struct CalendarDay {
     /// The energy eaten, if anything was logged.
     pub kcal: Option<f64>,
     pub weighed: bool,
-    pub has_transactions: bool,
-    pub has_garmin: bool,
-    pub has_events: bool,
 }
 
 /// How strongly a logged day is shaded: its share of the goal, kept above a
@@ -46,28 +43,18 @@ pub fn month_days(days: &[Day], kcal: &[Option<f64>], weighed: &[bool]) -> Vec<C
         .iter()
         .zip(kcal)
         .zip(weighed)
-        .map(|((&day, &kcal), &weighed)| CalendarDay {
-            day,
-            kcal,
-            weighed,
-            has_transactions: false,
-            has_garmin: false,
-            has_events: false,
-        })
+        .map(|((&day, &kcal), &weighed)| CalendarDay { day, kcal, weighed })
         .collect();
     if let Some(last) = out.last().map(|d| d.day) {
-        let mut next = last.plus_days(1);
-        while next.0.month() == last.0.month() {
-            out.push(CalendarDay {
-                day: next,
-                kcal: None,
-                weighed: false,
-                has_transactions: false,
-                has_garmin: false,
-                has_events: false,
-            });
-            next = next.plus_days(1);
-        }
+        out.extend(
+            crate::ui::date_picker::month_days(last)
+                .filter(|&day| day > last)
+                .map(|day| CalendarDay {
+                    day,
+                    kcal: None,
+                    weighed: false,
+                }),
+        );
     }
     out
 }
@@ -106,11 +93,7 @@ pub fn calendar(
             !can_pick
                 || enabled.get(&date.to_string()).is_none_or(|cell| {
                     cell.day > today
-                        || (cell.kcal.is_none()
-                            && !cell.weighed
-                            && !cell.has_transactions
-                            && !cell.has_garmin
-                            && !cell.has_events)
+                        || (cell.kcal.is_none() && !cell.weighed)
                 })
         }))
         .month_style(|s| s.gap(px(6.0)))
@@ -152,12 +135,7 @@ fn day_face(cell: CalendarDay, goal: Option<f64>, today: Day, can_pick: bool) ->
         Some(_) if over => (Some(color::CAUTION_SOFT), color::CAUTION),
         Some(kcal) => (Some(color::HEAT.opacity(shade(kcal, goal))), color::INK),
         None if future => (None, color::FAINT.opacity(0.5)),
-        // A body record or transaction alone makes a day a place to go when picking.
-        None if (cell.weighed || cell.has_transactions || cell.has_garmin || cell.has_events)
-            && can_pick =>
-        {
-            (None, color::BODY)
-        }
+        None if cell.weighed && can_pick => (None, color::BODY),
         None => (None, color::MUTED),
     };
     let label = match cell.kcal {
@@ -190,13 +168,11 @@ fn day_face(cell: CalendarDay, goal: Option<f64>, today: Day, can_pick: bool) ->
                 .tabular_nums()
                 .text_color(ink),
         )
-        .child(view().size(px(4.0)).rounded_full().bg(
-            if cell.weighed || cell.has_transactions || cell.has_garmin || cell.has_events {
-                color::MUTED
-            } else {
-                AdaptiveColor::TRANSPARENT
-            },
-        ))
+        .child(view().size(px(4.0)).rounded_full().bg(if cell.weighed {
+            color::MUTED
+        } else {
+            AdaptiveColor::TRANSPARENT
+        }))
         .accessible(true)
         .label(SharedString::from(label))
         .into_element()
@@ -205,17 +181,6 @@ fn day_face(cell: CalendarDay, goal: Option<f64>, today: Day, can_pick: bool) ->
 /// Compact key beneath Review's monthly calendar explaining heat shading,
 /// over-goal amber cells, and weigh-in markers.
 pub fn legend(has_goal: bool, has_weights: bool) -> impl IntoElement {
-    legend_for(has_goal, has_weights, false, false)
-}
-
-/// Calendar legend that distinguishes weigh-in-only dots (Review Health) from
-/// combined weight/money dots (Records Jump).
-pub fn legend_for(
-    has_goal: bool,
-    has_weights: bool,
-    has_money: bool,
-    has_events: bool,
-) -> impl IntoElement {
     let swatch = |fill: AdaptiveColor, border: Option<AdaptiveColor>, label: &'static str| {
         let mut mark = view().size(px(8.0)).rounded(px(2.5)).bg(fill);
         if let Some(edge) = border {
@@ -228,15 +193,6 @@ pub fn legend_for(
             .child(mark)
             .child(text(label).typo(Type::Caption).text_color(color::MUTED))
     };
-    let dot_labels = [
-        has_weights.then(|| copy("Body", "身体")),
-        has_money.then(|| copy("Money", "流水")),
-        has_events.then(|| copy("Events", "事件")),
-    ]
-    .into_iter()
-    .flatten()
-    .collect::<Vec<_>>();
-    let dot_label = (!dot_labels.is_empty()).then(|| dot_labels.join(" / "));
     view()
         .flex_row()
         .flex_wrap()
@@ -252,13 +208,17 @@ pub fn legend_for(
                 copy("Over goal", "超出目标"),
             )
         }))
-        .child(dot_label.map(|label| {
+        .child(has_weights.then(|| {
             view()
                 .flex_row()
                 .items_center()
                 .gap(px(5.0))
                 .child(view().size(px(4.5)).rounded_full().bg(color::MUTED))
-                .child(text(label).typo(Type::Caption).text_color(color::MUTED))
+                .child(
+                    text(copy("Weight", "体重"))
+                        .typo(Type::Caption)
+                        .text_color(color::MUTED),
+                )
         }))
 }
 
@@ -283,7 +243,7 @@ mod tests {
         assert!(
             days[2..]
                 .iter()
-                .all(|day| day.kcal.is_none() && !day.weighed && !day.has_transactions)
+                .all(|day| day.kcal.is_none() && !day.weighed)
         );
     }
 
@@ -315,7 +275,7 @@ mod tests {
                     &[None, Some(1800.0), None, None],
                     &[false, false, true, false],
                 );
-                cells[3].has_transactions = true;
+                cells[3].weighed = true;
                 calendar(
                     cells,
                     Some(2000.0),

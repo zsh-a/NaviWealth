@@ -238,6 +238,26 @@ pub fn records_tab() -> impl IntoElement {
     // The one day the calendar opened, shown alone until All days.
     let focus = signal(None::<Day>);
     let expanded = signal(BTreeSet::<Day>::new());
+    // Modal and pushed-page Back are handled by their native scopes. Within
+    // Records, dismiss the most local reading state before leaving the tab.
+    on_back_press(move || {
+        if !crate::nav::open().is_empty() || crate::nav::tab() != crate::nav::Tab::Records {
+            return false;
+        }
+        if search_open.get_untracked() {
+            search_open.set(false);
+            query.set(String::new());
+        } else if focus.get_untracked().is_some() {
+            focus.set(None);
+        } else if filter.get_untracked() != Filter::All || weights_only.get_untracked() {
+            expanded.update(BTreeSet::clear);
+            filter.set(Filter::All);
+            weights_only.set(false);
+        } else {
+            return false;
+        }
+        true
+    });
     let list = element_ref();
     let seen = stored(untracked(|| {
         crate::nav::retap_count(crate::nav::Tab::Records)
@@ -291,14 +311,6 @@ pub fn records_tab() -> impl IntoElement {
             false,
         );
     });
-    // A focused day whose records are all gone falls back to every day.
-    effect(move || {
-        if let Some(day) = focus.get()
-            && !days.with(|d| d.iter().any(|r| r.day == day))
-        {
-            untracked(|| focus.set(None));
-        }
-    });
     let timeline = computed(move || {
         let (filter, only_w, focus, shown) = (
             filter.get(),
@@ -313,15 +325,17 @@ pub fn records_tab() -> impl IntoElement {
     scroll()
         .flex_1()
         .element_ref(&list)
-        .on_scroll(crate::pages::dock::follow_scroll())
+        .on_scroll(crate::pages::dock::follow_scroll(crate::nav::Tab::Records))
+        .test_id("records-scroll")
         .child(
             view()
-                .px(px(space::GUTTER))
                 .pt_safe_area_plus(px(12.0))
                 .pb(move || px(crate::pages::home::dock_top_inset() + 28.0))
                 .gap_5()
-                .child(
+                .child(crate::pages::home::receding_header(
+                    crate::nav::Tab::Records,
                     view()
+                        .px(px(space::GUTTER))
                         .gap_3()
                         .child(
                             view()
@@ -372,6 +386,7 @@ pub fn records_tab() -> impl IntoElement {
                                     .child(
                                         crate::ui::field::text_input(query)
                                             .label(|| copy("Search records", "搜索记录"))
+                                            .test_id("records-search-input")
                                             .placeholder(|| {
                                                 copy(
                                                     "Payee, category, or food…",
@@ -391,10 +406,11 @@ pub fn records_tab() -> impl IntoElement {
                                     ))
                             },
                         )),
-                )
-                .child(crate::ui::feedback::offline_notice())
-                .child(
-                    when(
+                ))
+                .child(when(|| !network().online(), || gutter(crate::ui::feedback::offline_notice())))
+                .child(crate::pages::home::receding_hero(
+                    crate::nav::Tab::Records,
+                    gutter(when(
                         move || focus.get().is_some(),
                         move || focus_bar(focus, filter, days),
                     )
@@ -446,20 +462,23 @@ pub fn records_tab() -> impl IntoElement {
                                         ))
                                 },
                             ))
-                    }),
-                )
-                .child(drafts_section(true))
+                    })),
+                ))
+                .child(when(|| !crate::data::capture::all().is_empty(), || gutter(drafts_section(true))))
                 .child(
                     when(
                         move || timeline.with(|t| t.rows.is_empty()),
                         move || {
                             // The header's 导入账单 already names the import path;
                             // the empty state offers the one universal entry.
-                            crate::ui::surface::card().child(empty_state(Icon::List, || s().no_records.into())
+                            gutter(crate::ui::surface::card().child(empty_state(Icon::List, move || {
+                                    if focus.get().is_some() { s().empty_day.into() }
+                                    else { s().no_records.into() }
+                                })
                                 .body(|| copy("Meals, spending, body metrics and events appear here in order. You can also import a statement.", "餐食、支出、身体指标与事件会按时间显示在这里，也可以导入账单。").into())
                                 .action(view().gap_2().w_full()
                                     .child(Btn::primary().label(|| s().new_entry.into()).on_press(|| crate::nav::push(crate::nav::Route::Assistant)))
-                                    .child(Btn::secondary().label(|| crate::i18n::statement_import::title().into()).on_press(|| crate::nav::push(crate::nav::Route::StatementImport)))))
+                                    .child(Btn::secondary().label(|| crate::i18n::statement_import::title().into()).on_press(|| crate::nav::push(crate::nav::Route::StatementImport))))))
                         },
                     )
                     .otherwise(move || {
@@ -475,9 +494,9 @@ pub fn records_tab() -> impl IntoElement {
                             .child(when(
                                 move || timeline.with(|t| t.has_earlier),
                                 move || {
-                                    Btn::secondary()
+                                    gutter(Btn::secondary()
                                         .label(|| s().show_earlier.into())
-                                        .on_press(move || shown.update(|n| *n += PAGE))
+                                        .on_press(move || shown.update(|n| *n += PAGE)))
                                 },
                             ))
                             .child(when(
@@ -485,7 +504,7 @@ pub fn records_tab() -> impl IntoElement {
                                     can_pull_earlier_garmin() && timeline.with(|t| !t.has_earlier)
                                 },
                                 move || {
-                                    Btn::secondary()
+                                    gutter(Btn::secondary()
                                         .icon(Icon::Refresh)
                                         .busy(|| garmin::sync_state() == garmin::SyncState::Syncing)
                                         .label(|| {
@@ -519,12 +538,17 @@ pub fn records_tab() -> impl IntoElement {
                                             let from = anchor.plus_days(-90);
                                             garmin::request_range(from, to, false);
                                             shown.update(|n| *n += 90);
-                                        })
+                                        }))
                                 },
                             ))
                     }),
                 ),
         )
+}
+
+/// Keep individual rows inset while the day glass band spans the scroll view.
+fn gutter(content: impl IntoElement) -> impl IntoElement {
+    view().px(px(space::GUTTER)).child(content)
 }
 
 /// Over a focused day: its short date, steps to the days matching `filter`
@@ -534,23 +558,22 @@ fn focus_bar(
     filter: Signal<Filter>,
     days: Memo<Vec<DayRecords>>,
 ) -> impl IntoElement {
-    // Days are newest first: the next index is the earlier day.
+    // A calendar selection need not have records. Step to the adjacent
+    // recorded day in the chosen filter relative to that date, not an
+    // implicit replacement of the date itself.
     let step = move |earlier: bool| {
         let day = focus.get()?;
         let active_filter = filter.get();
         days.with(|d| {
-            let matching: Vec<Day> = d
-                .iter()
-                .filter(|r| r.day == day || r.matches(active_filter, false))
-                .map(|r| r.day)
-                .collect();
-            let at = matching.iter().position(|d| *d == day)?;
-            let to = if earlier {
-                at.checked_add(1)?
+            if earlier {
+                d.iter()
+                    .find(|r| r.day < day && r.matches(active_filter, false))
             } else {
-                at.checked_sub(1)?
-            };
-            matching.get(to).copied()
+                d.iter()
+                    .rev()
+                    .find(|r| r.day > day && r.matches(active_filter, false))
+            }
+            .map(|record| record.day)
         })
     };
     view()
@@ -692,54 +715,71 @@ fn day_header(records: &DayHeader) -> impl IntoElement + use<> {
         ));
     }
     // V5: each day heads its records with a glass band.
-    crate::ui::material::glass_card(
-        view()
-            .rounded(px(crate::ui::radius::FIELD + 4.0))
-            .px(px(crate::ui::space::CARD))
-            .py_2(),
-    )
-    .gap_1()
-    .child(
-        view()
-            .flex_row()
-            .flex_wrap()
-            .items_center()
-            .gap_2()
-            .min_h(px(30.0))
-            .child(
-                text(title)
-                    .typo(Type::Headline)
-                    .text_color(color::INK)
-                    .number_of_lines(1)
-                    .flex_1()
-                    .role(AccessibilityRole::Header),
-            )
-            .child(garmin_pill)
-            .child(weight),
-    )
-    .child((!parts.is_empty()).then(|| {
-        view()
-            .flex_row()
-            .flex_wrap()
-            .items_center()
-            .gap_2()
-            .children(parts.into_iter().enumerate().map(|(idx, part)| {
-                view()
-                    .flex_row()
-                    .items_center()
-                    .gap_2()
-                    .child((idx > 0).then(|| {
-                        text("·")
-                            .typo(Type::Subhead)
-                            .text_color(color::FAINT)
-                            .accessibility_elements_hidden(true)
-                    }))
-                    .child(
-                        text(part)
-                            .typo(Type::Subhead)
-                            .tabular_nums()
-                            .text_color(color::MUTED),
-                    )
-            }))
-    }))
+    crate::ui::material::glass_card(view().px(px(space::GUTTER)).py_2())
+        .test_id(&format!("records-day-{}", records.day))
+        .gap_1()
+        .child(
+            view()
+                .flex_row()
+                .flex_wrap()
+                .items_center()
+                .gap_2()
+                .min_h(px(30.0))
+                .style_when(|| font_scale() > 1.2, |s| s.flex_col().items_start())
+                .child(
+                    text(title)
+                        .typo(Type::Headline)
+                        .text_color(color::INK)
+                        .min_w(px(0.0))
+                        .flex_1()
+                        .style_when(
+                            || font_scale() > 1.2,
+                            |s| s.flex_grow(0.0).basis(auto()).w_full(),
+                        )
+                        .role(AccessibilityRole::Header),
+                )
+                .children((garmin_pill.is_some() || weight.is_some()).then(|| {
+                    view()
+                        .flex_row()
+                        .flex_wrap()
+                        .gap_2()
+                        .items_center()
+                        .min_w(px(0.0))
+                        .max_w(relative(1.0))
+                        .child(garmin_pill)
+                        .child(weight)
+                })),
+        )
+        .child((!parts.is_empty()).then(|| {
+            view()
+                .flex_row()
+                .flex_wrap()
+                .items_center()
+                .gap_2()
+                .style_when(|| font_scale() > 1.2, |s| s.flex_col().items_stretch())
+                .children(parts.into_iter().enumerate().map(|(idx, part)| {
+                    view()
+                        .flex_row()
+                        .items_center()
+                        .gap_2()
+                        .min_w(px(0.0))
+                        .max_w(relative(1.0))
+                        .style_when(|| font_scale() > 1.2, |s| s.w_full())
+                        .child((idx > 0).then(|| {
+                            text("·")
+                                .style_when(|| font_scale() > 1.2, |s| s.hidden())
+                                .typo(Type::Subhead)
+                                .text_color(color::FAINT)
+                                .accessibility_elements_hidden(true)
+                        }))
+                        .child(
+                            text(part)
+                                .typo(Type::Subhead)
+                                .tabular_nums()
+                                .min_w(px(0.0))
+                                .style_when(|| font_scale() > 1.2, |s| s.flex_1())
+                                .text_color(color::MUTED),
+                        )
+                }))
+        }))
 }
