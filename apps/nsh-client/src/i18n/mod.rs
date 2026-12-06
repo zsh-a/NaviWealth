@@ -296,7 +296,6 @@ pub struct Strings {
     pub weight_only_days: &'static str,
     pub expand_records: &'static str,
     pub collapse_records: &'static str,
-    pub body_overview: &'static str,
     pub seven_days: &'static str,
     pub body_metrics: &'static str,
     pub body_more: &'static str,

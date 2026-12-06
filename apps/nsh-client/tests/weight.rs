@@ -486,9 +486,10 @@ fn first_weight_has_one_action_and_keeps_failed_edits_until_discard_or_save() ->
     app.wait_for("Save weight")?;
     db.execute("DROP TRIGGER reject_weight", []).unwrap();
     app.press("Save weight")?;
-    app.wait_for("text:Overview")?;
+    app.wait_for("label:/^Body metrics, 70.0 kg, /")?;
     assert_eq!(stored_weights(dir.path()), [(today().to_string(), 70.)]);
-    app.press("text:Overview")?;
+    // The body cell opens its overview.
+    app.press("label:/^Body metrics, 70.0 kg, /")?;
     app.press("Edit weight")?;
     app.type_text("label:Weight", ".1")?;
     app.on_dialog(|_| DialogAnswer::Press("Discard".into()));

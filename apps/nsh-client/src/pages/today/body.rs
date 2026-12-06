@@ -84,57 +84,6 @@ pub fn summary(day: impl Fn() -> Day + Copy + 'static) -> impl IntoElement {
         Some(format!("{}, {detail}", s().body_metrics).into())
     })
     .child(
-        view()
-            .flex_row()
-            .items_center()
-            .gap_2()
-            .child(
-                text(|| s().body_metrics)
-                    .typo(Type::Headline)
-                    .text_color(color::INK)
-                    .flex_1()
-                    .min_w(px(0.0)),
-            )
-            .child(when(
-                move || data.with(|d| d.as_ref().is_some_and(|m| m.weight.day < day())),
-                move || {
-                    nsh_base::button()
-                        .on_press(move || sheets.weight.set(Some(day())))
-                        .min_h(px(30.0))
-                        .px(px(10.0))
-                        .rounded_full()
-                        .hit_slop(EdgeInsets {
-                            top: px(9.0),
-                            bottom: px(9.0),
-                            left: px(4.0),
-                            right: px(4.0),
-                        })
-                        .bg(color::ACCENT_SOFT)
-                        .active(|s| s.opacity(0.75))
-                        .child(
-                            text(|| crate::i18n::statement_import::copy("Log today", "记今日"))
-                                .typo(Type::Label)
-                                .text_color(color::ACCENT_INK),
-                        )
-                },
-            ))
-            .child(when(
-                move || data.with(Option::is_some),
-                || {
-                    view()
-                        .flex_row()
-                        .items_center()
-                        .gap_2()
-                        .child(
-                            text(|| s().body_overview)
-                                .typo(Type::Caption)
-                                .text_color(color::MUTED),
-                        )
-                        .child(icon(Icon::ChevronRight, 15.0, color::FAINT))
-                },
-            )),
-    )
-    .child(
         when(
             move || data.with(Option::is_some),
             move || {

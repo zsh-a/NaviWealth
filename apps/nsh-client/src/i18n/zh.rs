@@ -274,7 +274,6 @@ pub(super) static STRINGS: Strings = Strings {
     weight_only_days: "仅体重 {n} 天",
     expand_records: "展开每日记录",
     collapse_records: "收起每日记录",
-    body_overview: "概览",
     seven_days: "7天",
     body_metrics: "身体指标",
     body_more: "测量详情",

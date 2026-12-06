@@ -32,71 +32,83 @@ pub fn vitals(day: impl Fn() -> Day + Copy + 'static) -> impl IntoElement {
     };
     // Secondary figures lie flat: hairlines above and below, rows aligned
     // with the page gutter (their own inset is the card's, pulled back).
+    // V5 (today.png): one row of metric cells under a hairline — the body cell, then Garmin's.
     view()
         .mx(px(-space::CARD))
         .child(hairline(space::CARD))
         .child(
             view()
-                .test_id("body-summary")
-                .child(super::body::summary(day)),
+                .flex_row()
+                .items_start()
+                // Narrow screens and large text stack the cells so none is squeezed.
+                .style_when(
+                    || font_scale() > 1.2 || window().width.0 < 380.0,
+                    |s| s.flex_col().items_stretch(),
+                )
+                .child(
+                    view()
+                        .test_id("body-summary")
+                        .flex_1()
+                        .min_w(px(0.0))
+                        .child(super::body::summary(day)),
+                )
+                .child(when(has_garmin, move || {
+                    view().flex_1().min_w(px(0.0)).child(
+                        view()
+                            .test_id("garmin-vitals")
+                            .flex_row()
+                            .items_stretch()
+                            .px(px(space::CARD - 6.0))
+                            .py(px(4.0))
+                            .style_when(|| font_scale() > 1.2, |s| s.flex_col())
+                            .child(tile(
+                                Icon::Moon,
+                                || s().sleep,
+                                move || {
+                                    summary.with(|d| {
+                                        d.as_ref()
+                                            .and_then(|d| d.sleep_seconds)
+                                            .map(|v| s().sleep_time(v))
+                                    })
+                                },
+                                || "",
+                                move || {
+                                    summary
+                                        .with(|d| {
+                                            d.as_ref()
+                                                .and_then(|d| d.sleep_score)
+                                                .map(|v| s().sleep_score(v))
+                                        })
+                                        .unwrap_or_default()
+                                },
+                                open_garmin,
+                            ))
+                            .child(divider())
+                            .child(tile(
+                                Icon::Bolt,
+                                || s().body_battery,
+                                move || {
+                                    summary.with(|d| {
+                                        d.as_ref()
+                                            .and_then(|d| d.body_battery_high)
+                                            .map(|v| v.to_string())
+                                    })
+                                },
+                                || "",
+                                move || {
+                                    summary
+                                        .with(|d| {
+                                            d.as_ref()
+                                                .and_then(|d| d.resting_hr)
+                                                .map(|v| format!("{} {v}", s().resting))
+                                        })
+                                        .unwrap_or_default()
+                                },
+                                open_garmin,
+                            )),
+                    )
+                })),
         )
-        .child(when(has_garmin, move || {
-            view().child(hairline(space::CARD)).child(
-                view()
-                    .test_id("garmin-vitals")
-                    .flex_row()
-                    .items_stretch()
-                    .px(px(space::CARD - 6.0))
-                    .py(px(4.0))
-                    .style_when(|| font_scale() > 1.2, |s| s.flex_col())
-                    .child(tile(
-                        Icon::Moon,
-                        || s().sleep,
-                        move || {
-                            summary.with(|d| {
-                                d.as_ref()
-                                    .and_then(|d| d.sleep_seconds)
-                                    .map(|v| s().sleep_time(v))
-                            })
-                        },
-                        || "",
-                        move || {
-                            summary
-                                .with(|d| {
-                                    d.as_ref()
-                                        .and_then(|d| d.sleep_score)
-                                        .map(|v| s().sleep_score(v))
-                                })
-                                .unwrap_or_default()
-                        },
-                        open_garmin,
-                    ))
-                    .child(divider())
-                    .child(tile(
-                        Icon::Bolt,
-                        || s().body_battery,
-                        move || {
-                            summary.with(|d| {
-                                d.as_ref()
-                                    .and_then(|d| d.body_battery_high)
-                                    .map(|v| v.to_string())
-                            })
-                        },
-                        || "",
-                        move || {
-                            summary
-                                .with(|d| {
-                                    d.as_ref()
-                                        .and_then(|d| d.resting_hr)
-                                        .map(|v| format!("{} {v}", s().resting))
-                                })
-                                .unwrap_or_default()
-                        },
-                        open_garmin,
-                    )),
-            )
-        }))
-        .child(hairline(space::CARD))
 }
 
 /// A hairline between two vitals.

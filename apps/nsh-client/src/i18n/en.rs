@@ -274,7 +274,6 @@ pub(super) static STRINGS: Strings = Strings {
     weight_only_days: "{n} weight-only days",
     expand_records: "Show daily records",
     collapse_records: "Collapse daily records",
-    body_overview: "Overview",
     seven_days: "7d",
     body_metrics: "Body metrics",
     body_more: "Measurement details",

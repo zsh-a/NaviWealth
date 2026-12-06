@@ -571,6 +571,24 @@ dark appearance.
 
 ## Components (`src/ui/`)
 
+V5 alignment (2026-12-06, matching the prototype's screens):
+- **Material:** the light field is a set of elliptical radial lights per tab (the prototype's
+  `.phone::before`), behind every tab and pushed page. `card()` is level-1 glass:
+  `GLASS_1_TOP`/`GLASS_1_BOTTOM` over a 40 pt blur, a 0.5 pt `GLASS_RIM`, a specular inset
+  top line and a soft fall, with 22 pt corners. Sheets and toasts are level-2 glass. Pushed
+  pages' top bars are translucent over the field. Without blur (GTK, Android below 12), both
+  levels use an opaque tint.
+- **Today:** the title with the date under it; a compact pending-drafts card and a weekly
+  ritual card; intake and spending as side-by-side light figures; a goal bar with Goal … ✎
+  and what is left; the macros row; then one row of metric cells.
+- **Records:** a timeline with a time column and dots, headline-size amounts, and glass day
+  bands.
+- **Assets:** a plain + action; net worth with its change and percentage; a taller ink area
+  chart; the allocation ribbon and a compact totals line; the lists in one glass sheet.
+- **Review:** three period tabs with dates; a figures row; the reading card; a glass ask pill
+  with suggestion chips; Finance and Body folded into a glass sheet, each opening its page
+  with the Week/Month switch and a stepper.
+
 V5 additions (2026-12-06): `sankey` (shared by the Review month's cash flow
 and the allocation breakdown: canvas ribbons in one tonal ramp with labels as
 views, 44 pt label targets that grow with the font scale, a 3 pt minimum bar,
