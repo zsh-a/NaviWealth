@@ -140,9 +140,30 @@ pub(crate) fn request_range(scope: HistoryScope, from: Date, to: Date) {
 
 /// A valuation gap can use the most recent published rate before its first date.
 pub(crate) fn request_gap(currency: Currency, from: Date, to: Date) {
-    submit(from, to, true, |period, epoch| {
-        range::resolve(HistoryScope::Rate(currency), period.previous_close(), epoch)
+    untracked(|| {
+        if let Some(period) = gap_fetch_period(from, to, clock::today().0) {
+            request_range(HistoryScope::Rate(currency), period.from, period.to);
+        }
     });
+}
+
+/// Read status for the *actual* historical request bounds. The provider only
+/// publishes through yesterday and includes earlier dates for an opening rate.
+fn gap_fetch_period(from: Date, to: Date, today: Date) -> Option<Period> {
+    if from > to || from > today {
+        return None;
+    }
+    let period = Period {
+        from,
+        to: to.min(today.yesterday().ok()?),
+    }
+    .previous_close();
+    (period.from <= period.to).then_some(period)
+}
+
+pub(crate) fn gap_status(currency: Currency, from: Date, to: Date) -> Option<market::RateStatus> {
+    let period = gap_fetch_period(from, to, clock::today().0)?;
+    market::rate_status(currency, Some((period.from, period.to)))
 }
 
 pub(in crate::data) fn request_default(from: Date, to: Date, rates: &[Currency]) {

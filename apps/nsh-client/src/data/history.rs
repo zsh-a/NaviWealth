@@ -11,7 +11,7 @@ use std::{rc::Rc, time::Duration};
 mod queue;
 mod range;
 pub(super) use queue::{binding_changed, request_default, resume};
-pub(crate) use queue::{request_gap, request_range};
+pub(crate) use queue::{gap_status, request_gap, request_range};
 pub(crate) use range::HistoryScope;
 #[derive(Clone, Default, PartialEq)]
 struct Revision(u64);

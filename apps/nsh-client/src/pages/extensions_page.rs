@@ -1609,7 +1609,7 @@ mod enabled {
             .child(Btn::tonal().icon(Icon::Conversation).label(||copy("Edit with AI","用 AI 修改").into()).on_press(move||crate::pages::assistant::ask(&format!("{} {ai_id} v{ai_version}. ",copy("Revise extension", "修改扩展")))))
             .child(dynamic(move || view().children((can_open_page && extensions::dependencies_available(&open_id)).then(|| { let page_id=open_id.clone(); Btn::tonal().label(||copy("Open extension page","打开扩展页面").into()).on_press(move||if let Err(error) = nav::open_extension_root(&page_id) { crate::ui::toast::show_toast(error, None); }) }))))
             .children(manifest.page_tab.map(|tab| tab_choice(tab, id.clone(), error)))
-            .children(manifest.entry_points.iter().filter(|entry| extensions::entry_provider::permission(entry.kind).is_some()).map(|entry| entry_choice(entry.kind, id.clone(), error)))
+            .children(manifest.entry_points.iter().filter(|entry| extensions::entry_provider::selectable(entry.kind)).map(|entry| entry_choice(entry.kind, id.clone(), error)))
             .child(dynamic(move || view().children(extensions::bundled_update(&bundled_id).map(|version| {
                 let bundled_id = bundled_id.clone();
                 view().gap_2()

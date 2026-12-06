@@ -175,10 +175,121 @@ pub fn rate_in(rates: &[FxRate], currency: Currency, day: Date) -> Option<FxRate
         .cloned()
 }
 
+/// Dated evidence for a selected foreign-currency interval. A rate effective
+/// at the opening may precede it; a subsequent observation outside the
+/// interval is shown only if the entire interval has no effective rate.
+pub struct HistoricalRates<'a> {
+    pub opening: Option<&'a FxRate>,
+    pub missing: Option<(Date, Date)>,
+    /// Actual observations within the interval, newest first.
+    pub rates: Vec<&'a FxRate>,
+    pub next: Option<&'a FxRate>,
+}
+
+pub fn historical_rates(
+    saved: &[FxRate],
+    currency: Currency,
+    from: Date,
+    to: Date,
+    today: Date,
+) -> Result<HistoricalRates<'_>, FxError> {
+    if currency == Currency::CNY || from > to || to > today {
+        return Err(FxError::Invalid);
+    }
+    let mut opening = None::<&FxRate>;
+    let mut next = None::<&FxRate>;
+    let mut rates = Vec::new();
+    for rate in saved.iter().filter(|rate| rate.currency == currency) {
+        if rate.day < from {
+            if opening.is_none_or(|previous| previous.day < rate.day) {
+                opening = Some(rate);
+            }
+        } else if rate.day <= to {
+            rates.push(rate);
+        } else if rate.day <= today && next.is_none_or(|later| rate.day < later.day) {
+            next = Some(rate);
+        }
+    }
+    rates.sort_unstable_by_key(|rate| std::cmp::Reverse(rate.day));
+    let earliest = rates.last().map(|rate| rate.day);
+    if earliest == Some(from) {
+        opening = None;
+    }
+    let missing = if opening.is_some() {
+        None
+    } else if let Some(first) = earliest {
+        // A rate at the opening covers the entire leading interval.
+        (from < first).then(|| (from, first.yesterday().expect("earlier opening exists")))
+    } else {
+        Some((from, to))
+    };
+    if opening.is_some() || !rates.is_empty() {
+        next = None;
+    }
+    Ok(HistoricalRates {
+        opening,
+        missing,
+        rates,
+        next,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use jiff::civil::date;
+
+    #[test]
+    fn historical_rates_keep_actual_observations_and_exact_leading_gaps() {
+        let d = |day| date(2026, 12, day);
+        let row = |currency, day, rate| FxRate {
+            currency,
+            day: d(day),
+            rate,
+            source: "manual".into(),
+        };
+        let usd = Currency::USD;
+        let saved = [
+            row(usd, 5, 7_200_000),
+            row(Currency::HKD, 1, 900_000),
+            row(usd, 10, 7_300_000),
+            row(usd, 3, 7_100_000),
+            row(usd, 20, 7_400_000),
+        ];
+
+        let empty = historical_rates(&saved, usd, d(1), d(2), d(15)).unwrap();
+        assert_eq!(empty.missing, Some((d(1), d(2))));
+        assert!(empty.opening.is_none() && empty.rates.is_empty());
+        assert_eq!(empty.next.unwrap().day, d(3));
+
+        let leading = historical_rates(&saved, usd, d(1), d(7), d(15)).unwrap();
+        assert_eq!(leading.missing, Some((d(1), d(2))));
+        assert_eq!(
+            leading.rates.iter().map(|row| row.day).collect::<Vec<_>>(),
+            [d(5), d(3)]
+        );
+        assert!(leading.opening.is_none() && leading.next.is_none());
+
+        let opening = historical_rates(&saved, usd, d(4), d(7), d(15)).unwrap();
+        assert_eq!(opening.opening.unwrap().day, d(3));
+        assert_eq!(opening.rates[0].day, d(5));
+        assert!(opening.missing.is_none() && opening.next.is_none());
+
+        let exact = historical_rates(&saved, usd, d(5), d(7), d(15)).unwrap();
+        assert_eq!(exact.rates[0].day, d(5));
+        assert!(exact.opening.is_none() && exact.missing.is_none());
+
+        let carried = historical_rates(&saved, usd, d(11), d(15), d(15)).unwrap();
+        assert_eq!(carried.opening.unwrap().day, d(10));
+        assert!(carried.rates.is_empty() && carried.next.is_none());
+
+        let future = historical_rates(&saved, usd, d(1), d(2), d(2)).unwrap();
+        assert!(future.next.is_none());
+        assert!(historical_rates(&saved, usd, d(2), d(1), d(15)).is_err());
+        assert!(historical_rates(&saved, usd, d(1), d(16), d(15)).is_err());
+        assert!(historical_rates(&saved, Currency::CNY, d(1), d(2), d(15)).is_err());
+    }
+
     #[test]
     fn dated_rates_missing_future_and_rounding_are_explicit() {
         let db = navi_storage::memory(&[SCHEMA]).unwrap();

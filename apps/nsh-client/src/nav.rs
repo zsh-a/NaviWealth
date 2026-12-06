@@ -112,6 +112,7 @@ pub enum Route {
     FxRateTask {
         currency: navi_finance::currency::Currency,
         day: Day,
+        range: Option<(Day, Day)>,
     },
     HistoricalRate {
         currency: navi_finance::currency::Currency,
@@ -287,6 +288,10 @@ pub fn push(route: Route) {
         }
         Route::ExchangeRate(currency) => {
             open_valuation(None, Some(currency));
+            return;
+        }
+        Route::HistoricalRate { currency, from, to } => {
+            open_historical_rate(currency, from, to);
             return;
         }
         Route::AssetSnapshots => {
@@ -561,9 +566,45 @@ pub fn open_native_valuation(
     });
 }
 
+/// The owner opened an exact missing-rate span. Selecting the provider is
+/// navigation, not an extension query; the existing native backfill starts
+/// for that span, just as on the native fallback page.
 #[cfg(feature = "extensions")]
-pub(crate) fn finish_rate_task(currency: navi_finance::currency::Currency, day: Day) {
-    if matches!(open().last(), Some(Route::FxRateTask { currency: active, day: selected }) if *active == currency && *selected == day)
+fn open_historical_rate(currency: navi_finance::currency::Currency, from: Day, to: Day) {
+    use navi_extensions::{EntryPointKind, RouteParam};
+    if currency != navi_finance::currency::Currency::CNY
+        && from <= to
+        && to <= crate::data::clock::today()
+    {
+        let params = std::collections::BTreeMap::from([
+            ("currency".into(), RouteParam::Text(currency.code().into())),
+            ("from".into(), RouteParam::Text(from.to_string())),
+            ("to".into(), RouteParam::Text(to.to_string())),
+        ]);
+        if open_semantic_feature(EntryPointKind::HistoricalRate, params) {
+            crate::data::history::request_gap(currency, from.0, to.0);
+            return;
+        }
+    }
+    open_native_historical_rate(currency, from, to);
+}
+
+#[cfg(feature = "extensions")]
+pub(crate) fn open_native_historical_rate(
+    currency: navi_finance::currency::Currency,
+    from: Day,
+    to: Day,
+) {
+    push_native(Route::HistoricalRate { currency, from, to });
+}
+
+#[cfg(feature = "extensions")]
+pub(crate) fn finish_rate_task(
+    currency: navi_finance::currency::Currency,
+    day: Day,
+    range: Option<(Day, Day)>,
+) {
+    if matches!(open().last(), Some(Route::FxRateTask { currency: active, day: selected, range: selected_range }) if *active == currency && *selected == day && *selected_range == range)
     {
         pop();
     }

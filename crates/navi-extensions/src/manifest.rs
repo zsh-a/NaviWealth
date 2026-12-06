@@ -324,6 +324,7 @@ pub enum EntryPointKind {
     AccountDetail,
     HoldingDetail,
     ValuationMaintenance,
+    HistoricalRate,
     NetWorthSnapshots,
 }
 
@@ -435,6 +436,11 @@ impl Manifest {
             && crate::valuation::valuation_route_security(params).is_none()
         {
             return Err("invalid valuation-maintenance route parameters".into());
+        }
+        if self.entry_point(EntryPointKind::HistoricalRate) == Some(route)
+            && crate::valuation::historical_rate_route_params(params).is_none()
+        {
+            return Err("invalid historical-rate route parameters".into());
         }
         Ok(spec)
     }
@@ -791,6 +797,22 @@ impl Manifest {
                         })
                     {
                         return Err(ManifestError::Invalid("valuation-maintenance entry requires valuation read grant and exact security/currency/section route".into()));
+                    }
+                }
+                EntryPointKind::HistoricalRate => {
+                    let route = m.routes.iter().find(|route| route.id == entry.route);
+                    if !m.slots.contains(&Slot::ExtensionPage)
+                        || !m.permissions.contains(&Permission::ReadValuationRecords)
+                        || m.entry_point(EntryPointKind::ValuationMaintenance)
+                            .is_none()
+                        || !route.is_some_and(|route| {
+                            route.params.len() == 3
+                                && route.params.get("currency") == Some(&RouteParamKind::Text)
+                                && route.params.get("from") == Some(&RouteParamKind::Day)
+                                && route.params.get("to") == Some(&RouteParamKind::Day)
+                        })
+                    {
+                        return Err(ManifestError::Invalid("historical-rate entry requires valuation-maintenance, valuation read grant and exact currency/from/to route".into()));
                     }
                 }
                 EntryPointKind::HoldingDetail => {

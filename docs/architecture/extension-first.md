@@ -630,7 +630,9 @@ full-tab ownership and the native effect boundary. Assets now owns the
 grouped cash/holding/debt overview, full subtotals and allocation dimension
 and paged member presentation. Native valuation and asset-entry confirmation remain shared workflows.
 An independently selected `valuation-maintenance` provider owns prices,
-rates, dated revisions and audit presentation; native saves and refresh
+rates, exact historical Review/missing-date intervals, dated revisions and
+audit presentation. Related semantic entries share one feature-family
+selection and grant; native saves and refresh
 remain shared operations. `recorded-net-worth` owns the immutable snapshot
 archive independently of the main Assets provider; the kernel preserves
 actual capture revisions, missing-FX gaps, and original valuation inputs

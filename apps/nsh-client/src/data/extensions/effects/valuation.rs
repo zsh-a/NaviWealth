@@ -13,10 +13,11 @@ use crate::{
 };
 use jiff::{Timestamp, civil::Date};
 use navi_extensions::{
-    HoldingPeriod, Page, PageRequest, RouteParam, Scope, ValuationAction, ValuationAffected,
-    ValuationBar, ValuationChange, ValuationChangesResult, ValuationCloseGroup, ValuationCloseKey,
-    ValuationCloseVersionsResult, ValuationClosesResult, ValuationRateCurrent, ValuationRatePoint,
-    ValuationRateStatus, ValuationRatesResult,
+    HistoricalRateGap, HistoricalRatesResult, HoldingPeriod, Page, PageRequest, RouteParam, Scope,
+    ValuationAction, ValuationAffected, ValuationBar, ValuationChange, ValuationChangesResult,
+    ValuationCloseGroup, ValuationCloseKey, ValuationCloseVersionsResult, ValuationClosesResult,
+    ValuationRateCurrent, ValuationRatePoint, ValuationRateStatus, ValuationRatesResult,
+    historical_rate_params,
 };
 use navi_finance::{
     currency::{self, Currency, FxRate},
@@ -162,6 +163,37 @@ pub(super) fn rates(
     })
 }
 
+fn historical_scope(scope: &Scope) -> Option<(Currency, Day, Day)> {
+    let Scope::Feature { params, .. } = scope else {
+        return None;
+    };
+    let (currency, from, to) = historical_rate_params(params, clock::today().0)?;
+    Some((foreign(currency).ok()?, Day(from), Day(to)))
+}
+
+pub(super) fn historical(
+    scope: &Scope,
+    request: &PageRequest,
+) -> Result<HistoricalRatesResult, String> {
+    let (currency, from, to) = historical_scope(scope).ok_or("Invalid historical rate scope.")?;
+    let saved = finance::rates_snapshot();
+    let data = currency::historical_rates(&saved, currency, from.0, to.0, clock::today().0)
+        .map_err(|error| error.to_string())?;
+    Ok(HistoricalRatesResult {
+        currency: currency.to_string(),
+        from: from.to_string(),
+        to: to.to_string(),
+        opening: data.opening.map(rate_point),
+        missing: data.missing.map(|(from, to)| HistoricalRateGap {
+            from: from.to_string(),
+            to: to.to_string(),
+        }),
+        rates: super::portfolio::page(request, data.rates, rate_point)?,
+        next: data.next.map(rate_point),
+        status: status(history::gap_status(currency, from.0, to.0))?,
+    })
+}
+
 fn validate_security(security: Option<&str>) -> Result<(), String> {
     if security.is_some_and(|id| {
         !finance::holdings_snapshot()
@@ -300,6 +332,9 @@ fn original_scope(scope: &Scope) -> Result<(Option<String>, Option<Currency>), S
 }
 
 pub(super) fn action(scope: &Scope, target: &ValuationAction) -> Result<(), String> {
+    if let Some((currency, from, to)) = historical_scope(scope) {
+        return historical_action(currency, from, to, target);
+    }
     let (security, initial_currency) = original_scope(scope)?;
     if matches!(target, ValuationAction::NativeDetail {}) {
         nav::open_native_valuation(security, initial_currency);
@@ -319,6 +354,7 @@ pub(super) fn action(scope: &Scope, target: &ValuationAction) -> Result<(), Stri
             nav::push(Route::FxRateTask {
                 currency,
                 day: Day(date),
+                range: None,
             });
         }
         ValuationAction::RetryRate { currency } => {
@@ -344,6 +380,42 @@ pub(super) fn action(scope: &Scope, target: &ValuationAction) -> Result<(), Stri
             .ok_or("This period has no historical refresh.")?;
             history::request_range(history::HistoryScope::Rate(currency), from, today);
         }
+        ValuationAction::EditHistoricalRate { .. } | ValuationAction::RetryHistoricalRate {} => {
+            return Err("A historical rate action requires its selected period.".into());
+        }
+    }
+    Ok(())
+}
+
+fn historical_action(
+    currency: Currency,
+    from: Day,
+    to: Day,
+    target: &ValuationAction,
+) -> Result<(), String> {
+    match target {
+        ValuationAction::NativeDetail {} => nav::open_native_historical_rate(currency, from, to),
+        ValuationAction::EditHistoricalRate { day } => {
+            let date = day.parse::<Day>().map_err(|e| e.to_string())?;
+            if date.to_string() != *day || !(from..=to).contains(&date) {
+                return Err("Choose a date in the selected period.".into());
+            }
+            nav::push(Route::FxRateTask {
+                currency,
+                day: date,
+                range: Some((from, to)),
+            });
+        }
+        ValuationAction::RetryHistoricalRate {} => {
+            if matches!(
+                history::gap_status(currency, from.0, to.0),
+                Some(RateStatus::Loading)
+            ) {
+                return Err("Exchange rate update is already running.".into());
+            }
+            history::request_gap(currency, from.0, to.0);
+        }
+        _ => return Err("This action is not available in a historical rate period.".into()),
     }
     Ok(())
 }
@@ -360,6 +432,107 @@ mod tests {
     use nsh_core::prelude::*;
     use nsh_engine::{EngineConfig, Root};
     use nsh_testing::Headless;
+
+    #[component]
+    fn HistoricalProbe() -> impl IntoElement {
+        crate::data::db::open().unwrap();
+        finance::load().unwrap();
+        let today = clock::today();
+        let at = |back| today.plus_days(back);
+        let rates = [-12, -10, -8, -6, -4, -2].map(|day| FxRate {
+            currency: Currency::USD,
+            day: at(day).0,
+            rate: 7_000_000 + i64::from(day),
+            source: "manual".into(),
+        });
+        finance::store_rates(&rates).unwrap();
+        finance::store_rates(&[FxRate {
+            currency: Currency::HKD,
+            day: at(-30).0,
+            rate: 900_000,
+            source: "manual".into(),
+        }])
+        .unwrap();
+        market::reload_prices().unwrap();
+        let scope = |currency: &str, from: Day, to: Day| navi_extensions::Scope::Feature {
+            route: "historical-rate".into(),
+            params: [
+                ("currency".into(), RouteParam::Text(currency.into())),
+                ("from".into(), RouteParam::Text(from.to_string())),
+                ("to".into(), RouteParam::Text(to.to_string())),
+            ]
+            .into(),
+        };
+        let first = PageRequest {
+            offset: 0,
+            limit: 2,
+        };
+        let tail = PageRequest {
+            offset: 2,
+            limit: 2,
+        };
+        let read = |from, to, page: &PageRequest| {
+            let result = historical(&scope("USD", at(from), at(to)), page).unwrap();
+            result.check(&today.to_string()).unwrap();
+            result
+        };
+        let empty = read(-15, -13, &first);
+        assert!(empty.opening.is_none() && empty.rates.items.is_empty());
+        assert_eq!(empty.next.unwrap().day, at(-12).to_string());
+        assert_eq!(
+            empty.missing.unwrap(),
+            HistoricalRateGap {
+                from: at(-15).to_string(),
+                to: at(-13).to_string()
+            }
+        );
+        let leading = read(-14, -6, &first);
+        assert_eq!(leading.rates.total, 4);
+        assert_eq!(leading.rates.items[0].day, at(-6).to_string());
+        assert_eq!(leading.missing.unwrap().to, at(-13).to_string());
+        assert!(leading.opening.is_none() && leading.next.is_none());
+        let older = read(-14, -6, &tail);
+        assert_eq!(older.rates.items[1].day, at(-12).to_string());
+        let carried = read(-9, -5, &first);
+        assert_eq!(carried.opening.unwrap().day, at(-10).to_string());
+        assert!(carried.missing.is_none() && carried.next.is_none());
+        assert_eq!(read(-8, -6, &first).opening, None);
+
+        // Current observations and another currency's status cannot leak
+        // into this historical query. A request ending today tracks the
+        // actual provider range, which excludes today's unfinished date.
+        let fetch_range = (at(-13).0, at(-1).0);
+        market::set_rate_status(Currency::USD, None, RateStatus::Failed(clock::now_ms()));
+        market::set_rate_status(Currency::HKD, Some(fetch_range), RateStatus::Loading);
+        assert!(read(-3, 0, &first).status.is_none());
+        market::set_rate_status(Currency::USD, Some(fetch_range), RateStatus::Ready);
+        let freshness_before = freshness();
+        let current = read(-3, 0, &first);
+        assert_eq!(current.status.unwrap().state, "ready");
+        assert_eq!(current.opening.unwrap().day, at(-4).to_string());
+        assert!(
+            freshness_before == freshness(),
+            "queries do not start requests"
+        );
+        assert!(historical(&scope("USD", at(-1), at(1)), &first).is_err());
+        assert!(historical(&scope("CNY", at(-1), today), &first).is_err());
+        assert!(
+            action(
+                &scope("USD", at(-3), today),
+                &ValuationAction::EditHistoricalRate {
+                    day: at(-4).to_string()
+                }
+            )
+            .is_err()
+        );
+        text("Historical projection checked")
+    }
+
+    #[test]
+    fn historical_query_has_exact_pages_provenance_and_normalized_request_status() {
+        let mut app = Headless::start(EngineConfig::new(Root::of::<HistoricalProbe>())).unwrap();
+        app.wait_for("Historical projection checked").unwrap();
+    }
 
     #[component]
     fn Probe() -> impl IntoElement {

@@ -242,6 +242,10 @@ pub(super) async fn query(
             serde_json::to_value(valuation::changes(security.as_deref(), page)?)
                 .map_err(|error| error.to_string())
         }
+        Query::HistoricalRates { page } => {
+            serde_json::to_value(valuation::historical(&inputs.scope, page)?)
+                .map_err(|error| error.to_string())
+        }
         Query::SnapshotHistory { period, page, gaps } => {
             serde_json::to_value(snapshots::history(*period, page, gaps)?)
                 .map_err(|error| error.to_string())
@@ -469,7 +473,12 @@ pub(super) fn command(
                     });
                 }
                 ReviewFinanceTarget::ExchangeRate { currency } => {
-                    nav::push(Route::ExchangeRate(review_summary::currency(*currency)));
+                    let days = review_summary::selected_days(*selection);
+                    nav::push(Route::HistoricalRate {
+                        currency: review_summary::currency(*currency),
+                        from: days[0].plus_days(-1),
+                        to: days[days.len() - 1].min(clock::today()),
+                    });
                 }
                 ReviewFinanceTarget::Holding { id } => nav::push(Route::Holding(id.clone())),
                 ReviewFinanceTarget::Transaction { id, day, .. } => {

@@ -1,26 +1,18 @@
 import { chartMillionths, formatMillionths } from "../sdk/format";
 // biome-ignore lint/correctness/noUnusedImports: NSH transforms native JSX into NaviUI.h calls.
 import * as NaviUI from "../sdk/ui";
-import { NativeDetail, Pager, PERIODS, refreshSupported, Sections, sourceLabel } from "./common";
+import {
+  NativeDetail,
+  Pager,
+  PERIODS,
+  refreshSupported,
+  Sections,
+  sourceLabel,
+  statusText,
+} from "./common";
 
 type Result = NaviExtension.ValuationRatesResult;
 type Pair = Result["current"][number];
-type Status = NaviExtension.ValuationRateStatus | null;
-function statusText(status: Status): string {
-  if (status === null) {
-    return "暂无刷新状态。";
-  }
-  switch (status.state) {
-    case "loading":
-      return "正在加载…";
-    case "ready":
-      return "记录已就绪。";
-    case "empty":
-      return "未返回可用记录。";
-    case "failed":
-      return status.failed_at === null ? "加载失败。" : `加载失败 · ${status.failed_at}`;
-  }
-}
 function PairCard({ pair, selected }: { pair: Pair; selected: boolean }): JSX.Element {
   return (
     <card title={`${pair.currency} → CNY`}>

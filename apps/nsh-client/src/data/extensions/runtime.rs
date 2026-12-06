@@ -35,6 +35,7 @@ struct NativeInputs {
     ledger: Option<Rc<Vec<navi_finance::journal::Transaction>>>,
     portfolio: Option<PortfolioInputs>,
     valuation: Option<effects::ValuationFreshness>,
+    historical_rates: Option<Rc<Vec<navi_finance::currency::FxRate>>>,
     valuation_snapshots: Option<u64>,
     records: Option<Rc<effects::RecordSnapshot>>,
     review: Option<Rc<effects::ReviewSnapshot>>,
@@ -322,12 +323,13 @@ fn native_inputs(ext: &super::Extension, scope: &Scope) -> NativeInputs {
             | Scope::Tab { .. }
             | Scope::Feature { .. }
     );
-    let valuation = ext.granted.contains(&Permission::ReadValuationRecords)
-        && matches!(scope, Scope::Feature { route, .. }
-            if ext.manifest().entry_point(navi_extensions::EntryPointKind::ValuationMaintenance) == Some(route.as_str()));
-    let valuation_snapshots = ext.granted.contains(&Permission::ReadValuationSnapshots)
-        && matches!(scope, Scope::Feature { route, params } if params.is_empty()
-            && ext.manifest().entry_point(navi_extensions::EntryPointKind::NetWorthSnapshots) == Some(route.as_str()));
+    use navi_extensions::EntryPointKind;
+    let valuation =
+        super::entry_provider::granted_scope(ext, scope, EntryPointKind::ValuationMaintenance);
+    let historical_rate =
+        super::entry_provider::granted_scope(ext, scope, EntryPointKind::HistoricalRate);
+    let valuation_snapshots =
+        super::entry_provider::granted_scope(ext, scope, EntryPointKind::NetWorthSnapshots);
     let portfolio = valuation
         || (general
             && (ext.granted.contains(&Permission::ReadPortfolio)
@@ -370,7 +372,8 @@ fn native_inputs(ext: &super::Extension, scope: &Scope) -> NativeInputs {
         ))
     .then(|| Rc::new(effects::today_snapshot()));
     NativeInputs {
-        valuation: valuation.then(effects::valuation_freshness),
+        valuation: (valuation || historical_rate).then(effects::valuation_freshness),
+        historical_rates: historical_rate.then(finance::rates_snapshot),
         valuation_snapshots: valuation_snapshots.then(crate::data::valuation::revision),
         today,
         records,

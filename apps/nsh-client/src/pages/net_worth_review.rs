@@ -76,7 +76,11 @@ pub fn net_worth_section(days: Memo<Vec<Day>>) -> impl IntoElement {
                     .child(
                         row_button(move || {
                             crate::nav::push(match first_missing {
-                                Some(currency) => crate::nav::Route::ExchangeRate(currency),
+                                Some(currency) => crate::nav::Route::HistoricalRate {
+                                    currency,
+                                    from: start_day,
+                                    to,
+                                },
                                 None => crate::nav::Route::PricesAndRates(None),
                             });
                         })

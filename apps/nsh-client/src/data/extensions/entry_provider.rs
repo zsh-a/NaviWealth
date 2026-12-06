@@ -1,6 +1,6 @@
-//! Independently selectable semantic feature providers. Unlike a whole-tab
-//! provider, each entry has its own owner preference and native recovery.
-use navi_extensions::{EntryPointKind, Permission};
+//! Independently selectable semantic feature providers. Related entries share
+//! a feature-family preference, grant and native recovery path.
+use navi_extensions::{EntryPointKind, Permission, Scope};
 use nsh_core::{prelude::*, storage::Storage};
 
 const KEY: &str = "extension.entry-providers.v2";
@@ -18,17 +18,28 @@ impl Default for Selection {
     }
 }
 
-/// Object and day entries still belong to their selected tab. Standalone
-/// feature entries have independent owner selection and an additional grant.
-pub(crate) fn permission(kind: EntryPointKind) -> Option<Permission> {
+/// The family is the selection key, not necessarily the route being opened.
+/// Object and day entries still belong to their selected tab.
+fn family(kind: EntryPointKind) -> Option<(EntryPointKind, Permission)> {
     match kind {
-        EntryPointKind::ValuationMaintenance => Some(Permission::ReadValuationRecords),
-        EntryPointKind::NetWorthSnapshots => Some(Permission::ReadValuationSnapshots),
+        EntryPointKind::ValuationMaintenance | EntryPointKind::HistoricalRate => Some((
+            EntryPointKind::ValuationMaintenance,
+            Permission::ReadValuationRecords,
+        )),
+        EntryPointKind::NetWorthSnapshots => Some((
+            EntryPointKind::NetWorthSnapshots,
+            Permission::ReadValuationSnapshots,
+        )),
         _ => None,
     }
 }
 
+pub(crate) fn selectable(kind: EntryPointKind) -> bool {
+    family(kind).is_some_and(|(selection, _)| selection == kind)
+}
+
 pub fn selected(kind: EntryPointKind) -> Option<String> {
+    let (kind, _) = family(kind)?;
     global::<Selection>().with(|choices| {
         choices
             .0
@@ -39,7 +50,7 @@ pub fn selected(kind: EntryPointKind) -> Option<String> {
 }
 
 fn ready(kind: EntryPointKind, id: &str) -> bool {
-    permission(kind).is_some()
+    family(kind).is_some()
         && super::get(id).is_some_and(|extension| {
             extension.enabled
                 && extension.ready
@@ -50,7 +61,7 @@ fn ready(kind: EntryPointKind, id: &str) -> bool {
 
 /// Grant revocation, disable or removal leaves native recovery available.
 pub(crate) fn available(kind: EntryPointKind) -> Option<String> {
-    let grant = permission(kind)?;
+    let (_, grant) = family(kind)?;
     selected(kind).filter(|id| {
         ready(kind, id)
             && super::get(id).is_some_and(|extension| extension.granted.contains(&grant))
@@ -58,7 +69,7 @@ pub(crate) fn available(kind: EntryPointKind) -> Option<String> {
 }
 
 pub(crate) fn choose(kind: EntryPointKind, id: Option<&str>) -> Result<(), String> {
-    if permission(kind).is_none() || id.is_some_and(|id| !ready(kind, id)) {
+    if !selectable(kind) || id.is_some_and(|id| !ready(kind, id)) {
         return Err("extension is not available for this feature".into());
     }
     let mut choices = global::<Selection>().get_untracked();
@@ -70,4 +81,17 @@ pub(crate) fn choose(kind: EntryPointKind, id: Option<&str>) -> Result<(), Strin
     Storage::set_item(KEY, body).map_err(|_| "could not save feature provider")?;
     global::<Selection>().set(choices);
     Ok(())
+}
+
+/// Native dependency tracking follows the same declared entry and family
+/// grant, including routes opened directly from an authorized package page.
+pub(super) fn granted_scope(
+    extension: &super::Extension,
+    scope: &Scope,
+    kind: EntryPointKind,
+) -> bool {
+    family(kind).is_some_and(|(_, grant)| extension.granted.contains(&grant))
+        && matches!(scope, Scope::Feature { route, params }
+            if extension.manifest().entry_point(kind) == Some(route.as_str())
+                && extension.manifest().route(route, params).is_ok())
 }

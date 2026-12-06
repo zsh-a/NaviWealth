@@ -178,7 +178,29 @@ impl Package {
             !self.manifest.file_tasks.is_empty(),
             !self.manifest.source_tasks.is_empty(),
         ];
-        let sample_limit = 8 + 8 * families.iter().filter(|present| **present).count();
+        // Multiple semantic pages need distinct shape/action fixtures. Keep
+        // the base and one-shot budgets; at most eight additional samples
+        // must actually belong to another declared semantic route.
+        let supplemental_routes: Vec<_> = self
+            .manifest
+            .entry_points
+            .first()
+            .map(|primary| {
+                self.manifest
+                    .entry_points
+                    .iter()
+                    .skip(1)
+                    .filter(|entry| entry.route != primary.route)
+                    .map(|entry| entry.route.as_str())
+                    .collect()
+            })
+            .unwrap_or_default();
+        let semantic_samples = self.samples.iter().filter(|sample| {
+            sample.slot == Slot::ExtensionPage && matches!(&sample.inputs.scope, crate::Scope::Feature { route, params }
+                if supplemental_routes.contains(&route.as_str()) && self.manifest.route(route, params).is_ok())
+        }).count().min(8);
+        let sample_limit =
+            8 + 8 * families.iter().filter(|present| **present).count() + semantic_samples;
         if self.samples.len() > sample_limit {
             return Err(format!("at most {sample_limit} sample contracts"));
         }
@@ -357,6 +379,7 @@ fn validate_inputs(manifest: &Manifest, inputs: &Inputs) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
 
     #[test]
     fn package_format_roundtrips_and_rejects_unknown_fields_or_permissions() {
@@ -377,5 +400,50 @@ mod tests {
         json["samples"][0]["expected"]["facts"] =
             serde_json::json!([{"id":"x","label":"Count","value":1}]);
         assert!(Package::parse(json.to_string().as_bytes()).is_err());
+    }
+
+    #[test]
+    fn additional_semantic_sample_budget_is_bounded_and_scope_specific() {
+        let primary = json!({"slot":"extension-page","inputs":{"today":"2026-12-05","scope":{"type":"feature","route":"valuation","params":{"security":"","currency":"USD","section":"rates"}},"storage":{}},"expected":{}});
+        let additional = json!({"slot":"extension-page","inputs":{"today":"2026-12-05","scope":{"type":"feature","route":"historical-rate","params":{"currency":"USD","from":"2026-11-01","to":"2026-12-05"}},"storage":{}},"expected":{}});
+        let own_page = json!({"slot":"extension-page","inputs":{"today":"2026-12-05","scope":{"type":"feature","route":"other","params":{}},"storage":{}},"expected":{}});
+        let mut package = json!({
+            "manifest":{"id":"valuation","name":"Valuation","version":"1","api":"2","slots":["extension-page"],"permissions":["read-valuation-records"],"routes":[
+                {"id":"valuation","title":"Valuation","params":{"security":"text","currency":"text","section":"text"}},
+                {"id":"historical-rate","title":"Historical rate","params":{"currency":"text","from":"day","to":"day"}},
+                {"id":"other","title":"Other","params":{}}
+            ],"entry_points":[{"kind":"valuation-maintenance","route":"valuation"},{"kind":"historical-rate","route":"historical-rate"}]},
+            "script":"function handle() { return {}; }"
+        });
+        for (base, scoped, extra, accepted) in [
+            (8, 0, 0, true),
+            (8, 8, 0, true),
+            (8, 1, 0, true),
+            (9, 7, 0, false),
+            (8, 9, 0, false),
+            (8, 0, 1, false),
+            (7, 1, 1, true),
+        ] {
+            let samples: Vec<_> = std::iter::repeat_n(primary.clone(), base)
+                .chain(std::iter::repeat_n(additional.clone(), scoped))
+                .chain(std::iter::repeat_n(own_page.clone(), extra))
+                .collect();
+            package["samples"] = json!(samples);
+            assert_eq!(
+                Package::parse(package.to_string().as_bytes()).is_ok(),
+                accepted,
+                "base {base}, supplemental {scoped}, own page {extra}"
+            );
+        }
+        package["samples"] = json!(
+            std::iter::repeat_n(primary, 8)
+                .chain([{
+                    let mut wrong = additional;
+                    wrong["inputs"]["scope"]["params"]["currency"] = json!("CNY");
+                    wrong
+                }])
+                .collect::<Vec<_>>()
+        );
+        assert!(Package::parse(package.to_string().as_bytes()).is_err());
     }
 }

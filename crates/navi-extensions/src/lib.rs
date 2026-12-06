@@ -138,10 +138,11 @@ pub use source_task::{
 };
 pub use today::{TodayAction, TodayBody, TodayGarmin, TodayNutrition, TodaySummary};
 pub use valuation::{
-    MAX_VALUATION_RATES_RESULT_BYTES, ValuationAction, ValuationAffected, ValuationBar,
-    ValuationChange, ValuationChangesResult, ValuationCloseGroup, ValuationCloseKey,
-    ValuationCloseVersionsResult, ValuationClosesResult, ValuationRateCurrent, ValuationRatePoint,
-    ValuationRateStatus, ValuationRatesResult,
+    HistoricalRateGap, HistoricalRatesResult, MAX_VALUATION_RATES_RESULT_BYTES, ValuationAction,
+    ValuationAffected, ValuationBar, ValuationChange, ValuationChangesResult, ValuationCloseGroup,
+    ValuationCloseKey, ValuationCloseVersionsResult, ValuationClosesResult, ValuationRateCurrent,
+    ValuationRatePoint, ValuationRateStatus, ValuationRatesResult, historical_rate_params,
+    historical_rate_scope,
 };
 pub use view::{
     BarItem, CalendarDayAction, Control, ControlBinding, ControlOption, ControlSpec, ControlValue,

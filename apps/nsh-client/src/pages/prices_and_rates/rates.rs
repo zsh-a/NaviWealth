@@ -256,7 +256,7 @@ pub(super) fn panel(choice: Signal<Option<Currency>>) -> impl IntoElement {
                 )
                 .into_element()
         }))
-        .child(manual_rate_sheet(manual_open, selected, manual_day))
+        .child(manual_rate_sheet(manual_open, selected, manual_day, None))
         .child(from_overview.then(|| {
             dynamic(move || {
                 let currency = selected.get();
@@ -294,19 +294,21 @@ fn manual_rate_sheet(
     open: Signal<bool>,
     selected: Memo<Currency>,
     default_day: Signal<Day>,
+    range: Option<(Day, Day)>,
 ) -> impl IntoElement {
-    manual_rate_sheet_after_close(open, selected, default_day, || {})
+    manual_rate_sheet_after_close(open, selected, default_day, range, || {})
 }
 
 fn manual_rate_sheet_after_close(
     open: Signal<bool>,
     selected: Memo<Currency>,
     default_day: Signal<Day>,
+    range: Option<(Day, Day)>,
     after_close: impl Fn() + 'static,
 ) -> impl IntoElement {
     sheet::retained_after_close(
         move || open.get().then_some(()),
-        move |_| manual_rate_form(open, selected, default_day).into_element(),
+        move |_| manual_rate_form(open, selected, default_day, range).into_element(),
         after_close,
     )
 }
@@ -315,25 +317,40 @@ fn manual_rate_form(
     open: Signal<bool>,
     selected: Memo<Currency>,
     default_day: Signal<Day>,
+    range: Option<(Day, Day)>,
 ) -> impl IntoElement {
     let rate_text = signal(String::new());
     let day = signal(clock::today().to_string());
     let picking_date = signal(false);
+    let earliest = range.map(|(from, _)| from);
+    let latest = range.map_or_else(clock::today, |(_, to)| to.min(clock::today()));
     let date_choice =
-        crate::ui::date_picker::DraftPicker::new(day, Some(clock::today()), move || {
+        crate::ui::date_picker::DraftPicker::bounded(day, earliest, Some(latest), move || {
             picking_date.get()
         });
     let error = signal(None::<String>);
     effect(move || {
         if open.get() {
-            let c = selected.get_untracked();
-            let initial_day = default_day.get_untracked().min(clock::today());
-            let current = currency::rate_in(&finance::rates_snapshot(), c, initial_day.0)
-                .or_else(|| currency::rate_in(&finance::rates_snapshot(), c, clock::today().0));
-            rate_text.set(current.map(|r| format_units(r.rate)).unwrap_or_default());
-            day.set(initial_day.to_string());
-            picking_date.set(false);
-            error.set(None);
+            // The draft is initialized on open. An in-flight history request
+            // must never reset the owner's typed value or selected date.
+            untracked(|| {
+                let c = selected.get_untracked();
+                let initial_day = default_day.get_untracked().min(clock::today());
+                let rates = finance::rates_snapshot();
+                let current = currency::rate_in(&rates, c, initial_day.0).or_else(|| {
+                    // Only the general editor may suggest today's rate. A later
+                    // observation is not an effective historical valuation input.
+                    if range.is_none() {
+                        currency::rate_in(&rates, c, clock::today().0)
+                    } else {
+                        None
+                    }
+                });
+                rate_text.set(current.map(|r| format_units(r.rate)).unwrap_or_default());
+                day.set(initial_day.to_string());
+                picking_date.set(false);
+                error.set(None);
+            });
         }
     });
     effect(move || {
@@ -366,6 +383,16 @@ fn manual_rate_form(
         if chosen > clock::today().0 {
             error.set(Some(
                 copy("Date cannot be in the future", "日期不能晚于今天").into(),
+            ));
+            return;
+        }
+        if range.is_some_and(|(from, to)| !(from.0..=to.0).contains(&chosen)) {
+            error.set(Some(
+                copy(
+                    "Choose a date in the selected period",
+                    "请选择当前区间内的日期",
+                )
+                .into(),
             ));
             return;
         }
@@ -493,7 +520,11 @@ fn manual_rate_form(
 /// Native editor only; the invoking extension page resumes after the native
 /// sheet actually closes (save, close, or system Back).
 #[cfg(feature = "extensions")]
-pub(crate) fn rate_task_page(currency: Currency, day: Day) -> nsh_core::element::NavPage {
+pub(crate) fn rate_task_page(
+    currency: Currency,
+    day: Day,
+    range: Option<(Day, Day)>,
+) -> nsh_core::element::NavPage {
     let open = signal(true);
     let selected = computed(move || currency);
     let initial = signal(day);
@@ -510,7 +541,8 @@ pub(crate) fn rate_task_page(currency: Currency, day: Day) -> nsh_core::element:
                     open,
                     selected,
                     initial,
-                    move || nav::finish_rate_task(currency, day),
+                    range,
+                    move || nav::finish_rate_task(currency, day, range),
                 )),
         )
 }
@@ -593,7 +625,7 @@ pub(crate) fn historical_rate(
                                     .child(when(
                                         move || {
                                             !matches!(
-                                                rate_status(currency, Some((from.0, to.0))),
+                                                history::gap_status(currency, from.0, to.0),
                                                 Some(RateStatus::Loading)
                                             )
                                         },
@@ -612,34 +644,38 @@ pub(crate) fn historical_rate(
                             })),
                     ),
                 )
-                .child(manual_rate_sheet(manual_open, currency_memo, manual_day)),
+                .child(manual_rate_sheet(
+                    manual_open,
+                    currency_memo,
+                    manual_day,
+                    Some((from, to)),
+                )),
         )
 }
 
 fn historical_records(currency: Currency, from: Day, to: Day, shown: Signal<usize>) -> AnyElement {
     let rates = finance::rates_snapshot();
-    let status = rate_status(currency, Some((from.0, to.0)));
-    let start = currency::rate_in(&rates, currency, from.0);
-    let mut observations: Vec<_> = rates
-        .iter()
-        .filter(|r| r.currency == currency && r.day > from.0 && r.day <= to.0)
-        .collect();
+    let status = history::gap_status(currency, from.0, to.0);
+    let Ok(data) = currency::historical_rates(&rates, currency, from.0, to.0, clock::today().0)
+    else {
+        return text(copy("Choose a valid rate period", "请选择有效的汇率区间"))
+            .typo(Type::Body)
+            .text_color(color::BODY)
+            .into_element();
+    };
     let mut content = view().gap_3();
-    if let Some(initial) = start.as_ref() {
-        observations.insert(0, initial);
-    } else if let Some(first) = observations.first() {
-        let end = first.day.yesterday().unwrap_or(from.0);
+    let count = data.rates.len() + usize::from(data.opening.is_some());
+    if let Some((start, end)) = data.missing.filter(|_| count > 0) {
         content = content.child(
             text(format!(
-                "{} · {} – {end}",
+                "{} · {start} – {end}",
                 copy("Missing rate", "缺汇率"),
-                from.0
             ))
             .typo(Type::Subhead)
             .text_color(color::BODY),
         );
     }
-    if observations.is_empty() {
+    if count == 0 {
         content = content.child(
             text(copy("No rate for this period", "区间内暂无汇率"))
                 .typo(Type::Body)
@@ -649,11 +685,8 @@ fn historical_records(currency: Currency, from: Day, to: Day, shown: Signal<usiz
     if let Some(message) = attempt_label(status) {
         content = content.child(text(message).typo(Type::Caption).text_color(color::BODY));
     }
-    if observations.is_empty() {
-        if let Some(next) = rates
-            .iter()
-            .find(|r| r.currency == currency && r.day > to.0 && r.day <= clock::today().0)
-        {
+    if count == 0 {
+        if let Some(next) = data.next {
             content = content
                 .child(
                     text(copy("Next recorded rate", "下一条汇率记录"))
@@ -664,9 +697,10 @@ fn historical_records(currency: Currency, from: Day, to: Day, shown: Signal<usiz
                 .child(rate_row(next));
         }
     } else {
-        let count = shown.get();
-        content = content.children(observations.iter().rev().take(count).map(|r| {
-            if r.day < from.0 {
+        let limit = shown.get();
+        content = content.children(data.rates.iter().take(limit).map(|rate| rate_row(rate)));
+        if let Some(opening) = data.opening.filter(|_| data.rates.len() < limit) {
+            content = content.child(
                 view()
                     .gap_1()
                     .child(
@@ -674,13 +708,10 @@ fn historical_records(currency: Currency, from: Day, to: Day, shown: Signal<usiz
                             .typo(Type::Caption)
                             .text_color(color::MUTED),
                     )
-                    .child(rate_row(r))
-                    .into_element()
-            } else {
-                rate_row(r)
-            }
-        }));
-        if observations.len() > count {
+                    .child(rate_row(opening)),
+            );
+        }
+        if count > limit {
             content = content.child(
                 Btn::ghost()
                     .label(|| copy("Show more", "查看更多").into())
@@ -719,6 +750,87 @@ mod tests {
     use navi_finance::{account::Account, journal};
     use nsh_engine::{EngineConfig, Root};
     use nsh_testing::Headless;
+    use std::sync::{
+        Mutex,
+        atomic::{AtomicBool, Ordering},
+        mpsc,
+    };
+
+    static HISTORY_RESPONSE: Mutex<Option<mpsc::Receiver<()>>> = Mutex::new(None);
+    static HISTORY_PUBLISHED: AtomicBool = AtomicBool::new(false);
+
+    #[component]
+    fn HistoricalEditor() -> impl IntoElement {
+        db::open().unwrap();
+        finance::load().unwrap();
+        let from = clock::today().plus_days(-2);
+        let to = from.plus_days(1);
+        finance::store_rates(&[FxRate {
+            currency: Currency::USD,
+            day: clock::today().0,
+            rate: 7_028_000,
+            source: "manual".into(),
+        }])
+        .unwrap();
+        market::reload_prices().unwrap();
+        let release = HISTORY_RESPONSE.lock().unwrap().take().unwrap();
+        spawn(async move {
+            blocking(move || release.recv_timeout(std::time::Duration::from_secs(10)))
+                .await
+                .unwrap()
+                .unwrap();
+            finance::store_rates(&[FxRate {
+                currency: Currency::USD,
+                day: from.0,
+                rate: 7_123_000,
+                source: "frankfurter:ecb".into(),
+            }])
+            .unwrap();
+            market::reload_prices().unwrap();
+            HISTORY_PUBLISHED.store(true, Ordering::Release);
+        });
+        view()
+            .flex_1()
+            .child(text(move || {
+                let value = currency::rate_in(&finance::rates_snapshot(), Currency::USD, from.0)
+                    .map_or("unknown".into(), |rate| format_units(rate.rate));
+                format!("Opening {value}")
+            }))
+            .child(manual_rate_sheet(
+                signal(true),
+                computed(|| Currency::USD),
+                signal(from),
+                Some((from, to)),
+            ))
+    }
+
+    #[test]
+    fn arriving_historical_rate_does_not_replace_the_manual_draft() {
+        let (send, receive) = mpsc::channel();
+        *HISTORY_RESPONSE.lock().unwrap() = Some(receive);
+        HISTORY_PUBLISHED.store(false, Ordering::Release);
+        let mut app = Headless::start(EngineConfig::new(Root::of::<HistoricalEditor>())).unwrap();
+        app.wait_for("label:Exchange rate").unwrap();
+        assert_eq!(
+            app.screen().input_text("label:Exchange rate").unwrap(),
+            Some("")
+        );
+        app.type_text("label:Exchange rate", "7.42").unwrap();
+        send.send(()).unwrap();
+        app.wait_until(
+            "historical response published",
+            std::time::Duration::from_secs(3),
+            |_| HISTORY_PUBLISHED.load(Ordering::Acquire),
+        )
+        .unwrap();
+        app.settle();
+        assert_eq!(
+            app.screen().input_text("label:Exchange rate").unwrap(),
+            Some("7.42")
+        );
+        app.press("Save rate").unwrap();
+        app.wait_for("Opening 7.42").unwrap();
+    }
 
     #[component]
     fn RateRefresh() -> impl IntoElement {

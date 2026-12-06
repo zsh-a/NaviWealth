@@ -72,6 +72,10 @@ groups and complete version pages, and dated audit rows (including prior
 binding and baseline provenance). The native rate editor and explicit
 refresh remain owner-driven; a holding scope only sees its own archive.
 The native prices/rates page remains available.
+Version 1.1.0 also serves exact historical FX links from Finance Review and
+Asset changes under the same selection. It keeps prior opening evidence,
+missing dates, actual observations and next recorded evidence distinct;
+the shared native editor is bounded to the invoking date interval.
 
 ## Recorded net worth
 

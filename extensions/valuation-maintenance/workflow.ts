@@ -10,6 +10,7 @@ import {
   type Section,
   VERSION_PAGE_SIZE,
 } from "./common";
+import { HistoricalRatesPage } from "./historical-rates";
 import { RatesPage } from "./rates";
 
 type State = Readonly<NaviExtension.State>;
@@ -330,6 +331,68 @@ function changesOutput(
   }
   return queryChanges(ctx, at);
 }
+function historicalOutput(
+  api: NaviExtension.API,
+  slot: NaviExtension.Slot,
+  scope: Scope,
+): NaviExtension.Output {
+  const { currency: pair, from, to } = scope.params;
+  if (currency(pair) === null || typeof from !== "string" || typeof to !== "string" || from > to) {
+    throw new Error("Invalid historical rate scope");
+  }
+  const scopeKey = JSON.stringify(["historical-rate", pair, from, to]);
+  const at = api.state["scope-key"] === scopeKey ? offset(api.state["historical-rate-offset"]) : 0;
+  function query(pageOffset: number): NaviExtension.Output {
+    return {
+      effect: {
+        type: "query",
+        id: "historical-rates",
+        query: { type: "historical-rates", page: { offset: pageOffset, limit: PAGE_SIZE } },
+      },
+      state: { "scope-key": scopeKey, "historical-rate-offset": pageOffset },
+    };
+  }
+  const event = api.event;
+  if (event?.type === "action") {
+    const payload = object(event.payload) ? event.payload : {};
+    switch (event.id) {
+      case "historical-rates-prev":
+      case "historical-rates-next":
+        return query(offset(payload.offset));
+      case "retry-historical-rate":
+        return command({ type: "retry-historical-rate" });
+      case "native-detail":
+        return command({ type: "native-detail" });
+      default:
+        if (
+          /^edit-historical-rate(?:-\d+)?$/.test(event.id) &&
+          typeof payload.day === "string" &&
+          payload.day >= from &&
+          payload.day <= to
+        ) {
+          return command({ type: "edit-historical-rate", day: payload.day });
+        }
+    }
+  }
+  if (
+    event?.type === "query-result" &&
+    event.id === "historical-rates" &&
+    event.query === "historical-rates"
+  ) {
+    const data = event.value;
+    if (
+      data.currency !== pair ||
+      data.from !== from ||
+      data.to !== to ||
+      !pageMatches(data.rates, at, PAGE_SIZE)
+    ) {
+      throw new Error("Unexpected historical rates response");
+    }
+    const valid = validOffset(data.rates);
+    return valid !== at ? query(valid) : { views: [{ slot, view: HistoricalRatesPage({ data }) }] };
+  }
+  return query(at);
+}
 export function valuationOutput(
   api: NaviExtension.API,
   slot: NaviExtension.Slot,
@@ -354,6 +417,9 @@ export function valuationOutput(
   }
   if (api.scope.type !== "feature") {
     throw new Error("Unsupported valuation scope");
+  }
+  if (api.scope.route === "historical-rate") {
+    return historicalOutput(api, slot, api.scope);
   }
   const ctx = context(api.scope, api.state);
   if (api.event?.type === "action" && api.event.id === "native-detail") {

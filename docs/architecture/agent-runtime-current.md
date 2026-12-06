@@ -193,7 +193,10 @@ Today, Records and Review mounts without needing a scripted renderer.
 The sample contracts contain a slot, an input snapshot, optional interaction
 event and the exact typed expected outputs. The host checks all declared entry
 points and contracts against package data before install review and on every
-enable.
+enable. Beyond the base eight view samples and existing one-shot-family
+allowances, up to eight additional samples may exercise exact declared
+semantic routes other than the first declared entry's route. The package
+byte cap and per-invocation limits still apply.
 Installing is a separate owner action that commits the package and grants
 together. No live snapshot is supplied during review.
 
@@ -304,6 +307,21 @@ with a bounded actual-dated chart projection; the rate result cap is 96 KiB.
 Native archive and rate status dependencies participate in accepted-result
 identity. Direct owner commands mount the native rate editor or request
 the existing native rate transport; no query fetches or writes.
+
+The optional `historical-rate` semantic entry belongs to that same valuation
+family, not a second owner preference. Its exact route tuple is
+`{currency,from,to}` (USD/HKD and canonical inclusive dates). Native Asset
+changes links preserve their contiguous missing-date span; both native and
+extension Finance Review preserve the prior close through the last elapsed
+day. `historical-rates` derives its interval solely from the feature scope.
+It pages actual in-range observations with one preceding effective rate
+when needed, leading missing dates, and one subsequent observation only
+when the interval is entirely missing. General valuation and historical
+queries/actions cannot cross scopes. Owner navigation retains the native
+backfill with a ten-day earlier opening allowance and yesterday-clamped
+request status. Owner correction uses the same native rate task with an
+exact date bound; retry and recovery derive their scope from the route.
+Accepted results track only saved rates and archive/request freshness.
 
 `net-worth-snapshots` uses the same standalone semantic feature resolver,
 with a separate default-off `read-valuation-snapshots` grant and an empty

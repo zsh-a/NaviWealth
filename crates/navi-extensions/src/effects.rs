@@ -8,17 +8,17 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 use crate::{
-    AccountAction, AccountDetailResult, DraftKind, HealthInput, HoldingAction, HoldingDetailResult,
-    HoldingPeriod, Inputs, Manifest, PageRequest, PendingDraftsResult, Permission,
-    PortfolioAllocationResult, PortfolioDimension, PortfolioHistoryResult, PortfolioResult,
-    PrivateOperation, PrivateRowsResult, RecordAction, RecordDaysResult, RecordRef, RecordRow,
-    RecordType, RecordUtility, RecordsResult, ReviewArea, ReviewBodyDetail, ReviewBodyTarget,
-    ReviewEventDetail, ReviewEventQuery, ReviewEventRef, ReviewFinanceDetail,
-    ReviewFinanceDetailKind, ReviewFinanceTarget, ReviewReadingDetail, ReviewReadingTarget,
-    ReviewSelection, ReviewSummary, Scope, ServiceCall, ServiceCallResult, SnapshotDetailResult,
-    SnapshotHistoryResult, SourceInput, SourceResult, TextFile, TodayAction, TodaySummary,
-    ValuationAction, ValuationChangesResult, ValuationCloseKey, ValuationCloseVersionsResult,
-    ValuationClosesResult, ValuationRatesResult,
+    AccountAction, AccountDetailResult, DraftKind, HealthInput, HistoricalRatesResult,
+    HoldingAction, HoldingDetailResult, HoldingPeriod, Inputs, Manifest, PageRequest,
+    PendingDraftsResult, Permission, PortfolioAllocationResult, PortfolioDimension,
+    PortfolioHistoryResult, PortfolioResult, PrivateOperation, PrivateRowsResult, RecordAction,
+    RecordDaysResult, RecordRef, RecordRow, RecordType, RecordUtility, RecordsResult, ReviewArea,
+    ReviewBodyDetail, ReviewBodyTarget, ReviewEventDetail, ReviewEventQuery, ReviewEventRef,
+    ReviewFinanceDetail, ReviewFinanceDetailKind, ReviewFinanceTarget, ReviewReadingDetail,
+    ReviewReadingTarget, ReviewSelection, ReviewSummary, Scope, ServiceCall, ServiceCallResult,
+    SnapshotDetailResult, SnapshotHistoryResult, SourceInput, SourceResult, TextFile, TodayAction,
+    TodaySummary, ValuationAction, ValuationChangesResult, ValuationCloseKey,
+    ValuationCloseVersionsResult, ValuationClosesResult, ValuationRatesResult,
     io::{civil, recent_range},
     portfolio::valid_portfolio_id,
     record_query::{checked_day_interval, checked_interval, valid_kinds},
@@ -27,7 +27,8 @@ use crate::{
     today::today_scope,
     valid_extension_id,
     valuation::{
-        check_security, valid_rate_currency, valuation_feature_scope, valuation_security_scope,
+        check_security, historical_rate_scope, valid_rate_currency, valuation_feature_scope,
+        valuation_security_scope,
     },
 };
 
@@ -208,6 +209,25 @@ impl Interaction {
                         result.check(&inputs.today)?;
                         if !valuation_security_scope(manifest, &inputs.scope, None) {
                             return Err("rates outside global valuation scope".into());
+                        }
+                        Ok(())
+                    }
+                    QueryKind::HistoricalRates => {
+                        let result: HistoricalRatesResult = serde_json::from_value(value.clone())
+                            .map_err(|error| error.to_string())?;
+                        result.check(&inputs.today)?;
+                        let today =
+                            civil(&inputs.today).ok_or("invalid historical rate host day")?;
+                        let (currency, from, to) =
+                            historical_rate_scope(manifest, &inputs.scope, today)
+                                .ok_or("historical rates require exact semantic scope")?;
+                        if result.currency != currency
+                            || civil(&result.from) != Some(from)
+                            || civil(&result.to) != Some(to)
+                        {
+                            return Err(
+                                "historical rate result outside exact selected interval".into()
+                            );
                         }
                         Ok(())
                     }
@@ -410,6 +430,9 @@ pub enum Query {
         rates: PageRequest,
         affected: PageRequest,
     },
+    HistoricalRates {
+        page: PageRequest,
+    },
     ValuationCloses {
         #[serde(deserialize_with = "crate::io::required_nullable")]
         security: Option<String>,
@@ -525,6 +548,7 @@ pub enum QueryKind {
     SnapshotHistory,
     SnapshotDetail,
     ValuationRates,
+    HistoricalRates,
     ValuationCloses,
     ValuationCloseVersions,
     ValuationChanges,
@@ -839,6 +863,7 @@ impl Query {
             Self::SnapshotHistory { .. } => QueryKind::SnapshotHistory,
             Self::SnapshotDetail { .. } => QueryKind::SnapshotDetail,
             Self::ValuationRates { .. } => QueryKind::ValuationRates,
+            Self::HistoricalRates { .. } => QueryKind::HistoricalRates,
             Self::ValuationCloses { .. } => QueryKind::ValuationCloses,
             Self::ValuationCloseVersions { .. } => QueryKind::ValuationCloseVersions,
             Self::ValuationChanges { .. } => QueryKind::ValuationChanges,
@@ -907,6 +932,7 @@ impl Query {
                 rates.check()?;
                 affected.check()?;
             }
+            Self::HistoricalRates { page } => page.check()?,
             Self::ValuationCloses { security, page }
             | Self::ValuationChanges { security, page } => {
                 check_security(security.as_deref())?;
@@ -1184,6 +1210,7 @@ impl QueryKind {
                 Err("recorded net-worth history requires read-valuation-snapshots".into())
             }
             Self::ValuationRates
+            | Self::HistoricalRates
             | Self::ValuationCloses
             | Self::ValuationCloseVersions
             | Self::ValuationChanges
@@ -1192,6 +1219,7 @@ impl QueryKind {
                 Ok(())
             }
             Self::ValuationRates
+            | Self::HistoricalRates
             | Self::ValuationCloses
             | Self::ValuationCloseVersions
             | Self::ValuationChanges => {
@@ -1350,6 +1378,8 @@ impl QueryKind {
                 if civil(&inputs.today).is_some() && valuation_feature_scope(manifest, &inputs.scope).is_some() => Ok(()),
             Self::ValuationRates | Self::ValuationCloses | Self::ValuationCloseVersions | Self::ValuationChanges
                 => Err("valuation archive requires exact semantic feature scope".into()),
+            Self::HistoricalRates if civil(&inputs.today).is_some_and(|today| historical_rate_scope(manifest, &inputs.scope, today).is_some()) => Ok(()),
+            Self::HistoricalRates => Err("historical rates require exact semantic feature scope".into()),
             Self::HoldingDetail if civil(&inputs.today).is_some() && (
                 crate::holding_detail::holding_feature_id(manifest,&inputs.scope).is_some()
                 || matches!(&inputs.scope,Scope::Holding{id} if crate::holding_detail::valid_holding_detail_id(id))
@@ -1704,17 +1734,39 @@ impl Effect {
                     }
                     Command::ValuationAction { target } => {
                         command.check_permission(manifest, granted)?;
-                        let security = valuation_feature_scope(manifest, &inputs.scope).ok_or(
-                            "valuation action requires exact semantic feature owner scope",
-                        )?;
-                        if !security.is_empty()
-                            && !matches!(target, ValuationAction::NativeDetail {})
+                        let today = civil(&inputs.today).ok_or("invalid valuation action date")?;
+                        target.check(Some(today))?;
+                        if let Some((_, from, to)) =
+                            historical_rate_scope(manifest, &inputs.scope, today)
                         {
-                            return Err("rate action requires global valuation scope".into());
+                            match target {
+                                ValuationAction::NativeDetail {}
+                                | ValuationAction::RetryHistoricalRate {} => {}
+                                ValuationAction::EditHistoricalRate { day }
+                                    if civil(day).is_some_and(|day| day >= from && day <= to) => {}
+                                _ => {
+                                    return Err("rate action exceeds exact historical scope".into());
+                                }
+                            }
+                        } else {
+                            let security = valuation_feature_scope(manifest, &inputs.scope).ok_or(
+                                "valuation action requires exact semantic feature owner scope",
+                            )?;
+                            if matches!(
+                                target,
+                                ValuationAction::EditHistoricalRate { .. }
+                                    | ValuationAction::RetryHistoricalRate {}
+                            ) {
+                                return Err(
+                                    "historical rate action requires exact historical scope".into(),
+                                );
+                            }
+                            if !security.is_empty()
+                                && !matches!(target, ValuationAction::NativeDetail {})
+                            {
+                                return Err("rate action requires global valuation scope".into());
+                            }
                         }
-                        target.check(Some(
-                            civil(&inputs.today).ok_or("invalid valuation action date")?,
-                        ))?;
                     }
                     Command::HoldingAction { id, target } => {
                         command.check_permission(manifest, granted)?;

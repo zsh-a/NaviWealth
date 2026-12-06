@@ -132,11 +132,22 @@ fn confirm_label(day: Day, include_year: bool) -> String {
 pub struct DraftPicker {
     state: Picker,
     day: Signal<String>,
+    earliest: Option<Day>,
     latest: Option<Day>,
 }
 impl DraftPicker {
     pub fn new(
         day: Signal<String>,
+        latest: Option<Day>,
+        active: impl Fn() -> bool + 'static,
+    ) -> Self {
+        Self::bounded(day, None, latest, active)
+    }
+
+    /// Inline date choice constrained to the caller's exact date interval.
+    pub fn bounded(
+        day: Signal<String>,
+        earliest: Option<Day>,
         latest: Option<Day>,
         active: impl Fn() -> bool + 'static,
     ) -> Self {
@@ -146,10 +157,16 @@ impl DraftPicker {
                 state.reset(day.get_untracked().parse().ok(), untracked(clock::today));
             }
         });
-        Self { state, day, latest }
+        Self {
+            state,
+            day,
+            earliest,
+            latest,
+        }
     }
     fn limits(self) -> Limits {
         Limits {
+            earliest: self.earliest,
             latest: self.latest,
             quick: true,
             ..Default::default()

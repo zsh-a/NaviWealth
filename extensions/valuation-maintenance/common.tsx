@@ -43,6 +43,21 @@ export function price(minor: string, currency: string | null): string {
 export function refreshSupported(period: Period): boolean {
   return period !== "week" && period !== "month";
 }
+export function statusText(status: NaviExtension.ValuationRateStatus | null): string {
+  if (status === null) {
+    return "暂无刷新状态。";
+  }
+  switch (status.state) {
+    case "loading":
+      return "正在加载…";
+    case "ready":
+      return "记录已就绪。";
+    case "empty":
+      return "未返回可用记录。";
+    case "failed":
+      return status.failed_at === null ? "加载失败。" : `加载失败 · ${status.failed_at}`;
+  }
+}
 
 export function Denied(): JSX.Element {
   return (
@@ -86,8 +101,12 @@ export function Sections({
     </card>
   );
 }
-export function NativeDetail(): JSX.Element {
-  return <button label="打开原生价格与汇率" action="native-detail" />;
+export function NativeDetail({
+  label = "打开原生价格与汇率",
+}: {
+  label?: string;
+} = {}): JSX.Element {
+  return <button label={label} action="native-detail" />;
 }
 export function Pager({
   page,

@@ -66,6 +66,32 @@ pub struct ValuationRatesResult {
     pub affected: Option<Page<ValuationAffected>>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct HistoricalRateGap {
+    pub from: String,
+    pub to: String,
+}
+
+/// Exact historical recovery scope, not the global valuation archive. Opening
+/// and next observations are the only permitted evidence outside the interval.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct HistoricalRatesResult {
+    pub currency: String,
+    pub from: String,
+    pub to: String,
+    #[serde(deserialize_with = "required_nullable")]
+    pub opening: Option<ValuationRatePoint>,
+    #[serde(deserialize_with = "required_nullable")]
+    pub missing: Option<HistoricalRateGap>,
+    pub rates: Page<ValuationRatePoint>,
+    #[serde(deserialize_with = "required_nullable")]
+    pub next: Option<ValuationRatePoint>,
+    #[serde(deserialize_with = "required_nullable")]
+    pub status: Option<ValuationRateStatus>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ValuationCloseKey {
@@ -157,6 +183,10 @@ pub enum ValuationAction {
         currency: String,
         period: HoldingPeriod,
     },
+    EditHistoricalRate {
+        day: String,
+    },
+    RetryHistoricalRate {},
 }
 
 pub(crate) fn valid_rate_currency(value: &str) -> bool {
@@ -214,6 +244,47 @@ pub(crate) fn valuation_security_scope(
     valuation_feature_scope(manifest, scope) == Some(security.unwrap_or("")) && security != Some("")
 }
 
+pub(crate) fn historical_rate_route_params(
+    params: &BTreeMap<String, RouteParam>,
+) -> Option<(&str, Date, Date)> {
+    if params.len() != 3 {
+        return None;
+    }
+    let text = |key| match params.get(key)? {
+        RouteParam::Text(value) => Some(value.as_str()),
+        _ => None,
+    };
+    let currency = text("currency")?;
+    let from = civil(text("from")?)?;
+    let to = civil(text("to")?)?;
+    (valid_rate_currency(currency) && from <= to).then_some((currency, from, to))
+}
+
+/// Date-bound historical route parameters, reused by the native dispatch.
+pub fn historical_rate_params(
+    params: &BTreeMap<String, RouteParam>,
+    today: Date,
+) -> Option<(&str, Date, Date)> {
+    let (currency, from, to) = historical_rate_route_params(params)?;
+    (to <= today).then_some((currency, from, to))
+}
+
+/// Historical recovery queries and actions inherit the exact immutable route;
+/// a script may neither supply a replacement currency nor widen the dates.
+pub fn historical_rate_scope<'a>(
+    manifest: &Manifest,
+    scope: &'a Scope,
+    today: Date,
+) -> Option<(&'a str, Date, Date)> {
+    let Scope::Feature { route, params } = scope else {
+        return None;
+    };
+    if manifest.entry_point(EntryPointKind::HistoricalRate) != Some(route.as_str()) {
+        return None;
+    }
+    historical_rate_params(params, today)
+}
+
 fn amount(value: &str) -> Result<i64, String> {
     if !exact_integer(value) {
         return Err("invalid exact valuation amount".into());
@@ -255,6 +326,97 @@ impl ValuationRateStatus {
             }
             ("loading" | "ready" | "empty", None) => {}
             _ => return Err("invalid rate status/provenance".into()),
+        }
+        Ok(())
+    }
+}
+
+impl HistoricalRatesResult {
+    pub fn check(&self, today: &str) -> Result<(), String> {
+        let today = civil(today).ok_or("invalid host day")?;
+        let from = civil(&self.from).ok_or("invalid historical rate start")?;
+        let to = civil(&self.to).ok_or("invalid historical rate end")?;
+        if !valid_rate_currency(&self.currency) || from > to || to > today {
+            return Err("invalid historical rate interval or currency".into());
+        }
+        self.rates.check()?;
+        if let Some(status) = &self.status {
+            status.check()?;
+        }
+
+        if let Some(opening) = &self.opening {
+            opening.check(
+                Date::MIN,
+                from.yesterday()
+                    .map_err(|_| "opening rate must precede interval")?,
+            )?;
+            if self.missing.is_some() {
+                return Err("opening rate excludes a leading gap".into());
+            }
+        }
+        if let Some(next) = &self.next {
+            if self.opening.is_some() || self.rates.total != 0 {
+                return Err("next rate is only evidence for an uncovered interval".into());
+            }
+            next.check(
+                to.tomorrow()
+                    .map_err(|_| "next rate must follow interval")?,
+                today,
+            )?;
+        }
+        let missing_to = self
+            .missing
+            .as_ref()
+            .map(|gap| -> Result<Date, String> {
+                let start = civil(&gap.from).ok_or("invalid historical gap start")?;
+                let end = civil(&gap.to).ok_or("invalid historical gap end")?;
+                if start != from || end < from || end > to {
+                    return Err("historical gap must be a leading interval".into());
+                }
+                Ok(end)
+            })
+            .transpose()?;
+
+        if self.rates.total == 0 {
+            if self.opening.is_none() && missing_to != Some(to) {
+                return Err("uncovered interval requires an entire missing gap".into());
+            }
+            return Ok(());
+        }
+
+        // One observation per actual date. An opening value is only used when
+        // no observation exists on the first day itself.
+        let first = if let Some(end) = missing_to {
+            end.tomorrow()
+                .map_err(|_| "gap must end before observations")?
+        } else if self.opening.is_some() {
+            from.tomorrow()
+                .map_err(|_| "opening rate must precede observations")?
+        } else {
+            from
+        };
+        if first > to || self.rates.total > (to - first).get_days() as u32 + 1 {
+            return Err("historical rate count exceeds covered dates".into());
+        }
+        let mut newest = None;
+        let mut oldest = None;
+        for rate in &self.rates.items {
+            let day = rate.check(first, to)?;
+            if oldest.is_some_and(|last| last <= day) {
+                return Err("historical rate observations must descend".into());
+            }
+            newest.get_or_insert(day);
+            oldest = Some(day);
+        }
+        if let Some((newest, oldest)) = newest.zip(oldest) {
+            let after = self.rates.offset;
+            let before = self.rates.total - after - self.rates.items.len() as u32;
+            if after > (to - newest).get_days() as u32
+                || before > (oldest - first).get_days() as u32
+                || (before == 0 && self.opening.is_none() && oldest != first)
+            {
+                return Err("historical rate page disagrees with coverage".into());
+            }
         }
         Ok(())
     }
@@ -536,7 +698,12 @@ impl ValuationChangesResult {
 impl ValuationAction {
     pub(crate) fn check(&self, today: Option<Date>) -> Result<(), String> {
         match self {
-            Self::NativeDetail {} => {}
+            Self::NativeDetail {} | Self::RetryHistoricalRate {} => {}
+            Self::EditHistoricalRate { day } => {
+                if civil(day).is_none_or(|day| today.is_some_and(|today| day > today)) {
+                    return Err("invalid historical rate edit target".into());
+                }
+            }
             Self::EditRate { currency, day } => {
                 if !valid_rate_currency(currency)
                     || civil(day).is_none_or(|day| today.is_some_and(|today| day > today))
@@ -590,6 +757,432 @@ pub(crate) mod tests {
             .map(|(key, value)| (key.into(), RouteParam::Text(value.into())))
             .into(),
         }
+    }
+
+    fn historical_manifest() -> Manifest {
+        Manifest::parse(r#"{
+          "id":"valuation","name":"Valuation","version":"1","api":"2",
+          "slots":["extension-page"],"permissions":["read-valuation-records"],
+          "routes":[
+            {"id":"valuation","title":"Valuation","params":{"security":"text","currency":"text","section":"text"}},
+            {"id":"historical-rate","title":"Historical rate","params":{"currency":"text","from":"day","to":"day"}}
+          ],
+          "entry_points":[{"kind":"valuation-maintenance","route":"valuation"},{"kind":"historical-rate","route":"historical-rate"}]
+        }"#).unwrap()
+    }
+
+    fn historical_feature(currency: &str, from: &str, to: &str) -> Scope {
+        Scope::Feature {
+            route: "historical-rate".into(),
+            params: [("currency", currency), ("from", from), ("to", to)]
+                .map(|(key, value)| (key.into(), RouteParam::Text(value.into())))
+                .into(),
+        }
+    }
+
+    fn observation(day: &str) -> ValuationRatePoint {
+        ValuationRatePoint {
+            day: day.into(),
+            rate_scaled: "7123456".into(),
+            source: "manual".into(),
+        }
+    }
+
+    fn historical_result() -> HistoricalRatesResult {
+        HistoricalRatesResult {
+            currency: "USD".into(),
+            from: "2026-11-21".into(),
+            to: "2026-12-05".into(),
+            opening: Some(observation("2026-11-20")),
+            missing: None,
+            rates: Page {
+                offset: 0,
+                limit: 16,
+                total: 2,
+                items: vec![observation("2026-12-05"), observation("2026-11-25")],
+            },
+            next: None,
+            status: Some(ValuationRateStatus {
+                state: "ready".into(),
+                failed_at: None,
+            }),
+        }
+    }
+
+    #[test]
+    fn historical_rate_manifest_and_route_require_valuation_family_and_exact_dates() {
+        let manifest = historical_manifest();
+        for changed in [
+            {
+                let mut m = manifest.clone();
+                m.entry_points.remove(0);
+                m
+            },
+            {
+                let mut m = manifest.clone();
+                m.permissions.clear();
+                m
+            },
+            {
+                let mut m = manifest.clone();
+                m.routes[1]
+                    .params
+                    .insert("from".into(), crate::RouteParamKind::Text);
+                m
+            },
+            {
+                let mut m = manifest.clone();
+                m.routes[1].params.remove("to");
+                m
+            },
+        ] {
+            assert!(changed.check().is_err());
+        }
+        for (currency, from, to, valid) in [
+            ("USD", "2026-11-21", "2026-12-05", true),
+            ("HKD", "2026-12-05", "2026-12-05", true),
+            ("CNY", "2026-11-21", "2026-12-05", false),
+            ("USD", "2026-12-05", "2026-11-21", false),
+            ("USD", "2026-11-2", "2026-12-05", false),
+            ("USD", "2026-02-30", "2026-12-05", false),
+        ] {
+            let scope = historical_feature(currency, from, to);
+            let Scope::Feature { route, params } = &scope else {
+                unreachable!()
+            };
+            assert_eq!(manifest.route(route, params).is_ok(), valid);
+        }
+        let today = civil("2026-12-06").unwrap();
+        let future = historical_feature("USD", "2026-12-05", "2026-12-07");
+        assert!(historical_rate_scope(&manifest, &future, today).is_none());
+        assert!(
+            historical_rate_scope(
+                &super::tests::manifest(),
+                &historical_feature("USD", "2026-11-21", "2026-12-05"),
+                today
+            )
+            .is_none()
+        );
+    }
+
+    #[test]
+    fn historical_rates_and_actions_cannot_escape_exact_scope_or_owner_grant() {
+        let manifest = historical_manifest();
+        let page = PageRequest {
+            offset: 0,
+            limit: 16,
+        };
+        let history = Effect::Query {
+            id: "rate".into(),
+            query: Query::HistoricalRates { page },
+        };
+        let general_rates = Effect::Query {
+            id: "rate".into(),
+            query: Query::ValuationRates {
+                currency: "USD".into(),
+                period: HoldingPeriod::Month,
+                rates: page,
+                affected: page,
+            },
+        };
+        let archive = Effect::Query {
+            id: "archive".into(),
+            query: Query::ValuationChanges {
+                security: None,
+                page,
+            },
+        };
+        let event = Interaction::Action {
+            id: "tap".into(),
+            payload: None,
+        };
+        let grant = [Permission::ReadValuationRecords];
+        let result = Interaction::QueryResult {
+            id: "rate".into(),
+            query: QueryKind::HistoricalRates,
+            value: serde_json::to_value(historical_result()).unwrap(),
+        };
+        for (scope, historical, exact_result, general, native) in [
+            (
+                historical_feature("USD", "2026-11-21", "2026-12-05"),
+                true,
+                true,
+                false,
+                true,
+            ),
+            (
+                historical_feature("HKD", "2026-11-21", "2026-12-05"),
+                true,
+                false,
+                false,
+                true,
+            ),
+            (
+                historical_feature("USD", "2026-11-22", "2026-12-05"),
+                true,
+                false,
+                false,
+                true,
+            ),
+            (
+                historical_feature("USD", "2026-11-21", "2026-12-07"),
+                false,
+                false,
+                false,
+                false,
+            ),
+            (feature("", "USD", "rates"), false, false, true, true),
+            (feature("stock-1", "", "closes"), false, false, false, true),
+            (Scope::Page, false, false, false, false),
+            (
+                Scope::Holding {
+                    id: "stock-1".into(),
+                },
+                false,
+                false,
+                false,
+                false,
+            ),
+        ] {
+            let inputs = Inputs {
+                today: "2026-12-06".into(),
+                scope,
+                ..Default::default()
+            };
+            assert_eq!(
+                history
+                    .check_context(&manifest, &grant, &inputs, None)
+                    .is_ok(),
+                historical
+            );
+            assert_eq!(
+                general_rates
+                    .check_context(&manifest, &grant, &inputs, None)
+                    .is_ok(),
+                general
+            );
+            assert_eq!(
+                archive
+                    .check_context(&manifest, &grant, &inputs, None)
+                    .is_ok(),
+                general
+            );
+            assert_eq!(
+                result
+                    .check(&manifest, &grant, &inputs, Slot::ExtensionPage)
+                    .is_ok(),
+                exact_result
+            );
+            assert!(
+                history
+                    .check_context(&manifest, &[], &inputs, None)
+                    .is_err()
+            );
+            assert!(
+                result
+                    .check(&manifest, &[], &inputs, Slot::ExtensionPage)
+                    .is_err()
+            );
+            for (target, accepted) in [
+                (ValuationAction::RetryHistoricalRate {}, historical),
+                (
+                    ValuationAction::EditHistoricalRate {
+                        day: "2026-11-25".into(),
+                    },
+                    historical,
+                ),
+                (
+                    ValuationAction::EditHistoricalRate {
+                        day: "2026-11-20".into(),
+                    },
+                    false,
+                ),
+                (
+                    ValuationAction::EditHistoricalRate {
+                        day: "2026-12-06".into(),
+                    },
+                    false,
+                ),
+                (
+                    ValuationAction::RetryRate {
+                        currency: "USD".into(),
+                    },
+                    general,
+                ),
+                (
+                    ValuationAction::EditRate {
+                        currency: "USD".into(),
+                        day: "2026-11-25".into(),
+                    },
+                    general,
+                ),
+                (
+                    ValuationAction::RefreshRates {
+                        currency: "USD".into(),
+                        period: HoldingPeriod::Quarter,
+                    },
+                    general,
+                ),
+                (ValuationAction::NativeDetail {}, native),
+            ] {
+                let effect = Effect::Command {
+                    command: Command::ValuationAction { target },
+                };
+                assert_eq!(
+                    effect
+                        .check_context(&manifest, &grant, &inputs, Some(&event))
+                        .is_ok(),
+                    accepted
+                );
+                assert!(
+                    effect
+                        .check_context(&manifest, &grant, &inputs, None)
+                        .is_err()
+                );
+                assert!(
+                    effect
+                        .check_context(&manifest, &[], &inputs, Some(&event))
+                        .is_err()
+                );
+            }
+        }
+        assert!(
+            serde_json::from_value::<Query>(
+                json!({"type":"historical-rates","currency":"USD","page":page})
+            )
+            .is_err()
+        );
+        assert!(
+            serde_json::from_value::<ValuationAction>(
+                json!({"type":"retry-historical-rate","from":"2026-11-21"})
+            )
+            .is_err()
+        );
+        assert!(
+            serde_json::from_value::<ValuationAction>(
+                json!({"type":"edit-historical-rate","day":"2026-11-21","currency":"USD"})
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn historical_rate_evidence_keeps_actual_observations_and_leading_gaps_distinct() {
+        let today = "2026-12-06";
+        let mut result = historical_result();
+        result.check(today).unwrap();
+        result.rates.items[1].day = result.from.clone();
+        assert!(
+            result.check(today).is_err(),
+            "a same-day observation supersedes the opening rate"
+        );
+        result.opening = None;
+        result.check(today).unwrap();
+        result.rates.items[1].day = "2026-11-25".into();
+        assert!(
+            result.check(today).is_err(),
+            "no fabricated rate before the first observation"
+        );
+        result.missing = Some(HistoricalRateGap {
+            from: result.from.clone(),
+            to: "2026-11-24".into(),
+        });
+        result.check(today).unwrap();
+        let mut changed = result.clone();
+        changed.missing.as_mut().unwrap().to = "2026-11-23".into();
+        assert!(changed.check(today).is_err());
+        changed = result.clone();
+        changed.rates.items[0].day = "2026-11-25".into();
+        assert!(changed.check(today).is_err());
+        changed = result.clone();
+        changed.rates.items[0].rate_scaled = "07123456".into();
+        assert!(changed.check(today).is_err());
+        changed = result.clone();
+        changed.rates.items[0].day = "2026-12-06".into();
+        assert!(changed.check(today).is_err());
+        changed = result.clone();
+        changed.rates.items[0].source = "🌿".repeat(161);
+        assert!(changed.check(today).is_err());
+        changed = result.clone();
+        changed.status = Some(ValuationRateStatus {
+            state: "failed".into(),
+            failed_at: None,
+        });
+        assert!(changed.check(today).is_err());
+        changed = result.clone();
+        changed.rates.offset = 1;
+        assert!(changed.check(today).is_err());
+
+        // The gap remains the same even when the oldest observation falls
+        // on a later page. The final page establishes its exact endpoint.
+        result.rates.limit = 1;
+        result.rates.items.pop();
+        result.check(today).unwrap();
+        result.rates.offset = 1;
+        result.rates.items[0] = observation("2026-11-25");
+        result.check(today).unwrap();
+        result.rates.items[0].day = "2026-11-26".into();
+        assert!(result.check(today).is_err());
+
+        result.rates.offset = 0;
+        result.rates.total = 0;
+        result.rates.items.clear();
+        assert!(result.check(today).is_err());
+        result.missing.as_mut().unwrap().to = result.to.clone();
+        result.next = Some(observation(today));
+        result.check(today).unwrap();
+        result.next.as_mut().unwrap().day = result.to.clone();
+        assert!(result.check(today).is_err());
+        result.next.as_mut().unwrap().day = "2026-12-07".into();
+        assert!(result.check(today).is_err());
+        result.next = None;
+        result.check(today).unwrap();
+        result.opening = Some(observation("2026-11-20"));
+        assert!(result.check(today).is_err());
+        result.missing = None;
+        result.check(today).unwrap();
+    }
+
+    #[test]
+    fn historical_rate_max_page_remains_within_the_normal_query_budget() {
+        let mut result = historical_result();
+        result.from = "2026-11-01".into();
+        result.opening = Some(ValuationRatePoint {
+            day: "2026-10-31".into(),
+            rate_scaled: i64::MAX.to_string(),
+            source: "🌿".repeat(160),
+        });
+        result.rates.items = (2..=17)
+            .rev()
+            .map(|day| ValuationRatePoint {
+                day: format!("2026-11-{day:02}"),
+                rate_scaled: i64::MAX.to_string(),
+                source: "🌿".repeat(160),
+            })
+            .collect();
+        result.rates.total = 16;
+        result.check("2026-12-06").unwrap();
+        let value = serde_json::to_value(&result).unwrap();
+        assert!(serde_json::to_vec(&value).unwrap().len() < 64 * 1024);
+        let manifest = historical_manifest();
+        let result = Interaction::QueryResult {
+            id: "rates".into(),
+            query: QueryKind::HistoricalRates,
+            value,
+        };
+        let inputs = Inputs {
+            today: "2026-12-06".into(),
+            scope: historical_feature("USD", "2026-11-01", "2026-12-05"),
+            ..Default::default()
+        };
+        result
+            .check(
+                &manifest,
+                &[Permission::ReadValuationRecords],
+                &inputs,
+                Slot::ExtensionPage,
+            )
+            .unwrap();
     }
 
     #[test]

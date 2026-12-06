@@ -210,6 +210,8 @@ const MIGRATIONS: &[&str] = &[
     "SELECT 1;",
     // 52: independent recorded net-worth snapshot provider and read grant.
     "SELECT 1;",
+    // 53: exact historical rate entry in the valuation feature family.
+    "SELECT 1;",
 ];
 
 #[derive(Clone, Default)]
@@ -1790,6 +1792,12 @@ mod tests {
             assert_eq!(package.manifest.page_tab, None);
             assert_eq!(package.manifest.entry_point(kind), Some(route));
             assert!(package.manifest.permissions.contains(&permission));
+            if kind == EntryPointKind::ValuationMaintenance {
+                assert_eq!(
+                    package.manifest.entry_point(EntryPointKind::HistoricalRate),
+                    Some("historical-rate")
+                );
+            }
             let id = package.manifest.id.clone();
             let encoded = package.encode().unwrap();
             source

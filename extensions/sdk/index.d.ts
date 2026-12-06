@@ -210,6 +210,7 @@ declare namespace NaviExtension {
     "account-detail": AccountDetailResult;
     "holding-detail": HoldingDetailResult;
     "valuation-rates": ValuationRatesResult;
+    "historical-rates": HistoricalRatesResult;
     "valuation-closes": ValuationClosesResult;
     "valuation-close-versions": ValuationCloseVersionsResult;
     "valuation-changes": ValuationChangesResult;
@@ -272,6 +273,7 @@ declare namespace NaviExtension {
         rates: PageRequest;
         affected: PageRequest;
       }
+    | { type: "historical-rates"; page: PageRequest }
     | { type: "valuation-closes"; security: string | null; page: PageRequest }
     | {
         type: "valuation-close-versions";
@@ -930,6 +932,18 @@ declare namespace NaviExtension {
     trend: ValuationRate[];
     affected: Page<{ kind: "cash" | "debt" | "holding"; name: string }> | null;
   };
+  type HistoricalRateGap = { from: string; to: string };
+  /** Exact historical feature scope; opening and next are context, not period observations. */
+  type HistoricalRatesResult = {
+    currency: ValuationRateCurrency;
+    from: string;
+    to: string;
+    opening: ValuationRate | null;
+    missing: HistoricalRateGap | null;
+    rates: Page<ValuationRate>;
+    next: ValuationRate | null;
+    status: ValuationRateStatus | null;
+  };
   type ValuationCloseKey = { market: string; symbol: string; currency: CurrencyCode; day: string };
   type ValuationBar = {
     provider: string;
@@ -970,7 +984,9 @@ declare namespace NaviExtension {
     | { type: "native-detail" }
     | { type: "edit-rate"; currency: ValuationRateCurrency; day: string }
     | { type: "retry-rate"; currency: ValuationRateCurrency }
-    | { type: "refresh-rates"; currency: ValuationRateCurrency; period: HoldingPeriod };
+    | { type: "refresh-rates"; currency: ValuationRateCurrency; period: HoldingPeriod }
+    | { type: "edit-historical-rate"; day: string }
+    | { type: "retry-historical-rate" };
   /** Immutable captured valuations, separate from recalculated portfolio history. */
   type SnapshotPoint = { day: string; net_minor: string };
   type SnapshotGap = { day: string; missing_currencies: ValuationRateCurrency[] };
@@ -1563,7 +1579,13 @@ declare namespace NaviExtension {
     routes?: FeatureRoute[];
     /** Native semantic navigation resolves to these declared typed routes. */
     entry_points?: {
-      kind: "records-day" | "account-detail" | "holding-detail" | "valuation-maintenance";
+      kind:
+        | "records-day"
+        | "account-detail"
+        | "holding-detail"
+        | "valuation-maintenance"
+        | "historical-rate"
+        | "net-worth-snapshots";
       route: string;
     }[];
     private_data?: PrivateSchema;

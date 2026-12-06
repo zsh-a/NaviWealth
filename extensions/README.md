@@ -651,7 +651,8 @@ The full Finance workflow is now the extension's own pages; native commands
 perform only the corresponding object or utility action. Direct owner actions
 may request `open-review-finance` for `budget`, `spending`, `trend`,
 `exchange-rate`, `holding` or a transaction target belonging to the exact
-current period. For example, an accepted holding row can open its native
+current period. A missing exchange-rate action opens its currency from the
+close before the period through its last elapsed date. For example, an accepted holding row can open its native
 holding detail:
 
 ```ts
@@ -919,9 +920,16 @@ The installable `valuation-maintenance` package is independent of the
 Assets tab provider. Declare `read-valuation-records` and:
 
 ```json
-"entry_points": [{ "kind": "valuation-maintenance", "route": "valuation" }],
-"routes": [{ "id": "valuation", "title": "Prices & rates",
-             "params": { "security": "text", "currency": "text", "section": "text" } }]
+"entry_points": [
+  { "kind": "valuation-maintenance", "route": "valuation" },
+  { "kind": "historical-rate", "route": "historical-rate" }
+],
+"routes": [
+  { "id": "valuation", "title": "Prices & rates",
+    "params": { "security": "text", "currency": "text", "section": "text" } },
+  { "id": "historical-rate", "title": "Historical rates",
+    "params": { "currency": "text", "from": "day", "to": "day" } }
+]
 ```
 
 The extension manager offers **Use for prices and rates**. Once selected and
@@ -953,6 +961,24 @@ or modify price observations. An accepted owner action
 opens the native rate editor. Other targets include `retry-rate`,
 `refresh-rates` for supported longer windows, and `native-detail`.
 The owner controls saving and refresh; no script commits money data.
+
+The secondary `historical-rate` entry shares the valuation-maintenance
+provider choice and read grant. Native Asset changes missing-date links and
+native or extension Finance Review links supply the exact currency and
+inclusive date bounds. Only `historical-rates {page}` can read that interval;
+the query has no caller-supplied currency or dates. Its result is
+`{currency,from,to,opening,missing,rates,next,status}`. `opening` is the
+effective prior observation (null if there is an observation on `from`),
+`missing` gives the leading uncovered range or the entire missing interval,
+and `rates` pages actual observations within the immutable bounds.
+`next` is the first later recorded rate only when the interval has no
+effective observation; it is context, never used for historical valuation.
+All rate amounts are native millionth strings with dates and sources.
+Opening a native missing-rate link requests the existing native backfill;
+the query itself never fetches. Direct owner targets within `valuation-action`
+are `edit-historical-rate {day}`, `retry-historical-rate {}` and `native-detail {}`.
+The native rate task restricts the date picker and save to the exact interval.
+No current-rate suggestion is substituted for a missing historical date.
 
 ### Recorded net worth snapshots
 

@@ -1435,8 +1435,33 @@ The extension-enabled client passes 274 library and focused integration
 cases; the default build passes 234 (three ignored in each configuration).
 Strict Clippy, all twenty-two installers including eight new snapshot
 samples, and TypeScript quality checks across 101 source files pass.
-The exact historical Review rate entry and physical-device acceptance
-remain open.
+
+Valuation Maintenance 1.1.0 (schema 53) adds the exact historical FX
+entry to the same feature family. Its currency/date scope is fixed by the
+invoking missing-rate link; Finance Review uses the close before the
+selected period and its last elapsed day. Historical queries, native
+recovery and owner correction/retry retain that scope instead of opening
+the unrelated current FX overview. The native domain and extension share
+one projection of opening evidence, leading missing dates, in-range
+observations and the next recorded observation for entirely missing
+intervals. The native date picker and save enforce the selected bounds;
+missing historical rates do not prefill from today's later observation.
+The generalized provider-family registry shares preference, grant and
+resolved route freshness across the related semantic entries. The package
+sample budget allows bounded additional exact secondary-route samples.
+The real installer flow verifies native Review fallback, the extension
+Finance Review's exact previous/current week and previous month spans,
+next-rate context without out-of-range edits, scoped picker/Save and cancel,
+12 actual observations across pages, restoration of complete Review
+valuation after correction, and permission revocation. A shared native
+editor regression test verifies that arrival of a background rate never
+replaces a typed draft. Kernel passes 177 runtime and 130 no-runtime cases;
+Finance passes 109. The valuation installer includes 16 checked samples;
+the extension-enabled client passes 279 library and focused integration
+cases, and the default build passes 240 (three ignored in each configuration).
+Strict Clippy, all twenty-two installers and TypeScript checks across 102
+files pass.
+Physical-device acceptance remains open.
 
 The first native R4 slice (2026-12-05) ran on the QuickJS already embedded in
 NSH's hosts (`quickjs-jit` 0.14.2), so the app links one engine. Emulator
@@ -1479,7 +1504,11 @@ AI authoring description, permissions and integration tests.
    with stored observations, revisions and audit pages; the native rate
    editor and refresh remain shared. Recorded net-worth snapshots now use
    their own selected semantic provider with immutable list/detail queries.
-   Exact historical Review rate entry remains native. Exit: a complete Assets feature can
+   Exact historical Review rate entry uses the valuation family and shared
+   bounded native correction. Recalculated asset history still needs its
+   complete calendar windows and exact Review comparison entry; the archived
+   account and closed-position lists remain native. Exit: a complete Assets
+   feature can
    be authored on the SDK and used as the normal tab provider without losing
    in-scope behavior; permission, stale-result, missing-data and cancellation
    contracts pass. Native recovery remains available.
