@@ -27,6 +27,24 @@ pub mod provider;
 pub const MESSAGES: &str = "POST https://api.anthropic.com/v1/messages";
 pub const GONE: Duration = Duration::from_secs(5);
 
+/// Extension actions execute on a worker; the outgoing frame can outlive the
+/// press that started navigation or an editor. Wait for the next actual
+/// control to exist and be enabled, rather than treating visible text as
+/// acceptance of the new frame. The strict `press` remains available when a
+/// test deliberately exercises a disabled or missing control.
+pub trait FlowActions {
+    fn press_ready(&mut self, selector: &str) -> Result<(), String>;
+}
+
+impl FlowActions for Headless {
+    fn press_ready(&mut self, selector: &str) -> Result<(), String> {
+        self.wait_until(selector, GONE, |screen| {
+            screen.enabled(selector).unwrap_or(false)
+        })?;
+        self.press(selector)
+    }
+}
+
 pub fn start(
     entries: Vec<(String, String)>,
     network: Option<Arc<StubNetwork>>,
@@ -341,8 +359,8 @@ pub fn meal_entries(meals: &[Meal]) -> Vec<(String, String)> {
 }
 
 pub fn open_meal_editor(app: &mut Headless, meal: &str) -> Result<(), String> {
-    app.press(meal)?;
-    app.press("task-sheet >> text:Edit")?;
+    app.press_ready(meal)?;
+    app.press_ready("task-sheet >> text:Edit")?;
     app.wait_for("Edit meal")?;
     Ok(())
 }
@@ -515,13 +533,13 @@ pub fn seed_accounts(
 pub fn review_body(app: &mut Headless) -> Result<(), String> {
     app.press("label:Review")?;
     app.wait_for("text:本周")?;
-    app.press("text:本周")?;
+    app.press_ready("text:本周")?;
     app.wait_for("id:extension-action-open-body")?;
     app.scroll(
         "id:extension-action-open-body",
         nsh_core::geometry::Points(650.0),
     )?;
-    app.press("id:extension-action-open-body")?;
+    app.press_ready("id:extension-action-open-body")?;
     app.wait_for("text:身体详情")
 }
 
@@ -529,12 +547,12 @@ pub fn review_body(app: &mut Headless) -> Result<(), String> {
 pub fn review_finance(app: &mut Headless) -> Result<(), String> {
     app.press("label:Review")?;
     app.wait_for("text:本周")?;
-    app.press("text:本周")?;
+    app.press_ready("text:本周")?;
     app.wait_for("id:extension-action-open-finance")?;
     app.scroll(
         "id:extension-action-open-finance",
         nsh_core::geometry::Points(450.0),
     )?;
-    app.press("id:extension-action-open-finance")?;
+    app.press_ready("id:extension-action-open-finance")?;
     app.wait_for("text:财务详情")
 }

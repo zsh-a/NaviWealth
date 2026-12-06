@@ -492,7 +492,7 @@ fn records_provider_pages_all_native_kinds_and_opens_confirmed_workflows() -> Re
             .enabled("id:extension-action-record-review-0")
             .unwrap_or(false)
     })?;
-    app.press("id:extension-action-record-review-0")?;
+    app.press_ready("id:extension-action-record-review-0")?;
     app.wait_for("Confirm and save")?;
     let drafts: i64 = db
         .query_row("SELECT count(*) FROM capture_drafts", [], |r| r.get(0))
@@ -657,10 +657,10 @@ fn records_provider_calendar_focus_body_and_pinned_drafts_use_native_utilities()
         app.screen().count("id:extension-action-record-review-0")?,
         1
     );
-    app.press("id:extension-action-drafts-next")?;
+    app.press_ready("id:extension-action-drafts-next")?;
     app.wait_for_gone("id:extension-action-record-review-1", GONE)?;
     app.wait_for("id:extension-action-drafts-prev")?;
-    app.press("id:extension-action-drafts-prev")?;
+    app.press_ready("id:extension-action-drafts-prev")?;
     app.wait_for("id:extension-action-record-review-3")?;
     app.scroll("text:记录筛选", Points(350.0))?;
     app.press("label:记录类型: 身体")?;
@@ -672,7 +672,7 @@ fn records_provider_calendar_focus_body_and_pinned_drafts_use_native_utilities()
     assert!(!app.screen().matches("text:6789 步")?);
     app.wait_for("text:共 5 条待审核草稿")?;
 
-    app.press("id:extension-action-open-calendar")?;
+    app.press_ready("id:extension-action-open-calendar")?;
     app.wait_for("id:extension-heatmap")?;
     app.wait_for("text:2026-12-01 — 2026-12-05")?;
     app.wait_for("text:所选日期尚未完整同步 Garmin 数据。")?;
@@ -689,23 +689,23 @@ fn records_provider_calendar_focus_body_and_pinned_drafts_use_native_utilities()
     );
     app.set_environment("normal calendar text", |e| e.font_scale = 1.0)?;
     app.set_viewport(Size::new(Points(390.0), Points(844.0)))?;
-    app.press("id:extension-action-calendar-prev")?;
+    app.press_ready("id:extension-action-calendar-prev")?;
     app.wait_for("text:2026-11-01 — 2026-11-30")?;
-    app.press("id:extension-action-calendar-next")?;
+    app.press_ready("id:extension-action-calendar-next")?;
     app.wait_for("text:2026-12-01 — 2026-12-05")?;
-    app.press("id:extension-action-day-2026-12-02")?;
+    app.press_ready("id:extension-action-day-2026-12-02")?;
     app.wait_for("text:记录日期")?;
     app.wait_for("text:此日期没有符合筛选的记录。")?;
     app.wait_for("text:共 5 条待审核草稿")?;
-    app.press("id:extension-action-focus-prev")?;
+    app.press_ready("id:extension-action-focus-prev")?;
     app.wait_for("text:当日符合筛选 2 条 · 全日汇总")?;
     app.wait_for("text:体重 70.5 kg · 有 Garmin 记录")?;
-    app.press("id:extension-action-focus-next")?;
+    app.press_ready("id:extension-action-focus-next")?;
     app.wait_for("text:共 1 条记录")?;
     app.wait_for("text:6789 步")?;
     app.wait_for("text:所选日期的 Garmin 数据已覆盖。")?;
     assert!(network.requests().is_empty(), "{:?}", network.requests());
-    app.press("id:extension-action-sync-garmin")?;
+    app.press_ready("id:extension-action-sync-garmin")?;
     app.wait_for("text:/^正在同步 Garmin/")?;
     let reply = held
         .recv_timeout(GONE)
@@ -714,7 +714,7 @@ fn records_provider_calendar_focus_body_and_pinned_drafts_use_native_utilities()
     reply.send(raw(429, "Too Many Requests"));
     app.wait_for("text:Garmin 请求过于频繁，请稍后重试。")?;
     app.wait_for("重试同步 Garmin")?;
-    app.press("id:extension-action-sync-garmin")?;
+    app.press_ready("id:extension-action-sync-garmin")?;
     app.wait_for("text:所选日期的 Garmin 数据已覆盖。")?;
     app.wait_for("text:8888 步")?;
     let daily_requests: Vec<_> = network
@@ -732,19 +732,19 @@ fn records_provider_calendar_focus_body_and_pinned_drafts_use_native_utilities()
     }
     app.press("label:Back")?;
     app.wait_for("id:extension-heatmap")?;
-    app.press("id:extension-action-day-2026-12-05")?;
+    app.press_ready("id:extension-action-day-2026-12-05")?;
     app.wait_for("Calendar expense")?;
     app.wait_for("text:净支出 CNY 4.50")?;
-    app.press("id:extension-action-all-days")?;
+    app.press_ready("id:extension-action-all-days")?;
     app.wait_for("text:记录筛选")?;
     app.wait_for("id:extension-action-period-30")?;
 
-    app.press("id:extension-action-statement-import")?;
+    app.press_ready("id:extension-action-statement-import")?;
     app.wait_for("text:Import statement")?;
     app.wait_for("Choose statement file")?;
     app.press("label:Back")?;
     app.wait_for("id:extension-action-new-entry")?;
-    app.press("id:extension-action-new-entry")?;
+    app.press_ready("id:extension-action-new-entry")?;
     app.wait_for("label:Message")?;
     assert_eq!(
         db.query_row("SELECT count(*) FROM capture_drafts", [], |r| r

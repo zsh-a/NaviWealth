@@ -887,7 +887,8 @@ fn first_weight_from_today_requires_a_reviewed_conversation_card() -> Result<(),
     let dir = tempfile::tempdir().unwrap();
     let (mut app, _) = start_in(Some(dir.path()), provider.account(), None);
     app.wait_for("id:extension-action-log-weight")?;
-    app.press("id:extension-action-log-weight")?;
+    app.press_ready("id:extension-action-log-weight")?;
+    app.wait_for("label:Message")?;
     assert_eq!(
         app.screen().input_text("label:Message")?,
         Some("My weight today: ")

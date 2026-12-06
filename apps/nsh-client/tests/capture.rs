@@ -150,7 +150,7 @@ fn account_completion_is_local_durable_and_never_posts_before_confirmation() -> 
     app.wait_for("text:饮食")?;
     app.press("text:饮食")?;
     app.wait_for("id:extension-action-record-review-0")?;
-    app.press("id:extension-action-record-review-0")?;
+    app.press_ready("id:extension-action-record-review-0")?;
     app.wait_for("label:Account, Cash")?;
     app.press("Confirm and save")?;
     app.wait_for("Saved 1 record")?;

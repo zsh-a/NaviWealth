@@ -16,7 +16,8 @@ fn kept(storage: &MemoryStorage) -> Value {
 fn todays_goal_line_edits_the_goal() -> Result<(), String> {
     let (mut app, storage) = start(Vec::new(), None);
     app.wait_for("id:extension-action-calorie-goal")?;
-    app.press("id:extension-action-calorie-goal")?;
+    app.press_ready("id:extension-action-calorie-goal")?;
+    app.wait_for("label:Daily calorie goal")?;
     app.type_text("label:Daily calorie goal", "99")?;
     assert!(
         !app.screen().enabled("Save")?,
@@ -62,7 +63,7 @@ fn reviews_budget_line_edits_the_budget() -> Result<(), String> {
         "id:extension-action-open-budget",
         nsh_core::geometry::Points(400.0),
     )?;
-    app.press("id:extension-action-open-budget")?;
+    app.press_ready("id:extension-action-open-budget")?;
     app.wait_for("label:Monthly budget")?;
     app.clear("label:Monthly budget")?;
     app.type_text("label:Monthly budget", "abc")?;

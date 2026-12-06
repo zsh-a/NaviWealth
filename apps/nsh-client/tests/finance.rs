@@ -64,8 +64,8 @@ fn seed_expense(dir: &Path, more: bool) {
 
 fn open_expense(app: &mut Headless) -> Result<(), String> {
     app.wait_for("text:Lunch shop")?;
-    app.press("text:Lunch shop")?;
-    app.press("text:Edit")?;
+    app.press_ready("text:Lunch shop")?;
+    app.press_ready("text:Edit")?;
     app.wait_for("Save transaction")?;
     assert!(!app.shows("Add account"));
     Ok(())
@@ -77,11 +77,12 @@ fn expense_income_and_transfer_share_one_balanced_persistent_journal() -> Result
     seed_expense(dir.path(), true);
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
     app.wait_for("text:Employer")?;
-    app.press("text:Employer")?;
-    app.press("text:Edit")?;
+    app.press_ready("text:Employer")?;
+    app.press_ready("text:Edit")?;
+    app.wait_for("label:Amount")?;
     app.clear("label:Amount")?;
     app.type_text("label:Amount", "100.00")?;
-    app.press("Save transaction")?;
+    app.press_ready("Save transaction")?;
     app.wait_for_gone("Save transaction", GONE)?;
     let entries = stored(dir.path());
     assert_eq!(entries.len(), 3);
@@ -103,10 +104,10 @@ fn expense_income_and_transfer_share_one_balanced_persistent_journal() -> Result
     app.wait_for("text:净支出 CNY 31.50")?;
     app.wait_for("text:Tomato pasta")?;
     app.wait_for("text:Employer")?;
-    app.press("text:交易")?;
+    app.press_ready("text:交易")?;
     app.wait_for_gone("text:Tomato pasta", GONE)?;
     app.wait_for("text:Lunch shop")?;
-    app.press("text:饮食")?;
+    app.press_ready("text:饮食")?;
     app.wait_for("text:Tomato pasta")?;
     app.wait_for_gone("text:Lunch shop", GONE)?;
     drop(app);
@@ -125,14 +126,14 @@ fn invalid_money_does_not_change_saved_record_and_cancel_discards_edits() -> Res
     open_expense(&mut app)?;
     app.clear("label:Amount")?;
     app.type_text("label:Amount", "1.005")?;
-    app.press("Account")?;
+    app.press_ready("Account")?;
     assert!(!app.shows("Add account"));
-    app.press("label:Cash, Asset account · CNY")?;
-    app.press("Save transaction")?;
+    app.press_ready("label:Cash, Asset account · CNY")?;
+    app.press_ready("Save transaction")?;
     assert!(app.shows("Save transaction"));
     assert_eq!(stored(dir.path()), original);
     app.on_dialog(|_| DialogAnswer::Press("Discard".into()));
-    app.press("Cancel")?;
+    app.press_ready("Cancel")?;
     app.wait_for_gone("Save transaction", GONE)?;
     assert_eq!(stored(dir.path()), original);
     Ok(())
@@ -144,38 +145,38 @@ fn edited_date_is_reachable_from_calendar_and_delete_can_be_undone() -> Result<(
     seed_expense(dir.path(), false);
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
     app.wait_for("text:Lunch shop")?;
-    app.press("text:Lunch shop")?;
-    app.press("text:Edit")?;
+    app.press_ready("text:Lunch shop")?;
+    app.press_ready("text:Edit")?;
     let previous = today().plus_days(-1);
-    app.press("Date")?;
-    app.press("Yesterday")?;
-    app.press("text:/^Choose /")?;
+    app.press_ready("Date")?;
+    app.press_ready("Yesterday")?;
+    app.press_ready("text:/^Choose /")?;
     app.clear("label:Amount")?;
     app.type_text("label:Amount", "42.25")?;
-    app.press("Save transaction")?;
+    app.press_ready("Save transaction")?;
     app.wait_for_gone("Save transaction", GONE)?;
     assert!(!app.shows("text:Lunch shop"));
     assert_eq!(stored(dir.path())[0].at.date(), previous.0);
     app.press("label:Records")?;
     app.wait_for("text:Lunch shop")?;
     app.wait_for("text:记录日历")?;
-    app.press("text:记录日历")?;
+    app.press_ready("text:记录日历")?;
     if previous.0.month() != today().0.month() {
-        app.press("id:extension-action-calendar-prev")?;
+        app.press_ready("id:extension-action-calendar-prev")?;
     }
     app.wait_for(&format!("id:extension-action-day-{previous}"))?;
-    app.press(&format!("id:extension-action-day-{previous}"))?;
+    app.press_ready(&format!("id:extension-action-day-{previous}"))?;
     app.wait_for("text:全部日期")?;
-    app.press("text:Lunch shop")?;
+    app.press_ready("text:Lunch shop")?;
     app.wait_for("id:extension-action-record-open")?;
-    app.press("id:extension-action-record-open")?;
+    app.press_ready("id:extension-action-record-open")?;
     app.wait_for("text:Details")?;
     assert!(!app.shows("label:Amount"));
     app.on_dialog(|_| DialogAnswer::Press("Delete transaction".into()));
-    app.press("Delete transaction")?;
+    app.press_ready("Delete transaction")?;
     app.wait_for("Undo")?;
     assert!(stored(dir.path()).is_empty());
-    app.press("Undo")?;
+    app.press_ready("Undo")?;
     app.wait_for("text:Lunch shop")?;
     assert_eq!(stored(dir.path()).len(), 1);
     Ok(())
@@ -188,8 +189,9 @@ fn delete_is_visible_above_the_keyboard_and_cancel_keeps_unsaved_changes() -> Re
     seed_expense(dir.path(), false);
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
     app.wait_for("text:Lunch shop")?;
-    app.press("text:Lunch shop")?;
-    app.press("text:Edit")?;
+    app.press_ready("text:Lunch shop")?;
+    app.press_ready("text:Edit")?;
+    app.wait_for("label:Amount")?;
     app.set_viewport(Size::new(Points(360.0), Points(640.0)))?;
     app.set_environment("large text with keyboard", |env| {
         env.font_scale = 1.3;
@@ -215,12 +217,12 @@ fn delete_is_visible_above_the_keyboard_and_cancel_keeps_unsaved_changes() -> Re
         assert!(!summary.contains("42.25"));
         DialogAnswer::Press("Cancel".into())
     });
-    app.press("id:task-header >> label:Delete transaction")?;
+    app.press_ready("id:task-header >> label:Delete transaction")?;
     assert_eq!(stored(dir.path())[0].postings[0].amount.abs(), 3150);
     app.set_environment("keyboard dismissed", |env| {
         env.keyboard_height = Points(0.0)
     })?;
-    app.press("Save transaction")?;
+    app.press_ready("Save transaction")?;
     app.wait_for_gone("Save transaction", GONE)?;
     assert_eq!(stored(dir.path())[0].postings[0].amount.abs(), 4225);
     Ok(())
@@ -235,23 +237,23 @@ fn failed_delete_and_failed_undo_can_retry_without_partial_postings() -> Result<
     let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
     db.execute_batch("CREATE TRIGGER reject_delete BEFORE DELETE ON finance_postings WHEN OLD.position=1 BEGIN SELECT RAISE(ABORT,'full disk'); END;").unwrap();
     app.wait_for("text:Lunch shop")?;
-    app.press("text:Lunch shop")?;
-    app.press("text:Edit")?;
+    app.press_ready("text:Lunch shop")?;
+    app.press_ready("text:Edit")?;
     app.on_dialog(|_| DialogAnswer::Press("Delete transaction".into()));
-    app.press("id:task-header >> label:Delete transaction")?;
+    app.press_ready("id:task-header >> label:Delete transaction")?;
     app.wait_for("Could not delete this record. Please try again.")?;
     assert_eq!(stored(dir.path()), original);
     assert!(app.shows("Save transaction"));
     db.execute_batch("DROP TRIGGER reject_delete").unwrap();
-    app.press("id:task-header >> label:Delete transaction")?;
+    app.press_ready("id:task-header >> label:Delete transaction")?;
     app.wait_for("Transaction deleted")?;
     assert!(stored(dir.path()).is_empty());
     db.execute_batch("CREATE TRIGGER reject_restore BEFORE INSERT ON finance_postings WHEN NEW.position=1 BEGIN SELECT RAISE(ABORT,'full disk'); END;").unwrap();
-    app.press("Undo")?;
+    app.press_ready("Undo")?;
     app.wait_for("Could not restore this record. Tap Try again to retry.")?;
     assert!(stored(dir.path()).is_empty());
     db.execute_batch("DROP TRIGGER reject_restore").unwrap();
-    app.press("Try again")?;
+    app.press_ready("Try again")?;
     app.wait_for("text:Lunch shop")?;
     assert_eq!(stored(dir.path()), original);
     Ok(())
@@ -264,15 +266,15 @@ fn undo_refuses_to_overwrite_a_newer_transaction_with_the_same_identity() -> Res
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
     let mut newer = stored(dir.path())[0].clone();
     app.wait_for("text:Lunch shop")?;
-    app.press("text:Lunch shop")?;
-    app.press("text:Edit")?;
+    app.press_ready("text:Lunch shop")?;
+    app.press_ready("text:Edit")?;
     app.on_dialog(|_| DialogAnswer::Press("Delete transaction".into()));
-    app.press("id:task-header >> label:Delete transaction")?;
+    app.press_ready("id:task-header >> label:Delete transaction")?;
     app.wait_for("Transaction deleted")?;
     newer.note = "Newer evidence".into();
     let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
     repository::save(&db, &newer).unwrap();
-    app.press("Undo")?;
+    app.press_ready("Undo")?;
     app.wait_for("This record or its account changed. Undo cannot overwrite newer data.")?;
     assert_eq!(stored(dir.path()), [newer]);
     Ok(())
@@ -308,13 +310,13 @@ fn failed_save_keeps_editor_open_and_retry_writes_exactly_once() -> Result<(), S
     open_expense(&mut app)?;
     app.clear("label:Amount")?;
     app.type_text("label:Amount", "12.34")?;
-    app.press("Save transaction")?;
+    app.press_ready("Save transaction")?;
     app.wait_for("Could not save changes. Check device storage and try again.")?;
     assert!(app.shows("Save transaction"));
     assert_eq!(stored(dir.path()), original);
     db.execute_batch("DROP TRIGGER reject_second_posting;")
         .unwrap();
-    app.press("Save transaction")?;
+    app.press_ready("Save transaction")?;
     app.wait_for_gone("Save transaction", GONE)?;
     let entries = stored(dir.path());
     assert_eq!(entries.len(), 1);

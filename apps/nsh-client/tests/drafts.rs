@@ -27,7 +27,7 @@ fn leaving_while_reading_keeps_a_draft_to_confirm_later() -> Result<(), String> 
     app.press("label:Records")?;
     app.wait_for("id:extension-action-record-review-0")?;
     assert_eq!(model.requests().len(), 1);
-    app.press("id:extension-action-record-review-0")?;
+    app.press_ready("id:extension-action-record-review-0")?;
     wait_card(&mut app)?;
     app.wait_for("text:White rice")?;
     app.press("text:Confirm and save")?;

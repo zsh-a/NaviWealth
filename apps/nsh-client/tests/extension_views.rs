@@ -88,7 +88,7 @@ fn review_composition_preview_is_inert_and_live_contributions_own_their_actions(
     app.press(grant)?;
     app.press("Open extension page")?;
     app.wait_for("text:Contribution 2026-11-01 — 2026-11-30 · 0")?;
-    app.press("id:extension-action-increment")?;
+    app.press_ready("id:extension-action-increment")?;
     app.wait_for("text:Contribution 2026-11-01 — 2026-11-30 · 1")?;
     let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
     let stored: String = db
@@ -155,7 +155,7 @@ fn today_composition_preview_is_inert_and_live_child_keeps_own_storage() -> Resu
     app.press(grant)?;
     app.press("Open extension page")?;
     app.wait_for("text:Today contribution 0")?;
-    app.press("id:extension-action-increment")?;
+    app.press_ready("id:extension-action-increment")?;
     app.wait_for("text:Today contribution 1")?;
     let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
     let stored: String = db

@@ -23,7 +23,7 @@ fn editing_a_debt_account_keeps_its_purpose_family_and_requires_a_name() -> Resu
     app.wait_for("text:Card")?;
     app.press("text:Card")?;
     app.wait_for("id:extension-action-account-check-balance")?;
-    app.press("id:extension-action-account-check-balance")?;
+    app.press_ready("id:extension-action-account-check-balance")?;
     app.wait_for("label:Actual debt")?;
     app.press("Cancel")?;
     app.wait_for_gone("task-sheet", GONE)?;
@@ -43,7 +43,7 @@ fn editing_a_debt_account_keeps_its_purpose_family_and_requires_a_name() -> Resu
     assert!(check.size.height.0 >= 44.0 && record.size.height.0 >= 44.0);
     app.set_environment("default text", |e| e.font_scale = 1.0)?;
     app.wait_for("id:extension-action-account-edit-account")?;
-    app.press("id:extension-action-account-edit-account")?;
+    app.press_ready("id:extension-action-account-edit-account")?;
     app.wait_for("label:Account name")?;
     assert!(!app.screen().enabled("Save changes")?);
     assert!(app.screen().enabled("Deactivate account")?);
@@ -85,7 +85,7 @@ fn first_spending_can_be_preceded_by_an_explicit_zero_opening() -> Result<(), St
     app.wait_for("text:Checking")?;
     app.press("text:Checking")?;
     app.wait_for("id:extension-action-account-check-balance")?;
-    app.press("id:extension-action-account-backfill-opening")?;
+    app.press_ready("id:extension-action-account-backfill-opening")?;
     app.wait_for("label:Actual balance")?;
     app.press("label:/^Date, /")?;
     assert!(!app.screen().enabled("task-sheet >> Today")?);
@@ -119,7 +119,7 @@ fn existing_unclassified_account_can_set_its_purpose_without_renaming() -> Resul
     app.press("text:Metro")?;
     app.wait_for("text:资产账户 · CNY")?;
     app.wait_for("id:extension-action-account-edit-account")?;
-    app.press("id:extension-action-account-edit-account")?;
+    app.press_ready("id:extension-action-account-edit-account")?;
     app.wait_for("label:Account name")?;
     app.press("label:Account type, Asset account")?;
     app.wait_for("task-sheet >> Digital wallet")?;

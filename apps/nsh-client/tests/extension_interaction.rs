@@ -45,7 +45,7 @@ fn buttons_in_sample_previews_are_inert_and_live_actions_update_their_view() -> 
     app.press("text:Action fixture")?;
     app.wait_for("text:Action count 0")?;
     assert!(app.screen().enabled("id:extension-action-add")?);
-    app.press("id:extension-action-add")?;
+    app.press_ready("id:extension-action-add")?;
     app.wait_for("text:Action count 2")?;
     let stored: String = db
         .query_row(

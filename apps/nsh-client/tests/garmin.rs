@@ -77,7 +77,7 @@ fn a_garmin_key_connects_in_its_region_and_brings_todays_numbers() -> Result<(),
         "id:extension-action-garmin",
         nsh_core::geometry::Points(350.0),
     )?;
-    app.press("id:extension-action-garmin")?;
+    app.press_ready("id:extension-action-garmin")?;
     app.wait_for("text:44 bpm")?;
     app.wait_for("text:75 ms")?;
     app.wait_for("text:13,794")?;
