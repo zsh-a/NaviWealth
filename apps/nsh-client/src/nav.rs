@@ -79,6 +79,9 @@ pub enum Route {
     /// day view does not replace the owner's selected Records provider.
     #[cfg(feature = "extensions")]
     ReviewRecordsDay(Day),
+    /// Exact-day native note editor opened by a Review extension.
+    #[cfg(feature = "extensions")]
+    ReviewNoteDay(Day),
     /// An own financial account.
     Account(String),
     AccountCheck(String),

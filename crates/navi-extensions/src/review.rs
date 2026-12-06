@@ -66,6 +66,8 @@ pub struct ReviewSpec {
     pub event_details: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub event_associations: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub reading_details: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -255,6 +257,91 @@ pub enum ReviewSleepAssociation {
         logged_days: u32,
         other_days: u32,
     },
+}
+
+/// The largest legal Reading page is under the usual 64 KiB query bound:
+/// a conservative 16 maximal fact rows plus model label/header encode in
+/// 61,255 bytes (four-byte Unicode, bounded non-control display strings).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReviewReadingDetail {
+    pub selection: ReviewSelection,
+    pub current: ReviewSpan,
+    pub previous: ReviewSpan,
+    pub previous_full: ReviewSpan,
+    pub status: ReviewReadingStatus,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "status", rename_all = "kebab-case", deny_unknown_fields)]
+pub enum ReviewReadingStatus {
+    Empty,
+    InProgress,
+    Preparing,
+    Idle,
+    Running,
+    Failed {
+        title: String,
+        detail: String,
+        code: String,
+        setup: bool,
+    },
+    Done {
+        by: String,
+        page: Page<ReviewReadingRow>,
+    },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ReviewReadingTextRole {
+    Body,
+    Highlight,
+    Note,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ReviewReadingFollowUp {
+    Highlight,
+    Question,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "kebab-case", deny_unknown_fields)]
+pub enum ReviewReadingRow {
+    Text {
+        role: ReviewReadingTextRole,
+        text: String,
+    },
+    Fact {
+        id: String,
+        label: String,
+        value: String,
+    },
+    FollowUp {
+        kind: ReviewReadingFollowUp,
+        index: u8,
+        question: String,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "kebab-case", deny_unknown_fields)]
+pub enum ReviewReadingTarget {
+    Generate,
+    Stop,
+    Fact {
+        id: String,
+    },
+    FollowUp {
+        kind: ReviewReadingFollowUp,
+        index: u8,
+    },
+    Ask {
+        question: String,
+    },
+    ModelSettings,
 }
 
 /// Body detail fits the ordinary 64 KiB query-result bound. Even a
@@ -603,6 +690,9 @@ impl ReviewSpec {
         if self.event_associations {
             self.check_event_associations()?;
         }
+        if self.reading_details {
+            self.check_reading_details()?;
+        }
         Ok(())
     }
 
@@ -639,6 +729,21 @@ impl ReviewSpec {
             return Err(
                 "Review event associations require explicit declaration and Health section".into(),
             );
+        }
+        Ok(())
+    }
+
+    pub fn check_reading_details(&self) -> Result<(), String> {
+        if !self.reading_details
+            || ![
+                ReviewSection::Finance,
+                ReviewSection::Health,
+                ReviewSection::Events,
+            ]
+            .into_iter()
+            .all(|section| self.sections.contains(&section))
+        {
+            return Err("Review reading details require explicit declaration and Finance, Health and Events sections".into());
         }
         Ok(())
     }
@@ -1656,6 +1761,124 @@ impl ReviewEventDetail {
     }
 }
 
+/// A nonblank note prefix selects the native note workflow. A bare prefix
+/// is still an ordinary question, exactly as in the native Reading page.
+pub fn review_note_text(question: &str) -> Option<&str> {
+    ["记一下：", "记一下:", "记下：", "Note:", "note:"]
+        .iter()
+        .find_map(|prefix| question.trim().strip_prefix(prefix))
+        .map(str::trim)
+        .filter(|note| !note.is_empty())
+}
+
+fn reading_text(text: &str, max: usize) -> bool {
+    text.chars().count() <= max
+        && !text
+            .chars()
+            .any(|c| c.is_control() && !matches!(c, '\r' | '\n' | '\t'))
+}
+
+fn reading_fact_id(id: &str) -> bool {
+    !id.is_empty() && id.chars().count() <= 128 && !id.chars().any(char::is_control)
+}
+
+impl ReviewReadingDetail {
+    pub fn check(&self, manifest: &Manifest, today: &str) -> Result<(), String> {
+        let spec = manifest
+            .inputs
+            .review
+            .as_ref()
+            .ok_or("missing Review input spec")?;
+        spec.check_reading_details()?;
+        spec.check_selection(&self.selection)?;
+        check_spans(
+            self.selection,
+            &self.current,
+            &self.previous,
+            &self.previous_full,
+            civil(today).ok_or("invalid Review origin day")?,
+        )?;
+        match &self.status {
+            ReviewReadingStatus::Failed {
+                title,
+                detail,
+                code,
+                ..
+            } => {
+                if !reading_text(title, 160)
+                    || !reading_text(detail, 800)
+                    || !reading_text(code, 80)
+                {
+                    return Err(
+                        "Review reading failure text exceeds bounded display contract".into(),
+                    );
+                }
+            }
+            ReviewReadingStatus::Done { by, page } => {
+                if !reading_text(by, 200) {
+                    return Err("invalid Review reading model label".into());
+                }
+                page.check()?;
+                let mut follow_ups = std::collections::HashSet::new();
+                for row in &page.items {
+                    let valid = match row {
+                        ReviewReadingRow::Text { text, .. } => {
+                            !text.is_empty() && reading_text(text, 160)
+                        }
+                        ReviewReadingRow::Fact { id, label, value } => {
+                            reading_fact_id(id)
+                                && reading_text(label, 400)
+                                && reading_text(value, 400)
+                        }
+                        ReviewReadingRow::FollowUp {
+                            kind,
+                            index,
+                            question,
+                        } => {
+                            *index < 3
+                                && reading_text(question, 400)
+                                && !question.trim().is_empty()
+                                && follow_ups.insert((*kind, *index))
+                        }
+                    };
+                    if !valid {
+                        return Err("invalid Review reading row".into());
+                    }
+                }
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+}
+
+impl ReviewReadingTarget {
+    pub(crate) fn check(&self, spec: &ReviewSpec) -> Result<(), String> {
+        spec.check_reading_details()?;
+        match self {
+            Self::Fact { id } if !reading_fact_id(id) => {
+                Err("invalid Review reading fact identity".into())
+            }
+            Self::FollowUp { index, .. } if *index >= 3 => {
+                Err("invalid Review reading follow-up index".into())
+            }
+            Self::Ask { question } => {
+                if question.is_empty()
+                    || question.trim() != question
+                    || !reading_text(question, 400)
+                {
+                    return Err("Review question must be trimmed nonempty bounded text".into());
+                }
+                if review_note_text(question).is_some() {
+                    spec.check_area(ReviewArea::Notes)?;
+                }
+                Ok(())
+            }
+            _ => Ok(()),
+        }
+    }
+}
+
 impl ReviewNotes {
     fn check(&self, from: Date, to: Date) -> Result<(), String> {
         if self.items.len() > span_days(from, to) as usize {
@@ -1867,6 +2090,335 @@ pub(crate) mod tests {
                     &inputs,
                     Slot::ExtensionPage
                 )
+                .is_err()
+        );
+    }
+
+    fn reading_manifest() -> Manifest {
+        let mut manifest = manifest();
+        manifest.inputs.review.as_mut().unwrap().reading_details = true;
+        manifest
+    }
+
+    fn reading_detail(status: ReviewReadingStatus) -> ReviewReadingDetail {
+        let summary = summary();
+        ReviewReadingDetail {
+            selection: summary.selection,
+            current: summary.current,
+            previous: summary.previous,
+            previous_full: summary.previous_full,
+            status,
+        }
+    }
+
+    #[test]
+    fn reading_status_and_rows_are_bounded_and_exact() {
+        let manifest = reading_manifest();
+        let detail = reading_detail(ReviewReadingStatus::Done {
+            by: "Model".into(),
+            page: Page {
+                offset: 0,
+                limit: 16,
+                total: 4,
+                items: vec![
+                    ReviewReadingRow::Text {
+                        role: ReviewReadingTextRole::Body,
+                        text: "A review\n".into(),
+                    },
+                    ReviewReadingRow::Fact {
+                        id: "ext:tracker.event-count".into(),
+                        label: "A count".into(),
+                        value: "2 days".into(),
+                    },
+                    ReviewReadingRow::Text {
+                        role: ReviewReadingTextRole::Note,
+                        text: " ".into(),
+                    },
+                    ReviewReadingRow::FollowUp {
+                        kind: ReviewReadingFollowUp::Question,
+                        index: 2,
+                        question: "What changed?".into(),
+                    },
+                ],
+            },
+        });
+        assert!(detail.check(&manifest, "2026-12-05").is_ok());
+        let wire = serde_json::to_value(&detail).unwrap();
+        for (pointer, bad) in [
+            ("/status/by", json!("界".repeat(201))),
+            ("/status/page/total", json!(5)),
+            ("/status/page/items/0/text", json!("")),
+            ("/status/page/items/0/text", json!("界".repeat(161))),
+            ("/status/page/items/1/id", json!("")),
+            ("/status/page/items/1/id", json!("a".repeat(129))),
+            ("/status/page/items/1/id", json!("a\n")),
+            ("/status/page/items/1/label", json!("界".repeat(401))),
+            ("/status/page/items/1/value", json!("bad\0control")),
+            ("/status/page/items/3/index", json!(3)),
+            ("/status/page/items/3/question", json!(" ")),
+            ("/previous/to", json!("2026-11-06")),
+        ] {
+            let mut changed = wire.clone();
+            *changed.pointer_mut(pointer).unwrap() = bad;
+            assert!(
+                serde_json::from_value::<ReviewReadingDetail>(changed)
+                    .unwrap()
+                    .check(&manifest, "2026-12-05")
+                    .is_err(),
+                "{pointer}"
+            );
+        }
+        for status in [
+            ReviewReadingStatus::Idle,
+            ReviewReadingStatus::Running,
+            ReviewReadingStatus::Preparing,
+            ReviewReadingStatus::Empty,
+            ReviewReadingStatus::InProgress,
+        ] {
+            assert!(
+                reading_detail(status)
+                    .check(&manifest, "2026-12-05")
+                    .is_ok()
+            );
+        }
+        assert!(
+            reading_detail(ReviewReadingStatus::Failed {
+                title: "Unavailable".into(),
+                detail: "Reason\nTry again".into(),
+                code: "MODEL-NONE".into(),
+                setup: true
+            })
+            .check(&manifest, "2026-12-05")
+            .is_ok()
+        );
+        assert!(
+            reading_detail(ReviewReadingStatus::Failed {
+                title: "Unavailable".into(),
+                detail: "x".repeat(801),
+                code: "MODEL-NONE".into(),
+                setup: true
+            })
+            .check(&manifest, "2026-12-05")
+            .is_err()
+        );
+        let mut duplicate = detail;
+        if let ReviewReadingStatus::Done { page, .. } = &mut duplicate.status {
+            page.items.push(page.items[3].clone());
+            page.total += 1;
+        }
+        assert!(duplicate.check(&manifest, "2026-12-05").is_err());
+    }
+
+    #[test]
+    fn reading_largest_fact_page_stays_under_ordinary_query_cap() {
+        let manifest = reading_manifest();
+        let row = ReviewReadingRow::Fact {
+            id: "🌿".repeat(128),
+            label: "🌿".repeat(400),
+            value: "🌿".repeat(400),
+        };
+        let detail = reading_detail(ReviewReadingStatus::Done {
+            by: "🌿".repeat(200),
+            page: Page {
+                offset: 0,
+                limit: 16,
+                total: 16,
+                items: vec![row; 16],
+            },
+        });
+        assert!(detail.check(&manifest, "2026-12-05").is_ok());
+        let value = serde_json::to_value(detail).unwrap();
+        assert!(serde_json::to_vec(&value).unwrap().len() <= 64 * 1024);
+        let event = Interaction::QueryResult {
+            id: "read".into(),
+            query: QueryKind::ReviewReading,
+            value,
+        };
+        let inputs = Inputs {
+            today: "2026-12-05".into(),
+            scope: Scope::Page,
+            ..Default::default()
+        };
+        event
+            .check(
+                &manifest,
+                &[Permission::ReadReview],
+                &inputs,
+                Slot::ExtensionPage,
+            )
+            .unwrap();
+    }
+
+    #[test]
+    fn reading_and_notes_require_owner_actions_exact_grants_and_period() {
+        let ordinary = manifest();
+        let manifest = reading_manifest();
+        let grants = [Permission::ReadReview];
+        let selection = summary().selection;
+        let inputs = Inputs {
+            today: "2026-12-05".into(),
+            scope: Scope::Tab {
+                tab: PageTab::Review,
+            },
+            ..Default::default()
+        };
+        let query = Effect::Query {
+            id: "read".into(),
+            query: Query::ReviewReading {
+                selection,
+                page: PageRequest {
+                    offset: 0,
+                    limit: 16,
+                },
+            },
+        };
+        assert!(
+            query
+                .check_context(&manifest, &grants, &inputs, None)
+                .is_ok()
+        );
+        assert!(
+            query
+                .check_context(&ordinary, &grants, &inputs, None)
+                .is_err()
+        );
+        assert!(query.check_context(&manifest, &[], &inputs, None).is_err());
+        let mut missing_health = manifest.clone();
+        missing_health
+            .inputs
+            .review
+            .as_mut()
+            .unwrap()
+            .sections
+            .retain(|section| *section != ReviewSection::Health);
+        assert!(missing_health.check().is_err());
+        let action = Interaction::Action {
+            id: "open".into(),
+            payload: None,
+        };
+        let command = |target| Effect::Command {
+            command: Command::ReviewReading { selection, target },
+        };
+        for target in [
+            ReviewReadingTarget::Generate,
+            ReviewReadingTarget::Stop,
+            ReviewReadingTarget::Fact {
+                id: "native.fact".into(),
+            },
+            ReviewReadingTarget::FollowUp {
+                kind: ReviewReadingFollowUp::Highlight,
+                index: 0,
+            },
+            ReviewReadingTarget::Ask {
+                question: "What changed?".into(),
+            },
+            ReviewReadingTarget::ModelSettings,
+        ] {
+            let effect = command(target);
+            assert!(
+                effect
+                    .check_context(&manifest, &grants, &inputs, Some(&action))
+                    .is_ok()
+            );
+            assert!(
+                effect
+                    .check_context(&ordinary, &grants, &inputs, Some(&action))
+                    .is_err()
+            );
+            assert!(
+                effect
+                    .check_context(&manifest, &grants, &inputs, None)
+                    .is_err()
+            );
+            assert!(
+                effect
+                    .check_context(&manifest, &[], &inputs, Some(&action))
+                    .is_err()
+            );
+            let wrong = Inputs {
+                scope: Scope::Tab {
+                    tab: PageTab::Assets,
+                },
+                ..inputs.clone()
+            };
+            assert!(
+                effect
+                    .check_context(&manifest, &grants, &wrong, Some(&action))
+                    .is_err()
+            );
+        }
+        for question in ["", " ask", "ask ", "x\0y", &"界".repeat(401)] {
+            assert!(
+                command(ReviewReadingTarget::Ask {
+                    question: question.into()
+                })
+                .check_context(&manifest, &grants, &inputs, Some(&action))
+                .is_err()
+            );
+        }
+        let mut no_notes = manifest.clone();
+        no_notes
+            .inputs
+            .review
+            .as_mut()
+            .unwrap()
+            .sections
+            .retain(|section| *section != ReviewSection::Notes);
+        assert!(no_notes.check().is_ok());
+        for prefix in ["记一下：", "记一下:", "记下：", "Note:", "note:"] {
+            let question = format!("{prefix} hello");
+            assert_eq!(review_note_text(&question), Some("hello"));
+            let note = command(ReviewReadingTarget::Ask { question });
+            assert!(
+                note.check_context(&manifest, &grants, &inputs, Some(&action))
+                    .is_ok()
+            );
+            assert!(
+                note.check_context(&no_notes, &grants, &inputs, Some(&action))
+                    .is_err()
+            );
+            assert!(review_note_text(prefix).is_none());
+            let ordinary_question = command(ReviewReadingTarget::Ask {
+                question: prefix.into(),
+            });
+            assert!(
+                ordinary_question
+                    .check_context(&no_notes, &grants, &inputs, Some(&action))
+                    .is_ok()
+            );
+        }
+        assert!(review_note_text("NOTE: example").is_none());
+        assert!(
+            command(ReviewReadingTarget::Ask {
+                question: "界".repeat(400)
+            })
+            .check_context(&manifest, &grants, &inputs, Some(&action))
+            .is_ok()
+        );
+        let note = |day: &str| Effect::Command {
+            command: Command::OpenReviewNote {
+                selection,
+                day: day.into(),
+            },
+        };
+        assert!(
+            note("2026-12-05")
+                .check_context(&ordinary, &grants, &inputs, Some(&action))
+                .is_ok()
+        );
+        assert!(
+            note("2026-12-05")
+                .check_context(&no_notes, &grants, &inputs, Some(&action))
+                .is_err()
+        );
+        assert!(
+            note("2026-12-06")
+                .check_context(&manifest, &grants, &inputs, Some(&action))
+                .is_err()
+        );
+        assert!(
+            note("2026-12-05")
+                .check_context(&manifest, &grants, &inputs, None)
                 .is_err()
         );
     }

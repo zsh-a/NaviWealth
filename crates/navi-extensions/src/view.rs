@@ -301,7 +301,7 @@ pub enum ControlSpec {
 
 const MAX_CONTROL_INTEGER: i64 = 1_000_000;
 const MAX_CONTROL_OPTIONS: usize = 8;
-const MAX_CONTROL_TEXT: usize = 160;
+const MAX_CONTROL_TEXT: usize = 400;
 
 fn control_key(key: &str) -> bool {
     key.len() <= 40
@@ -1091,7 +1091,12 @@ mod tests {
         node["spec"]["min"] = json!("2026-02-30");
         assert!(invalid(node));
         let mut node = controls[4].clone();
-        node["spec"]["max_chars"] = json!(161);
+        node["spec"]["max_chars"] = json!(400);
+        node["value"] = json!("界".repeat(400));
+        assert!(!invalid(node.clone()));
+        node["value"] = json!("界".repeat(401));
+        assert!(invalid(node.clone()));
+        node["spec"]["max_chars"] = json!(401);
         assert!(invalid(node));
     }
 

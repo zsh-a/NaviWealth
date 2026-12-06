@@ -100,9 +100,11 @@ pub use review::{
     ReviewFinanceDetail, ReviewFinanceDetailKind, ReviewFinanceDetailStatus, ReviewFinanceRow,
     ReviewFinanceTarget, ReviewFlow, ReviewGarminDetail, ReviewGarminFailure, ReviewGarminSync,
     ReviewHealth, ReviewHealthStats, ReviewNetWorth, ReviewNote, ReviewNotes, ReviewNutrition,
-    ReviewPeriod, ReviewRecovery, ReviewRecoveryCounts, ReviewSection, ReviewSelection,
-    ReviewSleepAssociation, ReviewSpan, ReviewSpec, ReviewSummary, ReviewSyncProgress,
-    ReviewWeightPoint, ReviewWeightReading, ReviewWeightTrend,
+    ReviewPeriod, ReviewReadingDetail, ReviewReadingFollowUp, ReviewReadingRow,
+    ReviewReadingStatus, ReviewReadingTarget, ReviewReadingTextRole, ReviewRecovery,
+    ReviewRecoveryCounts, ReviewSection, ReviewSelection, ReviewSleepAssociation, ReviewSpan,
+    ReviewSpec, ReviewSummary, ReviewSyncProgress, ReviewWeightPoint, ReviewWeightReading,
+    ReviewWeightTrend, review_note_text,
 };
 pub use service::{
     MAX_SERVICE_FIELDS, MAX_SERVICE_OBJECT_BYTES, MAX_SERVICE_SAMPLES, MAX_SERVICES, ServiceCall,

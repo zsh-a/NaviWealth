@@ -1045,7 +1045,19 @@ fn dispatch(id: &str) {
                                 failure = Some("effect-failed");
                                 break;
                             }
-                            match effects::command(&work.id, &command, database.as_deref()) {
+                            // Native confirmation can finish after this command-only
+                            // invocation has settled. Keep the visible action owner
+                            // and exact installed grant revision, not the old ticket.
+                            let owner_action = work.action.clone().expect("checked owner action");
+                            let owner_id = work.id.clone();
+                            let owner_revision = work.lifecycle;
+                            let active = move || {
+                                owner_action.active()
+                                    && revision(&owner_id) == owner_revision
+                                    && get(&owner_id).is_some_and(|ext| ext.enabled && ext.ready)
+                            };
+                            match effects::command(&work.id, &command, database.as_deref(), active)
+                            {
                                 Ok(effects::CommandOutcome::PrivateChanged) => {
                                     // A committed private transaction invalidates every view of
                                     // the old database, including the action's own view. Keep
@@ -1484,6 +1496,73 @@ pub fn facts_for_period(from: Day, to: Day) -> Vec<(String, String, Fact)> {
     request_slot(Slot::ReviewSections, scope.clone(), None);
     facts_for(Some(&scope))
 }
+
+/// Review-reading snapshots track only fact providers' work, including
+/// whether each accepted request has settled. Tracking the whole activity
+/// counter as a value would invalidate the reading's own invocation forever.
+#[derive(Clone, PartialEq)]
+pub(crate) struct ReadingFactState {
+    provider: String,
+    revision: (u64, u64),
+    ready: bool,
+    check_failed: bool,
+    work: Vec<ReadingFactWork>,
+}
+
+#[derive(Clone, PartialEq)]
+struct ReadingFactWork {
+    slot: Slot,
+    request: Option<ReadingFactRequest>,
+}
+
+#[derive(Clone, PartialEq)]
+struct ReadingFactRequest {
+    scope: Scope,
+    ticket: u64,
+    pending: bool,
+}
+
+pub(crate) fn reading_fact_state() -> Vec<ReadingFactState> {
+    global::<QueueState>().with(|_| ());
+    global::<super::Activity>().with(|_| ());
+    let mut providers = installed();
+    providers.sort_by(|a, b| a.manifest().id.cmp(&b.manifest().id));
+    QUEUE.with(|q| {
+        let q = q.borrow();
+        providers
+            .iter()
+            .filter(|ext| ext.enabled && ext.granted.contains(&Permission::PublishFacts))
+            .map(|ext| {
+                let id = &ext.manifest().id;
+                let work = [Slot::TodayCards, Slot::ReviewSections]
+                    .into_iter()
+                    .filter(|slot| ext.manifest().slots.contains(slot))
+                    .map(|slot| {
+                        let request =
+                            q.latest
+                                .get(&(id.clone(), slot))
+                                .map(|work| ReadingFactRequest {
+                                    scope: work.key.inputs.scope.clone(),
+                                    ticket: work.ticket,
+                                    pending: q.running.get(id) == Some(&work.ticket)
+                                        || q.pending
+                                            .iter()
+                                            .any(|queued| queued.ticket == work.ticket),
+                                });
+                        ReadingFactWork { slot, request }
+                    })
+                    .collect();
+                ReadingFactState {
+                    provider: id.clone(),
+                    revision: revision(id),
+                    ready: ext.ready,
+                    check_failed: ext.check_failed,
+                    work,
+                }
+            })
+            .collect()
+    })
+}
 /// A reading waits until each granted provider has settled for the selected
 /// range; a successful empty result and a failed provider both settle.
 pub fn review_pending(from: Day, to: Day) -> bool {
@@ -1498,14 +1577,16 @@ pub fn review_pending(from: Day, to: Day) -> bool {
         .into_iter()
         .filter(|ext| ext.enabled && ext.granted.contains(&Permission::PublishFacts))
         .any(|ext| {
+            // Record-only publishers also contribute native event facts.
+            // Do not consent to a partial set before their activation settles.
+            if !ext.ready {
+                return !ext.check_failed;
+            }
             let id = &ext.manifest().id;
             [Slot::TodayCards, Slot::ReviewSections]
                 .into_iter()
                 .filter(|slot| ext.manifest().slots.contains(slot))
                 .any(|slot| {
-                    if !ext.ready {
-                        return true;
-                    }
                     if pairs::snapshot(
                         ext.manifest(),
                         if slot == Slot::TodayCards {
@@ -1588,6 +1669,34 @@ mod tests {
     use nsh_engine::{EngineConfig, Root};
     use nsh_testing::Headless;
     use std::rc::Rc;
+
+    #[component]
+    fn ReadingFactActivationProbe() -> impl IntoElement {
+        super::super::db::open().unwrap();
+        reset();
+        let package = Package::parse(br#"{"manifest":{"id":"event-facts","name":"Event facts","version":"1","api":"2","slots":[],"permissions":["write-events","publish-facts"],"record_kinds":[{"id":"walk","name":"Walk","value":{"type":"occurrence"}}]},"script":""}"#).unwrap();
+        super::super::registry().set(super::super::Registry(vec![super::super::Extension {
+            granted: package.manifest.permissions.clone(),
+            package: Rc::new(package),
+            enabled: true,
+            ready: false,
+            check_failed: false,
+        }]));
+        let today = clock::today();
+        let pending = reading_fact_state();
+        assert!(review_pending(today.plus_days(-6), today));
+        super::super::registry().update(|r| r.0[0].ready = true);
+        assert!(pending != reading_fact_state());
+        assert!(!review_pending(today.plus_days(-6), today));
+        text("Event fact activation settles")
+    }
+
+    #[test]
+    fn reading_waits_for_record_only_fact_provider_and_tracks_its_readiness() {
+        let mut app =
+            Headless::start(EngineConfig::new(Root::of::<ReadingFactActivationProbe>())).unwrap();
+        app.wait_for("Event fact activation settles").unwrap();
+    }
 
     #[component]
     fn GuardProbe() -> impl IntoElement {

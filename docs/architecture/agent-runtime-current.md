@@ -665,7 +665,8 @@ No node has executable callbacks, markup, links, arbitrary colors or native
 element code. A button carries a stable action ID handled by the kernel. Settings and extension pages additionally accept a
 `control` node with a unique bounded key, label, primitive current
 value and typed specification: chips with one to eight choices, an integer
-stepper, toggle, civil date with minimum/maximum, or bounded single-line text.
+stepper, toggle, civil date with minimum/maximum, or bounded single-line text
+(up to 400 characters).
 Sample and install previews are read-only. A live owner action verifies the
 current mount, accepted invocation ticket, exact descriptor, allowed value
 and unchanged bound key. `binding: "storage"` (default) writes only the
@@ -915,8 +916,25 @@ native authoring flow from the remaining planned runtime contributions.
   per accepted output, and cannot occur in ReviewSections. Native rendering
   owns the child scope, accepted tickets and action lifetimes; the parent
   script never receives child output and sample previews never run providers.
-  Schema 43 records the body detail contract; increasing Review history,
-  adding sections or enabling either detail flag requires a fresh grant.
+  Notes in the selected summary retain the full original 280-character
+  line per day. `open-review-note` validates Notes access, the exact
+  selection and civil date before opening the native single-day editor.
+  The explicit `reading_details:true` flag requires Finance, Health and
+  Events and enables `review-reading` query: selection and page request,
+  exact current/comparable/full-prior spans, typed generation status and a
+  complete paged projection of fact-filled text, cited values and indexed
+  questions. It uses the ordinary 64 KiB result and 1–16 row page limits.
+  The native snapshot tracks reading status and settled published-fact
+  work identity, not arbitrary activity; the passive query never sends to
+  a model. `review-reading` commands are direct current owner actions:
+  generate (native destination consent and current facts), stop, fact,
+  follow-up, ask and model-settings. Fact and follow-up targets are
+  validated against the actual saved reading. Ask opens a new unsent
+  exact-period conversation or, for a nonblank note prefix, native explicit
+  note confirmation at the last elapsed date with Notes access. Native
+  confirmation checks the owner scope and revision again before sending or
+  saving. Schema 45 records the reading detail contract; increasing Review
+  history, adding sections or enabling a detail flag requires a fresh grant.
 - **Read-only public source tasks.** Declare up to four `source_tasks`
   with the default-off `source-tasks` permission. The current source
   `public-search` uses the already configured owner-owned Brave Search key
@@ -1022,7 +1040,12 @@ range. Insufficient observations do not produce a change fact.
 only supplied fact ids and may not contain any digit, otherwise it is rejected
 with a code (`READING-NUMBER`, `READING-FACT`, `READING-SHAPE`). Readings are
 kept per period with the facts they cited (`review_readings`, created on first
-use); there is no rule-written fallback. Highlights and questions prefill the
+use); there is no rule-written fallback. The native page and extension
+provider share the same generation, cancellation, persisted reading and
+fact calculation workflows. Every extension-originating generation requires
+native confirmation of the actual configured destination and freshly
+validated selected facts; the reading projection contains no raw model
+response or calculation lines. Highlights and questions prefill the
 conversation composer with the selected inclusive calendar dates, elapsed comparison dates and spending currency. An existing
 unsent message, attachment or edit target stays in its original conversation;
 a different question opens a separately persisted draft. Nothing is sent until

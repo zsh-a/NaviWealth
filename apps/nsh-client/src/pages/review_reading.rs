@@ -2,11 +2,11 @@
 //! model, and an ask bar. The model writes words; every figure is a fact the app computed, shown
 //! as a chip that opens its calculation. Highlights and questions continue in the conversation.
 
-use std::cell::Cell;
+use std::cell::RefCell;
 
 use navi_finance::currency::Currency;
 use nsh_base::alert_dialog;
-use nsh_core::prelude::*;
+use nsh_core::{platform::Lifecycle, prelude::*};
 
 use crate::{
     data::{
@@ -14,6 +14,7 @@ use crate::{
         review_reading::{self, Fact, Status},
     },
     domain::{
+        account::ModelAccount,
         meal::Day,
         review::Period,
         review_reading::{Reading, Segment},
@@ -27,11 +28,12 @@ use crate::{
 };
 
 thread_local! {
-    /// Asked once per app run whether summary figures may go to the model.
-    static CONSENTED: Cell<bool> = const { Cell::new(false) };
+    /// Native direct requests may reuse prior consent for the same account.
+    /// An extension-originating request always shows the native disclosure.
+    static CONSENTED: RefCell<Option<ModelAccount>> = const { RefCell::new(None) };
 }
 
-fn key(period: Period, days: &[Day]) -> String {
+pub(crate) fn key(period: Period, days: &[Day]) -> String {
     format!(
         "{}-{}",
         if period == Period::Month {
@@ -43,7 +45,7 @@ fn key(period: Period, days: &[Day]) -> String {
     )
 }
 
-fn name(period: Period, days: &[Day]) -> String {
+pub(crate) fn name(period: Period, days: &[Day]) -> String {
     let range = match (days.first(), days.last()) {
         (Some(a), Some(b)) => format!("{} – {}", s().long_date(*a), s().long_date(*b)),
         _ => String::new(),
@@ -58,7 +60,7 @@ fn name(period: Period, days: &[Day]) -> String {
 /// The dates and currency actually selected in Review. A question keeps
 /// those dates even after the owner changes tabs or opens a historical span.
 #[derive(Clone, Copy)]
-struct Context {
+pub(crate) struct Context {
     from: Day,
     to: Day,
     before: Option<(Day, Day)>,
@@ -66,7 +68,12 @@ struct Context {
 }
 
 impl Context {
-    fn selected(period: Period, days: &[Day], before: &[Day], currency: Currency) -> Option<Self> {
+    pub(crate) fn selected(
+        period: Period,
+        days: &[Day],
+        before: &[Day],
+        currency: Currency,
+    ) -> Option<Self> {
         let (from, to) = super::review_facts::span(days)?;
         Some(Self {
             from,
@@ -106,7 +113,7 @@ impl Context {
     }
 }
 
-fn ask_question(context: Option<Context>, question: &str) -> Result<(), String> {
+pub(crate) fn ask_question(context: Option<Context>, question: &str) -> Result<(), String> {
     let context = context.ok_or_else(|| {
         copy(
             "The selected Review period is unavailable.",
@@ -123,7 +130,7 @@ fn open_question(context: Option<Context>, question: &str) {
     }
 }
 
-fn joined(segments: &[Segment], facts: &[Fact]) -> String {
+pub(crate) fn joined(segments: &[Segment], facts: &[Fact]) -> String {
     segments
         .iter()
         .map(|seg| match seg {
@@ -137,7 +144,7 @@ fn joined(segments: &[Segment], facts: &[Fact]) -> String {
         .collect()
 }
 
-fn show_fact(fact: &Fact) {
+pub(crate) fn show_fact(fact: &Fact) {
     let answer = alert_dialog()
         .title(fact.label.clone())
         .description(format!(
@@ -156,19 +163,34 @@ fn show_fact(fact: &Fact) {
     });
 }
 
-fn start(key: String, label: String, facts: Vec<Fact>) {
-    if let Err(problem) = review_reading::ready() {
-        let _ = problem;
-        review_reading::generate(key, label, facts);
-        return;
+/// The native summary disclosure is shared by both Review surfaces. The
+/// caller's guard is checked again at Send, before the model can receive
+/// anything; changing the configured account also cancels this consent.
+pub(crate) fn start_guarded(
+    key: String,
+    label: String,
+    facts: Vec<Fact>,
+    require_confirmation: bool,
+    current: impl Fn() -> bool + 'static,
+) -> Result<(), String> {
+    if !current() {
+        return Err(copy(
+            "The selected reading is no longer current.",
+            "所选解读已不可用。",
+        )
+        .into());
     }
-    if CONSENTED.get() {
+    let Some(account) = crate::data::settings::ready_account() else {
+        // Native generation publishes the existing MODEL-NONE failure,
+        // without opening a request or retaining any credentials.
         review_reading::generate(key, label, facts);
-        return;
+        return Ok(());
+    };
+    if !require_confirmation && CONSENTED.with(|kept| kept.borrow().as_ref() == Some(&account)) {
+        review_reading::generate(key, label, facts);
+        return Ok(());
     }
-    let target = crate::data::settings::ready_account()
-        .map(|a| format!("{} · {}", a.normalized_base_url(), a.model))
-        .unwrap_or_default();
+    let target = format!("{} · {}", account.normalized_base_url(), account.model);
     let answer = alert_dialog()
         .title(copy("Send this period's summary to your model?", "将本期汇总发送给你的模型？"))
         .description(format!(
@@ -182,14 +204,39 @@ fn start(key: String, label: String, facts: Vec<Fact>) {
         .action("send", copy("Send", "发送"))
         .show();
     spawn(async move {
-        if answer
+        if !answer
             .await
-            .is_ok_and(|a| a.action.as_deref() == Some("send"))
+            .is_ok_and(|answer| answer.action.as_deref() == Some("send"))
         {
-            CONSENTED.set(true);
-            review_reading::generate(key, label, facts);
+            return;
         }
+        if lifecycle() != Lifecycle::Active
+            || !current()
+            || crate::data::settings::ready_account().as_ref() != Some(&account)
+        {
+            show_toast(
+                copy(
+                    "The reading or model account changed. Generate again.",
+                    "解读或模型账户已变更，请重新生成。",
+                ),
+                None,
+            );
+            return;
+        }
+        CONSENTED.with(|kept| *kept.borrow_mut() = Some(account));
+        review_reading::generate(key, label, facts);
     });
+    Ok(())
+}
+
+fn start(key: String, label: String, facts: Vec<Fact>) {
+    if let Err(problem) = start_guarded(key, label, facts, false, || true) {
+        show_toast(problem, None);
+    }
+}
+
+pub(crate) fn has_review_data() -> bool {
+    super::week_review::has_review_data()
 }
 
 fn done(
@@ -300,7 +347,7 @@ pub fn reading_section(
         .p_4()
         .gap_3()
         .child(dynamic(move || {
-            if !super::week_review::has_review_data() {
+            if !has_review_data() {
                 return crate::ui::feedback::empty_state(Icon::Chart, || copy("Build a week of records", "从记录一周开始").into())
                     .body(|| copy("Review compares spending, intake, weight and net worth across periods.", "回顾会比较各期的支出、摄入、体重和净资产变化。").into())
                     .action(view().w_full().items_center().gap_2()
@@ -386,12 +433,9 @@ pub fn ask_bar(
         if trimmed.is_empty() {
             return;
         }
-        let note = ["记一下：", "记一下:", "记下：", "Note:", "note:"]
-            .iter()
-            .find_map(|p| trimmed.strip_prefix(p))
-            .map(str::trim);
+        let note = navi_extensions::review_note_text(trimmed);
         match note {
-            Some(line) if !line.is_empty() => {
+            Some(line) => {
                 let day = context().map(|c| c.to);
                 if let Some(day) = day
                     && notes::set(day, line)
@@ -453,7 +497,7 @@ pub fn ask_bar(
                     .text_color(color::DANGER)
             },
         ))
-        .child(when(super::week_review::has_review_data, move || {
+        .child(when(has_review_data, move || {
             view()
                 .flex_row()
                 .flex_wrap()

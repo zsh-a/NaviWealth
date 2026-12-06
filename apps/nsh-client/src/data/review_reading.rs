@@ -53,9 +53,8 @@ thread_local! {
 
 const TABLE: &str = "CREATE TABLE IF NOT EXISTS review_readings (period TEXT PRIMARY KEY, body TEXT NOT NULL, facts TEXT NOT NULL, by TEXT NOT NULL, created_at_ms INTEGER NOT NULL)";
 
-fn stored(key: &str) -> Option<Status> {
+pub(super) fn stored(key: &str) -> Option<Status> {
     db::with(|c| -> rusqlite::Result<Option<(String, String, String)>> {
-        c.execute(TABLE, [])?;
         let mut q = c.prepare("SELECT body, facts, by FROM review_readings WHERE period=?1")?;
         let mut rows = q.query([key])?;
         Ok(match rows.next()? {
@@ -65,13 +64,22 @@ fn stored(key: &str) -> Option<Status> {
     })?
     .ok()
     .flatten()
-    .and_then(|(body, facts, by)| {
-        Some(Status::Done {
-            reading: serde_json::from_str(&body).ok()?,
-            facts: serde_json::from_str(&facts).ok()?,
-            by,
-        })
+    .and_then(|(body, facts, by)| decoded(&body, &facts, by))
+}
+
+fn decoded(body: &str, facts: &str, by: String) -> Option<Status> {
+    Some(Status::Done {
+        reading: serde_json::from_str(body).ok()?,
+        facts: serde_json::from_str(facts).ok()?,
+        by,
     })
+}
+
+/// Tracked in-memory status source. A selected-period query can use
+/// `stored` for its one read-only fallback, never warming this cache.
+#[cfg(feature = "extensions")]
+pub(super) fn snapshot() -> HashMap<String, Status> {
+    readings().with(|cached| cached.0.clone())
 }
 
 fn keep(key: &str, reading: &Reading, facts: &[Fact], by: &str) {
@@ -104,13 +112,24 @@ fn set(key: &str, status: Status) {
 /// The reading for `key` (tracked); a kept reading loads on first use.
 pub fn status(key: &str) -> Status {
     if let Some(status) = readings().with(|r| r.0.get(key).cloned()) {
-        return status;
+        return effective(status, settings::ready_account().is_some());
     }
     let loaded = untracked(|| stored(key)).unwrap_or(Status::Idle);
     if loaded != Status::Idle {
         untracked(|| set(key, loaded.clone()));
     }
-    loaded
+    effective(loaded, settings::ready_account().is_some())
+}
+
+/// A setup failure no longer describes the current situation after the
+/// owner has configured a valid account. Both native and extension views
+/// allow a new explicit Generate at that point.
+pub(crate) fn effective(status: Status, ready: bool) -> Status {
+    if ready && matches!(status, Status::Failed { setup: true, .. }) {
+        Status::Idle
+    } else {
+        status
+    }
 }
 
 fn no_model() -> Status {
@@ -124,11 +143,6 @@ fn no_model() -> Status {
         code: "MODEL-NONE".into(),
         setup: true,
     }
-}
-
-/// Whether a reading can be requested now; otherwise the failure that names the fix.
-pub fn ready() -> Result<(), Status> {
-    settings::ready_account().map(|_| ()).ok_or_else(no_model)
 }
 
 /// Starts the reading of `key` (`period` names it for the model) over `facts`.

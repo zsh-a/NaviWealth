@@ -3,6 +3,8 @@ import { events } from "./events";
 import { breakdown } from "./finance-breakdown";
 import { breakdownAction, utilityTarget } from "./finance-target";
 import { payload } from "./interaction";
+import { notes } from "./notes";
+import { reading } from "./reading";
 import { changed, detail, MAX_BACK, matches, type Selection, selected } from "./selection";
 import { ReviewDenied, ReviewPage } from "./views";
 
@@ -38,6 +40,12 @@ export function handle(request: NaviExtension.Invocation): NaviExtension.Invocat
   if (feature?.route === "event-records" || feature?.route === "event-association") {
     return events(api, slot, feature);
   }
+  if (feature?.route === "notes") {
+    return notes(api, slot, feature.selection);
+  }
+  if (feature?.route === "reading") {
+    return reading(api, slot, feature.selection);
+  }
   const selection = selected(api.state, feature?.selection);
   const event = api.event;
   if (event?.type === "action") {
@@ -47,15 +55,10 @@ export function handle(request: NaviExtension.Invocation): NaviExtension.Invocat
     if (event.id === "newer" && selection.back > 0) {
       return query({ ...selection, back: selection.back - 1 }, api.state);
     }
-    if (event.id === "open-finance" || event.id === "open-body" || event.id === "open-events") {
+    if (
+      ["open-finance", "open-body", "open-events", "open-notes", "open-reading"].includes(event.id)
+    ) {
       return command({ type: "open-page", route: event.id.slice(5), params: selection });
-    }
-    if (event.id === "open-notes" || event.id === "open-reading") {
-      return command({
-        type: "open-review",
-        area: event.id === "open-notes" ? "notes" : "reading",
-        selection,
-      });
     }
     const data = payload(event);
     if (

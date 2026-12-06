@@ -32,8 +32,8 @@ pub(crate) mod review;
 mod review_calendar;
 mod review_cashflow;
 mod review_charts;
-mod review_facts;
-mod review_reading;
+pub(crate) mod review_facts;
+pub(crate) mod review_reading;
 pub(crate) mod review_v5;
 pub(crate) mod rows;
 mod settings;
@@ -57,7 +57,7 @@ pub use settings::settings_page;
 pub(crate) use settings_body::{body_profile_page, open_body_profile};
 pub use settings_model::model_page;
 
-mod review_note;
+pub(crate) mod review_note;
 pub(crate) mod security_picker;
 pub(crate) mod statement_import;
 

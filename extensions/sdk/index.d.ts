@@ -210,6 +210,7 @@ declare namespace NaviExtension {
     "review-finance-detail": ReviewFinanceDetail;
     "review-body-detail": ReviewBodyDetail;
     "review-event-detail": ReviewEventDetail;
+    "review-reading": ReviewReading;
   };
   type QueryKind = keyof QueryResults;
   type QueryResult = {
@@ -254,6 +255,7 @@ declare namespace NaviExtension {
     | { type: "review-summary"; selection: ReviewSelection }
     | { type: "review-body-detail"; selection: ReviewSelection; days: 30 | 90 }
     | { type: "review-event-detail"; selection: ReviewSelection; detail: ReviewEventRequest }
+    | { type: "review-reading"; selection: ReviewSelection; page: PageRequest }
     | {
         type: "review-finance-detail";
         selection: ReviewSelection;
@@ -358,6 +360,8 @@ declare namespace NaviExtension {
     | { type: "open-review"; selection: ReviewSelection; area: ReviewArea }
     | { type: "open-review-category"; selection: ReviewSelection; category: string }
     | { type: "open-review-day"; selection: ReviewSelection; day: string }
+    | { type: "open-review-note"; selection: ReviewSelection; day: string }
+    | { type: "review-reading"; selection: ReviewSelection; target: ReviewReadingTarget }
     | { type: "open-review-body"; selection: ReviewSelection; target: ReviewBodyTarget }
     | {
         type: "open-review-event";
@@ -395,6 +399,7 @@ declare namespace NaviExtension {
     health_details?: boolean;
     event_details?: boolean;
     event_associations?: boolean;
+    reading_details?: boolean;
   };
   type ReviewSpan = { from: string; to: string };
   type ReviewCategory = {
@@ -629,6 +634,28 @@ declare namespace NaviExtension {
           observation: ReviewSleepAssociation;
         };
   };
+  type ReviewReadingFollowUpKind = "highlight" | "question";
+  type ReviewReadingRow =
+    | { type: "text"; role: "body" | "highlight" | "note"; text: string }
+    | { type: "fact"; id: string; label: string; value: string }
+    | { type: "follow-up"; kind: ReviewReadingFollowUpKind; index: number; question: string };
+  type ReviewReadingStatus =
+    | { status: "empty" | "in-progress" | "preparing" | "idle" | "running" }
+    | { status: "failed"; title: string; detail: string; code: string; setup: boolean }
+    | { status: "done"; by: string; page: Page<ReviewReadingRow> };
+  /** Host-filled, paged reading; no direct model access or raw record disclosure. */
+  type ReviewReading = {
+    selection: ReviewSelection;
+    current: ReviewSpan;
+    previous: ReviewSpan;
+    previous_full: ReviewSpan;
+    status: ReviewReadingStatus;
+  };
+  type ReviewReadingTarget =
+    | { type: "generate" | "stop" | "model-settings" }
+    | { type: "fact"; id: string }
+    | { type: "follow-up"; kind: ReviewReadingFollowUpKind; index: number }
+    | { type: "ask"; question: string };
   type ReviewEvents = { total: number; items: ReviewEvent[] };
   type ReviewNotes = { items: { day: string; text: string }[] };
   /** Selected period's exact native summary. Undeclared sections are null. */

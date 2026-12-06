@@ -151,6 +151,15 @@ fn seed(dir: &Path) -> rusqlite::Connection {
         rusqlite::params![when.to_string(), NOTE],
     )
     .unwrap();
+    // Six other days in November exercise the complete month notes page,
+    // without changing the initial selected week's overview.
+    for d in 1..=6 {
+        db.execute(
+            "INSERT INTO review_notes VALUES (?1, ?2, 0)",
+            rusqlite::params![day(2026, 11, d).to_string(), format!("Earlier note {d}")],
+        )
+        .unwrap();
+    }
     db
 }
 
@@ -205,6 +214,7 @@ fn generated_review_provider_keeps_periods_currency_and_native_workflows() -> Re
     )?;
     app.wait_for("text:/dated weight and body-fat estimates by algorithm/")?;
     app.wait_for("text:/dated individual records .*selected-period sleep averages/")?;
+    app.wait_for("text:/Saved AI period readings, exact cited figures and follow-up questions/")?;
     app.press(GRANT)?;
     app.press("Use as main page · Review")?;
     app.press("label:Back")?;
@@ -437,23 +447,81 @@ fn generated_review_provider_keeps_periods_currency_and_native_workflows() -> Re
     app.press("label:Back")?;
     app.wait_for(DEFAULT_WEEK)?;
     ready(&mut app, "id:extension-action-open-notes")?;
-    app.wait_for("text:Review notes")?;
-    app.wait_for("text:Nov 23 – 29")?;
-    assert_eq!(app.screen().input_text("label:One sentence")?, Some(NOTE));
-    app.clear("label:One sentence")?;
-    app.type_text("label:One sentence", "Walked and slept well.")?;
-    app.press("label:Back")?;
+    app.wait_for("text:复盘笔记")?;
     app.wait_for(DEFAULT_WEEK)?;
-    app.wait_for("text:Walked and slept well.")?;
-    assert_eq!(
+    app.wait_for("text:第 1–1 / 共 1 条笔记")?;
+    app.wait_for("id:extension-control-note-day >> text:2026-11-24")?;
+    ready(&mut app, "id:extension-action-edit-note-0")?;
+    app.wait_for("id:review-note-day")?;
+    assert_eq!(app.screen().input_text("label:One sentence")?, Some(NOTE));
+    let first = "Walked and slept well. ".repeat(7);
+    let long = format!(
+        "{first}The original ending remains visible: {}",
+        "观察".repeat(30)
+    );
+    assert!(long.chars().count() <= 280 && long.chars().count() > 160);
+    app.clear("label:One sentence")?;
+    app.type_text("label:One sentence", &long)?;
+    app.press("label:Back")?;
+    app.wait_for("text:复盘笔记")?;
+    let first_chunk: String = long.chars().take(160).collect();
+    let second_chunk: String = long.chars().skip(160).collect();
+    app.wait_for(&format!("text:{first_chunk}"))?;
+    app.wait_for(&format!("text:{second_chunk}"))?;
+    let saved = || {
         db.query_row::<String, _, _>(
             "SELECT text FROM review_notes WHERE day='2026-11-24'",
             [],
-            |row| row.get(0)
+            |row| row.get(0),
+        )
+        .unwrap()
+    };
+    assert_eq!(saved(), long);
+    app.press("label:笔记日期")?;
+    app.press("label:2026-11-29")?;
+    app.wait_for("id:extension-control-note-day >> text:2026-11-29")?;
+    ready(&mut app, "id:extension-action-edit-note")?;
+    app.wait_for("id:review-note-day")?;
+    assert_eq!(app.screen().input_text("label:One sentence")?, Some(""));
+    app.type_text("label:One sentence", "New note on the selected day.")?;
+    app.press("label:Back")?;
+    app.wait_for("text:第 1–2 / 共 2 条笔记")?;
+    app.wait_for("text:New note on the selected day.")?;
+    assert_eq!(
+        db.query_row::<String, _, _>(
+            "SELECT text FROM review_notes WHERE day='2026-11-29'",
+            [],
+            |row| row.get(0),
         )
         .unwrap(),
-        "Walked and slept well."
+        "New note on the selected day."
     );
+    ready(&mut app, "id:extension-action-edit-note-0")?;
+    app.wait_for("id:review-note-day")?;
+    app.clear("label:One sentence")?;
+    app.press("label:Back")?;
+    app.wait_for("text:第 1–1 / 共 1 条笔记")?;
+    assert_eq!(
+        db.query_row(
+            "SELECT count(*) FROM review_notes WHERE day='2026-11-29'",
+            [],
+            |row| row.get::<_, i64>(0)
+        )
+        .unwrap(),
+        0
+    );
+    assert_eq!(saved(), long);
+    ready(&mut app, "label:期间: 上月")?;
+    app.wait_for(MONTH)?;
+    app.wait_for("text:第 1–6 / 共 7 条笔记")?;
+    ready(&mut app, "id:extension-action-notes-next")?;
+    app.wait_for("text:第 7–7 / 共 7 条笔记")?;
+    app.wait_for("text:Earlier note 1")?;
+    ready(&mut app, "id:extension-action-notes-prev")?;
+    app.wait_for("text:第 1–6 / 共 7 条笔记")?;
+    app.press("label:Back")?;
+    app.wait_for(DEFAULT_WEEK)?;
+    app.wait_for("id:extension-action-open-notes")?;
 
     // The focused native day did not replace the selected Records provider.
     app.press("label:Records")?;

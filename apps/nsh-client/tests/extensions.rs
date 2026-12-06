@@ -585,7 +585,6 @@ fn encrypted_restore_reloads_packages_history_and_grants_against_the_restored_le
     let schema = db
         .pragma_query_value(None, "user_version", |r| r.get::<_, u32>(0))
         .unwrap();
-    assert_eq!(schema, 33);
     let database = navi_storage::snapshot(&db, &source.path().join("backup.sqlite")).unwrap();
     let passphrase = "extension backup test";
     let sealed = backup::seal(
@@ -626,6 +625,11 @@ fn encrypted_restore_reloads_packages_history_and_grants_against_the_restored_le
     app.wait_for("text:Recovered counter 7")?;
     assert!(!app.shows("text:¥246.00"));
     let db = rusqlite::Connection::open(database_in(target.path())).unwrap();
+    assert_eq!(
+        db.pragma_query_value(None, "user_version", |r| r.get::<_, u32>(0))
+            .unwrap(),
+        schema
+    );
     assert_eq!(
         db.query_row(
             "SELECT version FROM ext_versions WHERE ext='recovered'",

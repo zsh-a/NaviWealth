@@ -171,9 +171,11 @@ detail access pages all visible event kinds and original records at the
 selected dates; a separate event association declaration enables native
 measured sleep comparisons by event log presence, not causal inference.
 The extension mounts other independent Review contributions at the same
-selected period. Notes and AI reading remain available at the same period.
-Notes and model generation remain owner actions;
-existing fact citation, consent and editing paths are preserved. Native Review
+selected period. Notes lists the complete original dated text and opens the
+native exact-day editor. AI reading uses a separately expanded Review grant
+for typed status, paged fact-filled content, citations and follow-up actions;
+native consent, cancellation, exact-date notes and unsent questions remain
+owner actions. Native Review
 can be restored from the tab. No scripts
 recalculate accounting truth, invent missing measurements or call a
 model while rendering the overview.
@@ -208,7 +210,7 @@ without active controls.
 | `chips` | Choice key string | `options` (1–8 distinct `{value,label}` entries) |
 | `toggle` | Boolean | None |
 | `date` | Civil date string | `min`, `max` (`YYYY-MM-DD`, between 1900 and 2100) |
-| `text` | Single-line string | `max_chars` (1–160), optional `allow_empty` |
+| `text` | Single-line string | `max_chars` (1–400), optional `allow_empty` |
 
 Settings and extension pages accept only the currently mounted descriptor.
 Changing (or revoking) the package or its input grant, navigating away, or a

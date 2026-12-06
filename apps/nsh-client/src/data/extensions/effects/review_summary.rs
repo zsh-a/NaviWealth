@@ -33,10 +33,13 @@ use std::{collections::BTreeMap, rc::Rc};
 
 mod body;
 mod event_detail;
+mod reading;
 use body::BodySnapshot;
 pub(super) use body::{body_target, selected_sync_span};
 use event_detail::EventSnapshot;
 pub(super) use event_detail::event_target;
+use reading::ReadingSnapshot;
+pub(super) use reading::reading_target;
 
 #[derive(Clone, PartialEq)]
 pub(in crate::data::extensions) struct ReviewSnapshot {
@@ -48,6 +51,7 @@ pub(in crate::data::extensions) struct ReviewSnapshot {
     health: Option<HealthSnapshot>,
     events: Option<EventSnapshot>,
     notes: Option<Vec<(Day, String)>>,
+    reading: Option<ReadingSnapshot>,
 }
 #[derive(Clone, PartialEq)]
 struct FinanceSnapshot {
@@ -101,6 +105,7 @@ pub(in crate::data::extensions) fn snapshot(manifest: &Manifest) -> Option<Revie
         events: includes(ReviewSection::Events)
             .then(|| EventSnapshot::current(spec.event_details, spec.event_associations)),
         notes: includes(ReviewSection::Notes).then(|| notes::between(earliest, today)),
+        reading: spec.reading_details.then(ReadingSnapshot::current),
     })
 }
 
@@ -903,6 +908,7 @@ mod tests {
             today: day("2026-12-03"),
             week_start: WeekStart::Monday,
             lang: Lang::En,
+            reading: None,
             finance_details: true,
             finance: Some(FinanceSnapshot {
                 entries: Rc::new(entries),
@@ -1146,6 +1152,7 @@ mod tests {
             today: day("2026-12-03"),
             week_start: WeekStart::Monday,
             lang: Lang::En,
+            reading: None,
             finance_details: true,
             finance: Some(FinanceSnapshot {
                 entries: Rc::new(entries),

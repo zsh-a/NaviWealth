@@ -315,7 +315,7 @@ mod enabled {
         if p == Permission::ReadReview
             && let Some(spec) = &manifest.inputs.review
         {
-            let sections = spec
+            let mut sections = spec
                 .sections
                 .iter()
                 .map(|section| match section {
@@ -353,6 +353,12 @@ mod enabled {
                 })
                 .collect::<Vec<_>>()
                 .join(" · ");
+            if spec.reading_details {
+                sections.push_str(copy(
+                    " · Saved AI period readings, exact cited figures and follow-up questions; owner-approved generation and native calculation/assistant actions",
+                    " · 已保存的 AI 周期解读、准确引用数字及追问；需本人同意生成，并可打开原生计算依据与助理",
+                ));
+            }
             return format!(
                 "{}\n{} {}\n{}\n{}",
                 permission_label(p),

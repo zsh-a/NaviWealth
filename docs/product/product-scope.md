@@ -202,9 +202,14 @@ Updated 2026-11-28.
   and measured sleep comparisons on days with and without a chosen event log.
   Comparisons disclose insufficient observations and do not imply causation.
   Other enabled providers' Review contributions appear in the extension's
-  selected period under their independent grants. Notes and AI reading remain
-  available at the exact selected period; the native
-  Review tab is still the default/recovery provider until complete migration and
+  selected period under their independent grants. Notes presents the complete
+  dated original lines, with a date selector and native exact-day editor.
+  AI reading presents the typed generation state, fact-filled text,
+  cited figures and follow-up questions from the explicitly expanded
+  Review grant. Generation requires native model consent, facts open their
+  native calculation, and questions open an unsent period-scoped conversation.
+  A note prefix confirms the actual note and final date before saving.
+  The native Review tab is still the default/recovery provider until
   physical-device acceptance.
 
 ## Kept Features

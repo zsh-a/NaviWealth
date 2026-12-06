@@ -60,6 +60,7 @@ pub use runtime::{
     facts_for_period, page_status, request_slot, retry_page, review_pending, run_action,
     scoped_views, suggestions,
 };
+pub(crate) use runtime::{ReadingFactState, reading_fact_state};
 use runtime::{clear, forget_inputs};
 pub use versions::{
     Prepared, ReviewMode, bundled_update, commit, commit_pairs, commit_with_pairs, history,

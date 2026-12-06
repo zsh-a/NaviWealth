@@ -78,6 +78,10 @@ pub fn shell() -> impl IntoElement {
                             Route::ReviewRecordsDay(day) => {
                                 crate::pages::records::review_records_day_page(day)
                             }
+                            #[cfg(feature = "extensions")]
+                            Route::ReviewNoteDay(day) => {
+                                crate::pages::review_note::note_day_page(day)
+                            }
                             Route::Account(name) => {
                                 crate::pages::assets::account_page(&name, false)
                             }

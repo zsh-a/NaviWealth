@@ -736,14 +736,42 @@ selection, with their own independent grants, without disclosing their
 views or outputs to the parent extension script. Only one mount is permitted
 in a combined output.
 
+For Notes, `review-summary.notes` contains the complete selected period,
+one original note per day (up to 31). Keep its exact text; split across
+160-character text nodes as needed, and page longer lists locally. Use
+`open-review-note` with the selection and the actual day within that period
+to open the native note editor. A state-bound date control can select an
+existing or new note date, bounded to the returned current interval.
+
+Declare `reading_details: true` with Finance, Health and Events to render the
+native fact-filled AI Reading within an extension page. This flag requires
+expanded `read-review` consent on update. The typed query is
+`{ type: "review-reading", selection, page: { offset, limit } }`, with a page
+limit of 1–16. Status explicitly covers empty periods, in-progress weeks,
+preparing facts, idle, running, failure (with recovery code/setup flag), and
+done. Done contains model provenance and a paged ordered list of text,
+filled facts, and follow-ups. Render all the rows without reconstructing
+figures in JavaScript; fact labels and values may each be up to 400
+characters, so use multiple view text nodes for longer content.
+
+Only an accepted owner action can dispatch the `review-reading` command:
+generate/retry, stop, model settings, a cited fact by identity, a follow-up
+by kind/index, or an ask of up to 400 characters. Generation uses the
+native consent flow for selected-period summary figures and keeps the
+reading locally. No model call happens from the query itself. Asking opens
+an unsent contextual conversation; a nonempty `Note:` / `记一下：` prefix
+requires the Notes scope and opens explicit native confirmation for the
+selected period's final day. No note is written automatically by the
+extension. Keep the ask text in transient state (not private storage).
+
 `open-review-category` and `open-review-day` open native record detail/editing
-using the accepted category account or measured civil day. `open-review`
-continues to support editable notes and consented fact-filled reading and
-contextual assistant workflows. All are scoped to the exact selection and
-preserve the selected tab providers. Record writes and model requests remain
-under their native confirmation paths. Back returns to the mounted detail
-and its page offset; Back again returns to the original overview. Install and explicitly select the optional Review provider;
-use Restore default page to return to the existing native Review tab.
+using the accepted category account or measured civil day. All commands
+are scoped to the exact selection and preserve the selected tab providers.
+Record writes and model requests remain under their native confirmation
+paths. Back returns to the mounted detail and its page offset; Back again
+returns to the original overview. Install and explicitly select the
+optional Review provider; use Restore default page to return to the
+existing native Review tab.
 
 ### Host query and command examples
 

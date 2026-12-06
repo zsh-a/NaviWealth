@@ -108,11 +108,8 @@ fn a_reading_cites_app_facts_and_a_written_number_is_rejected() -> Result<(), St
 }
 
 #[cfg(feature = "extensions")]
-#[test]
-fn extension_review_opens_same_period_fact_filled_native_reading() -> Result<(), String> {
-    let dir = tempfile::tempdir().unwrap();
-    seeded(dir.path());
-    let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
+fn select_review_provider(dir: &Path, entries: &mut Vec<(String, String)>) {
+    let db = rusqlite::Connection::open(database_in(dir)).unwrap();
     let package = navi_extensions::Package::parse(include_bytes!(
         "../../../crates/navi-extensions/examples/review-overview.nwx"
     ))
@@ -127,28 +124,80 @@ fn extension_review_opens_same_period_fact_filled_native_reading() -> Result<(),
          INSERT INTO ext_grants VALUES('review-overview','read-review',1);",
     )
     .unwrap();
-    drop(db);
-    let model = network(200, reading_reply("Last week you spent "));
-    let mut entries = account(true);
     entries.push((
         "extension.tab-providers.v2".into(),
         json!([null, null, null, "review-overview"]).to_string(),
     ));
-    let (mut app, _) = start_in(Some(dir.path()), entries, Some(model.clone()));
+}
+
+#[cfg(feature = "extensions")]
+fn extension_action(app: &mut Headless, id: &str) -> Result<(), String> {
+    let selector = format!("id:extension-action-{id}");
+    app.wait_until(&selector, GONE, |screen| {
+        screen.enabled(&selector).unwrap_or(false)
+    })?;
+    app.press(&selector)
+}
+
+#[cfg(feature = "extensions")]
+fn extension_dialog(app: &mut Headless, selector: &str) -> Result<(), String> {
+    app.answer_dialogs_myself();
+    let dialogs = app.screen().dialogs().len();
+    app.wait_until(selector, GONE, |screen| {
+        screen.enabled(selector).unwrap_or(false)
+    })?;
+    app.press(selector)?;
+    app.wait_until("native Review confirmation", GONE, |screen| {
+        screen.dialogs().len() > dialogs
+    })
+}
+
+#[cfg(feature = "extensions")]
+#[test]
+fn generated_review_reading_uses_scoped_facts_and_explicit_native_consent() -> Result<(), String> {
+    let dir = tempfile::tempdir().unwrap();
+    seeded(dir.path());
+    let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
+    let fact_provider = json!({
+        "manifest":{"id":"reading-fact-fixture","name":"Reading fact fixture","version":"1","api":"2","slots":["review-sections"],"permissions":["publish-facts"]},
+        "script":"function handle({api}) { return {facts:[{id:'period-value',label:'Selected-period fixture',value:77,unit:'count'}]}; }"
+    });
+    let package = navi_extensions::Package::parse(fact_provider.to_string().as_bytes()).unwrap();
+    db.execute(
+        "INSERT INTO ext_packages(ext,body) VALUES(?1,?2)",
+        rusqlite::params![package.manifest.id, package.encode().unwrap()],
+    )
+    .unwrap();
+    db.execute_batch("INSERT INTO ext_state VALUES('reading-fact-fixture',1); INSERT INTO ext_grants VALUES('reading-fact-fixture','publish-facts',1);").unwrap();
+    db.execute(
+        "INSERT INTO review_notes(day,text,updated_at_ms) VALUES(?1,'Private note fixture',0)",
+        [today().plus_days(-7).to_string()],
+    )
+    .unwrap();
+
+    let model = network(200, reading_reply("Last week you spent "));
+    let mut entries = account(true);
+    select_review_provider(dir.path(), &mut entries);
+    let (mut app, storage) = start_in(Some(dir.path()), entries, Some(model.clone()));
     app.press("label:Review")?;
     app.wait_for("id:extension-action-open-reading")?;
     assert!(
         model.requests().is_empty(),
         "review summary is entirely local"
     );
-    app.press("id:extension-action-open-reading")?;
-    app.wait_for("id:review-reading")?;
+    extension_action(&mut app, "open-reading")?;
+    app.wait_for("text:AI 回顾")?;
     assert!(model.requests().is_empty(), "opening a reading never sends");
-    app.on_dialog(|_| nsh_testing::DialogAnswer::Press("Cancel".into()));
-    generate(&mut app)?;
+    extension_dialog(&mut app, "id:extension-action-generate-reading")?;
+    assert!(
+        model.requests().is_empty(),
+        "native consent precedes every request"
+    );
+    app.answer_dialog(nsh_testing::DialogAnswer::Press("Cancel".into()))?;
     assert!(model.requests().is_empty(), "cancelled reading never sends");
-    app.on_dialog(|_| nsh_testing::DialogAnswer::Press("Send".into()));
-    generate(&mut app)?;
+    extension_dialog(&mut app, "id:extension-action-generate-reading")?;
+    assert!(model.requests().is_empty());
+    app.answer_dialog(nsh_testing::DialogAnswer::Press("Send".into()))?;
     app.wait_for("text:Last week you spent ¥120.00.")?;
     assert_eq!(model.requests().len(), 1);
     let nsh_core::platform::HttpBody::Bytes(body) = &model.requests()[0].body else {
@@ -156,14 +205,210 @@ fn extension_review_opens_same_period_fact_filled_native_reading() -> Result<(),
     };
     let sent = String::from_utf8_lossy(body);
     assert!(sent.contains("top_category"));
-    assert!(!sent.contains("Dinner"), "reading still sends facts only");
+    assert!(sent.contains("ext:reading-fact-fixture.period-value") && sent.contains("77"));
+    assert!(!sent.contains("Dinner") && !sent.contains("Private note fixture"));
+    use nsh_core::geometry::{Points, Size};
+    app.set_viewport(Size::new(Points(360.0), Points(640.0)))?;
+    app.set_environment("large reading text", |e| e.font_scale = 1.3)?;
+    for selector in ["text:Last week you spent ¥120.00.", "text:Spending ¥120.00"] {
+        let layout = app.screen().layout(selector)?.expect("reading content");
+        assert!(
+            !layout.hidden
+                && layout.bounds.origin.x.0 >= 0.0
+                && layout.bounds.origin.x.0 + layout.bounds.size.width.0 <= 360.1,
+            "{layout:?}"
+        );
+    }
+    app.set_environment("normal reading text", |e| e.font_scale = 1.0)?;
+    app.set_viewport(Size::new(Points(390.0), Points(844.0)))?;
+    extension_dialog(&mut app, "text:Spending ¥120.00")?;
+    let fact_dialog = app.pending_dialog().unwrap();
+    assert!(
+        fact_dialog
+            .message
+            .as_deref()
+            .unwrap_or_default()
+            .contains("Confirmed spending ¥120.00")
+    );
+    app.answer_dialog(nsh_testing::DialogAnswer::Press("Done".into()))?;
     app.press("label:Back")?;
     app.wait_for("id:extension-action-open-reading")?;
+    extension_action(&mut app, "open-reading")?;
+    app.wait_for("text:Last week you spent ¥120.00.")?;
     assert_eq!(
         model.requests().len(),
         1,
-        "Back does not replay the reading"
+        "Back and reopening do not replay the reading"
     );
+    app.press("text:How does this compare?")?;
+    app.wait_for("label:Message")?;
+    let follow_up = app
+        .screen()
+        .input_text("label:Message")?
+        .unwrap_or_default();
+    assert!(follow_up.starts_with("How does this compare?\n\nReview period:"));
+    assert_eq!(model.requests().len(), 1, "opening a follow-up never sends");
+    let kept = storage.entries().into_iter().collect();
+    drop(app);
+    let (mut app, _) = start_in(Some(dir.path()), kept, Some(model.clone()));
+    app.press("label:Review")?;
+    extension_action(&mut app, "open-reading")?;
+    app.wait_for("text:Last week you spent ¥120.00.")?;
+    assert_eq!(
+        model.requests().len(),
+        1,
+        "restart loads the saved reading without sending"
+    );
+    Ok(())
+}
+
+#[cfg(feature = "extensions")]
+#[test]
+fn generated_reading_stops_and_rejects_model_written_numbers() -> Result<(), String> {
+    use nsh_testing::StubRoute;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let dir = tempfile::tempdir().unwrap();
+    seeded(dir.path());
+    let (send_held, held) = std::sync::mpsc::channel();
+    let request_count = AtomicUsize::new(0);
+    let mut complete = reading_reply("Last week you spent ");
+    complete["content"][0]["input"]["highlights"] = json!([
+        {"claim":[{"text":"Dining matters.","fact":null}],"note":"a".repeat(320),"ask":"Why dining?"},
+        {"claim":[{"text":"A second observation.","fact":null}],"note":"b".repeat(320),"ask":"What about habits?"},
+        {"claim":[{"text":"Another observation.","fact":null}],"note":"c".repeat(320),"ask":"What about next week?"}
+    ]);
+    complete["content"][0]["input"]["questions"] =
+        json!(["How does this compare?", "How was dining?", "What changed?"]);
+    let model = Arc::new(StubNetwork::new([(
+        MESSAGES.to_owned(),
+        StubRoute::Handler(Arc::new(move |_, reply| {
+            match request_count.fetch_add(1, Ordering::Relaxed) {
+                0 => send_held.send(reply).unwrap(),
+                1 => reply.send(response(200, reading_reply("You spent 120 yuan "))),
+                _ => reply.send(response(200, complete.clone())),
+            }
+        })),
+    )]));
+    let mut entries = account(true);
+    select_review_provider(dir.path(), &mut entries);
+    let (mut app, _) = start_in(Some(dir.path()), entries, Some(model.clone()));
+    app.press("label:Review")?;
+    extension_action(&mut app, "open-reading")?;
+    app.wait_for("text:AI 回顾")?;
+    extension_dialog(&mut app, "id:extension-action-generate-reading")?;
+    app.answer_dialog(nsh_testing::DialogAnswer::Press("Send".into()))?;
+    app.wait_for("id:extension-action-stop-reading")?;
+    let late_reply = held
+        .recv_timeout(GONE)
+        .map_err(|_| "Reading request not sent")?;
+    extension_action(&mut app, "stop-reading")?;
+    app.wait_for("id:extension-action-generate-reading")?;
+    late_reply.send(response(200, reading_reply("This stopped reading spent ")));
+    app.wait(Duration::from_millis(100))?;
+    assert!(
+        !app.screen()
+            .matches("text:This stopped reading spent ¥120.00.")?
+    );
+    assert_eq!(model.requests().len(), 1);
+    let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
+    let table_present: bool = db.query_row(
+        "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE type='table' AND name='review_readings')",
+        [],
+        |row| row.get(0),
+    ).unwrap();
+    if table_present {
+        assert_eq!(
+            db.query_row("SELECT count(*) FROM review_readings", [], |row| row
+                .get::<_, i64>(0))
+                .unwrap(),
+            0
+        );
+    }
+    extension_dialog(&mut app, "id:extension-action-generate-reading")?;
+    app.answer_dialog(nsh_testing::DialogAnswer::Press("Send".into()))?;
+    app.wait_for("text:/.*READING-NUMBER.*/")?;
+    assert!(!app.screen().matches("text:You spent 120 yuan ¥120.00.")?);
+    extension_dialog(&mut app, "id:extension-action-generate-reading")?;
+    app.answer_dialog(nsh_testing::DialogAnswer::Press("Send".into()))?;
+    app.wait_for("text:Last week you spent ¥120.00.")?;
+    extension_action(&mut app, "reading-next")?;
+    app.wait_for("text:What changed?")?;
+    extension_action(&mut app, "reading-prev")?;
+    app.wait_for("text:Last week you spent ¥120.00.")?;
+    assert_eq!(model.requests().len(), 3);
+    Ok(())
+}
+
+#[cfg(feature = "extensions")]
+#[test]
+fn generated_reading_no_model_and_scoped_question_remain_native_workflows() -> Result<(), String> {
+    let dir = tempfile::tempdir().unwrap();
+    seeded(dir.path());
+    let mut entries = Vec::new();
+    select_review_provider(dir.path(), &mut entries);
+    let (mut app, _) = start_in(Some(dir.path()), entries, None);
+    use nsh_core::platform::{Locale, LocaleSettings};
+    let locale = Locale::parse("en-GB").unwrap();
+    app.set_environment("Monday-first Review", |e| {
+        e.locale = locale;
+        e.locale_settings = LocaleSettings::of(locale);
+    })?;
+    app.press("label:Review")?;
+    extension_action(&mut app, "open-reading")?;
+    extension_action(&mut app, "generate-reading")?;
+    app.wait_for("text:No model account yet")?;
+    app.wait_for("text:/.*MODEL-NONE.*/")?;
+    extension_action(&mut app, "reading-model-settings")?;
+    app.wait_for("text:Model account")?;
+    app.press("label:Back")?;
+    app.wait_for("text:AI 回顾")?;
+    app.wait_for("label:问问这一期")?;
+    let last = *navi_health::review::period_days(navi_health::review::Period::Week, today(), 1)
+        .last()
+        .unwrap();
+    let line = "x".repeat(190);
+    let typed = format!("Note: {line}");
+    app.type_text("label:问问这一期", &typed)?;
+    app.press("Save 问问这一期")?;
+    let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
+    let kept_note = || {
+        db.query_row(
+            "SELECT text FROM review_notes WHERE day=?1",
+            [last.to_string()],
+            |row| row.get::<_, String>(0),
+        )
+        .ok()
+    };
+    extension_dialog(&mut app, "id:extension-action-reading-ask")?;
+    assert_eq!(kept_note(), None);
+    app.answer_dialog(nsh_testing::DialogAnswer::Press("Cancel".into()))?;
+    assert_eq!(kept_note(), None);
+    extension_dialog(&mut app, "id:extension-action-reading-ask")?;
+    let message = app
+        .pending_dialog()
+        .unwrap()
+        .message
+        .as_deref()
+        .unwrap_or_default();
+    assert!(
+        message.contains(&line) && message.contains(&last.to_string()),
+        "{message}"
+    );
+    app.answer_dialog(nsh_testing::DialogAnswer::Press("Save note".into()))?;
+    app.wait_until("the confirmed Review note is saved", GONE, |_| {
+        kept_note().as_deref() == Some(line.as_str())
+    })?;
+    app.clear("label:问问这一期")?;
+    app.type_text("label:问问这一期", "Why did dining drop?")?;
+    app.press("Save 问问这一期")?;
+    extension_action(&mut app, "reading-ask")?;
+    app.wait_for("label:Message")?;
+    let draft = app
+        .screen()
+        .input_text("label:Message")?
+        .unwrap_or_default();
+    assert!(draft.starts_with("Why did dining drop?\n\nReview period:"));
+    assert!(draft.contains("spending currency: CNY."));
     Ok(())
 }
 

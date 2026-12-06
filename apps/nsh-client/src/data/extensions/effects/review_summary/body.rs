@@ -382,6 +382,7 @@ mod tests {
             week_start: WeekStart::Monday,
             lang: Lang::En,
             finance: None,
+            reading: None,
             finance_details: false,
             events: None,
             notes: None,

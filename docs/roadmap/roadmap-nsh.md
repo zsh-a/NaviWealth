@@ -921,7 +921,7 @@ contract previews and encrypted backup/restore remain part of the baseline.
 | AI and external effects | AI package proposals, read-only extension assistant tools, event reviews, typed model tasks with native consent and local receipts, owner-picked text-file effects, consented public-source search, statement readers | Additional bounded source adapters as concrete feature consumers need them |
 | Services | Pair-granted published facts and selected record kinds; exact versioned service contracts, typed callers, read-only pure/private-table projections and freshness checks | Broader scoped service sources and deeper composition when justified by feature consumers |
 | Package management | Manifest/sample checks, modular TypeScript authoring with locked formatter/linter/compiler/linker checks, install, grants, update, rollback, disable, uninstall, audit and encrypted backup | Integrated visual preview/reload diagnostics and service contracts |
-| Feature migration | Selectable Assets, Records and Review providers (including dedicated Review overview and finance/body/event detail routes), independently mounted Review contributions | Remaining notes and AI reading presentation and default provider acceptance; complete first-party implementations for Assets, Today, Records and remaining in-scope workflows |
+| Feature migration | Selectable Assets, Records and Review providers (including all Review presentation chapters), independently mounted Review contributions | Default provider acceptance; complete first-party implementations for Assets, Today, Records and remaining in-scope workflows |
 
 API 2 development evidence: extension contracts passed 44 tests with runtime
 and 23 without it; the client library passed 215 tests with extensions and
@@ -1210,6 +1210,36 @@ Strict Clippy, TypeScript quality, installer freshness and documentation
 checks passed. Notes and AI reading presentation and physical-device
 acceptance remain open.
 
+Review Overview 1.5.0 (schema 45) adds the remaining Notes and AI Reading
+presentation chapters. Notes list the original dated text and open the exact
+native note editor. The explicit reading detail grant requires Finance,
+Health and Events; paged fact-filled reading rows and typed generation
+status drive the extension's own reading page. Native consent validates
+the configured model destination and current selected facts; Stop,
+regenerate, citation details, scoped unsent questions and confirmed
+period-end notes share the existing native workflows. No individual
+records, notes or photos are sent by the reading request. Review
+presentation is now covered by the selectable first-party provider;
+physical-device acceptance and default adoption remain open.
+
+Four generated Review provider flows and eleven reading flows passed.
+The Notes flow retained a long Unicode original, edited it on its exact day,
+created/deleted another dated note, and paged the complete month. Reading
+verified independently published selected-period facts, native consent
+Cancel/Send, exact fact calculation dialogs, Stop with no late result or
+saved reading, number rejection, regeneration and complete content paging.
+No-model setup, 190-character confirmed note input, cancellation without
+writing, and unsent scoped follow-up/ask were exercised. Restart loaded the
+saved fact-filled reading without an additional request. The new reading
+layout passed 360 × 640 at 1.3 font scale. Record-only fact publishers
+must settle activation before a reading can generate.
+Kernel passed 129 runtime and 93 no-runtime tests; the nineteen installers
+passed final validation. Client feature library and eight regression
+suites passed 296 (three ignored); default library passed 215 (three
+ignored). The encrypted restore flow verifies the actual current schema
+instead of a stale hard-coded schema number. Strict Clippy, TypeScript
+quality, installer freshness and documentation checks passed.
+
 The first native R4 slice (2026-12-05) ran on the QuickJS already embedded in
 NSH's hosts (`quickjs-jit` 0.14.2), so the app links one engine. Emulator
 (Android 16, x86_64) evidence for that slice: crate tests on device, sandbox
@@ -1281,8 +1311,10 @@ AI authoring description, permissions and integration tests.
    with scoped native settings and exact range actions. Events owns complete
    paged types and original records, measured sleep associations and native
    scoped record detail actions; independent Review contributions mount at
-   the selected dates. Complete notes and AI reading presentation and default
-   provider acceptance while preserving in-scope behavior. Exit: composed figures match complete domain periods, missing
+   the selected dates. Notes and AI reading own presentation, dated editor,
+   generation status, paged fact-filled content and scoped follow-up actions.
+   Complete default provider acceptance while preserving in-scope behavior.
+   Exit: composed figures match complete domain periods, missing
    dependencies suspend only dependents, and AI/network consent, exact facts,
    cancellation and data-access limits hold throughout the chain.
 6. **Developer experience and default provider adoption.** Complete extension

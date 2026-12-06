@@ -171,6 +171,12 @@ pub(super) async fn query(
                 .event_detail(*selection, detail)?,
         )
         .map_err(|error| error.to_string()),
+        Query::ReviewReading { selection, page } => serde_json::to_value(
+            review_data
+                .ok_or("review snapshot not available")?
+                .reading_detail(*selection, page)?,
+        )
+        .map_err(|error| error.to_string()),
         Query::Records {
             from,
             to,
@@ -203,6 +209,7 @@ pub(super) fn command(
     extension: &str,
     command: &Command,
     private: Option<&PrivateDatabase>,
+    active: impl Fn() -> bool + 'static,
 ) -> Result<CommandOutcome, String> {
     let result = match command {
         Command::PrivateTransaction { operations } => {
@@ -347,6 +354,31 @@ pub(super) fn command(
                 review_summary::event_target(owner.manifest(), *selection, event, id, day)?;
             crate::ui::ext_view::event_detail(record);
             Ok(())
+        }
+        Command::OpenReviewNote { selection, day } => {
+            let owner = super::get(extension).ok_or("review extension no longer available")?;
+            let spec = owner
+                .manifest()
+                .inputs
+                .review
+                .as_ref()
+                .ok_or("review notes are not declared")?;
+            spec.check_selection(selection)?;
+            spec.check_area(navi_extensions::ReviewArea::Notes)?;
+            let parsed = day
+                .parse::<crate::domain::meal::Day>()
+                .map_err(|_| "invalid Review note day")?;
+            if parsed.to_string() != *day
+                || !review_summary::selected_days(*selection).contains(&parsed)
+            {
+                return Err("Review note day outside selected period".into());
+            }
+            nav::push(Route::ReviewNoteDay(parsed));
+            Ok(())
+        }
+        Command::ReviewReading { selection, target } => {
+            let owner = super::get(extension).ok_or("review extension no longer available")?;
+            review_summary::reading_target(owner.manifest(), *selection, target, active)
         }
         Command::OpenPage { route, params } => nav::open_extension_page(extension, route, params),
         Command::OpenAccount { id } => {

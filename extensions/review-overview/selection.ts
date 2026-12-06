@@ -8,7 +8,7 @@ export function periodKey(selection: Selection): string {
 }
 
 export const DEFAULT_SELECTION: Selection = { period: "week", back: 1, currency: "CNY" };
-export type DetailRoute = "finance" | "body" | "events";
+export type DetailRoute = "finance" | "body" | "events" | "notes" | "reading";
 export type FinanceKind = NaviExtension.ReviewFinanceDetailKind;
 export type Feature =
   | { route: DetailRoute; selection: Selection }
@@ -47,6 +47,8 @@ export function detail(scope: NaviExtension.Scope): Feature | null {
     (route !== "finance" &&
       route !== "body" &&
       route !== "events" &&
+      route !== "notes" &&
+      route !== "reading" &&
       route !== "finance-breakdown" &&
       route !== "body-trends" &&
       route !== "event-records" &&

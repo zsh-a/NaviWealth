@@ -556,11 +556,32 @@ selection's calendar dates, independently evaluates each provider's existing
 grants and owns its actions. The parent does not receive child outputs; preview
 is inert and nested composition is rejected. The child mount expires with the
 parent's accepted view, current grants and visible scope.
-The `open-review` command retains native recovery, notes and fact-filled
-consent-bound AI reading at the same selection.
+Notes use the selected-period summary's complete original dated text.
+The provider chooses a day and renders all retained lines; the direct
+`open-review-note` command opens the existing native editor for exactly that
+day (including a new or empty note). The host owns saving and deletion.
+No extension gets a direct note-write API.
+
+The explicit `reading_details:true` declaration requires Finance, Health and
+Events and widens the owner-reviewed grant to saved, fact-filled AI readings
+and the associated direct owner actions. `review-reading` returns the selected
+period's typed empty/in-progress/preparing/idle/running/failed/done status.
+Done content is paged as bounded body/claim/note chunks, cited fact labels and
+values, and indexed follow-up questions. Native generation uses the existing
+complete-period fact collector and checked citation parser; only a direct
+Generate action followed by native destination consent sends a request.
+The extension cannot provide figures, instructions or raw model replies to
+that workflow. Stop cancels the native run. A fact action opens the stored
+calculation; follow-up and arbitrary question actions open an unsent
+conversation carrying the exact dates and currency. A nonblank note prefix
+requires the Notes section and explicit native confirmation of the selected
+period's last actual date and note content. The owner can cancel without
+changing data.
+
+The `open-review` command retains native recovery at the same selection.
 Back returns to the extension detail and overview with the selection intact.
-The extension is installable/selectable; native Review remains the default
-and recovery provider until full feature coverage and device acceptance.
+All Review presentation chapters use the same selectable extension provider;
+native Review remains the default and recovery provider until device acceptance.
 
 ## Feature Ownership And Migration Acceptance
 

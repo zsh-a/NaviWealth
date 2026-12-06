@@ -93,6 +93,7 @@ fn retains_grant(old: &Manifest, new: &Manifest, permission: Permission) -> bool
                     && (!new.health_details || old.health_details)
                     && (!new.event_details || old.event_details)
                     && (!new.event_associations || old.event_associations)
+                    && (!new.reading_details || old.reading_details)
                     && new
                         .sections
                         .iter()
@@ -661,6 +662,18 @@ mod tests {
         assert!(retains_grant(
             &associations,
             &event_detail,
+            Permission::ReadReview
+        ));
+        let mut reading = associations.clone();
+        reading.inputs.review.as_mut().unwrap().reading_details = true;
+        assert!(!retains_grant(
+            &associations,
+            &reading,
+            Permission::ReadReview
+        ));
+        assert!(retains_grant(
+            &reading,
+            &associations,
             Permission::ReadReview
         ));
     }

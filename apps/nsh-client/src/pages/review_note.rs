@@ -182,3 +182,37 @@ pub(super) fn input(day: Day) -> impl IntoElement {
             },
         ))
 }
+
+/// The same autosaving native note input, pinned to the selected date.
+/// No extension can write through this route; only owner edits do.
+#[cfg(feature = "extensions")]
+pub fn note_day_page(day: Day) -> nsh_core::element::NavPage {
+    use super::parts::{status_bar, top_bar};
+    use crate::ui::theme::space;
+    nsh_base::nav_page()
+        .title(|| s().review_note)
+        .header_visible(false)
+        .status_bar(status_bar)
+        .child(
+            view()
+                .flex_1()
+                .bg(color::CANVAS)
+                .child(crate::ui::surface::light_field())
+                .child(top_bar(|| s().review_note.into(), crate::nav::pop, None))
+                .child(
+                    scroll().flex_1().test_id("review-note-day").child(
+                        view()
+                            .px(px(space::GUTTER))
+                            .py_3()
+                            .gap_3()
+                            .pb(move || px(safe_area().bottom.0 + 24.0))
+                            .child(
+                                text(move || s().long_date(day))
+                                    .typo(Type::Subhead)
+                                    .text_color(color::MUTED),
+                            )
+                            .child(input(day)),
+                    ),
+                ),
+        )
+}
