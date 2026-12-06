@@ -2,20 +2,29 @@
 //! same domain valuation as Assets; pagination affects only the displayed rows.
 use std::collections::BTreeMap;
 
-use crate::data::{
-    clock, finance,
-    market::{PriceSource, PriceSources},
+use crate::{
+    data::{
+        clock, finance,
+        market::{PriceSource, PriceSources},
+    },
+    nav::Route,
+    pages::assets::{
+        allocation::{Allocation, AllocationItem, AllocationSlice, SliceKey, TypeBucket},
+        current,
+    },
 };
 use jiff::civil::Date;
 use navi_extensions::{
-    Page, PageRequest, PortfolioAccount, PortfolioHistoryPoint, PortfolioHistoryResult,
-    PortfolioHolding, PortfolioResult,
+    Page, PageRequest, PortfolioAccount, PortfolioAllocationMember, PortfolioAllocationResult,
+    PortfolioAllocationSlice, PortfolioAllocationSummary, PortfolioDimension, PortfolioGain,
+    PortfolioHistoryPoint, PortfolioHistoryResult, PortfolioHolding, PortfolioResult,
+    PortfolioSubtotal,
 };
 use navi_finance::{
     account::{Account, AccountKind},
     assets,
     currency::{self, Currency, FxRate},
-    holdings::Book,
+    holdings::{Book, Position, Security},
     journal::{self, Transaction},
 };
 
@@ -29,6 +38,7 @@ fn page<T, U>(
     rows: Vec<T>,
     project: impl FnMut(T) -> U,
 ) -> Result<Page<U>, String> {
+    request.check()?;
     let total = count(rows.len())?;
     let items = rows
         .into_iter()
@@ -44,25 +54,16 @@ fn page<T, U>(
     })
 }
 
-/// Main Assets includes all active own cash accounts and archived accounts
-/// only while they have a nonzero balance. Closed accounts and securities
-/// have separate native history pages.
-fn displayed_account(
-    account: &Account,
-    archived: &[Account],
-    balances: &BTreeMap<Account, i64>,
-) -> bool {
-    account.is_cash()
-        && (!archived.contains(account)
-            || balances.get(account).is_some_and(|balance| *balance != 0))
-}
-
 pub(super) fn account_available(account: &Account) -> bool {
     let entries = finance::transactions_snapshot();
     let today = clock::today().0;
-    let balances = journal::balances(entries.iter().filter(|entry| entry.at.date() <= today));
+    let Ok(balances) =
+        journal::own_balances_checked(entries.iter().filter(|entry| entry.at.date() <= today))
+    else {
+        return false;
+    };
     finance::accounts_snapshot().contains(account)
-        && displayed_account(account, &finance::archived_accounts(), &balances)
+        && current::displayed_account(account, &finance::archived_accounts(), &balances)
 }
 
 fn fx(rates: &[FxRate], currency: Currency, day: Date) -> (Option<String>, Option<String>) {
@@ -72,9 +73,58 @@ fn fx(rates: &[FxRate], currency: Currency, day: Date) -> (Option<String>, Optio
     }
 }
 
+fn subtotal(group: &current::GroupSubtotal) -> PortfolioSubtotal {
+    PortfolioSubtotal {
+        minor: group.has_included.then(|| group.cny_total.to_string()),
+        missing_currencies: group
+            .excluded_currencies
+            .iter()
+            .map(ToString::to_string)
+            .collect(),
+    }
+}
+
+/// Aggregate only actual quote-backed gains with known valuation FX. Convert
+/// the complete native-currency subtotal once, using the same money arithmetic
+/// as the native valuation and reporting unavailable holdings independently.
+fn gain(
+    positions: &[(Security, Position)],
+    rates: &[FxRate],
+    day: Date,
+) -> Result<PortfolioGain, String> {
+    let mut by_currency = BTreeMap::<Currency, i128>::new();
+    let mut unavailable = 0;
+    for (security, position) in positions {
+        let currency = security.currency();
+        if let Some(value) = position
+            .unrealized()
+            .filter(|_| currency::rate_in(rates, currency, day).is_some())
+        {
+            *by_currency.entry(currency).or_default() += i128::from(value);
+        } else {
+            unavailable += 1;
+        }
+    }
+    let mut total = 0_i128;
+    for (currency, minor) in &by_currency {
+        let rate = currency::rate_in(rates, *currency, day).ok_or("missing gain FX")?;
+        let minor =
+            i64::try_from(*minor).map_err(|_| "portfolio gain exceeds native money range")?;
+        total += i128::from(
+            currency::convert_to_cny(minor, rate.rate).map_err(|error| error.to_string())?,
+        );
+    }
+    let total = i64::try_from(total).map_err(|_| "portfolio gain exceeds native money range")?;
+    Ok(PortfolioGain {
+        minor: (!by_currency.is_empty()).then(|| total.to_string()),
+        unavailable_count: count(unavailable)?,
+    })
+}
+
 pub(super) fn current(
     accounts_request: &PageRequest,
     holdings_request: &PageRequest,
+    debts_request: &PageRequest,
 ) -> Result<PortfolioResult, String> {
     let day = clock::today().0;
     let entries = finance::transactions_snapshot();
@@ -83,29 +133,19 @@ pub(super) fn current(
     let accounts = finance::accounts_snapshot();
     let archived = finance::archived_accounts();
     let checks = finance::checks_snapshot();
-    let overview = book
-        .overview_with_rates(&entries, day, &rates)
-        .map_err(|error| error.to_string())?;
-    let balances = journal::balances(entries.iter().filter(|entry| entry.at.date() <= day));
-    let checked_days = checks.iter().filter(|check| check.day <= day).fold(
-        BTreeMap::<&Account, Date>::new(),
-        |mut days, check| {
-            days.entry(&check.account)
-                .and_modify(|day| *day = (*day).max(check.day))
-                .or_insert(check.day);
-            days
-        },
-    );
-    let mut displayed = accounts
-        .iter()
-        .filter(|account| displayed_account(account, &archived, &balances))
-        .collect::<Vec<_>>();
-    // Identity ordering, rather than values that change with marks, makes
-    // paging deterministic over the exact current snapshot.
-    displayed.sort_unstable_by(|a, b| a.as_str().cmp(b.as_str()));
-    let accounts = page(accounts_request, displayed, |account| {
+    let overview = current::compute(&entries, &book, &rates, &checks, day)?;
+    let allocation = project_allocation(&Allocation::from_values(
+        &overview.balances,
+        &overview.positions.open,
+        &rates,
+        &finance::purposes_snapshot(),
+        day,
+    )?)?;
+    let checked_days = current::checked_days(&checks, day);
+    let account_row = |account: &Account| {
         let checked_day = checked_days.get(account).map(ToString::to_string);
-        let balance_minor = balances
+        let balance_minor = overview
+            .balances
             .get(account)
             .copied()
             .or_else(|| checked_day.as_ref().map(|_| 0))
@@ -127,65 +167,168 @@ pub(super) fn current(
             fx_day,
             fx_source,
         }
-    })?;
-
-    let mut positions = Vec::new();
-    let mut closed = 0usize;
-    for security in &book.securities {
-        let position = book
-            .position(security, day)
-            .map_err(|error| error.to_string())?;
-        if position.quantity != 0 {
-            positions.push((security, position));
-        } else if position.closed_at.is_some() {
-            closed += 1;
-        }
-    }
-    positions.sort_unstable_by(|(a, _), (b, _)| a.id.cmp(&b.id));
-    // The existing native quote resolver identifies manual marks, historical
-    // close providers and persisted Tencent samples. Resolve only page rows.
+    };
+    let ranked = |kind| {
+        current::ranked_accounts(kind, &accounts, &archived, &overview.balances, &rates, day)
+    };
+    let account_page = page(accounts_request, ranked(AccountKind::Assets), &account_row)?;
+    let debts = page(debts_request, ranked(AccountKind::Liabilities), account_row)?;
+    // Resolve real mark provenance only for the requested rows.
     let sources = PriceSources::current();
-    let holdings = page(holdings_request, positions, |(security, position)| {
-        let quote = position.quote.as_ref();
-        let quote_source = quote
-            .and_then(|q| sources.source(q))
-            .map(|source| match source {
-                PriceSource::Manual => "manual".into(),
-                PriceSource::Close(provider) => provider,
-                PriceSource::Sampled { .. } => "tencent".into(),
-            });
-        let (fx_day, fx_source) = fx(&rates, security.currency(), day);
-        PortfolioHolding {
-            id: security.id.clone(),
-            name: security.name.clone(),
-            currency: security.currency().to_string(),
-            quantity_scaled: position.quantity.to_string(),
-            cost_minor: position.cost.to_string(),
-            value_minor: position.value.unwrap_or(position.cost).to_string(),
-            quote_day: quote.map(|q| q.day.to_string()),
-            price_scaled: quote.map(|q| q.price.to_string()),
-            quote_source,
-            basis: if position.value.is_some() {
-                "quote"
-            } else {
-                "cost"
+    let holdings = page(
+        holdings_request,
+        overview.positions.open.iter().collect(),
+        |(security, position)| {
+            let quote = position.quote.as_ref();
+            let quote_source = quote
+                .and_then(|q| sources.source(q))
+                .map(|source| match source {
+                    PriceSource::Manual => "manual".into(),
+                    PriceSource::Close(provider) => provider,
+                    PriceSource::Sampled { .. } => "tencent".into(),
+                });
+            let (fx_day, fx_source) = fx(&rates, security.currency(), day);
+            PortfolioHolding {
+                id: security.id.clone(),
+                name: security.name.clone(),
+                currency: security.currency().to_string(),
+                quantity_scaled: position.quantity.to_string(),
+                cost_minor: position.cost.to_string(),
+                value_minor: position.value.unwrap_or(position.cost).to_string(),
+                unrealized_minor: position.unrealized().map(|value| value.to_string()),
+                quote_day: quote.map(|q| q.day.to_string()),
+                price_scaled: quote.map(|q| q.price.to_string()),
+                quote_source,
+                basis: if position.value.is_some() {
+                    "quote"
+                } else {
+                    "cost"
+                }
+                .into(),
+                fx_day,
+                fx_source,
             }
-            .into(),
-            fx_day,
-            fx_source,
-        }
-    })?;
+        },
+    )?;
     Ok(PortfolioResult {
         day: day.to_string(),
         currency: "CNY".into(),
-        net_minor: overview.snapshot.net.to_string(),
-        assets_minor: overview.snapshot.assets.to_string(),
-        debt_minor: overview.snapshot.debt.to_string(),
-        missing_currencies: overview.missing.iter().map(ToString::to_string).collect(),
-        accounts,
+        net_minor: overview.net.net.to_string(),
+        assets_minor: overview.net.assets.to_string(),
+        debt_minor: overview.net.debt.to_string(),
+        missing_currencies: overview.excluded.keys().map(ToString::to_string).collect(),
+        accounts: account_page,
+        debts,
         holdings,
+        cash_subtotal: subtotal(&overview.cash_subtotal),
+        holdings_subtotal: subtotal(&overview.holdings_subtotal),
+        debt_subtotal: subtotal(&overview.debt_subtotal),
+        has_values: overview.has_values,
+        allocation,
+        unrealized: gain(&overview.positions.open, &rates, day)?,
         archived_account_count: count(archived.len())?,
-        closed_holding_count: count(closed)?,
+        closed_holding_count: count(overview.positions.closed_count)?,
+    })
+}
+
+fn slice_key(key: SliceKey) -> &'static str {
+    match key {
+        SliceKey::Type(TypeBucket::Holdings) => "holdings",
+        SliceKey::Type(TypeBucket::Bank) => "bank",
+        SliceKey::Type(TypeBucket::Wallet) => "wallet",
+        SliceKey::Type(TypeBucket::Cash) => "cash",
+        SliceKey::Type(TypeBucket::Brokerage) => "brokerage",
+        SliceKey::Type(TypeBucket::UnclassifiedCash) => "unclassified-cash",
+        SliceKey::Currency(currency) => currency.code(),
+    }
+}
+
+fn project_slices(slices: &[AllocationSlice]) -> Result<Vec<PortfolioAllocationSlice>, String> {
+    slices
+        .iter()
+        .map(|slice| {
+            Ok(PortfolioAllocationSlice {
+                key: slice_key(slice.key).into(),
+                minor: slice.cny_amount.to_string(),
+                share_tenths: slice.share_tenths,
+                member_count: count(slice.items.len())?,
+            })
+        })
+        .collect()
+}
+
+fn project_allocation(allocation: &Allocation) -> Result<PortfolioAllocationSummary, String> {
+    Ok(PortfolioAllocationSummary {
+        total_minor: allocation.total_cny.to_string(),
+        debt_minor: allocation.debt_cny.to_string(),
+        excluded_currencies: allocation
+            .excluded_currencies
+            .iter()
+            .map(ToString::to_string)
+            .collect(),
+        negative_asset_accounts: count(allocation.negative_asset_accounts)?,
+        by_type: project_slices(&allocation.by_type)?,
+        by_currency: project_slices(&allocation.by_currency)?,
+    })
+}
+
+fn project_member(item: &AllocationItem) -> Result<PortfolioAllocationMember, String> {
+    let (id, kind, name) = match &item.route {
+        Route::Account(id) => (
+            id,
+            "account",
+            Account::parse(id)
+                .map_err(|e| e.to_string())?
+                .name()
+                .to_owned(),
+        ),
+        Route::Holding(id) => (id, "holding", item.label.clone()),
+        _ => return Err("allocation member has no native asset identity".into()),
+    };
+    Ok(PortfolioAllocationMember {
+        id: id.clone(),
+        kind: kind.into(),
+        name,
+        currency: item.currency.to_string(),
+        native_minor: item.native_amount.to_string(),
+        cny_minor: item.cny_amount.to_string(),
+        at_cost: item.at_cost,
+    })
+}
+
+pub(super) fn allocation(
+    dimension: PortfolioDimension,
+    key: Option<&str>,
+    request: &PageRequest,
+) -> Result<PortfolioAllocationResult, String> {
+    let day = clock::today().0;
+    let allocation = Allocation::compute()?;
+    let members = if let Some(key) = key {
+        let slices = match dimension {
+            PortfolioDimension::Type => &allocation.by_type,
+            PortfolioDimension::Currency => &allocation.by_currency,
+        };
+        let rows = slices
+            .iter()
+            .find(|slice| slice_key(slice.key) == key)
+            .map(|slice| slice.items.iter().collect())
+            .unwrap_or_default();
+        let page = page(request, rows, project_member)?;
+        Some(Page {
+            offset: page.offset,
+            limit: page.limit,
+            total: page.total,
+            items: page.items.into_iter().collect::<Result<Vec<_>, _>>()?,
+        })
+    } else {
+        None
+    };
+    Ok(PortfolioAllocationResult {
+        day: day.to_string(),
+        allocation: project_allocation(&allocation)?,
+        dimension,
+        key: key.map(str::to_owned),
+        members,
     })
 }
 
@@ -372,9 +515,10 @@ mod tests {
             offset: 0,
             limit: 16,
         };
-        let all = current(&request, &request).unwrap();
+        let all = current(&request, &request, &request).unwrap();
         all.check(&today.to_string()).unwrap();
-        assert_eq!(all.accounts.total, 6);
+        assert_eq!(all.accounts.total, 5);
+        assert_eq!(all.debts.total, 1);
         assert_eq!(all.holdings.total, 2);
         assert_eq!(all.archived_account_count, 2);
         assert_eq!(all.closed_holding_count, 1);
@@ -383,6 +527,7 @@ mod tests {
             all.accounts
                 .items
                 .iter()
+                .chain(&all.debts.items)
                 .find(|row| row.id == account.as_str())
                 .unwrap()
         };
@@ -414,17 +559,65 @@ mod tests {
         assert!(account_available(&archived_debt));
         assert!(!account_available(&archived_empty));
         assert!(account_available(&unused));
-        assert_eq!(all.holdings.items[0].id, cost.id);
-        assert_eq!(all.holdings.items[0].basis, "cost");
-        assert_eq!(all.holdings.items[0].value_minor, "2000");
-        assert_eq!(all.holdings.items[0].quote_day, None);
-        assert_eq!(all.holdings.items[0].quote_source, None);
-        assert_eq!(all.holdings.items[1].id, quoted.id);
-        assert_eq!(all.holdings.items[1].basis, "quote");
-        assert_eq!(all.holdings.items[1].value_minor, "4000");
-        assert_eq!(
-            all.holdings.items[1].quote_source.as_deref(),
-            Some("manual")
+        let cost_row = &all.holdings.items[1];
+        let quote_row = &all.holdings.items[0];
+        assert_eq!(cost_row.id, cost.id);
+        assert_eq!(cost_row.basis, "cost");
+        assert_eq!(cost_row.value_minor, "2000");
+        assert_eq!(cost_row.quote_day, None);
+        assert_eq!(cost_row.quote_source, None);
+        assert_eq!(cost_row.unrealized_minor, None);
+        assert_eq!(quote_row.id, quoted.id);
+        assert_eq!(quote_row.basis, "quote");
+        assert_eq!(quote_row.value_minor, "4000");
+        assert_eq!(quote_row.quote_source.as_deref(), Some("manual"));
+        assert_eq!(quote_row.unrealized_minor.as_deref(), Some("2000"));
+        assert_eq!(all.unrealized.minor.as_deref(), Some("2000"));
+        assert_eq!(all.unrealized.unavailable_count, 1);
+        assert!(all.has_values);
+        assert_eq!(all.cash_subtotal.minor.as_deref(), Some("16945"));
+        assert_eq!(all.cash_subtotal.missing_currencies, ["USD"]);
+        assert_eq!(all.holdings_subtotal.minor.as_deref(), Some("6000"));
+        assert_eq!(all.debt_subtotal.minor.as_deref(), Some("5000"));
+        assert_eq!(all.allocation.total_minor, "22945");
+        for slices in [&all.allocation.by_type, &all.allocation.by_currency] {
+            assert_eq!(
+                slices.iter().map(|slice| slice.share_tenths).sum::<u16>(),
+                1000
+            );
+        }
+        let one = PageRequest {
+            offset: 0,
+            limit: 1,
+        };
+        let distribution = allocation(PortfolioDimension::Type, Some("holdings"), &one).unwrap();
+        distribution.check(&today.to_string()).unwrap();
+        assert_eq!(distribution.allocation, all.allocation);
+        let member_page = distribution.members.unwrap();
+        assert_eq!(member_page.total, 2);
+        assert_eq!(member_page.items[0].id, quoted.id);
+        assert!(!member_page.items[0].at_cost);
+        assert_eq!(member_page.items[0].cny_minor, "4000");
+        let second = allocation(
+            PortfolioDimension::Type,
+            Some("holdings"),
+            &PageRequest {
+                offset: 1,
+                limit: 1,
+            },
+        )
+        .unwrap();
+        let fallback = &second.members.unwrap().items[0];
+        assert_eq!(fallback.id, cost.id);
+        assert!(fallback.at_cost);
+        let empty = allocation(PortfolioDimension::Type, Some("bank"), &one).unwrap();
+        empty.check(&today.to_string()).unwrap();
+        assert_eq!(empty.members.unwrap().total, 0);
+        assert!(
+            allocation(PortfolioDimension::Currency, None, &one)
+                .unwrap()
+                .members
+                .is_none()
         );
 
         let expected = finance::holdings_snapshot()
@@ -443,7 +636,16 @@ mod tests {
             .iter()
             .map(|row| row.id.clone())
             .collect();
-        assert!(account_ids.windows(2).all(|pair| pair[0] < pair[1]));
+        assert_eq!(
+            account_ids,
+            [
+                cash.as_str(),
+                hkd.as_str(),
+                usd.as_str(),
+                checked.as_str(),
+                unused.as_str()
+            ]
+        );
         for (offset, id) in account_ids.iter().enumerate() {
             let subset = current(
                 &PageRequest {
@@ -454,6 +656,7 @@ mod tests {
                     offset: 99,
                     limit: 1,
                 },
+                &request,
             )
             .unwrap();
             assert_eq!(subset.net_minor, all.net_minor);
@@ -484,6 +687,46 @@ mod tests {
     fn current_portfolio_pages_preserve_exact_domain_totals_and_observation_provenance() {
         let mut app = Headless::start(EngineConfig::new(Root::of::<PortfolioProbe>())).unwrap();
         app.wait_for("Native portfolio projection checked").unwrap();
+    }
+
+    #[test]
+    fn current_native_observations_distinguish_missing_zero_and_unrepresentable_amounts() {
+        use jiff::civil::date;
+        let day = date(2026, 12, 6);
+        let account = Account::parse("资产/USD:Cash").unwrap();
+        let future = BalanceCheck {
+            id: "future".into(),
+            account: account.clone(),
+            day: day.tomorrow().unwrap(),
+            actual: 0,
+            checked_at: day.at(12, 0, 0, 0),
+        };
+        let empty = current::compute(
+            &[],
+            &Book::default(),
+            &[],
+            std::slice::from_ref(&future),
+            day,
+        )
+        .unwrap();
+        assert!(!empty.has_values);
+        assert_eq!(subtotal(&empty.cash_subtotal).minor, None);
+        assert!(current::checked_days(std::slice::from_ref(&future), day).is_empty());
+        let check = BalanceCheck { day, ..future };
+        let zero = current::compute(&[], &Book::default(), &[], &[check], day).unwrap();
+        assert!(zero.has_values);
+        assert_eq!(subtotal(&zero.cash_subtotal).minor.as_deref(), Some("0"));
+        let entry = opening(&account, day, "usd-open", 100);
+        let missing = current::compute(&[entry], &Book::default(), &[], &[], day).unwrap();
+        assert!(missing.has_values);
+        assert_eq!(subtotal(&missing.cash_subtotal).minor, None);
+        assert_eq!(subtotal(&missing.cash_subtotal).missing_currencies, ["USD"]);
+        let cash = Account::parse("资产:Cash").unwrap();
+        let entries = [
+            opening(&cash, day, "max", i64::MAX),
+            opening(&cash, day, "extra", 1),
+        ];
+        assert!(current::compute(&entries, &Book::default(), &[], &[], day).is_err());
     }
 
     #[test]

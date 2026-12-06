@@ -1,6 +1,7 @@
 import { formatNativeAmount } from "../sdk/format";
 // biome-ignore lint/correctness/noUnusedImports: NSH transforms native JSX into NaviUI.h calls.
 import * as NaviUI from "../sdk/ui";
+import { AllocationOverview } from "./allocation";
 
 type Account = NaviExtension.PortfolioAccount;
 type Holding = NaviExtension.PortfolioHolding;
@@ -45,15 +46,42 @@ export function ToolButton({
 
 function PortfolioTotals({ data }: { data: Portfolio }): JSX.Element {
   const partial = data.missing_currencies.length > 0;
+  const known =
+    data.has_values &&
+    [data.cash_subtotal, data.holdings_subtotal, data.debt_subtotal].some(
+      (subtotal) => subtotal.minor !== null,
+    );
+  const assetsKnown =
+    data.cash_subtotal.minor !== null ||
+    data.holdings_subtotal.minor !== null ||
+    (data.cash_subtotal.missing_currencies.length === 0 &&
+      data.holdings_subtotal.missing_currencies.length === 0);
+  const debtKnown =
+    data.debt_subtotal.minor !== null || data.debt_subtotal.missing_currencies.length === 0;
   return (
     <card title={partial ? "可折算净资产" : "净资产"}>
-      <metric value={formatNativeAmount(data.net_minor, data.currency)} caption={data.day} />
+      <metric
+        value={known ? formatNativeAmount(data.net_minor, data.currency) : "—"}
+        caption={data.day}
+      />
       <list
         items={[
-          { title: "资产合计", value: formatNativeAmount(data.assets_minor, data.currency) },
-          { title: "负债合计", value: formatNativeAmount(data.debt_minor, data.currency) },
+          {
+            title: partial ? "可折算资产合计" : "资产合计",
+            value:
+              known && assetsKnown ? formatNativeAmount(data.assets_minor, data.currency) : "—",
+          },
+          {
+            title: partial ? "可折算负债合计" : "负债合计",
+            value: known && debtKnown ? formatNativeAmount(data.debt_minor, data.currency) : "—",
+          },
         ]}
       />
+      {!known && (
+        <text
+          text={data.has_values ? "暂无可折算的资产或负债金额。" : "尚无已确认资产余额或估值。"}
+        />
+      )}
       {partial && (
         <text
           text={`缺少 ${data.missing_currencies.join("、")} 汇率，以上仅为可折算部分。明细保留原币金额。`}
@@ -65,14 +93,58 @@ function PortfolioTotals({ data }: { data: Portfolio }): JSX.Element {
   );
 }
 
+function Subtotal({
+  title,
+  value,
+}: {
+  title: string;
+  value: NaviExtension.PortfolioSubtotal;
+}): JSX.Element {
+  return (
+    <stack>
+      <list
+        items={[
+          {
+            title: value.missing_currencies.length > 0 ? `${title}（可折算部分）` : title,
+            value: value.minor === null ? "—" : formatNativeAmount(value.minor, "CNY"),
+          },
+        ]}
+      />
+      {value.missing_currencies.length > 0 && (
+        <text text={`缺少 ${value.missing_currencies.join("、")} 汇率；原币明细仍保留。`} />
+      )}
+    </stack>
+  );
+}
+function signedAmount(minor: string, currency: string): string {
+  const amount = formatNativeAmount(minor, currency);
+  return BigInt(minor) > 0n ? `${currency} +${amount.slice(currency.length + 1)}` : amount;
+}
+function Unrealized({ data }: { data: Portfolio }): JSX.Element {
+  const { minor, unavailable_count: unavailable } = data.unrealized;
+  return (
+    <stack>
+      <list
+        items={[
+          {
+            title: unavailable > 0 ? "已知未实现盈亏" : "未实现盈亏",
+            value: minor === null ? "—" : signedAmount(minor, "CNY"),
+          },
+        ]}
+      />
+      {unavailable > 0 && <text text={`${unavailable} 个持仓缺少可用报价或汇率，未计入盈亏。`} />}
+    </stack>
+  );
+}
+
 function Pager({
   page,
   kind,
 }: {
   page: NaviExtension.Page<Account | Holding>;
-  kind: "accounts" | "holdings";
+  kind: "accounts" | "holdings" | "debts";
 }): JSX.Element {
-  const label = kind === "accounts" ? "账户" : "持仓";
+  const label = kind === "accounts" ? "账户" : kind === "holdings" ? "持仓" : "负债";
   return (
     <stack>
       <text
@@ -100,7 +172,11 @@ function AccountRow({ row, index }: { row: Account; index: number }): JSX.Elemen
   const details = `${row.archived ? "已归档 · " : ""}${row.checked_day ? `核对 ${row.checked_day}` : "未核对"}${fxLine(row)}`;
   return (
     <stack>
-      <button label={row.name} action={`account-${index}`} payload={{ id: row.id }} />
+      <button
+        label={row.name}
+        action={`${row.kind === "liability" ? "debt" : "account"}-${index}`}
+        payload={{ id: row.id }}
+      />
       <list
         items={[
           {
@@ -130,6 +206,14 @@ function HoldingRow({ row, index }: { row: Holding; index: number }): JSX.Elemen
             value: formatNativeAmount(row.value_minor, row.currency),
             sub: `数量 ${units(row.quantity_scaled)} · ${basis}${fxLine(row)}`,
           },
+          { title: "持仓成本", value: formatNativeAmount(row.cost_minor, row.currency) },
+          {
+            title: "未实现盈亏",
+            value:
+              row.unrealized_minor === null
+                ? "—"
+                : signedAmount(row.unrealized_minor, row.currency),
+          },
         ]}
       />
     </stack>
@@ -140,7 +224,9 @@ export function PortfolioPage({ data }: { data: Portfolio }): JSX.Element {
   return (
     <stack>
       <PortfolioTotals data={data} />
+      {AllocationOverview({ allocation: data.allocation })}
       <card title="账户">
+        <Subtotal title="账户合计" value={data.cash_subtotal} />
         {data.accounts.total === 0 ? (
           <text text="暂无账户。" />
         ) : (
@@ -151,22 +237,40 @@ export function PortfolioPage({ data }: { data: Portfolio }): JSX.Element {
         )}
       </card>
       <card title="持仓">
+        <Subtotal title="持仓合计" value={data.holdings_subtotal} />
         {data.holdings.total === 0 ? (
           <text text="暂无持仓。" />
         ) : (
           [
+            <Unrealized data={data} />,
             data.holdings.items.map((row, i) => <HoldingRow row={row} index={i} />),
             <Pager page={data.holdings} kind="holdings" />,
           ]
         )}
       </card>
+      <card title="负债">
+        <Subtotal title="负债合计" value={data.debt_subtotal} />
+        {data.debts.total === 0 ? (
+          <text text="暂无负债。" />
+        ) : (
+          [
+            data.debts.items.map((row, i) => <AccountRow row={row} index={i} />),
+            <Pager page={data.debts} kind="debts" />,
+          ]
+        )}
+      </card>
       <card title="资产维护">
+        <ToolButton tool="new-entry" label="新增记录" />
         <ToolButton tool="statement-import" label="导入账单" />
-        <ToolButton
-          tool="archived-accounts"
-          label={`已归档账户（${data.archived_account_count}）`}
-        />
-        <ToolButton tool="closed-holdings" label={`清仓记录（${data.closed_holding_count}）`} />
+        {data.archived_account_count > 0 && (
+          <ToolButton
+            tool="archived-accounts"
+            label={`已归档账户（${data.archived_account_count}）`}
+          />
+        )}
+        {data.closed_holding_count > 0 && (
+          <ToolButton tool="closed-holdings" label={`清仓记录（${data.closed_holding_count}）`} />
+        )}
         <ToolButton tool="prices-and-rates" label="价格与汇率" />
         <ToolButton tool="asset-history" label="原生资产变化" />
         <ToolButton tool="asset-snapshots" label="净值快照" />

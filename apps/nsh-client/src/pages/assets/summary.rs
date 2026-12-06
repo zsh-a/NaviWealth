@@ -139,9 +139,11 @@ pub(super) fn net_summary(
                     ),
             ),
         )
-        .child(super::allocation::ribbon(
-            &super::allocation::Allocation::compute(),
-        ))
+        .child(
+            super::allocation::Allocation::compute()
+                .ok()
+                .and_then(|allocation| super::allocation::ribbon(&allocation)),
+        )
         .child(
             view()
                 .flex_row()

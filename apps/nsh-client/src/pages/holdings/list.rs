@@ -9,21 +9,21 @@ pub fn section(subtotal: Option<String>) -> impl IntoElement {
         let sources = crate::data::market::PriceSources::current();
         let subtotal = subtotal.clone();
         untracked(move || {
-            let mut open: Vec<_> = book
-                .securities
-                .iter()
-                .filter_map(|sec| {
-                    let p = book.position(sec, day.0).expect("validated holdings");
-                    (p.quantity != 0).then_some((sec, p))
-                })
-                .collect();
-            open.sort_by_key(|(sec, p)| {
-                let native = p.value.unwrap_or(p.cost);
-                let cny = navi_finance::currency::rate_in(&rates, sec.currency(), day.0)
-                    .and_then(|r| navi_finance::currency::convert_to_cny(native, r.rate).ok())
-                    .unwrap_or(native);
-                (std::cmp::Reverse(cny), sec.name.clone())
-            });
+            let Ok(positions) =
+                crate::pages::assets::current::ranked_holdings(&book, &rates, day.0)
+            else {
+                return view()
+                    .child(
+                        text(crate::i18n::catalog::copy(
+                            "Valuation unavailable",
+                            "估值暂不可用",
+                        ))
+                        .typo(Type::Subhead)
+                        .text_color(color::CAUTION),
+                    )
+                    .into_element();
+            };
+            let open = positions.open;
             let last_index = open.len().saturating_sub(1);
             view()
                 .child(super::super::assets::asset_group_header(

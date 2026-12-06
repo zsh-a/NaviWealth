@@ -1,4 +1,4 @@
-import { historyOutput, nativeCommand, portfolioOutput } from "./workflow";
+import { allocationOutput, historyOutput, nativeCommand, portfolioOutput } from "./workflow";
 
 export function handle(request: NaviExtension.Invocation): NaviExtension.InvocationResult {
   if (request.type !== "view" || request.slot !== "extension-page") {
@@ -10,10 +10,13 @@ export function handle(request: NaviExtension.Invocation): NaviExtension.Invocat
     return { effect: { type: "command", command } };
   }
   if (api.scope.type === "feature") {
-    if (api.scope.route !== "history") {
-      throw new Error("Unsupported feature route");
+    if (api.scope.route === "history") {
+      return historyOutput(api, slot);
     }
-    return historyOutput(api, slot);
+    if (api.scope.route === "allocation") {
+      return allocationOutput(api, slot);
+    }
+    throw new Error("Unsupported feature route");
   }
   return portfolioOutput(api, slot);
 }

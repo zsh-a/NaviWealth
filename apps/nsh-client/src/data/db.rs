@@ -200,6 +200,8 @@ const MIGRATIONS: &[&str] = &[
     "SELECT 1;",
     // 47: fixed-scope Today overview and owner-triggered native workflows.
     "SELECT 1;",
+    // 48: grouped portfolio pages and exact allocation projections.
+    "SELECT 1;",
 ];
 
 #[derive(Clone, Default)]
@@ -1681,6 +1683,51 @@ mod tests {
             assert_eq!(restored(), encoded);
         }
         assert!(target.query_row("SELECT granted FROM ext_grants WHERE ext='records-overview' AND permission='read-records'",[],|row|row.get::<_,bool>(0)).unwrap());
+    }
+
+    #[test]
+    fn grouped_asset_provider_restores_its_declared_route_and_read_grants() {
+        use navi_extensions::{Package, PageTab, Permission, examples::ASSET_OVERVIEW};
+        let source = navi_storage::memory(MIGRATIONS).unwrap();
+        let target = navi_storage::memory(MIGRATIONS).unwrap();
+        let package = Package::parse(ASSET_OVERVIEW).unwrap();
+        assert_eq!(package.manifest.page_tab, Some(PageTab::Assets));
+        assert!(
+            package
+                .manifest
+                .permissions
+                .contains(&Permission::ReadPortfolio)
+        );
+        assert!(
+            package
+                .manifest
+                .routes
+                .iter()
+                .any(|route| route.id == "allocation")
+        );
+        let encoded = package.encode().unwrap();
+        source
+            .execute(
+                "INSERT INTO ext_packages VALUES('asset-overview',?1)",
+                [&encoded],
+            )
+            .unwrap();
+        source.execute_batch("INSERT INTO ext_state VALUES('asset-overview',1); INSERT INTO ext_grants VALUES('asset-overview','read-portfolio',1),('asset-overview','read-portfolio-history',0);").unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("assets-provider.sqlite");
+        snapshot_file(&source, &path).unwrap();
+        restore_file(&target, &path).unwrap();
+        let restored: String = target
+            .query_row(
+                "SELECT body FROM ext_packages WHERE ext='asset-overview'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(restored, encoded);
+        for (permission, granted) in [("read-portfolio", true), ("read-portfolio-history", false)] {
+            assert_eq!(target.query_row("SELECT granted FROM ext_grants WHERE ext='asset-overview' AND permission=?1", [permission], |row| row.get::<_, bool>(0)).unwrap(), granted);
+        }
     }
 
     #[test]

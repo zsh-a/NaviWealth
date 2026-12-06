@@ -203,10 +203,18 @@ pub(super) async fn query(
             .map_err(|error| error.to_string())
         }
         Query::Spending { from, to } => spending(from, to),
-        Query::Portfolio { accounts, holdings } => {
-            serde_json::to_value(portfolio::current(accounts, holdings)?)
-                .map_err(|error| error.to_string())
-        }
+        Query::Portfolio {
+            accounts,
+            holdings,
+            debts,
+        } => serde_json::to_value(portfolio::current(accounts, holdings, debts)?)
+            .map_err(|error| error.to_string()),
+        Query::PortfolioAllocation {
+            dimension,
+            key,
+            page,
+        } => serde_json::to_value(portfolio::allocation(*dimension, key.as_deref(), page)?)
+            .map_err(|error| error.to_string()),
         Query::PortfolioHistory { from, to } => {
             serde_json::to_value(portfolio::history(from, to)?).map_err(|error| error.to_string())
         }
@@ -503,6 +511,10 @@ pub(super) fn command(
         }
         Command::OpenAssetTool { tool } => {
             nav::push(match tool {
+                AssetTool::NewEntry => {
+                    crate::pages::assets::ask_to_add();
+                    return Ok(CommandOutcome::Native);
+                }
                 AssetTool::StatementImport => Route::StatementImport,
                 AssetTool::ArchivedAccounts => Route::ArchivedAccounts,
                 AssetTool::ClosedHoldings => Route::ClosedHoldings,

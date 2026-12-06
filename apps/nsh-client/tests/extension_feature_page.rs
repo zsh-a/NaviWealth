@@ -151,6 +151,12 @@ fn asset_provider_discloses_missing_fx_and_opens_exact_native_objects() -> Resul
         today().0,
     )
     .unwrap();
+    // Unobserved debts participate in their own count/page, not a fabricated
+    // zero balance or the positive allocation denominator.
+    for i in 1..=9 {
+        let account = Account::parse(&format!("负债:Debt {i:02}")).unwrap();
+        repository::create_account(&db, &account).unwrap();
+    }
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
     manager(&mut app, "asset-overview", "资产概览")?;
     // A bundled provider cannot read an account or holding without the
@@ -171,6 +177,7 @@ fn asset_provider_discloses_missing_fx_and_opens_exact_native_objects() -> Resul
     app.wait_for("text:可折算净资产")?;
     app.wait_for("text:CNY 4,200.00")?;
     app.wait_for("text:/.*USD.*/")?;
+    app.scroll("text:账户", nsh_core::geometry::Points(420.0))?;
     app.press("储蓄卡")?;
     app.wait_for("Check balance")?;
     app.press("label:Back")?;
@@ -180,6 +187,30 @@ fn asset_provider_discloses_missing_fx_and_opens_exact_native_objects() -> Resul
     app.scroll("text:账户", nsh_core::geometry::Points(600.0))?;
     app.press("基金 A")?;
     app.wait_for("Record trade")?;
+    app.press("label:Back")?;
+    app.wait_for("text:CNY 4,200.00")?;
+    app.wait_for("text:CNY 1,000.00")?;
+    app.press("id:extension-action-debts-next")?;
+    app.wait_for("Debt 09")?;
+    app.wait_for("text:CNY 4,200.00")?;
+    app.press("id:extension-action-open-allocation")?;
+    app.wait_for("text:资产分布")?;
+    app.wait_for("text:CNY 5,200.00")?;
+    app.wait_for("id:extension-sankey")?;
+    app.press("id:extension-action-allocation-slice-0")?;
+    app.wait_for("储蓄卡")?;
+    app.press("id:extension-action-allocation-account-0")?;
+    app.wait_for("Check balance")?;
+    app.press("label:Back")?;
+    app.wait_for("储蓄卡")?;
+    app.press("id:extension-action-allocation-currency")?;
+    app.wait_for("text:CNY 5,200.00")?;
+    assert!(!app.shows("美元储蓄"));
+    app.press("label:Back")?;
+    app.wait_for("Debt 09")?;
+    app.press("id:extension-action-tool-new-entry")?;
+    app.wait_for("label:Message")?;
+    assert_eq!(app.screen().input_text("label:Message")?, Some("Add "));
     app.press("label:Back")?;
     app.wait_for("text:CNY 4,200.00")?;
     app.press("Use default page")?;
@@ -295,6 +326,16 @@ fn portfolio_provider_pages_complete_values_and_estimates_history_with_separate_
     app.wait_for("text:CNY 4,440.00")?;
     app.press("Paging holding 34")?;
     app.wait_for("Record trade")?;
+    app.press("label:Back")?;
+    app.wait_for("Paging holding 34")?;
+    app.wait_for("Paging account 34")?;
+    app.press("id:extension-action-open-allocation")?;
+    app.wait_for("text:CNY 4,440.00")?;
+    app.press("id:extension-action-allocation-slice-0")?;
+    app.wait_for("text:第 1–5 个 / 共 35 个成员")?;
+    app.press("id:extension-action-allocation-next")?;
+    app.wait_for("text:第 6–10 个 / 共 35 个成员")?;
+    app.wait_for("text:CNY 4,440.00")?;
     app.press("label:Back")?;
     app.wait_for("Paging holding 34")?;
     app.wait_for("Paging account 34")?;

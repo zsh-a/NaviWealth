@@ -1308,6 +1308,34 @@ ignored in each configuration). Strict Clippy, all twenty installer
 freshness checks and TypeScript checks pass. Physical-device acceptance
 remains open.
 
+Asset Overview 2.0.0 (schema 48) completes the grouped Assets overview
+and allocation feature. Cash, holdings and debts use independent bounded
+pages with native ranking and complete CNY subtotals. Unknown balances,
+missing FX, known zero and quote-backed gain versus cost fallback remain
+distinct. The native valuation and allocation share checked account
+balances and exact integer tenth-percent distribution (100.0% per
+nonempty dimension); arithmetic outside the native money range fails
+rather than clipping, omitting an asset or inventing a zero. The
+`portfolio-allocation` query returns both complete group summaries and a
+selected bounded member page. The extension owns dimension switching,
+Sankey presentation with exact representable values, complete amount
+fallback and native member drill-down. Asset entry opens the unsent
+conversation; account/holding detail and valuation maintenance still use
+native workflows. History retains its independent read grant.
+
+The generated main-tab flows exercised missing-FX and cost fallback,
+separate debt paging, 35 allocation members across pages, exact totals
+through independent account/holding pages, native object navigation,
+unsent asset entry and history grant denial. Kernel tests pass 146 runtime
+and 106 no-runtime cases, including all 48 legal portfolio page rows
+through QuickJS under the scoped 96 KiB result cap; all twenty generated
+installers and TypeScript quality checks pass. Finance passes 105 cases;
+the client passes 267 extension-enabled library/effect cases plus the three
+feature-page flows, and 246 default-build library/native regressions (three
+ignored in each configuration). Physical-device acceptance and
+extension-owned object detail presentation
+remain open.
+
 The first native R4 slice (2026-12-05) ran on the QuickJS already embedded in
 NSH's hosts (`quickjs-jit` 0.14.2), so the app links one engine. Emulator
 (Android 16, x86_64) evidence for that slice: crate tests on device, sandbox
@@ -1339,7 +1367,10 @@ AI authoring description, permissions and integration tests.
    query and command families over the existing finance and health contracts.
    Expand the first-party proofs to exercise exact full-period, portfolio and
    timeline data, paging/provenance, multi-step interaction, typed domain
-   drafts, native confirmation and Undo. Exit: a complete Assets feature can
+   drafts, native confirmation and Undo. Assets now owns separate cash,
+   holdings and debt pages and complete group subtotals, gain and allocation
+   by type/currency with paged members. Its native object detail and
+   valuation-maintenance navigation remain available. Exit: a complete Assets feature can
    be authored on the SDK and used as the normal tab provider without losing
    in-scope behavior; permission, stale-result, missing-data and cancellation
    contracts pass. Native recovery remains available.

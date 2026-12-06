@@ -314,6 +314,24 @@ pub fn balances<'a>(
     totals.balances()
 }
 
+/// Exact own-account balances for current valuation projections. A
+/// representability failure is explicit instead of a silently clipped
+/// asset or liability; category/equity totals are not portfolio balances.
+pub fn own_balances_checked<'a>(
+    transactions: impl IntoIterator<Item = &'a Transaction>,
+) -> Result<BTreeMap<Account, Minor>, std::num::TryFromIntError> {
+    let mut totals = BalanceTotals::default();
+    for entry in transactions {
+        totals.add(entry);
+    }
+    totals
+        .0
+        .into_iter()
+        .filter(|(account, _)| account.kind().is_own())
+        .map(|(account, sum)| Ok((account.clone(), Minor::try_from(sum)?)))
+        .collect()
+}
+
 /// `account`'s balance at the end of `day`.
 pub fn balance_on<'a>(
     transactions: impl IntoIterator<Item = &'a Transaction>,
@@ -401,6 +419,19 @@ mod tests {
 
     fn acct(full: &str) -> Account {
         Account::parse(full).unwrap()
+    }
+
+    #[test]
+    fn own_balance_projection_checks_overflow_without_clipping_or_wide_equity_failure() {
+        let day = date(2026, 7, 10);
+        let a = acct("资产:A");
+        let b = acct("资产:B");
+        let first = opening(entry("first", day), &a, i64::MAX).unwrap();
+        let extra = opening(entry("extra", day), &a, 1).unwrap();
+        assert!(own_balances_checked([&first, &extra]).is_err());
+        let second = opening(entry("second", day), &b, i64::MAX).unwrap();
+        let own = own_balances_checked([&first, &second]).unwrap();
+        assert_eq!(own, BTreeMap::from([(a, i64::MAX), (b, i64::MAX)]));
     }
 
     #[test]

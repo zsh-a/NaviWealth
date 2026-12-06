@@ -18,7 +18,8 @@ use crate::{
 };
 use navi_finance::{
     account::{AccountKind, AccountPurpose},
-    currency::{self, Currency},
+    currency::{self, Currency, FxRate},
+    holdings::{Position, Security},
     journal,
 };
 use nsh_base::nav_page;
@@ -91,7 +92,13 @@ pub(crate) struct AllocationItem {
 pub(crate) struct AllocationSlice {
     pub key: SliceKey,
     pub cny_amount: i64,
+    pub share_tenths: u16,
     pub items: Vec<AllocationItem>,
+}
+impl AllocationSlice {
+    pub(crate) fn share_label(&self) -> String {
+        format_tenths(self.share_tenths, self.cny_amount > 0)
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -105,14 +112,29 @@ pub(crate) struct Allocation {
 }
 
 impl Allocation {
-    pub(crate) fn compute() -> Self {
+    pub(crate) fn compute() -> Result<Self, String> {
         let entries = finance::transactions_snapshot();
         let book = finance::holdings_snapshot();
         let rates = finance::rates_snapshot();
         let purposes = finance::purposes_snapshot();
         let day = clock::today().0;
-        let balances = journal::balances(entries.iter().filter(|t| t.at.date() <= day));
+        let balances =
+            journal::own_balances_checked(entries.iter().filter(|entry| entry.at.date() <= day))
+                .map_err(|_| "allocation account balance exceeds native money range")?;
+        let positions = super::current::ranked_holdings(&book, &rates, day)?;
+        Self::from_values(&balances, &positions.open, &rates, &purposes, day)
+    }
 
+    /// Positive asset allocation from the exact same current balances and
+    /// positions used by the native valuation. Missing rates are explicit;
+    /// arithmetic failures never turn into fabricated empty allocations.
+    pub(crate) fn from_values(
+        balances: &BTreeMap<Account, i64>,
+        positions: &[(Security, Position)],
+        rates: &[FxRate],
+        purposes: &BTreeMap<Account, AccountPurpose>,
+        day: jiff::civil::Date,
+    ) -> Result<Self, String> {
         let mut excluded: Vec<Currency> = Vec::new();
         let mut mark_excluded = |c: Currency| {
             if !excluded.contains(&c) {
@@ -125,7 +147,7 @@ impl Allocation {
         let mut negative_asset_accounts = 0usize;
         let mut debt_by_currency: BTreeMap<Currency, i128> = BTreeMap::new();
 
-        for (account, &value) in &balances {
+        for (account, &value) in balances {
             if !account.is_cash() {
                 continue;
             }
@@ -139,13 +161,12 @@ impl Allocation {
                         continue;
                     }
                     let cur = account.currency();
-                    let Some(rate) = currency::rate_in(&rates, cur, day) else {
+                    let Some(rate) = currency::rate_in(rates, cur, day) else {
                         mark_excluded(cur);
                         continue;
                     };
-                    let Ok(cny_amount) = currency::convert_to_cny(value, rate.rate) else {
-                        continue;
-                    };
+                    let cny_amount = currency::convert_to_cny(value, rate.rate)
+                        .map_err(|error| error.to_string())?;
                     if cny_amount <= 0 {
                         continue;
                     }
@@ -172,10 +193,7 @@ impl Allocation {
             }
         }
 
-        for security in &book.securities {
-            let Ok(position) = book.position(security, day) else {
-                continue;
-            };
+        for (security, position) in positions {
             if position.quantity <= 0 {
                 continue;
             }
@@ -184,13 +202,12 @@ impl Allocation {
                 continue;
             }
             let cur = security.currency();
-            let Some(rate) = currency::rate_in(&rates, cur, day) else {
+            let Some(rate) = currency::rate_in(rates, cur, day) else {
                 mark_excluded(cur);
                 continue;
             };
-            let Ok(cny_amount) = currency::convert_to_cny(native, rate.rate) else {
-                continue;
-            };
+            let cny_amount =
+                currency::convert_to_cny(native, rate.rate).map_err(|error| error.to_string())?;
             if cny_amount <= 0 {
                 continue;
             }
@@ -215,66 +232,75 @@ impl Allocation {
             if native <= 0 {
                 continue;
             }
-            if let Some(rate) = currency::rate_in(&rates, cur, day)
-                && let Ok(v) = i64::try_from(native)
-                && let Ok(converted) = currency::convert_to_cny(v, rate.rate)
-            {
-                debt_cny += i128::from(converted);
+            if let Some(rate) = currency::rate_in(rates, cur, day) {
+                let native = i64::try_from(native)
+                    .map_err(|_| "allocation debt exceeds native money range")?;
+                debt_cny += i128::from(
+                    currency::convert_to_cny(native, rate.rate)
+                        .map_err(|error| error.to_string())?,
+                );
             }
         }
-
-        let build_slices = |map: Vec<(SliceKey, Vec<AllocationItem>)>| -> Vec<AllocationSlice> {
-            let mut slices: Vec<AllocationSlice> = map
-                .into_iter()
-                .filter_map(|(key, mut items)| {
-                    items.sort_by(|a, b| {
-                        b.cny_amount
-                            .cmp(&a.cny_amount)
-                            .then_with(|| a.label.cmp(&b.label))
-                    });
-                    let sum: i128 = items.iter().map(|i| i128::from(i.cny_amount)).sum();
-                    let cny_amount = i64::try_from(sum).ok()?;
-                    (cny_amount > 0).then_some(AllocationSlice {
-                        key,
-                        cny_amount,
-                        items,
+        let build_slices =
+            |map: Vec<(SliceKey, Vec<AllocationItem>)>| -> Result<Vec<AllocationSlice>, String> {
+                let mut slices = map
+                    .into_iter()
+                    .map(|(key, mut items)| {
+                        items.sort_by(|a, b| {
+                            b.cny_amount
+                                .cmp(&a.cny_amount)
+                                .then_with(|| a.label.cmp(&b.label))
+                        });
+                        let sum = items
+                            .iter()
+                            .map(|item| i128::from(item.cny_amount))
+                            .sum::<i128>();
+                        let cny_amount = i64::try_from(sum)
+                            .map_err(|_| "allocation slice exceeds native money range")?;
+                        Ok(AllocationSlice {
+                            key,
+                            cny_amount,
+                            share_tenths: 0,
+                            items,
+                        })
                     })
-                })
-                .collect();
-            slices.sort_by_key(|s| std::cmp::Reverse(s.cny_amount));
-            slices
-        };
-
-        let by_type = build_slices(
+                    .collect::<Result<Vec<_>, String>>()?;
+                slices.sort_by_key(|slice| std::cmp::Reverse(slice.cny_amount));
+                Ok(slices)
+            };
+        let mut by_type = build_slices(
             type_buckets
                 .into_iter()
-                .map(|(k, v)| (SliceKey::Type(k), v))
+                .map(|(key, items)| (SliceKey::Type(key), items))
                 .collect(),
-        );
-        let by_currency = build_slices(
+        )?;
+        let mut by_currency = build_slices(
             currency_buckets
                 .into_iter()
-                .map(|(k, v)| (SliceKey::Currency(k), v))
+                .map(|(key, items)| (SliceKey::Currency(key), items))
                 .collect(),
-        );
-        let total_cny = i64::try_from(
+        )?;
+        let total = i64::try_from(
             by_type
                 .iter()
-                .map(|s| i128::from(s.cny_amount))
+                .map(|slice| i128::from(slice.cny_amount))
                 .sum::<i128>(),
         )
-        .unwrap_or(0);
-
+        .map_err(|_| "allocation total exceeds native money range")?;
+        assign_shares(&mut by_type, total)?;
+        assign_shares(&mut by_currency, total)?;
+        let total_cny = total;
         excluded.sort_by_key(|c| c.code());
 
-        Self {
+        Ok(Self {
             total_cny,
             by_type,
             by_currency,
             excluded_currencies: excluded,
             negative_asset_accounts,
-            debt_cny: i64::try_from(debt_cny).unwrap_or(0),
-        }
+            debt_cny: i64::try_from(debt_cny)
+                .map_err(|_| "allocation debt exceeds native money range")?,
+        })
     }
 
     pub(crate) fn has_ribbon(&self) -> bool {
@@ -283,6 +309,41 @@ impl Allocation {
 
     pub(crate) fn has_currency_dimension(&self) -> bool {
         self.by_currency.len() >= 2
+    }
+}
+
+/// Hamilton/largest-remainder allocation of 1000 tenth-percent units.
+/// Stable native slice order breaks equal remainders without floating point.
+fn assign_shares(slices: &mut [AllocationSlice], total: i64) -> Result<(), String> {
+    let sum = slices
+        .iter()
+        .map(|slice| i128::from(slice.cny_amount))
+        .sum::<i128>();
+    if sum != i128::from(total) || total < 0 || slices.iter().any(|slice| slice.cny_amount <= 0) {
+        return Err("inconsistent allocation dimension".into());
+    }
+    if total == 0 {
+        return Ok(());
+    }
+    let mut fractions = Vec::new();
+    let mut used = 0_u16;
+    for (index, slice) in slices.iter_mut().enumerate() {
+        let scaled = i128::from(slice.cny_amount) * 1000;
+        slice.share_tenths = (scaled / i128::from(total)) as u16;
+        used += slice.share_tenths;
+        fractions.push((index, scaled % i128::from(total)));
+    }
+    fractions.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
+    for (index, _) in fractions.into_iter().take(usize::from(1000 - used)) {
+        slices[index].share_tenths += 1;
+    }
+    Ok(())
+}
+fn format_tenths(tenths: u16, positive: bool) -> String {
+    if positive && tenths == 0 {
+        "<0.1%".into()
+    } else {
+        format!("{}.{:01}%", tenths / 10, tenths % 10)
     }
 }
 
@@ -327,18 +388,17 @@ pub(super) fn ribbon(allocation: &Allocation) -> Option<AnyElement> {
     for (i, slice) in slices.iter().take(visible).enumerate() {
         legend.push((
             slice_color(i),
-            format!(
-                "{} {}",
-                slice.key.label(),
-                format_share(slice.cny_amount, total)
-            ),
+            format!("{} {}", slice.key.label(), slice.share_label()),
         ));
     }
     if slices.len() > visible {
-        let rest: i64 = slices[visible..].iter().map(|s| s.cny_amount).sum();
+        let rest: u16 = slices[visible..]
+            .iter()
+            .map(|slice| slice.share_tenths)
+            .sum();
         legend.push((
             slice_color(visible),
-            format!("{} {}", copy("Other", "其他"), format_share(rest, total)),
+            format!("{} {}", copy("Other", "其他"), format_tenths(rest, true)),
         ));
     }
 
@@ -605,7 +665,7 @@ fn allocation_ring(
                         let active = selected.get();
                         readout_slices.with(|items| {
                             if let Some(slice) = active.and_then(|i| items.get(i)) {
-                                let share = format_share(slice.cny_amount, total);
+                                let share = slice.share_label();
                                 let value =
                                     crate::ui::currency::format(slice.cny_amount, Currency::CNY);
                                 view()
@@ -793,7 +853,7 @@ fn slice_row(
     selected: Signal<Option<usize>>,
 ) -> impl IntoElement {
     let tint = slice_color(index);
-    let share = format_share(slice.cny_amount, total);
+    let share = slice.share_label();
     let value = crate::ui::currency::format(slice.cny_amount, Currency::CNY);
     let count = slice.items.len();
     let count_label = if count == 1 {
@@ -911,8 +971,10 @@ fn slice_row(
 
 pub fn allocation_page() -> NavPage {
     let initial_dim = untracked(|| {
-        let alloc = Allocation::compute();
-        if alloc.by_type.len() < 2 && alloc.by_currency.len() >= 2 {
+        if let Ok(alloc) = Allocation::compute()
+            && alloc.by_type.len() < 2
+            && alloc.by_currency.len() >= 2
+        {
             Dimension::Currency
         } else {
             Dimension::Type
@@ -939,7 +1001,10 @@ pub fn allocation_page() -> NavPage {
                             .pb_safe_area_plus(px(28.0))
                             .gap_5()
                             .child(dynamic(move || {
-                                let alloc = Allocation::compute();
+                                let Ok(alloc)=Allocation::compute() else {
+                                    return view().child(text(copy("Allocation unavailable","资产分布暂不可用"))
+                                        .typo(Type::Subhead).text_color(color::CAUTION)).into_element();
+                                };
                                 let dim = if alloc.has_currency_dimension() {
                                     dimension.get()
                                 } else {

@@ -105,7 +105,7 @@ pub fn assets_tab() -> impl IntoElement {
                                             Btn::primary()
                                                 .label(|| copy("Tell AI to add an account", "告诉 AI 添加账户").into())
                                                 .on_press(|| {
-                                                    crate::pages::assistant::ask(ask_prefill())
+                                                    ask_to_add()
                                                 })
                                                 .w_full(),
                                         )
@@ -149,9 +149,7 @@ pub fn assets_tab() -> impl IntoElement {
                                     )
                                     .into_element();
                             };
-                            let has_values = !overview.balances.is_empty()
-                                || !checks.is_empty()
-                                || !portfolio.securities.is_empty();
+                            let has_values = overview.has_values;
                             view()
                                 .gap_5()
                                 .child(crate::pages::home::receding_hero(nav::Tab::Assets, if has_values {
@@ -282,7 +280,7 @@ pub fn assets_tab() -> impl IntoElement {
                                             None,
                                             move || {
                                                 finish();
-                                                crate::pages::assistant::ask(ask_prefill());
+                                                ask_to_add();
                                             },
                                         ),
                                         action_menu_row(
@@ -317,8 +315,8 @@ fn ask_label() -> &'static str {
     copy("Tell AI what to add", "告诉 AI 要添加什么")
 }
 
-fn ask_prefill() -> &'static str {
-    copy("Add ", "加一个")
+pub(crate) fn ask_to_add() {
+    crate::pages::assistant::ask(copy("Add ", "加一个"));
 }
 
 /// A network operation changes only this status; the saved valuation stays

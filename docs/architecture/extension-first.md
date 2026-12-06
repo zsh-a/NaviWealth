@@ -193,8 +193,8 @@ silently substitute cost, zero or a historical observation for missing data.
 Scripts may compute feature-specific deterministic analyses over granted
 inputs, but must not invent a competing definition of domain truth.
 
-Current API 2 on-demand queries include `spending`, paginated `portfolio`,
-`portfolio-history`, date-bounded `health`, and cross-domain `records`/`record`,
+Current API 2 on-demand queries include `spending`, grouped paginated
+`portfolio`, `portfolio-allocation`, `portfolio-history`, date-bounded `health`, and cross-domain `records`/`record`,
 `record-days` and `pending-drafts`.
 Portfolio and timeline pages share a typed page contract with complete counts.
 Portfolio totals retain dated quote/FX provenance; timeline rows retain native
@@ -626,7 +626,10 @@ not delivery order and does not authorize additional product features.
 | Extensions and system | Package configuration and extension-specific pages | Native shell owns global settings, permission review, package manager, device/credential forms, backup/restore and emergency fallback |
 
 The initial API 2 proofs, `budget-spending` and `asset-overview`, validate
-full-tab ownership and the native effect boundary. The dedicated
+full-tab ownership and the native effect boundary. Assets now owns the
+grouped cash/holding/debt overview, full subtotals and allocation dimension
+and paged member presentation. Native valuation, account/holding object
+details, asset entry confirmation and maintenance remain shared workflows. The dedicated
 `review-overview` owns the Review presentation chapters, while
 `records-overview` owns the timeline, calendar, focused day, filters,
 complete daily totals, pinned drafts and shared native record actions.

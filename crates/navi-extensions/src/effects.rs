@@ -9,12 +9,13 @@ use serde_json::{Map, Value};
 
 use crate::{
     DraftKind, HealthInput, Inputs, Manifest, PageRequest, PendingDraftsResult, Permission,
-    PortfolioHistoryResult, PortfolioResult, PrivateOperation, PrivateRowsResult, RecordAction,
-    RecordDaysResult, RecordRef, RecordRow, RecordType, RecordUtility, RecordsResult, ReviewArea,
-    ReviewBodyDetail, ReviewBodyTarget, ReviewEventDetail, ReviewEventQuery, ReviewEventRef,
-    ReviewFinanceDetail, ReviewFinanceDetailKind, ReviewFinanceTarget, ReviewReadingDetail,
-    ReviewReadingTarget, ReviewSelection, ReviewSummary, Scope, ServiceCall, ServiceCallResult,
-    SourceInput, SourceResult, TextFile, TodayAction, TodaySummary,
+    PortfolioAllocationResult, PortfolioDimension, PortfolioHistoryResult, PortfolioResult,
+    PrivateOperation, PrivateRowsResult, RecordAction, RecordDaysResult, RecordRef, RecordRow,
+    RecordType, RecordUtility, RecordsResult, ReviewArea, ReviewBodyDetail, ReviewBodyTarget,
+    ReviewEventDetail, ReviewEventQuery, ReviewEventRef, ReviewFinanceDetail,
+    ReviewFinanceDetailKind, ReviewFinanceTarget, ReviewReadingDetail, ReviewReadingTarget,
+    ReviewSelection, ReviewSummary, Scope, ServiceCall, ServiceCallResult, SourceInput,
+    SourceResult, TextFile, TodayAction, TodaySummary,
     io::{civil, recent_range},
     portfolio::valid_portfolio_id,
     record_query::{checked_day_interval, checked_interval, valid_kinds},
@@ -139,6 +140,7 @@ impl Interaction {
                         let limit = match query {
                             QueryKind::ReviewSummary => crate::MAX_REVIEW_RESULT_BYTES,
                             QueryKind::Records => crate::MAX_RECORDS_RESULT_BYTES,
+                            QueryKind::Portfolio => crate::MAX_PORTFOLIO_RESULT_BYTES,
                             _ => 64 * 1024,
                         };
                         json.len() <= limit
@@ -180,6 +182,12 @@ impl Interaction {
                     }
                     QueryKind::Health => {
                         HealthResult::parse(value)?.check(manifest, granted, inputs)
+                    }
+                    QueryKind::PortfolioAllocation => {
+                        let result: PortfolioAllocationResult =
+                            serde_json::from_value(value.clone())
+                                .map_err(|error| error.to_string())?;
+                        result.check(&inputs.today)
                     }
                     QueryKind::Portfolio => {
                         let result: PortfolioResult = serde_json::from_value(value.clone())
@@ -336,6 +344,13 @@ pub enum Query {
     Portfolio {
         accounts: PageRequest,
         holdings: PageRequest,
+        debts: PageRequest,
+    },
+    PortfolioAllocation {
+        dimension: PortfolioDimension,
+        #[serde(deserialize_with = "crate::io::required_nullable")]
+        key: Option<String>,
+        page: PageRequest,
     },
     PortfolioHistory {
         from: String,
@@ -393,6 +408,7 @@ pub enum QueryKind {
     ReviewEventDetail,
     ReviewReading,
     Portfolio,
+    PortfolioAllocation,
     PortfolioHistory,
     Health,
     Records,
@@ -477,6 +493,7 @@ pub enum Command {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum AssetTool {
+    NewEntry,
     StatementImport,
     ArchivedAccounts,
     ClosedHoldings,
@@ -685,6 +702,7 @@ impl Query {
             Self::ReviewEventDetail { .. } => QueryKind::ReviewEventDetail,
             Self::ReviewReading { .. } => QueryKind::ReviewReading,
             Self::Portfolio { .. } => QueryKind::Portfolio,
+            Self::PortfolioAllocation { .. } => QueryKind::PortfolioAllocation,
             Self::PortfolioHistory { .. } => QueryKind::PortfolioHistory,
             Self::Health { .. } => QueryKind::Health,
             Self::Records { .. } => QueryKind::Records,
@@ -764,9 +782,24 @@ impl Query {
                     .ok_or("review summary needs declared sections")?
                     .check_selection(selection)?;
             }
-            Self::Portfolio { accounts, holdings } => {
+            Self::Portfolio {
+                accounts,
+                holdings,
+                debts,
+            } => {
                 accounts.check()?;
                 holdings.check()?;
+                debts.check()?;
+            }
+            Self::PortfolioAllocation {
+                dimension,
+                key,
+                page,
+            } => {
+                page.check()?;
+                if key.as_ref().is_some_and(|key| !dimension.accepts_key(key)) {
+                    return Err("invalid allocation dimension key".into());
+                }
             }
             Self::Records {
                 from,
@@ -911,7 +944,11 @@ impl QueryKind {
             {
                 Ok(())
             }
-            Self::Portfolio if has(manifest, granted, Permission::ReadPortfolio) => Ok(()),
+            Self::Portfolio | Self::PortfolioAllocation
+                if has(manifest, granted, Permission::ReadPortfolio) =>
+            {
+                Ok(())
+            }
             Self::ReviewReading => {
                 Self::ReviewSummary.check_permission(manifest, granted)?;
                 manifest
@@ -1000,7 +1037,9 @@ impl QueryKind {
             Self::Spending => {
                 Err("spending query needs finance grant and transactions_days".into())
             }
-            Self::Portfolio => Err("portfolio query needs the read-portfolio grant".into()),
+            Self::Portfolio | Self::PortfolioAllocation => {
+                Err("portfolio query needs the read-portfolio grant".into())
+            }
             Self::PortfolioHistory => Err(
                 "portfolio history needs read-portfolio-history and portfolio_history_days".into(),
             ),
@@ -1054,13 +1093,15 @@ impl QueryKind {
             // mount; the host already validated Slot and Scope together.
             Self::PrivateRows | Self::ServiceCall => Ok(()),
             Self::PortfolioHistory => portfolio_history_range(manifest, inputs).map(|_| ()),
-            Self::Portfolio
+            Self::Portfolio | Self::PortfolioAllocation
                 if general_scope(&inputs.scope)
                     && !matches!(inputs.scope, Scope::Review { .. }) =>
             {
                 Ok(())
             }
-            Self::Portfolio => Err("today's portfolio is unavailable in this scope".into()),
+            Self::Portfolio | Self::PortfolioAllocation => {
+                Err("today's portfolio is unavailable in this scope".into())
+            }
         }
     }
 }
@@ -1428,6 +1469,10 @@ mod tests {
                 offset: 0,
                 limit: 16,
             },
+            debts: PageRequest {
+                offset: 0,
+                limit: 16,
+            },
         }
     }
 
@@ -1436,7 +1481,14 @@ mod tests {
             "day":day,"currency":"CNY","net_minor":"0","assets_minor":"0","debt_minor":"0",
             "missing_currencies":[],"archived_account_count":0,"closed_holding_count":0,
             "accounts":{"offset":0,"limit":16,"total":0,"items":[]},
-            "holdings":{"offset":0,"limit":16,"total":0,"items":[]}
+            "holdings":{"offset":0,"limit":16,"total":0,"items":[]},
+            "debts":{"offset":0,"limit":16,"total":0,"items":[]},
+            "cash_subtotal":{"minor":null,"missing_currencies":[]},
+            "holdings_subtotal":{"minor":null,"missing_currencies":[]},
+            "debt_subtotal":{"minor":null,"missing_currencies":[]},
+            "has_values":false,
+            "unrealized":{"minor":null,"unavailable_count":0},
+            "allocation":{"total_minor":"0","debt_minor":"0","excluded_currencies":[],"negative_asset_accounts":0,"by_type":[],"by_currency":[]}
         })
     }
 
@@ -2070,7 +2122,7 @@ mod tests {
             assert!(
                 parse(
                     json!({"type":"portfolio","accounts":{"offset":offset,"limit":16},
-                "holdings":{"offset":0,"limit":1}})
+                "holdings":{"offset":0,"limit":1},"debts":{"offset":0,"limit":1}})
                 )
                 .is_ok()
             );
@@ -2079,15 +2131,16 @@ mod tests {
             assert!(
                 parse(
                     json!({"type":"portfolio","accounts":{"offset":0,"limit":limit},
-                "holdings":{"offset":0,"limit":1}})
+                "holdings":{"offset":0,"limit":1},"debts":{"offset":0,"limit":1}})
                 )
                 .is_err()
             );
             assert!(
                 parse(json!({"type":"portfolio","accounts":{"offset":0,"limit":1},
-                "holdings":{"offset":0,"limit":limit}}))
+                "holdings":{"offset":0,"limit":limit},"debts":{"offset":0,"limit":1}}))
                 .is_err()
             );
+            assert!(parse(json!({"type":"portfolio","accounts":{"offset":0,"limit":1},"holdings":{"offset":0,"limit":1},"debts":{"offset":0,"limit":limit}})).is_err());
         }
     }
 

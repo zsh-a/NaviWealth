@@ -776,22 +776,48 @@ existing native Review tab.
 ### Host query and command examples
 
 `asset-overview` requests the current `portfolio` under the `read-portfolio`
-grant. Pass two independent page requests, each with an offset and a limit
-from 1 to 16. The host returns both pages and their complete counts, plus the
-complete CNY totals (not a subtotal of the displayed rows):
+grant. Pass three independent page requests, each with an offset and a limit
+from 1 to 16. The host returns cash accounts, open holdings and liability
+accounts with their complete counts, group subtotals and CNY valuation (not
+a subtotal of the displayed rows):
 
 ```ts
 return { effect: { type: "query", id: "portfolio", query: {
   type: "portfolio",
   accounts: { offset: accountOffset, limit: 8 },
   holdings: { offset: holdingOffset, limit: 8 },
+  debts: { offset: debtOffset, limit: 8 },
 } } };
 ```
 
-Each page includes dated quote, FX and account-check provenance. Unknown
-balances remain null rather than zero. The account and holding buttons carry
-an exact host-bound object identity; `open-account` and `open-holding` open
-the native details. `open-asset-tool` can open statement import, archived
+Unknown balances and unavailable group totals remain null rather than zero.
+Each group discloses missing conversion currencies; quoted holdings retain
+exact native unrealized gain, and cost-based positions do not contribute an
+invented gain. The aggregate gain reports the known CNY portion and how
+many positions were unavailable. Row and aggregate data retain dated quote
+and FX provenance.
+
+The allocation summary contains complete positive convertible assets by
+type and currency, debt outside the denominator, excluded currencies and
+negative cash account count. Native integer tenths of a percent add up to
+100.0% within each nonempty dimension. A detail query selects one bucket and
+a bounded member page:
+
+```ts
+return { effect: { type: "query", id: "allocation", query: {
+  type: "portfolio-allocation", dimension: "type", key: "holdings",
+  page: { offset: 0, limit: 8 },
+} } };
+```
+
+Use `key: null` for the dimension summary only. Members retain exact native
+and converted CNY minor strings, cost-fallback status and native identities.
+An unavailable formerly selected bucket returns an empty page so the view
+can reset selection without inventing data.
+
+The account and holding buttons carry an exact host-bound object identity;
+`open-account` and `open-holding` open the native details. `open-asset-tool`
+can open an unsent asset-entry conversation, statement import, archived
 accounts, closed holdings, prices and rates, native asset history, or net
 value snapshots. Those commands require `read-portfolio` and a direct owner
 button tap. The extension can provide the Assets tab itself.

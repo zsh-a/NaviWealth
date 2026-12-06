@@ -13,6 +13,8 @@ mod summary;
 mod trend;
 pub use allocation::allocation_page;
 pub use lifecycle::archived_accounts_page;
+#[cfg(feature = "extensions")]
+pub(crate) use overview::ask_to_add;
 pub use overview::assets_tab;
 pub use trend::{history_page, snapshots_page};
 

@@ -1378,6 +1378,29 @@ mod tests {
     }
 
     #[test]
+    fn full_three_page_portfolio_runs_under_existing_sandbox_limits() {
+        let manifest=Manifest::parse(r#"{"id":"portfolio","name":"Portfolio","version":"1","api":"2","slots":["extension-page"],"permissions":["read-portfolio"]}"#).unwrap();
+        let event = Interaction::QueryResult {
+            id: "portfolio".into(),
+            query: crate::QueryKind::Portfolio,
+            value: serde_json::to_value(crate::portfolio::tests::large_portfolio()).unwrap(),
+        };
+        let output=run(
+            &manifest,
+            "function handle({api,slot}) {const v=api.event.value;return {views:[{slot,view:{type:'text',text:[v.accounts.items.length,v.holdings.items.length,v.debts.items.length,Object.isFrozen(v.allocation)].join(':')}}]};}",
+            Invocation{slot:Slot::ExtensionPage,event:Some(&event)},
+            Inputs{today:"2026-12-06".into(),scope:Scope::Page,..Default::default()},
+            &[Permission::ReadPortfolio],None,Limits::default(),
+        ).unwrap();
+        assert_eq!(
+            output.views[0].view,
+            View::Text {
+                text: "16:16:16:true".into()
+            }
+        );
+    }
+
+    #[test]
     fn large_native_record_page_runs_under_existing_sandbox_limits() {
         let manifest = crate::record_query::tests::maximal_records_manifest();
         let result = crate::record_query::tests::large_indexed_records();

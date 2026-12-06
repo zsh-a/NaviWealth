@@ -6,7 +6,7 @@ use std::rc::Rc;
 
 use nsh_core::prelude::*;
 
-use super::allocation::{AllocationSlice, format_share, slice_color};
+use super::allocation::{AllocationSlice, slice_color};
 use crate::{
     i18n::catalog::copy,
     nav,
@@ -36,7 +36,7 @@ pub(crate) fn flow(slices: Vec<AllocationSlice>, total: i64) -> AnyElement {
         left.push(Node {
             key: format!("t{i}"),
             label: slice.key.label().to_owned(),
-            sub: Some(format_share(slice.cny_amount, total)),
+            sub: Some(slice.share_label()),
             value: slice.cny_amount,
             tint,
             pressable: true,

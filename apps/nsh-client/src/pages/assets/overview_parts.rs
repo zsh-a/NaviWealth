@@ -75,28 +75,8 @@ pub(super) fn account_group(
     >,
     subtotal: &GroupSubtotal,
 ) -> Option<AnyElement> {
-    let mut own: Vec<_> = accounts
-        .iter()
-        .filter(|a| {
-            a.kind() == kind
-                && (!archived.contains(a) || balances.get(a).copied().unwrap_or(0) != 0)
-        })
-        .collect();
-    // Deterministic descending value order: active accounts before archived,
-    // largest CNY-equivalent value first, ties broken by name.
-    let rank = |a: &Account| -> (bool, i64, String) {
-        let inactive = archived.contains(a);
-        let native = balances
-            .get(a)
-            .copied()
-            .map(|v| assets::displayed(a, v))
-            .unwrap_or(0);
-        let cny = navi_finance::currency::rate_in(rates, a.currency(), today.0)
-            .and_then(|r| navi_finance::currency::convert_to_cny(native, r.rate).ok())
-            .unwrap_or(native);
-        (inactive, -cny, a.name().to_owned())
-    };
-    own.sort_by_key(|a| rank(a));
+    let own = super::current::ranked_accounts(kind, accounts, archived, balances, rates, today.0);
+    let checked_days = super::current::checked_days(checks, today.0);
     if own.is_empty() {
         return None;
     }
@@ -113,7 +93,7 @@ pub(super) fn account_group(
             ))
             .children(own.into_iter().enumerate().map(|(index, a)| {
                 let balance = balances.get(a).copied();
-                let checked = latest_checked_day(checks, a);
+                let checked = checked_days.get(a).copied().map(Day);
                 let inactive = archived.contains(a);
                 let glyph = account_icon(a, finance::account_purpose(a));
                 let row = if balance.is_none() && checked.is_none() {

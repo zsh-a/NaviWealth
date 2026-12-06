@@ -242,19 +242,23 @@ new capabilities do not introduce another callback or execution lifecycle.
 category sums from `navi-finance`, full category count, exact integer strings,
 within the declared transaction window and current Review interval. `portfolio`
 requires `read-portfolio` (default-off). The request carries independent
-`accounts` and `holdings` page requests `{offset,limit}` (limit 1–16, u32
-nonnegative offset). The reply carries complete native current-day CNY totals,
-missing conversion currencies, archived/closed counts and two typed pages
-`{offset,limit,total,items}` in stable identity order. Out-of-range offsets
-return an empty page with the actual total. Page rows retain native currency,
-exact integer-string quantities and amounts, nullable balance/check date,
-archive status, quote/cost basis and dated FX/quote sources. Missing balance
-or provenance is explicitly null. Totals never depend on which page is read.
-`open-account`, `open-holding` and `open-asset-tool` commands require a current
-owner action and `read-portfolio`. The former validate current object identity;
-the latter opens only a declared native asset utility (statement import,
-archived accounts, closed holdings, prices and rates, history or snapshots).
-It does not write records or read files automatically.
+`accounts`, `holdings` and `debts` page requests `{offset,limit}` (limit 1–16,
+u32 nonnegative offset). The reply carries complete current-day native CNY
+totals, nullable cash/holding/debt subtotals with excluded currencies,
+known unrealized gain and unavailable count, archived/closed counts and
+three typed row pages. Unknown balances are not zero. Native valuation
+order, quote/cost basis and dated FX/quote sources are retained. Totals
+never depend on which page is read; the portfolio result bound is 96 KiB.
+
+`portfolio-allocation` exposes the same native positive-asset distribution
+by type or currency, with exact CNY amounts and integer tenth-percent
+shares, excluded currencies and liabilities kept outside the denominator.
+Select a slice key and bounded member page; null key returns only the
+summary. Account and holding native identities and amounts are preserved.
+The owner-only `open-account`, `open-holding` and `open-asset-tool` commands
+revalidate their native targets and open the existing workflows (including
+unsent asset entry, import, archival, prices/rates and valuation history).
+Queries never trigger price retrieval or confirmed writes.
 
 `portfolio-history` requires the independent default-off
 `read-portfolio-history` grant and `inputs.portfolio_history_days` (1–366
@@ -410,16 +414,18 @@ cheap read path, not a parallel compatibility runtime.
 
 The bundled `budget-spending` TypeScript package demonstrates query results,
 period changes and budget proposals on an extension page or selected Review tab;
-`asset-overview` composes paginated accounts and holdings, a declared history
+`asset-overview` composes independent cash, open-position and debt pages,
+allocation by type/currency with paged member detail, a declared history
 feature page, native detail and maintenance navigation on the selected Assets
-tab. Independent page offsets and history period use transient state. Both
+tab. Page offsets, dimension and history period use transient state. Both
 native tabs remain available; the portfolio maintenance/detail UI remains native.
 The installable `health-overview` package exercises date-scoped health queries
 a user-entered weight proposal, and a declared day detail page using a fresh
 query. It uses TSX components and transient period/form state; it does not
 replace Today. The budget package also keeps its proposed amount and period
 in the mount rather than private storage.
-The two packages are partial alternative providers, not yet full replacements.
+The asset provider covers the grouped overview and allocation; native account,
+holding and historical maintenance/detail workflows remain independent recovery paths.
 Further feature migrations and missing capabilities follow the
 [Extension-first Architecture](extension-first.md); delivery is tracked in
 [roadmap R4](../roadmap/roadmap-nsh.md#r4--app-extension-platform).

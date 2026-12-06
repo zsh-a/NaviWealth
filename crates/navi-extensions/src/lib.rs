@@ -76,8 +76,10 @@ pub use model_task::{
 };
 pub use package::{MAX_PACKAGE_BYTES, Package, Sample};
 pub use portfolio::{
-    Page, PageRequest, PortfolioAccount, PortfolioHistoryPoint, PortfolioHistoryResult,
-    PortfolioHolding, PortfolioResult,
+    MAX_PORTFOLIO_RESULT_BYTES, Page, PageRequest, PortfolioAccount, PortfolioAllocationMember,
+    PortfolioAllocationResult, PortfolioAllocationSlice, PortfolioAllocationSummary,
+    PortfolioDimension, PortfolioGain, PortfolioHistoryPoint, PortfolioHistoryResult,
+    PortfolioHolding, PortfolioResult, PortfolioSubtotal,
 };
 pub use private_data::{
     MAX_PRIVATE_BYTES, MAX_PRIVATE_OPERATIONS, MAX_PRIVATE_ROW_BYTES, MAX_PRIVATE_ROWS,

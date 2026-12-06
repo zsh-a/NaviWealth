@@ -8,6 +8,12 @@ use serde::{Deserialize, Serialize};
 
 use crate::io::{civil, exact_integer, required_nullable};
 
+/// Compact upper bound for all three Portfolio pages. The conservative
+/// maximal encoding is 86,514 bytes (32 maximal 1,497-byte account/debt
+/// rows, 16 maximal 2,288-byte holdings, aggregate metadata and delimiters).
+/// Includes escaped native IDs, four-byte labels and maximal provenance.
+pub const MAX_PORTFOLIO_RESULT_BYTES: usize = 96 * 1024;
+
 /// Requests one bounded page; an offset past the current total returns no items.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -88,6 +94,8 @@ pub struct PortfolioHolding {
     pub cost_minor: String,
     pub value_minor: String,
     #[serde(deserialize_with = "required_nullable")]
+    pub unrealized_minor: Option<String>,
+    #[serde(deserialize_with = "required_nullable")]
     pub quote_day: Option<String>,
     #[serde(deserialize_with = "required_nullable")]
     pub price_scaled: Option<String>,
@@ -112,8 +120,82 @@ pub struct PortfolioResult {
     pub missing_currencies: Vec<String>,
     pub accounts: Page<PortfolioAccount>,
     pub holdings: Page<PortfolioHolding>,
+    pub debts: Page<PortfolioAccount>,
+    pub cash_subtotal: PortfolioSubtotal,
+    pub holdings_subtotal: PortfolioSubtotal,
+    pub debt_subtotal: PortfolioSubtotal,
+    pub has_values: bool,
+    pub allocation: PortfolioAllocationSummary,
+    pub unrealized: PortfolioGain,
     pub archived_account_count: u32,
     pub closed_holding_count: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PortfolioSubtotal {
+    #[serde(deserialize_with = "required_nullable")]
+    pub minor: Option<String>,
+    pub missing_currencies: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PortfolioGain {
+    #[serde(deserialize_with = "required_nullable")]
+    pub minor: Option<String>,
+    pub unavailable_count: u32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum PortfolioDimension {
+    Type,
+    Currency,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PortfolioAllocationSlice {
+    pub key: String,
+    pub minor: String,
+    pub share_tenths: u16,
+    pub member_count: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PortfolioAllocationSummary {
+    pub total_minor: String,
+    pub debt_minor: String,
+    pub excluded_currencies: Vec<String>,
+    pub negative_asset_accounts: u32,
+    pub by_type: Vec<PortfolioAllocationSlice>,
+    pub by_currency: Vec<PortfolioAllocationSlice>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PortfolioAllocationMember {
+    pub id: String,
+    pub kind: String,
+    pub name: String,
+    pub currency: String,
+    pub native_minor: String,
+    pub cny_minor: String,
+    pub at_cost: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PortfolioAllocationResult {
+    pub day: String,
+    pub allocation: PortfolioAllocationSummary,
+    pub dimension: PortfolioDimension,
+    #[serde(deserialize_with = "required_nullable")]
+    pub key: Option<String>,
+    #[serde(deserialize_with = "required_nullable")]
+    pub members: Option<Page<PortfolioAllocationMember>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -204,6 +286,176 @@ impl PortfolioHolding {
         if self.basis == "quote" && (self.quote_day.is_none() || self.price_scaled.is_none()) {
             return Err("quote-based portfolio holding requires quote date and price".into());
         }
+        let expected = if self.basis == "quote" {
+            self.value_minor
+                .parse::<i64>()
+                .ok()
+                .zip(self.cost_minor.parse::<i64>().ok())
+                .and_then(|(value, cost)| value.checked_sub(cost))
+                .map(|minor| minor.to_string())
+        } else {
+            None
+        };
+        if self.unrealized_minor != expected {
+            return Err("portfolio holding unrealized value disagrees with quote and cost".into());
+        }
+        Ok(())
+    }
+}
+
+fn amount(value: &str) -> Result<i128, String> {
+    if !exact_integer(value) {
+        return Err("invalid exact portfolio amount".into());
+    }
+    Ok(i128::from(value.parse::<i64>().expect("validated amount")))
+}
+
+impl PortfolioSubtotal {
+    fn check(&self) -> Result<(), String> {
+        if !self.minor.as_deref().is_none_or(exact_integer)
+            || !missing_currencies(&self.missing_currencies)
+        {
+            return Err("invalid portfolio subtotal or missing currencies".into());
+        }
+        Ok(())
+    }
+}
+
+impl PortfolioDimension {
+    pub(crate) fn accepts_key(self, key: &str) -> bool {
+        match self {
+            Self::Type => matches!(
+                key,
+                "holdings" | "bank" | "wallet" | "cash" | "brokerage" | "unclassified-cash"
+            ),
+            Self::Currency => currency(key),
+        }
+    }
+
+    fn slices(self, summary: &PortfolioAllocationSummary) -> &[PortfolioAllocationSlice] {
+        match self {
+            Self::Type => &summary.by_type,
+            Self::Currency => &summary.by_currency,
+        }
+    }
+}
+
+impl PortfolioAllocationSummary {
+    pub fn check(&self) -> Result<(), String> {
+        let total = amount(&self.total_minor)?;
+        if total < 0
+            || amount(&self.debt_minor)? < 0
+            || !missing_currencies(&self.excluded_currencies)
+        {
+            return Err("invalid portfolio allocation total, debt or excluded currency".into());
+        }
+        let mut member_count = None;
+        for dimension in [PortfolioDimension::Type, PortfolioDimension::Currency] {
+            let slices = dimension.slices(self);
+            let mut keys = BTreeSet::new();
+            let mut sum = 0i128;
+            let mut tenths = 0u32;
+            let mut count = 0u64;
+            for slice in slices {
+                let minor = amount(&slice.minor)?;
+                if !dimension.accepts_key(&slice.key)
+                    || !keys.insert(&slice.key)
+                    || (dimension == PortfolioDimension::Currency
+                        && self.excluded_currencies.contains(&slice.key))
+                    || minor <= 0
+                    || total <= 0
+                    || slice.share_tenths > 1000
+                    || slice.member_count == 0
+                {
+                    return Err("invalid portfolio allocation slice".into());
+                }
+                let scaled = minor * 1000;
+                let floor = scaled / total;
+                let ceil = (scaled + total - 1) / total;
+                if !(floor..=ceil).contains(&i128::from(slice.share_tenths)) {
+                    return Err("portfolio allocation share disagrees with exact amount".into());
+                }
+                sum += minor;
+                tenths += u32::from(slice.share_tenths);
+                count += u64::from(slice.member_count);
+            }
+            if sum != total || tenths != if total == 0 { 0 } else { 1000 } {
+                return Err(
+                    "portfolio allocation slices must conserve exact amount and shares".into(),
+                );
+            }
+            if member_count.is_some_and(|previous| previous != count) {
+                return Err("portfolio allocation dimensions must cover the same members".into());
+            }
+            member_count = Some(count);
+        }
+        Ok(())
+    }
+}
+
+impl PortfolioAllocationResult {
+    pub fn check(&self, today: &str) -> Result<(), String> {
+        if civil(&self.day).is_none() || self.day != today {
+            return Err("portfolio allocation must describe today".into());
+        }
+        self.allocation.check()?;
+        match (&self.key, &self.members) {
+            (None, None) => {}
+            (Some(key), Some(page)) => {
+                if !self.dimension.accepts_key(key) {
+                    return Err("invalid allocation dimension key".into());
+                }
+                page.check()?;
+                let Some(slice) = self
+                    .dimension
+                    .slices(&self.allocation)
+                    .iter()
+                    .find(|slice| &slice.key == key)
+                else {
+                    if page.total == 0 {
+                        return Ok(());
+                    }
+                    return Err("absent allocation slice requires an empty page".into());
+                };
+                if page.total != slice.member_count {
+                    return Err("allocation page count differs from its slice".into());
+                }
+                let mut ids = BTreeSet::new();
+                let mut sum = 0i128;
+                for member in &page.items {
+                    let cny = amount(&member.cny_minor)?;
+                    let native = amount(&member.native_minor)?;
+                    if !identity(&member.id, &member.name, &member.currency)
+                        || !matches!(member.kind.as_str(), "account" | "holding")
+                        || !ids.insert((&member.kind, &member.id))
+                        || native <= 0
+                        || cny <= 0
+                        || (member.currency == "CNY" && native != cny)
+                        || (member.at_cost && member.kind != "holding")
+                        || match self.dimension {
+                            PortfolioDimension::Type => {
+                                (key == "holdings") != (member.kind == "holding")
+                            }
+                            PortfolioDimension::Currency => member.currency != *key,
+                        }
+                    {
+                        return Err("invalid allocation member identity, currency or value".into());
+                    }
+                    sum += cny;
+                }
+                let slice_amount = amount(&slice.minor)?;
+                if sum > slice_amount
+                    || (page.items.len() as u32 == page.total && sum != slice_amount)
+                {
+                    return Err("allocation member values exceed or disagree with slice".into());
+                }
+            }
+            _ => {
+                return Err(
+                    "allocation detail key and member page must both be present or absent".into(),
+                );
+            }
+        }
         Ok(())
     }
 }
@@ -224,11 +476,28 @@ impl PortfolioResult {
         }
         self.accounts.check()?;
         self.holdings.check()?;
+        self.debts.check()?;
+        self.cash_subtotal.check()?;
+        self.holdings_subtotal.check()?;
+        self.debt_subtotal.check()?;
+        self.allocation.check()?;
+        if self.unrealized.unavailable_count > self.holdings.total
+            || self.unrealized.minor.is_some()
+                != (self.holdings.total > self.unrealized.unavailable_count)
+            || !self.unrealized.minor.as_deref().is_none_or(exact_integer)
+        {
+            return Err("invalid portfolio unrealized aggregate".into());
+        }
         let mut account_ids = BTreeSet::new();
-        for account in &self.accounts.items {
-            account.check(day)?;
-            if !account_ids.insert(&account.id) {
-                return Err("duplicate portfolio account identity".into());
+        for (kind, rows) in [
+            ("asset", &self.accounts.items),
+            ("liability", &self.debts.items),
+        ] {
+            for account in rows {
+                account.check(day)?;
+                if account.kind != kind || !account_ids.insert(&account.id) {
+                    return Err("duplicate portfolio account identity".into());
+                }
             }
         }
         let mut holding_ids = BTreeSet::new();
@@ -287,7 +556,7 @@ impl PortfolioHistoryResult {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use serde_json::{Value, json};
 
@@ -296,16 +565,366 @@ mod tests {
             "day":"2026-12-06","currency":"CNY",
             "net_minor":"-9007199254740993","assets_minor":"1000","debt_minor":"9007199254741993",
             "missing_currencies":["HKD"],"archived_account_count":3,"closed_holding_count":1,
+            "debts":{"offset":0,"limit":16,"total":0,"items":[]},
+            "cash_subtotal":{"minor":null,"missing_currencies":[]},
+            "holdings_subtotal":{"minor":"1000","missing_currencies":[]},
+            "debt_subtotal":{"minor":null,"missing_currencies":["HKD"]},
+            "has_values":true,
+            "unrealized":{"minor":"1000","unavailable_count":0},
+            "allocation":{"total_minor":"0","debt_minor":"0","excluded_currencies":[],"negative_asset_accounts":0,"by_type":[],"by_currency":[]},
             "accounts":{"offset":4,"limit":2,"total":5,"items":[{
                 "id":"资产:银行卡","name":"银行卡","currency":"CNY","balance_minor":null,
                 "kind":"asset","archived":false,"checked_day":null,"fx_day":"2026-12-06","fx_source":"base"
             }]},
             "holdings":{"offset":0,"limit":1,"total":9,"items":[{
                 "id":"stock","name":"Stock","currency":"USD","quantity_scaled":"123000000",
-                "cost_minor":"13900","value_minor":"14900","quote_day":"2026-12-05","price_scaled":"120000",
+                "cost_minor":"13900","value_minor":"14900","unrealized_minor":"1000","quote_day":"2026-12-05","price_scaled":"120000",
                 "quote_source":null,"basis":"quote","fx_day":"2026-12-05","fx_source":"provider"
             }]}
         })
+    }
+
+    fn allocation_summary() -> PortfolioAllocationSummary {
+        serde_json::from_value(json!({
+            "total_minor":"600","debt_minor":"100","excluded_currencies":["HKD"],"negative_asset_accounts":1,
+            "by_type":[{"key":"bank","minor":"200","share_tenths":333,"member_count":2},{"key":"holdings","minor":"400","share_tenths":667,"member_count":1}],
+            "by_currency":[{"key":"CNY","minor":"200","share_tenths":333,"member_count":2},{"key":"USD","minor":"400","share_tenths":667,"member_count":1}]
+        })).unwrap()
+    }
+
+    #[test]
+    fn allocation_dimensions_conserve_exact_values_counts_and_proportions() {
+        let good = allocation_summary();
+        assert!(good.check().is_ok());
+        let wire = serde_json::to_value(&good).unwrap();
+        for (pointer, bad) in [
+            ("/total_minor", json!("601")),
+            ("/debt_minor", json!("-1")),
+            ("/excluded_currencies", json!(["CNY"])),
+            ("/excluded_currencies", json!(["USD"])),
+            ("/by_type/0/key", json!("unknown")),
+            ("/by_type/0/key", json!("holdings")),
+            ("/by_type/0/member_count", json!(0)),
+            ("/by_type/0/minor", json!("0")),
+            ("/by_currency/0/member_count", json!(3)),
+            ("/by_currency/0/share_tenths", json!(334)),
+        ] {
+            let mut changed = wire.clone();
+            *changed.pointer_mut(pointer).unwrap() = bad;
+            assert!(
+                serde_json::from_value::<PortfolioAllocationSummary>(changed)
+                    .unwrap()
+                    .check()
+                    .is_err(),
+                "{pointer}"
+            );
+        }
+        let mut wrong = good.clone();
+        wrong.by_type[0].share_tenths = 500;
+        wrong.by_type[1].share_tenths = 500;
+        assert!(
+            wrong.check().is_err(),
+            "1000 alone does not validate proportions"
+        );
+        let mut empty = good;
+        empty.total_minor = "0".into();
+        empty.by_type.clear();
+        empty.by_currency.clear();
+        assert!(empty.check().is_ok());
+    }
+
+    #[test]
+    fn allocation_members_are_bounded_exact_pages_and_stale_key_can_be_empty() {
+        let allocation = allocation_summary();
+        let member = PortfolioAllocationMember {
+            id: "资产:银行".into(),
+            kind: "account".into(),
+            name: "Bank".into(),
+            currency: "CNY".into(),
+            native_minor: "100".into(),
+            cny_minor: "100".into(),
+            at_cost: false,
+        };
+        let good = PortfolioAllocationResult {
+            day: "2026-12-06".into(),
+            allocation,
+            dimension: PortfolioDimension::Type,
+            key: Some("bank".into()),
+            members: Some(Page {
+                offset: 0,
+                limit: 1,
+                total: 2,
+                items: vec![member],
+            }),
+        };
+        assert!(good.check("2026-12-06").is_ok());
+        let wire = serde_json::to_value(&good).unwrap();
+        for (pointer, bad) in [
+            ("/day", json!("2026-12-05")),
+            ("/key", Value::Null),
+            ("/key", json!("USD")),
+            ("/key", json!("holdings")),
+            ("/members/total", json!(3)),
+            ("/members/items/0/at_cost", json!(true)),
+            ("/members/items/0/kind", json!("holding")),
+            ("/members/items/0/native_minor", json!("0")),
+            ("/members/items/0/cny_minor", json!("201")),
+            ("/members/items/0/cny_minor", json!("99")),
+        ] {
+            let mut changed = wire.clone();
+            *changed.pointer_mut(pointer).unwrap() = bad;
+            assert!(
+                serde_json::from_value::<PortfolioAllocationResult>(changed)
+                    .unwrap()
+                    .check("2026-12-06")
+                    .is_err(),
+                "{pointer}"
+            );
+        }
+        let mut stale = good.clone();
+        stale.key = Some("wallet".into());
+        let page = stale.members.as_mut().unwrap();
+        page.total = 0;
+        page.items.clear();
+        assert!(stale.check("2026-12-06").is_ok());
+        stale.key = Some("invalid".into());
+        assert!(stale.check("2026-12-06").is_err());
+        stale.key = None;
+        stale.members = None;
+        assert!(stale.check("2026-12-06").is_ok());
+        let mut wrong = good;
+        wrong.dimension = PortfolioDimension::Currency;
+        wrong.key = Some("CNY".into());
+        wrong.members.as_mut().unwrap().items[0].currency = "USD".into();
+        assert!(wrong.check("2026-12-06").is_err());
+    }
+
+    #[test]
+    fn allocation_query_and_asset_new_entry_keep_existing_grant_and_scope() {
+        use crate::{
+            AssetTool, Command, Effect, Inputs, Interaction, Manifest, Permission, Query,
+            QueryKind, Scope, Slot,
+        };
+        let manifest=Manifest::parse(r#"{"id":"portfolio","name":"Portfolio","version":"1","api":"2","slots":["extension-page"],"permissions":["read-portfolio"]}"#).unwrap();
+        let grants = [Permission::ReadPortfolio];
+        let page = PageRequest {
+            offset: 0,
+            limit: 16,
+        };
+        let query = |key: Option<String>| Effect::Query {
+            id: "allocation".into(),
+            query: Query::PortfolioAllocation {
+                dimension: PortfolioDimension::Type,
+                key,
+                page,
+            },
+        };
+        let inputs = Inputs {
+            today: "2026-12-06".into(),
+            scope: Scope::Page,
+            ..Default::default()
+        };
+        assert!(
+            query(None)
+                .check_context(&manifest, &grants, &inputs, None)
+                .is_ok()
+        );
+        assert!(
+            query(Some("holdings".into()))
+                .check_context(&manifest, &grants, &inputs, None)
+                .is_ok()
+        );
+        assert!(
+            query(Some("USD".into()))
+                .check_context(&manifest, &grants, &inputs, None)
+                .is_err()
+        );
+        assert!(
+            query(None)
+                .check_context(&manifest, &[], &inputs, None)
+                .is_err()
+        );
+        assert!(
+            serde_json::from_value::<Query>(
+                json!({"type":"portfolio-allocation","dimension":"type","page":page})
+            )
+            .is_err()
+        );
+        let response = Interaction::QueryResult {
+            id: "allocation".into(),
+            query: QueryKind::PortfolioAllocation,
+            value: serde_json::to_value(PortfolioAllocationResult {
+                day: "2026-12-06".into(),
+                allocation: allocation_summary(),
+                dimension: PortfolioDimension::Type,
+                key: None,
+                members: None,
+            })
+            .unwrap(),
+        };
+        assert!(
+            response
+                .check(&manifest, &grants, &inputs, Slot::ExtensionPage)
+                .is_ok()
+        );
+        assert!(
+            response
+                .check(&manifest, &[], &inputs, Slot::ExtensionPage)
+                .is_err()
+        );
+        let review = Inputs {
+            scope: Scope::Review {
+                from: "2026-12-01".into(),
+                to: "2026-12-05".into(),
+            },
+            ..inputs.clone()
+        };
+        assert!(
+            query(None)
+                .check_context(&manifest, &grants, &review, None)
+                .is_err()
+        );
+        assert!(
+            response
+                .check(&manifest, &grants, &review, Slot::ExtensionPage)
+                .is_err()
+        );
+        let command = Effect::Command {
+            command: Command::OpenAssetTool {
+                tool: AssetTool::NewEntry,
+            },
+        };
+        let action = Interaction::Action {
+            id: "new-entry".into(),
+            payload: None,
+        };
+        assert!(
+            command
+                .check_context(&manifest, &grants, &inputs, Some(&action))
+                .is_ok()
+        );
+        assert!(
+            crate::Outputs::parse(
+                &json!({"effect":command}).to_string(),
+                &manifest,
+                &[],
+                Slot::ExtensionPage
+            )
+            .is_err()
+        );
+        assert!(
+            command
+                .check_context(&manifest, &grants, &inputs, None)
+                .is_err()
+        );
+    }
+
+    pub(crate) fn large_portfolio() -> PortfolioResult {
+        let account = |kind: &str, index: usize, balance: &str| PortfolioAccount {
+            id: format!("{}-{}{:02}", kind, "\"".repeat(160), index),
+            name: "🌿".repeat(80),
+            currency: "USD".into(),
+            balance_minor: Some(balance.into()),
+            kind: kind.into(),
+            archived: false,
+            checked_day: Some("2026-12-06".into()),
+            fx_day: Some("2026-12-06".into()),
+            fx_source: Some("🌿".repeat(160)),
+        };
+        let holdings = (0..16)
+            .map(|index| PortfolioHolding {
+                id: format!("hold-{}{:02}", "\"".repeat(170), index),
+                name: "🌿".repeat(80),
+                currency: "USD".into(),
+                quantity_scaled: "100000000".into(),
+                cost_minor: "10".into(),
+                value_minor: "20".into(),
+                unrealized_minor: Some("10".into()),
+                quote_day: Some("2026-12-06".into()),
+                price_scaled: Some("200000".into()),
+                quote_source: Some("🌿".repeat(160)),
+                basis: "quote".into(),
+                fx_day: Some("2026-12-06".into()),
+                fx_source: Some("🌿".repeat(160)),
+            })
+            .collect();
+        let subtotal = |minor: &str| PortfolioSubtotal {
+            minor: Some(minor.into()),
+            missing_currencies: vec![],
+        };
+        PortfolioResult{
+            day:"2026-12-06".into(),currency:"CNY".into(),net_minor:"400".into(),assets_minor:"480".into(),debt_minor:"80".into(),missing_currencies:vec![],
+            accounts:Page{offset:0,limit:16,total:16,items:(0..16).map(|index|account("asset",index,"10")).collect()},
+            holdings:Page{offset:0,limit:16,total:16,items:holdings},
+            debts:Page{offset:0,limit:16,total:16,items:(0..16).map(|index|account("liability",index,"5")).collect()},
+            cash_subtotal:subtotal("160"),holdings_subtotal:subtotal("320"),debt_subtotal:subtotal("80"),has_values:true,
+            allocation:serde_json::from_value(json!({"total_minor":"480","debt_minor":"80","excluded_currencies":[],"negative_asset_accounts":0,
+                "by_type":[{"key":"bank","minor":"160","share_tenths":333,"member_count":16},{"key":"holdings","minor":"320","share_tenths":667,"member_count":16}],
+                "by_currency":[{"key":"USD","minor":"480","share_tenths":1000,"member_count":32}]})).unwrap(),
+            unrealized:PortfolioGain{minor:Some("160".into()),unavailable_count:0},archived_account_count:0,closed_holding_count:0,
+        }
+    }
+
+    #[test]
+    fn complete_three_page_portfolio_uses_its_dedicated_bound() {
+        use crate::{Inputs, Interaction, Manifest, Permission, QueryKind, Scope, Slot};
+        let portfolio = large_portfolio();
+        portfolio.check("2026-12-06").unwrap();
+        let value = serde_json::to_value(&portfolio).unwrap();
+        let bytes = serde_json::to_vec(&value).unwrap().len();
+        assert!(
+            bytes > 64 * 1024 && bytes < MAX_PORTFOLIO_RESULT_BYTES,
+            "{bytes}"
+        );
+        let manifest=Manifest::parse(r#"{"id":"portfolio","name":"Portfolio","version":"1","api":"2","slots":["extension-page"],"permissions":["read-portfolio","read-finance"],"inputs":{"transactions_days":7}}"#).unwrap();
+        let inputs = Inputs {
+            today: "2026-12-06".into(),
+            scope: Scope::Page,
+            ..Default::default()
+        };
+        let event = Interaction::QueryResult {
+            id: "portfolio".into(),
+            query: QueryKind::Portfolio,
+            value: value.clone(),
+        };
+        event
+            .check(
+                &manifest,
+                &[Permission::ReadPortfolio],
+                &inputs,
+                Slot::ExtensionPage,
+            )
+            .unwrap();
+        let other = Interaction::QueryResult {
+            id: "spend".into(),
+            query: QueryKind::Spending,
+            value,
+        };
+        assert!(
+            other
+                .check(
+                    &manifest,
+                    &[Permission::ReadFinance],
+                    &inputs,
+                    Slot::ExtensionPage
+                )
+                .is_err()
+        );
+        let mut wrong = portfolio.clone();
+        wrong.accounts.items[0].kind = "liability".into();
+        assert!(wrong.check("2026-12-06").is_err());
+        let mut wrong = portfolio.clone();
+        wrong.debts.items[0].kind = "asset".into();
+        assert!(wrong.check("2026-12-06").is_err());
+        let mut wrong = portfolio.clone();
+        wrong.unrealized.minor = None;
+        assert!(wrong.check("2026-12-06").is_err());
+        let mut wrong = portfolio.clone();
+        wrong.unrealized.unavailable_count = wrong.holdings.total;
+        assert!(wrong.check("2026-12-06").is_err());
+        let mut wrong = portfolio;
+        wrong.holdings.items[0].unrealized_minor = Some("11".into());
+        assert!(wrong.check("2026-12-06").is_err());
     }
 
     #[test]

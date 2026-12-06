@@ -42,9 +42,12 @@ sample contracts exercise the interactive protocol without live device data.
 valuation service; missing exchange rates explicitly exclude the affected
 currencies from those totals, and cost-based holding values are labeled.
 Accounts and holdings retain their native currencies and dated sources. The
-two lists have independent eight-row pages, with complete totals and previous/next
-navigation; a missing opening balance is not a zero balance. Tapping a visible
-account or holding opens its native detail. Native import, archived accounts,
+cash accounts, holdings and liabilities have independent eight-row pages,
+complete group totals and previous/next navigation; an unobserved opening
+balance is not zero. The allocation page switches type/currency and pages
+exact positive convertible members; liabilities and missing FX are excluded
+from shares. Native quote-only gain remains distinct from cost fallback. Tapping a visible
+account or holding opens its native detail. Native unsent asset entry, import, archived accounts,
 closed holdings, prices/rates and valuation history/snapshots remain available
 from the extension. The declared history page separately requires
 `read-portfolio-history` and renders 7, 30 or 90 days of recalculated estimates

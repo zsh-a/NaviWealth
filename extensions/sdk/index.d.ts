@@ -202,6 +202,7 @@ declare namespace NaviExtension {
     spending: SpendingSummary;
     "today-summary": TodaySummary;
     portfolio: PortfolioSummary;
+    "portfolio-allocation": PortfolioAllocationResult;
     "portfolio-history": PortfolioHistory;
     health: HealthSummary;
     records: RecordsResult;
@@ -254,7 +255,13 @@ declare namespace NaviExtension {
   type Query =
     | { type: "today-summary" }
     | { type: "spending"; from: string; to: string }
-    | { type: "portfolio"; accounts: PageRequest; holdings: PageRequest }
+    | { type: "portfolio"; accounts: PageRequest; holdings: PageRequest; debts: PageRequest }
+    | {
+        type: "portfolio-allocation";
+        dimension: PortfolioAllocationDimension;
+        key: string | null;
+        page: PageRequest;
+      }
     | { type: "portfolio-history"; from: string; to: string }
     | { type: "health"; from: string; to: string }
     | { type: "review-summary"; selection: ReviewSelection }
@@ -391,6 +398,7 @@ declare namespace NaviExtension {
     | { type: "record-utility"; target: RecordUtilityTarget }
     | { type: "private-transaction"; operations: PrivateOperation[] };
   type AssetTool =
+    | "new-entry"
     | "statement-import"
     | "archived-accounts"
     | "closed-holdings"
@@ -766,6 +774,8 @@ declare namespace NaviExtension {
     quantity_scaled: string;
     cost_minor: string;
     value_minor: string;
+    /** Native-currency observed unrealized gain/loss; null without usable quote. */
+    unrealized_minor: string | null;
     quote_day: string | null;
     price_scaled: string | null;
     quote_source: string | null;
@@ -782,10 +792,58 @@ declare namespace NaviExtension {
     assets_minor: string;
     debt_minor: string;
     missing_currencies: string[];
+    /** Native observations exist, even if missing FX prevents conversion. */
+    has_values: boolean;
+    cash_subtotal: PortfolioSubtotal;
+    holdings_subtotal: PortfolioSubtotal;
+    debt_subtotal: PortfolioSubtotal;
+    allocation: PortfolioAllocationSummary;
+    unrealized: { minor: string | null; unavailable_count: number };
     accounts: Page<PortfolioAccount>;
     holdings: Page<PortfolioHolding>;
+    debts: Page<PortfolioAccount>;
     archived_account_count: number;
     closed_holding_count: number;
+  };
+  type PortfolioSubtotal = { minor: string | null; missing_currencies: string[] };
+  type PortfolioAllocationDimension = "type" | "currency";
+  type PortfolioAllocationType =
+    | "holdings"
+    | "bank"
+    | "wallet"
+    | "cash"
+    | "brokerage"
+    | "unclassified-cash";
+  type PortfolioAllocationSlice = {
+    key: PortfolioAllocationType | CurrencyCode;
+    minor: string;
+    share_tenths: number;
+    member_count: number;
+  };
+  /** Positive convertible assets only. Debt and negative asset balances excluded. */
+  type PortfolioAllocationSummary = {
+    total_minor: string;
+    debt_minor: string;
+    excluded_currencies: string[];
+    negative_asset_accounts: number;
+    by_type: PortfolioAllocationSlice[];
+    by_currency: PortfolioAllocationSlice[];
+  };
+  type PortfolioAllocationMember = {
+    id: string;
+    kind: "account" | "holding";
+    name: string;
+    currency: CurrencyCode;
+    native_minor: string;
+    cny_minor: string;
+    at_cost: boolean;
+  };
+  type PortfolioAllocationResult = {
+    day: string;
+    allocation: PortfolioAllocationSummary;
+    dimension: PortfolioAllocationDimension;
+    key: string | null;
+    members: Page<PortfolioAllocationMember> | null;
   };
   type PortfolioHistoryPoint = {
     day: string;
