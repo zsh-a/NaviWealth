@@ -813,8 +813,9 @@ reducing ambient drift to 4 Hz counted 20 idle frames in each five-second
 window; interaction samples still missed deadlines (1.15: 215/259, p50 69 ms,
 p95 250 ms; 1.3: 217/250, p50 69 ms, p95 150 ms). Thus emulator functional
 acceptance passes, but hardware frame-pacing and blur-cost acceptance remain
-open. Capture directories: `apps/nsh-client/.nsh/android-v5-1.15/` and
-`android-v5-1.3/`. Extension implementation resumed with the API 2 work described in R4.
+open. Local, untracked capture directories under the client’s `.nsh/` were
+`android-v5-1.15/` and `android-v5-1.3/`. Extension implementation resumed
+with the API 2 work described in R4.
 
 Two follow-up blur experiments replayed the same 1.3× dual-theme emulator
 flow. The original material had 217/250 missed deadlines (p50 69 ms,
@@ -1018,7 +1019,9 @@ Today spending opened the filtered Records provider with the CNY 123.45 row.
 These results establish emulator default-provider and recovery behavior. The
 owner explicitly authorized publishing version 0.31.0 after CI and fixed-key
 signing checks pass, deferring physical-device performance and signed-upgrade
-acceptance for this release only. Those acceptance items remain open.
+acceptance for this release only. The unpublished 0.31.0 tag failed CI;
+0.31.1 is its replacement candidate with test synchronization and documentation
+fixes. Those physical-device acceptance items remain open.
 
 #### Remaining work and dependency gates
 

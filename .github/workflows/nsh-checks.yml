@@ -72,7 +72,7 @@ jobs:
         run: |
           cargo fmt --all -- --check
           cargo clippy --all-targets --locked -- -D warnings
-          cargo test --locked
+          cargo test --locked --no-fail-fast
       - name: Check TSX types and mixed flows
         run: |
           nsh check

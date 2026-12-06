@@ -13,7 +13,7 @@ fn action(app: &mut Headless, id: &str) -> Result<(), String> {
     app.press(&selector)
 }
 fn open_account(app: &mut Headless, name: &str) -> Result<(), String> {
-    app.wait_for(name)?;
+    app.wait_until(name, GONE, |screen| screen.enabled(name).unwrap_or(false))?;
     app.press(name)?;
     app.wait_for("text:账户详情")
 }
@@ -97,6 +97,7 @@ fn accounts_balances_rename_and_net_worth_survive_restart() -> Result<(), String
     app.type_text("label:Account name", "Wallet")?;
     app.press("Save changes")?;
     app.wait_for("Account updated")?;
+    app.wait_for_gone("task-sheet", GONE)?;
     app.press("label:Back")?;
     app.wait_for("Wallet")?;
     open_account(&mut app, "Card")?;
@@ -169,15 +170,17 @@ fn deactivated_account_keeps_its_balance_and_can_be_reactivated_from_list_footer
     );
     app.press("label:Assets")?;
     action(&mut app, "tool-archived-accounts")?;
+    app.wait_for("text:已停用账户")?;
     open_account(&mut app, "Reserve")?;
     action(&mut app, "account-edit-account")?;
     app.wait_for("Reactivate account")?;
     app.press("Reactivate account")?;
+    app.wait_for_gone("task-sheet", GONE)?;
     app.wait_for("text:核对余额")?;
     app.press("label:Back")?;
     app.wait_for("text:暂无已停用账户。")?;
     app.press("label:Back")?;
-    assert!(!app.shows("id:extension-action-tool-archived-accounts"));
+    app.wait_for_gone("id:extension-action-tool-archived-accounts", GONE)?;
     app.wait_for("Reserve")?;
     app.wait_for("text:CNY 135.50")?;
     Ok(())
@@ -209,8 +212,9 @@ fn new_account_keeps_its_opening_action_until_a_balance_is_recorded() -> Result<
     app.press("Deactivate account")?;
     app.wait_for_gone("task-sheet", GONE)?;
     app.press("label:Back")?;
-    assert!(!app.shows("text:Wallet"));
+    app.wait_for_gone("text:Wallet", GONE)?;
     action(&mut app, "tool-archived-accounts")?;
+    app.wait_for("text:已停用账户")?;
     app.wait_for("Wallet")?;
     app.wait_for("text:CNY 0.00")?;
     Ok(())
@@ -223,6 +227,7 @@ fn failed_balance_confirmation_preserves_preview_and_can_retry_once() -> Result<
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
     create(&mut app, "Cash", false)?;
     action(&mut app, "account-check-balance")?;
+    app.wait_for("label:Actual balance")?;
     app.set_viewport(Size::new(Points(360.0), Points(640.0)))?;
     app.set_environment("large text with IME", |e| {
         e.font_scale = 1.3;
@@ -266,6 +271,7 @@ fn balance_entry_revocation_and_undo_keep_the_check_and_journal_together() -> Re
     let entries = repository::transactions(&db).unwrap();
     let checks = repository::balance_checks(&db).unwrap();
     action(&mut app, "account-check-correction-0")?;
+    app.wait_for("id:task-header >> label:Revoke balance entry")?;
     app.on_dialog(|dialog| {
         assert_eq!(dialog.title.as_deref(), Some("Revoke this balance entry?"));
         let summary = dialog.message.as_deref().unwrap();
@@ -279,6 +285,7 @@ fn balance_entry_revocation_and_undo_keep_the_check_and_journal_together() -> Re
     app.on_dialog(|_| DialogAnswer::Press("Revoke balance entry".into()));
     app.press("id:task-header >> label:Revoke balance entry")?;
     app.wait_for("Balance entry removed")?;
+    app.wait_for_gone("task-sheet", GONE)?;
     assert!(repository::transactions(&db).unwrap().is_empty());
     assert!(repository::balance_checks(&db).unwrap().is_empty());
     assert!(

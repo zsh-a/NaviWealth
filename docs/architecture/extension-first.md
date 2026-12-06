@@ -475,8 +475,8 @@ and disable repeated failures. Critical shell and recovery continue independentl
 Keep one embedded QuickJS engine; do not add a WebView/server runtime, second
 JS engine, native dynamic plugin loader, backend, account system, marketplace
 or Sync. Physical-device resource and lifecycle acceptance remains a release
-gate. The owner-authorized exception for version 0.31.0 is recorded in the
-roadmap.
+gate. The owner-authorized exception for the 0.31 release candidate is
+recorded in the roadmap.
 
 ## Authoring And Packaging
 
