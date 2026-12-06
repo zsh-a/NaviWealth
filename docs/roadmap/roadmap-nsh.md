@@ -1016,7 +1016,9 @@ features opened directly, including the exact 12-01 to 12-06 comparison
 Today spending opened the filtered Records provider with the CNY 123.45 row.
 
 These results establish emulator default-provider and recovery behavior. The
-physical-device and signed-release gate, including frame pacing, is unchanged.
+owner explicitly authorized publishing version 0.31.0 after CI and fixed-key
+signing checks pass, deferring physical-device performance and signed-upgrade
+acceptance for this release only. Those acceptance items remain open.
 
 #### Remaining work and dependency gates
 
@@ -1026,7 +1028,7 @@ physical-device and signed-release gate, including frame pacing, is unchanged.
    device. Exercise simultaneous scoped mounts, whole-page providers,
    tab/Back transitions, picker lifecycle, foreground/resume and failure
    isolation. Record accepted limits, signed-upgrade and data-retention
-   evidence before releasing the extension-first client. Keep both themes, small
+   evidence before subsequent releases. Keep both themes, small
    phone layouts, large text, reduced motion and on-device interaction in
    acceptance.
 2. **Default provider acceptance on the physical device.** The owner-directed
