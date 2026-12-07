@@ -1,8 +1,0 @@
-{
-  "name": "@naviwealth/extension-file-note-import",
-  "private": true,
-  "scripts": {
-    "check": "nsh check",
-    "build": "node ../../tool/build-extensions.mjs file-note-import"
-  }
-}

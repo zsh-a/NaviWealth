@@ -301,17 +301,14 @@ fn holding_and_money_detail_mounts_read_only_the_exact_granted_object() -> Resul
         vec![PickedFile::new(
             "scopes.nwx",
             "application/json",
-            ImageData::new(
-                include_bytes!("../../../crates/navi-extensions/examples/scoped-analysis.nwx")
-                    .to_vec(),
-            ),
+            ImageData::new(include_bytes!("fixtures/extensions/scoped-object-probe.json").to_vec()),
         )]
     });
     open_extensions(&mut app)?;
     app.press_ready("Import from file")?;
     app.wait_for("text:Review extension")?;
     app.press_ready("Install and enable")?;
-    app.wait_for("text:Scoped analysis")?;
+    app.wait_for("text:Scoped object probe")?;
     app.press_ready("label:Back")?;
     app.press_ready("label:Back")?;
     app.wait_for("Core expense")?;
@@ -328,7 +325,7 @@ fn holding_and_money_detail_mounts_read_only_the_exact_granted_object() -> Resul
     app.press_ready("label:Back")?;
     app.press_ready("label:Today")?;
     open_extensions(&mut app)?;
-    app.press_ready("text:Scoped analysis")?;
+    app.press_ready("text:Scoped object probe")?;
     app.press_ready("text:Read selected holding position")?;
     for _ in 0..3 {
         app.press_ready("label:Back")?;

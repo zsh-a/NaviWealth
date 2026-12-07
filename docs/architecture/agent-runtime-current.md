@@ -254,11 +254,9 @@ installer, not editable source. Biome enforces formatting and static analysis. B
 packages. The linker consumes emitted JavaScript, not source TypeScript; only the
 package and SDK modules can be linked. The native NSH application bundle and
 its runtime globals are not part of the extension sandbox. CI checks that every committed installer is
-current; Rust builds do not require TypeScript tooling. TSX packages compile
-through the same NSH compiler, with the shared pure-data JSX factory in
-[`sdk/ui.ts`](../../extensions/sdk/ui.ts). Function components and conditional
-children produce the existing typed view nodes; no React or DOM runtime is
-loaded and only `handle(request)` is global.
+current; Rust builds do not require TypeScript tooling. The remaining legacy
+handler packages use plain TypeScript. TSX now means a native NSH component;
+the former JSON-producing JSX factory is removed.
 
 ### Extension-first page and interaction contract (API 2)
 
@@ -573,11 +571,6 @@ feature page and native maintenance navigation on the selected Assets
 tab. Account and holding details have scoped semantic routes, complete
 paged histories and native editor tasks. Page offsets, dimension and history period use transient state.
 The native editors and confirmation workflows are independent of the default extension pages.
-The installable `health-overview` package exercises date-scoped health queries
-a user-entered weight proposal, and a declared day detail page using a fresh
-query. It uses TSX components and transient period/form state; it does not
-replace Today. The budget package also keeps its proposed amount and period
-in the mount rather than private storage.
 The asset provider covers the grouped overview, allocation and account/holding details;
 valuation maintenance, history and snapshots are independent bundled providers.
 Further feature migrations and missing capabilities follow the

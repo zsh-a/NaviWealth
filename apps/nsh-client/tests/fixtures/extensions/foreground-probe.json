@@ -1,0 +1,142 @@
+{
+  "format": 1,
+  "manifest": {
+    "id": "foreground-probe",
+    "name": "Foreground probe",
+    "version": "1",
+    "api": "2",
+    "slots": [],
+    "permissions": [
+      "observe-events"
+    ],
+    "subscriptions": [
+      "record-confirmed",
+      "import-committed"
+    ],
+    "private_data": {
+      "version": 1,
+      "tables": [
+        {
+          "name": "activity",
+          "fields": [
+            {
+              "name": "day",
+              "type": "day"
+            },
+            {
+              "name": "kind",
+              "type": "text"
+            },
+            {
+              "name": "count",
+              "type": "integer"
+            },
+            {
+              "name": "kinds",
+              "type": "text",
+              "optional": true
+            }
+          ],
+          "indexes": [
+            {
+              "name": "by-day",
+              "fields": [
+                "day"
+              ]
+            },
+            {
+              "name": "by-kind",
+              "fields": [
+                "kind",
+                "day"
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "script": "function handle({type,event}) {\n  if(type!=='foreground-event') return {};\n  const p=event.payload;\n  const record=p.type==='record-confirmed';\n  return {suggestions:[{key:'save-'+event.id,title:record?'Review record event':'Review import event',subtitle:record?p.count+' records · '+p.kinds.join(','):p.count+' imported records',operations:[{type:'insert',table:'activity',row:{id:event.id,values:{day:event.day,kind:p.type,count:p.count,kinds:record?p.kinds.join(','):null}}}]}]};\n}",
+  "contracts": [
+    {
+      "id": "event-record-confirmed",
+      "type": "event",
+      "case": {
+        "event": {
+          "id": "00000000000000000000000000000001",
+          "day": "2026-12-05",
+          "payload": {
+            "type": "record-confirmed",
+            "kinds": [
+              "transaction",
+              "weight"
+            ],
+            "count": 3
+          }
+        },
+        "expected": {
+          "suggestions": [
+            {
+              "key": "save-00000000000000000000000000000001",
+              "title": "Review record event",
+              "subtitle": "3 records · transaction,weight",
+              "operations": [
+                {
+                  "type": "insert",
+                  "table": "activity",
+                  "row": {
+                    "id": "00000000000000000000000000000001",
+                    "values": {
+                      "day": "2026-12-05",
+                      "kind": "record-confirmed",
+                      "count": 3,
+                      "kinds": "transaction,weight"
+                    }
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "event-import-committed",
+      "type": "event",
+      "case": {
+        "event": {
+          "id": "00000000000000000000000000000002",
+          "day": "2026-12-04",
+          "payload": {
+            "type": "import-committed",
+            "count": 12
+          }
+        },
+        "expected": {
+          "suggestions": [
+            {
+              "key": "save-00000000000000000000000000000002",
+              "title": "Review import event",
+              "subtitle": "12 imported records",
+              "operations": [
+                {
+                  "type": "insert",
+                  "table": "activity",
+                  "row": {
+                    "id": "00000000000000000000000000000002",
+                    "values": {
+                      "day": "2026-12-04",
+                      "kind": "import-committed",
+                      "count": 12,
+                      "kinds": null
+                    }
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

@@ -161,7 +161,9 @@ function main(args) {
       manifest.subscriptions?.length ||
       manifest.services?.length;
     const ts = existsSync(join(cwd, "src/index.ts"));
-    const tsx = existsSync(join(cwd, "src/index.tsx"));
+    if (existsSync(join(cwd, "src/index.tsx"))) {
+      throw new Error(`${name}: TSX packages must use the native page or contribution entry`);
+    }
     const contractDir = join(cwd, "contracts");
     const files = existsSync(contractDir)
       ? readdirSync(contractDir).filter((file) => file.endsWith(".contract.ts")).sort()
@@ -169,8 +171,8 @@ function main(args) {
     let script = "";
     let contracts = [];
     if (hasScript) {
-      if (ts === tsx) {
-        throw new Error(`${name}: declare exactly one src/index.ts or src/index.tsx`);
+      if (!ts) {
+        throw new Error(`${name}: declare src/index.ts`);
       }
       const output = join(cwd, ".nsh/extension-build");
       // Do not accidentally bundle stale JS left after a module was removed.
@@ -181,7 +183,7 @@ function main(args) {
       });
       script = bundleScript(name, output);
       contracts = bundleContracts(name, output, files);
-    } else if (ts || tsx || files.length) {
+    } else if (ts || files.length) {
       throw new Error(`${name}: manifest-only package must not declare code or contracts`);
     }
     if (Buffer.byteLength(script) > 128 * 1024) {

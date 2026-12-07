@@ -23,22 +23,22 @@ fn reply() -> StubResponse {
 fn setup(app: &mut Headless) -> Result<(), String> {
     app.on_pick(move |_| {
         vec![PickedFile::new(
-            "public-reference-search.nwx",
+            "source-task-probe.nwx",
             "application/json",
-            ImageData::new(navi_extensions::examples::PUBLIC_REFERENCE_SEARCH.to_vec()),
+            ImageData::new(include_bytes!("fixtures/extensions/source-task-probe.json").to_vec()),
         )]
     });
     app.open_extension_manager()?;
     app.press_ready("Import from file")?;
     app.wait_for("text:Review extension")?;
     app.press_ready("Install and enable")?;
-    app.wait_for("id:extension-public-reference-search")?;
-    app.press_ready("text:公开资料查阅")?;
+    app.wait_for("id:extension-source-task-probe")?;
+    app.press_ready("text:Source task probe")?;
     app.press_ready("text:/^Search public sources/")?;
     app.press_ready("Open extension page")?;
-    app.wait_for("label:搜索关键词")?;
-    app.type_ready("label:搜索关键词", QUERY)?;
-    ready(app, "Save 搜索关键词")?;
+    app.wait_for("label:Test query")?;
+    app.type_ready("label:Test query", QUERY)?;
+    ready(app, "Save Test query")?;
     Ok(())
 }
 
@@ -84,7 +84,7 @@ fn source_stop_invalid_response_and_background_discard_without_persistence() -> 
     ready(&mut app, "id:source-task-search")?;
     app.wait_for("Could not complete the extension action.")?;
     app.wait_for_gone(REVIEW, GONE)?;
-    assert!(!app.shows("公开资料线索 · 未核验"));
+    assert!(!app.shows("Test source result"));
 
     ready(&mut app, ACTION)?;
     ready(&mut app, "id:source-task-search")?;
@@ -102,13 +102,13 @@ fn source_stop_invalid_response_and_background_discard_without_persistence() -> 
     let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
     let stored: i64 = db
         .query_row(
-            "SELECT count(*) FROM ext_storage WHERE ext='public-reference-search' AND body!='{}'",
+            "SELECT count(*) FROM ext_storage WHERE ext='source-task-probe' AND body!='{}'",
             [],
             |r| r.get(0),
         )
         .unwrap();
     assert_eq!(stored, 0);
-    let completed:i64=db.query_row("SELECT count(*) FROM ext_audit WHERE ext='public-reference-search' AND event='source-task-completed'",[],|r|r.get(0)).unwrap();
+    let completed:i64=db.query_row("SELECT count(*) FROM ext_audit WHERE ext='source-task-probe' AND event='source-task-completed'",[],|r|r.get(0)).unwrap();
     assert_eq!(completed, 0);
     Ok(())
 }

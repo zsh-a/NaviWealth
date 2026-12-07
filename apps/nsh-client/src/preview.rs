@@ -40,12 +40,8 @@ pub fn apply() {
         seed_extension_upgrade();
     }
     #[cfg(feature = "extensions")]
-    if has("extension-charts") {
-        seed_extension_charts();
-    }
-    #[cfg(feature = "extensions")]
-    if has("extension-scopes") {
-        seed_extension_scopes();
+    if has("subscription-scopes") {
+        seed_subscription_scopes();
     }
     #[cfg(feature = "extensions")]
     if has("caffeine") {
@@ -732,25 +728,6 @@ fn seed_extension_upgrade() {
 }
 
 #[cfg(feature = "extensions")]
-fn seed_extension_charts() {
-    use crate::data::{extensions, tasks};
-    if extensions::get("typed-charts").is_some() {
-        return;
-    }
-    tasks::spawn_app(async {
-        let bytes = include_bytes!("../../../crates/navi-extensions/examples/typed-charts.nwx");
-        match extensions::prepare(bytes).await {
-            Ok(prepared) => {
-                if let Err(e) = extensions::commit(prepared, Vec::new()).await {
-                    log::warn!("preview: chart package could not be installed: {e}");
-                }
-            }
-            Err(e) => log::warn!("preview: chart package could not be checked: {e}"),
-        }
-    });
-}
-
-#[cfg(feature = "extensions")]
 fn seed_caffeine() {
     use crate::data::{extensions, tasks};
     if extensions::get("caffeine").is_some() {
@@ -810,25 +787,14 @@ fn seed_subscription_statement() {
         });
         finance::load().expect("preview account");
     }
-    // Real checked package on a synthetic owner-granted desktop fixture.
+    // The built-in hook uses an explicitly granted desktop ledger fixture.
     // The hook still runs only after the real import confirmation.
     extensions::set_granted("subs", navi_extensions::Permission::ImportHook, true)
         .expect("preview hook grant");
     tasks::spawn_app(async move {
-        if extensions::get("merchant-rules").is_none() {
-            let prepared = extensions::prepare(include_bytes!(
-                "../../../crates/navi-extensions/examples/merchant-rules.nwx"
-            ))
-            .await
-            .expect("preview enricher sample");
-            let grants = prepared.added_permissions();
-            extensions::commit(prepared, grants)
-                .await
-                .expect("preview enricher install");
-        }
         if !statement_import::has_draft() {
             let source = format!(
-                "支付宝交易记录明细\n交易时间,交易分类,交易对方,商品说明,收/支,金额,收/付款方式,交易状态,交易订单号,商家订单号\n{today} 12:00:00,其他,Apple Music,购买,支出,11.00,余额,交易成功,new-1,order-one\n{today} 13:00:00,其他,FRESH MARKET #0457,购买,支出,82.50,余额,交易成功,new-2,order-two\n"
+                "支付宝交易记录明细\n交易时间,交易分类,交易对方,商品说明,收/支,金额,收/付款方式,交易状态,交易订单号,商家订单号\n{today} 12:00:00,其他,Apple Music,购买,支出,11.00,余额,交易成功,new-1,order-one\n"
             );
             statement_import::open_file("subscription.csv".into(), source.into_bytes())
                 .await
@@ -838,8 +804,7 @@ fn seed_subscription_statement() {
 }
 
 #[cfg(feature = "extensions")]
-fn seed_extension_scopes() {
-    use crate::data::{extensions, tasks};
+fn seed_subscription_scopes() {
     use navi_finance::{
         account::{Account, defaults},
         journal::{self, Entry, Source},
@@ -879,23 +844,6 @@ fn seed_extension_scopes() {
         };
         let _ =
             finance::save(journal::spend(entry, &own, &defaults::other_expense(), 3150).unwrap());
-    }
-    if extensions::get("scoped-preview").is_none() {
-        tasks::spawn_app(async {
-            match extensions::prepare(include_bytes!(
-                "../../../crates/navi-extensions/examples/scoped-analysis.nwx"
-            ))
-            .await
-            {
-                Ok(prepared) => {
-                    let grants = prepared.added_permissions();
-                    if let Err(error) = extensions::commit(prepared, grants).await {
-                        log::warn!("preview scoped package: {error}");
-                    }
-                }
-                Err(error) => log::warn!("preview scoped package: {error}"),
-            }
-        });
     }
 }
 

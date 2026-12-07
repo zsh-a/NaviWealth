@@ -12,30 +12,8 @@ pub const BUDGET_SPENDING: &[u8] = include_bytes!("../examples/budget-spending.n
 /// 资产概览: bundled Assets provider and exact account/holding details.
 pub const ASSET_OVERVIEW: &[u8] = include_bytes!("../examples/asset-overview.nwx");
 
-/// 健康记录: installable health query and weight draft example, not bundled.
-pub const HEALTH_OVERVIEW: &[u8] = include_bytes!("../examples/health-overview.nwx");
-
 /// 记录总览: bundled timeline provider and native record actions.
 pub const RECORDS_OVERVIEW: &[u8] = include_bytes!("../examples/records-overview.nwx");
-
-/// 每日清单: installable typed private tables, indexed queries and owner CRUD.
-pub const DAILY_CHECKLIST: &[u8] = include_bytes!("../examples/daily-checklist.nwx");
-
-/// 记录活动: installable foreground metadata proposals and local activity journal.
-pub const ACTIVITY_JOURNAL: &[u8] = include_bytes!("../examples/activity-journal.nwx");
-
-/// 清单进度: installable reader of the daily-checklist exact count service.
-pub const CHECKLIST_REVIEW: &[u8] = include_bytes!("../examples/checklist-review.nwx");
-
-/// AI 复盘笔记: installable owner-consented typed model task and note proposal.
-pub const REVIEW_NOTE_AI: &[u8] = include_bytes!("../examples/review-note-ai.nwx");
-
-/// 文件笔记导入: installable owner-picked text file and exact note proposal.
-pub const FILE_NOTE_IMPORT: &[u8] = include_bytes!("../examples/file-note-import.nwx");
-
-/// 公开资料查阅: owner-consented public-source search with inert reference leads.
-pub const PUBLIC_REFERENCE_SEARCH: &[u8] =
-    include_bytes!("../examples/public-reference-search.nwx");
 
 /// 回顾总览: bundled Review tab provider with native summaries and drill-down routes.
 pub const REVIEW_OVERVIEW: &[u8] = include_bytes!("../examples/review-overview.nwx");
@@ -67,19 +45,12 @@ pub const BUILT_INS: [&[u8]; 10] = [
 
 #[cfg(test)]
 mod tests {
-    const GENERATED: [&[u8]; 23] = [
+    const GENERATED: [&[u8]; 13] = [
         super::SUBSCRIPTIONS,
         super::GENERAL_EVENTS,
         super::BUDGET_SPENDING,
         super::ASSET_OVERVIEW,
-        super::HEALTH_OVERVIEW,
         super::RECORDS_OVERVIEW,
-        super::DAILY_CHECKLIST,
-        super::ACTIVITY_JOURNAL,
-        super::CHECKLIST_REVIEW,
-        super::REVIEW_NOTE_AI,
-        super::FILE_NOTE_IMPORT,
-        super::PUBLIC_REFERENCE_SEARCH,
         super::REVIEW_OVERVIEW,
         super::TODAY_OVERVIEW,
         super::VALUATION_MAINTENANCE,
@@ -87,9 +58,6 @@ mod tests {
         super::ASSET_HISTORY,
         include_bytes!("../examples/caffeine.nwx"),
         include_bytes!("../examples/ccb-import.nwx"),
-        include_bytes!("../examples/typed-charts.nwx"),
-        include_bytes!("../examples/merchant-rules.nwx"),
-        include_bytes!("../examples/scoped-analysis.nwx"),
         include_bytes!("../examples/supplement-tracker.nwx"),
     ];
 
@@ -205,66 +173,6 @@ mod tests {
                     .unwrap();
             }
         }
-    }
-
-    #[cfg(feature = "runtime")]
-    #[test]
-    fn generated_health_page_separates_read_and_draft_grants() {
-        use crate::{Inputs, Interaction, Permission, Scope, Slot};
-        let host = crate::Host::start(crate::Limits::default());
-        let package = crate::Package::parse(super::HEALTH_OVERVIEW).unwrap();
-        host.activate(package.clone()).wait().unwrap().unwrap();
-        let inputs = Inputs {
-            today: "2026-12-05".into(),
-            scope: Scope::Page,
-            state: serde_json::from_value(serde_json::json!({"weight-entry":"71.2"})).unwrap(),
-            ..Default::default()
-        };
-        let ungranted = host
-            .run("health-overview", Slot::ExtensionPage, inputs, &[])
-            .wait()
-            .unwrap()
-            .unwrap();
-        assert!(ungranted.effect.is_none());
-        assert!(ungranted.storage.is_none());
-        assert!(
-            ungranted
-                .views
-                .iter()
-                .all(|v| v.view.button_actions().is_empty())
-        );
-        let reply = package
-            .view_contracts()
-            .map(|(_, sample)| sample)
-            .find(|sample| {
-                matches!(
-                    &sample.event,
-                    Some(Interaction::QueryResult {
-                        query: crate::QueryKind::Health,
-                        ..
-                    })
-                ) && sample.inputs.state.contains_key("weight-entry")
-            })
-            .unwrap();
-        let observed = host
-            .run_interaction(
-                "health-overview",
-                Slot::ExtensionPage,
-                reply.inputs.clone(),
-                &[Permission::ReadHealthSeries],
-                &[],
-                reply.event.clone().unwrap(),
-            )
-            .wait()
-            .unwrap()
-            .unwrap();
-        assert!(observed.effect.is_none());
-        assert!(
-            observed
-                .views
-                .iter()
-                .all(|v| !v.view.button_actions().contains(&"propose-weight"))
-        );
     }
 
     #[test]

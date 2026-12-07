@@ -19,25 +19,25 @@ fn ready(app: &mut Headless, selector: &str) -> Result<(), String> {
 }
 
 fn source(app: &mut Headless) -> Result<(), String> {
-    app.wait_for("label:复盘原文")?;
-    app.type_ready("label:复盘原文", INPUT)?;
-    ready(app, "Save 复盘原文")
+    app.wait_for("label:Test input")?;
+    app.type_ready("label:Test input", INPUT)?;
+    ready(app, "Save Test input")
 }
 
 fn setup(app: &mut Headless) -> Result<(), String> {
     app.on_pick(move |_| {
         vec![PickedFile::new(
-            "review-note-ai.nwx",
+            "model-task-probe.nwx",
             "application/json",
-            ImageData::new(navi_extensions::examples::REVIEW_NOTE_AI.to_vec()),
+            ImageData::new(include_bytes!("fixtures/extensions/model-task-probe.json").to_vec()),
         )]
     });
     app.open_extension_manager()?;
     app.press_ready("Import from file")?;
     app.wait_for("text:Review extension")?;
     app.press_ready("Install and enable")?;
-    app.wait_for("id:extension-review-note-ai")?;
-    app.press_ready("text:AI 复盘笔记")?;
+    app.wait_for("id:extension-model-task-probe")?;
+    app.press_ready("text:Model task probe")?;
     app.press_ready(GRANT)?;
     app.press_ready("Open extension page")?;
     source(app)
@@ -127,7 +127,7 @@ fn stopped_invalid_and_background_model_tasks_never_deliver_or_persist_late_outp
     app.press_ready(GRANT)?;
     app.press_ready("Open extension page")?;
     source(&mut app)?;
-    app.wait_for("text:请在扩展权限中允许模型任务，才能生成 AI 建议。")?;
+    app.wait_for("text:Model task not granted")?;
     assert!(!app.shows(GENERATE));
     assert_eq!(model.requests().len(), 3);
     Ok(())

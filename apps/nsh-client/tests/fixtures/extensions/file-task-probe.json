@@ -1,0 +1,110 @@
+{
+  "format": 1,
+  "manifest": {
+    "id": "file-task-probe",
+    "name": "File task probe",
+    "version": "1",
+    "api": "2",
+    "slots": [
+      "extension-page"
+    ],
+    "permissions": [
+      "file-tasks"
+    ],
+    "file_tasks": [
+      {
+        "id": "read",
+        "label": "Read test file",
+        "extensions": [
+          "txt",
+          "md"
+        ],
+        "max_bytes": 8192
+      }
+    ]
+  },
+  "script": "function handle({slot,api}) {\n  const e=api.event;\n  const button={slot,view:{type:'button',label:'Pick test file',action:'pick-file'}};\n  if (!api.can('file-tasks')) return {};\n  if (e?.type==='action') return {effect:{type:'file',id:'request',task:'read'}};\n  if (e?.type==='file-result') return {views:[button,{slot,view:{type:'text',text:'Test file result'}},{slot,view:{type:'text',text:e.file.name}},{slot,view:{type:'text',text:e.file.text}}]};\n  return {views:[button]};\n}",
+  "contracts": [
+    {
+      "id": "request",
+      "type": "view",
+      "case": {
+        "slot": "extension-page",
+        "inputs": {
+          "today": "2026-12-05",
+          "scope": {
+            "type": "page"
+          },
+          "storage": {}
+        },
+        "event": {
+          "type": "action",
+          "id": "pick-file"
+        },
+        "expected": {
+          "effect": {
+            "type": "file",
+            "id": "request",
+            "task": "read"
+          }
+        }
+      }
+    },
+    {
+      "id": "result",
+      "type": "view",
+      "case": {
+        "slot": "extension-page",
+        "inputs": {
+          "today": "2026-12-05",
+          "scope": {
+            "type": "page"
+          },
+          "storage": {}
+        },
+        "event": {
+          "type": "file-result",
+          "id": "request",
+          "task": "read",
+          "file": {
+            "name": "sample.txt",
+            "text": "Sample"
+          }
+        },
+        "expected": {
+          "views": [
+            {
+              "slot": "extension-page",
+              "view": {
+                "type": "button",
+                "label": "Pick test file",
+                "action": "pick-file"
+              }
+            },
+            {
+              "slot": "extension-page",
+              "view": {
+                "type": "text",
+                "text": "Test file result"
+              }
+            },
+            {
+              "slot": "extension-page",
+              "view": {
+                "type": "text",
+                "text": "sample.txt"
+              }
+            },
+            {
+              "slot": "extension-page",
+              "view": {
+                "type": "text",
+                "text": "Sample"
+              }
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

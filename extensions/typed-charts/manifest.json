@@ -1,9 +1,0 @@
-{
-  "id": "typed-charts",
-  "name": "Typed charts",
-  "version": "2.0.0",
-  "api": "2",
-  "slots": [
-    "today-cards"
-  ]
-}

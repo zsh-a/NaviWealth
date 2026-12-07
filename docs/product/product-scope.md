@@ -302,6 +302,10 @@ remaining features and capabilities. Rust domain crates retain the ledger,
 holdings, health calculations and validation; native services own device
 connectivity, credentials, storage, model transport and backup.
 
+Maintain only extensions that answer a real personal-use need. Synthetic
+capability demos and duplicate standalone workflows are not installable
+product packages; their generic contracts are tested using test-only fixtures.
+
 - **Boundary (widened by owner decision 2026-12-06).** Extensions contribute
   inside the four tabs at declared points: record kinds (Records timeline and
   filter, Today's list, capture drafts); Today quick logging, cards and
@@ -317,10 +321,11 @@ connectivity, credentials, storage, model transport and backup.
   another extension's private contribution.
 - **Host API.** Extensions use the versioned, grant-checked API rather than
   core internals. The platform uses host API 2, NWX format 2 for native pages,
-  and format 1 for handler packages still being migrated. Current
-  support includes scoped read snapshots, interactive typed
+  contributions and named statement handlers, and format 1 for remaining
+  legacy handlers and declarative packages. Native components use direct
+  typed domain queries and commands. Legacy handlers use scoped snapshots,
   Query/Command effects, private JSON preferences and declared typed private
-  tables, through one typed `handle(request)` entry for executable contributions. Current effects query
+  tables through `handle(request)`. Current domain queries cover
   exact CNY spending, paged current portfolio valuation, separately granted
   dated portfolio estimates, scoped health series, and a separately granted
   paged cross-domain Records timeline (including pending draft metadata),

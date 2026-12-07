@@ -224,8 +224,8 @@ fn enrichment_is_explicit_durable_draft_edit_and_preserves_exact_source() -> Res
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
     pick(
         &mut app,
-        "merchant-rules.nwx",
-        include_bytes!("../../../crates/navi-extensions/examples/merchant-rules.nwx"),
+        "enrichment-probe.nwx",
+        include_bytes!("fixtures/extensions/enrichment-probe.json"),
     );
     extensions(&mut app)?;
     app.press_ready("Import from file")?;
@@ -233,7 +233,7 @@ fn enrichment_is_explicit_durable_draft_edit_and_preserves_exact_source() -> Res
     app.wait_for("text:Passed")?;
     app.press_ready("text:Suggest merchants and categories for statement rows")?;
     app.press_ready("Install and enable")?;
-    app.wait_for("id:extension-merchant-rules")?;
+    app.wait_for("id:extension-enrichment-probe")?;
     app.press_ready("label:Back")?;
     app.press_ready("label:Back")?;
     open_import(&mut app, "FRESH MARKET #0457", "82.50")?;

@@ -54,7 +54,7 @@ Native page providers can place scoped Today, Review, account and holding
 contributions. The host resolves the placement to an exact scope and enabled
 package revisions; NSH mounts each independent `Contribution` directly. The
 same scope definition drives the remaining legacy contribution renderer during
-migration. Supplements and Typed charts now use these native mounts. Own event
+migration. The Supplements package uses these native mounts. Own event
 observations are reactive, bounded by the declared event window and filtered by
 package identity. Native contribution reads and local component state are
 implemented; the generic business command path still belongs to full pages.

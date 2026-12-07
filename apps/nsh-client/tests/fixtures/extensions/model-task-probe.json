@@ -1,0 +1,119 @@
+{
+  "format": 1,
+  "manifest": {
+    "id": "model-task-probe",
+    "name": "Model task probe",
+    "version": "1",
+    "api": "2",
+    "slots": [
+      "extension-page"
+    ],
+    "permissions": [
+      "model-tasks"
+    ],
+    "model_tasks": [
+      {
+        "id": "summarize",
+        "label": "Summarize test text",
+        "instructions": "Summarize the reviewed input into the required fields.",
+        "input": [
+          {
+            "name": "text",
+            "type": "text",
+            "max_chars": 160
+          }
+        ],
+        "output": [
+          {
+            "name": "title",
+            "type": "text",
+            "max_chars": 32
+          },
+          {
+            "name": "summary",
+            "type": "text",
+            "max_chars": 90
+          },
+          {
+            "name": "next-action",
+            "type": "text",
+            "max_chars": 60
+          }
+        ],
+        "max_output_tokens": 320
+      }
+    ]
+  },
+  "script": "function handle({slot,api}) {\n  const text=api.state.text??'';\n  if (!api.can('model-tasks')) return {views:[{slot,view:{type:'text',text:'Model task not granted'}},{slot,view:{type:'control',control:{key:'text',binding:'state',label:'Test input',value:text,spec:{type:'text',max_chars:160,allow_empty:true}}}}]};\n  if (api.event?.type==='action') return {effect:{type:'model',id:'request',task:'summarize',input:{text}}};\n  if (api.event?.type==='model-result') return {views:[{slot,view:{type:'text',text:api.event.value.title}}]};\n  return {views:[{slot,view:{type:'control',control:{key:'text',binding:'state',label:'Test input',value:text,spec:{type:'text',max_chars:160,allow_empty:true}}}},...(text?[{slot,view:{type:'button',label:'Generate',action:'generate'}}]:[])]};\n}",
+  "contracts": [
+    {
+      "id": "request",
+      "type": "view",
+      "case": {
+        "slot": "extension-page",
+        "inputs": {
+          "today": "2026-12-05",
+          "scope": {
+            "type": "page"
+          },
+          "storage": {},
+          "state": {
+            "text": "Example"
+          }
+        },
+        "event": {
+          "type": "action",
+          "id": "generate"
+        },
+        "expected": {
+          "effect": {
+            "type": "model",
+            "id": "request",
+            "task": "summarize",
+            "input": {
+              "text": "Example"
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "result",
+      "type": "view",
+      "case": {
+        "slot": "extension-page",
+        "inputs": {
+          "today": "2026-12-05",
+          "scope": {
+            "type": "page"
+          },
+          "storage": {},
+          "state": {
+            "text": "Example"
+          }
+        },
+        "event": {
+          "type": "model-result",
+          "id": "request",
+          "task": "summarize",
+          "value": {
+            "title": "Sample title",
+            "summary": "Sample summary",
+            "next-action": "Sample action"
+          }
+        },
+        "expected": {
+          "views": [
+            {
+              "slot": "extension-page",
+              "view": {
+                "type": "text",
+                "text": "Sample title"
+              }
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

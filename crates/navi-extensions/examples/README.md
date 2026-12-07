@@ -1,16 +1,17 @@
 # Generated extension examples
 
-These `.nwx` files are generated, compact JSON installation artifacts with
-`format: 1`, a manifest, one runtime script and named typed contracts. The
-editable manifests, runtime sources, independent TypeScript contracts,
+These `.nwx` files are generated installation artifacts with a manifest and
+compiled NSH module (format 2), or remaining legacy script and contracts
+(format 1). Only maintained user-facing packages are built here. The
+editable manifests, runtime sources, independent tests,
 API types and NSH build commands are in the
 [extension development guide](../../../extensions/README.md).
 
 ## Statement importer example
 
-`ccb-import.nwx` is an installable **建设银行导入** example for the extension-enabled client. Import the package from Settings → AI & extensions → Extensions, review its packaged sample checks, and explicitly grant the file-import permission before enabling it. Then open Import statement, choose 建设银行导入, and select a matching UTF-8 CSV. No extension reads a file merely because it is installed or because a file is shared to the app.
+`ccb-import.nwx` is an installable **建设银行导入** example for the extension-enabled client. Import the package from Settings → AI & extensions → Extensions, review its manifest and explicitly grant the file-import permission before enabling it. Then open Import statement, choose 建设银行导入, and select a matching UTF-8 CSV. No extension reads a file merely because it is installed or because a file is shared to the app.
 
-`ccb-statement.csv` is a synthetic representative input using the six prototype rows. The reader accepts this documented header, not arbitrary CCB export variants. It parses the picked CSV (including quoted fields), calculates exact signed minor units, and reports rejected lines. The package's independent install sample is intentionally different from this input. The ordinary review owns payment mapping, ambiguous transfers and refunds, duplicates, and the final write; confirmation is still required. A canceled reversal is skipped in this sample; an unresolved nonzero reversal needs review.
+`ccb-statement.csv` is a synthetic representative input using the six prototype rows. The reader accepts this documented header, not arbitrary CCB export variants. It parses the picked CSV (including quoted fields), calculates exact signed minor units, and reports rejected lines. The independent compiled-module test sample is intentionally different from this input. The ordinary review owns payment mapping, ambiguous transfers and refunds, duplicates, and the final write; confirmation is still required. A canceled reversal is skipped in this sample; an unresolved nonzero reversal needs review.
 
 The five valid rows total CNY 806.40 spending and CNY 12,003.12 income. With a new checking account mapped to the card, importing them increases its balance by CNY 11,196.72. Undo removes only the unchanged imported rows, not the mapping or account.
 
@@ -34,8 +35,7 @@ floating-point conversion. The extension is also a selectable Review provider.
 After granting `propose-records` for the declared `budget` kind, the owner sets a proposed amount with a native
 stepper and taps 预览月预算草稿. The host prepares an ordinary budget draft;
 this transient proposed amount is not the current ledger budget. The business change
-still depends on explicit confirmation. Initial request, button and response
-sample contracts exercise the interactive protocol without live device data.
+still depends on explicit confirmation. The actual mixed-app flow tests exercise period changes, confirmation and Undo.
 
 ## Portfolio example
 
@@ -94,19 +94,6 @@ values explicit. A selected revision exposes the original paged cash/debt
 balances, holdings, quote basis and exchange rates. Subsequent edits cannot
 change captured names or amounts.
 
-## Health observation example
-
-`health-overview.nwx` is an installable **健康记录** extension. Its full page
-requests seven or thirty days of measured weight and nutrition series. The
-weight chart leaves unmeasured dates as gaps; nutrition shows logged days,
-never zero values for missing days. The owner may separately grant
-`propose-records` for the declared `weight` kind. Enter and save a measured
-weight (in kilograms), then tap 预览体重草稿; the ordinary capture editor
-owns the final confirmation. Granting health reads alone does not enable any
-record proposal. Tapping a recent observation opens the declared day
-detail page with a fresh scoped query; Back returns to the selected period.
-The period and unsaved weight input are transient state, not private storage.
-
 ## Today overview example
 
 `today-overview.nwx` is the bundled default **今日总览** provider with the fixed
@@ -134,80 +121,6 @@ status and count, never unsent input. Actions open the existing native review,
 detail, editor or deletion confirmation according to the host's supported
 actions; new entry, import and supported Garmin range sync are native owner
 actions. The package does not write business data.
-
-## Daily checklist example
-
-`daily-checklist.nwx` is an installable **每日清单** extension with its own
-versioned `tasks` table. It demonstrates the private data contract without
-reading finance or health records: date and completion filters use a declared
-composite index, results carry complete counts and pages, and a selected
-item has a same-package detail route. Adding, toggling, renaming and deleting
-items use explicit owner actions and atomic typed transactions. A duplicate
-same-day title cannot overwrite an existing item; renaming changes the key
-atomically. The local form, date and pagination state are transient. Typed
-rows are retained on disable, included in encrypted backup and readable data
-export, and kept or removed according to the owner's uninstall choice.
-
-## Checklist service composition
-
-`daily-checklist.nwx` revision 1.1.0 keeps its existing private task schema and
-can optionally publish `daily-status` v1.0.0. The service accepts a day and a
-completion flag. The host queries the declared date/status index, projects
-only that flag, and provides the complete matching count; task titles and
-identities remain private. Its `publish-services` grant is off by default.
-`checklist-review.nwx` is a separate installable **清单进度** consumer. Grant
-its exact reader/provider pair as well, then open its page to compare pending
-and completed counts for a selected date. Revoking either grant suspends the
-consumer without deleting the checklist or creating duplicate data. The
-consumer calls the versioned contract through the standard typed Query bus.
-
-## Activity journal example
-
-`activity-journal.nwx` is an installable **记录活动** extension. It asks for
-`observe-events` for record confirmation and statement import completion only.
-An actual confirmed save or import produces a metadata-only suggestion on
-Today. The owner reviews and applies one private-table insert containing the
-occurrence day, category and record/row count. No amount, meal, weight value,
-account identity or imported transaction enters this handler. History uses
-its own typed table, date index, category filter and paging; it remains
-readable when the observer grant is revoked. Pending suggestions expire on
-Undo, revocation, backgrounding or restore and are never replayed.
-
-## AI review note example
-
-`review-note-ai.nwx` is an installable **AI 复盘笔记** extension. Grant
-`model-tasks`, enter a short personal reflection and tap the generation
-action. Native review displays the exact prompt, input and configured model
-destination; cancel sends nothing. A checked title, summary and next action
-appear on the extension page and in saved conversation history. Grant
-`propose-records` separately to prepare an ordinary note draft on a later
-tap. The draft still needs explicit save, and Undo uses the normal record
-path. Install previews use synthetic data and never contact the model.
-
-## Picked text note example
-
-`file-note-import.nwx` is an installable **文件笔记导入** extension.
-Grant `file-tasks` to choose one TXT or Markdown document up to 8 KiB.
-Native review identifies the extension and file boundary before opening the
-system picker. The file name and preview appear in the current page after
-validation; no note is saved by selecting it. A short single-line note that
-satisfies the native note limits can be proposed under a separate
-`propose-records` grant. Only ordinary Confirm and save commits the note,
-and Undo works through the normal record path. The extension retains the
-selection temporarily; preview samples contain synthetic text, and no
-arbitrary filesystem access is granted.
-
-## Public reference search example
-
-`public-reference-search.nwx` is an installable **公开资料查阅**
-extension. Configure the existing Brave Search connection, grant
-`source-tasks`, enter a public query and tap the search action. The native
-review displays the actual query and fixed provider destination; cancel
-sends nothing. The extension displays up to five bounded, unverified
-public-source leads with inert source URLs. Editing the query invalidates
-the earlier result. Selection, results and query are transient, not saved
-as records or facts. No provider key or general network primitive is
-available to the script; package samples never contact the provider.
 
 ## Review overview example
 

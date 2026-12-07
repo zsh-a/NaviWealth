@@ -95,11 +95,3 @@ test("native statement parser retains exact CSV decoding and independent sample"
   assert.equal(report.rows[0].reference, "b1");
   assert.throws(() => module.parseStatement({ name: "other.csv", text: "other,columns\n1,2" }));
 });
-
-test("native statement enricher returns only independent row suggestions", async () => {
-  const { module, sample } = await nativeHandler("merchant-rules");
-  assert.deepEqual(module.enrichStatement(sample.input), sample.expected);
-  assert.deepEqual(module.enrichStatement({ row: { ...sample.input.row, payee: "Other" } }), {
-    suggestions: [],
-  });
-});

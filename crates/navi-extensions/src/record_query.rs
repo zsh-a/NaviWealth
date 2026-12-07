@@ -1264,7 +1264,7 @@ pub(crate) mod tests {
         assert!(!valid(row));
         let mut row = meal();
         row["summary"]["source"] =
-            json!({"kind":"extension","detail":"health-overview","version":"2.1"});
+            json!({"kind":"extension","detail":"record-source-probe","version":"2.1"});
         assert!(valid(row.clone()));
         row["summary"]["source"]["version"] = json!(null);
         assert!(!valid(row));

@@ -1950,22 +1950,22 @@ mod tests {
         let source = navi_storage::memory(MIGRATIONS).unwrap();
         let target = navi_storage::memory(MIGRATIONS).unwrap();
         let package = navi_extensions::Package::parse(include_bytes!(
-            "../../../../crates/navi-extensions/examples/public-reference-search.nwx"
+            "../../tests/fixtures/extensions/source-task-probe.json"
         ))
         .unwrap();
         let encoded = package.encode().unwrap();
         source
             .execute(
-                "INSERT INTO ext_packages VALUES('public-reference-search',?1)",
+                "INSERT INTO ext_packages VALUES('source-task-probe',?1)",
                 [&encoded],
             )
             .unwrap();
         source
             .execute_batch(
-                "INSERT INTO ext_state VALUES('public-reference-search',1);
-             INSERT INTO ext_grants VALUES('public-reference-search','source-tasks',1);
-             INSERT INTO ext_audit VALUES('public-reference-search',1,'source-task-requested');
-             INSERT INTO ext_audit VALUES('public-reference-search',2,'source-task-completed');",
+                "INSERT INTO ext_state VALUES('source-task-probe',1);
+             INSERT INTO ext_grants VALUES('source-task-probe','source-tasks',1);
+             INSERT INTO ext_audit VALUES('source-task-probe',1,'source-task-requested');
+             INSERT INTO ext_audit VALUES('source-task-probe',2,'source-task-completed');",
             )
             .unwrap();
         let dir = tempfile::tempdir().unwrap();
@@ -1976,7 +1976,7 @@ mod tests {
         let restored_package = || {
             target
                 .query_row(
-                    "SELECT body FROM ext_packages WHERE ext='public-reference-search'",
+                    "SELECT body FROM ext_packages WHERE ext='source-task-probe'",
                     [],
                     |r| r.get::<_, String>(0),
                 )
@@ -1984,12 +1984,12 @@ mod tests {
         };
         assert_eq!(restored_package(), encoded);
         let granted: bool = target.query_row(
-            "SELECT granted FROM ext_grants WHERE ext='public-reference-search' AND permission='source-tasks'", [], |r|r.get(0)
+            "SELECT granted FROM ext_grants WHERE ext='source-task-probe' AND permission='source-tasks'", [], |r|r.get(0)
         ).unwrap();
         assert!(granted);
         let audit: i64 = target
             .query_row(
-                "SELECT count(*) FROM ext_audit WHERE ext='public-reference-search'",
+                "SELECT count(*) FROM ext_audit WHERE ext='source-task-probe'",
                 [],
                 |r| r.get(0),
             )
@@ -1997,7 +1997,7 @@ mod tests {
         assert_eq!(audit, 2);
         let storage: i64 = target
             .query_row(
-                "SELECT count(*) FROM ext_storage WHERE ext='public-reference-search'",
+                "SELECT count(*) FROM ext_storage WHERE ext='source-task-probe'",
                 [],
                 |r| r.get(0),
             )
@@ -2015,22 +2015,22 @@ mod tests {
         let source = navi_storage::memory(MIGRATIONS).unwrap();
         let target = navi_storage::memory(MIGRATIONS).unwrap();
         let package = navi_extensions::Package::parse(include_bytes!(
-            "../../../../crates/navi-extensions/examples/file-note-import.nwx"
+            "../../tests/fixtures/extensions/file-task-probe.json"
         ))
         .unwrap();
         let encoded = package.encode().unwrap();
         source
             .execute(
-                "INSERT INTO ext_packages VALUES('file-note-import',?1)",
+                "INSERT INTO ext_packages VALUES('file-task-probe',?1)",
                 [&encoded],
             )
             .unwrap();
         source
             .execute_batch(
-                "INSERT INTO ext_state VALUES('file-note-import',1);
-             INSERT INTO ext_grants VALUES('file-note-import','file-tasks',1);
-             INSERT INTO ext_audit VALUES('file-note-import',1,'file-task-requested');
-             INSERT INTO ext_audit VALUES('file-note-import',2,'file-task-completed');",
+                "INSERT INTO ext_state VALUES('file-task-probe',1);
+             INSERT INTO ext_grants VALUES('file-task-probe','file-tasks',1);
+             INSERT INTO ext_audit VALUES('file-task-probe',1,'file-task-requested');
+             INSERT INTO ext_audit VALUES('file-task-probe',2,'file-task-completed');",
             )
             .unwrap();
         let dir = tempfile::tempdir().unwrap();
@@ -2041,7 +2041,7 @@ mod tests {
         let restored_package = || {
             target
                 .query_row(
-                    "SELECT body FROM ext_packages WHERE ext='file-note-import'",
+                    "SELECT body FROM ext_packages WHERE ext='file-task-probe'",
                     [],
                     |r| r.get::<_, String>(0),
                 )
@@ -2049,12 +2049,12 @@ mod tests {
         };
         assert_eq!(restored_package(), encoded);
         let granted: bool = target.query_row(
-            "SELECT granted FROM ext_grants WHERE ext='file-note-import' AND permission='file-tasks'", [], |r|r.get(0)
+            "SELECT granted FROM ext_grants WHERE ext='file-task-probe' AND permission='file-tasks'", [], |r|r.get(0)
         ).unwrap();
         assert!(granted);
         let audit: i64 = target
             .query_row(
-                "SELECT count(*) FROM ext_audit WHERE ext='file-note-import'",
+                "SELECT count(*) FROM ext_audit WHERE ext='file-task-probe'",
                 [],
                 |r| r.get(0),
             )
@@ -2062,7 +2062,7 @@ mod tests {
         assert_eq!(audit, 2);
         let storage: i64 = target
             .query_row(
-                "SELECT count(*) FROM ext_storage WHERE ext='file-note-import'",
+                "SELECT count(*) FROM ext_storage WHERE ext='file-task-probe'",
                 [],
                 |r| r.get(0),
             )
@@ -2854,7 +2854,7 @@ mod tests {
             created_at_ms: 2,
             model_task_receipt: Some(ModelTaskReceipt {
                 source: ExtensionReceipt {
-                    id: "review-note-ai".into(),
+                    id: "model-task-probe".into(),
                     name: "Review note".into(),
                     version: "1.0.0".into(),
                 },

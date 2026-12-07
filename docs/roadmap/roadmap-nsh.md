@@ -920,9 +920,9 @@ navigation frames. The seven bundled page sources and installers are now
 native modules too; their legacy UI scripts and preview contracts are gone.
 Native Today, Review, account and holding contribution placements now resolve
 installed `Contribution` exports through the same native component loader.
-Supplements and Typed charts use this direct path. Owned events have a reactive
+The Supplements package uses this direct path. Owned events have a reactive
 native read API, while record-kind quick logging remains a native host action.
-Native named statement handlers now cover CCB parsing and merchant enrichment.
+Native named statement handlers now cover CCB parsing and selected-row enrichment.
 The installed NSH module linker executes them after consent, preserving the
 file/row validation and confirmed import workflow. Format 1 parser and
 enricher dispatch and sample contract presentation are removed; independent
@@ -931,6 +931,14 @@ The optional bundled Spending & Budget provider is also native: period and
 proposed budget amount are local component signals, the exact CNY aggregation
 comes from Rust, and the ordinary draft confirmation and Undo remain in the
 host. All bundled tab and asset feature providers now use the native loader.
+The extension inventory has been reduced to practical features: 13 maintained
+packages, including ten bundled defaults/alternatives and three installable
+packages (CCB import, caffeine estimates and supplements). Synthetic demos
+and duplicate standalone workflows were removed from the distribution; generic
+capability regression tests use minimal fixtures outside the package build.
+Only subscription tracking and caffeine still execute legacy handlers; general
+events is a declarative package.
+
 The remaining transition is migrating Settings, record details and Today
 suggestions, native contribution commands, private-data workflows, receipt
 hooks, assistant tools, foreground subscriptions and inter-extension services.

@@ -1,0 +1,22 @@
+{
+  "format": 1,
+  "manifest": {
+    "id": "scoped-object-probe",
+    "name": "Scoped object probe",
+    "version": "1",
+    "api": "2",
+    "slots": [
+      "holding-details",
+      "record-details"
+    ],
+    "inputs": {
+      "transactions_days": 90
+    },
+    "permissions": [
+      "read-finance",
+      "read-holdings"
+    ]
+  },
+  "script": "function handle({slot,api}) {\n  if(slot==='holding-details') { try { const h=api.query.holding();return {views:[{slot,view:{type:'card',title:'Position snapshot',children:[{type:'text',text:h.name},{type:'text',text:'Quantity (millionths): '+h.quantity_scaled}]}}]}; } catch {return {};} }\n  if(slot==='record-details'&&api.can('read-finance')) {const [t]=api.query.transactions();if(t)return {views:[{slot,view:{type:'card',title:'Confirmed expense',children:[{type:'text',text:t.payee},{type:'text',text:'CNY minor units: '+t.minor}]}}]};} return {};\n}",
+  "contracts": []
+}

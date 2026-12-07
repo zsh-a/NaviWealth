@@ -78,10 +78,6 @@ each its own identity, approved grants and exact contribution scope.
 to its own event observations using `useOwnEvents`. The native quick-log actions
 continue to record its declared event kinds; the contribution updates from the
 committed observations without an extension handler or serialized view.
-[`typed-charts`](typed-charts/src/contribution.tsx) demonstrates native charts
-and local display controls without any domain permissions. Both packages use
-NWX format 2; approval is metadata-only and components execute when mounted.
-
 Native contributions currently support local TSX state and scoped reads. Native
 business commands remain attached to full-page owners; record-kind quick log
 remains a host action. Other contribution locations and non-visual handlers are
@@ -98,8 +94,7 @@ function from `src/handlers.ts`:
 | `importer` with `import-file` | `parseStatement(file: ImportFile): ImportReport` |
 | `statement_enricher` with `enrich-statement` | `enrichStatement(input: EnrichmentInput): EnrichmentOutput` |
 
-See [CCB import](ccb-import/src/handlers.ts) and
-[merchant rules](merchant-rules/src/handlers.ts). These functions receive
+See [CCB import](ccb-import/src/handlers.ts). Both handler exports receive
 typed data from the owner-requested workflow after permission review. The Rust
 host validates input and output, and ordinary draft confirmation owns the
 ledger write. Use independent test samples under `tests/` rather than packaged
@@ -151,7 +146,7 @@ these development tools.
 
 ## Source conventions
 
-Use `src/index.ts` or `src/index.tsx` for the exported handler. Keep the handler focused
+The two remaining legacy executable packages use `src/index.ts` for the exported handler. Keep the handler focused
 on dispatching typed requests and delegating to the feature's logic. Use named
 exports and relative imports for normal internal modules. For a larger feature,
 separate data/model functions, workflows and view components where the boundaries
@@ -164,8 +159,7 @@ Use strict TypeScript, explicit control-flow blocks and readable names. The
 formatter sets two-space indentation, double quotes and a 100-column line
 width; lint checks unused declarations/imports, explicit `any`, non-null
 assertions, brace conventions and other recommended rules. The native TSX
-vocabulary is not HTML: the browser-only button-type rule does not apply, and the classic JSX factory
-import is retained with a narrowly scoped lint annotation. Use the SDK's
+vocabulary is not HTML: the browser-only button-type rule does not apply. Use the SDK's
 snake_case wire fields unchanged; do not rename serialized fields for style.
 Prefer typed input/output boundaries and pure formatting/calculation helpers.
 Host-owned accounting and health rules remain in Rust. Do not store business
@@ -235,60 +229,6 @@ The installer is limited to 256 KiB, of which the script may use at most
 executes the contracts in its bounded sandbox using only packaged synthetic
 inputs and checks exact typed results before installation and activation.
 
-## Author views with TSX
-
-A TSX package uses `src/index.tsx` and the shared
-[`tsconfig.jsx.json`](tsconfig.jsx.json). See the working
-[`health-overview`](health-overview/src/index.tsx) package for its `nsh.json` and
-`src/tsconfig.json`. The TSX compiler uses the local [`NaviUI.h`](sdk/ui.ts)
-factory rather than React or NSH app elements. All existing view types are
-intrinsics with the same properties as their JSON nodes:
-
-```tsx
-// biome-ignore lint/correctness/noUnusedImports: NSH classic JSX uses NaviUI.h
-import * as NaviUI from "../../sdk/ui";
-
-export function handle(request: NaviExtension.Invocation): NaviExtension.InvocationResult {
-  if (request.type !== "view" || request.slot !== "extension-page") {
-    throw new Error("Unsupported invocation");
-  }
-  return {
-    views: [{
-      slot: request.slot,
-      view: (
-        <page title="Today">
-          <section>
-            <figure label="Local date" value={request.api.today} scale="lead" />
-          </section>
-        </page>
-      ),
-    }],
-  };
-}
-```
-
-Use one `page` root for a full feature: its title, subtitle and up to four
-accessible toolbar actions replace the shell's generic title. Compose flat
-`section` groups and equal-width `row` columns; reserve `surface` for a distinct
-material group and `card` for contributions. `figure` supports display, lead
-and tile hierarchy; `action-row`, `action-button` and `segments` use native
-interaction and accessibility. A `timeline` contains `timeline-day` groups
-with the canonical ISO `day`, optional `caption`, and individually bounded
-`facts` that wrap without losing exact values. Set `full_width` on a timeline
-at the page gutter to extend day bands to both edges. The renderer localizes
-dates, pins headers and connects consecutive action rows along a time rail;
-supply stable record keys and times instead of decorative row icons. `ribbon`
-expresses proportional breakdowns. The renderer owns spacing, type sizes,
-large-text reflow and touch targets. All actions use the same checked owner
-lease as a normal button; no custom callbacks or layout coordinates.
-
-Containers accept nested nodes, arrays and conditional children; leaf
-nodes take their declared properties directly. Function components return the
-same view type and can be composed inside JSX. This is only compile-time
-syntax and a JSON factory: the host still validates every returned node and
-renders it with its native components. The build links the imported factory
-with the author modules into one ordinary script exposing only `handle`.
-
 ## Interactive views and host requests
 
 Buttons carry an action identity and optional JSON payload instead of a
@@ -352,9 +292,8 @@ command. A control with `binding: "state"` edits the same scoped value through
 the native host; omitting the binding still edits durable storage. This keeps
 an in-progress form separate from settings and business records.
 
-`budget-spending` and `health-overview` use state for their chosen period and
-unconfirmed form values. `caffeine` continues to use storage for its personal
-estimate and limit settings.
+Native `budget-spending` holds the period and proposed amount in component signals.
+`caffeine` uses durable storage for its personal estimate and limit settings.
 
 ### Open feature pages
 
@@ -369,7 +308,6 @@ and its parameters, e.g. `{"type":"open-page","route":"observation","params":{"d
 The same `handle` renders the `extension-page` slot with
 `api.scope.type === "feature"`, its route identity and validated parameters.
 The destination has its own transient state and can issue its own queries.
-`health-overview` opens the latest recorded weight or meal day this way.
 
 ### Keep typed private records
 
@@ -443,13 +381,6 @@ version adding the `done` field can include:
 ] }]
 ```
 
-The `daily-checklist` installable extension demonstrates indexed date and
-status filtering, pagination and exact row lookup. It stores one named task
-per day in its typed table; completing, renaming and deleting tasks use owner
-buttons. Renaming atomically replaces the same day's title-derived row key,
-so a conflicting name cannot lose the old task. It keeps form text and page
-selection in transient state and never writes core records.
-
 ### Observe foreground activity
 
 An extension can declare exact `subscriptions` with the separate,
@@ -488,18 +419,11 @@ Declare a named `event` contract for every subscribed type; its `case.event` and
 expected suggestions are ordinary JSON, checked before installation. Nothing
 is replayed on restart or restore.
 
-`activity-journal` is an installable example observing only native record
-confirmations and statement commits. Its suggestions let the owner save
-activity dates, types and counts in a private table. The page shows indexed
-history and allows confirmed deletion of summaries. Revoking observation
-stops future notifications without hiding already saved private data.
-
 ### Compose read-only extension services
 
 An extension can declare a versioned read-only service that another owner-
-authorized extension calls. For example, `daily-checklist` publishes a count
-of matching tasks for a given date and completion status. Its declared
-`services` entry is:
+authorized extension calls. For example, a task provider can publish a count
+of matching tasks for a given date and completion status. A declaration is:
 
 ```json
 {
@@ -551,7 +475,7 @@ From a view, the consumer issues a `service-call` query:
 
 ```ts
 return { effect: { type: "query", id: "pending", query: {
-  type: "service-call", provider: "daily-checklist",
+  type: "service-call", provider: "task-provider",
   service: "daily-status", version: "1.0.0",
   input: { day: api.today, done: false },
 } } };
@@ -562,15 +486,6 @@ with the validated output under `value`. Declare a named `service` contract for
 each published service. Its `case` contains the service `id`, `version`, `input`,
 optional `source` and `expected` output. The outer contract ID identifies the
 test case. The generated installer checks these before use.
-
-Install `daily-checklist` and `checklist-review` to try a composed feature.
-On the checklist detail, grant publication; on the progress detail, grant
-access to the checklist. Add or complete a daily task, then open the progress
-page. Its two queries obtain the exact pending and completed counts for the
-selected date; the task title stays entirely within the checklist package.
-The progress page stages the first count for its second query, retains only
-the selected date after rendering, and requests current counts each time it
-opens. Private checklist rows stay available to their owner even if service publication is revoked.
 
 ### Request a model result with owner consent
 
@@ -625,17 +540,6 @@ storage automatically. Include both an owner-action sample returning the
 model effect and a synthetic model-result sample for every declared task.
 Installation checks these contracts without calling a model.
 
-`review-note-ai` is an installable example. Enter a short reflection, save
-that local form input and tap **生成复盘建议**. Review the model request before
-sending. The result is a title, summary and next action displayed as an AI
-suggestion; changing the original text clears the associated suggestion.
-A separate `propose-records` grant for `note` enables **预览复盘笔记草稿**.
-Only an explicit second owner action opens the ordinary review editor, where
-you can edit, confirm or discard the suggested note. The extension does not
-store the original reflection or AI output in persistent extension data. The
-native assistant history retains the checked result and exact sent fields as
-a readable receipt, without replaying the task.
-
 ### Read a text file that the owner chooses
 
 An extension can declare up to four `file_tasks` and request the separate,
@@ -679,16 +583,6 @@ call a model automatically. Include an owner-action sample returning the
 file effect and a synthetic file-result sample with the same ID and task
 for every declaration; sample checks never open the system picker.
 
-`file-note-import` is an installable example. It previews a TXT or Markdown
-file of up to 8 KiB, and accepts only a nonempty single-line note of at most
-280 characters without leading or trailing whitespace. An invalid note
-gets a specific explanation and no draft button. The preview may be shorter
-than the original, but a valid draft uses the full unchanged text. With the
-separate `propose-records` grant for `note`, tap **预览原文笔记草稿** to open
-the ordinary native editor and explicitly confirm the draft. A later file
-selection replaces the preview; no file content is stored persistently by
-the extension.
-
 ### Search a public source with owner consent
 
 For a feature that benefits from public references, declare up to four
@@ -725,13 +619,6 @@ The callback may return only views and transient state; it cannot chain
 another effect, publication or write. Include an owner-action sample and
 a synthetic result with the same ID, task and query for each declaration.
 Sample checking makes no real network request.
-
-`public-reference-search` is an installable example. Enter and save a
-keyword phrase, tap **查阅公开资料** and approve the native request. The page
-shows the returned lead titles, snippets and source addresses without
-making them clickable. Long addresses are explicitly identified as a
-140-character preview. Editing the keyword clears the previous result;
-there is no persistent extension cache or automatic requery.
 
 ### Build a native-data Review page
 
@@ -1334,26 +1221,18 @@ does not receive their data. The native shell retains foreground confirmations.
 grants are approved on the fresh bundled install. Owner-installed alternatives
 require their own grants.
 
-`health-overview` is an installable full-page extension. It declares the
-31-day `read-health-series` scope (nutrition and weight) and requests an
-inclusive seven- or thirty-day `health` query. It renders measured days only,
-with explicit gaps in the trend. It declares `draft_kinds: ["weight"]` and
-can propose a real owner-entered weight through the same command registry:
-
-```ts
-return { effect: { type: "command", command: {
-  type: "propose-records",
-  records: [{ kind: "weight", day: api.today, weight_kg: measuredKg }],
-} } };
-```
-
 In a draft, money amounts are exact major-currency decimal strings, not the
 queries' minor-unit strings; weights are measured kilograms. All draft kinds
 use the ordinary capture editor and never commit without confirmation.
 
-| Source package | Example |
+## Maintained extension packages
+
+Only packages with practical use are distributed. Capability tests use minimal
+fixtures under `apps/nsh-client/tests/fixtures/extensions/`, outside the
+installable package build.
+
+| Source package | Feature |
 |---|---|
-| `activity-journal` | Installable foreground metadata observer with reviewed receipt summaries in private tables |
 | `valuation-maintenance` | Default bundled feature provider: prices/rates, source versions and audit archive |
 | `recorded-net-worth` | Default bundled feature provider: historical snapshot archive, immutable detail and missing-FX gaps |
 | `asset-overview` | Default Assets provider: paginated portfolio, object details, archived accounts and closed holdings |
@@ -1361,21 +1240,12 @@ use the ordinary capture editor and never commit without confirmation.
 | `budget-spending` | Built-in spending page, live ledger query and budget proposal; optional Review tab provider |
 | `caffeine` | Coffee event estimate, private settings, assistant tool |
 | `ccb-import` | Exact CCB CSV statement reader |
-| `checklist-review` | Installable daily progress page reading only the granted checklist count service |
-| `daily-checklist` | Installable daily checklist with typed private tables, atomic owner CRUD and a read-only count service |
 | `subs` | Built-in subscription tracker, settings, post-import account-change proposal |
 | `events` | Built-in declarative event kinds and owner-authorized review (no executable script) |
-| `file-note-import` | Installable owner-picked text-file preview and unchanged, independently confirmed note draft |
-| `health-overview` | Installable health observation and owner-confirmed weight draft |
-| `merchant-rules` | Selected statement-row enrichment with an explicit merchant rule |
-| `public-reference-search` | Installable owner-consented public search and bounded inert reference leads |
 | `today-overview` | Default bundled Today provider, daily summaries, pending confirmation, device workflows and scoped timeline |
 | `records-overview` | Default bundled Records provider with date/kind/search filters, exact detail and native actions |
-| `review-note-ai` | Installable consented model task and optional owner-confirmed review note draft |
 | `review-overview` | Default bundled Review provider, exact period summaries and native drill-down workflows |
-| `scoped-analysis` | Scoped Review, holding and saved-record snapshot views |
-| `supplement-tracker` | Event kinds and daily progress, also used by the assistant proposal preview |
-| `typed-charts` | Synthetic views demonstrating the native chart vocabulary |
+| `supplement-tracker` | Event kinds and daily progress, native Today contribution |
 
 Generated installers live in [`crates/navi-extensions/examples/`](../crates/navi-extensions/examples/).
 Do not edit them by hand. Commit source and generated installers together so
