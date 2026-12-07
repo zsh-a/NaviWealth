@@ -442,7 +442,7 @@ fn shell_with_height(
             }
         })
         .close_on_swipe(true)
-        .backdrop_style(|s| s.bg(color::SCRIM))
+        .backdrop_style(|s| s.bg(color::SCRIM).backdrop_blur(px(8.0)))
         .popup_style(|s| {
             material::glass(s, Glass::Sheet)
                 .rounded_t(px(radius::SHEET))

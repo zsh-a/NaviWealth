@@ -149,7 +149,10 @@ unbounded renderer to the sandbox. The current JSON view vocabulary is the wire
 foundation for this tree, not a second rendering system. Full-page providers
 compose a single `page` root with their own header and toolbar, flat sections,
 figures, action rows, segments, material surfaces, grouped sticky timelines
-and proportional ribbons. Contribution mounts retain their bounded card
+and proportional ribbons. Timeline days have canonical dates, optional
+captions and individually wrapping facts; the renderer localizes headings,
+maintains sticky bands and a continuous rail, and supports full-width page
+bands without changing record identity. Contribution mounts retain their bounded card
 presentation; the renderer interprets the same semantic nodes using native
 components. Page actions, toolbar actions and selection actions share the
 same accepted-view payload and owner-lease validation.

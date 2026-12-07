@@ -206,6 +206,49 @@ pub(super) fn action_button(
         .into_element()
 }
 
+#[derive(Clone, Copy)]
+struct Rail {
+    first: bool,
+    last: bool,
+}
+
+fn timeline_rail(rail: Rail) -> AnyElement {
+    // The rail occupies the whole measured row, so it remains continuous
+    // through wrapped captions, tall amounts and accessibility text sizes.
+    const CENTER: f32 = 19.0;
+    view()
+        .relative()
+        .w(px(12.0))
+        .flex_shrink_0()
+        .accessibility_elements_hidden(true)
+        .test_id("extension-timeline-rail")
+        .children((!rail.first || !rail.last).then(|| {
+            let line = view()
+                .absolute()
+                .left(px(5.5))
+                .w(px(1.0))
+                .bg(color::LINE_STRONG);
+            if rail.last {
+                line.top_0().h(px(CENTER))
+            } else {
+                line.top(px(if rail.first { CENTER } else { 0.0 }))
+                    .bottom_0()
+            }
+        }))
+        .child(
+            view()
+                .absolute()
+                .left(px(1.5))
+                .top(px(CENTER - 4.5))
+                .size(px(9.0))
+                .rounded_full()
+                .bg(color::INK)
+                .border(px(2.0))
+                .border_color(color::CANVAS),
+        )
+        .into_element()
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(super) fn action_row(
     label: &str,
@@ -216,18 +259,39 @@ pub(super) fn action_row(
     glyph_name: Option<ActionIcon>,
     mount: Option<&Mount>,
 ) -> AnyElement {
+    action_row_layout(
+        label, subtitle, value, time, action, glyph_name, mount, None,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn action_row_layout(
+    label: &str,
+    subtitle: Option<&str>,
+    value: Option<&str>,
+    time: Option<&str>,
+    action: &str,
+    glyph_name: Option<ActionIcon>,
+    mount: Option<&Mount>,
+    rail: Option<Rail>,
+) -> AnyElement {
     let target = action_target(mount, action);
     let enabled = target.is_some();
     let caption = subtitle.map(str::to_owned);
     let amount = value.map(str::to_owned);
-    let long_amount = value.is_some_and(|value| value.chars().count() > 17);
+    let long_amount = value.is_some_and(|value| value.chars().count() > 17 || value.contains('\n'));
     let stack_amount = move || long_amount || font_scale() > 1.25;
-    let row = button()
-        .min_h(px(54.0))
-        .py_2()
+    let in_timeline = rail.is_some();
+    button()
+        .min_h(px(if in_timeline { 60.0 } else { 54.0 }))
         .flex_row()
-        .items_center()
-        .gap_3()
+        .style_with(move |s| {
+            if in_timeline {
+                s.items_stretch().gap_2()
+            } else {
+                s.items_center().py_2().gap_3()
+            }
+        })
         .rounded(px(radius::FIELD))
         .active(|s| s.bg(color::SURFACE_2))
         .focus_visible(|s| s.outline(px(2.0)).outline_color(color::INK))
@@ -238,22 +302,27 @@ pub(super) fn action_row(
             }
         })
         .test_id(&format!("extension-action-{action}"))
-        .children(time.map(|value| {
-            view().w(px(48.0)).flex_shrink_0().gap_1().child(
-                text(value.to_owned())
-                    .typo(Type::Caption)
-                    .text_color(color::MUTED)
-                    .tabular_nums(),
-            )
+        .children(time.or(in_timeline.then_some("—")).map(|value| {
+            view()
+                .w(px(44.0))
+                .flex_shrink_0()
+                .style_with(move |s| if in_timeline { s.pt(px(11.0)) } else { s })
+                .child(
+                    text(value.to_owned())
+                        .typo(Type::Caption)
+                        .text_color(color::MUTED)
+                        .tabular_nums(),
+                )
         }))
-        .children(time.map(|_| {
+        .children(rail.map(timeline_rail))
+        .children((!in_timeline && time.is_some()).then(|| {
             view()
                 .size(px(5.0))
                 .rounded_full()
                 .bg(color::INK)
                 .flex_shrink_0()
         }))
-        .children(glyph_name.map(|name| {
+        .children(glyph_name.filter(|_| !in_timeline).map(|name| {
             material::glass_control(view().size(px(36.0)).flex_shrink_0().rounded_full())
                 .items_center()
                 .justify_center()
@@ -264,6 +333,7 @@ pub(super) fn action_row(
                 .flex_1()
                 .min_w(px(0.0))
                 .gap_1()
+                .style_with(move |s| if in_timeline { s.py_2() } else { s })
                 .child(
                     text(label.to_owned())
                         .typo(Type::Headline)
@@ -283,17 +353,22 @@ pub(super) fn action_row(
         )
         .children(amount.map(|amount| {
             text(amount)
-                .typo(Type::Headline)
+                .typo(if in_timeline {
+                    Type::Body
+                } else {
+                    Type::Headline
+                })
                 .text_color(color::INK)
                 .tabular_nums()
                 .flex_shrink(0.0)
+                .style_with(move |s| if in_timeline { s.pt_2() } else { s })
                 .style_when(stack_amount, |s| s.hidden())
         }))
         .children(
-            (value.is_none() && time.is_none())
+            (!in_timeline && value.is_none() && time.is_none())
                 .then(|| icon(Icon::ChevronRight, 14.0, color::MUTED)),
-        );
-    row.into_element()
+        )
+        .into_element()
 }
 
 pub(super) fn segments(
@@ -363,51 +438,164 @@ pub(super) fn segments(
         .into_element()
 }
 
-fn day_header(title: &str, subtitle: Option<&str>) -> AnyElement {
-    material::page_header(view())
+fn day_header(day: &str, caption: Option<&str>, facts: &[String], gutter: f32) -> AnyElement {
+    use crate::{data::clock, domain::meal::Day, i18n::s};
+    let date: Day = day.parse().expect("validated timeline civil day");
+    material::timeline_header(view())
+        .test_id(&format!("extension-timeline-day-{day}"))
+        .px(px(gutter))
         .py_2()
         .gap_1()
         .child(
-            text(title.to_owned())
-                .typo(Type::Headline)
-                .text_color(color::INK)
-                .role(AccessibilityRole::Header),
+            view()
+                .flex_row()
+                .flex_wrap()
+                .items_baseline()
+                .gap_2()
+                .child(
+                    text(move || s().axis_date(date, date.0.year() != clock::today().0.year()))
+                        .typo(Type::Headline)
+                        .text_color(color::INK)
+                        .role(AccessibilityRole::Header),
+                )
+                .child(
+                    text(move || {
+                        let strings = s();
+                        let weekday = strings.weekday_short(date);
+                        match clock::today().days_since(date) {
+                            0 => format!("{weekday} · {}", strings.today),
+                            1 => format!("{weekday} · {}", strings.yesterday),
+                            _ => weekday.to_owned(),
+                        }
+                    })
+                    .typo(Type::Caption)
+                    .text_color(color::MUTED),
+                )
+                .children(caption.map(|caption| {
+                    text(caption.to_owned())
+                        .typo(Type::Caption)
+                        .text_color(color::MUTED)
+                })),
         )
-        .children(subtitle.into_iter().flat_map(str::lines).map(|value| {
-            text(value.to_owned())
-                .typo(Type::Caption)
-                .text_color(color::MUTED)
+        .children((!facts.is_empty()).then(|| {
+            view()
+                .flex_row()
+                .flex_wrap()
+                .items_center()
+                .gap_2()
+                .children(facts.iter().enumerate().map(|(index, fact)| {
+                    view()
+                        .flex_row()
+                        .items_center()
+                        .gap_1()
+                        .min_w(px(0.0))
+                        .max_w(relative(1.0))
+                        .children((index > 0).then(|| {
+                            view()
+                                .size(px(3.0))
+                                .rounded_full()
+                                .bg(color::MUTED)
+                                .flex_shrink_0()
+                        }))
+                        .child(
+                            text(fact.clone())
+                                .typo(Type::Caption)
+                                .text_color(color::BODY)
+                                .tabular_nums()
+                                .min_w(px(0.0))
+                                .flex_shrink(1.0),
+                        )
+                }))
         }))
         .into_element()
 }
 
+fn timeline_cell(
+    node: &Node,
+    rail: Option<Rail>,
+    gutter: f32,
+    mount: Option<&Mount>,
+) -> AnyElement {
+    match node {
+        Node::TimelineDay {
+            day,
+            caption,
+            facts,
+            ..
+        } => day_header(day, caption.as_deref(), facts, gutter),
+        Node::ActionRow {
+            label,
+            subtitle,
+            value,
+            time,
+            action,
+            icon,
+            ..
+        } => view()
+            .px(px(gutter))
+            .child(action_row_layout(
+                label,
+                subtitle.as_deref(),
+                value.as_deref(),
+                time.as_deref(),
+                action,
+                *icon,
+                mount,
+                rail,
+            ))
+            .into_element(),
+        _ => view()
+            .px(px(gutter))
+            .child(render_inner(node, mount))
+            .into_element(),
+    }
+}
+
+fn rail_at(children: &[Node], index: usize) -> Option<Rail> {
+    let is_row = |index| {
+        children
+            .get(index)
+            .is_some_and(|node| matches!(node, Node::ActionRow { .. }))
+    };
+    is_row(index).then(|| Rail {
+        first: index == 0 || !is_row(index - 1),
+        last: !is_row(index + 1),
+    })
+}
+
 pub(super) fn timeline_day(
-    title: &str,
-    subtitle: Option<&str>,
+    day: &str,
+    caption: Option<&str>,
+    facts: &[String],
     children: &[Node],
     mount: Option<&Mount>,
 ) -> AnyElement {
     view()
-        .gap_1()
-        .child(day_header(title, subtitle))
-        .children(children.iter().map(|node| render_inner(node, mount)))
+        .child(day_header(day, caption, facts, 0.0))
+        .children(
+            children
+                .iter()
+                .enumerate()
+                .map(|(index, node)| timeline_cell(node, rail_at(children, index), 0.0, mount)),
+        )
         .into_element()
 }
 
 /// Bounded day groups become a native measured list with sticky day cells.
 /// The host scroll view owns the viewport; record identities survive pagination.
-pub(super) fn timeline(children: &[Node], mount: Option<&Mount>) -> AnyElement {
-    #[derive(Clone)]
+pub(super) fn timeline(children: &[Node], full_width: bool, mount: Option<&Mount>) -> AnyElement {
     struct Cell {
         key: String,
         node: Node,
+        rail: Option<Rail>,
     }
     let mut cells = Vec::new();
     let mut sticky = Vec::new();
     for node in children {
         let Node::TimelineDay {
-            title,
-            subtitle,
+            day,
+            caption,
+            facts,
             children,
         } = node
         else {
@@ -415,24 +603,27 @@ pub(super) fn timeline(children: &[Node], mount: Option<&Mount>) -> AnyElement {
         };
         sticky.push(cells.len());
         cells.push(Cell {
-            key: format!("day:{title}"),
+            key: format!("day:{day}"),
             node: Node::TimelineDay {
-                title: title.clone(),
-                subtitle: subtitle.clone(),
+                day: day.clone(),
+                caption: caption.clone(),
+                facts: facts.clone(),
                 children: Vec::new(),
             },
+            rail: None,
         });
         for (index, node) in children.iter().enumerate() {
             let identity = match node {
-                Node::ActionRow { key: Some(key), .. } => key.clone(),
+                Node::ActionRow { key: Some(key), .. } => format!("record:{key}"),
                 Node::ActionRow { action, .. } | Node::ActionButton { action, .. } => {
-                    action.clone()
+                    format!("action:{action}")
                 }
-                _ => index.to_string(),
+                _ => format!("node:{index}"),
             };
             cells.push(Cell {
-                key: format!("{title}:{identity}"),
+                key: format!("{day}:{identity}"),
                 node: node.clone(),
+                rail: rail_at(children, index),
             });
         }
     }
@@ -443,6 +634,7 @@ pub(super) fn timeline(children: &[Node], mount: Option<&Mount>) -> AnyElement {
         .map(|cell| cell.key.clone())
         .collect::<Vec<_>>();
     let mount = mount.cloned();
+    let gutter = if full_width { space::GUTTER } else { 0.0 };
     virtual_list(
         move || count,
         move |at| {
@@ -451,10 +643,11 @@ pub(super) fn timeline(children: &[Node], mount: Option<&Mount>) -> AnyElement {
             dynamic(move || {
                 cells
                     .get(at.index())
-                    .map(|cell| render_inner(&cell.node, mount.as_ref()))
+                    .map(|cell| timeline_cell(&cell.node, cell.rail, gutter, mount.as_ref()))
             })
         },
     )
+    .mx(px(-gutter))
     .key("extension-timeline")
     .test_id("extension-timeline")
     .keys(move || keys.clone())

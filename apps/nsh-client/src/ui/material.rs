@@ -1,6 +1,6 @@
 //! One optical material system: a translucent face, a reflected edge, and
-//! depth appropriate to the surface. Small controls share the light without
-//! paying for their own backdrop capture.
+//! depth appropriate to the surface. Every glass face requests live backdrop
+//! sampling; the optical tint and elevation vary by material role.
 
 use nsh_core::{platform::Os, prelude::*};
 
@@ -18,6 +18,7 @@ pub enum Glass {
 enum Level {
     Content,
     Floating,
+    Band,
 }
 
 impl Level {
@@ -25,6 +26,7 @@ impl Level {
         match self {
             Self::Content => (color::GLASS_1_TOP, color::GLASS_1_BOTTOM),
             Self::Floating => (color::GLASS_2_TOP, color::GLASS_2_BOTTOM),
+            Self::Band => (color::TIMELINE_TOP, color::TIMELINE_BOTTOM),
         }
     }
 }
@@ -39,49 +41,26 @@ fn tint<E: Styled>(element: E, level: Level) -> E {
         .gradient_to_position(percentage(0.46))
 }
 
-/// Android uses a bounded local blur, rather than a full 40pt desktop
-/// filter on every material. The exposed tint is never a flat solid color.
+/// All optical roles use the same live sampling path on Android and other
+/// hosts. The native compositor owns actual backdrop support.
 fn optical<E: Styled>(element: E, level: Level, radius: f32, saturation: f32) -> E {
-    let element = tint(element, level);
-    if backdrop_available() {
-        element
-            .backdrop_blur(px(radius))
-            .backdrop_saturate(saturation)
-    } else {
-        element.backdrop_filter_none()
-    }
-}
-
-fn floating_blur() -> f32 {
-    if os() == Os::Android {
-        material::ANDROID_FLOAT_BLUR
-    } else {
-        material::DOCK_BLUR
-    }
+    tint(element, level)
+        .backdrop_blur(px(radius))
+        .backdrop_saturate(saturation)
 }
 
 /// Level 1: a coherent group of content, not a wrapper for every row.
 pub fn glass_card<E: Styled>(element: E) -> E {
-    // In-flow panels sit over an already smooth radial light field. Android
-    // HWUI captures the moving backdrop for each filter; many cards on a
-    // scrolling settings page can block input. Compose their tinted face
-    // directly and reserve actual sampling for the floating/overlapping layers.
-    let element = if os() == Os::Android {
-        tint(element, Level::Content)
-    } else {
-        optical(element, Level::Content, material::GLASS_BLUR, 1.6)
-    };
-    element
+    optical(element, Level::Content, material::GLASS_BLUR, 2.0)
         .border(px(0.5))
         .border_color(color::GLASS_RIM)
         .shadow(shadow::GLASS_1)
         .dark(|s| s.shadow(shadow::GLASS_1_DARK))
 }
 
-/// Level 1 detail: icons, chips and toolbar controls. The tint refracts the
-/// already smooth light field or parent glass; no nested backdrop filter.
+/// Level 1 detail: icons, chips and toolbar controls use local live blur.
 pub fn glass_control<E: Styled>(element: E) -> E {
-    tint(element, Level::Content)
+    optical(element, Level::Content, material::GLASS_BLUR, 2.0)
         .border(px(0.5))
         .border_color(color::GLASS_RIM)
         .shadow(shadow::GLASS_CONTROL)
@@ -90,7 +69,7 @@ pub fn glass_control<E: Styled>(element: E) -> E {
 
 /// Level 2: floating local-window surfaces.
 pub fn glass_float<E: Styled>(element: E) -> E {
-    optical(element, Level::Floating, floating_blur(), 1.6)
+    optical(element, Level::Floating, material::GLASS_BLUR, 2.0)
         .border(px(0.5))
         .border_color(color::GLASS_RIM)
         .shadow(shadow::GLASS_2)
@@ -100,54 +79,47 @@ pub fn glass_float<E: Styled>(element: E) -> E {
 /// Sticky headings have more tint than a content card to keep the text over
 /// moving rows legible, but do not introduce a second layer of elevation.
 pub fn page_header<E: Styled>(element: E) -> E {
-    optical(element, Level::Floating, floating_blur(), 1.5)
+    optical(element, Level::Floating, material::GLASS_BLUR, 2.0)
         .border_b(px(0.5))
         .border_color(color::GLASS_RIM)
 }
 
-/// The bottom feather is a gradient into the light field. On Android the
-/// dock above it owns the local blur: avoid sampling the same moving pixels
-/// across a second large masked backdrop.
+/// A timeline day is a translucent reading band, with no lifted rim or shadow.
+pub fn timeline_header<E: Styled>(element: E) -> E {
+    optical(element, Level::Band, material::GLASS_BLUR, 2.0)
+        .border_b(px(0.5))
+        .border_color(color::GLASS_RIM)
+}
+
+/// The bottom feather fades the real blurred backdrop into the light field.
 pub fn dock_feather<E: Styled>(element: E) -> E {
-    let element = element
+    element
         .bg_linear_to_t()
-        .gradient_to(color::CANVAS.opacity(0.0));
-    if backdrop_available() && os() != Os::Android {
-        element
-            .gradient_from(color::CANVAS.opacity(0.50))
-            .gradient_via(color::CANVAS.opacity(0.25))
-            .backdrop_blur(px(18.0))
-            .backdrop_saturate(1.4)
-            .mask_linear(
-                deg(0.0),
-                [
-                    (black(), percentage(0.0)),
-                    (black(), percentage(0.52)),
-                    (transparent_black(), percentage(1.0)),
-                ],
-            )
-    } else {
-        element
-            .gradient_from(color::CANVAS.opacity(0.78))
-            .gradient_via(color::CANVAS.opacity(0.36))
-    }
+        .gradient_from(color::CANVAS.opacity(0.50))
+        .gradient_via(color::CANVAS.opacity(0.25))
+        .gradient_to(color::CANVAS.opacity(0.0))
+        .backdrop_blur(px(18.0))
+        .backdrop_saturate(1.4)
+        .mask_linear(
+            deg(0.0),
+            [
+                (black(), percentage(0.0)),
+                (black(), percentage(0.52)),
+                (transparent_black(), percentage(1.0)),
+            ],
+        )
 }
 
-/// Android supports local backdrop effects. Linux's renderer does not sample
-/// the backdrop, but still uses the same translucent optical tint.
-pub(super) fn backdrop_available() -> bool {
-    os() != Os::Linux
-}
-
-/// The native Android sheet is in a separate window; a local filter cannot
-/// sample the app behind it. Match the dense glass finish without letting
-/// unblurred underlying text show through the form.
+/// Android native dialogs live in a separate window. Enable local sampling,
+/// with a dense face so the unsampleable activity behind the dialog cannot
+/// ghost its text into the form.
 fn dialog_finish<E: Styled>(element: E) -> E {
     element
         .bg_linear_to_b()
         .gradient_from(color::GLASS_DIALOG_TOP)
         .gradient_to(color::GLASS_DIALOG_BOTTOM)
-        .backdrop_filter_none()
+        .backdrop_blur(px(material::GLASS_BLUR))
+        .backdrop_saturate(2.0)
         .border(px(0.5))
         .border_color(color::GLASS_RIM)
 }
@@ -157,7 +129,7 @@ pub fn glass<E: Styled>(element: E, kind: Glass) -> E {
         Glass::Sheet if os() == Os::Android => dialog_finish(element),
         Glass::Sheet => glass_float(element),
         Glass::Dock | Glass::DockAction => {
-            let element = optical(element, Level::Floating, floating_blur(), 1.6)
+            let element = optical(element, Level::Floating, material::GLASS_BLUR, 2.0)
                 .border(px(material::EDGE))
                 .border_color(color::GLASS_EDGE)
                 .shadow(shadow::GLASS_2)

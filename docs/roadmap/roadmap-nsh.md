@@ -913,13 +913,21 @@ Review period switching. The material pass restores the iris light opacity,
 continuous Assets/Review glass panels, neutral shaded trend, glass controls
 and local Android backdrop blur. The first all-panel-blur build reproduced an
 input-dispatch ANR while scrolling Settings at 1280×2856 / 480 dpi. The
-accepted emulator candidate composes translucent in-flow glass over the
-smooth light field and reserves live blur for floating/overlapping surfaces.
+previous emulator candidate composed translucent in-flow glass over the
+smooth light field and reserved live blur for floating/overlapping surfaces.
 Repeating four-tab switching and scrolling, including Settings, recorded no
 new ANR; light-mode `gfxinfo` reported 346 frames, 252 missed deadlines,
 median 65 ms and p95 97 ms. All four dark pages rendered and Review scrolled
 without a new ANR. These are SwiftShader emulator observations, not a
-physical-device frame-pacing acceptance. Physical-device acceptance is unchanged.
+physical-device frame-pacing acceptance. The owner subsequently requested
+all live glass effects on Android, including cards, small controls, the dock
+lens and feather, regardless of SwiftShader measurements. The Records SDK now
+carries canonical days and individual wrapping facts; the native timeline
+uses full-width muted glass bands and connected rows. The full-live-blur
+candidate rendered Records in light and dark on the 1280×2856 / 480 dpi
+emulator, including a sticky scroll in each theme, with no new ANR observed
+in those particular interactions. It is not a whole-app or device
+frame-pacing result; physical-device acceptance remains open.
 
 | Area | Implemented |
 |---|---|
@@ -981,7 +989,7 @@ schema 55 passed integrity and foreign-key checks.
 The follow-up fix moved scale-launch availability into the app surface's
 shared capability state, so mounted pages, detached Android callbacks and
 app-root tasks build identical Today snapshots. It did not relax freshness
-or action ownership checks. Android now uses the existing opaque materials
+or action ownership checks. That follow-up used opaque Android materials
 and a static idle light field; extension tab scroll viewports begin below
 the status bar.
 

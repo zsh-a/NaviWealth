@@ -100,13 +100,19 @@ pub enum View {
         options: Vec<SegmentAction>,
     },
     Timeline {
+        /// Extend to the page edges while preserving the content gutter.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        full_width: bool,
         children: Vec<View>,
     },
     #[serde(rename = "timeline-day")]
     TimelineDay {
-        title: String,
+        /// Canonical civil date; the renderer localizes the visible heading.
+        day: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        subtitle: Option<String>,
+        caption: Option<String>,
+        /// Individually bounded facts that wrap without truncating values.
+        facts: Vec<String>,
         children: Vec<View>,
     },
     Ribbon {
@@ -790,7 +796,7 @@ impl View {
             | Self::Section { children, .. }
             | Self::Surface { children }
             | Self::Row { children }
-            | Self::Timeline { children }
+            | Self::Timeline { children, .. }
             | Self::TimelineDay { children, .. } => children,
             _ => &[],
         }
@@ -1002,7 +1008,7 @@ impl View {
                 View::Stack { children } | View::Surface { children } => {
                     children_check(children, depth, budget)
                 }
-                View::Timeline { children } => {
+                View::Timeline { children, .. } => {
                     if !children
                         .iter()
                         .all(|node| matches!(node, View::TimelineDay { .. }))
@@ -1011,8 +1017,8 @@ impl View {
                     }
                     let mut days = BTreeSet::new();
                     for node in children {
-                        if let View::TimelineDay { title, .. } = node
-                            && !days.insert(title)
+                        if let View::TimelineDay { day, .. } = node
+                            && !days.insert(day)
                         {
                             return Err("duplicate timeline day".into());
                         }
@@ -1020,12 +1026,28 @@ impl View {
                     children_check(children, depth, budget)
                 }
                 View::TimelineDay {
-                    title,
-                    subtitle,
+                    day,
+                    caption,
+                    facts,
                     children,
                 } => {
-                    text(title)?;
-                    subtitle.as_deref().map_or(Ok(()), text)?;
+                    if civil(day).is_none() {
+                        return Err("invalid timeline civil day".into());
+                    }
+                    caption.as_deref().map_or(Ok(()), text)?;
+                    if facts.len() > MAX_CHILDREN {
+                        return Err("too many timeline facts".into());
+                    }
+                    count(budget, facts.len())?;
+                    facts.iter().try_for_each(|fact| text(fact))?;
+                    let mut keys = BTreeSet::new();
+                    for child in children {
+                        if let View::ActionRow { key: Some(key), .. } = child
+                            && (key.is_empty() || !keys.insert(key))
+                        {
+                            return Err("empty or duplicate timeline record key".into());
+                        }
+                    }
                     children_check(children, depth, budget)
                 }
                 View::Figure {
@@ -1278,7 +1300,7 @@ mod tests {
 
     #[test]
     fn semantic_page_actions_share_checked_payloads_and_layout_bounds() {
-        let wire = json!({"type":"page","title":"Records","toolbar":[{"label":"Calendar","icon":"calendar","action":"open-calendar","payload":{"day":"2026-12-05"}}],"children":[{"type":"segments","options":[{"label":"All","action":"all","selected":true}]},{"type":"timeline","children":[{"type":"timeline-day","title":"2026-12-05","children":[{"type":"action-row","label":"Meal","action":"open-record","key":"meal-1","payload":{"id":"meal-1"}}]}]}]});
+        let wire = json!({"type":"page","title":"Records","toolbar":[{"label":"Calendar","icon":"calendar","action":"open-calendar","payload":{"day":"2026-12-05"}}],"children":[{"type":"segments","options":[{"label":"All","action":"all","selected":true}]},{"type":"timeline","children":[{"type":"timeline-day","day":"2026-12-05","facts":["CNY 12.50"],"children":[{"type":"action-row","label":"Meal","action":"open-record","key":"meal-1","payload":{"id":"meal-1"}}]}]}]});
         let view: View = serde_json::from_value(wire.clone()).unwrap();
         view.check().unwrap();
         assert_eq!(
@@ -1306,6 +1328,28 @@ mod tests {
         invalid["children"][1]["children"] = json!([{"type":"text","text":"not a day"}]);
         let invalid: View = serde_json::from_value(invalid).unwrap();
         assert!(invalid.check().is_err());
+    }
+
+    #[test]
+    fn timeline_days_require_canonical_dates_and_unique_bounded_entries() {
+        let day = json!({"type":"timeline-day","day":"2026-12-05","caption":"All day","facts":["CNY 12.50","650 kcal"],"children":[{"type":"action-row","label":"Meal","action":"meal","key":"meal-1"}]});
+        let timeline = |days: Vec<serde_json::Value>| {
+            serde_json::from_value::<View>(
+                json!({"type":"timeline","full_width":true,"children":days}),
+            )
+            .unwrap()
+        };
+        assert!(timeline(vec![day.clone()]).check().is_ok());
+        assert!(timeline(vec![day.clone(), day.clone()]).check().is_err());
+        let mut invalid = day.clone();
+        invalid["day"] = json!("2026-02-30");
+        assert!(timeline(vec![invalid]).check().is_err());
+        let mut invalid = day.clone();
+        invalid["facts"] = json!(vec!["fact"; MAX_CHILDREN + 1]);
+        assert!(timeline(vec![invalid]).check().is_err());
+        let mut invalid = day;
+        invalid["children"].as_array_mut().unwrap().push(json!({"type":"action-row","label":"Another meal","action":"another-meal","key":"meal-1"}));
+        assert!(timeline(vec![invalid]).check().is_err());
     }
 
     #[test]

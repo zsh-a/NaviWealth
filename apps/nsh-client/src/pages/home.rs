@@ -163,7 +163,7 @@ pub fn home_page() -> NavPage {
                 .bg(color::CANVAS)
                 .child(home_field(sheets))
                 .children(Tab::ALL.map(|tab| pane(tab, tab_content(tab))))
-                .child(dock::dock(sheets))
+                .child(dock::dock())
                 .child(
                     view()
                         .absolute()

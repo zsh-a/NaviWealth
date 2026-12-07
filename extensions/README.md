@@ -175,7 +175,11 @@ accessible toolbar actions replace the shell's generic title. Compose flat
 material group and `card` for contributions. `figure` supports display, lead
 and tile hierarchy; `action-row`, `action-button` and `segments` use native
 interaction and accessibility. A `timeline` contains `timeline-day` groups
-with sticky headers; supply stable action-row keys for records. `ribbon`
+with the canonical ISO `day`, optional `caption`, and individually bounded
+`facts` that wrap without losing exact values. Set `full_width` on a timeline
+at the page gutter to extend day bands to both edges. The renderer localizes
+dates, pins headers and connects consecutive action rows along a time rail;
+supply stable record keys and times instead of decorative row icons. `ribbon`
 expresses proportional breakdowns. The renderer owns spacing, type sizes,
 large-text reflow and touch targets. All actions use the same checked owner
 lease as a normal button; no custom callbacks or layout coordinates.

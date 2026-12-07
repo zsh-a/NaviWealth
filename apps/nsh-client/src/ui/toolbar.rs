@@ -24,7 +24,7 @@ fn press_motion(scale: nsh_core::element::AnimatedValue, down: bool, pressed: f3
     }
 }
 
-/// The toolbar shares the small, unblurred glass face with row glyphs and chips.
+/// The toolbar shares the live glass face with row glyphs and chips.
 fn toolbar_surface<E: Styled>(element: E) -> E {
     super::material::glass_control(element)
 }

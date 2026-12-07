@@ -545,30 +545,29 @@ behavior.
 
 Field wells remain matte. The iris light field sits behind all content; its
 radial light opacity is applied exactly once. `src/ui/material.rs` owns the
-shared finish, `src/ui/theme.rs` owns the adaptive tokens. Small controls
-inherit the same light without a nested backdrop capture.
+shared finish, `src/ui/theme.rs` owns the adaptive tokens. Every glass role
+requests live backdrop sampling, including Android.
 
 | Material | Surface | Edge and light |
 |---|---|---|
-| Level 1 content | `GLASS_1_TOP`/`GLASS_1_BOTTOM` translucent gradient, direct optical tint over the already smooth light field on Android; 40 pt local blur on other supported hosts | 0.5 pt rim, inset specular line, soft contact fall |
-| Control | Level-1 gradient without individual backdrop capture | Specular line and short contact shadow; used for icon wells, toolbar controls and tonal capsules |
-| Level 2 floating | `GLASS_2_TOP`/`GLASS_2_BOTTOM` gradient, local backdrop blur (18 pt Android, 24 pt other supported hosts) | Denser tint, reflected rim and floating shadow; dock, conversation button and toasts |
-| Sticky bands and page bars | Level-2 tint with local blur | Hairline only; no raised card shadow |
-| Dock lens | Translucent light face with reflected rim and small contact shadow; lifts while touched | `shadow::LENS` while pressed |
-| Sheet | Dense top-to-bottom gradient on Android native dialog windows; level-2 local blur on other supported hosts | Shared modal scrim, no large moving shadow |
+| Level 1 content | `GLASS_1_TOP`/`GLASS_1_BOTTOM` translucent gradient, 40 pt backdrop blur and 2× saturation | 0.5 pt rim, inset specular line, soft contact fall |
+| Control | Level-1 gradient and live blur | Specular line and short contact shadow; row icons, toolbar controls and tonal capsules |
+| Level 2 floating | `GLASS_2_TOP`/`GLASS_2_BOTTOM` gradient and 40 pt backdrop blur | Denser tint, reflected rim and floating shadow; dock, conversation button and toasts |
+| Date band | `TIMELINE_TOP`/`TIMELINE_BOTTOM` canvas-tinted gradient, 40 pt blur | Full-width reading band, subtle bottom hairline, no elevation |
+| Page bars | Level-2 tint with live blur | Hairline only |
+| Dock lens | Translucent face, live blur, reflected rim and small contact shadow; lifts while touched | `shadow::LENS` while pressed |
+| Sheet | Dense gradient and local blur in Android native dialog windows; level-2 local blur on other hosts | Shared blurred modal scrim, no large moving shadow |
 | Media controls | `MEDIA_SCRIM` with local blur | White `ON_MEDIA` |
 
-Android enables real local backdrop sampling on floating and overlapping
-surfaces with a bounded radius. In-flow panels directly compose translucent
-faces over the smooth iris light field; the full-resolution Android emulator
-ANR with per-card blur establishes why these panels do not each capture a
-scrolling backdrop. The bottom feather uses a translucent gradient rather
-than a second full-width masked backdrop pass. The dock becomes dense while a sheet or a pushed route
-covers it. Linux uses the same translucent gradients without backdrop filters.
+All local glass surfaces request the real-time effects on Android, including
+in-flow cards, controls, the lens and the masked dock feather. The owner's
+2026-12-07 decision supersedes the earlier emulator-driven blur restrictions.
 A separate Android dialog cannot sample the underlying activity through a
-local filter; its dense gradient prevents duplicate legible text behind the
-form. Re-tapping the current tab scrolls back to the top. The lens retains
-ordinary tab presses, focus and drag-to-select behavior.
+local filter; its dense face prevents duplicate legible text behind the form.
+The native compositor determines actual filter support. Physical-device
+frame timing remains an acceptance item. Re-tapping the current tab scrolls
+back to the top. The lens retains ordinary tab presses, focus and
+drag-to-select behavior.
 
 The home retains each tab's scroll position. Tab switches crossfade for 220 ms
 with no horizontal slide; the departing pane cannot receive input or be read
@@ -612,14 +611,17 @@ text, columns stack and long amounts reflow without changing their precision.
 V5 visual treatment:
 - **Material:** the light field is a set of elliptical radial lights per tab (the prototype's
   `.phone::before`), behind every tab and pushed page. `card()` is level-1 glass:
-  the translucent level-1 finish and 22 pt corners. Small row icons, toolbar
-  controls and tonal buttons use the same tint without separate filters.
-  Sheets and toasts use level 2; pushed bars and sticky day bands share its
-  optical tint. See Materials for the Android local blur budget.
+  the translucent level-1 finish and 22 pt corners. Row icons, toolbar
+  controls and tonal buttons share the live optical material. Sheets and
+  toasts use level 2; date bands use the lower-density reading tint. All
+  glass roles request live local blur on Android.
 - **Today:** the default Today provider presents dated summaries, pending drafts,
   intake and goal, money, body and device facts, contribution cards and today's records.
 - **Records:** the default Records provider owns the collapsed filter controls, category selection, calendar, complete day
-  totals and paged sticky timeline. Pending drafts remain separate.
+  totals and paged sticky timeline. The day band spans the page, with the
+  localized date, weekday, relative day and compact wrapping exact facts;
+  record rows align to the same gutter and continuous time rail without
+  another icon column. Pending drafts remain separate.
 - **Assets:** the default Assets provider owns net worth, 7/30/90-day history, allocation ribbon, grouped paged
   accounts, holdings and liabilities in one continuous material panel. Asset history and valuation maintenance have
   their own bundled providers.

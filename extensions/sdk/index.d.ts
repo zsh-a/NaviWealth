@@ -1488,8 +1488,8 @@ declare namespace NaviExtension {
         icon?: ActionIcon;
       }
     | { type: "segments"; label?: string; options: SegmentAction[] }
-    | { type: "timeline"; children: View[] }
-    | { type: "timeline-day"; title: string; subtitle?: string; children: View[] }
+    | { type: "timeline"; full_width?: boolean; children: View[] }
+    | { type: "timeline-day"; day: string; caption?: string; facts: string[]; children: View[] }
     | { type: "ribbon"; items: { label: string; value: number; max: number; display: string }[] }
     | { type: "card"; title: string; children: View[] }
     | { type: "stack"; children: View[] }

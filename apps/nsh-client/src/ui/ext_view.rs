@@ -652,12 +652,16 @@ fn render_inner(node: &Node, mount: Option<&controls::Mount>) -> AnyElement {
             ..
         } => layout::action_button(label, action, *variant, *icon, mount),
         Node::Segments { label, options } => layout::segments(label.as_deref(), options, mount),
-        Node::Timeline { children } => layout::timeline(children, mount),
-        Node::TimelineDay {
-            title,
-            subtitle,
+        Node::Timeline {
+            full_width,
             children,
-        } => layout::timeline_day(title, subtitle.as_deref(), children, mount),
+        } => layout::timeline(children, *full_width, mount),
+        Node::TimelineDay {
+            day,
+            caption,
+            facts,
+            children,
+        } => layout::timeline_day(day, caption.as_deref(), facts, children, mount),
         Node::Ribbon { items } => layout::ribbon(items),
         Node::Card { title, children } => view()
             .gap_2()

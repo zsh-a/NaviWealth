@@ -15,7 +15,6 @@ use nsh_core::{
     prelude::*,
 };
 
-use super::home::Sheets;
 use crate::{
     i18n::s,
     nav::{self, Tab},
@@ -23,7 +22,7 @@ use crate::{
         Icon, IconBtn, Lift, Type, Typo, Variant, color, icon,
         material::{self, Glass},
         motion, space,
-        theme::shadow,
+        theme::{material as material_tokens, shadow},
     },
 };
 
@@ -155,7 +154,7 @@ impl Steer {
     }
 }
 
-pub(super) fn dock(sheets: Sheets) -> impl IntoElement {
+pub(super) fn dock() -> impl IntoElement {
     let targets = std::array::from_fn(|_| element_ref());
     // The tab a finger is on, while one is down on the bar.
     let pressed: Signal<Option<Tab>> = signal(None);
@@ -163,7 +162,6 @@ pub(super) fn dock(sheets: Sheets) -> impl IntoElement {
     // The bar's leading edge and width, in its row.
     let bar = stored((0.0_f32, 0.0_f32));
     let steer = stored(Steer::default());
-    let covered = move || sheets.any_open() || !nav::open().is_empty();
     // Another tab starts expanded.
     effect(move || {
         nav::tab();
@@ -235,9 +233,6 @@ pub(super) fn dock(sheets: Sheets) -> impl IntoElement {
                                 .p(px(PAD))
                                 .rounded_full()
                                 .style_with(|s| material::glass(s, Glass::Dock))
-                                .style_when(covered, |s| {
-                                    s.bg_gradient_none().bg(color::GLASS).backdrop_filter_none()
-                                })
                                 .child(lens(targets, pressed, lens_tab))
                                 .children(Tab::ALL.iter().zip(targets).map(|(tab_of, target)| {
                                     tab_item(*tab_of, target, pressed, lens_tab)
@@ -254,12 +249,7 @@ pub(super) fn dock(sheets: Sheets) -> impl IntoElement {
                             IconBtn::new(Icon::Conversation, || super::assistant::title().into())
                                 .variant(Variant::Dock)
                                 .side(BAR)
-                                .on_press(|| nav::push(crate::nav::Route::Assistant))
-                                .style_when(covered, |s| {
-                                    s.bg_gradient_none()
-                                        .bg(color::SURFACE)
-                                        .backdrop_filter_none()
-                                }),
+                                .on_press(|| nav::push(crate::nav::Route::Assistant)),
                         )
                         .child(when(has_activity, || {
                             view()
@@ -328,6 +318,8 @@ fn lens(
         .bottom(px(PAD))
         .rounded_full()
         .bg(color::SURFACE.opacity(0.72))
+        .backdrop_blur(px(material_tokens::GLASS_BLUR))
+        .backdrop_saturate(2.0)
         .border(px(0.75))
         .border_color(color::GLASS_EDGE)
         .shadow(shadow::GLASS_CONTROL)

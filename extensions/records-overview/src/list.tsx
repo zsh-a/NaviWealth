@@ -211,7 +211,6 @@ function rowContent(summary: NaviExtension.RecordSummary): { subtitle: string; v
 function TimelineRow({ row, index }: { row: NaviExtension.RecordRow; index: number }): JSX.Element {
   const { summary, record } = row;
   const { subtitle, value } = rowContent(summary);
-  const icon = record.kind === "meal" ? "food" : record.kind === "draft" ? "receipt" : record.kind;
   return (
     <action-row
       key={`${record.kind}:${record.id}`}
@@ -219,7 +218,6 @@ function TimelineRow({ row, index }: { row: NaviExtension.RecordRow; index: numb
       subtitle={subtitle}
       value={value}
       time={row.time?.slice(0, 5) ?? "—"}
-      icon={icon}
       action={`record-${index}`}
       payload={{ record }}
     />
@@ -229,31 +227,28 @@ function TimelineRow({ row, index }: { row: NaviExtension.RecordRow; index: numb
 function DayGroup({
   day,
   rows,
+  filtered,
 }: {
   day: NaviExtension.RecordDay;
   rows: { row: NaviExtension.RecordRow; index: number }[];
+  filtered: boolean;
 }): JSX.Element {
-  const health = [
+  // The caption counts matching records across the day; totals cover the
+  // whole day, independent of filtering and pagination. Each currency and
+  // measurement stays an indivisible fact so the host can
+  // flow them without joining currencies or truncating exact amounts.
+  const facts = [
+    ...day.spending.map(({ currency, minor }) => `净支出 ${formatNativeAmount(minor, currency)}`),
     ...(day.kcal !== null ? [`饮食 ${day.kcal.toFixed(1)} kcal`] : []),
     ...(day.weight_kg !== null ? [`体重 ${day.weight_kg} kg`] : []),
     ...(day.garmin ? ["有 Garmin 记录"] : []),
-  ].join(" · ");
-  const facts = [
-    `当日符合筛选 ${day.records} 条 · 全日汇总`,
-    ...day.spending.map(({ currency, minor }) => `净支出 ${formatNativeAmount(minor, currency)}`),
-    ...(health.length > 0 ? [health] : []),
   ];
-  // The sticky caption has a bounded protocol field. Keep complete facts,
-  // including uncommon multi-currency days, rather than truncating amounts.
-  let count = facts.length;
-  while (Array.from(facts.slice(0, count).join("\n")).length > 160) {
-    count -= 1;
-  }
   return (
-    <timeline-day title={day.day} subtitle={facts.slice(0, count).join("\n")}>
-      {facts.slice(count).map((fact) => (
-        <text text={fact} />
-      ))}
+    <timeline-day
+      day={day.day}
+      caption={filtered ? `当日符合筛选 ${day.records} 条 · 全日汇总` : `${day.records} 条记录`}
+      facts={facts}
+    >
       {rows.map(({ row, index }) => (
         <TimelineRow row={row} index={index} />
       ))}
@@ -274,6 +269,7 @@ export function TimelineView({
 }): JSX.Element {
   const { page } = data;
   const rows = page.items.map((row, index) => ({ row, index }));
+  const filtered = filters.kind !== "all" || filters.search.trim().length > 0;
   const children: Child[] = [
     filters.focus && <FocusNavigation index={index} filters={filters} />,
     <KindStrip filters={filters} />,
@@ -295,9 +291,13 @@ export function TimelineView({
       />
     ) : (
       [
-        <timeline>
+        <timeline full_width={true}>
           {index.days.map((day) => (
-            <DayGroup day={day} rows={rows.filter(({ row }) => row.record.day === day.day)} />
+            <DayGroup
+              day={day}
+              rows={rows.filter(({ row }) => row.record.day === day.day)}
+              filtered={filtered}
+            />
           ))}
         </timeline>,
         <text

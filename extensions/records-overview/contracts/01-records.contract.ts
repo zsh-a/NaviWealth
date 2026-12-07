@@ -522,11 +522,13 @@ export default defineContracts([
                 },
                 {
                   type: "timeline",
+                  full_width: true,
                   children: [
                     {
                       type: "timeline-day",
-                      title: "2026-12-05",
-                      subtitle: "当日符合筛选 2 条 · 全日汇总\n净支出 CNY 12.34\n饮食 320.5 kcal",
+                      day: "2026-12-05",
+                      caption: "2 条记录",
+                      facts: ["净支出 CNY 12.34", "饮食 320.5 kcal"],
                       children: [
                         {
                           type: "action-row",
@@ -535,7 +537,6 @@ export default defineContracts([
                           subtitle: "资产:银行 · 账单导入",
                           value: "CNY −12.34",
                           time: "12:34",
-                          icon: "transaction",
                           action: "record-0",
                           payload: {
                             record: {
@@ -552,7 +553,6 @@ export default defineContracts([
                           subtitle: "早餐 · 2 项食物",
                           value: "320.5 kcal",
                           time: "09:00",
-                          icon: "food",
                           action: "record-1",
                           payload: {
                             record: {
@@ -566,8 +566,9 @@ export default defineContracts([
                     },
                     {
                       type: "timeline-day",
-                      title: "2026-12-04",
-                      subtitle: "当日符合筛选 2 条 · 全日汇总\n体重 71.6 kg · 有 Garmin 记录",
+                      day: "2026-12-04",
+                      caption: "2 条记录",
+                      facts: ["体重 71.6 kg", "有 Garmin 记录"],
                       children: [
                         {
                           type: "action-row",
@@ -576,7 +577,6 @@ export default defineContracts([
                           subtitle: "身体测量",
                           value: "71.6 kg",
                           time: "08:10",
-                          icon: "weight",
                           action: "record-2",
                           payload: {
                             record: {
@@ -593,7 +593,6 @@ export default defineContracts([
                           subtitle: "Garmin 健康测量",
                           value: "6250 步",
                           time: "—",
-                          icon: "garmin",
                           action: "record-3",
                           payload: {
                             record: {
@@ -607,8 +606,9 @@ export default defineContracts([
                     },
                     {
                       type: "timeline-day",
-                      title: "2026-12-03",
-                      subtitle: "当日符合筛选 1 条 · 全日汇总",
+                      day: "2026-12-03",
+                      caption: "1 条记录",
+                      facts: [],
                       children: [
                         {
                           type: "action-row",
@@ -617,7 +617,6 @@ export default defineContracts([
                           subtitle: "通用事件",
                           value: "1 杯",
                           time: "17:20",
-                          icon: "event",
                           action: "record-4",
                           payload: {
                             record: {
@@ -631,8 +630,9 @@ export default defineContracts([
                     },
                     {
                       type: "timeline-day",
-                      title: "2026-12-02",
-                      subtitle: "当日符合筛选 1 条 · 全日汇总",
+                      day: "2026-12-02",
+                      caption: "1 条记录",
+                      facts: [],
                       children: [
                         {
                           type: "action-row",
@@ -641,7 +641,6 @@ export default defineContracts([
                           subtitle: "资产/USD:银行 → 资产:银行 · 手动",
                           value: "USD 90,071,992,547,409.93\nCNY −100.00",
                           time: "10:00",
-                          icon: "transaction",
                           action: "record-5",
                           payload: {
                             record: {
@@ -655,8 +654,9 @@ export default defineContracts([
                     },
                     {
                       type: "timeline-day",
-                      title: "2026-12-01",
-                      subtitle: "当日符合筛选 1 条 · 全日汇总\n饮食 450.0 kcal",
+                      day: "2026-12-01",
+                      caption: "1 条记录",
+                      facts: ["饮食 450.0 kcal"],
                       children: [
                         {
                           type: "action-row",
@@ -665,7 +665,6 @@ export default defineContracts([
                           subtitle: "午餐 · 3 项食物",
                           value: "450.0 kcal",
                           time: "12:00",
-                          icon: "food",
                           action: "record-6",
                           payload: {
                             record: {

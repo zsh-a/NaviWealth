@@ -51,7 +51,9 @@ fn moving_a_saved_meal_changes_its_day_in_records() -> Result<(), String> {
 
     app.press_ready("label:Records")?;
     app.wait_for("text:饮食 300.0 kcal")?;
-    app.wait_for(&format!("text:{yesterday}"))?;
+    app.wait_for(&format!(
+        "id:extension-timeline-day-{yesterday} >> text:/Yesterday$/"
+    ))?;
     app.wait_for("text:饮食 260.0 kcal")?;
     app.wait_for("Rice")?;
     Ok(())
@@ -142,6 +144,22 @@ fn dense_day_pages_meal_rows_and_opens_the_exact_last_record() -> Result<(), Str
     app.wait_for("text:共 48 条记录")?;
     app.press_ready("label:记录类型: 饮食")?;
     app.wait_for("Lunch 47")?;
+    // Adjacent entries share the same vertical time rail; they are not
+    // independent icon cards. Check the measured rail boxes meet exactly.
+    let screen = app.screen();
+    let first = screen
+        .layout("id:extension-action-record-0 >> id:extension-timeline-rail")?
+        .expect("first timeline rail");
+    let next = screen
+        .layout("id:extension-action-record-1 >> id:extension-timeline-rail")?
+        .expect("second timeline rail");
+    assert!(
+        (first.bounds.origin.x.0 - next.bounds.origin.x.0).abs() <= 0.5
+            && (first.bounds.origin.y.0 + first.bounds.size.height.0 - next.bounds.origin.y.0)
+                .abs()
+                <= 0.5,
+        "adjacent timeline rails: {first:?}, {next:?}"
+    );
     assert!(!app.shows("Lunch 0"));
     for _ in 0..5 {
         action(&mut app, "records-next")?;
@@ -270,17 +288,29 @@ fn extension_day_renders_all_exact_currency_totals_at_large_text() -> Result<(),
     app.set_viewport(Size::new(Points(360.0), Points(640.0)))?;
     app.set_environment("large text", |e| e.font_scale = 2.0)?;
     app.press_ready("label:Records")?;
+    let day_band = format!("id:extension-timeline-day-{day}");
+    app.wait_for(&day_band)?;
+    let band = app
+        .screen()
+        .layout(&day_band)?
+        .expect("full-width day band");
+    assert!(
+        band.bounds.origin.x.0.abs() <= 0.5 && (band.bounds.size.width.0 - 360.0).abs() <= 0.5,
+        "day band: {band:?}"
+    );
     for label in [
         "text:净支出 CNY 123,456,789.00",
         "text:净支出 HKD 123,456,789.00",
         "text:净支出 USD 123,456,789.00",
-        "text:饮食 300.0 kcal · 体重 70 kg · 有 Garmin 记录",
+        "text:饮食 300.0 kcal",
+        "text:体重 70 kg",
+        "text:有 Garmin 记录",
     ] {
         app.wait_for(label)?;
         let layout = app.screen().layout(label)?.expect("exact total layout");
         assert!(
-            layout.bounds.origin.x.0 >= -0.5
-                && layout.bounds.origin.x.0 + layout.bounds.size.width.0 <= 360.5,
+            layout.bounds.origin.x.0 >= 15.0
+                && layout.bounds.origin.x.0 + layout.bounds.size.width.0 <= 345.0,
             "{label}: {layout:?}"
         );
     }

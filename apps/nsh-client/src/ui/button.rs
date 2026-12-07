@@ -83,9 +83,7 @@ impl Variant {
                 .gradient_to(color::ACTION)
                 .lift(&shadow::ACTION),
             Variant::Secondary | Variant::Tonal => glass_control(element),
-            Variant::Glass if super::material::backdrop_available() => {
-                element.backdrop_blur(px(18.0))
-            }
+            Variant::Glass => element.backdrop_blur(px(18.0)),
             Variant::Dock => glass(element, Glass::DockAction),
             _ => element,
         }

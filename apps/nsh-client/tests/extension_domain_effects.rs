@@ -397,10 +397,12 @@ fn records_provider_pages_all_native_kinds_and_opens_confirmed_workflows() -> Re
     app.wait_for("Ledger item 09")?;
     app.wait_for("text:共 13 条记录")?;
     app.wait_for("text:共 1 条待审核草稿")?;
-    app.wait_for("text:当日符合筛选 13 条 · 全日汇总")?;
+    app.wait_for("text:13 条记录")?;
     app.wait_for("text:净支出 CNY 98.72")?;
     app.wait_for("text:净支出 HKD 12.34")?;
-    app.wait_for("text:饮食 130.0 kcal · 体重 70.5 kg · 有 Garmin 记录")?;
+    app.wait_for("text:饮食 130.0 kcal")?;
+    app.wait_for("text:体重 70.5 kg")?;
+    app.wait_for("text:有 Garmin 记录")?;
     assert!(
         !app.screen()
             .texts()
@@ -409,7 +411,7 @@ fn records_provider_pages_all_native_kinds_and_opens_confirmed_workflows() -> Re
     );
     app.press_ready("下一页记录")?;
     app.wait_for("text:第 9–13 / 共 13 条记录")?;
-    app.wait_for("text:当日符合筛选 13 条 · 全日汇总")?;
+    app.wait_for("text:13 条记录")?;
     app.wait_for("text:净支出 CNY 98.72")?;
     app.wait_for("text:净支出 HKD 12.34")?;
     app.wait_for("Record lunch")?;
@@ -665,7 +667,8 @@ fn records_provider_calendar_focus_body_and_pinned_drafts_use_native_utilities()
     app.wait_for("text:6789 步")?;
     app.press_ready("text:仅有体重的日期")?;
     app.wait_for("text:共 2 条记录")?;
-    app.wait_for("text:体重 70.5 kg · 有 Garmin 记录")?;
+    app.wait_for("text:体重 70.5 kg")?;
+    app.wait_for("text:有 Garmin 记录")?;
     assert!(!app.screen().matches("text:6789 步")?);
     app.wait_for("text:共 5 条待审核草稿")?;
 
@@ -695,8 +698,11 @@ fn records_provider_calendar_focus_body_and_pinned_drafts_use_native_utilities()
     app.wait_for("text:此日期没有符合筛选的记录。")?;
     app.wait_for("text:共 5 条待审核草稿")?;
     app.press_ready("id:extension-action-focus-prev")?;
-    app.wait_for("text:当日符合筛选 2 条 · 全日汇总")?;
-    app.wait_for("text:体重 70.5 kg · 有 Garmin 记录")?;
+    app.wait_for("text:2 条记录")?;
+    app.wait_for("id:extension-timeline-day-2026-12-01 >> text:Dec 1")?;
+    app.wait_for("id:extension-timeline-day-2026-12-01 >> text:Tue")?;
+    app.wait_for("text:体重 70.5 kg")?;
+    app.wait_for("text:有 Garmin 记录")?;
     app.press_ready("id:extension-action-focus-next")?;
     app.wait_for("text:共 1 条记录")?;
     app.wait_for("text:6789 步")?;

@@ -90,6 +90,15 @@ pub mod color {
         light: super::rgba(0xFEFEFFA3).to_hsla(),
         dark: super::rgba(0x1F223282).to_hsla(),
     };
+    /// A date band is part of the reading plane, not elevated floating glass.
+    pub const TIMELINE_TOP: AdaptiveColor = AdaptiveColor {
+        light: super::rgba(0xF2F2F7A0).to_hsla(),
+        dark: super::rgba(0x20233475).to_hsla(),
+    };
+    pub const TIMELINE_BOTTOM: AdaptiveColor = AdaptiveColor {
+        light: super::rgba(0xF2F2F770).to_hsla(),
+        dark: super::rgba(0x15182766).to_hsla(),
+    };
     /// Dense glass face in a separate native dialog window.
     pub const GLASS_DIALOG_TOP: AdaptiveColor = c(0xFBFBFF, 0x242633);
     pub const GLASS_DIALOG_BOTTOM: AdaptiveColor = c(0xEFF0FA, 0x171923);
@@ -184,16 +193,12 @@ pub mod size {
     pub const TOUCH: f32 = 48.0;
 }
 
-/// Translucent layers; content cards and fields remain opaque.
+/// Optical material values; form fields remain matte.
 pub mod material {
-    /// Light enough that the page keeps moving under the dock; the dock's
-    /// text (muted labels and the accent) keeps 4.5:1 over a black or white
-    /// backdrop at this opacity.
+    /// Initial dock-button tint before the shared optical gradient is applied.
     pub const DOCK_OPACITY: f32 = 0.84;
-    pub const DOCK_BLUR: f32 = 24.0;
     /// V5 glass blur behind cards, sheets and toasts.
     pub const GLASS_BLUR: f32 = 40.0;
-    pub const ANDROID_FLOAT_BLUR: f32 = 18.0;
     /// Readable even over an entirely white photo, with or without blur.
     pub const MEDIA_OPACITY: f32 = 0.64;
     pub const MEDIA_PRESSED_OPACITY: f32 = 0.74;
