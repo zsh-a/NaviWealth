@@ -41,12 +41,6 @@ enum Job {
         interaction: Option<Interaction>,
         reply: Sender<Result<Outputs, ExtError>>,
     },
-    ParseStatement {
-        id: String,
-        file: crate::ImportFile,
-        granted: Vec<Permission>,
-        reply: Sender<Result<crate::ImportReport, ExtError>>,
-    },
     ImportCommitted {
         id: String,
         input: crate::HookInput,
@@ -67,12 +61,6 @@ enum Job {
         provider_grants: Vec<Permission>,
         shared_grants: Vec<String>,
         reply: Sender<Result<ServiceCallResult, ExtError>>,
-    },
-    EnrichStatement {
-        id: String,
-        input: crate::EnrichmentInput,
-        granted: Vec<Permission>,
-        reply: Sender<Result<crate::EnrichmentOutput, ExtError>>,
     },
     AssistantTool {
         id: String,
@@ -243,21 +231,6 @@ impl Host {
         let _ = self.jobs.send(Job::Remove { id: id.into() });
     }
 
-    pub fn parse_statement(
-        &self,
-        id: &str,
-        file: crate::ImportFile,
-        granted: &[Permission],
-    ) -> Reply<Result<crate::ImportReport, ExtError>> {
-        let (reply, rx) = reply::channel();
-        let _ = self.jobs.send(Job::ParseStatement {
-            id: id.into(),
-            file,
-            granted: granted.to_vec(),
-            reply,
-        });
-        rx
-    }
     pub fn run_import_committed(
         &self,
         id: &str,
@@ -315,21 +288,6 @@ impl Host {
         rx
     }
 
-    pub fn enrich_statement(
-        &self,
-        id: &str,
-        input: crate::EnrichmentInput,
-        granted: &[Permission],
-    ) -> Reply<Result<crate::EnrichmentOutput, ExtError>> {
-        let (reply, rx) = reply::channel();
-        let _ = self.jobs.send(Job::EnrichStatement {
-            id: id.into(),
-            input,
-            granted: granted.to_vec(),
-            reply,
-        });
-        rx
-    }
     pub fn call_tool(
         &self,
         id: &str,
@@ -504,23 +462,6 @@ fn serve(inbox: mpsc::Receiver<Job>, limits: Limits) {
             Job::Remove { id } => {
                 installed.remove(&id);
             }
-            Job::ParseStatement {
-                id,
-                file,
-                granted,
-                reply,
-            } => {
-                let Some(ext) = installed.get_mut(&id) else {
-                    reply.send(Err(ExtError::NotInstalled));
-                    continue;
-                };
-                if ext.failures >= DISABLE_AFTER {
-                    reply.send(Err(ExtError::Disabled));
-                    continue;
-                }
-                let result = parse_statement(&ext.manifest, &ext.script, file, &granted, limits);
-                reply.send(result);
-            }
             Job::ImportCommitted {
                 id,
                 input,
@@ -617,23 +558,6 @@ fn serve(inbox: mpsc::Receiver<Job>, limits: Limits) {
                     value,
                 });
                 reply.send(action_result(provider, result));
-            }
-            Job::EnrichStatement {
-                id,
-                input,
-                granted,
-                reply,
-            } => {
-                let Some(ext) = installed.get_mut(&id) else {
-                    reply.send(Err(ExtError::NotInstalled));
-                    continue;
-                };
-                if ext.failures >= DISABLE_AFTER {
-                    reply.send(Err(ExtError::Disabled));
-                    continue;
-                }
-                let result = run_enricher(&ext.manifest, &ext.script, input, &granted, limits);
-                reply.send(action_result(ext, result));
             }
             Job::AssistantTool {
                 id,
@@ -930,9 +854,6 @@ enum ScriptRequest<'a> {
         slot: Slot,
         api: &'a serde_json::Value,
     },
-    StatementImport {
-        file: &'a crate::ImportFile,
-    },
     ImportCommitted {
         input: &'a crate::HookInput,
     },
@@ -944,9 +865,6 @@ enum ScriptRequest<'a> {
         version: &'a str,
         input: &'a serde_json::Map<String, serde_json::Value>,
         source: Option<&'a ServiceSourceData>,
-    },
-    StatementEnrichment {
-        input: &'a crate::EnrichmentInput,
     },
     AssistantTool {
         id: &'a str,
@@ -964,29 +882,6 @@ fn invoke(script: &str, request: ScriptRequest<'_>, limits: Limits) -> Result<St
         return Err(ExtError::Timeout);
     }
     sandbox.call(&json, remaining)
-}
-
-fn parse_statement(
-    manifest: &Manifest,
-    script: &str,
-    file: crate::ImportFile,
-    granted: &[Permission],
-    limits: Limits,
-) -> Result<crate::ImportReport, ExtError> {
-    let spec = manifest
-        .importer
-        .as_ref()
-        .filter(|_| granted.contains(&Permission::ImportFile))
-        .ok_or_else(|| ExtError::InvalidOutput("import-file not granted".into()))?;
-    file.check(spec).map_err(ExtError::InvalidOutput)?;
-    let out = invoke(
-        script,
-        ScriptRequest::StatementImport { file: &file },
-        limits,
-    )?;
-    let report = crate::ImportReport::parse(&out).map_err(ExtError::InvalidOutput)?;
-    report.check_file(&file).map_err(ExtError::InvalidOutput)?;
-    Ok(report)
 }
 
 fn run_hook(
@@ -1078,30 +973,6 @@ fn execute_service(
         serde_json::from_str(&out).map_err(|error| ExtError::InvalidOutput(error.to_string()))?;
     spec.check_output(&value).map_err(ExtError::InvalidOutput)?;
     Ok(value)
-}
-fn run_enricher(
-    manifest: &Manifest,
-    script: &str,
-    input: crate::EnrichmentInput,
-    granted: &[Permission],
-    limits: Limits,
-) -> Result<crate::EnrichmentOutput, ExtError> {
-    if !manifest.statement_enricher
-        || !manifest.permissions.contains(&Permission::EnrichStatement)
-        || !granted.contains(&Permission::EnrichStatement)
-    {
-        return Err(ExtError::CapabilityUnavailable);
-    }
-    input.check().map_err(ExtError::InvalidInput)?;
-    let out = invoke(
-        script,
-        ScriptRequest::StatementEnrichment { input: &input },
-        limits,
-    )?;
-    let output: crate::EnrichmentOutput =
-        serde_json::from_str(&out).map_err(|error| ExtError::InvalidOutput(error.to_string()))?;
-    output.check().map_err(ExtError::InvalidOutput)?;
-    Ok(output)
 }
 fn run_tool(
     manifest: &Manifest,
@@ -1209,22 +1080,6 @@ fn check(package: &Package, limits: Limits) -> Result<Vec<Outputs>, ExtError> {
             previews.push(outputs);
         }
     }
-    for (id, sample) in package.import_contracts() {
-        if parse_statement(
-            manifest,
-            &package.script,
-            sample.file.clone(),
-            &manifest.permissions,
-            limits,
-        )
-        .map_err(|error| contract_error(id, error))?
-            != sample.expected
-        {
-            return Err(ExtError::InvalidOutput(format!(
-                "contract {id}: import sample contract did not match"
-            )));
-        }
-    }
     for (id, sample) in package.hook_contracts() {
         if run_hook(
             manifest,
@@ -1238,22 +1093,6 @@ fn check(package: &Package, limits: Limits) -> Result<Vec<Outputs>, ExtError> {
         {
             return Err(ExtError::InvalidOutput(format!(
                 "contract {id}: import hook sample contract did not match"
-            )));
-        }
-    }
-    for (id, sample) in package.enrichment_contracts() {
-        if run_enricher(
-            manifest,
-            &package.script,
-            sample.input.clone(),
-            &manifest.permissions,
-            limits,
-        )
-        .map_err(|error| contract_error(id, error))?
-            != sample.expected
-        {
-            return Err(ExtError::InvalidOutput(format!(
-                "contract {id}: statement enrichment sample contract did not match"
             )));
         }
     }
@@ -3242,19 +3081,15 @@ mod tests {
         let host = Host::start(Limits::default());
         let row = serde_json::json!({"day":"2026-12-05","payee":"Shop","minor":-1200,"account":"资产:Card","id":"txn-1"});
         let input = serde_json::json!({"today":"2026-12-05","receipt_id":"0123456789abcdef0123456789abcdef","rows":[row],"transactions":[],"storage":{}});
-        let selected = serde_json::json!({"row":{"line":2,"date":"2026-12-05","kind":"expense","amount_minor":"-1200","currency":"CNY","payee":"Shop"}});
         let hook_expected = serde_json::json!({"suggestions":[{"key":"account","title":"Account changed?","subtitle":"1 committed row","patch":[{"key":"account","value":"资产:Card"}]}]});
-        let enrich_expected = serde_json::json!({"suggestions":[{"payee":"Shop normalized","category_hint":"Food","reason":"Selected merchant"}]});
         let tool_expected = serde_json::json!({"text":"Read-only count","facts":[{"id":"rows","label":"Rows","value":0}]});
-        let source = serde_json::json!({"format":1,"manifest":{"id":"actions","name":"Actions","version":"1","api":"2","slots":[],"inputs":{"transactions_days":30},"permissions":["read-finance","import-hook","enrich-statement","assistant-tools"],"import_committed":true,"statement_enricher":true,"tools":[{"id":"count","label":"Count","description":"Read recent transaction count"}]},"script":"function handle(request){switch(request.type){case 'import-committed': { const input=request.input;return {suggestions:[{key:'account',title:'Account changed?',subtitle:input.rows.length+' committed row',patch:[{key:'account',value:input.rows[0].account}]}]}} case 'statement-enrichment': { const input=request.input;return {suggestions:[{payee:input.row.payee+' normalized',category_hint:'Food',reason:'Selected merchant'}]}} case 'assistant-tool': { const api=request.api;return {text:'Read-only count',facts:[{id:'rows',label:'Rows',value:api.can('read-finance')?api.query.transactions().length:0}]}}}}", "contracts":[
+        let source = serde_json::json!({"format":1,"manifest":{"id":"actions","name":"Actions","version":"1","api":"2","slots":[],"inputs":{"transactions_days":30},"permissions":["read-finance","import-hook","assistant-tools"],"import_committed":true,"tools":[{"id":"count","label":"Count","description":"Read recent transaction count"}]},"script":"function handle(request){switch(request.type){case 'import-committed': { const input=request.input;return {suggestions:[{key:'account',title:'Account changed?',subtitle:input.rows.length+' committed row',patch:[{key:'account',value:input.rows[0].account}]}]}} case 'assistant-tool': { const api=request.api;return {text:'Read-only count',facts:[{id:'rows',label:'Rows',value:api.can('read-finance')?api.query.transactions().length:0}]}}}}", "contracts":[
             {"id":"host-hook-1","type":"hook","case":{"input":input,"expected":hook_expected}},
-            {"id":"host-enrichment-2","type":"enrichment","case":{"input":selected,"expected":enrich_expected}},
             {"id":"host-tool-3","type":"tool","case":{"tool_id":"count","inputs":{"today":"2026-12-05","transactions":[],"storage":{}},"expected":tool_expected}}
         ]});
         let package = Package::parse(source.to_string().as_bytes()).unwrap();
         assert!(host.check(package.clone()).wait().unwrap().is_ok());
         let input: crate::HookInput = serde_json::from_value(input).unwrap();
-        let selected: crate::EnrichmentInput = serde_json::from_value(selected).unwrap();
         let tool_input = Inputs {
             today: "2026-12-05".into(),
             transactions: Some(Vec::new()),
@@ -3316,19 +3151,6 @@ mod tests {
                 .unwrap(),
             Err(ExtError::InvalidOutput(_))
         ));
-        assert_eq!(
-            host.enrich_statement("actions", selected.clone(), &[])
-                .wait()
-                .unwrap(),
-            Err(ExtError::CapabilityUnavailable)
-        );
-        assert_eq!(
-            host.enrich_statement("actions", selected, grants)
-                .wait()
-                .unwrap()
-                .unwrap(),
-            serde_json::from_value(enrich_expected).unwrap()
-        );
         assert_eq!(
             host.call_tool("actions", "missing", tool_input.clone(), grants, &[])
                 .wait()

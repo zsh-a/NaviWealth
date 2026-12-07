@@ -26,6 +26,11 @@ impl ExtensionDraft {
         self.package
             .encode()
             .map_err(|_| "invalid_extension_package")?;
+        // Native package consent is metadata-only. It is not an equivalent
+        // substitute for the sample-checked AI authoring contract.
+        if self.package.is_native_module() {
+            return Err("extension_sample_required".into());
+        }
         // An AI-drafted scripted contribution must demonstrate its contract
         // on sample data, rather than asking the owner to install blind.
         if self.package.manifest.slots.iter().any(|slot| {
@@ -90,6 +95,21 @@ impl ExtensionReceipt {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn native_handler_cannot_bypass_assistant_sample_review() {
+        let package = Package::parse(include_bytes!(
+            "../../../../crates/navi-extensions/examples/ccb-import.nwx"
+        ))
+        .unwrap();
+        let draft = ExtensionDraft {
+            summary: "Parse statements".into(),
+            package,
+            preview: None,
+            suggestion_preview: None,
+        };
+        assert_eq!(draft.check(), Err("extension_sample_required".into()));
+    }
 
     #[test]
     fn persisted_proposal_requires_its_sample_contract_and_matching_preview() {

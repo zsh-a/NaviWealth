@@ -58,6 +58,14 @@ observations are reactive, bounded by the declared event window and filtered by
 package identity. Native contribution reads and local component state are
 implemented; the generic business command path still belongs to full pages.
 
+Statement parsers and selected-row enrichment now run as named
+`parseStatement` and `enrichStatement` exports of installed native modules.
+The owner-initiated workflow stages the same package revision and calls the
+NSH linker; Rust retains file validation, exact minor-unit and row contracts,
+revision checks and draft confirmation. Their former QuickJS jobs, sample
+contract variants and preview UI have been removed. Both capabilities require
+NWX format 2.
+
 The following sections describe the remaining API 2 capability contracts until
 they have been migrated. They are not a second target UI architecture. The
 installed package manager, independent contribution hooks and non-page
@@ -66,7 +74,7 @@ implementations of those capabilities.
 
 Bundled and independently installed pages both use NWX format 2. The
 [native module builder](../../tool/build-native-extension.mjs) compiles a
-named `Page` and/or `Contribution` exports as a standalone NSH ES module, without app bootstrap.
+named component or handler exports as a standalone NSH ES module, without app bootstrap.
 At navigation time the host stages the exact enabled package revision;
 the [pinned NSH engine patch](../../third_party/nsh-engine/VENDORED.md)
 supplies it to the existing split-module importer. The engine resolves the

@@ -188,10 +188,12 @@ NWX packages. The same loader mounts owner-installed page providers. The Rust
 `NativePages` module handles their direct typed domain queries, commands and
 revision accessors. NWX
 format 2 uses `{format:2, manifest, script, contracts:[]}`, with `script`
-containing a compiled standalone ES module exporting `Page`. It accepts
-the `extension-page` slot, including semantic tabs and declared feature
-routes. Metadata is checked at package review, but the module executes only
-after the owner confirms installation and opens a page. The engine's source
+containing a compiled standalone ES module exporting `Page`, `Contribution`
+or supported named non-visual handlers. It accepts the `extension-page` slot,
+including semantic tabs and declared feature routes, and scoped Today, Review,
+account and holding components. Metadata is checked at package review, but the
+module executes only after the owner confirms installation and opens a page or
+requests a declared operation. The engine's source
 resolver loads the exact staged revision; normal NSH imports, signals and
 components work in the main application runtime. Native modules are trusted
 code, not isolated from the app. The direct query and command service still
@@ -204,7 +206,7 @@ A local `.nwx` file is compact UTF-8 JSON with four required fields:
 `{format:1, manifest, script, contracts}`. The installer format version is
 independent of the host API and the extension's own release version. Each
 entry in `contracts` is a tagged `{id, type, case}` object. IDs are unique
-within the package; `type` is `view`, `import`, `hook`, `enrichment`, `tool`,
+within the package; `type` is `view`, `hook`, `tool`,
 `event` or `service`, and `case` contains the corresponding typed fixture.
 The same package parser checks active and archived revision identities
 during loading, review, export and restore for both active formats.
@@ -584,7 +586,7 @@ Further feature migrations and missing capabilities follow the
 
 ### Scoped foreground contributions
 
-All executable packages expose the single global `handle(request)` entry.
+Remaining format 1 executable packages expose the single global `handle(request)` entry.
 The host dispatches typed invocations and checks the result type appropriate
 to that invocation; there are no slot-specific global functions or legacy
 handler fallback:
@@ -592,9 +594,7 @@ handler fallback:
 | Request | Result contract |
 |---|---|
 | `{type:"view",slot,api}` | Scoped views, facts, suggestions, transient state, storage or a typed effect |
-| `{type:"statement-import",file}` | Checked statement report |
 | `{type:"import-committed",input}` | Receipt-bound suggestions |
-| `{type:"statement-enrichment",input}` | Checked row enrichment |
 | `{type:"assistant-tool",id,api}` | Read-only text and facts |
 | `{type:"foreground-event",event}` | Inert receipt-bound suggestions |
 | `{type:"service",id,version,input,source}` | Checked read-only scalar object |
@@ -638,9 +638,9 @@ seven days), scoped account deductions and its Settings/full-page details. The d
 heuristic over actual records, not a guaranteed recurring charge.
 
 The separate `importer` contribution declares supported CSV/TXT filename
-suffixes and requires `import-file`. The bounded `statement-import` invocation carries only the explicitly picked UTF-8 file's name and text, never
-the ledger snapshot or private storage. Mandatory file samples contain
-expected typed parser reports. Both sample and live results pass the same
+suffixes and requires `import-file`. The native `parseStatement(file)` export
+receives the explicitly picked UTF-8 file's name and text. Independent file
+samples exercise the compiled export during development. Live results pass
 row/issue schema and file-line validation before the host adapts them into
 the ordinary statement review; parsing alone cannot write the ledger.
 
@@ -669,14 +669,15 @@ Undo and later edits invalidate the receipt-bound candidates; import has
 already committed independently of the hook's success.
 
 A separate `statement_enricher` declaration and default-off
-`enrich-statement` grant permit the `statement-enrichment` invocation. The host passes
+`enrich-statement` grant permit the native `enrichStatement(input)` export. The host passes
 only the one current statement-review row (typed date, direction, exact
 minor-unit string, currency and supplied row text). Output is at most three
 merchant/category hints with a short explanation. Applying a hint validates
 the category and exact current row and changes the review draft only;
 the ordinary statement Confirm still owns the ledger write. No ledger
 snapshot, private storage, or write handle enters this invocation.
-Both contributions require one to four exact package sample contracts.
+Both operations require NWX format 2 and run in the installed NSH module after
+consent. Format 1 no longer accepts either declaration.
 
 Schema 33 stores `ext_import_hook_batches(ext, receipt, body)` with at most
 twelve inert pending batches per extension. The body contains the exact

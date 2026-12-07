@@ -1,7 +1,7 @@
 //! An optional reader sees only the owner-requested parsed row. Its result
 //! stays a suggestion until the owner applies it to the exact current draft.
 use navi_extensions::{
-    EnrichmentInput, EnrichmentSuggestion, ExtError, ImportKind, ImportRow, Permission,
+    EnrichmentInput, EnrichmentOutput, EnrichmentSuggestion, ImportKind, ImportRow, Permission,
 };
 use navi_finance::{
     account::Account,
@@ -10,7 +10,7 @@ use navi_finance::{
 };
 use nsh_core::prelude::*;
 
-use super::{audit, dependencies_available, disable, get, host, installed, revision};
+use super::{audit, dependencies_available, get, installed, native_pages, revision};
 use crate::{data::statement_import as data, i18n::catalog::copy};
 
 #[derive(Clone, Debug, PartialEq)]
@@ -176,16 +176,27 @@ pub async fn enrich_row(index: usize) -> Result<Vec<EnrichmentCard>, String> {
             continue;
         }
         let epoch = revision(&id);
-        let output = host()
-            .enrich_statement(&id, input.clone(), &ext.granted)
-            .await;
+        let output = async {
+            input.check()?;
+            let result = native_pages::call_handler(
+                &ext,
+                "enrichStatement",
+                serde_json::to_value(&input).map_err(|e| e.to_string())?,
+            )
+            .await?;
+            let output: EnrichmentOutput =
+                serde_json::from_value(result).map_err(|e| e.to_string())?;
+            output.check()?;
+            Ok::<_, String>(output)
+        }
+        .await;
         if !untracked(|| current(&target)) {
             return Err(stale());
         }
         if revision(&id) != epoch || !untracked(|| eligible(&id, &version)) {
             continue;
         }
-        if let Some(Ok(output)) = output {
+        if let Ok(output) = output {
             audit(&id, "statement-enriched");
             settled += 1;
             for suggestion in output.suggestions {
@@ -205,9 +216,6 @@ pub async fn enrich_row(index: usize) -> Result<Vec<EnrichmentCard>, String> {
                     suggestion,
                 });
             }
-        } else if matches!(output, Some(Err(ExtError::Disabled))) {
-            let _ = disable(&id);
-            audit(&id, "runtime-disabled");
         } else {
             audit(&id, "statement-enrichment-failed");
         }

@@ -70,9 +70,7 @@ export function bundleScript(name, output) {
 
 const contractFields = {
   view: { required: ["slot", "inputs", "expected"], optional: ["event"] },
-  import: { required: ["file", "expected"], optional: [] },
   hook: { required: ["input", "expected"], optional: [] },
-  enrichment: { required: ["input", "expected"], optional: [] },
   tool: { required: ["tool_id", "inputs", "expected"], optional: [] },
   event: { required: ["event", "expected"], optional: [] },
   service: { required: ["id", "version", "input", "expected"], optional: ["source"] },
@@ -150,7 +148,7 @@ function main(args) {
   for (const name of requested.length ? requested : packages) {
     if (!packages.includes(name)) throw new Error(`Unknown extension source package: ${name}`);
     const cwd = join(source, name);
-    if (existsSync(join(cwd, "src/page.tsx")) || existsSync(join(cwd, "src/contribution.tsx"))) {
+    if (["src/page.tsx", "src/contribution.tsx", "src/handlers.ts"].some(entry => existsSync(join(cwd, entry)))) {
       const expected = buildNativeExtension(cwd);
       writeInstaller(name, expected, check);
       continue;
@@ -158,9 +156,7 @@ function main(args) {
     const manifest = JSON.parse(readFileSync(join(cwd, "manifest.json"), "utf8"));
     const hasScript =
       manifest.slots.length ||
-      manifest.importer ||
       manifest.import_committed ||
-      manifest.statement_enricher ||
       manifest.tools?.length ||
       manifest.subscriptions?.length ||
       manifest.services?.length;

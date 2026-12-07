@@ -121,6 +121,14 @@ fn ccb_parser_requires_owner_grant_and_picked_file_then_draft_survives_uninstall
     app.wait_for("text:The statement file exceeds the reader's size limit.")?;
     assert_eq!(parse_count(), 0);
     assert!(store::active(&db).unwrap().is_none());
+    // The first real native invocation throws on a mismatched header. A
+    // second request must reuse the linked module without retaining a result
+    // or a draft from the rejected file.
+    pick(&mut app, "ccb-statement.csv", b"other,columns\n1,2\n");
+    app.press_ready("label:Choose 建设银行导入")?;
+    app.wait_for("text:/^The selected extension could not parse this file/")?;
+    assert_eq!(parse_count(), 0);
+    assert!(store::active(&db).unwrap().is_none());
     pick(&mut app, "ccb-statement.csv", CSV);
     app.press_ready("label:Choose 建设银行导入")?;
     app.wait_for(&provenance)?;

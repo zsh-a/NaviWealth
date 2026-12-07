@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
@@ -67,4 +67,39 @@ test("duplicate IDs, unknown case fields, and non-JSON fixtures fail the build",
   );
   assert.throws(() => stringifyPackage({ expected: undefined }), /representable as JSON/);
   assert.throws(() => stringifyPackage({ expected: Infinity }), /representable as JSON/);
+});
+
+async function nativeHandler(name) {
+  const read = (path) => readFileSync(new URL(`../../${path}`, import.meta.url), "utf8");
+  const pkg = JSON.parse(read(`crates/navi-extensions/examples/${name}.nwx`));
+  assert.equal(pkg.format, 2);
+  assert.deepEqual(pkg.contracts, []);
+  return {
+    module: await import(`data:text/javascript,${encodeURIComponent(pkg.script)}`),
+    sample: JSON.parse(read(`extensions/${name}/tests/sample.json`)),
+    read,
+  };
+}
+
+test("native statement parser retains exact CSV decoding and independent sample", async () => {
+  const { module, sample, read } = await nativeHandler("ccb-import");
+  assert.deepEqual(module.parseStatement(sample.file), sample.expected);
+  const report = module.parseStatement({
+    name: "ccb-statement.csv",
+    text: read("crates/navi-extensions/examples/ccb-statement.csv"),
+  });
+  assert.equal(report.candidate_count, 6);
+  assert.equal(report.rows.length, 5);
+  assert.deepEqual(report.issues, [{ line: 7, code: "ignored-status" }]);
+  assert.equal(report.rows.reduce((sum, row) => sum + BigInt(row.amount_minor), 0n), 1119672n);
+  assert.equal(report.rows[0].reference, "b1");
+  assert.throws(() => module.parseStatement({ name: "other.csv", text: "other,columns\n1,2" }));
+});
+
+test("native statement enricher returns only independent row suggestions", async () => {
+  const { module, sample } = await nativeHandler("merchant-rules");
+  assert.deepEqual(module.enrichStatement(sample.input), sample.expected);
+  assert.deepEqual(module.enrichStatement({ row: { ...sample.input.row, payee: "Other" } }), {
+    suggestions: [],
+  });
 });

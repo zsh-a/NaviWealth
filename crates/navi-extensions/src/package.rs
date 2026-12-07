@@ -26,17 +26,9 @@ pub enum Contract {
         id: String,
         case: Box<ViewCase>,
     },
-    Import {
-        id: String,
-        case: Box<crate::ImportCase>,
-    },
     Hook {
         id: String,
         case: Box<crate::HookCase>,
-    },
-    Enrichment {
-        id: String,
-        case: Box<crate::EnrichmentCase>,
     },
     Tool {
         id: String,
@@ -56,9 +48,7 @@ impl Contract {
     pub fn id(&self) -> &str {
         match self {
             Self::View { id, .. }
-            | Self::Import { id, .. }
             | Self::Hook { id, .. }
-            | Self::Enrichment { id, .. }
             | Self::Tool { id, .. }
             | Self::Event { id, .. }
             | Self::Service { id, .. } => id,
@@ -100,23 +90,9 @@ impl Package {
         })
     }
 
-    pub fn import_contracts(&self) -> impl Iterator<Item = (&str, &crate::ImportCase)> {
-        self.contracts.iter().filter_map(|contract| match contract {
-            Contract::Import { id, case } => Some((id.as_str(), case.as_ref())),
-            _ => None,
-        })
-    }
-
     pub fn hook_contracts(&self) -> impl Iterator<Item = (&str, &crate::HookCase)> {
         self.contracts.iter().filter_map(|contract| match contract {
             Contract::Hook { id, case } => Some((id.as_str(), case.as_ref())),
-            _ => None,
-        })
-    }
-
-    pub fn enrichment_contracts(&self) -> impl Iterator<Item = (&str, &crate::EnrichmentCase)> {
-        self.contracts.iter().filter_map(|contract| match contract {
-            Contract::Enrichment { id, case } => Some((id.as_str(), case.as_ref())),
             _ => None,
         })
     }
@@ -174,7 +150,9 @@ impl Package {
     fn validate(&self) -> Result<(), String> {
         if self.is_native_module() {
             self.manifest.check().map_err(|e| e.to_string())?;
-            if self.manifest.slots.is_empty()
+            if (self.manifest.slots.is_empty()
+                && self.manifest.importer.is_none()
+                && !self.manifest.statement_enricher)
                 || self.manifest.slots.iter().any(|slot| {
                     !matches!(
                         slot,
@@ -185,9 +163,7 @@ impl Package {
                             | Slot::HoldingDetails
                     )
                 })
-                || self.manifest.importer.is_some()
                 || self.manifest.import_committed
-                || self.manifest.statement_enricher
                 || !self.manifest.tools.is_empty()
                 || !self.manifest.subscriptions.is_empty()
                 || !self.manifest.services.is_empty()
@@ -201,7 +177,7 @@ impl Package {
                     .any(|dependency| !dependency.services.is_empty())
                 || !self.contracts.is_empty()
             {
-                return Err("native modules currently declare page or supported contribution components only".into());
+                return Err("native module declares an unsupported capability".into());
             }
             if self.script.trim().is_empty() || self.script.len() > 128 * 1024 {
                 return Err(
@@ -212,6 +188,9 @@ impl Package {
         }
         if self.format != PACKAGE_FORMAT {
             return Err(format!("unsupported NWX format {}", self.format));
+        }
+        if self.manifest.importer.is_some() || self.manifest.statement_enricher {
+            return Err("statement importers and enrichers require native modules".into());
         }
         let mut ids = std::collections::HashSet::new();
         for contract in &self.contracts {
@@ -228,29 +207,13 @@ impl Package {
             return Err("script over 128 KB".into());
         }
         if (self.manifest.slots.is_empty()
-            && self.manifest.importer.is_none()
             && !self.manifest.import_committed
-            && !self.manifest.statement_enricher
             && self.manifest.tools.is_empty()
             && self.manifest.subscriptions.is_empty()
             && self.manifest.services.is_empty())
             != self.script.trim().is_empty()
         {
             return Err("script is required for declared script slots only".into());
-        }
-        if let Some(importer) = &self.manifest.importer {
-            if self.import_contracts().next().is_none() || self.import_contracts().count() > 4 {
-                return Err("an importer requires one to four sample contracts".into());
-            }
-            for (id, sample) in self.import_contracts() {
-                check_case(id, || {
-                    sample.file.check(importer)?;
-                    sample.expected.check_file(&sample.file)?;
-                    Ok(())
-                })?;
-            }
-        } else if let Some((id, _)) = self.import_contracts().next() {
-            return Err(format!("contract {id}: import sample requires an importer"));
         }
         if !self.manifest.import_committed
             && let Some((id, _)) = self.hook_contracts().next()
@@ -268,25 +231,6 @@ impl Package {
             check_case(id, || {
                 sample.input.check()?;
                 sample.expected.check(&sample.input.storage)?;
-                Ok(())
-            })?;
-        }
-        if !self.manifest.statement_enricher
-            && let Some((id, _)) = self.enrichment_contracts().next()
-        {
-            return Err(format!(
-                "contract {id}: enrichment contract not declared in manifest"
-            ));
-        }
-        if self.manifest.statement_enricher == self.enrichment_contracts().next().is_none()
-            || self.enrichment_contracts().count() > 4
-        {
-            return Err("a statement enricher requires one to four sample contracts".into());
-        }
-        for (id, sample) in self.enrichment_contracts() {
-            check_case(id, || {
-                sample.input.check()?;
-                sample.expected.check()?;
                 Ok(())
             })?;
         }
@@ -640,6 +584,33 @@ mod tests {
         let mut empty = valid;
         empty["script"] = json!("");
         assert!(parse(&empty).is_err());
+    }
+
+    #[test]
+    fn statement_capabilities_no_longer_accept_legacy_handler_packages() {
+        for (declaration, grant, export) in [
+            (
+                json!({"importer":{"extensions":["csv"]}}),
+                "import-file",
+                "parseStatement",
+            ),
+            (
+                json!({"statement_enricher":true}),
+                "enrich-statement",
+                "enrichStatement",
+            ),
+        ] {
+            let mut manifest = json!({"id":"reader","name":"Reader","version":"1","api":"2","slots":[],"permissions":[grant]});
+            manifest
+                .as_object_mut()
+                .unwrap()
+                .extend(declaration.as_object().unwrap().clone());
+            let mut body = json!({"format":2,"manifest":manifest,"script":format!("export function {export}() {{}}"),"contracts":[]});
+            assert!(Package::parse(body.to_string().as_bytes()).is_ok());
+            body["format"] = json!(1);
+            body["script"] = json!("function handle() {}");
+            assert!(Package::parse(body.to_string().as_bytes()).is_err());
+        }
     }
 
     #[test]

@@ -1512,19 +1512,6 @@ mod enabled {
             .iter()
             .flat_map(|out| out.suggestions.iter().cloned())
             .collect();
-        let import_previews = package
-            .import_contracts()
-            .map(|(_, sample)| {
-                format!(
-                    "{} · {} {} · {} {}",
-                    sample.file.name,
-                    sample.expected.rows.len(),
-                    copy("rows", "行"),
-                    sample.expected.issues.len(),
-                    copy("issues", "问题")
-                )
-            })
-            .collect::<Vec<_>>();
         let action_previews = package
             .hook_contracts()
             .flat_map(|(_, sample)| {
@@ -1553,23 +1540,6 @@ mod enabled {
                         copy("Foreground suggestion", "前台事件建议"),
                         suggestion.title,
                         suggestion.subtitle
-                    )
-                })
-            }))
-            .chain(package.enrichment_contracts().flat_map(|(_, sample)| {
-                sample.expected.suggestions.iter().map(|suggestion| {
-                    format!(
-                        "{} · {}",
-                        copy("Statement suggestion", "账单补全"),
-                        [
-                            suggestion.payee.as_deref(),
-                            suggestion.category_hint.as_deref(),
-                            Some(suggestion.reason.as_str())
-                        ]
-                        .into_iter()
-                        .flatten()
-                        .collect::<Vec<_>>()
-                        .join(" · ")
                     )
                 })
             }))
@@ -1643,7 +1613,7 @@ mod enabled {
             .child(permission_body)
             .child(pair_body)
             .child(detail_kit::facts(copy("Compatibility and tests", "兼容与测试"), vec![(copy("Host API", "宿主 API").into(), format!("v{}", manifest.api)), (if package.is_native_module() { copy("Package manifest", "扩展清单") } else { copy("Contract check", "契约检查") }.into(), copy("Passed", "通过").into())]))
-            .children((!preview_views.is_empty() || !preview_suggestions.is_empty() || !import_previews.is_empty() || !action_previews.is_empty()).then(|| detail_kit::group(copy("Preview · sample data", "预览 · 示例数据"), view().gap_3().children(preview_views.iter().map(crate::ui::ext_view::render)).children(preview_suggestions.into_iter().map(|item|view().gap_1().child(text(item.title).typo(Type::Body).text_color(color::INK)).child(text(item.subtitle).typo(Type::Subhead).text_color(color::MUTED)))).children(import_previews.into_iter().chain(action_previews).map(|sample|text(sample).typo(Type::Subhead).text_color(color::BODY))))))
+            .children((!preview_views.is_empty() || !preview_suggestions.is_empty() || !action_previews.is_empty()).then(|| detail_kit::group(copy("Preview · sample data", "预览 · 示例数据"), view().gap_3().children(preview_views.iter().map(crate::ui::ext_view::render)).children(preview_suggestions.into_iter().map(|item|view().gap_1().child(text(item.title).typo(Type::Body).text_color(color::INK)).child(text(item.subtitle).typo(Type::Subhead).text_color(color::MUTED)))).children(action_previews.into_iter().map(|sample|text(sample).typo(Type::Subhead).text_color(color::BODY))))))
             .child(Btn::tonal().label(move || if ui.code.get() { copy("Hide manifest and code", "收起清单与代码").into() } else { copy("View manifest and code", "查看清单与代码").into() }).on_press(move || ui.code.update(|v| *v = !*v)))
             .child(when(move || ui.code.get(), move || card().p(px(space::CARD)).gap_3().child(text(manifest_json.clone()).typo(Type::Caption).text_color(color::BODY)).child(hairline(0.0)).child(text(script.clone()).typo(Type::Caption).text_color(color::BODY))))
             .child(Btn::primary().label(move || match mode { ReviewMode::Install => copy("Install and enable", "安装并启用"), ReviewMode::Update => copy("Apply update", "确认更新"), ReviewMode::Rollback => copy("Apply rollback", "确认回滚") }.into()).busy(move || ui.busy.get()).on_press(move || {

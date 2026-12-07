@@ -922,6 +922,11 @@ Native Today, Review, account and holding contribution placements now resolve
 installed `Contribution` exports through the same native component loader.
 Supplements and Typed charts use this direct path. Owned events have a reactive
 native read API, while record-kind quick logging remains a native host action.
+Native named statement handlers now cover CCB parsing and merchant enrichment.
+The installed NSH module linker executes them after consent, preserving the
+file/row validation and confirmed import workflow. Format 1 parser and
+enricher dispatch and sample contract presentation are removed; independent
+compiled-handler samples and the actual import/enrichment flows pass.
 The remaining transition is migrating other contribution packages and mount
 locations, native contribution commands and non-page handlers, then removing
 API 2's view protocol, renderer and secondary execution path.

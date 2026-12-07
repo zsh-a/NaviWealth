@@ -14,9 +14,28 @@ export interface ModuleRef {
 // and UI modules as this application, rather than evaluating source strings.
 declare function __nsh_import(id: string, needs: string[]): Promise<ModuleExports>;
 
-type ModuleExports = Partial<Record<ExportName, Component<NativePageProps>>>;
+type HandlerExports = {
+  parseStatement: (file: NaviExtension.ImportFile) => NaviExtension.ImportReport;
+  enrichStatement: (input: NaviExtension.EnrichmentInput) => NaviExtension.EnrichmentOutput;
+};
+type ModuleExports = Partial<Record<ExportName, Component<NativePageProps>> & HandlerExports>;
 export type ExportName = "Page" | "Contribution";
 const modules = new Map<string, { id: string; promise: Promise<ModuleExports> }>();
+
+/** Non-visual exports use the ordinary NSH linker, just like components. */
+export async function invokeHandler(request: unknown): Promise<unknown> {
+  const { module, entry, input } = request as
+    | { module: string; entry: "parseStatement"; input: NaviExtension.ImportFile }
+    | { module: string; entry: "enrichStatement"; input: NaviExtension.EnrichmentInput };
+  const exports = await __nsh_import(module, []);
+  if (entry === "parseStatement" && exports.parseStatement) {
+    return exports.parseStatement(input);
+  }
+  if (entry === "enrichStatement" && exports.enrichStatement) {
+    return exports.enrichStatement(input);
+  }
+  throw new Error(`Extension module does not export ${entry}`);
+}
 
 function loadModule(extension: string, id: string, scope: PageScope) {
   const existing = modules.get(extension);

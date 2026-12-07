@@ -11,12 +11,7 @@ export type Contract =
         expected: NaviExtension.Output;
       }
     >
-  | NamedCase<"import", { file: NaviExtension.ImportFile; expected: NaviExtension.ImportReport }>
   | NamedCase<"hook", { input: NaviExtension.HookInput; expected: NaviExtension.HookOutput }>
-  | NamedCase<
-      "enrichment",
-      { input: NaviExtension.EnrichmentInput; expected: NaviExtension.EnrichmentOutput }
-    >
   | NamedCase<
       "tool",
       { tool_id: string; inputs: NaviExtension.Inputs; expected: NaviExtension.ToolOutput }

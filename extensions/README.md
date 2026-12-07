@@ -83,6 +83,25 @@ business commands remain attached to full-page owners; record-kind quick log
 remains a host action. Other contribution locations and non-visual handlers are
 still being migrated.
 
+### Statement handlers
+
+Non-visual packages use the same NWX format 2 compiler and installed module
+loader. Declare the capability in `manifest.json` and export the corresponding
+function from `src/handlers.ts`:
+
+| Declaration | Native export |
+|---|---|
+| `importer` with `import-file` | `parseStatement(file: ImportFile): ImportReport` |
+| `statement_enricher` with `enrich-statement` | `enrichStatement(input: EnrichmentInput): EnrichmentOutput` |
+
+See [CCB import](ccb-import/src/handlers.ts) and
+[merchant rules](merchant-rules/src/handlers.ts). These functions receive
+typed data from the owner-requested workflow after permission review. The Rust
+host validates input and output, and ordinary draft confirmation owns the
+ledger write. Use independent test samples under `tests/` rather than packaged
+preview contracts: `npm --prefix extensions run test:tooling` exercises the
+compiled exports. Format 1 no longer accepts these capabilities.
+
 ## Existing handler packages during migration
 
 The remaining API 2 handler packages still use NWX format 1. Each has three distinct parts:
@@ -193,7 +212,7 @@ export default defineContracts([
 ]);
 ```
 
-The types are `view`, `import`, `hook`, `enrichment`, `tool`, `event` and
+The types are `view`, `hook`, `tool`, `event` and
 `service`. IDs start with a lowercase letter, use lowercase letters, digits
 and single hyphens, and are at most 64 characters. Files are collected in
 lexical order. Keep expectations independent of the runtime implementation;

@@ -1699,9 +1699,7 @@ declare namespace NaviExtension {
    */
   type Invocation =
     | { type: "view"; slot: Slot; api: API }
-    | { type: "statement-import"; file: ImportFile }
     | { type: "import-committed"; input: HookInput }
-    | { type: "statement-enrichment"; input: EnrichmentInput }
     | { type: "assistant-tool"; id: string; api: AssistantAPI }
     | { type: "foreground-event"; event: ForegroundEvent }
     | {
@@ -1711,14 +1709,7 @@ declare namespace NaviExtension {
         input: ServiceValues;
         source: ServiceSourceData | null;
       };
-  type InvocationResult =
-    | Output
-    | ImportReport
-    | HookOutput
-    | EnrichmentOutput
-    | ToolOutput
-    | ForegroundEventOutput
-    | ServiceValues;
+  type InvocationResult = Output | HookOutput | ToolOutput | ForegroundEventOutput | ServiceValues;
   interface Manifest {
     id: string;
     name: string;

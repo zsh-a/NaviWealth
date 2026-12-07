@@ -259,13 +259,6 @@ impl ImportReport {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct ImportCase {
-    pub file: ImportFile,
-    pub expected: ImportReport,
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -311,58 +304,6 @@ mod tests {
             }
             .check(&spec)
             .is_err()
-        );
-    }
-
-    #[cfg(feature = "runtime")]
-    #[test]
-    fn ccb_package_checks_independent_sample_then_parses_the_picked_csv() {
-        use crate::{Host, Limits, Package, Permission};
-        let package = Package::parse(include_bytes!("../examples/ccb-import.nwx")).unwrap();
-        let host = Host::start(Limits::default());
-        host.activate(package.clone()).wait().unwrap().unwrap();
-        let file = ImportFile {
-            name: "ccb-statement.csv".into(),
-            text: include_str!("../examples/ccb-statement.csv").into(),
-        };
-        assert!(
-            host.parse_statement("ccb", file.clone(), &[])
-                .wait()
-                .unwrap()
-                .is_err()
-        );
-        let report = host
-            .parse_statement("ccb", file, &[Permission::ImportFile])
-            .wait()
-            .unwrap()
-            .unwrap();
-        assert_eq!(report.candidate_count, 6);
-        assert_eq!(report.rows.len(), 5);
-        assert_eq!(
-            report.issues,
-            vec![ImportIssue {
-                line: 7,
-                code: ImportIssueCode::IgnoredStatus
-            }]
-        );
-        assert_eq!(
-            report.rows.iter().map(|r| r.amount().unwrap()).sum::<i64>(),
-            1119672
-        );
-        assert_eq!(report.rows[0].reference.as_deref(), Some("b1"));
-        assert_ne!(
-            report,
-            package.import_contracts().next().unwrap().1.expected
-        );
-        let unknown = ImportFile {
-            name: "other.csv".into(),
-            text: "other,columns\n1,2".into(),
-        };
-        assert!(
-            host.parse_statement("ccb", unknown, &[Permission::ImportFile])
-                .wait()
-                .unwrap()
-                .is_err()
         );
     }
 

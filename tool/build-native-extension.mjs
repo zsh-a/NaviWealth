@@ -10,7 +10,7 @@ const app = join(repo, "apps/nsh-client");
 
 export function buildNativeExtension(directory) {
   const manifest = JSON.parse(readFileSync(join(directory, "manifest.json"), "utf8"));
-  const entries = ["src/page.tsx", "src/contribution.tsx", "src/index.ts", "src/index.tsx"].filter((entry) => existsSync(join(directory, entry)));
+  const entries = ["src/page.tsx", "src/contribution.tsx", "src/handlers.ts", "src/index.ts", "src/index.tsx"].filter((entry) => existsSync(join(directory, entry)));
   if (entries.length !== 1) throw new Error("Declare exactly one native source entry");
   const scratch = join(app, ".nsh");
   mkdirSync(scratch, { recursive: true });
@@ -22,7 +22,9 @@ export function buildNativeExtension(directory) {
     const exports = [];
     if (manifest.slots.includes("extension-page")) exports.push("Page");
     if (manifest.slots.some(slot => slot !== "extension-page")) exports.push("Contribution");
-    if (!exports.length) throw new Error("Native component package needs a visual slot");
+    if (manifest.importer) exports.push("parseStatement");
+    if (manifest.statement_enricher) exports.push("enrichStatement");
+    if (!exports.length) throw new Error("Native package needs a component or handler export");
     writeFileSync(join(work, "Page.ts"), `export { ${exports.join(", ")} } from ${JSON.stringify(specifier.startsWith(".") ? specifier : `./${specifier}`)};\n`);
     writeFileSync(join(work, "Entry.ts"), 'export const load = () => import("./Page");\n');
     const out = join(work, "out");

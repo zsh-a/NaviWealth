@@ -7,9 +7,7 @@ use std::{
     rc::Rc,
 };
 
-use navi_extensions::{
-    ExtError, Host, Limits, Manifest, Package, Permission, Scope, Slot, examples,
-};
+use navi_extensions::{Host, Limits, Manifest, Package, Permission, Scope, Slot, examples};
 use nsh_core::prelude::*;
 use rusqlite::{OptionalExtension, params};
 use serde_json::{Map, Value};
@@ -379,10 +377,24 @@ pub async fn parse_statement(
         .find(|e| e.manifest().id == id && e.manifest().version == expected_version)
         .ok_or("Statement importer is unavailable or its permission was revoked")?;
     let before = revision(id);
-    let report = host()
-        .parse_statement(id, file, &ext.granted)
-        .await
-        .ok_or("extension host stopped")?;
+    let report = async {
+        let spec = ext
+            .manifest()
+            .importer
+            .as_ref()
+            .ok_or("importer unavailable")?;
+        file.check(spec)?;
+        let result = native_pages::call_handler(
+            &ext,
+            "parseStatement",
+            serde_json::to_value(&file).map_err(|e| e.to_string())?,
+        )
+        .await?;
+        let report = navi_extensions::ImportReport::parse(&result.to_string())?;
+        report.check_file(&file)?;
+        Ok::<_, String>(report)
+    }
+    .await;
     if revision(id) != before {
         return Err("Statement importer changed; pick the file again".into());
     }
@@ -392,11 +404,8 @@ pub async fn parse_statement(
             Ok(report)
         }
         Err(error) => {
-            if matches!(error, ExtError::Disabled) {
-                let _ = disable(id);
-            }
             audit(id, "statement-parse-failed");
-            Err(error.to_string())
+            Err(error)
         }
     }
 }

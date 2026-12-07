@@ -270,10 +270,8 @@ fn proposal_details(draft: &ExtensionDraft) -> impl IntoElement {
         .child(
             (draft.preview.is_some()
                 || draft.suggestion_preview.is_some()
-                || draft.package.import_contracts().next().is_some()
                 || draft.package.tool_contracts().next().is_some()
-                || draft.package.hook_contracts().next().is_some()
-                || draft.package.enrichment_contracts().next().is_some())
+                || draft.package.hook_contracts().next().is_some())
             .then(|| {
                 view()
                     .gap_2()
@@ -325,38 +323,6 @@ fn proposal_details(draft: &ExtensionDraft) -> impl IntoElement {
                                     .child(text(suggestion.subtitle.clone()).typo(Type::Subhead).text_color(color::MUTED))
                                     .child(text(format!("{} · {}", copy("Own storage changes require Update", "自有数据变更须确认更新"), suggestion.patch.len())).typo(Type::Caption).text_color(color::MUTED))
                             }))
-                    }))
-                    .child(draft.package.enrichment_contracts().next().map(|(_, sample)| {
-                        card().p_3().gap_2()
-                            .child(text(copy("Statement suggestion sample", "账单建议样例")).typo(Type::Headline).text_color(color::INK))
-                            .children(sample.expected.suggestions.is_empty().then(||text(copy("No suggestions in this sample", "此样例没有建议")).typo(Type::Subhead).text_color(color::MUTED)))
-                            .children(sample.expected.suggestions.iter().map(|suggestion| {
-                                let value = [suggestion.payee.clone(), suggestion.category_hint.clone()].into_iter().flatten().collect::<Vec<_>>().join(" · ");
-                                view().gap_1()
-                                    .child(text(value).typo(Type::Body).text_color(color::INK))
-                                    .child(text(suggestion.reason.clone()).typo(Type::Subhead).text_color(color::MUTED))
-                            }))
-                    }))
-                    .child(draft.package.import_contracts().next().map(|(_, sample)| {
-                        let rows = sample.expected.rows.len();
-                        let issues = sample.expected.issues.len();
-                        card().p_3().child(
-                            text(format!(
-                                "{} · {}",
-                                if crate::i18n::catalog::is_zh() {
-                                    format!("{rows} 条待核对交易")
-                                } else {
-                                    format!("{rows} statement rows")
-                                },
-                                if crate::i18n::catalog::is_zh() {
-                                    format!("{issues} 条跳过")
-                                } else {
-                                    format!("{issues} skipped")
-                                }
-                            ))
-                            .typo(Type::Body)
-                            .text_color(color::BODY),
-                        )
                     }))
             }),
         )

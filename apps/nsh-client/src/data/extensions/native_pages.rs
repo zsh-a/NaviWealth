@@ -25,6 +25,48 @@ use crate::{
 #[module]
 pub struct NativePages;
 
+#[derive(Clone, Default)]
+struct HandlerLoader(Option<Callback<Value, Value>>);
+
+/// Run a named non-visual export through the same NSH linker as components.
+/// The caller owns capability input and result validation; no code is loaded
+/// until the owner has installed and enabled the exact package revision.
+pub(super) async fn call_handler(
+    owner: &Extension,
+    entry: &str,
+    input: Value,
+) -> Result<Value, String> {
+    let id = &owner.manifest().id;
+    let revision = super::revision(id);
+    if !owner.enabled
+        || !owner.ready
+        || !owner.is_native_module()
+        || super::get(id).as_ref() != Some(owner)
+    {
+        return Err("native extension handler is unavailable".into());
+    }
+    let callback = global::<HandlerLoader>()
+        .with_untracked(|loader| loader.0.clone())
+        .ok_or("native extension handler loader is unavailable")?;
+    let module = module_key(owner);
+    stage(owner, module.clone());
+    let result = callback
+        .call_async(json!({"module":module,"entry":entry,"input":input}))
+        .await;
+    // An already-linked module does not ask the source resolver again.
+    // Release its unused staged source without touching a newer revision.
+    global::<PendingModules>().with_untracked(|pending| {
+        let mut pending = pending.0.borrow_mut();
+        if pending.get(id).is_some_and(|source| source.key == module) {
+            pending.remove(id);
+        }
+    });
+    if super::revision(id) != revision || super::get(id).as_ref() != Some(owner) {
+        return Err("extension changed while the handler was running".into());
+    }
+    result
+}
+
 struct PendingRevision {
     key: String,
     package: Rc<navi_extensions::Package>,
@@ -67,6 +109,18 @@ fn module_key(owner: &Extension) -> String {
     let id = &owner.manifest().id;
     let (epoch, generation) = super::revision(id);
     format!("navi-extension-{id}-{epoch}-{generation}.js")
+}
+
+fn stage(owner: &Extension, module: String) {
+    global::<PendingModules>().with_untracked(|pending| {
+        pending.0.borrow_mut().insert(
+            owner.manifest().id.clone(),
+            PendingRevision {
+                key: module,
+                package: owner.package.clone(),
+            },
+        );
+    });
 }
 
 fn module_ref(owner: &Extension) -> Value {
@@ -376,6 +430,11 @@ fn data_revision(extension: String, scope: Scope) -> Memo<String> {
 
 #[module]
 impl NativePages {
+    /// Registers the mixed app's NSH module linker for non-visual exports.
+    pub fn set_handler_loader(loader: Callback<Value, Value>, _cx: &mut ModuleCx) {
+        global::<HandlerLoader>().set(HandlerLoader(Some(loader)));
+    }
+
     /// Stages the installed immutable module revision for NSH's chunk loader.
     /// The application calls this before importing the given chunk name.
     pub fn stage_module(
@@ -389,15 +448,7 @@ impl NativePages {
         if module_key(&owner) != module {
             return Err("extension module revision changed".into());
         }
-        global::<PendingModules>().with_untracked(|pending| {
-            pending.0.borrow_mut().insert(
-                extension,
-                PendingRevision {
-                    key: module,
-                    package: owner.package,
-                },
-            );
-        });
+        stage(&owner, module);
         Ok(())
     }
 

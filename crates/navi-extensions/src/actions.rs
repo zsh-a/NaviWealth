@@ -257,13 +257,6 @@ impl EnrichmentOutput {
 }
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct EnrichmentCase {
-    pub input: EnrichmentInput,
-    pub expected: EnrichmentOutput,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
 pub struct ToolSpec {
     pub id: String,
     pub label: String,
