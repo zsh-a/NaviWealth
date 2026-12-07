@@ -1111,6 +1111,8 @@ passed the default-provider navigation, date selection and management flow
 in both themes. The 0.31.16 debug APK upgraded Records to 2.0.7 on the
 existing emulator installation; all five core providers were running and
 the pending draft remained visible. Physical-device acceptance remains open.
+The unpublished 0.31.16 release was blocked by the extension SDK formatter;
+0.31.17 corrects the format and refreshes the versioned mixed-app fixture.
 
 #### Remaining work and dependency gates
 
