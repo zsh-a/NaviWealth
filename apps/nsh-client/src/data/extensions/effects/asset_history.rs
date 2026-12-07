@@ -116,6 +116,7 @@ fn gaps_for(observations: &[Observation]) -> Vec<AssetHistoryGap> {
     gaps
 }
 
+#[derive(Clone)]
 struct HistoryInputs {
     today: Date,
     lang: crate::domain::recognition::Lang,
@@ -123,6 +124,21 @@ struct HistoryInputs {
     book: Arc<Book>,
     rates: Arc<Vec<FxRate>>,
 }
+
+impl PartialEq for HistoryInputs {
+    fn eq(&self, other: &Self) -> bool {
+        self.today == other.today
+            && self.lang == other.lang
+            && Arc::ptr_eq(&self.entries, &other.entries)
+            && Arc::ptr_eq(&self.book, &other.book)
+            && Arc::ptr_eq(&self.rates, &other.rates)
+    }
+}
+
+type HistoryCache = super::super::query_runtime::DerivedCache<
+    (HistoryInputs, Scope, AssetHistoryPeriod),
+    Projection,
+>;
 
 impl HistoryInputs {
     fn capture() -> Self {
@@ -211,7 +227,7 @@ pub(super) fn history(
 ) -> Result<AssetHistoryResult, String> {
     points.check()?;
     gaps.check()?;
-    history_from_projection(projection(scope, period)?, period, points, gaps)
+    history_from_projection(&projection(scope, period)?, period, points, gaps)
 }
 
 pub(super) async fn native_history(
@@ -222,15 +238,19 @@ pub(super) async fn native_history(
 ) -> Result<AssetHistoryResult, String> {
     let data = HistoryInputs::capture();
     let (scope, points, gaps) = (scope.clone(), *points, *gaps);
+    let cache = nsh_core::prelude::global::<HistoryCache>().get_untracked();
     nsh_core::prelude::blocking(move || {
-        history_from_projection(project(data, &scope, period)?, period, &points, &gaps)
+        let model = cache.resolve((data.clone(), scope.clone(), period), || {
+            project(data, &scope, period)
+        })?;
+        history_from_projection(&model, period, &points, &gaps)
     })
     .await
     .map_err(|error| error.to_string())?
 }
 
 fn history_from_projection(
-    model: Projection,
+    model: &Projection,
     period: AssetHistoryPeriod,
     points: &PageRequest,
     gaps: &PageRequest,
@@ -268,7 +288,7 @@ fn history_from_projection(
         latest: latest.map(Observation::point),
         change_minor,
         complete_days: u32::try_from(complete.len()).map_err(|_| "Too many history days")?,
-        gaps: page(gaps, model.gaps, |gap| gap)?,
+        gaps: page(gaps, model.gaps.iter().collect(), Clone::clone)?,
     })
 }
 
@@ -427,8 +447,11 @@ pub(super) async fn native_breakdown(
     let scope = scope.clone();
     let end = date(end)?;
     let request = *request;
+    let cache = nsh_core::prelude::global::<HistoryCache>().get_untracked();
     nsh_core::prelude::blocking(move || {
-        let model = project(data, &scope, period)?;
+        let model = cache.resolve((data.clone(), scope.clone(), period), || {
+            project(data, &scope, period)
+        })?;
         let detail = explain(&model, end)?;
         project_breakdown(&model, detail, &request)
     })

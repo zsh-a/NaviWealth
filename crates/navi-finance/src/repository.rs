@@ -753,7 +753,15 @@ pub(crate) fn save_rules_in_transaction(
 
 /// Validates imported databases independently of their declared constraints.
 pub fn validate(connection: &Connection) -> Result<(), Error> {
-    transactions(connection)?;
+    validated_ledger(connection).map(|_| ())
+}
+
+/// Full integrity validation with the exact checked ledger rows returned to
+/// the caller. Opening the app must not repeatedly scan and decode postings.
+pub fn validated_ledger(
+    connection: &Connection,
+) -> Result<(Vec<Transaction>, crate::holdings::Book), Error> {
+    let entries = transactions(connection)?;
     account_purposes(connection)?;
     let has_fx: i64 = connection.query_row(
         "SELECT count(*) FROM sqlite_master WHERE type='table' AND name='finance_fx_rates'",
@@ -784,9 +792,11 @@ pub fn validate(connection: &Connection) -> Result<(), Error> {
     if has_market != 0 {
         crate::market::validate(connection).map_err(|_| Error::Invalid("market quote"))?;
     }
-    crate::holdings::store::validate(connection)
+    let book = crate::holdings::store::load(connection)
         .map_err(|_| Error::Invalid("holdings do not match the journal"))?;
-    Ok(())
+    crate::holdings::store::validate_loaded(&book, &accounts(connection)?, &entries)
+        .map_err(|_| Error::Invalid("holdings do not match the journal"))?;
+    Ok((entries, book))
 }
 
 #[cfg(test)]

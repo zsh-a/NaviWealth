@@ -12,7 +12,9 @@ use nsh_core::storage::Storage;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 
-use super::{body_metrics, clock, db, settings, weights};
+#[cfg(test)]
+use super::body_metrics;
+use super::{clock, db, settings, weights};
 use crate::domain::{meal::Day, weight};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -548,8 +550,7 @@ pub fn confirm(session_id: &str, token: &str, replace_existing: bool) -> Result<
     {
         live().set(Live::default());
     }
-    weights::load();
-    body_metrics::load();
+    weights::reflect_day(result.day);
     #[cfg(feature = "extensions")]
     if !result.already_saved
         && let Some(entry) = weights::on(result.day)

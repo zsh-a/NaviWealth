@@ -280,6 +280,7 @@ pub(super) fn missing_rate(currency: Currency) -> bool {
         .is_ok_and(|value| value.missing.contains(&currency))
 }
 
+#[derive(Clone)]
 struct CurrentInputs {
     day: Date,
     entries: Arc<Vec<Transaction>>,
@@ -290,6 +291,24 @@ struct CurrentInputs {
     archived: Arc<Vec<Account>>,
     purposes: Arc<BTreeMap<Account, AccountPurpose>>,
 }
+
+impl PartialEq for CurrentInputs {
+    fn eq(&self, other: &Self) -> bool {
+        self.day == other.day
+            && Arc::ptr_eq(&self.entries, &other.entries)
+            && Arc::ptr_eq(&self.book, &other.book)
+            && Arc::ptr_eq(&self.rates, &other.rates)
+            && Arc::ptr_eq(&self.checks, &other.checks)
+            && Arc::ptr_eq(&self.accounts, &other.accounts)
+            && Arc::ptr_eq(&self.archived, &other.archived)
+            && Arc::ptr_eq(&self.purposes, &other.purposes)
+    }
+}
+
+type CurrentCache = super::super::query_runtime::DerivedCache<
+    CurrentInputs,
+    (current::Overview, Option<PortfolioComparison>),
+>;
 
 impl CurrentInputs {
     fn capture() -> Self {
@@ -336,7 +355,7 @@ pub(super) fn current(
     )?;
     project_current(
         &data,
-        overview,
+        &overview,
         comparison,
         accounts_request,
         holdings_request,
@@ -353,19 +372,25 @@ pub(super) async fn native_current(
     debts_request: &PageRequest,
 ) -> Result<PortfolioResult, String> {
     let data = CurrentInputs::capture();
-    let entries = data.entries.clone();
-    let book = data.book.clone();
-    let rates = data.rates.clone();
-    let checks = data.checks.clone();
-    let day = data.day;
-    let (overview, comparison) =
-        nsh_core::prelude::blocking(move || prepare_current(&entries, &book, &rates, &checks, day))
-            .await
-            .map_err(|error| error.to_string())??;
+    let worker_data = data.clone();
+    let cache = nsh_core::prelude::global::<CurrentCache>().get_untracked();
+    let prepared = nsh_core::prelude::blocking(move || {
+        cache.resolve(worker_data.clone(), || {
+            prepare_current(
+                &worker_data.entries,
+                &worker_data.book,
+                &worker_data.rates,
+                &worker_data.checks,
+                worker_data.day,
+            )
+        })
+    })
+    .await
+    .map_err(|error| error.to_string())??;
     project_current(
         &data,
-        overview,
-        comparison,
+        &prepared.0,
+        prepared.1.clone(),
         accounts_request,
         holdings_request,
         debts_request,
@@ -374,7 +399,7 @@ pub(super) async fn native_current(
 
 fn project_current(
     data: &CurrentInputs,
-    overview: current::Overview,
+    overview: &current::Overview,
     comparison: Option<PortfolioComparison>,
     accounts_request: &PageRequest,
     holdings_request: &PageRequest,

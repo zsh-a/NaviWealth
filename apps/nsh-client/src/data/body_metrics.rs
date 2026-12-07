@@ -4,7 +4,7 @@
 //! evidence atomically; manually entered weights never produce estimates.
 
 use nsh_core::prelude::*;
-use rusqlite::{Connection, params};
+use rusqlite::{Connection, OptionalExtension, params};
 
 use super::{clock, db};
 use crate::domain::meal::Day;
@@ -40,6 +40,43 @@ pub fn load() {
     })
     .unwrap_or_default();
     metrics().set(Metrics(list));
+}
+
+pub(crate) async fn load_async() -> Result<(), String> {
+    let rows = db::read(|c| read_all(c).map_err(|e| e.to_string())).await?;
+    metrics().set(Metrics(rows));
+    Ok(())
+}
+
+pub(super) fn read_day(c: &Connection, day: Day) -> rusqlite::Result<Option<Metric>> {
+    let raw = c
+        .query_row(
+            "SELECT body, fetched_at_ms FROM body_metrics WHERE day=?1",
+            [day.to_string()],
+            |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?)),
+        )
+        .optional()?;
+    Ok(raw.and_then(|(body, fetched_at_ms)| {
+        let value: BodyMetrics = serde_json::from_str(&body).ok()?;
+        value.valid().then_some(Metric {
+            day,
+            metrics: value,
+            fetched_at_ms,
+        })
+    }))
+}
+
+pub(super) fn reflect_day(day: Day, metric: Option<Metric>) {
+    if untracked(|| on(day)) == metric {
+        return;
+    }
+    metrics().update(|m| {
+        m.0.retain(|kept| kept.day != day);
+        if let Some(metric) = metric {
+            let at = m.0.partition_point(|kept| kept.day < day);
+            m.0.insert(at, metric);
+        }
+    });
 }
 
 fn read_all(connection: &Connection) -> rusqlite::Result<Vec<Metric>> {

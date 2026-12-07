@@ -51,29 +51,22 @@ pub fn RecordPhoto(props: RecordPhotoProps) -> impl IntoElement {
             return None;
         }
         let name = extensions::record_photo(owner.manifest(), &scope, &record)?;
-        if crate::data::photos::uri(&name).is_none() {
-            spawn(crate::data::photos::load(vec![name.clone()]));
-        }
-        let visible = name.clone();
-        Some(when(
-            move || crate::data::photos::uri(&visible).is_some(),
-            {
-                let name = name.clone();
-                let height = props.height.get().clamp(48.0, 160.0);
-                move || {
-                    image({
-                        let name = name.clone();
-                        move || crate::data::photos::uri(&name).unwrap_or_default()
-                    })
+        let source = crate::data::photos::resource(
+            move || Some(name.clone()),
+            crate::data::photos::MediaSize::Card,
+        );
+        Some(when(move || source.with(Option::is_some), {
+            let height = props.height.get().clamp(48.0, 160.0);
+            move || {
+                image(move || source.get().unwrap_or_else(|| "".into()))
                     .test_id("extension-record-photo")
                     .w_full()
                     .h(px(height))
                     .rounded(px(12.0))
                     .object_fit(ResizeMode::Cover)
                     .label(|| crate::i18n::s().photo_label)
-                }
-            },
-        ))
+            }
+        }))
     })
 }
 

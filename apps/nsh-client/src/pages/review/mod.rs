@@ -26,7 +26,7 @@ use super::{
     today::slot_name,
 };
 use crate::{
-    data::{meals, photos},
+    data::meals,
     domain::{format, meal::MealSlot, nutrition::total},
     i18n::s,
     nav,
@@ -44,7 +44,6 @@ pub fn edit_meal_page(id: &str) -> NavPage {
         Some(meal) => Draft::editing_meal(&meal),
         None => return missing_page(|| s().edit_meal.into()),
     };
-    show_kept_photo(draft);
     page(draft)
 }
 
@@ -55,21 +54,6 @@ fn missing_page(title: impl Fn() -> SharedString + 'static) -> NavPage {
         .child(crate::ui::feedback::empty_state(Icon::Alert, || {
             s().error_transaction_missing.into()
         }))
-}
-
-/// Shows the draft's kept photo once it is loaded.
-fn show_kept_photo(draft: Draft) {
-    let Some(name) = draft.kept_photo() else {
-        return;
-    };
-    spawn(photos::load(vec![name.clone()]));
-    effect(move || {
-        if let Some(uri) = photos::uri(&name)
-            && draft.photo.with_untracked(Option::is_none)
-        {
-            draft.photo.set(Some(uri));
-        }
-    });
 }
 
 fn page(draft: Draft) -> NavPage {

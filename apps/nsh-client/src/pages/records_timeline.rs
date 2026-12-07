@@ -42,12 +42,7 @@ impl Row {
                 leading,
             } => {
                 let row = match entry {
-                    Entry::Meal(meal) => {
-                        if let Some(photo) = &meal.photo {
-                            spawn(photos::load(vec![photo.clone()]));
-                        }
-                        meal_row(meal.as_ref().clone(), *leading).into_element()
-                    }
+                    Entry::Meal(meal) => meal_row(meal.as_ref().clone(), *leading).into_element(),
                     Entry::Transaction(t) => {
                         let id = t.id.clone();
                         transaction_row(t.as_ref().clone(), *leading, move || {

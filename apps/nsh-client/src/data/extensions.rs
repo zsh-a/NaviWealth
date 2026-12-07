@@ -38,6 +38,8 @@ mod pairs;
 mod private_data;
 pub mod providers;
 mod publications;
+mod query_runtime;
+mod query_sources;
 mod services;
 pub mod store;
 mod versions;
@@ -80,6 +82,8 @@ impl Extension {
 struct Registry(Vec<Extension>);
 #[derive(Clone, Default, PartialEq)]
 struct Activity(u64);
+#[derive(Clone, Default, PartialEq)]
+struct DataActivity(u64);
 
 fn registry() -> Signal<Registry> {
     global::<Registry>()
@@ -498,10 +502,11 @@ fn append_audit(c: &rusqlite::Connection, id: &str, event: &'static str) -> rusq
     Ok(())
 }
 pub(super) fn activity_changed_dependency() {
-    global::<Activity>().with(|_| ());
+    global::<DataActivity>().with(|_| ());
 }
 fn activity_changed() {
     global::<Activity>().update(|v| v.0 += 1);
+    global::<DataActivity>().update(|v| v.0 += 1);
 }
 fn audit(id: &str, event: &'static str) {
     if with_db(|c| {
@@ -511,7 +516,9 @@ fn audit(id: &str, event: &'static str) {
     })
     .is_ok()
     {
-        activity_changed();
+        // An audit entry is not a change to any query's data. In particular,
+        // a read-only service must not invalidate its own result on completion.
+        global::<Activity>().update(|v| v.0 += 1);
     }
 }
 pub fn recent(id: &str) -> Vec<(i64, String)> {

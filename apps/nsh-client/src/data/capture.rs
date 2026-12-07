@@ -54,27 +54,34 @@ pub fn new() -> Draft {
 }
 
 pub fn load() -> Result<(), String> {
-    let list = db::with(|c| -> Result<Vec<Draft>, String> {
-        let mut query = c
-            .prepare("SELECT body FROM capture_drafts ORDER BY created_at_ms DESC")
-            .map_err(|e| e.to_string())?;
-        let rows = query
-            .query_map([], |r| r.get::<_, String>(0))
-            .map_err(|e| e.to_string())?;
-        let mut list = Vec::new();
-        for row in rows {
-            let mut draft: Draft = serde_json::from_str(&row.map_err(|e| e.to_string())?)
-                .map_err(|e| e.to_string())?;
-            if draft.status == Status::Analyzing {
-                draft.status = Status::Failed;
-            }
-            list.push(draft.migrated());
-        }
-        Ok(list)
-    })
-    .ok_or("database unavailable")??;
+    let list = db::with(read_drafts).ok_or("database unavailable")??;
     state().set(Drafts(list));
     Ok(())
+}
+
+pub(crate) async fn load_async() -> Result<(), String> {
+    let list = db::read(read_drafts).await?;
+    state().set(Drafts(list));
+    Ok(())
+}
+
+fn read_drafts(c: &rusqlite::Connection) -> Result<Vec<Draft>, String> {
+    let mut query = c
+        .prepare("SELECT body FROM capture_drafts ORDER BY created_at_ms DESC")
+        .map_err(|e| e.to_string())?;
+    let rows = query
+        .query_map([], |r| r.get::<_, String>(0))
+        .map_err(|e| e.to_string())?;
+    let mut list = Vec::new();
+    for row in rows {
+        let mut draft: Draft =
+            serde_json::from_str(&row.map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+        if draft.status == Status::Analyzing {
+            draft.status = Status::Failed;
+        }
+        list.push(draft.migrated());
+    }
+    Ok(list)
 }
 
 /// Read a narrow draft projection without copying unsent input or transcripts.
@@ -252,7 +259,6 @@ pub fn confirm_review(draft: &Draft) -> Result<CaptureUndo, String> {
     }
     let id = draft.id.as_str();
     let undo = db::with(|c| batch::commit(c, draft)).ok_or("database unavailable")??;
-    state().update(|s| s.0.retain(|d| d.id != id));
     let mut preferences = super::settings::current().ledger;
     let mut has_money = false;
     for record in &draft.records {
@@ -272,13 +278,16 @@ pub fn confirm_review(draft: &Draft) -> Result<CaptureUndo, String> {
             }
         }
     }
-    if has_money {
-        super::settings::save_ledger_defaults(preferences);
-    }
-    if let Some(budget) = undo.budget_change() {
-        super::settings::save_monthly_budget(budget);
-    }
-    refresh_records();
+    batch(|| {
+        state().update(|s| s.0.retain(|d| d.id != id));
+        if has_money {
+            super::settings::save_ledger_defaults(preferences);
+        }
+        if let Some(budget) = undo.budget_change() {
+            super::settings::save_monthly_budget(budget);
+        }
+        undo.reflect(true);
+    });
     #[cfg(feature = "extensions")]
     {
         use navi_extensions::{ConfirmedRecordKind as Kind, HoldingChange};
@@ -310,16 +319,4 @@ pub fn confirm_review(draft: &Draft) -> Result<CaptureUndo, String> {
         }
     }
     Ok(undo)
-}
-
-fn refresh_records() {
-    super::notes::load();
-    if let Err(error) = meals::load() {
-        log::error!("capture: committed meals could not refresh: {error}");
-    }
-    weights::load();
-    super::body_metrics::load();
-    if let Err(error) = finance::load() {
-        log::error!("capture: ledger refresh failed: {error}");
-    }
 }

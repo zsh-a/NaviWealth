@@ -159,7 +159,7 @@ pub fn home_page() -> NavPage {
         .status_bar(status_bar)
         .child(
             crate::ui::surface::viewport_with_field(home_field(sheets))
-                .children(Tab::ALL.map(|tab| pane(tab, tab_content(tab))))
+                .children(Tab::ALL.map(pane))
                 .child(dock::dock())
                 .child(
                     view()
@@ -388,10 +388,18 @@ fn fade_tab(tab: Tab, duration: f32) -> (Signal<bool>, AnimatedValue) {
     (visible, shown)
 }
 
-/// Crossfade only: tab navigation is a change of the reading plane, unlike
-/// pushing a detail page. Keep the departing pane mounted and inert.
-fn pane(tab: Tab, content: impl IntoElement) -> impl IntoElement {
+/// A cold pane does not create its provider, scroll tree or resources. Once
+/// visited, retain its component state (including extension-local signals
+/// and the exact scroll offset) while it is warm. Only the active provider
+/// can issue new visual queries; the SDK observes the shared navigation.
+fn pane(tab: Tab) -> impl IntoElement {
     let (visible, shown) = fade_tab(tab, TAB_FADE_MS);
+    let visited = signal(untracked(|| nav::tab() == tab));
+    effect(move || {
+        if nav::tab() == tab && !visited.get_untracked() {
+            visited.set(true);
+        }
+    });
     view()
         .test_id(pane_id(tab))
         .absolute()
@@ -406,7 +414,7 @@ fn pane(tab: Tab, content: impl IntoElement) -> impl IntoElement {
             }
         })
         .accessibility_elements_hidden(move || nav::tab() != tab)
-        .child(content)
+        .child(when(move || visited.get(), move || tab_content(tab)))
 }
 
 fn pane_id(tab: Tab) -> &'static str {

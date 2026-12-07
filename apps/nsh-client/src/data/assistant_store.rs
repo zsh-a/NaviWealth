@@ -26,14 +26,138 @@ CREATE TABLE assistant_memories (
     body TEXT NOT NULL
 );";
 
+/// Split the legacy chat body once; all active readers and writers use the
+/// normalized tables. Foreign-key deletion keeps session children atomic.
+pub const NORMALIZED_SCHEMA: &str = "
+ALTER TABLE assistant_sessions RENAME TO assistant_sessions_legacy;
+DROP INDEX assistant_sessions_updated;
+CREATE TABLE assistant_sessions (
+    id TEXT PRIMARY KEY NOT NULL,
+    updated_at_ms INTEGER NOT NULL,
+    created_at_ms INTEGER NOT NULL,
+    title TEXT NOT NULL,
+    status TEXT NOT NULL,
+    stored_bytes INTEGER NOT NULL CHECK(stored_bytes >= 0)
+);
+CREATE INDEX assistant_sessions_updated ON assistant_sessions(updated_at_ms DESC, id);
+CREATE TABLE assistant_composers (
+    session_id TEXT NOT NULL REFERENCES assistant_sessions(id) ON DELETE CASCADE,
+    body TEXT NOT NULL,
+    PRIMARY KEY(session_id)
+);
+CREATE TABLE assistant_runs (
+    session_id TEXT NOT NULL REFERENCES assistant_sessions(id) ON DELETE CASCADE,
+    body TEXT NOT NULL,
+    PRIMARY KEY(session_id)
+);
+CREATE TABLE assistant_messages (
+    session_id TEXT NOT NULL REFERENCES assistant_sessions(id) ON DELETE CASCADE,
+    position INTEGER NOT NULL CHECK(position >= 0),
+    body TEXT NOT NULL,
+    PRIMARY KEY(session_id, position)
+);
+CREATE TABLE assistant_history (
+    session_id TEXT NOT NULL REFERENCES assistant_sessions(id) ON DELETE CASCADE,
+    position INTEGER NOT NULL CHECK(position >= 0),
+    body TEXT NOT NULL,
+    PRIMARY KEY(session_id, position)
+);
+CREATE TABLE assistant_proposals (
+    session_id TEXT NOT NULL REFERENCES assistant_sessions(id) ON DELETE CASCADE,
+    position INTEGER NOT NULL CHECK(position >= 0),
+    body TEXT NOT NULL,
+    PRIMARY KEY(session_id, position)
+);
+CREATE TABLE assistant_outcomes (
+    session_id TEXT NOT NULL REFERENCES assistant_sessions(id) ON DELETE CASCADE,
+    position INTEGER NOT NULL CHECK(position >= 0),
+    body TEXT NOT NULL,
+    PRIMARY KEY(session_id, position)
+);
+CREATE TABLE assistant_record_actions (
+    session_id TEXT NOT NULL REFERENCES assistant_sessions(id) ON DELETE CASCADE,
+    position INTEGER NOT NULL CHECK(position >= 0),
+    body TEXT NOT NULL,
+    PRIMARY KEY(session_id, position)
+);
+CREATE TABLE assistant_prior_attempts (
+    session_id TEXT NOT NULL REFERENCES assistant_sessions(id) ON DELETE CASCADE,
+    message_id TEXT NOT NULL,
+    body TEXT NOT NULL,
+    PRIMARY KEY(session_id, message_id)
+);
+INSERT INTO assistant_sessions
+SELECT CASE WHEN json_type(body)='object'
+    AND json_extract(body,'$.id')=id
+    AND json_extract(body,'$.updated_at_ms')=updated_at_ms
+    AND json_type(body,'$.messages')='array'
+    AND json_type(body,'$.history')='array'
+    AND NOT EXISTS(SELECT 1 FROM json_each(body)
+      WHERE key NOT IN ('id','title','created_at_ms','updated_at_ms','messages','history',
+       'status','model_target','pending','action_outcomes','composer','attachments',
+       'editing_capture','editing_extension','record_actions','prior_attempts','context_summary'))
+    AND NOT EXISTS(SELECT 1 FROM json_each(body)
+      WHERE key IN ('pending','action_outcomes','record_actions','attachments') AND type<>'array')
+    AND NOT EXISTS(SELECT 1 FROM json_each(body)
+      WHERE key IN ('prior_attempts') AND type<>'object')
+    THEN id ELSE NULL END, updated_at_ms,
+    json_extract(body,'$.created_at_ms'),json_extract(body,'$.title'),
+    json_extract(body,'$.status'),0 FROM assistant_sessions_legacy;
+INSERT INTO assistant_composers SELECT id,json_object(
+    'text',COALESCE(json_extract(body,'$.composer'),''),
+    'attachments',json(COALESCE(json_extract(body,'$.attachments'),'[]')),
+    'editing_capture',json_extract(body,'$.editing_capture'),
+    'editing_extension',json_extract(body,'$.editing_extension'))
+FROM assistant_sessions_legacy;
+INSERT INTO assistant_runs SELECT id,json_object(
+    'model_target',json_extract(body,'$.model_target'),
+    'context_summary',json(json_extract(body,'$.context_summary')))
+FROM assistant_sessions_legacy;
+INSERT INTO assistant_messages SELECT s.id,j.key,j.value
+FROM assistant_sessions_legacy s,json_each(s.body,'$.messages') j;
+INSERT INTO assistant_history SELECT s.id,j.key,j.value
+FROM assistant_sessions_legacy s,json_each(s.body,'$.history') j;
+INSERT INTO assistant_proposals SELECT s.id,j.key,j.value
+FROM assistant_sessions_legacy s,json_each(s.body,'$.pending') j;
+INSERT INTO assistant_outcomes SELECT s.id,j.key,j.value
+FROM assistant_sessions_legacy s,json_each(s.body,'$.action_outcomes') j;
+INSERT INTO assistant_record_actions SELECT s.id,j.key,j.value
+FROM assistant_sessions_legacy s,json_each(s.body,'$.record_actions') j;
+INSERT INTO assistant_prior_attempts SELECT s.id,j.key,j.value
+FROM assistant_sessions_legacy s,json_each(s.body,'$.prior_attempts') j;
+UPDATE assistant_sessions SET stored_bytes=length(CAST(id AS BLOB))+length(CAST(title AS BLOB))
++ COALESCE((SELECT SUM(length(CAST(body AS BLOB))) FROM assistant_composers WHERE session_id=assistant_sessions.id),0)
++ COALESCE((SELECT SUM(length(CAST(body AS BLOB))) FROM assistant_runs WHERE session_id=assistant_sessions.id),0)
++ COALESCE((SELECT SUM(length(CAST(body AS BLOB))) FROM assistant_messages WHERE session_id=assistant_sessions.id),0)
++ COALESCE((SELECT SUM(length(CAST(body AS BLOB))) FROM assistant_history WHERE session_id=assistant_sessions.id),0)
++ COALESCE((SELECT SUM(length(CAST(body AS BLOB))) FROM assistant_proposals WHERE session_id=assistant_sessions.id),0)
++ COALESCE((SELECT SUM(length(CAST(body AS BLOB))) FROM assistant_outcomes WHERE session_id=assistant_sessions.id),0)
++ COALESCE((SELECT SUM(length(CAST(body AS BLOB))) FROM assistant_record_actions WHERE session_id=assistant_sessions.id),0)
++ COALESCE((SELECT SUM(length(CAST(body AS BLOB))) FROM assistant_prior_attempts WHERE session_id=assistant_sessions.id),0);
+CREATE INDEX assistant_messages_capture ON assistant_messages(json_extract(body,'$.capture_id'));
+CREATE INDEX assistant_composers_capture ON assistant_composers(json_extract(body,'$.editing_capture'));
+CREATE INDEX assistant_proposals_kind ON assistant_proposals(json_extract(body,'$.kind.kind'));
+DROP TABLE assistant_sessions_legacy;
+";
+
 pub const TABLES: &[(&str, &str)] = &[
-    ("assistant_sessions", "id, updated_at_ms, body"),
+    (
+        "assistant_sessions",
+        "id, updated_at_ms, created_at_ms, title, status, stored_bytes",
+    ),
+    ("assistant_composers", "session_id, body"),
+    ("assistant_runs", "session_id, body"),
+    ("assistant_messages", "session_id, position, body"),
+    ("assistant_history", "session_id, position, body"),
+    ("assistant_proposals", "session_id, position, body"),
+    ("assistant_outcomes", "session_id, position, body"),
+    ("assistant_record_actions", "session_id, position, body"),
+    ("assistant_prior_attempts", "session_id, message_id, body"),
     ("assistant_memories", "id, updated_at_ms, body"),
 ];
 
 const MAX_SESSION_BYTES: usize = 4 * 1024 * 1024;
-// The host currently loads the conversation list with full replay histories.
-// Bound that aggregate before materializing rows, not only each conversation.
+// Bound the stored UTF-8 payload bytes independently of which session is loaded.
 const MAX_SESSION_TOTAL_BYTES: i64 = 32 * 1024 * 1024;
 const MAX_MEMORY_BYTES: usize = 16 * 1024;
 const MAX_MESSAGES: usize = 2_000;
@@ -847,99 +971,8 @@ fn encode<T: Serialize>(value: &T, limit: usize) -> Result<String, String> {
     Ok(body)
 }
 
-fn decode_session(id: String, updated_at_ms: i64, body: String) -> Result<Session, String> {
-    if body.len() > MAX_SESSION_BYTES {
-        return Err("Assistant session is too large".into());
-    }
-    let mut session: Session =
-        serde_json::from_str(&body).map_err(|_| "Invalid assistant session")?;
-    validate_session(&session)?;
-    if session.id != id || session.updated_at_ms != updated_at_ms {
-        return Err("Inconsistent assistant session".into());
-    }
-    session.load_run_views();
-    Ok(session)
-}
-
-/// Discard obsolete NWX proposal cards without converting their package bodies.
-/// Only sessions with an obsolete pending envelope are selected. The local
-/// transcript and unsent composer stay intact; backup validation stays strict.
-pub(super) fn discard_incompatible_extension_proposals(
-    connection: &Connection,
-) -> Result<(), String> {
-    let tx = connection
-        .unchecked_transaction()
-        .map_err(|e| e.to_string())?;
-    let rows = {
-        let mut query = tx
-            .prepare(
-                "SELECT id,updated_at_ms,body FROM assistant_sessions
-                 WHERE EXISTS(
-                    SELECT 1 FROM json_each(CASE WHEN json_valid(body) THEN body ELSE '{}' END,'$.pending') AS action
-                    WHERE json_extract(CASE WHEN action.type='object' THEN action.value ELSE '{}' END,'$.kind.kind')='extension'
-                     AND json_extract(CASE WHEN action.type='object' THEN action.value ELSE '{}' END,'$.kind.proposal.package.format') IS NOT ?1
-                 ) LIMIT ?2",
-            )
-            .map_err(|e| e.to_string())?;
-        query
-            .query_map(
-                [i64::from(navi_extensions::PACKAGE_FORMAT), MAX_SESSIONS + 1],
-                |r| {
-                    Ok((
-                        r.get::<_, String>(0)?,
-                        r.get::<_, i64>(1)?,
-                        r.get::<_, String>(2)?,
-                    ))
-                },
-            )
-            .map_err(|e| e.to_string())?
-            .collect::<rusqlite::Result<Vec<_>>>()
-            .map_err(|e| e.to_string())?
-    };
-    for (id, updated, body) in rows {
-        if body.len() > MAX_SESSION_BYTES {
-            return Err("Assistant session is too large".into());
-        }
-        let mut value: Value =
-            serde_json::from_str(&body).map_err(|_| "Invalid assistant session")?;
-        let Some(pending) = value.get_mut("pending").and_then(Value::as_array_mut) else {
-            continue;
-        };
-        let mut discarded = HashSet::new();
-        pending.retain(|action| {
-            let kind = &action["kind"];
-            if kind["kind"] == "extension"
-                && kind["proposal"].get("package").is_some_and(|package| {
-                    package["format"].as_u64() != Some(u64::from(navi_extensions::PACKAGE_FORMAT))
-                })
-                && let Some(id) = action["id"].as_str()
-            {
-                discarded.insert(id.to_owned());
-                false
-            } else {
-                true
-            }
-        });
-        if discarded.is_empty() {
-            continue;
-        }
-        if value["editing_extension"]
-            .as_str()
-            .is_some_and(|id| discarded.contains(id))
-        {
-            value.as_object_mut().unwrap().remove("editing_extension");
-        }
-        let encoded = value.to_string();
-        decode_session(id.clone(), updated, encoded.clone())?;
-        tx.execute(
-            "UPDATE assistant_sessions SET body=?1 WHERE id=?2",
-            rusqlite::params![encoded, id],
-        )
-        .map_err(|e| e.to_string())?;
-        log::warn!("assistant: discarded incompatible pending extension package");
-    }
-    tx.commit().map_err(|e| e.to_string())
-}
+mod normalized;
+pub use normalized::*;
 
 fn decode_memory(id: String, updated_at_ms: i64, body: String) -> Result<Memory, String> {
     if body.len() > MAX_MEMORY_BYTES {
@@ -954,96 +987,6 @@ fn decode_memory(id: String, updated_at_ms: i64, body: String) -> Result<Memory,
 }
 
 /// Newest first. The bounded record count also protects backup validation.
-pub fn sessions(connection: &Connection) -> Result<Vec<Session>, String> {
-    let oversized: bool = connection
-        .query_row(
-            "SELECT COALESCE(SUM(length(CAST(body AS BLOB))),0)>?1 FROM assistant_sessions",
-            [MAX_SESSION_TOTAL_BYTES],
-            |row| row.get(0),
-        )
-        .map_err(|e| e.to_string())?;
-    if oversized {
-        return Err("Assistant conversation storage limit exceeded".into());
-    }
-    let mut query = connection
-        .prepare("SELECT id, updated_at_ms, body FROM assistant_sessions ORDER BY updated_at_ms DESC, id LIMIT ?1")
-        .map_err(|e| e.to_string())?;
-    let rows = query
-        .query_map([MAX_SESSIONS + 1], |row| {
-            Ok((row.get(0)?, row.get(1)?, row.get(2)?))
-        })
-        .map_err(|e| e.to_string())?;
-    let mut sessions = Vec::new();
-    for row in rows {
-        let (id, updated, body) = row.map_err(|e| e.to_string())?;
-        sessions.push(decode_session(id, updated, body)?);
-        if sessions.len() > MAX_SESSIONS as usize {
-            return Err("Too many assistant sessions".into());
-        }
-    }
-    Ok(sessions)
-}
-
-pub fn session(connection: &Connection, id: &str) -> Result<Option<Session>, String> {
-    connection
-        .query_row(
-            "SELECT id, updated_at_ms, body FROM assistant_sessions WHERE id=?1",
-            [id],
-            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
-        )
-        .optional()
-        .map_err(|e| e.to_string())?
-        .map(|(id, updated, body)| decode_session(id, updated, body))
-        .transpose()
-}
-
-pub fn create_session(connection: &Connection, session: &Session) -> Result<(), String> {
-    validate_session(session)?;
-    let body = encode(session, MAX_SESSION_BYTES)?;
-    let inserted = connection
-        .execute(
-            "INSERT INTO assistant_sessions (id,updated_at_ms,body)
-             SELECT ?1,?2,?3 WHERE (SELECT COUNT(*) FROM assistant_sessions) < ?4
-             AND COALESCE((SELECT SUM(length(CAST(body AS BLOB))) FROM assistant_sessions),0)
-                 + length(CAST(?3 AS BLOB)) <= ?5",
-            params![
-                session.id,
-                session.updated_at_ms,
-                body,
-                MAX_SESSIONS,
-                MAX_SESSION_TOTAL_BYTES
-            ],
-        )
-        .map_err(|e| e.to_string())?;
-    if inserted != 1 {
-        return Err("Delete an old conversation before creating another".into());
-    }
-    Ok(())
-}
-
-/// Update only: an old worker cannot resurrect a deleted chat or overwrite a
-/// checkpoint with an older timestamp. The host also invalidates its run token
-/// before restore or cancellation so same-millisecond updates cannot race.
-pub fn save_session(connection: &Connection, session: &Session) -> Result<(), String> {
-    validate_session(session)?;
-    let body = encode(session, MAX_SESSION_BYTES)?;
-    let updated = connection
-        .execute(
-            "UPDATE assistant_sessions SET updated_at_ms=?2, body=?3
-             WHERE id=?1 AND updated_at_ms<=?2
-             AND COALESCE((SELECT SUM(length(CAST(body AS BLOB))) FROM assistant_sessions WHERE id<>?1),0)
-                 + length(CAST(?3 AS BLOB)) <= ?4",
-            params![session.id, session.updated_at_ms, body, MAX_SESSION_TOTAL_BYTES],
-        )
-        .map_err(|e| e.to_string())?;
-    if updated != 1 {
-        return Err(
-            "Assistant session changed, was deleted, or conversation storage is full".into(),
-        );
-    }
-    Ok(())
-}
-
 fn capture_ids(session: &Session) -> HashSet<String> {
     session
         .messages
@@ -1054,7 +997,7 @@ fn capture_ids(session: &Session) -> HashSet<String> {
 }
 
 pub fn linked_capture_ids(connection: &Connection) -> Result<HashSet<String>, String> {
-    Ok(sessions(connection)?.iter().flat_map(capture_ids).collect())
+    linked_capture_ids_indexed(connection)
 }
 
 /// Used within the capture business transaction, so a receipt cannot exist
@@ -1068,45 +1011,9 @@ pub fn record_capture_outcome(
     if !valid_id(capture_id) || !valid_records(records, status != RecordStatus::Discarded) {
         return Err("Invalid capture outcome".into());
     }
-    for mut session in sessions(connection)? {
-        if !capture_ids(&session).contains(capture_id) {
-            continue;
-        }
-        let now = super::clock::now_ms().max(session.updated_at_ms);
-        if let Some(action) = session
-            .record_actions
-            .iter_mut()
-            .find(|action| action.capture_id == capture_id)
-        {
-            if action.status == status && (records.is_empty() || action.records == records) {
-                continue;
-            }
-            if action.status != RecordStatus::Saved
-                || status != RecordStatus::Undone
-                || (!records.is_empty() && action.records != records)
-            {
-                return Err("Capture already completed".into());
-            }
-            action.status = status;
-            action.saved_at_ms = now;
-        } else {
-            if status == RecordStatus::Undone
-                || (status == RecordStatus::Saved && records.is_empty())
-            {
-                return Err("Invalid capture outcome transition".into());
-            }
-            session.record_actions.push(RecordAction {
-                capture_id: capture_id.into(),
-                status,
-                records: records.to_vec(),
-                saved_at_ms: now,
-            });
-        }
-        if session.editing_capture.as_deref() == Some(capture_id) {
-            session.editing_capture = None;
-        }
-        session.updated_at_ms = now;
-        save_session(connection, &session)?;
+    let now = super::clock::now_ms();
+    for id in session_ids_for_capture(connection, capture_id)? {
+        save_record_outcome(connection, &id, capture_id, records, status, now)?;
     }
     Ok(())
 }
@@ -1250,14 +1157,7 @@ pub fn validate_conversation_drafts(connection: &Connection) -> Result<(), Strin
 
 /// All file references owned by a conversation, including unsent attachments.
 pub fn photo_names(connection: &Connection) -> Result<HashSet<String>, String> {
-    let mut names = HashSet::new();
-    for session in sessions(connection)? {
-        names.extend(session.attachments);
-        for message in session.messages {
-            names.extend(message.images);
-            names.extend(message.request_images);
-        }
-    }
+    let mut names = photo_references(connection)?;
     for draft in linked_drafts(connection)? {
         names.extend(draft.image_names());
     }
@@ -1367,39 +1267,23 @@ pub fn delete_memory(connection: &Connection, id: &str) -> Result<(), String> {
 /// Interrupted work needs an explicit next user message. Loading never
 /// re-executes a model request, tool call, or approval.
 pub fn recover(connection: &Connection) -> Result<(), String> {
-    let transaction = connection
-        .unchecked_transaction()
-        .map_err(|e| e.to_string())?;
-    for mut session in sessions(&transaction)? {
-        if session.status == Status::Running {
-            session.status = Status::Interrupted;
-            save_session(&transaction, &session)?;
-        }
-    }
-    transaction.commit().map_err(|e| e.to_string())
+    validate_inventory(connection)?;
+    recover_running(connection)
 }
 
 /// Validate a source backup completely before its rows replace live data.
 pub fn validate(connection: &Connection) -> Result<(), String> {
-    // Refuse oversized text before materializing it in Rust.
-    for (table, limit) in [
-        ("assistant_sessions", MAX_SESSION_BYTES),
-        ("assistant_memories", MAX_MEMORY_BYTES),
-    ] {
-        let oversized: bool = connection
-            .query_row(
-                &format!(
-                    "SELECT EXISTS(SELECT 1 FROM {table} WHERE length(CAST(body AS BLOB)) > ?1)"
-                ),
-                [limit as i64],
-                |row| row.get(0),
-            )
-            .map_err(|e| e.to_string())?;
-        if oversized {
-            return Err("Assistant record is too large".into());
-        }
+    let oversized: bool = connection
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM assistant_memories WHERE length(CAST(body AS BLOB)) > ?1)",
+            [MAX_MEMORY_BYTES as i64],
+            |row| row.get(0),
+        )
+        .map_err(|e| e.to_string())?;
+    if oversized {
+        return Err("Assistant memory is too large".into());
     }
-    sessions(connection)?;
+    validate_inventory(connection)?;
     memories(connection)?;
     Ok(())
 }
@@ -1430,6 +1314,108 @@ mod tests {
             action_outcomes: Vec::new(),
             ..Session::default()
         }
+    }
+
+    #[test]
+    fn legacy_session_migrates_atomically_into_split_rows() {
+        let mut connection = navi_storage::memory(&[SCHEMA]).unwrap();
+        let mut original = chat();
+        original.composer = "Unsent draft".into();
+        original.attachments = vec!["seed.jpg".into()];
+        connection
+            .execute(
+                "INSERT INTO assistant_sessions VALUES(?1,?2,?3)",
+                params![
+                    original.id,
+                    original.updated_at_ms,
+                    serde_json::to_string(&original).unwrap()
+                ],
+            )
+            .unwrap();
+        navi_storage::migrate(&mut connection, &[SCHEMA, NORMALIZED_SCHEMA]).unwrap();
+        let kept = session(&connection, &original.id).unwrap().unwrap();
+        assert_eq!(kept, original);
+        assert!(
+            connection
+                .prepare("SELECT body FROM assistant_sessions")
+                .is_err()
+        );
+        validate(&connection).unwrap();
+    }
+
+    #[test]
+    fn typing_in_a_long_chat_only_writes_the_composer_and_small_header() {
+        let connection = navi_storage::memory(&[SCHEMA, NORMALIZED_SCHEMA]).unwrap();
+        let mut original = chat();
+        original.status = Status::Idle;
+        original.messages = (0..2000)
+            .map(|n| Message {
+                id: format!("message-{n}"),
+                role: Role::User,
+                text: "retained content ".repeat(20),
+                ..Default::default()
+            })
+            .collect();
+        create_session(&connection, &original).unwrap();
+        // The write must not touch, recreate or delete any transcript,
+        // provider history, or pending proposal storage.
+        for table in [
+            "assistant_messages",
+            "assistant_history",
+            "assistant_runs",
+            "assistant_proposals",
+            "assistant_outcomes",
+            "assistant_record_actions",
+            "assistant_prior_attempts",
+        ] {
+            for action in ["INSERT", "UPDATE", "DELETE"] {
+                connection
+                    .execute_batch(&format!(
+                        "CREATE TRIGGER reject_{table}_{action} BEFORE {action} ON {table}
+                     BEGIN SELECT RAISE(ABORT,'unexpected transcript write'); END;"
+                    ))
+                    .unwrap();
+            }
+        }
+        let mut draft = Composer::from_session(&original);
+        for text in ["L", "Lu", "Lunch", "Lunch receipt"] {
+            draft.text = text.into();
+            save_composer(
+                &connection,
+                &original.id,
+                &original.title,
+                original.updated_at_ms,
+                &draft,
+            )
+            .unwrap();
+        }
+        let kept = session(&connection, &original.id).unwrap().unwrap();
+        assert_eq!(kept.messages, original.messages);
+        assert_eq!(kept.history, original.history);
+        assert_eq!(kept.composer, "Lunch receipt");
+        assert_eq!(summaries(&connection).unwrap().len(), 1);
+        validate(&connection).unwrap();
+    }
+
+    #[test]
+    fn metadata_list_does_not_hydrate_inactive_transcripts() {
+        let connection = navi_storage::memory(&[SCHEMA, NORMALIZED_SCHEMA]).unwrap();
+        let original = chat();
+        create_session(&connection, &original).unwrap();
+        let mut inactive = original.clone();
+        inactive.id = "inactive-chat".into();
+        inactive.status = Status::Idle;
+        create_session(&connection, &inactive).unwrap();
+        connection
+            .execute(
+                "UPDATE assistant_messages SET body='{}' WHERE session_id=?1",
+                [&inactive.id],
+            )
+            .unwrap();
+        assert_eq!(summaries(&connection).unwrap().len(), 2);
+        assert!(session(&connection, &original.id).unwrap().is_some());
+        assert!(session(&connection, &inactive.id).is_err());
+        assert!(validate(&connection).is_err());
     }
 
     #[test]
@@ -1487,7 +1473,7 @@ mod tests {
     fn restart_keeps_history_and_memory_without_resuming_work() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("assistant.sqlite");
-        let first = navi_storage::open(&path, &[SCHEMA]).unwrap();
+        let first = navi_storage::open(&path, &[SCHEMA, NORMALIZED_SCHEMA]).unwrap();
         let chat = chat();
         create_session(&first, &chat).unwrap();
         let fact = Memory {
@@ -1498,7 +1484,7 @@ mod tests {
         };
         save_memory(&first, &fact).unwrap();
         drop(first);
-        let second = navi_storage::open(&path, &[SCHEMA]).unwrap();
+        let second = navi_storage::open(&path, &[SCHEMA, NORMALIZED_SCHEMA]).unwrap();
         recover(&second).unwrap();
         let resumed = session(&second, &chat.id).unwrap().unwrap();
         assert_eq!(resumed.status, Status::Interrupted);
@@ -1537,7 +1523,7 @@ mod tests {
     fn context_summary_survives_restart_without_replacing_history_or_becoming_memory() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("assistant.sqlite");
-        let first = navi_storage::open(&path, &[SCHEMA]).unwrap();
+        let first = navi_storage::open(&path, &[SCHEMA, NORMALIZED_SCHEMA]).unwrap();
         let mut chat = summarized_chat();
         chat.pending.push(PendingAction {
             id: "unapproved-memory".into(),
@@ -1547,7 +1533,7 @@ mod tests {
         });
         create_session(&first, &chat).unwrap();
         drop(first);
-        let second = navi_storage::open(&path, &[SCHEMA]).unwrap();
+        let second = navi_storage::open(&path, &[SCHEMA, NORMALIZED_SCHEMA]).unwrap();
         recover(&second).unwrap();
         let kept = session(&second, &chat.id).unwrap().unwrap();
         assert_eq!(kept.status, Status::Interrupted);
@@ -1567,7 +1553,7 @@ mod tests {
 
     #[test]
     fn context_summary_validation_rejects_stale_prefix_bounds_and_malformed_bodies() {
-        let connection = navi_storage::memory(&[SCHEMA]).unwrap();
+        let connection = navi_storage::memory(&[SCHEMA, NORMALIZED_SCHEMA]).unwrap();
         let original = summarized_chat();
         create_session(&connection, &original).unwrap();
         let mut changed_prefix = original.clone();
@@ -1599,19 +1585,14 @@ mod tests {
         }
         let mut malformed = serde_json::to_value(&original).unwrap();
         malformed["context_summary"]["approved"] = serde_json::json!(true);
-        connection
-            .execute(
-                "UPDATE assistant_sessions SET body=?1",
-                [malformed.to_string()],
-            )
-            .unwrap();
+        write_fixture_unchecked(&connection, &malformed).unwrap();
         assert!(validate(&connection).is_err());
         assert!(recover(&connection).is_err());
     }
 
     #[test]
     fn older_checkpoints_and_invalid_records_are_rejected() {
-        let connection = navi_storage::memory(&[SCHEMA]).unwrap();
+        let connection = navi_storage::memory(&[SCHEMA, NORMALIZED_SCHEMA]).unwrap();
         let mut chat = chat();
         create_session(&connection, &chat).unwrap();
         chat.updated_at_ms = 1;
@@ -1619,7 +1600,7 @@ mod tests {
         assert!(save_session(&connection, &chat).is_err());
         assert_eq!(sessions(&connection).unwrap()[0].messages.len(), 1);
         connection
-            .execute("UPDATE assistant_sessions SET body='{}'", [])
+            .execute("UPDATE assistant_runs SET body='{}'", [])
             .unwrap();
         assert!(recover(&connection).is_err());
         assert!(validate(&connection).is_err());
@@ -1627,10 +1608,13 @@ mod tests {
 
     #[test]
     fn recovery_is_atomic_if_another_session_is_corrupt() {
-        let connection = navi_storage::memory(&[SCHEMA]).unwrap();
+        let connection = navi_storage::memory(&[SCHEMA, NORMALIZED_SCHEMA]).unwrap();
         create_session(&connection, &chat()).unwrap();
         connection
-            .execute("INSERT INTO assistant_sessions VALUES('bad',0,'{}')", [])
+            .execute(
+                "INSERT INTO assistant_sessions VALUES('bad',0,0,'Bad','idle',0)",
+                [],
+            )
             .unwrap();
         assert!(recover(&connection).is_err());
         assert_eq!(
@@ -1641,7 +1625,7 @@ mod tests {
 
     #[test]
     fn pending_proposals_remain_unapproved_and_invalid_shapes_are_refused() {
-        let connection = navi_storage::memory(&[SCHEMA]).unwrap();
+        let connection = navi_storage::memory(&[SCHEMA, NORMALIZED_SCHEMA]).unwrap();
         let mut session = chat();
         session.pending.push(PendingAction {
             id: "proposal-1".into(),
@@ -1663,7 +1647,7 @@ mod tests {
     #[test]
     fn extension_proposals_and_receipts_are_schema_valid_even_without_runtime() {
         use crate::domain::extension_proposal::{ExtensionDraft, ExtensionReceipt};
-        let connection = navi_storage::memory(&[SCHEMA]).unwrap();
+        let connection = navi_storage::memory(&[SCHEMA, NORMALIZED_SCHEMA]).unwrap();
         let mut original = chat();
         let package = navi_extensions::Package::parse(include_bytes!(
             "../../../../crates/navi-extensions/examples/supplement-tracker.nwx"
@@ -1702,12 +1686,7 @@ mod tests {
         let mut malformed = serde_json::to_value(&kept).unwrap();
         malformed["pending"][0]["kind"]["proposal"]["package"]["manifest"]["id"] =
             serde_json::json!("INVALID ID");
-        connection
-            .execute(
-                "UPDATE assistant_sessions SET body=?1",
-                [malformed.to_string()],
-            )
-            .unwrap();
+        write_fixture_unchecked(&connection, &malformed).unwrap();
         assert!(validate(&connection).is_err());
 
         let mut obsolete = serde_json::to_value(&kept).unwrap();
@@ -1723,12 +1702,7 @@ mod tests {
             }));
         obsolete["editing_extension"] = serde_json::json!("extension-proposal");
         obsolete["composer"] = serde_json::json!("Unsent revision text");
-        connection
-            .execute(
-                "UPDATE assistant_sessions SET body=?1",
-                [obsolete.to_string()],
-            )
-            .unwrap();
+        write_fixture_unchecked(&connection, &obsolete).unwrap();
         assert!(validate(&connection).is_err(), "backup gate is strict");
         discard_incompatible_extension_proposals(&connection).unwrap();
         let recovered = session(&connection, &kept.id).unwrap().unwrap();
@@ -1741,7 +1715,7 @@ mod tests {
 
     #[test]
     fn failed_confirmation_rolls_back_memory_and_preserves_proposal() {
-        let connection = navi_storage::memory(&[SCHEMA]).unwrap();
+        let connection = navi_storage::memory(&[SCHEMA, NORMALIZED_SCHEMA]).unwrap();
         let mut chat = chat();
         let action = PendingAction {
             id: "proposal-1".into(),
@@ -1774,7 +1748,7 @@ mod tests {
 
     #[test]
     fn completed_proposal_outcomes_survive_restart_and_cannot_also_be_pending() {
-        let connection = navi_storage::memory(&[SCHEMA]).unwrap();
+        let connection = navi_storage::memory(&[SCHEMA, NORMALIZED_SCHEMA]).unwrap();
         let mut chat = chat();
         chat.action_outcomes.push(ActionOutcome {
             proposal_id: "confirmed-1".into(),
@@ -1798,13 +1772,13 @@ mod tests {
 
     #[test]
     fn aggregate_limit_is_checked_before_loading_or_appending_history() {
-        let connection = navi_storage::memory(&[SCHEMA]).unwrap();
+        let connection = navi_storage::memory(&[SCHEMA, NORMALIZED_SCHEMA]).unwrap();
         create_session(&connection, &chat()).unwrap();
         // Size inspection happens inside SQLite, before Rust allocates or parses
         // these intentionally invalid bodies from an untrusted source database.
         connection.execute_batch(
             "WITH RECURSIVE ids(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM ids WHERE i<9)
-             INSERT INTO assistant_sessions SELECT 'oversize-'||i,0,zeroblob(4*1024*1024) FROM ids;"
+             INSERT INTO assistant_sessions SELECT 'oversize-'||i,0,0,'Large','idle',4*1024*1024 FROM ids;"
         ).unwrap();
         assert_eq!(
             sessions(&connection).unwrap_err(),
@@ -1857,7 +1831,7 @@ mod tests {
 
     #[test]
     fn unsent_content_survives_recovery_and_photo_paths_are_validated() {
-        let connection = navi_storage::memory(&[SCHEMA]).unwrap();
+        let connection = navi_storage::memory(&[SCHEMA, NORMALIZED_SCHEMA]).unwrap();
         let mut chat = chat();
         chat.composer = "Tomorrow's lunch".into();
         chat.attachments = vec!["composed.jpg".into()];
@@ -1882,6 +1856,7 @@ mod tests {
     fn capture_receipts_commit_with_business_writes_and_terminal_states_are_guarded() {
         let connection = navi_storage::memory(&[
             SCHEMA,
+            NORMALIZED_SCHEMA,
             "CREATE TABLE capture_drafts(id TEXT PRIMARY KEY,created_at_ms INTEGER,body TEXT);
              CREATE TABLE records(id TEXT PRIMARY KEY);",
         ])
@@ -1890,6 +1865,18 @@ mod tests {
         chat.messages[0].capture_id = Some("capture-1".into());
         chat.editing_capture = Some("capture-1".into());
         create_session(&connection, &chat).unwrap();
+        // Receipts and Undo must not write existing display or provider
+        // history, even within a larger business transaction.
+        for table in ["assistant_messages", "assistant_history", "assistant_runs"] {
+            for operation in ["INSERT", "UPDATE", "DELETE"] {
+                connection
+                    .execute_batch(&format!(
+                        "CREATE TRIGGER reject_{table}_{operation} BEFORE {operation} ON {table}
+                     BEGIN SELECT RAISE(ABORT,'unexpected transcript write'); END;"
+                    ))
+                    .unwrap();
+            }
+        }
         let record = Record::Note {
             day: "2026-11-28".parse().unwrap(),
             text: "Lunch".into(),
@@ -1968,6 +1955,13 @@ mod tests {
             )
             .is_err()
         );
+        for table in ["assistant_messages", "assistant_history", "assistant_runs"] {
+            for operation in ["INSERT", "UPDATE", "DELETE"] {
+                connection
+                    .execute_batch(&format!("DROP TRIGGER reject_{table}_{operation}"))
+                    .unwrap();
+            }
+        }
         delete_session(&connection, &chat.id).unwrap();
         assert_eq!(
             connection
@@ -1982,6 +1976,7 @@ mod tests {
     fn deleting_chat_removes_only_unshared_capture_drafts() {
         let connection = navi_storage::memory(&[
             SCHEMA,
+            NORMALIZED_SCHEMA,
             "CREATE TABLE capture_drafts(id TEXT PRIMARY KEY,created_at_ms INTEGER,body TEXT);",
         ])
         .unwrap();
@@ -2026,7 +2021,7 @@ mod tests {
                 answers: Vec::new(),
             },
         });
-        let connection = navi_storage::memory(&[SCHEMA]).unwrap();
+        let connection = navi_storage::memory(&[SCHEMA, NORMALIZED_SCHEMA]).unwrap();
         create_session(&connection, &chat).unwrap();
         let PendingKind::Questions { answers, .. } = &mut chat.pending[0].kind else {
             unreachable!()
@@ -2064,7 +2059,7 @@ mod tests {
         };
         assert!(valid_records(std::slice::from_ref(&incomplete), false));
         assert!(!valid_records(std::slice::from_ref(&incomplete), true));
-        let connection = navi_storage::memory(&[SCHEMA]).unwrap();
+        let connection = navi_storage::memory(&[SCHEMA, NORMALIZED_SCHEMA]).unwrap();
         let mut chat = chat();
         chat.messages[0].capture_id = Some("incomplete".into());
         create_session(&connection, &chat).unwrap();
@@ -2095,7 +2090,7 @@ mod tests {
     }
     #[test]
     fn retry_history_boundary_must_exist_in_the_saved_native_history() {
-        let connection = navi_storage::memory(&[SCHEMA]).unwrap();
+        let connection = navi_storage::memory(&[SCHEMA, NORMALIZED_SCHEMA]).unwrap();
         let mut chat = chat();
         chat.messages[0].history_start = Some(chat.history.len());
         create_session(&connection, &chat).unwrap();
@@ -2109,7 +2104,7 @@ mod tests {
     }
     #[test]
     fn applied_record_targets_are_bounded_unique_historical_references() {
-        let connection = navi_storage::memory(&[SCHEMA]).unwrap();
+        let connection = navi_storage::memory(&[SCHEMA, NORMALIZED_SCHEMA]).unwrap();
         let mut chat = chat();
         chat.messages[0].record_targets = vec!["completed-capture".into()];
         create_session(&connection, &chat).unwrap();

@@ -47,38 +47,3 @@ export class LatestRead {
     }
   }
 }
-
-/** Resolve the same exact query/revision once, even across retained pages. */
-export class QueryCache {
-  private entries = new Map<string, { revision: string; result: Promise<unknown> }>();
-  private capacity: number;
-
-  constructor(capacity = 64) {
-    this.capacity = capacity;
-  }
-
-  read<T>(key: string, revision: string, load: () => Promise<T>, force = false): Promise<T> {
-    const previous = this.entries.get(key);
-    if (!force && previous?.revision === revision) {
-      this.entries.delete(key);
-      this.entries.set(key, previous);
-      return previous.result as Promise<T>;
-    }
-    const result = load();
-    const entry = { revision, result };
-    this.entries.delete(key);
-    this.entries.set(key, entry);
-    if (this.entries.size > this.capacity) {
-      const oldest = this.entries.keys().next().value;
-      if (oldest !== undefined) {
-        this.entries.delete(oldest);
-      }
-    }
-    void result.catch(() => {
-      if (this.entries.get(key) === entry) {
-        this.entries.delete(key);
-      }
-    });
-    return result;
-  }
-}

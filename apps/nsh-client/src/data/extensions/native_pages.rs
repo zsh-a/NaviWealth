@@ -8,16 +8,13 @@ use std::{
     rc::Rc,
 };
 
-use navi_extensions::{Command, Inputs, PageTab, Permission, Query, ReviewSelection, Scope, Slot};
+use navi_extensions::{Command, Inputs, Permission, Query, ReviewSelection, Scope, Slot};
 use nsh_core::prelude::*;
 use serde_json::{Value, json};
 
-use super::{Extension, effects, providers};
+use super::{Extension, effects, providers, query_runtime, query_sources};
 use crate::{
-    data::{
-        body_metrics, capture, clock, ext_inputs, finance, garmin, history, market, meals, notes,
-        review_reading, settings, statement_import, valuation, weights,
-    },
+    data::{clock, ext_inputs},
     nav::{self, Route},
 };
 
@@ -342,13 +339,46 @@ fn private_database(
         .transpose()
 }
 
+/// Build a sharing key only after validating each caller. Independent domain
+/// queries can share equivalent scope and projection across packages; private
+/// and service results always retain the owning package identity.
+fn query_key(owner: &Extension, scope: &Scope, query: &Query, source: u64) -> String {
+    let manifest = owner.manifest();
+    let projection = match query {
+        Query::Records { .. }
+        | Query::RecordDays { .. }
+        | Query::PendingDrafts { .. }
+        | Query::Record { .. } => json!(manifest.inputs.records),
+        Query::ReviewSummary { .. }
+        | Query::ReviewReading { .. }
+        | Query::ReviewEventDetail { .. }
+        | Query::ReviewBodyDetail { .. }
+        | Query::ReviewFinanceDetail { .. } => json!(manifest.inputs.review),
+        Query::Health { .. } | Query::PrivateRows { .. } | Query::ServiceCall { .. } => {
+            json!([manifest.id, super::revision(&manifest.id), owner.granted])
+        }
+        _ => Value::Null,
+    };
+    serde_json::to_string(&(scope, query, projection, source)).expect("serializable query key")
+}
+
 async fn query_data(id: &str, scope: Scope, query: Query) -> Result<Value, String> {
+    // An imperative read can be used to recheck a displayed selection before
+    // committing it. It shares the queue but must not reuse an old snapshot.
+    execute_query(id, scope, query, None, true).await
+}
+
+async fn execute_query(
+    id: &str,
+    scope: Scope,
+    query: Query,
+    ticket: Option<query_runtime::Ticket>,
+    force: bool,
+) -> Result<Value, String> {
     let extension = visual_extension(id, &scope)?;
-    let revision = super::revision(id);
+    let lease = super::revision(id);
     let manifest = extension.manifest();
     let mut inputs = request_inputs(scope.clone());
-    // Only the health-series query needs the old passive-input projection.
-    // All other queries consume their own native domain snapshots directly.
     if matches!(query, Query::Health { .. }) {
         inputs = ext_inputs::build(manifest, &extension.granted, scope.clone());
     }
@@ -356,179 +386,95 @@ async fn query_data(id: &str, scope: Scope, query: Query) -> Result<Value, Strin
     if super::pairs::snapshot(manifest, &scope).is_none() {
         return Err("extension dependencies are unavailable".into());
     }
-    let private = if matches!(query, Query::PrivateRows { .. }) {
-        private_database(&extension)?
-    } else {
-        None
-    };
-    let result = if let Query::ServiceCall {
-        provider,
-        service,
-        version,
-        input,
-    } = query
+    let revision = query_sources::revision(query_sources::sources(&query));
+    let source = revision.get_untracked();
+    let key = query_key(&extension, &scope, &query, source);
+    let work_scope = scope.clone();
+    let result = query_runtime::read(
+        key,
+        ticket,
+        force,
+        Box::new(move || {
+            Box::pin(async move {
+                if revision.get_untracked() != source {
+                    return Err("query data changed".into());
+                }
+                let manifest = extension.manifest();
+                let private = if matches!(query, Query::PrivateRows { .. }) {
+                    if super::get(&manifest.id).as_ref() != Some(&extension) {
+                        return Err("extension changed while the query was queued".into());
+                    }
+                    private_database(&extension)?
+                } else {
+                    None
+                };
+                let result = if let Query::ServiceCall {
+                    provider,
+                    service,
+                    version,
+                    input,
+                } = query
+                {
+                    if super::get(&manifest.id).as_ref() != Some(&extension) {
+                        return Err("extension changed while the query was queued".into());
+                    }
+                    let providers = super::services::snapshot(manifest)?;
+                    let granted = super::pairs::decisions(manifest)
+                        .into_iter()
+                        .filter_map(|(dep, allowed)| allowed.then_some(dep.provider))
+                        .collect::<Vec<_>>();
+                    super::services::run(
+                        navi_extensions::ServiceCall {
+                            provider,
+                            service,
+                            version,
+                            input,
+                        },
+                        manifest,
+                        &work_scope,
+                        &providers,
+                        &granted,
+                    )
+                    .await?
+                } else {
+                    effects::native_query(&query, manifest, &inputs, private.as_ref()).await?
+                };
+                if revision.get_untracked() != source {
+                    return Err("query data changed".into());
+                }
+                Ok(result)
+            })
+        }),
+    )
+    .await?;
+    // A shared result is not a shared capability lease. Revalidate the exact
+    // consuming package, scope and dependency grant even on a cache hit.
+    let current = visual_extension(id, &scope)?;
+    if super::revision(id) != lease || super::pairs::snapshot(current.manifest(), &scope).is_none()
     {
-        let providers = super::services::snapshot(manifest)?;
-        let granted = super::pairs::decisions(manifest)
-            .into_iter()
-            .filter_map(|(dep, allowed)| allowed.then_some(dep.provider))
-            .collect::<Vec<_>>();
-        super::services::run(
-            navi_extensions::ServiceCall {
-                provider,
-                service,
-                version,
-                input,
-            },
-            manifest,
-            &scope,
-            &providers,
-            &granted,
-        )
-        .await?
-    } else {
-        effects::native_query(&query, manifest, &inputs, private.as_ref()).await?
-    };
-    // Only the page declaration/grant generation is relevant across a native
-    // await. Data updates are observed by the caller's own query accessor.
-    if super::revision(id) != revision || visual_extension(id, &scope).is_err() {
         return Err("extension changed while the query was running".into());
     }
-    Ok(result)
+    if revision.get_untracked() != source {
+        return Err("query data changed".into());
+    }
+    Ok((*result).clone())
 }
 
-fn observe_data(extension: &Extension) {
-    let granted = &extension.granted;
-    let manifest = extension.manifest();
-    let can = |permission| granted.contains(&permission);
-    let record = can(Permission::ReadRecords);
-    let today = can(Permission::ReadToday);
-    let review = can(Permission::ReadReview);
-    let portfolio = can(Permission::ReadPortfolio)
-        || can(Permission::ReadPortfolioHistory)
-        || can(Permission::ReadAssetHistory)
-        || can(Permission::ReadValuationRecords)
-        || can(Permission::ReadValuationSnapshots);
-    let health = can(Permission::ReadHealthSeries);
-    clock::today();
-    crate::i18n::s();
-    if portfolio || review || record || today || can(Permission::ReadFinance) {
-        finance::transactions_snapshot();
-    }
-    if portfolio || review || record {
-        finance::holdings_snapshot();
-    }
-    if portfolio || review {
-        finance::rates_snapshot();
-    }
-    if portfolio {
-        finance::accounts_snapshot();
-        finance::archived_accounts();
-        finance::checks_snapshot();
-        finance::purposes_snapshot();
-        market::price_provenance_revision();
-        market::rate_requests_snapshot();
-        effects::portfolio_quote_refresh();
-        valuation::revision();
-        history::revision();
-    }
-    if today || review || record || health {
-        meals::observe_changes();
-        weights::observe_changes();
-        garmin::connected();
-    }
-    if today || review || health {
-        body_metrics::observe_changes();
-        settings::goal();
-    }
-    if today || record {
-        capture::observe_changes();
-        statement_import::generation();
-    }
-    if today {
-        crate::scale::launch_action();
-    }
-    if review || record || manifest.inputs.events_days.is_some() {
-        super::events::observe_changes();
-    }
-    if review {
-        notes::observe_changes();
-    }
-    if today || review {
-        review_reading::observe_changes();
-    }
-    if manifest.private_data.is_some() || !manifest.dependencies.is_empty() {
-        global::<super::Activity>().with(|_| ());
-    }
-}
-
-thread_local! {
-    // Tokens must also differ between separately mounted readers. A cache
-    // entry left by a disposed page cannot be mistaken for its replacement.
-    static DATA_GENERATION: Cell<u64> = const { Cell::new(0) };
-}
-
-#[derive(Clone, Default)]
-struct RevisionMemos(HashMap<(String, Option<PageTab>), Memo<String>>);
-
-fn data_revision(extension: String, scope: Scope) -> Memo<String> {
-    // All feature routes of one package consume the same domain sources;
-    // route parameters remain in the actual query cache key. This keeps
-    // retained accessors bounded by package count, not record/page history.
-    let tab = match scope {
-        Scope::Tab { tab } => Some(tab),
-        _ => None,
-    };
-    let key = (extension.clone(), tab);
-    let cache = global::<RevisionMemos>();
-    if let Some(value) = cache.with_untracked(|cache| cache.0.get(&key).copied()) {
-        return value;
-    }
-    let revision = Owner::detached().run(|| {
-        let owner = computed(move || super::get(&extension));
-        let selected = computed(move || {
-            tab.and_then(|tab| providers::available(providers::ProviderKey::tab(tab)))
-        });
-        let review_facts = computed(super::reading_fact_state);
-        let event_providers = computed(|| {
-            super::installed()
-                .into_iter()
-                .filter(|owner| {
-                    !owner.manifest().record_kinds.is_empty()
-                        || owner.manifest().owner_defined_kinds
-                })
-                .collect::<Vec<_>>()
-        });
-        computed(move || {
-            selected.get();
-            if let Some(owner) = owner.get() {
-                observe_data(&owner);
-                if owner.granted.contains(&Permission::ReadReview) {
-                    review_facts.get();
-                }
-                if owner.granted.iter().any(|grant| {
-                    matches!(
-                        grant,
-                        Permission::ReadRecords | Permission::ReadReview | Permission::ReadToday
-                    )
-                }) {
-                    event_providers.get();
-                }
-            }
-            // Allocate a new token only when these tracked dependencies
-            // invalidate this memo. Other page scopes do not subscribe to
-            // this counter, so unrelated edits keep their cached results.
-            DATA_GENERATION.with(|generation| {
-                let next = generation.get().wrapping_add(1);
-                generation.set(next);
-                next.to_string()
-            })
-        })
-    });
-    cache.update(|cache| {
-        cache.0.insert(key, revision);
-    });
-    revision
+fn data_revision(extension: String, scope: Scope, sources: u32) -> Memo<String> {
+    let domain = query_sources::revision(sources);
+    computed(move || {
+        let source = domain.get();
+        let Ok(owner) = visual_extension(&extension, &scope) else {
+            return format!("unavailable:{source}");
+        };
+        let (epoch, generation) = super::revision(&extension);
+        let dependency = if owner.manifest().dependencies.is_empty() {
+            0
+        } else {
+            global::<super::DataActivity>().with(|activity| activity.0)
+        };
+        format!("{epoch}:{generation}:{source}:{dependency}")
+    })
 }
 
 #[module]
@@ -794,14 +740,69 @@ impl NativePages {
         Ok(())
     }
 
-    /// Tracked committed-data generation; subscribing is cheap regardless
-    /// of the number of ledger rows, meals, or saved observations.
+    /// Tracked committed-data generation for a custom package-wide observation.
     pub fn revision(
         extension: String,
         scope: Value,
         _cx: &mut ModuleCx,
     ) -> Result<Memo<String>, String> {
-        Ok(data_revision(extension, parse(scope)?))
+        let scope = parse(scope)?;
+        let owner = visual_extension(&extension, &scope)?;
+        Ok(data_revision(
+            extension,
+            scope,
+            query_sources::package_sources(&owner),
+        ))
+    }
+
+    /// Track just the committed dataset required by this typed request.
+    pub fn query_revision(
+        extension: String,
+        scope: Value,
+        query: Value,
+        _cx: &mut ModuleCx,
+    ) -> Result<Memo<String>, String> {
+        let scope: Scope = parse(scope)?;
+        let query: Query = parse(query)?;
+        let owner = visual_extension(&extension, &scope)?;
+        let manifest = owner.manifest();
+        let inputs = if matches!(query, Query::Health { .. }) {
+            ext_inputs::build(manifest, &owner.granted, scope.clone())
+        } else {
+            request_inputs(scope.clone())
+        };
+        query.check_context(manifest, &owner.granted, &inputs)?;
+        Ok(data_revision(
+            extension,
+            scope,
+            query_sources::sources(&query),
+        ))
+    }
+
+    /// Submit a read with a consumer-owned cancellation ticket.
+    pub async fn query_resource(
+        extension: String,
+        scope: Value,
+        query: Value,
+        ticket: String,
+        force: bool,
+    ) -> Result<Value, String> {
+        if ticket.is_empty() || ticket.len() > 128 {
+            return Err("invalid query ticket".into());
+        }
+        let lease = query_runtime::Ticket {
+            owner: extension.clone(),
+            id: ticket,
+        };
+        execute_query(&extension, parse(scope)?, parse(query)?, Some(lease), force).await
+    }
+
+    /// Cancel only this consumer; a shared running computation retains its permit.
+    pub fn cancel_query(extension: String, ticket: String, _cx: &mut ModuleCx) {
+        query_runtime::cancel(&query_runtime::Ticket {
+            owner: extension,
+            id: ticket,
+        });
     }
 
     /// The same civil day used by the native financial and health services.
@@ -867,6 +868,7 @@ impl NativePages {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::data::{finance, notes, weights};
     use navi_extensions::{PageTab, ReviewCurrency, ReviewPeriod, ReviewSelection};
     use nsh_engine::{EngineConfig, Root};
     use nsh_testing::Headless;
@@ -958,9 +960,26 @@ mod tests {
         let review = Scope::Tab {
             tab: PageTab::Review,
         };
-        let revision = data_revision("review-overview".into(), review.clone());
+        let review_query = Query::ReviewSummary { selection };
+        let review_sources = query_sources::sources(&review_query);
+        let revision = data_revision("review-overview".into(), review.clone(), review_sources);
         let before = revision.get();
-        let same_subscription = data_revision("review-overview".into(), review.clone());
+        let finance_query = Query::ReviewFinanceDetail {
+            selection,
+            kind: navi_extensions::ReviewFinanceDetailKind::SpendingCategories,
+            page: navi_extensions::PageRequest {
+                offset: 0,
+                limit: 8,
+            },
+        };
+        let finance_revision = data_revision(
+            "review-overview".into(),
+            review.clone(),
+            query_sources::sources(&finance_query),
+        );
+        let finance_before = finance_revision.get();
+        let same_subscription =
+            data_revision("review-overview".into(), review.clone(), review_sources);
         assert_eq!(
             same_subscription.get(),
             before,
@@ -969,10 +988,19 @@ mod tests {
         let assets = Scope::Tab {
             tab: PageTab::Assets,
         };
-        let assets_revision = data_revision("asset-overview".into(), assets);
+        let assets_sources = query_sources::sources(&Query::PortfolioHistory {
+            from: today.to_string(),
+            to: today.to_string(),
+        });
+        let assets_revision = data_revision("asset-overview".into(), assets, assets_sources);
         let assets_before = assets_revision.get();
         assert!(weights::set(today, 72.0));
         assert!(notes::set(today, "Selected note"));
+        assert_eq!(
+            finance_before,
+            finance_revision.get(),
+            "same package's finance query must ignore health and notes"
+        );
         assert_ne!(
             before,
             revision.get(),

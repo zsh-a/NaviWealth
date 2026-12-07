@@ -1,7 +1,7 @@
 import { NativePages } from "naviwealth/native";
 import type { Accessor } from "nsh";
 import { cleanup, effect, signal, untracked } from "nsh";
-import { LatestRead, QueryCache } from "./query-queue";
+import { LatestRead } from "./query-queue";
 
 export type PageScope = NaviExtension.Scope;
 export type PageQuery = NaviExtension.Query;
@@ -14,24 +14,20 @@ export interface NativePageProps {
   granted: NaviExtension.Permission[];
 }
 
-// Shared data cache, keyed by the exact native resource and its source revision.
-// The page's own signals and component instances live in NSH, not in this cache.
-const cache = new QueryCache();
-
-function read(
-  extension: string,
-  scope: PageScope,
-  query: PageQuery,
-  revision: string,
-  force: boolean,
-) {
-  return cache.read(
-    JSON.stringify([extension, scope, query]),
-    revision,
-    () => NativePages.query(extension, scope, query),
-    force,
-  );
+// The source subscription changes only when the request's dependency shape
+// changes. Paging, dates and search still participate in the exact result key.
+function sourceKey(scope: PageScope, query: PageQuery) {
+  const shape =
+    query.type === "records" || query.type === "record-days"
+      ? [query.type, [...query.kinds].sort()]
+      : query.type === "record"
+        ? [query.type, query.record.kind]
+        : [query.type];
+  return JSON.stringify([scope, shape]);
 }
+
+const moduleTicket = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+let nextTicket = 0;
 
 export interface QueryResource<T> {
   data: Accessor<T | undefined>;
@@ -51,7 +47,7 @@ export function useQuery<T>(
   const error = signal<string | null>(null);
   const connectionError = signal<string | null>(null);
   const retry = signal(0);
-  const source = signal<{ scopeKey: string; revision: Accessor<string> } | null>(null);
+  const source = signal<{ key: string; revision: Accessor<string> } | null>(null);
   const queue = new LatestRead();
   let disposed = false;
   let subscription = 0;
@@ -59,27 +55,41 @@ export function useQuery<T>(
   let forcedRetry = 0;
   let applied: string | undefined;
   let scheduled: string | undefined;
+  let ticket: string | undefined;
+  function cancelNative() {
+    if (ticket) {
+      void NativePages.cancelQuery(extension, ticket);
+      ticket = undefined;
+    }
+  }
   cleanup(() => {
     disposed = true;
     subscription++;
     queue.cancel();
+    cancelNative();
   });
   // Acquire the native dependency accessor once per scope; the revision is cheap
   // and subscriptions stay mounted when a page is temporarily covered.
   effect(() => {
     const current = scope();
+    const q = query();
     retry();
-    const scopeKey = JSON.stringify(current);
-    if (untracked(source)?.scopeKey === scopeKey) {
+    if (!q) {
+      subscription++;
+      source.set(null);
+      return;
+    }
+    const key = sourceKey(current, q);
+    if (untracked(source)?.key === key) {
       return;
     }
     const ticket = ++subscription;
     source.set(null);
     connectionError.set(null);
-    void NativePages.revision(extension, current).then(
+    void NativePages.queryRevision(extension, current, q).then(
       (revision) => {
         if (!disposed && ticket === subscription) {
-          source.set({ scopeKey, revision });
+          source.set({ key, revision });
         }
       },
       (problem: unknown) => {
@@ -103,8 +113,9 @@ export function useQuery<T>(
       data.set(undefined);
       error.set(null);
     }
-    if (!visible || !q || !subscribed || subscribed.scopeKey !== JSON.stringify(current)) {
+    if (!visible || !q || !subscribed || subscribed.key !== sourceKey(current, q)) {
       queue.cancel();
+      cancelNative();
       scheduled = undefined;
       loading.set(visible && !!q && !subscribed && !untracked(connectionError));
       return;
@@ -113,6 +124,7 @@ export function useQuery<T>(
     const identity = JSON.stringify([key, revision, retryCount]);
     if (identity === applied) {
       queue.cancel();
+      cancelNative();
       scheduled = undefined;
       loading.set(false);
       return;
@@ -121,13 +133,22 @@ export function useQuery<T>(
       return;
     }
     scheduled = identity;
+    cancelNative();
     error.set(null);
     loading.set(true);
     queue.submit(
       () => {
         const force = retryCount !== forcedRetry;
         forcedRetry = retryCount;
-        return read(extension, current, q, revision, force);
+        const currentTicket = `${moduleTicket}-${++nextTicket}`;
+        ticket = currentTicket;
+        return NativePages.queryResource(extension, current, q, currentTicket, force).finally(
+          () => {
+            if (ticket === currentTicket) {
+              ticket = undefined;
+            }
+          },
+        );
       },
       (value) => {
         scheduled = undefined;

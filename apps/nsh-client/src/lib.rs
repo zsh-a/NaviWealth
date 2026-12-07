@@ -151,19 +151,26 @@ fn app_content(props: AppProps, cx: Scope<AppEvent>) -> impl IntoElement {
         cx.emit(AppEvent::OpenScale)
     });
     tasks::mark_root();
-    if let Err(error) = db::open()
-        .and_then(|()| finance::load())
-        .and_then(|()| data::assistant::migrate_pending_meals())
-        .and_then(|()| capture::load())
-        .and_then(|()| data::statement_import::load())
-        .and_then(|()| data::catalog::load())
-        .and_then(|()| data::market::load())
-        .and_then(|()| meals::load())
-        .and_then(|()| favorites::load())
-        .and_then(|()| data::assistant::load())
-    {
-        log::error!("startup: local data unavailable: {error}");
-        return view()
+    settings::load();
+    set_color_scheme(settings::appearance().scheme());
+    effect(move || set_color_scheme(settings::appearance().scheme()));
+    let loaded = signal(None::<Result<(), String>>);
+    spawn(async move {
+        let result = start_data().await;
+        if let Err(error) = &result {
+            log::error!("startup: local data unavailable: {error}");
+        }
+        loaded.set(Some(result));
+    });
+    dynamic(move || match loaded.get() {
+        None => view()
+            .flex_1()
+            .bg(color::CANVAS)
+            .items_center()
+            .justify_center()
+            .child(ui::feedback::spinner(28.0, color::MUTED))
+            .into_element(),
+        Some(Err(_)) => view()
             .flex_1()
             .bg(color::CANVAS)
             .p(px(space::GUTTER))
@@ -179,39 +186,61 @@ fn app_content(props: AppProps, cx: Scope<AppEvent>) -> impl IntoElement {
                     .typo(Type::Body)
                     .text_color(color::BODY),
             )
-            .into_element();
-    }
-    notes::load();
-    weights::load();
-    body_metrics::load();
+            .into_element(),
+        Some(Ok(())) => untracked(|| ready_content(native_slots)),
+    })
+    .into_element()
+}
+
+/// Open and validate the local snapshot before exposing actionable UI. Heavy
+/// reads execute off the engine; only committed mirrors are published here.
+async fn start_data() -> Result<(), String> {
+    let seed = data_dir().map(|dir| dir.join("catalog-seed.ndjson"));
+    let (ledger, catalog) = db::initialize(move |c| {
+        let ledger = finance::read_ledger(c)?;
+        let seed = seed.and_then(|path| std::fs::read_to_string(path).ok());
+        let catalog = data::catalog::read_catalog(c, seed)?;
+        Ok((ledger, catalog))
+    })
+    .await?;
+    finance::publish_loaded(ledger);
+    data::catalog::publish_loaded(catalog);
+    data::assistant::migrate_pending_meals()?;
+    capture::load_async().await?;
+    data::statement_import::load_async().await?;
+    data::market::load_async().await?;
+    meals::load_async().await?;
+    favorites::load_async().await?;
+    data::assistant::load_async().await?;
+    notes::load_async().await?;
+    weights::load_async().await?;
+    body_metrics::load_async().await?;
+    garmin::load_async().await?;
     updates::load();
-    garmin::load();
     backup::load();
     #[cfg(feature = "extensions")]
     data::extensions::load();
-    // At start, and as soon as a key is connected. The memo re-runs the
-    // effect only when that changes, not on every sync state change (which
-    // would cancel the pull it started).
+    Ok(())
+}
+
+fn ready_content(native_slots: native_slots::NativeSlots) -> AnyElement {
+    // One foreground trigger per service. Linking a device or configuring
+    // backup no longer competes with a duplicate initial lifecycle request.
     let linked = computed(garmin::connected);
     effect(move || {
-        if linked.get() {
+        if linked.get() && lifecycle() == nsh_core::platform::Lifecycle::Active {
+            garmin::resume();
             tasks::spawn_app(garmin::refresh(false));
         }
     });
-    // The day's backup, at start and once backups are set up.
     let backing_up = computed(backup::configured);
     effect(move || {
-        if backing_up.get() {
-            spawn(async {
+        if backing_up.get() && lifecycle() == nsh_core::platform::Lifecycle::Active {
+            tasks::spawn_app(async {
                 let _ = backup::backup_now(false).await;
             });
         }
     });
-    settings::load();
-    // The appearance override, applied before the first frame and on every
-    // change; 跟随系统 hands the decision back to the device.
-    set_color_scheme(settings::appearance().scheme());
-    effect(move || set_color_scheme(settings::appearance().scheme()));
     data::incoming::listen();
     data::keyboard::track();
     photos::sweep_orphans();
@@ -223,11 +252,6 @@ fn app_content(props: AppProps, cx: Scope<AppEvent>) -> impl IntoElement {
     effect(move || {
         if lifecycle() == nsh_core::platform::Lifecycle::Active {
             untracked(clock::tick);
-            garmin::resume();
-            tasks::spawn_app(garmin::refresh(false));
-            tasks::spawn_app(async {
-                let _ = backup::backup_now(false).await;
-            });
         }
     });
     effect(|| {

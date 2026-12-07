@@ -103,6 +103,15 @@ pub fn validate(c: &Connection) -> Result<(), Error> {
     let book = load(c)?;
     let accounts = repository::accounts(c)?;
     let entries = repository::transactions(c)?;
+    validate_loaded(&book, &accounts, &entries)
+}
+
+/// Validate the already read ledger without decoding all postings again.
+pub(crate) fn validate_loaded(
+    book: &Book,
+    accounts: &[Account],
+    entries: &[crate::journal::Transaction],
+) -> Result<(), Error> {
     book.validate_values()?;
     if accounts
         .iter()
@@ -123,7 +132,7 @@ pub fn validate(c: &Connection) -> Result<(), Error> {
             return Err(Error::Cash);
         }
     }
-    for entry in &entries {
+    for entry in entries {
         if matches!(entry.source, Source::Investment { .. }) {
             if !generated.contains(entry) {
                 return Err(Error::Invalid);

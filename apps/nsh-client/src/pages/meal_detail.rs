@@ -73,9 +73,6 @@ pub(crate) fn host() -> impl IntoElement {
 
 fn body(meal: Meal, close: impl Fn() + Copy + 'static, active: Signal<Active>) -> impl IntoElement {
     let photo = meal.photo.clone();
-    if let Some(name) = &photo {
-        spawn(photos::load(vec![name.clone()]));
-    }
     let id = meal.id.clone();
     let liked = stored(id.clone());
     let total = meal.total();
@@ -108,18 +105,15 @@ fn body(meal: Meal, close: impl Fn() + Copy + 'static, active: Signal<Active>) -
     view()
         .gap_3()
         .child(photo.map(|name| {
-            let visible = name.clone();
-            when(move || photos::uri(&visible).is_some(), {
+            let source = photos::resource(move || Some(name.clone()), photos::MediaSize::Detail);
+            when(move || source.with(Option::is_some), {
                 move || {
-                    image({
-                        let name = name.clone();
-                        move || photos::uri(&name).unwrap_or_default()
-                    })
-                    .h(px(156.0))
-                    .w_full()
-                    .rounded(px(18.0))
-                    .object_fit(ResizeMode::Cover)
-                    .label(|| s().photo_label)
+                    image(move || source.get().unwrap_or_else(|| "".into()))
+                        .h(px(156.0))
+                        .w_full()
+                        .rounded(px(18.0))
+                        .object_fit(ResizeMode::Cover)
+                        .label(|| s().photo_label)
                 }
             })
         }))

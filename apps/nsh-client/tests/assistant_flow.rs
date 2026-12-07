@@ -313,11 +313,7 @@ fn legacy_text_proposal_still_opens_as_an_unsent_draft_after_upgrade() -> Result
     let legacy = json!({"id":"legacy-chat","title":"Lunch","created_at_ms":1,"updated_at_ms":2,
         "messages":[],"history":[],"status":"idle",
         "pending":[{"id":"legacy-proposal","kind":{"kind":"capture","text":"Lunch cost 20 CNY, paid in cash."}}]});
-    db.execute(
-        "INSERT INTO assistant_sessions(id,updated_at_ms,body) VALUES('legacy-chat',2,?1)",
-        [legacy.to_string()],
-    )
-    .unwrap();
+    common::provider::write_assistant_record(&db, &legacy);
     let (mut app, _) = start_in(
         Some(dir.path()),
         storage.entries().into_iter().collect(),
@@ -525,11 +521,7 @@ fn seed_long_history(dir: &Path) -> Vec<Value> {
     session["history"] = json!(history);
     session["context_summary"] = Value::Null;
     let db = rusqlite::Connection::open(database_in(dir)).unwrap();
-    db.execute(
-        "UPDATE assistant_sessions SET body=?1 WHERE id=?2",
-        rusqlite::params![session.to_string(), session["id"].as_str().unwrap()],
-    )
-    .unwrap();
+    common::provider::write_assistant_record(&db, &session);
     history
 }
 

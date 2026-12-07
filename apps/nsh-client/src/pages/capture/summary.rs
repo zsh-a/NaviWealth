@@ -552,13 +552,17 @@ fn record_view(
                 )
                 .child(source_image.number().and_then(|number| {
                     let photo = batch.meal_photo(*source_image).ok()??;
+                    let image_source = crate::data::photos::resource(
+                        move || Some(photo.clone()),
+                        crate::data::photos::MediaSize::Thumbnail,
+                    );
                     Some(
                         view()
                             .flex_row()
                             .gap_2()
                             .items_center()
                             .child(
-                                image(move || crate::data::photos::uri(&photo).unwrap_or_default())
+                                image(move || image_source.get().unwrap_or_else(|| "".into()))
                                     .size(px(40.0))
                                     .object_fit(ResizeMode::Cover)
                                     .rounded(px(crate::ui::radius::BADGE)),

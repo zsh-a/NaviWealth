@@ -306,14 +306,23 @@ fn finish(result: Result<(), Failure>) -> Result<(), Failure> {
 
 /// Both ordinary export paths validate the same captured package bytes before
 /// encryption. The private safety copy has a separate raw snapshot path.
-pub(super) fn export_snapshot() -> Result<Vec<u8>, Failure> {
-    db::export_snapshot().map_err(|error| match error {
-        db::SnapshotError::IncompatibleExtensions => Failure::IncompatibleExtensions,
-        db::SnapshotError::Storage(error) => {
-            log::error!("backup: no snapshot: {error}");
-            Failure::Storage
-        }
-    })
+pub(super) async fn export_snapshot(include_photos: bool) -> Result<Bundle, Failure> {
+    let (database, names) =
+        db::export_snapshot(include_photos)
+            .await
+            .map_err(|error| match error {
+                db::SnapshotError::IncompatibleExtensions => Failure::IncompatibleExtensions,
+                db::SnapshotError::Storage(error) => {
+                    log::error!("backup: no snapshot: {error}");
+                    Failure::Storage
+                }
+            })?;
+    let photos = if include_photos {
+        photos::read_for_backup(names).await
+    } else {
+        Vec::new()
+    };
+    Ok(Bundle { database, photos })
 }
 
 /// Backs up when configured: always when `force`, else once a day.
@@ -330,15 +339,9 @@ pub async fn backup_now(force: bool) -> Result<(), Failure> {
     let (folder, passphrase) = begin()?;
     state().update(|s| s.status = Status::Running);
     let result = async {
-        let database = export_snapshot()?;
-        let photos = if force {
-            photos::read_for_backup().await
-        } else {
-            Vec::new()
-        };
-        let with_photos = !photos.is_empty();
+        let bundle = export_snapshot(force).await?;
+        let with_photos = !bundle.photos.is_empty();
         let now = clock::now_ms();
-        let bundle = Bundle { database, photos };
         let sealed = background(async move { backup::seal(&bundle, &passphrase, db::SCHEMA, now) })
             .await
             .map_err(|_| Failure::Storage)??;
@@ -412,16 +415,21 @@ pub(super) async fn open_preview(file: Vec<u8>, passphrase: String) -> Result<Pr
     // replacement on a disposable copy.
     let revision = revision()?;
     let current = db::current_contents().ok_or(Failure::Storage)?;
-    let backup = db::inspect(&bundle.database).map_err(|error| match error {
-        db::RestoreError::Newer => Failure::Newer,
-        db::RestoreError::Unreadable => Failure::NotABackup,
-        db::RestoreError::Storage => Failure::Storage,
-    })?;
+    let (database, backup) = db::inspect(bundle.database)
+        .await
+        .map_err(|error| match error {
+            db::RestoreError::Newer => Failure::Newer,
+            db::RestoreError::Unreadable => Failure::NotABackup,
+            db::RestoreError::Storage => Failure::Storage,
+        })?;
     check_revision(revision)?;
     Ok(Preview {
         backup,
         current,
-        bundle: std::rc::Rc::new(bundle),
+        bundle: std::rc::Rc::new(Bundle {
+            database,
+            photos: bundle.photos,
+        }),
         revision,
         passphrase,
     })
@@ -476,12 +484,12 @@ async fn apply(bundle: Bundle, expected: (u64, i64)) -> Result<(), Failure> {
             Failure::Storage
         })?;
     check_revision(expected)?;
+    let prepared = db::prepare_replace(bundle.database, photos.restored().clone())
+        .await
+        .map_err(restore_failure)?;
+    check_revision(expected)?;
     super::assistant::stop_for_restore();
-    db::replace_with(&bundle.database, photos.restored()).map_err(|error| match error {
-        db::RestoreError::Newer => Failure::Newer,
-        db::RestoreError::Unreadable => Failure::NotABackup,
-        db::RestoreError::Storage => Failure::Storage,
-    })?;
+    db::replace_prepared(prepared).map_err(restore_failure)?;
     #[cfg(feature = "extensions")]
     super::extensions::suspend_for_restore();
     photos.commit();
@@ -507,4 +515,12 @@ async fn apply(bundle: Bundle, expected: (u64, i64)) -> Result<(), Failure> {
         persist(&s.kept);
     });
     Ok(())
+}
+
+fn restore_failure(error: db::RestoreError) -> Failure {
+    match error {
+        db::RestoreError::Newer => Failure::Newer,
+        db::RestoreError::Unreadable => Failure::NotABackup,
+        db::RestoreError::Storage => Failure::Storage,
+    }
 }

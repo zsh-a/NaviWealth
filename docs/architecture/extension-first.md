@@ -48,10 +48,11 @@ the Rust shell owns native confirmation, system surfaces and recovery.
 [`NativePages`](../../apps/nsh-client/src/data/extensions/native_pages.rs)
 provides reactive scoped observations, preferences, typed queries, commands,
 and consent-mediated model, file and source requests. One navigation
-subscription drives all retained tab and feature slots. Query hooks observe
-source revisions and cache bounded results. They keep one running read and
-only its latest pending replacement per resource, dropping superseded results
-and avoiding reloads when an unchanged page becomes active again.
+subscription drives the lazily mounted, retained tab and feature slots.
+Query hooks observe request-specific source revisions. The app-wide native
+query runtime owns bounded caching, concurrency, single-flight reads and
+consumer cancellation; an unchanged page becomes active without reloading its
+data. See the [local data runtime](data-runtime.md).
 
 Non-visual functions share the same installed module linker: `readFacts`,
 `readSuggestions`, `assistantTool`, `onImportCommitted`, `onForegroundEvent`,
@@ -233,10 +234,11 @@ filtering, sorting, aggregation or valuation on a background worker, and
 return bounded projections to the UI. Complete counts, daily totals and
 adjacent recorded dates are independent of the displayed page size. The
 native host validates package and grant freshness before returning an
-asynchronous result. Query resources deduplicate exact scope, request and
-source revision; changes while a read runs replace its pending successor.
-Already-dispatched work may finish, but cannot overwrite a newer selection
-or a disposed page. Search input is debounced before it changes the query.
+asynchronous result. Query resources deduplicate equivalent authorized
+projections, exact scope, request and source revision at the host. Private
+requests retain their package identity. New selections cancel the previous
+consumer ticket; a shared in-flight computation retains its worker permit
+until completion. Search input is debounced before it changes the query.
 
 Current API 3 on-demand queries include `spending`, grouped paginated
 `portfolio`, `portfolio-allocation`, `portfolio-history`, date-bounded `health`, and cross-domain `records`/`record`,

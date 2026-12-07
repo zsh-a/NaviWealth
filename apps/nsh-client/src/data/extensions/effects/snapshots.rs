@@ -1,7 +1,9 @@
 //! Read-only projections of captured valuation inputs. Later ledger, price
 //! and FX changes are deliberately absent from this capability.
 use super::portfolio::{page, period_window, sample_indices};
-use crate::data::{clock, valuation as observations};
+use crate::data::clock;
+#[cfg(test)]
+use crate::data::valuation as observations;
 use jiff::civil::Date;
 use navi_extensions::{
     HoldingPeriod, Page, PageRequest, SnapshotBalance, SnapshotDetailResult, SnapshotGap,
@@ -49,11 +51,30 @@ pub(super) fn history(
     request: &PageRequest,
     gaps_request: &PageRequest,
 ) -> Result<SnapshotHistoryResult, String> {
+    crate::data::db::with(|c| history_for(c, clock::today().0, period, request, gaps_request))
+        .ok_or("database unavailable")?
+}
+
+pub(super) async fn native_history(
+    period: HoldingPeriod,
+    request: PageRequest,
+    gaps: PageRequest,
+) -> Result<SnapshotHistoryResult, String> {
+    let day = clock::today().0;
+    crate::data::db::read(move |c| history_for(c, day, period, &request, &gaps)).await
+}
+
+fn history_for(
+    c: &rusqlite::Connection,
+    day: Date,
+    period: HoldingPeriod,
+    request: &PageRequest,
+    gaps_request: &PageRequest,
+) -> Result<SnapshotHistoryResult, String> {
     request.check()?;
     gaps_request.check()?;
-    let day = clock::today().0;
     let window = period_window(period);
-    let (from, daily, records, gaps) = observations::read(|c| {
+    let (from, daily, records, gaps) = (|| -> Result<_, valuation::Error> {
         let first = valuation::earliest_recorded_day(c, day)?.unwrap_or(day);
         let from = window.start(day, first);
         Ok((
@@ -68,7 +89,8 @@ pub(super) fn history(
                 u32::from(gaps_request.limit),
             )?,
         ))
-    })?;
+    })()
+    .map_err(|error| error.to_string())?;
     let complete: Vec<_> = daily
         .iter()
         .filter_map(|&(day, value)| value.map(|value| (day, value)))
@@ -107,14 +129,34 @@ pub(super) fn detail(
     balances: &PageRequest,
     holdings: &PageRequest,
 ) -> Result<SnapshotDetailResult, String> {
+    crate::data::db::with(|c| detail_for(c, clock::today().0, id, balances, holdings))
+        .ok_or("database unavailable")?
+}
+
+pub(super) async fn native_detail(
+    id: String,
+    balances: PageRequest,
+    holdings: PageRequest,
+) -> Result<SnapshotDetailResult, String> {
+    let day = clock::today().0;
+    crate::data::db::read(move |c| detail_for(c, day, &id, &balances, &holdings)).await
+}
+
+fn detail_for(
+    c: &rusqlite::Connection,
+    today: Date,
+    id: &str,
+    balances: &PageRequest,
+    holdings: &PageRequest,
+) -> Result<SnapshotDetailResult, String> {
     balances.check()?;
     holdings.check()?;
     let key = id.parse::<i64>().map_err(|_| "Invalid snapshot id.")?;
     if key <= 0 || key.to_string() != id {
         return Err("Invalid snapshot id.".into());
     }
-    let record = observations::read(|c| valuation::detail(c, key))?;
-    if record.body.day > clock::today().0 {
+    let record = valuation::detail(c, key).map_err(|error| error.to_string())?;
+    if record.body.day > today {
         return Err("This snapshot is outside the current date.".into());
     }
     let summary = summary(record.summary());

@@ -174,7 +174,7 @@ fn composer_survives_back_restart_and_new_conversation_keeps_old_draft() -> Resu
     assert_eq!(app.screen().input_text("label:Message")?, Some(""));
     let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
     let drafts: Vec<String> = db
-        .prepare("SELECT body FROM assistant_sessions")
+        .prepare("SELECT body FROM assistant_composers")
         .unwrap()
         .query_map([], |row| row.get(0))
         .unwrap()

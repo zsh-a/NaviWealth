@@ -47,7 +47,7 @@ fn header(draft: Draft, scroll: AnimatedValue, height: f32) -> impl IntoElement 
                     when(
                         move || uri().is_some(),
                         move || {
-                            image(move || uri().unwrap_or_default())
+                            image(move || uri().unwrap_or_else(|| "".into()))
                                 .object_fit(ResizeMode::Cover)
                                 .absolute()
                                 .inset_0()

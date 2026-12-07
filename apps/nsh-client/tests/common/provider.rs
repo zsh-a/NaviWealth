@@ -336,8 +336,111 @@ fn sse(reply: Reply) -> String {
     )
 }
 
+/// Inspect the normalized durable store independently of the application's
+/// in-memory projections. Flow assertions still use one logical chat value.
+pub fn assistant_records(connection: &rusqlite::Connection) -> Vec<Value> {
+    let mut query=connection.prepare("SELECT id,title,created_at_ms,updated_at_ms,status FROM assistant_sessions ORDER BY id").unwrap();
+    query.query_map([], |row| {
+        let id: String=row.get(0)?;
+        let mut session=json!({"id":id,"title":row.get::<_,String>(1)?,
+            "created_at_ms":row.get::<_,i64>(2)?,"updated_at_ms":row.get::<_,i64>(3)?,"status":row.get::<_,String>(4)?});
+        let single=|table:&str|->rusqlite::Result<Value>{
+            let text:String=connection.query_row(&format!("SELECT body FROM {table} WHERE session_id=?1"),[&id],|r|r.get(0))?;
+            Ok(serde_json::from_str(&text).unwrap())
+        };
+        let draft=single("assistant_composers")?;
+        let run=single("assistant_runs")?;
+        session["composer"]=draft["text"].clone();
+        for field in ["attachments","editing_capture","editing_extension"] {
+            session[field]=draft[field].clone();
+        }
+        for field in ["model_target","context_summary"] {
+            session[field]=run[field].clone();
+        }
+        for &(table,field) in CHAT_ROW_FIELDS {
+            let mut q=connection.prepare(&format!("SELECT body FROM {table} WHERE session_id=?1 ORDER BY position"))?;
+            session[field]=Value::Array(q.query_map([&id],|r|r.get::<_,String>(0))?.map(|body|body.map(|body|serde_json::from_str(&body).unwrap())).collect::<rusqlite::Result<_>>()?);
+        }
+        let mut q=connection.prepare("SELECT message_id,body FROM assistant_prior_attempts WHERE session_id=?1")?;
+        let prior=q.query_map([&id],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?)))?
+            .map(|row|row.map(|(key,body)|(key,serde_json::from_str(&body).unwrap())))
+            .collect::<rusqlite::Result<serde_json::Map<String,Value>>>()?;
+        if !prior.is_empty(){session["prior_attempts"]=Value::Object(prior);}
+        Ok(session)
+    }).unwrap().collect::<rusqlite::Result<_>>().unwrap()
+}
+
+const CHAT_ROW_FIELDS: &[(&str, &str)] = &[
+    ("assistant_messages", "messages"),
+    ("assistant_history", "history"),
+    ("assistant_proposals", "pending"),
+    ("assistant_outcomes", "action_outcomes"),
+    ("assistant_record_actions", "record_actions"),
+];
+
+/// Seed or reshape a chat from a fixture while the app is stopped. The
+/// fixtures exercise the actual split storage tables, not a compatibility view.
+pub fn write_assistant_record(connection: &rusqlite::Connection, value: &Value) {
+    use rusqlite::params;
+    let id = value["id"].as_str().unwrap();
+    let title = value["title"].as_str().unwrap();
+    let tx = connection.unchecked_transaction().unwrap();
+    tx.execute("INSERT INTO assistant_sessions VALUES(?1,?2,?3,?4,?5,0)
+        ON CONFLICT(id) DO UPDATE SET updated_at_ms=excluded.updated_at_ms,created_at_ms=excluded.created_at_ms,title=excluded.title,status=excluded.status",
+        params![id,value["updated_at_ms"].as_i64().unwrap(),value["created_at_ms"].as_i64().unwrap(),title,value["status"].as_str().unwrap()]).unwrap();
+    let draft = json!({"text":value["composer"].as_str().unwrap_or_default(),"attachments":value["attachments"].as_array().cloned().unwrap_or_default(),"editing_capture":value["editing_capture"],"editing_extension":value["editing_extension"]});
+    let run =
+        json!({"model_target":value["model_target"],"context_summary":value["context_summary"]});
+    let mut bytes = id.len() + title.len();
+    for (table, body) in [("assistant_composers", draft), ("assistant_runs", run)] {
+        let body = body.to_string();
+        bytes += body.len();
+        tx.execute(&format!("INSERT INTO {table} VALUES(?1,?2) ON CONFLICT(session_id) DO UPDATE SET body=excluded.body"),params![id,body]).unwrap();
+    }
+    for &(table, field) in CHAT_ROW_FIELDS {
+        tx.execute(&format!("DELETE FROM {table} WHERE session_id=?1"), [id])
+            .unwrap();
+        if let Some(rows) = value[field].as_array() {
+            for (i, row) in rows.iter().enumerate() {
+                let body = row.to_string();
+                bytes += body.len();
+                tx.execute(
+                    &format!("INSERT INTO {table} VALUES(?1,?2,?3)"),
+                    params![id, i as i64, body],
+                )
+                .unwrap();
+            }
+        }
+    }
+    tx.execute(
+        "DELETE FROM assistant_prior_attempts WHERE session_id=?1",
+        [id],
+    )
+    .unwrap();
+    if let Some(prior) = value["prior_attempts"].as_object() {
+        for (key, value) in prior {
+            let body = value.to_string();
+            bytes += body.len();
+            tx.execute(
+                "INSERT INTO assistant_prior_attempts VALUES(?1,?2,?3)",
+                params![id, key, body],
+            )
+            .unwrap();
+        }
+    }
+    tx.execute(
+        "UPDATE assistant_sessions SET stored_bytes=?2 WHERE id=?1",
+        params![id, bytes as i64],
+    )
+    .unwrap();
+    tx.commit().unwrap();
+}
+
 pub fn records(dir: &Path, table: &str) -> Vec<Value> {
     let connection = rusqlite::Connection::open(database_in(dir)).unwrap();
+    if table == "assistant_sessions" {
+        return assistant_records(&connection);
+    }
     let mut query = connection
         .prepare(&format!("SELECT body FROM {table} ORDER BY id"))
         .unwrap();

@@ -8,6 +8,7 @@
 //! records how many have run, and each runs in its own transaction.
 
 use std::{
+    collections::HashSet,
     fs::{self, File, OpenOptions},
     io,
     path::{Path, PathBuf},
@@ -218,10 +219,12 @@ const MIGRATIONS: &[&str] = &[
     "SELECT 1;",
     // 55: strict format-1 extension package bodies and proposal contracts.
     "SELECT 1;",
+    // 56: normalized conversation rows, independent composer and execution state.
+    super::assistant_store::NORMALIZED_SCHEMA,
 ];
 
 #[derive(Clone, Default)]
-struct Db(Option<Rc<Connection>>);
+struct Db(Option<Rc<Connection>>, Option<PathBuf>);
 
 impl PartialEq for Db {
     fn eq(&self, other: &Self) -> bool {
@@ -237,15 +240,23 @@ fn db() -> Signal<Db> {
     global::<Db>()
 }
 
-/// Opens the database once per app; the root calls it before loading.
+/// Synchronous opening for small in-memory probes and unit fixtures.
+#[cfg(test)]
 pub fn open() -> Result<(), String> {
     if db().with_untracked(|db| db.0.is_some()) {
         return Ok(());
     }
-    let connection = match data_dir() {
+    let dir = data_dir();
+    let connection = prepare(dir.as_deref())?;
+    publish_connection(connection, dir.as_deref());
+    Ok(())
+}
+
+fn prepare(dir: Option<&Path>) -> Result<Connection, String> {
+    let connection = match dir {
         Some(dir) => {
-            sweep_scratch(&dir);
-            open_file(&dir)
+            sweep_scratch(dir);
+            open_file(dir)
         }
         None => navi_storage::memory(MIGRATIONS),
     }
@@ -255,8 +266,77 @@ pub fn open() -> Result<(), String> {
     })?;
     bundled_defaults::upgrade(&connection).map_err(|error| error.to_string())?;
     super::assistant_store::discard_incompatible_extension_proposals(&connection)?;
-    db().set(Db(Some(Rc::new(connection))));
-    Ok(())
+    Ok(connection)
+}
+
+fn publish_connection(connection: Connection, dir: Option<&Path>) {
+    db().set(Db(Some(Rc::new(connection)), dir.map(|dir| dir.join(FILE))));
+}
+
+/// Open, migrate and validate the initial snapshot on a worker, before the
+/// engine ever observes the connection. The single primary connection then
+/// moves to the owner thread for explicit confirmation transactions.
+pub(crate) async fn initialize<T: Send + 'static>(
+    load: impl FnOnce(&Connection) -> Result<T, String> + Send + 'static,
+) -> Result<T, String> {
+    if db().with_untracked(|db| db.0.is_some()) {
+        return with(load).ok_or("database unavailable")?;
+    }
+    let dir = data_dir();
+    let worker_dir = dir.clone();
+    let (connection, snapshot) = blocking(move || {
+        let connection = prepare(worker_dir.as_deref())?;
+        let snapshot = load(&connection)?;
+        Ok::<_, String>((connection, snapshot))
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+    publish_connection(connection, dir.as_deref());
+    Ok(snapshot)
+}
+
+/// A heavy read runs independently of the primary writer under SQLite WAL.
+/// The worker has no application signals, and the connection cannot mutate
+/// the live database. In-memory headless probes have no separate disk file.
+async fn read_task<T: Send + 'static>(
+    job: impl FnOnce(&Connection) -> T + Send + 'static,
+) -> Result<T, String> {
+    let (open, path) = db().with_untracked(|db| (db.0.is_some(), db.1.clone()));
+    if !open {
+        return Err("database unavailable".into());
+    }
+    match path {
+        None => with(job).ok_or("database unavailable".into()),
+        Some(path) => blocking(move || {
+            let c = Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
+                .map_err(|e| e.to_string())?;
+            c.busy_timeout(std::time::Duration::from_secs(5))
+                .map_err(|e| e.to_string())?;
+            Ok(job(&c))
+        })
+        .await
+        .map_err(|e| e.to_string())?,
+    }
+}
+
+pub(super) async fn read<T: Send + 'static>(
+    job: impl FnOnce(&Connection) -> Result<T, String> + Send + 'static,
+) -> Result<T, String> {
+    read_task(move |c| consistent_read(c, job)).await?
+}
+
+fn consistent_read<T>(
+    connection: &Connection,
+    job: impl FnOnce(&Connection) -> Result<T, String>,
+) -> Result<T, String> {
+    // Hold the first observed WAL revision across every SELECT in the job.
+    // VACUUM-based exports deliberately use read_task directly instead.
+    let transaction = connection
+        .unchecked_transaction()
+        .map_err(|e| e.to_string())?;
+    let result = job(&transaction)?;
+    transaction.commit().map_err(|e| e.to_string())?;
+    Ok(result)
 }
 
 fn open_file(dir: &Path) -> Result<Connection, navi_storage::Error> {
@@ -389,9 +469,8 @@ impl Drop for Scratch {
     }
 }
 
-fn scratch(name: &str) -> io::Result<Scratch> {
-    let dir = data_dir().unwrap_or_else(|| std::env::temp_dir().join("naviwealth-backup"));
-    Scratch::new(&dir, name)
+fn scratch_dir() -> PathBuf {
+    data_dir().unwrap_or_else(|| std::env::temp_dir().join("naviwealth-backup"))
 }
 
 /// Provider quotes, daily bars and the public catalog can be fetched again.
@@ -409,9 +488,13 @@ const PRIVATE_TABLES: &[&str] = &["meal_drafts", "scale_drafts", "weight_revisio
 
 /// A consistent copy of the whole database, as file bytes, with public
 /// caches emptied and their pages reclaimed.
-pub fn snapshot() -> Result<Vec<u8>, String> {
-    let temp = scratch("snapshot").map_err(|error| error.to_string())?;
-    with(|c| snapshot_file(c, &temp.path)).ok_or("the database is not open")?
+pub async fn snapshot() -> Result<Vec<u8>, String> {
+    let dir = scratch_dir();
+    read(move |c| {
+        let temp = Scratch::new(&dir, "snapshot").map_err(|e| e.to_string())?;
+        snapshot_file(c, &temp.path)
+    })
+    .await
 }
 
 /// Normal exports must be accepted by the current package gate. The raw
@@ -422,16 +505,48 @@ pub(super) enum SnapshotError {
     IncompatibleExtensions,
 }
 
-pub(super) fn export_snapshot() -> Result<Vec<u8>, SnapshotError> {
-    let temp = scratch("snapshot").map_err(|error| SnapshotError::Storage(error.to_string()))?;
-    let copy = with(|c| snapshot_copy(c, &temp.path))
-        .ok_or_else(|| SnapshotError::Storage("the database is not open".into()))?
-        .map_err(SnapshotError::Storage)?;
-    if !valid_package_bodies(&copy).map_err(|error| SnapshotError::Storage(error.to_string()))? {
-        return Err(SnapshotError::IncompatibleExtensions);
-    }
-    drop(copy);
-    std::fs::read(&temp.path).map_err(|error| SnapshotError::Storage(error.to_string()))
+pub(super) async fn export_snapshot(
+    include_photos: bool,
+) -> Result<(Vec<u8>, HashSet<String>), SnapshotError> {
+    let dir = scratch_dir();
+    read_task(move |c| {
+        let temp = Scratch::new(&dir, "snapshot")
+            .map_err(|error| SnapshotError::Storage(error.to_string()))?;
+        let copy = snapshot_copy(c, &temp.path).map_err(SnapshotError::Storage)?;
+        if !valid_package_bodies(&copy)
+            .map_err(|error| SnapshotError::Storage(error.to_string()))?
+        {
+            return Err(SnapshotError::IncompatibleExtensions);
+        }
+        let names = if include_photos {
+            snapshot_photo_names(&copy).map_err(SnapshotError::Storage)?
+        } else {
+            HashSet::new()
+        };
+        drop(copy);
+        let bytes =
+            std::fs::read(&temp.path).map_err(|error| SnapshotError::Storage(error.to_string()))?;
+        Ok((bytes, names))
+    })
+    .await
+    .map_err(SnapshotError::Storage)?
+}
+
+fn snapshot_photo_names(copy: &Connection) -> Result<HashSet<String>, String> {
+    let mut names = super::assistant_store::photo_names(copy)?;
+    names.extend(
+        navi_health::store::meals(copy)
+            .map_err(|e| e.to_string())?
+            .into_iter()
+            .filter_map(|meal| meal.photo),
+    );
+    names.extend(
+        navi_health::store::favorites(copy)
+            .map_err(|e| e.to_string())?
+            .into_iter()
+            .filter_map(|favorite| favorite.photo),
+    );
+    Ok(names)
 }
 
 fn valid_package_bodies(connection: &Connection) -> rusqlite::Result<bool> {
@@ -463,7 +578,10 @@ fn snapshot_file(connection: &Connection, path: &Path) -> Result<Vec<u8>, String
 }
 
 fn snapshot_copy(connection: &Connection, path: &Path) -> Result<Connection, String> {
-    navi_storage::snapshot(connection, path).map_err(|error| error.to_string())?;
+    // Prepare the copy directly rather than first reading its entire file.
+    connection
+        .execute("VACUUM INTO ?1", [path.to_string_lossy()])
+        .map_err(|error| error.to_string())?;
     let copy = Connection::open(path).map_err(|error| error.to_string())?;
     for table in PUBLIC_CACHES.iter().chain(PRIVATE_TABLES) {
         copy.execute(&format!("DELETE FROM {table}"), [])
@@ -479,13 +597,29 @@ fn snapshot_copy(connection: &Connection, path: &Path) -> Result<Connection, Str
 /// Health-only backups (schema 1–6) replace Health records and preserve the
 /// current ledger. Backups from schema 7 onward replace both domains. The
 /// whole replacement is atomic and validated before touching current rows.
-pub fn replace_with(
-    file: &[u8],
-    photos: &std::collections::HashMap<String, String>,
-) -> Result<(), RestoreError> {
-    let temp = scratch("restore").map_err(|_| RestoreError::Storage)?;
-    fs::write(&temp.path, file).map_err(|_| RestoreError::Storage)?;
-    with(|c| restore_file_with_photos(c, &temp.path, photos)).unwrap_or(Err(RestoreError::Storage))
+pub(super) struct PreparedRestore {
+    source: Scratch,
+    tables: Vec<(&'static str, &'static str)>,
+}
+
+pub(super) async fn prepare_replace(
+    file: Vec<u8>,
+    photos: std::collections::HashMap<String, String>,
+) -> Result<PreparedRestore, RestoreError> {
+    let dir = scratch_dir();
+    read_task(move |current| {
+        let source = Scratch::new(&dir, "restore").map_err(|_| RestoreError::Storage)?;
+        fs::write(&source.path, file).map_err(|_| RestoreError::Storage)?;
+        let tables = prepare_source(current, &source.path, &photos)?;
+        Ok(PreparedRestore { source, tables })
+    })
+    .await
+    .map_err(|_| RestoreError::Storage)?
+}
+
+pub(super) fn replace_prepared(prepared: PreparedRestore) -> Result<(), RestoreError> {
+    with(|c| replace_tables(c, &prepared.source.path, &prepared.tables))
+        .unwrap_or(Err(RestoreError::Storage))
 }
 
 /// What a database holds, for a restore's impact: counts the owner recognizes.
@@ -527,8 +661,18 @@ pub fn current_contents() -> Option<Contents> {
 /// Dry run the actual replacement on a disposable SQLite copy of the current
 /// database. This exercises migration, integrity, version, merges and destination
 /// constraints without attaching or writing the incoming backup to live data.
-pub fn inspect(file: &[u8]) -> Result<Contents, RestoreError> {
-    let source = scratch("restore").map_err(|_| RestoreError::Storage)?;
+pub async fn inspect(file: Vec<u8>) -> Result<(Vec<u8>, Contents), RestoreError> {
+    let dir = scratch_dir();
+    read_task(move |current| {
+        let contents = inspect_on(current, &dir, &file)?;
+        Ok((file, contents))
+    })
+    .await
+    .map_err(|_| RestoreError::Storage)?
+}
+
+fn inspect_on(current: &Connection, dir: &Path, file: &[u8]) -> Result<Contents, RestoreError> {
+    let source = Scratch::new(dir, "restore").map_err(|_| RestoreError::Storage)?;
     fs::write(&source.path, file).map_err(|_| RestoreError::Storage)?;
     // The paired scratch uses the same process/file lock. Both names are
     // recognized by the startup sweeper after an interrupted verification.
@@ -542,15 +686,12 @@ pub fn inspect(file: &[u8]) -> Result<Contents, RestoreError> {
             .map_err(|_| RestoreError::Storage)?,
     };
     candidate.remove_files();
-    with(|current| {
-        current
-            .execute("VACUUM INTO ?1", [candidate.path.to_string_lossy()])
-            .map_err(|_| RestoreError::Storage)?;
-        let destination = Connection::open(&candidate.path).map_err(|_| RestoreError::Storage)?;
-        restore_file_with_photos(&destination, &source.path, &Default::default())?;
-        contents_of(&destination).map_err(|_| RestoreError::Storage)
-    })
-    .ok_or(RestoreError::Storage)?
+    current
+        .execute("VACUUM INTO ?1", [candidate.path.to_string_lossy()])
+        .map_err(|_| RestoreError::Storage)?;
+    let destination = Connection::open(&candidate.path).map_err(|_| RestoreError::Storage)?;
+    restore_file_with_photos(&destination, &source.path, &Default::default())?;
+    contents_of(&destination).map_err(|_| RestoreError::Storage)
 }
 
 /// Where the safety copy taken before a restore is kept: the app's private storage.
@@ -570,6 +711,15 @@ fn restore_file_with_photos(
     path: &Path,
     photos: &std::collections::HashMap<String, String>,
 ) -> Result<(), RestoreError> {
+    let tables = prepare_source(connection, path, photos)?;
+    replace_tables(connection, path, &tables)
+}
+
+fn prepare_source(
+    connection: &Connection,
+    path: &Path,
+    photos: &std::collections::HashMap<String, String>,
+) -> Result<Vec<(&'static str, &'static str)>, RestoreError> {
     let mut restored = Connection::open(path).map_err(|_| RestoreError::Unreadable)?;
     restored
         .pragma_update(None, "trusted_schema", false)
@@ -649,7 +799,15 @@ fn restore_file_with_photos(
     // Older snapshots cannot identify pending receipt-bound hook candidates.
     // Clear them on every restore unless the verified source contains them.
     tables.push(HOOK_TABLE);
-    navi_storage::replace_tables(connection, path, &tables).map_err(|error| {
+    Ok(tables)
+}
+
+fn replace_tables(
+    connection: &Connection,
+    path: &Path,
+    tables: &[(&str, &str)],
+) -> Result<(), RestoreError> {
+    navi_storage::replace_tables(connection, path, tables).map_err(|error| {
         log::error!("db: restore failed: {error}");
         match error {
             navi_storage::Error::Sql(rusqlite::Error::SqliteFailure(error, _))
@@ -1453,6 +1611,29 @@ mod tests {
     use super::*;
 
     #[test]
+    fn readonly_worker_keeps_one_revision_across_queries() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("wal.sqlite");
+        let writer = navi_storage::open(&path, &["CREATE TABLE records(value INTEGER);"]).unwrap();
+        writer.execute("INSERT INTO records VALUES(1)", []).unwrap();
+        let reader =
+            Connection::open_with_flags(&path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
+        let value = |c: &Connection| {
+            c.query_row("SELECT value FROM records", [], |r| r.get::<_, i64>(0))
+                .unwrap()
+        };
+        consistent_read(&reader, |c| {
+            assert_eq!(value(c), 1);
+            writer.execute("UPDATE records SET value=2", []).unwrap();
+            assert_eq!(value(c), 1);
+            assert!(c.execute("DELETE FROM records", []).is_err());
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(value(&reader), 2);
+    }
+
+    #[test]
     fn typed_extension_namespaces_restore_atomically_and_survive_older_backups() {
         use navi_extensions::{Package, PrivateDatabase, PrivateOperation};
         let package = Package::parse(br#"{"format":2,"manifest":{"id":"typed-data","name":"Typed data","version":"1","api":"3","slots":["extension-page"],"private_data":{"version":1,"tables":[{"name":"items","fields":[{"name":"title","type":"text"}],"indexes":[]}]}},"script":"export function Page(){return null;}","contracts":[]}"#).unwrap();
@@ -1527,7 +1708,7 @@ mod tests {
         )
         .unwrap();
         let older = dir.path().join("old.sqlite");
-        snapshot_file(&old, &older).unwrap();
+        navi_storage::snapshot(&old, &older).unwrap();
         restore_file(&target, &older).unwrap();
         assert_eq!(kept(&target), data);
         assert_eq!(
@@ -2257,7 +2438,7 @@ mod tests {
         // A pre-event backup does not erase records it never carried.
         let old = navi_storage::memory(&MIGRATIONS[..28]).unwrap();
         let old_path = dir.path().join("pre-events.sqlite");
-        snapshot_file(&old, &old_path).unwrap();
+        navi_storage::snapshot(&old, &old_path).unwrap();
         restore_file(&current, &old_path).unwrap();
         assert_eq!(current_event(), body);
         let marker: Option<String> = current
@@ -2312,7 +2493,7 @@ mod tests {
         .unwrap();
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("schema28.sqlite");
-        snapshot_file(&old, &path).unwrap();
+        navi_storage::snapshot(&old, &path).unwrap();
         restore_file(&current, &path).unwrap();
         assert_eq!(
             current
@@ -2417,7 +2598,7 @@ mod tests {
         old.execute("INSERT INTO ext_packages VALUES('plugin',?1)", [v1])
             .unwrap();
         let old_path = dir.path().join("schema29.sqlite");
-        snapshot_file(&old, &old_path).unwrap();
+        navi_storage::snapshot(&old, &old_path).unwrap();
         restore_file(&target, &old_path).unwrap();
         assert_eq!(versions(&target), ("1".into(), "2".into()));
         // A different package reusing a known revision's label cannot erase it.
@@ -2427,7 +2608,7 @@ mod tests {
         )
         .unwrap();
         let conflict_path = dir.path().join("conflict29.sqlite");
-        snapshot_file(&old, &conflict_path).unwrap();
+        navi_storage::snapshot(&old, &conflict_path).unwrap();
         assert_eq!(
             restore_file(&target, &conflict_path),
             Err(RestoreError::Unreadable)
@@ -2506,7 +2687,7 @@ mod tests {
         let old = navi_storage::memory(&MIGRATIONS[..29]).unwrap();
         old.execute_batch("INSERT INTO ext_packages VALUES('events',NULL); INSERT INTO ext_state VALUES('events',1); INSERT INTO ext_grants VALUES('events','write-events',1);").unwrap();
         let old_path = dir.path().join("old-owner.sqlite");
-        snapshot_file(&old, &old_path).unwrap();
+        navi_storage::snapshot(&old, &old_path).unwrap();
         restore_file(&target, &old_path).unwrap();
         assert_eq!(kept(&target), definition_body);
         assert_eq!(
@@ -2569,7 +2750,7 @@ mod tests {
         assert_eq!(dismissal(), "renewal:2026-12-05");
         let old = navi_storage::memory(&MIGRATIONS[..30]).unwrap();
         let old_path = dir.path().join("old30.sqlite");
-        snapshot_file(&old, &old_path).unwrap();
+        navi_storage::snapshot(&old, &old_path).unwrap();
         restore_file(&current, &old_path).unwrap();
         assert_eq!(dismissal(), "renewal:2026-12-05");
     }
@@ -2686,7 +2867,7 @@ mod tests {
             .unwrap();
         old.execute_batch("INSERT INTO ext_state VALUES('provider',1); INSERT INTO ext_grants VALUES('provider','publish-facts',1); INSERT INTO ext_storage VALUES('reader','{}');").unwrap();
         let old_path = dir.path().join("old31.sqlite");
-        snapshot_file(&old, &old_path).unwrap();
+        navi_storage::snapshot(&old, &old_path).unwrap();
         restore_file(&target, &old_path).unwrap();
         assert_eq!(kept(&target), kept(&current));
         assert_eq!(
@@ -2792,7 +2973,7 @@ mod tests {
         assert_eq!(count(), 1);
         let old = navi_storage::memory(&MIGRATIONS[..32]).unwrap();
         let old_path = dir.path().join("old32.sqlite");
-        snapshot_file(&old, &old_path).unwrap();
+        navi_storage::snapshot(&old, &old_path).unwrap();
         restore_file(&current, &old_path).unwrap();
         assert_eq!(count(), 0);
     }
@@ -2876,12 +3057,7 @@ mod tests {
         );
         let mut corrupt = serde_json::to_value(&restored).unwrap();
         corrupt["messages"][1]["model_task_receipt"]["value"]["summary"] = serde_json::json!(42);
-        source
-            .execute(
-                "UPDATE assistant_sessions SET body=?1",
-                [corrupt.to_string()],
-            )
-            .unwrap();
+        store::write_fixture_unchecked(&source, &corrupt).unwrap();
         let broken = dir.path().join("corrupt.sqlite");
         assert!(snapshot_file(&source, &dir.path().join("rejected.sqlite")).is_err());
         navi_storage::snapshot(&source, &broken).unwrap();
@@ -3071,12 +3247,7 @@ mod tests {
             oversized_summary,
             unknown_authority,
         ] {
-            source
-                .execute(
-                    "UPDATE assistant_sessions SET body=?1",
-                    [invalid.to_string()],
-                )
-                .unwrap();
+            assistant::write_fixture_unchecked(&source, &invalid).unwrap();
             assert_eq!(
                 restore_file(&destination, &path),
                 Err(RestoreError::Unreadable)
@@ -3100,10 +3271,11 @@ mod tests {
         use super::super::assistant_store as assistant;
         let dir = tempfile::tempdir().unwrap();
         let source = navi_storage::memory(MIGRATIONS).unwrap();
-        assistant::create_session(&source, &assistant_session("bad-chat")).unwrap();
-        source.execute("UPDATE assistant_sessions SET body=json_set(body, '$.pending[0].kind', json(?1))", [
-            r#"{"kind":"records","proposal":{"text":"Weight","records":[{"kind":"weight","day":"2026-11-27","weight_kg":-1}]}}"#
-        ]).unwrap();
+        let mut corrupt = serde_json::to_value(assistant_session("bad-chat")).unwrap();
+        corrupt["pending"][0]["kind"] = serde_json::json!({
+            "kind":"records","proposal":{"text":"Weight","records":[{"kind":"weight","day":"2026-11-27","weight_kg":-1}]}
+        });
+        assistant::write_fixture_unchecked(&source, &corrupt).unwrap();
         let path = dir.path().join("bad.sqlite");
         // Use SQLite's snapshot without app validation to represent a corrupt backup.
         navi_storage::snapshot(&source, &path).unwrap();
@@ -3161,12 +3333,9 @@ mod tests {
         source
             .execute("INSERT INTO weights VALUES('2026-11-27',70.0,1)", [])
             .unwrap();
-        source
-            .execute(
-                "UPDATE assistant_sessions SET body=json_set(body,'$.pending[0].kind.text','')",
-                [],
-            )
-            .unwrap();
+        let mut corrupt = serde_json::to_value(assistant_session("backup-chat")).unwrap();
+        corrupt["pending"][0]["kind"]["text"] = serde_json::json!("");
+        assistant::write_fixture_unchecked(&source, &corrupt).unwrap();
         let destination = navi_storage::memory(MIGRATIONS).unwrap();
         let chat = assistant_session("kept-chat");
         assistant::create_session(&destination, &chat).unwrap();
@@ -3184,12 +3353,9 @@ mod tests {
                 .unwrap(),
             80.0
         );
-        source
-            .execute(
-                "UPDATE assistant_sessions SET body=json_set(body,'$.pending[0].kind.text','Vegetarian','$.history[0].kind','invalid-message')",
-                [],
-            )
-            .unwrap();
+        corrupt["pending"][0]["kind"]["text"] = serde_json::json!("Vegetarian");
+        corrupt["history"][0]["kind"] = serde_json::json!("invalid-message");
+        assistant::write_fixture_unchecked(&source, &corrupt).unwrap();
         assert_eq!(
             restore_file(&destination, &path),
             Err(RestoreError::Unreadable),

@@ -34,7 +34,18 @@ pub fn load() -> Result<(), String> {
     // Read the seed before entering the database thread: the ambient data
     // directory is not available there.
     let seed = db::catalog_seed();
-    let catalog = db::with(|c| match catalog::current(c) {
+    let catalog = db::with(|c| read_catalog(c, seed)).ok_or("database is not open")??;
+    publish_loaded(catalog);
+    Ok(())
+}
+
+/// Startup initializes the replaceable catalog on the same worker that
+/// owns migrations, so a large compressed catalog never delays UI layout.
+pub(crate) fn read_catalog(
+    c: &rusqlite::Connection,
+    seed: Option<String>,
+) -> Result<Option<Catalog>, String> {
+    let catalog = match catalog::current(c) {
         Ok(Some(current)) => {
             if let Err(error) = catalog::compress_legacy(c) {
                 log::warn!("catalog: could not compress the existing offline copy: {error}");
@@ -44,13 +55,18 @@ pub fn load() -> Result<(), String> {
         // A seed beside the database bootstraps an empty install — tests and
         // manual recovery drop one there; the rolling release replaces it.
         Ok(None) => match seed {
-            Some(body) => catalog::install_prepared(c, catalog::prepare(body)?).map(Some),
+            Some(body) => catalog::prepare(body)
+                .and_then(|prepared| catalog::install_prepared(c, prepared))
+                .map(Some),
             None => Ok(None),
         },
         Err(e) => Err(e),
-    })
-    .ok_or("database is not open")?
+    }
     .map_err(|e: catalog::Error| e.to_string())?;
+    Ok(catalog)
+}
+
+pub(crate) fn publish_loaded(catalog: Option<Catalog>) {
     state().update(|s| {
         s.catalog = catalog.map(Rc::new);
         s.revision = s.revision.wrapping_add(1);
@@ -59,7 +75,6 @@ pub fn load() -> Result<(), String> {
         s.attempted = None;
         s.status = Status::Idle;
     });
-    Ok(())
 }
 pub fn search_page(query: &str, offset: usize, limit: usize) -> Vec<Entry> {
     state().with(|s| {

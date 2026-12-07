@@ -528,6 +528,7 @@ fn photo_lightbox(preview_photo: Signal<Option<String>>) -> impl IntoElement {
         move || preview_photo.with(Option::is_some),
         move || {
             let dismiss = move || preview_photo.set(None);
+            let source = photos::resource(move || preview_photo.get(), photos::MediaSize::Original);
             view()
                 .test_id("conversation-photo-preview")
                 .absolute()
@@ -545,15 +546,10 @@ fn photo_lightbox(preview_photo: Signal<Option<String>>) -> impl IntoElement {
                         .justify_center()
                         .p_4()
                         .child(
-                            image(move || {
-                                preview_photo
-                                    .get()
-                                    .and_then(|name| photos::uri(&name))
-                                    .unwrap_or_default()
-                            })
-                            .size_full()
-                            .object_fit(ResizeMode::Contain)
-                            .accessibility_elements_hidden(true),
+                            image(move || source.get().unwrap_or_else(|| "".into()))
+                                .size_full()
+                                .object_fit(ResizeMode::Contain)
+                                .accessibility_elements_hidden(true),
                         ),
                 )
                 .child(
@@ -747,7 +743,8 @@ fn message_images(message: ReadSignal<DisplayRow>, align_end: bool) -> impl Into
                 move || images.get(),
                 |name| name.clone(),
                 move |name, _| {
-                    spawn(photos::load(vec![name.get_untracked()]));
+                    let source =
+                        photos::resource(move || Some(name.get()), photos::MediaSize::Thumbnail);
                     button()
                         .accessibility_label(|| Some(copy("View photo", "查看照片").into()))
                         .on_press(move || {
@@ -766,7 +763,7 @@ fn message_images(message: ReadSignal<DisplayRow>, align_end: bool) -> impl Into
                         .active(|s| s.opacity(0.86))
                         .focus_visible(|s| s.outline(px(2.0)).outline_color(color::INK))
                         .child(
-                            image(move || photos::uri(&name.get()).unwrap_or_default())
+                            image(move || source.get().unwrap_or_else(|| "".into()))
                                 .size_full()
                                 .object_fit(ResizeMode::Cover)
                                 .accessibility_elements_hidden(true),
@@ -1190,7 +1187,10 @@ fn composer(
                                 assistant::attachments,
                                 |name| name.clone(),
                                 move |name, _| {
-                                    spawn(photos::load(vec![name.get_untracked()]));
+                                    let source = photos::resource(
+                                        move || Some(name.get()),
+                                        photos::MediaSize::Thumbnail,
+                                    );
                                     view()
                                         .size(px(64.0))
                                         .child(
@@ -1203,7 +1203,7 @@ fn composer(
                                                 .overflow_hidden()
                                                 .child(
                                                     image(move || {
-                                                        photos::uri(&name.get()).unwrap_or_default()
+                                                        source.get().unwrap_or_else(|| "".into())
                                                     })
                                                     .size_full()
                                                     .object_fit(ResizeMode::Cover)

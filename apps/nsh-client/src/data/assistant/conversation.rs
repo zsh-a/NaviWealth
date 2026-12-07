@@ -7,7 +7,7 @@ use crate::domain::{
     capture::{AskAnswer, AskUser, Draft, Turn},
     record_proposal,
 };
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 pub(super) const SELECTED: &str = "conversation.selected.v1";
 thread_local! {
@@ -53,23 +53,74 @@ pub(super) fn validate_composer(text: &str) -> Result<(), String> {
     Ok(())
 }
 
-pub fn set_composer(text: String) -> Result<(), String> {
-    validate_composer(&text)?;
-    let mut session = ensure_session()?;
-    if session.composer == text {
+struct ComposerEdit {
+    id: String,
+    title: String,
+    updated_at_ms: i64,
+    has_messages: bool,
+    draft: store::Composer,
+}
+
+/// Edit only the unsent draft and its header; retain the loaded transcript as
+/// the single in-memory object and never serialize or clone it for a keystroke.
+fn edit_composer(
+    touch: bool,
+    edit: impl FnOnce(&mut ComposerEdit) -> Result<bool, String>,
+) -> Result<(), String> {
+    if !with_current(|session| session.is_some()) {
+        new_session()?;
+    }
+    let mut change = with_current(|session| {
+        session.map(|session| ComposerEdit {
+            id: session.id.clone(),
+            title: session.title.clone(),
+            updated_at_ms: session.updated_at_ms,
+            has_messages: !session.messages.is_empty(),
+            draft: store::Composer::from_session(session),
+        })
+    })
+    .ok_or("session_missing")?;
+    if !edit(&mut change)? {
         return Ok(());
     }
-    session.composer = text;
-    if session.composer.trim().is_empty() {
-        session.editing_extension = None;
+    if touch {
+        change.updated_at_ms = clock::now_ms().max(change.updated_at_ms);
     }
-    if session.messages.is_empty() && !session.composer.trim().is_empty() {
-        session.title = session.composer.trim().chars().take(48).collect();
-    }
-    session.updated_at_ms = clock::now_ms();
-    local(|c| store::save_session(c, &session))?;
-    publish(session);
+    local(|c| {
+        store::save_composer(
+            c,
+            &change.id,
+            &change.title,
+            change.updated_at_ms,
+            &change.draft,
+        )
+    })?;
+    mutate_session(&change.id, |session| {
+        session.title = change.title;
+        session.updated_at_ms = change.updated_at_ms;
+        session.composer = change.draft.text;
+        session.attachments = change.draft.attachments;
+        session.editing_capture = change.draft.editing_capture;
+        session.editing_extension = change.draft.editing_extension;
+    });
     Ok(())
+}
+
+pub fn set_composer(text: String) -> Result<(), String> {
+    validate_composer(&text)?;
+    edit_composer(true, |change| {
+        if change.draft.text == text {
+            return Ok(false);
+        }
+        change.draft.text = text;
+        if change.draft.text.trim().is_empty() {
+            change.draft.editing_extension = None;
+        }
+        if !change.has_messages && !change.draft.text.trim().is_empty() {
+            change.title = change.draft.text.trim().chars().take(48).collect();
+        }
+        Ok(true)
+    })
 }
 
 pub fn add_attachment(name: String) -> Result<(), String> {
@@ -79,64 +130,79 @@ pub fn add_attachment(name: String) -> Result<(), String> {
             "图片不可用，请重新添加。",
         ));
     }
-    let mut session = ensure_session()?;
-    if session.attachments.contains(&name) {
-        return Ok(());
-    }
-    if session.attachments.len() >= 4 {
-        return Err(copy("Attach up to four images", "每条消息最多添加四张图片"));
-    }
-    session.attachments.push(name);
-    if session.messages.is_empty() && session.composer.trim().is_empty() {
-        session.title = copy("Photo conversation", "图片对话");
-    }
-    session.updated_at_ms = clock::now_ms();
-    local(|c| store::save_session(c, &session))?;
-    publish(session);
-    Ok(())
+    edit_composer(true, |change| {
+        if change.draft.attachments.contains(&name) {
+            return Ok(false);
+        }
+        if change.draft.attachments.len() >= 4 {
+            return Err(copy("Attach up to four images", "每条消息最多添加四张图片"));
+        }
+        change.draft.attachments.push(name);
+        if !change.has_messages && change.draft.text.trim().is_empty() {
+            change.title = copy("Photo conversation", "图片对话");
+        }
+        Ok(true)
+    })
 }
 
 pub fn remove_attachment(name: &str) -> Result<(), String> {
-    let mut session = ensure_session()?;
-    session.attachments.retain(|item| item != name);
-    local(|c| store::save_session(c, &session))?;
-    publish(session);
-    Ok(())
+    edit_composer(false, |change| {
+        let old = change.draft.attachments.len();
+        change.draft.attachments.retain(|item| item != name);
+        Ok(change.draft.attachments.len() != old)
+    })
 }
 
 pub fn edit_capture(id: &str) -> Result<(), String> {
     if busy() {
         return Err(copy("Stop the current task first", "请先停止当前任务"));
     }
-    let mut session = ensure_session()?;
-    if !session
-        .messages
-        .iter()
-        .any(|message| message.capture_id.as_deref() == Some(id))
-        || capture::get(id).is_none()
-    {
+    let exists = with_current(|session| {
+        session.is_some_and(|session| {
+            session
+                .messages
+                .iter()
+                .any(|message| message.capture_id.as_deref() == Some(id))
+        })
+    });
+    if !exists || capture::get(id).is_none() {
         return Err(copy(
             "This draft is no longer available",
             "这份草稿已不可用",
         ));
     }
-    session.editing_capture = Some(id.into());
-    local(|c| store::save_session(c, &session))?;
-    publish(session);
-    Ok(())
+    edit_composer(false, |change| {
+        change.draft.editing_capture = Some(id.into());
+        Ok(true)
+    })
 }
 
 pub fn cancel_edit_capture() -> Result<(), String> {
-    let mut session = ensure_session()?;
-    session.editing_capture = None;
-    local(|c| store::save_session(c, &session))?;
-    publish(session);
-    Ok(())
+    edit_composer(false, |change| {
+        Ok(change.draft.editing_capture.take().is_some())
+    })
 }
 
 pub(super) fn refresh_sessions() -> Result<(), String> {
-    let sessions = local(store::sessions)?;
-    state().update(|s| s.sessions = sessions);
+    let summaries = stored_summaries()?;
+    let ids = state().with_untracked(|s| {
+        s.selected
+            .iter()
+            .chain(s.running.iter())
+            .cloned()
+            .collect::<HashSet<_>>()
+    });
+    let sessions = ids
+        .iter()
+        .map(|id| local(|c| store::session(c, id)))
+        .collect::<Result<Vec<_>, _>>()?
+        .into_iter()
+        .flatten()
+        .collect();
+    state().update(|s| {
+        s.summaries = summaries;
+        s.sessions = sessions;
+    });
     Ok(())
 }
 
@@ -191,8 +257,13 @@ fn discarded_outcomes(
     c: &rusqlite::Connection,
     id: &str,
 ) -> Result<Vec<(String, store::RecordAction)>, String> {
-    Ok(store::sessions(c)?
+    let sessions = store::session_ids_for_capture(c, id)?
         .into_iter()
+        .map(|session_id| store::session(c, &session_id))
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(sessions
+        .into_iter()
+        .flatten()
         .filter_map(|session| {
             session
                 .record_actions
@@ -661,16 +732,10 @@ pub fn answer_questions(
 }
 
 pub fn open_capture_session(capture_id: &str) -> Result<(), String> {
-    if let Some(session_id) = state().with_untracked(|s| {
-        s.sessions
-            .iter()
-            .find(|v| {
-                v.messages
-                    .iter()
-                    .any(|m| m.capture_id.as_deref() == Some(capture_id))
-            })
-            .map(|v| v.id.clone())
-    }) {
+    if let Some(session_id) = local(|c| store::session_ids_for_capture(c, capture_id))?
+        .into_iter()
+        .next()
+    {
         select(&session_id)?;
     } else {
         let draft = capture::get(capture_id).ok_or("draft_missing")?;
@@ -678,7 +743,7 @@ pub fn open_capture_session(capture_id: &str) -> Result<(), String> {
         Storage::set_item(SELECTED, &session.id).map_err(|_| "session_selection_storage")?;
         state().update(|s| {
             s.selected = Some(session.id.clone());
-            s.sessions.insert(0, session);
+            keep_session(s, session);
         });
     }
     focus_capture(capture_id);
@@ -850,7 +915,7 @@ pub(in crate::data) fn open_extension_records(
         tx.commit().map_err(|_| "assistant_storage".into())
     })?;
     capture::load()?;
-    state().update(|s| s.sessions.insert(0, session));
+    state().update(|s| keep_session(s, session));
     open_capture_session(&draft.id)
 }
 
@@ -1055,7 +1120,12 @@ pub(super) fn import_proposal(
 }
 
 pub(super) fn migrate_proposals() -> Result<(), String> {
-    for mut session in local(store::sessions)? {
+    let ids = local(store::session_ids_with_record_proposals)?;
+    if ids.is_empty() {
+        return Ok(());
+    }
+    for id in ids {
+        let mut session = local(|c| store::session(c, &id))?.ok_or("session_missing")?;
         while let Some((index, value)) =
             session
                 .pending

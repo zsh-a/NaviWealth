@@ -80,6 +80,7 @@ export function RenderModule(props: {
 }) {
   const ref = untracked(() => props.module);
   const loaded = signal<{ view: Component<NativePageProps> } | null>(null);
+  const mounted = signal(false);
   const error = signal<string | null>(null);
   const attempt = signal(0);
   let live = true;
@@ -119,8 +120,17 @@ export function RenderModule(props: {
       },
     );
   });
+  // An import may complete after the owner rapidly changes tabs. Keep the
+  // linked code warm, but don't create off-screen component state or start
+  // its effects until the owner actually returns. A previously mounted
+  // component is retained so local state and scroll do not reset.
+  effect(() => {
+    if (props.active && loaded() && !untracked(mounted)) {
+      mounted.set(true);
+    }
+  });
   function render() {
-    const ComponentView = loaded()?.view;
+    const ComponentView = mounted() ? loaded()?.view : null;
     if (ComponentView) {
       return (
         <ComponentView

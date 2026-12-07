@@ -31,6 +31,7 @@ This documentation uses a docs-as-code structure:
 | Work on finance truth | `crates/navi-finance/` (tests are the executable contract) |
 | Work on health truth | `crates/navi-health/` (tests are the executable contract) |
 | Design app extension capabilities or migrate feature ownership | [Extension-first Architecture](architecture/extension-first.md), [Extension Development](../extensions/README.md) |
+| Work on storage, query performance or mounted resources | [Local Data and Resource Runtime](architecture/data-runtime.md) |
 | Work on the Rust agent runtime | [Agent Runtime Current Architecture](architecture/agent-runtime-current.md) |
 | Refresh the securities catalog | [`tool/asset_catalog/README.md`](../tool/asset_catalog/README.md) |
 | Plan committed product work | [NSH Roadmap](roadmap/roadmap-nsh.md) |

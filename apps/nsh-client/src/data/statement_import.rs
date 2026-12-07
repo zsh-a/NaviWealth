@@ -190,6 +190,26 @@ pub fn load() -> Result<(), String> {
     Ok(())
 }
 
+pub(crate) async fn load_async() -> Result<(), String> {
+    let (draft, report, rows) = db::read(|c| {
+        let draft = store::active(c).map_err(|e| e.to_string())?;
+        let report = draft.as_ref().map(Draft::report);
+        let rows = draft
+            .as_ref()
+            .zip(report.as_ref())
+            .map(|(draft, report)| draft.review_report(report))
+            .unwrap_or_default();
+        Ok((draft, report, rows))
+    })
+    .await?;
+    publish_state(State::from_parts(
+        draft.map(Rc::new),
+        report.map(Rc::new),
+        Rc::new(rows),
+    ));
+    Ok(())
+}
+
 pub(super) fn publish_review(draft: Draft) {
     publish_state(State::new(Some(draft)));
 }
@@ -405,13 +425,13 @@ pub fn confirm(expected: &Draft) -> Result<Option<Receipt>, String> {
         .ok_or("database unavailable")?
         .map_err(|e| e.to_string())?;
         publish_state(State::new(Some(draft)));
-    } else {
-        publish_state(State::new(None));
-        if let Err(error) = finance::load() {
-            log::error!("statement import: committed; ledger mirror refresh failed: {error}");
-        }
+    } else if let Some(receipt) = result.as_ref() {
+        batch(|| {
+            publish_state(State::new(None));
+            finance::reflect_import(receipt.entries(), true);
+        });
         #[cfg(feature = "extensions")]
-        if let Some(receipt) = result.as_ref() {
+        {
             super::extensions::after_commit(receipt, &draft.journal);
             super::extensions::emissions::imported(receipt);
         }
@@ -427,8 +447,6 @@ pub fn undo(receipt: &Receipt) -> Result<(), String> {
         .map_err(|e| e.to_string())?;
     #[cfg(feature = "extensions")]
     super::extensions::cancel_undo(receipt);
-    if let Err(error) = finance::load() {
-        log::error!("statement undo: committed; ledger mirror refresh failed: {error}");
-    }
+    finance::reflect_import(receipt.entries(), false);
     Ok(())
 }

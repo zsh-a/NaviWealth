@@ -17,7 +17,7 @@ use super::{
     rows::{divider, leading_width, meal_row, text_inset, weight_row},
 };
 use crate::{
-    data::{clock, finance, garmin, meals, photos, weights},
+    data::{clock, finance, garmin, meals, weights},
     domain::{
         format,
         meal::{Day, Meal},

@@ -14,6 +14,9 @@ use nsh_core::prelude::*;
 #[cfg(unix)]
 use sha2::{Digest, Sha256};
 
+mod media;
+pub use media::{MediaSize, resource};
+
 // Startup cleanup and restore preparation coordinate with foreground writes.
 #[derive(Clone, Default)]
 struct PhotoFiles(Arc<Mutex<bool>>);
@@ -114,20 +117,6 @@ pub fn prepare_capture(bytes: &[u8]) -> Option<(Vec<u8>, Vec<u8>)> {
     navi_health::photo::prepare_capture(bytes).ok()
 }
 
-/// Image bytes as a `data:` URI an image shows without a request.
-pub fn data_uri(jpeg: &[u8]) -> SharedString {
-    let mime = if jpeg.starts_with(b"\x89PNG\r\n\x1a\n") {
-        "image/png"
-    } else {
-        "image/jpeg"
-    };
-    format!(
-        "data:{mime};base64,{}",
-        base64::engine::general_purpose::STANDARD.encode(jpeg)
-    )
-    .into()
-}
-
 fn folder() -> Option<PathBuf> {
     data_dir().map(|dir| dir.join("meal-photos"))
 }
@@ -147,7 +136,8 @@ pub fn keep(name: &str, jpeg: &[u8]) -> Result<(), String> {
     if !crate::domain::backup_bundle::is_photo_name(name) {
         return Err("invalid photo name".into());
     }
-    if let Some(path) = path_of(name) {
+    let path = path_of(name);
+    if let Some(path) = &path {
         let written = path
             .parent()
             .map(std::fs::create_dir_all)
@@ -155,48 +145,34 @@ pub fn keep(name: &str, jpeg: &[u8]) -> Result<(), String> {
             .and_then(|_| {
                 let files = files();
                 let _guard = files.lock()?;
-                write_photo(&path, jpeg, true)
+                write_photo(path, jpeg, true)
             });
         if let Err(error) = written {
             log::error!("photos: could not keep {name}: {error}");
             return Err(error.to_string());
         }
     }
-    cache().update(|cache| {
-        cache.0.insert(name.to_owned(), data_uri(jpeg));
-    });
+    media::publish_stored(name, path.is_none().then(|| Arc::from(jpeg)));
     Ok(())
 }
 
 /// The kept photo `name`'s bytes (a small file, read in place), to send
 /// again.
 pub fn bytes(name: &str) -> Option<Vec<u8>> {
-    path_of(name)
-        .and_then(|path| std::fs::read(path).ok())
-        .or_else(|| {
-            cache().with_untracked(|c| {
-                c.0.get(name)
-                    .and_then(|uri| {
-                        uri.strip_prefix("data:image/jpeg;base64,")
-                            .or_else(|| uri.strip_prefix("data:image/png;base64,"))
-                    })
-                    .and_then(|data| base64::engine::general_purpose::STANDARD.decode(data).ok())
-            })
-        })
+    if !crate::domain::backup_bundle::is_photo_name(name) {
+        return None;
+    }
+    match path_of(name) {
+        Some(path) => std::fs::read(path).ok(),
+        None => media::memory_original(name).map(|bytes| bytes.to_vec()),
+    }
 }
 
-/// The kept photos meals and favorites refer to, as names and bytes, for a
-/// backup; read off the engine thread. Missing files are left out.
-pub async fn read_for_backup() -> Vec<(String, Vec<u8>)> {
-    let mut names: Vec<String> = super::meals::photo_names()
-        .into_iter()
-        .chain(super::favorites::photo_names())
-        .collect();
-    if let Some(Ok(conversation_names)) = super::db::with(super::assistant_store::photo_names) {
-        names.extend(conversation_names);
-    }
+/// The photos referenced by the exported database snapshot, read off the
+/// engine thread. Missing files are left out.
+pub async fn read_for_backup(names: HashSet<String>) -> Vec<(String, Vec<u8>)> {
+    let mut names: Vec<String> = names.into_iter().collect();
     names.sort();
-    names.dedup();
     let paths: Vec<(String, PathBuf)> = names
         .into_iter()
         .filter_map(|name| path_of(&name).map(|path| (name, path)))
@@ -232,11 +208,7 @@ impl RestoredPhotos {
     /// Called synchronously immediately after the database transaction commits.
     pub fn commit(mut self) {
         self.committed = true;
-        cache().update(|cache| {
-            for name in &self.names {
-                cache.0.remove(name);
-            }
-        });
+        media::invalidate_names(&self.names);
     }
 
     fn write_in(
@@ -450,38 +422,6 @@ fn sweep_blobs(dir: &Path) -> io::Result<()> {
     Ok(())
 }
 
-#[derive(Clone, Default, PartialEq)]
-struct Cache(HashMap<String, SharedString>);
-
-fn cache() -> Signal<Cache> {
-    global::<Cache>()
-}
-
-/// The kept photo `name` as a URI, once loaded (tracked).
-pub fn uri(name: &str) -> Option<SharedString> {
-    cache().with(|cache| cache.0.get(name).cloned())
-}
-
-/// Loads the kept photos among `names` that are not loaded yet. Await it
-/// in a task; reading happens off the engine thread.
-pub async fn load(names: Vec<String>) {
-    for name in names {
-        if cache().with_untracked(|cache| cache.0.contains_key(&name)) {
-            continue;
-        }
-        let Some(path) = path_of(&name) else {
-            continue;
-        };
-        let read = blocking(move || std::fs::read(path)).await;
-        if let Ok(Ok(bytes)) = read {
-            let uri = data_uri(&bytes);
-            cache().update(|cache| {
-                cache.0.insert(name, uri);
-            });
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -527,28 +467,6 @@ mod tests {
     fn unreadable_bytes_are_refused() {
         assert!(prepare(b"not an image").is_none());
         assert!(prepare(&[]).is_none());
-    }
-
-    #[test]
-    fn data_uris_carry_png() {
-        let bytes = png(16, 16);
-        let uri = data_uri(&bytes);
-        assert!(uri.starts_with("data:image/png;base64,"));
-        let encoded = uri.strip_prefix("data:image/png;base64,").unwrap();
-        assert_eq!(
-            base64::engine::general_purpose::STANDARD
-                .decode(encoded)
-                .unwrap(),
-            bytes
-        );
-    }
-
-    #[test]
-    fn data_uris_carry_jpeg() {
-        assert_eq!(
-            data_uri(&[0xff, 0xd8]).as_ref(),
-            "data:image/jpeg;base64,/9g="
-        );
     }
 
     #[test]

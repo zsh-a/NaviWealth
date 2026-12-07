@@ -1,0 +1,237 @@
+//! Revision keys describe the sources read by a query, not every capability
+//! declared by its package. A finite source-mask memo is shared by all views.
+use std::{cell::Cell, collections::HashMap};
+
+use navi_extensions::{Permission, Query, RecordType};
+use nsh_core::prelude::*;
+
+use crate::data::{
+    body_metrics, capture, clock, finance, garmin, history, market, meals, notes, review_reading,
+    settings, statement_import, valuation, weights,
+};
+
+const JOURNAL: u32 = 1 << 0;
+const ACCOUNTS: u32 = 1 << 1;
+const HOLDINGS: u32 = 1 << 2;
+const RATES: u32 = 1 << 3;
+const PRICES: u32 = 1 << 4;
+const ARCHIVE: u32 = 1 << 5;
+const SNAPSHOTS: u32 = 1 << 6;
+const MEALS: u32 = 1 << 7;
+const WEIGHTS: u32 = 1 << 8;
+const GARMIN: u32 = 1 << 9;
+const BODY: u32 = 1 << 10;
+const GOAL: u32 = 1 << 11;
+const BUDGET: u32 = 1 << 12;
+const DRAFTS: u32 = 1 << 13;
+const EVENTS: u32 = 1 << 14;
+const NOTES: u32 = 1 << 15;
+const READING: u32 = 1 << 16;
+const MODEL: u32 = 1 << 17;
+const SCALE: u32 = 1 << 18;
+const PRIVATE: u32 = 1 << 19;
+
+const FINANCIAL: u32 = JOURNAL | ACCOUNTS | HOLDINGS | RATES;
+const HEALTH: u32 = MEALS | WEIGHTS | GARMIN | BODY | GOAL;
+
+fn record(kind: RecordType) -> u32 {
+    match kind {
+        RecordType::Transaction => JOURNAL | HOLDINGS,
+        RecordType::Meal => MEALS,
+        RecordType::Weight => WEIGHTS,
+        RecordType::Garmin => GARMIN,
+        RecordType::Event => EVENTS,
+        RecordType::Draft => DRAFTS,
+    }
+}
+
+pub(super) fn sources(query: &Query) -> u32 {
+    match query {
+        Query::TodaySummary {} => JOURNAL | HEALTH | DRAFTS | EVENTS | READING | MODEL | SCALE,
+        Query::SnapshotHistory { .. } | Query::SnapshotDetail { .. } => SNAPSHOTS,
+        Query::ValuationRates { .. } => FINANCIAL | PRICES,
+        Query::HistoricalRates { .. } => JOURNAL | HOLDINGS | RATES | PRICES | ARCHIVE,
+        Query::ValuationCloses { .. }
+        | Query::ValuationCloseVersions { .. }
+        | Query::ValuationChanges { .. } => HOLDINGS | ARCHIVE,
+        Query::HoldingDetail { .. } => JOURNAL | HOLDINGS | RATES | PRICES | ARCHIVE,
+        Query::AccountDetail { .. } => FINANCIAL,
+        Query::Spending { .. } => JOURNAL,
+        Query::ReviewSummary { .. } => FINANCIAL | BUDGET | HEALTH | EVENTS | NOTES,
+        Query::ReviewFinanceDetail { .. } => FINANCIAL | BUDGET,
+        Query::ReviewBodyDetail { .. } => HEALTH,
+        Query::ReviewEventDetail { .. } => EVENTS | GARMIN,
+        Query::ReviewReading { .. } => {
+            READING | MODEL | FINANCIAL | MEALS | WEIGHTS | GARMIN | EVENTS | NOTES | SNAPSHOTS
+        }
+        Query::Portfolio { .. } => FINANCIAL | PRICES | ARCHIVE,
+        Query::PortfolioAllocation { .. } | Query::AssetArchive { .. } => FINANCIAL,
+        Query::PortfolioHistory { .. }
+        | Query::AssetHistory { .. }
+        | Query::AssetHistoryBreakdown { .. } => JOURNAL | HOLDINGS | RATES,
+        Query::Health { .. } => HEALTH,
+        Query::Records { kinds, .. } | Query::RecordDays { kinds, .. } => {
+            kinds.iter().fold(0, |set, kind| set | record(*kind))
+        }
+        Query::Record { record: reference } => record(reference.kind),
+        Query::PendingDrafts { .. } => DRAFTS,
+        Query::PrivateRows { .. } | Query::ServiceCall { .. } => PRIVATE,
+    }
+}
+
+/// A package-wide observation is useful for custom compositions that read
+/// several independently granted resources. It uses the same source clocks.
+pub(super) fn package_sources(owner: &super::Extension) -> u32 {
+    let granted = &owner.granted;
+    let can = |permission| granted.contains(&permission);
+    let mut set = 0;
+    if can(Permission::ReadFinance) {
+        set |= JOURNAL;
+    }
+    if can(Permission::ReadPortfolio)
+        || can(Permission::ReadAccountDetails)
+        || can(Permission::ReadHoldingDetails)
+        || can(Permission::ReadPortfolioHistory)
+        || can(Permission::ReadAssetHistory)
+        || can(Permission::ReadValuationRecords)
+    {
+        set |= FINANCIAL | PRICES | ARCHIVE;
+    }
+    if can(Permission::ReadValuationSnapshots) {
+        set |= SNAPSHOTS;
+    }
+    if can(Permission::ReadToday) {
+        set |= sources(&Query::TodaySummary {});
+    }
+    if can(Permission::ReadRecords) {
+        set |= JOURNAL | HOLDINGS | MEALS | WEIGHTS | GARMIN | EVENTS | DRAFTS;
+    }
+    if can(Permission::ReadReview) {
+        set |= FINANCIAL | HEALTH | BUDGET | EVENTS | NOTES | READING | MODEL;
+    }
+    if can(Permission::ReadHealthSeries) || can(Permission::ReadHealth) {
+        set |= HEALTH;
+    }
+    if owner.manifest().private_data.is_some() || !owner.manifest().dependencies.is_empty() {
+        set |= PRIVATE;
+    }
+    set
+}
+
+thread_local! {
+    static GENERATION: Cell<u64> = const { Cell::new(0) };
+}
+
+#[derive(Clone, Default)]
+struct Revisions(HashMap<u32, Memo<u64>>);
+
+pub(super) fn revision(set: u32) -> Memo<u64> {
+    let revisions = global::<Revisions>();
+    if let Some(revision) = revisions.with_untracked(|cache| cache.0.get(&set).copied()) {
+        return revision;
+    }
+    let revision = Owner::detached().run(|| {
+        let day = computed(clock::today);
+        let lang = computed(|| crate::i18n::s().lang);
+        let goal = (set & GOAL != 0).then(|| computed(settings::goal));
+        let budget = (set & BUDGET != 0).then(|| computed(settings::monthly_budget));
+        let model = (set & MODEL != 0).then(|| computed(|| settings::ready_account().is_some()));
+        let facts = (set & READING != 0).then(|| computed(super::reading_fact_state));
+        let event_providers = (set & EVENTS != 0).then(|| {
+            computed(|| {
+                super::installed()
+                    .into_iter()
+                    .filter(|owner| {
+                        !owner.manifest().record_kinds.is_empty()
+                            || owner.manifest().owner_defined_kinds
+                    })
+                    .collect::<Vec<_>>()
+            })
+        });
+        computed(move || {
+            day.get();
+            lang.get();
+            let has = |source| set & source != 0;
+            if has(JOURNAL) {
+                finance::transactions_snapshot();
+            }
+            if has(ACCOUNTS) {
+                finance::accounts_snapshot();
+                finance::archived_accounts();
+                finance::checks_snapshot();
+                finance::purposes_snapshot();
+            }
+            if has(HOLDINGS) {
+                finance::holdings_snapshot();
+            }
+            if has(RATES) {
+                finance::rates_snapshot();
+            }
+            if has(PRICES) {
+                market::price_provenance_revision();
+                market::rate_requests_snapshot();
+                super::effects::portfolio_quote_refresh();
+            }
+            if has(ARCHIVE) {
+                history::revision();
+            }
+            if has(SNAPSHOTS) {
+                valuation::revision();
+            }
+            if has(MEALS) {
+                meals::observe_changes();
+            }
+            if has(WEIGHTS) {
+                weights::observe_changes();
+            }
+            if has(GARMIN) {
+                garmin::snapshot();
+                garmin::sync_state();
+            }
+            if has(BODY) {
+                body_metrics::observe_changes();
+            }
+            if let Some(goal) = goal {
+                goal.get();
+            }
+            if let Some(budget) = budget {
+                budget.get();
+            }
+            if let Some(model) = model {
+                model.get();
+            }
+            if has(DRAFTS) {
+                capture::observe_changes();
+                statement_import::generation();
+            }
+            if let Some(event_providers) = event_providers {
+                super::events::observe_changes();
+                // Enable/disable changes which committed events are visible.
+                event_providers.get();
+            }
+            if has(NOTES) {
+                notes::observe_changes();
+            }
+            if let Some(facts) = facts {
+                review_reading::observe_changes();
+                facts.get();
+            }
+            if has(SCALE) {
+                crate::scale::launch_action();
+            }
+            if has(PRIVATE) {
+                super::installed();
+                super::activity_changed_dependency();
+            }
+            GENERATION.with(|generation| {
+                let next = generation.get().wrapping_add(1);
+                generation.set(next);
+                next
+            })
+        })
+    });
+    revisions.update(|cache| {
+        cache.0.insert(set, revision);
+    });
+    revision
+}

@@ -79,6 +79,7 @@ Android 调试（含 WSL2 + Windows 模拟器拓扑）见 [Local Development](do
 | 路线图 | [NSH Roadmap](docs/roadmap/roadmap-nsh.md) |
 | 范围决策 | [Personal Local Scope](docs/architecture/personal-local-scope.md) |
 | Extension-first 目标架构 | [Extension-first Architecture](docs/architecture/extension-first.md) |
+| 本地数据与资源运行时 | [Data Runtime](docs/architecture/data-runtime.md) |
 | Agent Runtime | [Current Architecture](docs/architecture/agent-runtime-current.md) |
 | 证券目录 | [Catalog Pipeline](tool/asset_catalog/README.md) |
 | 本地开发 | [Local Development](docs/development/local-development.md) |

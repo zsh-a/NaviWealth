@@ -152,6 +152,34 @@ pub fn prepare_capture(bytes: &[u8]) -> Result<(Vec<u8>, Vec<u8>), PhotoError> {
     }
 }
 
+/// Pixels for a native display resource. The persisted original is not
+/// re-encoded or modified. Each requested display tier has both an edge and
+/// a pixel budget, so a text-bearing attachment cannot allocate a giant
+/// bitmap when it is only shown as a thumbnail.
+pub fn display_pixels(
+    bytes: &[u8],
+    edge: u32,
+    max_pixels: u32,
+) -> Result<image::RgbaImage, PhotoError> {
+    if edge == 0 || max_pixels == 0 {
+        return Err(PhotoError::Size);
+    }
+    let image = decode(bytes)?;
+    let scale = (edge as f64 / image.width().max(image.height()) as f64)
+        .min((max_pixels as f64 / (image.width() as f64 * image.height() as f64)).sqrt())
+        .min(1.0);
+    let image = if scale < 1.0 {
+        image.resize(
+            ((image.width() as f64 * scale).floor() as u32).max(1),
+            ((image.height() as f64 * scale).floor() as u32).max(1),
+            FilterType::Triangle,
+        )
+    } else {
+        image
+    };
+    Ok(image.into_rgba8())
+}
+
 fn encode_png(image: &RgbImage, compression: CompressionType) -> Result<Vec<u8>, PhotoError> {
     let mut bytes = Vec::new();
     PngEncoder::new_with_quality(&mut bytes, compression, PngFilter::Adaptive)
@@ -221,6 +249,19 @@ mod tests {
         assert_eq!((upload_image.width(), upload_image.height()), (1280, 960));
         assert_eq!((keep_image.width(), keep_image.height()), (960, 720));
         assert!(!upload.windows(6).any(|part| part == b"Exif\0\0"));
+    }
+
+    #[test]
+    fn display_tiers_bound_pixels_and_never_upscale_or_change_the_original() {
+        let bytes = png(1600, 900);
+        let tile = display_pixels(&bytes, 256, 256 * 256).unwrap();
+        assert_eq!(tile.dimensions(), (256, 144));
+        let limited = display_pixels(&bytes, 1280, 100_000).unwrap();
+        assert!(limited.width() * limited.height() <= 100_000);
+        let original = display_pixels(&bytes, CAPTURE_EDGE, CAPTURE_PIXELS).unwrap();
+        assert_eq!(original.dimensions(), (1600, 900));
+        assert_eq!(image::load_from_memory(&bytes).unwrap().width(), 1600);
+        assert!(display_pixels(&bytes, 0, 1).is_err());
     }
 
     #[test]

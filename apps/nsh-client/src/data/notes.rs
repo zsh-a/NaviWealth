@@ -24,23 +24,40 @@ pub(super) fn observe_changes() {
 
 /// Reads the kept notes; the root calls it once, after [`db::open`].
 pub fn load() {
-    let list = db::with(|connection| -> rusqlite::Result<Vec<(Day, String)>> {
-        let mut statement =
-            connection.prepare("SELECT day, text FROM review_notes ORDER BY day")?;
-        let rows = statement.query_map([], |row| {
-            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
-        })?;
-        Ok(rows
-            .flatten()
-            .filter_map(|(day, text)| Some((day.parse().ok()?, text)))
-            .collect())
-    })
-    .and_then(|read| {
-        read.map_err(|error| log::error!("notes: cannot read the database: {error}"))
-            .ok()
-    })
-    .unwrap_or_default();
+    let list = db::with(read_all)
+        .and_then(|read| {
+            read.map_err(|error| log::error!("notes: cannot read the database: {error}"))
+                .ok()
+        })
+        .unwrap_or_default();
     notes().set(Notes(list));
+}
+
+fn read_all(connection: &rusqlite::Connection) -> rusqlite::Result<Vec<(Day, String)>> {
+    let mut statement = connection.prepare("SELECT day, text FROM review_notes ORDER BY day")?;
+    let rows = statement.query_map([], |row| {
+        Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+    })?;
+    Ok(rows
+        .flatten()
+        .filter_map(|(day, text)| Some((day.parse().ok()?, text)))
+        .collect())
+}
+
+pub(crate) async fn load_async() -> Result<(), String> {
+    let rows = db::read(|c| read_all(c).map_err(|e| e.to_string())).await?;
+    notes().set(Notes(rows));
+    Ok(())
+}
+
+pub(super) fn reflect(day: Day, text: Option<String>) {
+    notes().update(|n| {
+        n.0.retain(|(kept, _)| *kept != day);
+        if let Some(text) = text {
+            let at = n.0.partition_point(|(kept, _)| *kept < day);
+            n.0.insert(at, (day, text));
+        }
+    });
 }
 
 /// The notes of the days from `first` to `last`, in day order (tracked).

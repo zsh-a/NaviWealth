@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { LatestRead, QueryCache } from "../../extensions/native-sdk/query-queue.ts";
+import { LatestRead } from "../../extensions/native-sdk/query-queue.ts";
 
 const turn = () => new Promise((resolve) => setImmediate(resolve));
 
@@ -54,19 +54,4 @@ test("cancel discards undispatched work and suppresses results of running reads"
   queue.submit(() => { started++; return Promise.resolve(7); }, (value) => assert.equal(value, 7), assert.fail);
   await turn();
   assert.equal(started, 1);
-});
-
-test("cache shares exact revision, invalidates on change or force and retries failures", async () => {
-  const cache = new QueryCache(2);
-  let count = 0;
-  const load = () => Promise.resolve(++count);
-  const original = cache.read("a", "1", load);
-  assert.equal(cache.read("a", "1", load), original);
-  assert.equal(await original, 1);
-  assert.equal(await cache.read("a", "2", load), 2);
-  assert.equal(await cache.read("a", "2", load, true), 3);
-  await assert.rejects(cache.read("b", "1", () => Promise.reject(Error("offline"))), /offline/);
-  assert.equal(await cache.read("b", "1", load), 4);
-  await cache.read("c", "1", load);
-  assert.equal(await cache.read("a", "2", load), 6);
 });

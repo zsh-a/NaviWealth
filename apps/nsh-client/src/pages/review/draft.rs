@@ -1,8 +1,8 @@
 //! Editable state for one already saved meal. New meals use the conversation.
-use nsh_core::prelude::*;
+use nsh_core::{element::ImageSrc, prelude::*};
 
 use crate::{
-    data::meals,
+    data::{meals, photos},
     domain::{
         meal::{Day, Meal, MealSlot},
         nutrition::{Food, MAX_FOODS_PER_MEAL},
@@ -28,7 +28,7 @@ pub struct Draft {
     pub model: Signal<Option<String>>,
     prompt_version: Stored<Option<String>>,
     extension_origin: Stored<Option<navi_health::meal::MealExtensionOrigin>>,
-    pub photo: Signal<Option<SharedString>>,
+    pub photo: Signal<Option<ImageSrc>>,
     pub dirty: Signal<bool>,
     pub editing: Signal<Option<Editing>>,
     pub choosing_day: Signal<bool>,
@@ -36,26 +36,23 @@ pub struct Draft {
 
 impl Draft {
     pub fn editing_meal(meal: &Meal) -> Self {
+        let photo_name = stored(meal.photo.clone());
         Self {
             day: signal(meal.day),
             meal_id: stored(meal.id.clone()),
             logged_at: stored(meal.logged_at_ms),
-            photo_name: stored(meal.photo.clone()),
+            photo_name,
             foods: signal(meal.foods.clone()),
             slot: signal(meal.slot),
             title: stored(meal.title.clone()),
             model: signal(meal.model.clone()),
             prompt_version: stored(meal.prompt_version.clone()),
             extension_origin: stored(meal.extension_origin.clone()),
-            photo: signal(None),
+            photo: photos::resource(move || photo_name.get(), photos::MediaSize::Detail),
             dirty: signal(false),
             editing: signal(None),
             choosing_day: signal(false),
         }
-    }
-
-    pub fn kept_photo(&self) -> Option<String> {
-        self.photo_name.get()
     }
 
     pub fn add_food(self, food: Food) {

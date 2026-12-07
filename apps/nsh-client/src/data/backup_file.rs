@@ -23,7 +23,7 @@ use nsh_extra::share::{self, ShareAction, ShareRequest};
 
 use super::{
     backup::{self, Failure},
-    clock, db, photos,
+    clock, db,
 };
 use crate::domain::{backup as sealed, backup_bundle::Bundle};
 
@@ -77,15 +77,9 @@ pub async fn export(with_photos: bool) -> Result<Export, Failure> {
     let previous = backup::claim().ok_or(Failure::Busy)?;
     let result = async {
         let folder = export_dir().await?;
-        let database = backup::export_snapshot()?;
-        let photos = if with_photos {
-            photos::read_for_backup().await
-        } else {
-            Vec::new()
-        };
+        let bundle = backup::export_snapshot(with_photos).await?;
         let now = clock::now_ms();
-        let name = sealed::file_name(&clock::today().to_string(), now, !photos.is_empty());
-        let bundle = Bundle { database, photos };
+        let name = sealed::file_name(&clock::today().to_string(), now, !bundle.photos.is_empty());
         let path = folder.join(&name);
         let target = path.clone();
         background(async move {
@@ -235,7 +229,7 @@ pub async fn deliver(export: Export) -> Result<Delivered, Failure> {
 /// Seals the current database (no photos) into the app's private safety folder, keeping only
 /// this latest copy, before a restore replaces the data.
 pub(super) async fn safety_copy(passphrase: String) -> Result<String, Failure> {
-    let database = db::snapshot().map_err(|error| {
+    let database = db::snapshot().await.map_err(|error| {
         log::error!("backup file: no snapshot for the safety copy: {error}");
         Failure::Storage
     })?;

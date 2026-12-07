@@ -157,12 +157,6 @@ fn state() -> Signal<State> {
 /// Reads the connection, kept days, and device-local coverage ledger;
 /// the root calls it once (and restore calls it again).
 pub fn load() {
-    let generation = state().with_untracked(|s| s.generation.wrapping_add(1));
-    let link: Link = Storage::get_item(KEY_LINK)
-        .and_then(|raw| serde_json::from_str(&raw).ok())
-        .unwrap_or_default();
-    let key = Storage::get_item(KEY_SECRET).unwrap_or_default();
-    let covered = load_coverage(&link);
     let days = db::with(|c| {
         read_days(c).unwrap_or_else(|error| {
             log::error!("garmin: cannot read the database: {error}");
@@ -170,6 +164,22 @@ pub fn load() {
         })
     })
     .unwrap_or_default();
+    publish_loaded(days);
+}
+
+pub(crate) async fn load_async() -> Result<(), String> {
+    let days = db::read(|c| read_days(c).map_err(|e| e.to_string())).await?;
+    publish_loaded(days);
+    Ok(())
+}
+
+fn publish_loaded(days: BTreeMap<Day, GarminDay>) {
+    let generation = state().with_untracked(|s| s.generation.wrapping_add(1));
+    let link: Link = Storage::get_item(KEY_LINK)
+        .and_then(|raw| serde_json::from_str(&raw).ok())
+        .unwrap_or_default();
+    let key = Storage::get_item(KEY_SECRET).unwrap_or_default();
+    let covered = load_coverage(&link);
     state().set(State {
         generation,
         link,

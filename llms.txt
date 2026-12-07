@@ -21,6 +21,7 @@
 - [Personal Local Scope](docs/architecture/personal-local-scope.md): Personal, local-only scope policy.
 - [Capture Conversation](docs/architecture/capture-conversation.md): Streamed capture, local field review, destination-scoped consent and atomic confirmation.
 - [Extension-first Architecture](docs/architecture/extension-first.md): Accepted target feature architecture, SDK capability families, ownership and migration acceptance.
+- [Local Data and Resource Runtime](docs/architecture/data-runtime.md): SQLite worker reads, committed state, shared native queries, conversation storage and media lifecycle.
 - [Agent Runtime Current Architecture](docs/architecture/agent-runtime-current.md): Current Rust runtime code map, invariants, and maintenance guide.
 - [Local Development](docs/development/local-development.md): Rust toolchain, crates checks, NSH Android debugging.
 - [Branch Protection](docs/operations/branch-protection.md): CI checks and NSH release policy.

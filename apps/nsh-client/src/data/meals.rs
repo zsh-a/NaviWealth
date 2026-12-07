@@ -47,6 +47,15 @@ pub fn load() -> Result<(), String> {
     Ok(())
 }
 
+/// A startup migration may read NSH KV on the owner. Ordinary persisted
+/// records are decoded on the storage reader.
+pub(crate) async fn load_async() -> Result<(), String> {
+    db::with(move_legacy).ok_or("the database is not open")??;
+    let rows = db::read(|c| store::meals(c).map_err(|e| e.to_string())).await?;
+    meals().set(Meals(rows.into()));
+    Ok(())
+}
+
 /// The legacy entry is removed only after every record validates and the
 /// complete inventory commits. A malformed entry remains recoverable.
 fn move_legacy(connection: &Connection) -> Result<(), String> {
@@ -78,6 +87,10 @@ pub(super) fn reflect(meal: Meal) {
             None => rows.push(meal),
         }
     });
+}
+
+pub(super) fn forget(id: &str) {
+    meals().update(|meals| Arc::make_mut(&mut meals.0).retain(|meal| meal.id != id));
 }
 
 /// `day`'s meals in the order they were logged (tracked).

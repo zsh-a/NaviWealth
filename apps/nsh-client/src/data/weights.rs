@@ -37,6 +37,53 @@ pub fn load() {
     weights().set(Weights(list.into()));
 }
 
+pub(crate) async fn load_async() -> Result<(), String> {
+    let rows = db::read(|c| read_all(c).map_err(|e| e.to_string())).await?;
+    weights().set(Weights(rows.into()));
+    Ok(())
+}
+
+/// Publish only the civil day affected by an already committed measurement
+/// transaction. Weight and its derived composition become visible together.
+pub(super) fn reflect_day(day: Day) {
+    let read = db::with(|c| -> rusqlite::Result<_> {
+        let weight = c
+            .query_row(
+                "SELECT kg, logged_at_ms FROM weights WHERE day=?1",
+                [day.to_string()],
+                |row| {
+                    Ok(Weight {
+                        day,
+                        kg: row.get(0)?,
+                        logged_at_ms: row.get(1)?,
+                    })
+                },
+            )
+            .optional()?;
+        let metric = body_metrics::read_day(c, day)?;
+        Ok((weight, metric))
+    });
+    match read {
+        Some(Ok((weight, metric))) => batch(|| {
+            if untracked(|| on(day)) != weight {
+                weights().update(|state| {
+                    let rows = Arc::make_mut(&mut state.0);
+                    let at = rows.partition_point(|w| w.day < day);
+                    if rows.get(at).is_some_and(|row| row.day == day) {
+                        rows.remove(at);
+                    }
+                    if let Some(weight) = weight {
+                        rows.insert(at, weight);
+                    }
+                });
+            }
+            body_metrics::reflect_day(day, metric);
+        }),
+        Some(Err(error)) => log::error!("weights: committed day {day} could not refresh: {error}"),
+        None => log::error!("weights: database unavailable after commit"),
+    }
+}
+
 fn read_all(connection: &Connection) -> rusqlite::Result<Vec<Weight>> {
     let mut statement =
         connection.prepare("SELECT day, kg, logged_at_ms FROM weights ORDER BY day")?;
@@ -118,8 +165,7 @@ pub fn set(day: Day, kg: f64) -> bool {
         log::error!("weights: could not keep {day}");
         return false;
     }
-    load();
-    body_metrics::load();
+    reflect_day(day);
     #[cfg(feature = "extensions")]
     super::extensions::emissions::record(navi_extensions::ConfirmedRecordKind::Weight, move || {
         on(day) == Some(entry)
@@ -170,8 +216,7 @@ fn publish_removal(removed: Removed) -> Weight {
             r.0.remove(0);
         }
     });
-    load();
-    body_metrics::load();
+    reflect_day(day);
     weight
 }
 
@@ -262,8 +307,7 @@ pub fn restore_removed(weight: Weight) -> Result<bool, String> {
         return Ok(false);
     }
     removals().update(|r| r.0.retain(|r| r.weight != weight));
-    load();
-    body_metrics::load();
+    reflect_day(weight.day);
     Ok(true)
 }
 fn restore_in(c: &Connection, removed: &Removed) -> rusqlite::Result<bool> {

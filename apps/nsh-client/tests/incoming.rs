@@ -100,10 +100,7 @@ fn shared_images_and_text_open_an_unsent_conversation() -> Result<(), String> {
     );
     assert_eq!(app.screen().count("label:Remove photo")?, 2);
     let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
-    let body: String = db
-        .query_row("SELECT body FROM assistant_sessions", [], |row| row.get(0))
-        .unwrap();
-    let session: Value = serde_json::from_str(&body).unwrap();
+    let session = common::provider::assistant_records(&db).remove(0);
     assert!(
         session["messages"]
             .as_array()

@@ -42,7 +42,9 @@ static IDS: AtomicU64 = AtomicU64::new(0);
 
 #[derive(Clone, Default, PartialEq)]
 struct State {
+    // Only selected and active-running transcripts are retained.
     sessions: Vec<Session>,
+    summaries: Vec<ConversationSummary>,
     selected: Option<String>,
     running: Option<String>,
     generation: u64,
@@ -89,18 +91,44 @@ pub fn migrate_pending_meals() -> Result<(), String> {
     conversation::migrate_pending_meals()
 }
 
-pub fn load() -> Result<(), String> {
-    local(store::recover)?;
+fn prepare_load() -> Result<(), String> {
+    local(store::recover_running)?;
     conversation::migrate_drafts()?;
-    conversation::migrate_proposals()?;
-    let sessions = local(store::sessions)?;
-    let memories = local(store::memories)?;
-    memory_state().set(Memories(memories));
+    conversation::migrate_proposals()
+}
+
+struct LoadedConversations {
+    summaries: Vec<ConversationSummary>,
+    session: Option<Session>,
+    memories: Vec<Memory>,
+}
+
+fn read_conversations(
+    connection: &rusqlite::Connection,
+    preferred: Option<String>,
+) -> Result<LoadedConversations, String> {
+    let summaries = read_summaries(connection)?;
+    let selected = preferred
+        .filter(|id| summaries.iter().any(|s| &s.id == id))
+        .or_else(|| summaries.first().map(|s| s.id.clone()));
+    let session = selected
+        .as_deref()
+        .map(|id| store::session(connection, id))
+        .transpose()?
+        .flatten();
+    Ok(LoadedConversations {
+        summaries,
+        session,
+        memories: store::memories(connection)?,
+    })
+}
+
+fn publish_conversations(loaded: LoadedConversations) {
+    memory_state().set(Memories(loaded.memories));
     state().set(State {
-        selected: Storage::get_item(conversation::SELECTED)
-            .filter(|id| sessions.iter().any(|s| &s.id == id))
-            .or_else(|| sessions.first().map(|s| s.id.clone())),
-        sessions,
+        selected: loaded.session.as_ref().map(|session| session.id.clone()),
+        sessions: loaded.session.into_iter().collect(),
+        summaries: loaded.summaries,
         consent: Storage::get_item(CONSENT)
             .and_then(|s| serde_json::from_str(&s).ok())
             .unwrap_or_default(),
@@ -108,6 +136,22 @@ pub fn load() -> Result<(), String> {
         generation: IDS.fetch_add(1, Ordering::Relaxed),
         ..State::default()
     });
+}
+
+/// Restore commits and republishes on the owner thread as one operation.
+pub fn load() -> Result<(), String> {
+    prepare_load()?;
+    let preferred = Storage::get_item(conversation::SELECTED);
+    publish_conversations(local(|c| read_conversations(c, preferred))?);
+    Ok(())
+}
+
+/// Startup performs recovery/writes first, then reads one consistent WAL
+/// revision off the engine thread, including the selected model history.
+pub(crate) async fn load_async() -> Result<(), String> {
+    prepare_load()?;
+    let preferred = Storage::get_item(conversation::SELECTED);
+    publish_conversations(db::read(move |c| read_conversations(c, preferred)).await?);
     Ok(())
 }
 #[derive(Clone, PartialEq, Eq)]
@@ -121,8 +165,53 @@ pub fn conversation_list() -> Vec<ConversationSummary> {
     reads().history.with(|list| list.as_ref().clone())
 }
 
-/// Preserve the order as it was in the owner before sorting for display, so
-/// streaming text alone does not clone titles or repeatedly sort history.
+fn summarize(session: &Session) -> ConversationSummary {
+    ConversationSummary {
+        id: session.id.clone(),
+        title: session.title.clone(),
+        updated_at_ms: session.updated_at_ms,
+        status: session.status,
+    }
+}
+
+fn read_summaries(connection: &rusqlite::Connection) -> Result<Vec<ConversationSummary>, String> {
+    Ok(store::summaries(connection)?
+        .into_iter()
+        .map(|header| ConversationSummary {
+            id: header.id,
+            title: header.title,
+            updated_at_ms: header.updated_at_ms,
+            status: header.status,
+        })
+        .collect())
+}
+
+fn stored_summaries() -> Result<Vec<ConversationSummary>, String> {
+    local(read_summaries)
+}
+
+fn remember_summary(state: &mut State, summary: ConversationSummary) {
+    if let Some(old) = state.summaries.iter_mut().find(|s| s.id == summary.id) {
+        if old != &summary {
+            *old = summary;
+        }
+    } else {
+        state.summaries.insert(0, summary);
+    }
+}
+
+fn keep_session(state: &mut State, session: Session) {
+    remember_summary(state, summarize(&session));
+    state.sessions.retain(|old| {
+        old.id != session.id
+            && (state.selected.as_ref() == Some(&old.id) || state.running.as_ref() == Some(&old.id))
+    });
+    if state.selected.as_ref() == Some(&session.id) || state.running.as_ref() == Some(&session.id) {
+        state.sessions.push(session);
+    }
+}
+
+/// Preserve the sorted metadata list unless a conversation's metadata changes.
 #[derive(Default)]
 struct HistoryProjection {
     source: Vec<ConversationSummary>,
@@ -130,24 +219,9 @@ struct HistoryProjection {
 }
 
 impl HistoryProjection {
-    fn update(&mut self, sessions: &[Session]) -> Rc<Vec<ConversationSummary>> {
-        if self.source.len() != sessions.len()
-            || !self.source.iter().zip(sessions).all(|(summary, session)| {
-                summary.id == session.id
-                    && summary.title == session.title
-                    && summary.updated_at_ms == session.updated_at_ms
-                    && summary.status == session.status
-            })
-        {
-            self.source = sessions
-                .iter()
-                .map(|v| ConversationSummary {
-                    id: v.id.clone(),
-                    title: v.title.clone(),
-                    updated_at_ms: v.updated_at_ms,
-                    status: v.status,
-                })
-                .collect();
+    fn update(&mut self, summaries: &[ConversationSummary]) -> Rc<Vec<ConversationSummary>> {
+        if self.source != summaries {
+            self.source = summaries.to_vec();
             let mut sorted = self.source.clone();
             sorted.sort_by_key(|v| std::cmp::Reverse(v.updated_at_ms));
             self.sorted = Rc::new(sorted);
@@ -212,7 +286,7 @@ fn reads() -> ReadSelectors {
             capture_focus: computed(|| state().with(|s| s.capture_focus.clone())),
             memory_count: computed(|| memory_state().with(|s| s.0.len())),
             history: computed(move || {
-                state().with(|s| history.with(|history| history.update(&s.sessions)))
+                state().with(|s| history.with(|history| history.update(&s.summaries)))
             }),
         }
     });
@@ -276,15 +350,22 @@ fn project_status() -> String {
     })
 }
 pub fn select(id: &str) -> Result<(), String> {
-    // Keep in-flight streaming content; otherwise reload the durable record.
-    if !state().with_untracked(|s| s.running.as_deref() == Some(id)) {
-        let session = local(|c| store::session(c, id))?.ok_or("session_missing")?;
-        publish(session);
-    }
+    // Keep in-flight streaming content; otherwise hydrate the durable record.
+    let running = state().with_untracked(|s| s.running.as_deref() == Some(id));
+    let session = if running {
+        None
+    } else {
+        Some(local(|c| store::session(c, id))?.ok_or("session_missing")?)
+    };
     Storage::set_item(conversation::SELECTED, id).map_err(|_| "session_selection_storage")?;
     state().update(|s| {
         s.selected = Some(id.into());
         s.error = None;
+        if let Some(session) = session {
+            keep_session(s, session);
+        } else {
+            s.sessions.retain(|v| v.id == id);
+        }
     });
     Ok(())
 }
@@ -349,7 +430,7 @@ fn create_composed_session(composer: String) -> Result<(), String> {
         .map_err(|_| "session_selection_storage")?;
     state().update(|s| {
         s.selected = Some(session.id.clone());
-        s.sessions.insert(0, session);
+        keep_session(s, session);
         s.error = None;
     });
     Ok(())
@@ -364,12 +445,25 @@ pub fn delete_session(id: &str) -> Result<(), String> {
     }
     local(|c| store::delete_session(c, id))?;
     super::capture::load()?;
+    let selected = state().with_untracked(|s| s.selected.as_deref() == Some(id));
     state().update(|s| {
         s.sessions.retain(|v| v.id != id);
-        if s.selected.as_deref() == Some(id) {
-            s.selected = s.sessions.first().map(|v| v.id.clone());
+        s.summaries.retain(|v| v.id != id);
+        if selected {
+            s.selected = None;
         }
     });
+    if selected {
+        let next = state().with_untracked(|s| {
+            s.summaries
+                .iter()
+                .max_by_key(|v| v.updated_at_ms)
+                .map(|v| v.id.clone())
+        });
+        if let Some(next) = next {
+            select(&next)?;
+        }
+    }
     Ok(())
 }
 pub fn memories() -> Vec<Memory> {
@@ -606,19 +700,32 @@ pub(super) fn pending_extension(
     session_id: &str,
     proposal_id: &str,
 ) -> Result<crate::domain::extension_proposal::ExtensionDraft, String> {
-    state()
-        .with_untracked(|s| {
-            let session = s.sessions.iter().find(|s| s.id == session_id)?;
-            let action = session
-                .pending
-                .iter()
-                .find(|action| action.id == proposal_id)?;
+    fn proposal(
+        session: &Session,
+        id: &str,
+    ) -> Option<crate::domain::extension_proposal::ExtensionDraft> {
+        session.pending.iter().find_map(|action| {
+            if action.id != id {
+                return None;
+            }
             match &action.kind {
                 PendingKind::Extension { proposal } => Some((**proposal).clone()),
                 _ => None,
             }
         })
-        .ok_or_else(|| "extension_proposal_not_pending".into())
+    }
+    let loaded = state().with_untracked(|s| {
+        s.sessions
+            .iter()
+            .find(|session| session.id == session_id)
+            .map(|session| proposal(session, proposal_id))
+    });
+    let result = match loaded {
+        Some(result) => result,
+        None => local(|c| store::session(c, session_id))?
+            .and_then(|session| proposal(&session, proposal_id)),
+    };
+    result.ok_or_else(|| "extension_proposal_not_pending".into())
 }
 
 #[cfg(feature = "extensions")]
@@ -703,24 +810,14 @@ pub fn extension_target(
     if busy() {
         return Err(copy("Wait for the task to finish", "请等待任务结束"));
     }
-    let package = state()
-        .with(|s| {
-            let session = s.sessions.iter().find(|session| session.id == session_id)?;
-            let action = session
-                .pending
-                .iter()
-                .find(|action| action.id == proposal_id)?;
-            let PendingKind::Extension { proposal } = &action.kind else {
-                return None;
-            };
-            Some(proposal.package.clone())
-        })
-        .ok_or_else(|| {
+    let package = pending_extension(session_id, proposal_id)
+        .map_err(|_| {
             copy(
                 "This extension proposal is no longer pending.",
                 "扩展提案已不再待确认。",
             )
-        })?;
+        })?
+        .package;
     Ok(ExtensionProposalTarget {
         session_id: session_id.into(),
         proposal_id: proposal_id.into(),
@@ -875,7 +972,7 @@ pub(super) fn save_model_task(
         ..Session::default()
     };
     local(|c| store::create_session(c, &session))?;
-    state().update(|s| s.sessions.insert(0, session));
+    state().update(|s| keep_session(s, session));
     Ok(())
 }
 
@@ -921,16 +1018,14 @@ fn outcome(session: &mut Session, outcome: ActionOutcome) {
 }
 
 fn publish(session: Session) {
-    state().update(|s| {
-        if let Some(old) = s.sessions.iter_mut().find(|v| v.id == session.id) {
-            *old = session;
-        }
-    });
+    state().update(|s| keep_session(s, session));
 }
 fn mutate_session(id: &str, f: impl FnOnce(&mut Session)) {
     state().update(|s| {
         if let Some(session) = s.sessions.iter_mut().find(|v| v.id == id) {
             f(session);
+            let summary = summarize(session);
+            remember_summary(s, summary);
         }
     });
 }
@@ -1644,6 +1739,8 @@ async fn drive(
                 let saved = save(&session_id);
                 state().update(|s| {
                     s.running = None;
+                    s.sessions
+                        .retain(|session| s.selected.as_ref() == Some(&session.id));
                     s.activity = String::new();
                     if saved.is_err() {
                         s.error = Some(copy("Could not save the conversation", "对话保存失败"));
@@ -1663,6 +1760,8 @@ async fn drive(
         let saved = save(&session_id);
         state().update(|s| {
             s.running = None;
+            s.sessions
+                .retain(|session| s.selected.as_ref() == Some(&session.id));
             s.activity.clear();
             s.error = Some(if saved.is_err() {
                 copy("Could not save the conversation", "对话保存失败")

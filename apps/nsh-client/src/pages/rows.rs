@@ -286,17 +286,16 @@ fn figure(value: String, unit: &'static str) -> impl IntoElement {
 
 /// The meal's photo; its well shows while the photo loads.
 fn thumbnail(photo: String) -> impl IntoElement {
-    let photo = stored(photo);
-    let uri = move || photo.with(|p| photos::uri(p));
+    let source = photos::resource(move || Some(photo.clone()), photos::MediaSize::Thumbnail);
     view()
         .size(px(THUMB))
         .rounded(px(radius::THUMB))
         .overflow_hidden()
         .bg(color::PHOTO_WELL)
         .child(when(
-            move || uri().is_some(),
+            move || source.with(Option::is_some),
             move || {
-                image(move || uri().unwrap_or_default())
+                image(move || source.get().unwrap_or_else(|| "".into()))
                     .object_fit(ResizeMode::Cover)
                     .size(px(THUMB))
                     .accessibility_elements_hidden(true)

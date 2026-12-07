@@ -1026,6 +1026,27 @@ cycles reported unchanged P95 of 150 ms while process RSS fell from
 472 MiB to 413 MiB. These are comparative emulator results; frame deadline
 misses remain frequent and the physical-device gate remains open.
 
+#### Local data and resource runtime (2026-12-07)
+
+The next performance increment replaces package-local query caches with the
+[shared native runtime](../architecture/data-runtime.md): source-specific
+revisions, deduplicated bounded work and results, cancellable consumer tickets
+and reusable derived valuation models. SQLite initialization, consistent
+read transactions and backup staging execute on workers; confirmed writes
+publish only the affected committed slices. Schema 56 normalizes Conversation
+storage, with independent composer and receipt updates and lazy transcript
+hydration. Media decoders share a bounded native pixel cache, and cold page
+trees mount only when first visited. Live glass sampling remains enabled.
+
+The 0.31.10 debug upgrade from 0.31.9 on the existing emulator moved the
+database to schema 56, replaced all five exact bundled provider revisions,
+rendered the four tabs and preserved the existing unsent Conversation text.
+The Android native development-host test passed both themes with 27 seeded
+meals, exact-day navigation, all default providers and extension management.
+The service-version and private-data regressions verify that an audit cannot
+invalidate its own read, and explicit stale-selection checks bypass cached
+results. Physical-device frame pacing remains unmeasured.
+
 #### Remaining work and dependency gates
 
 1. **Physical-device runtime and release readiness.** Measure app size,

@@ -29,6 +29,12 @@ pub fn load() -> Result<(), String> {
     Ok(())
 }
 
+pub(crate) async fn load_async() -> Result<(), String> {
+    let rows = db::read(|c| store::favorites(c).map_err(|e| e.to_string())).await?;
+    favorites().set(Favorites(rows));
+    Ok(())
+}
+
 fn reflect(favorite: Favorite) {
     favorites().update(
         |list| match list.0.iter_mut().find(|kept| kept.id == favorite.id) {

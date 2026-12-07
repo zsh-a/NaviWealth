@@ -1,5 +1,5 @@
 //! Validate a mixed draft, then commit every proposed record and consume the draft together.
-use super::{clock, db, entry, finance, refresh_records, weights};
+use super::{clock, db, entry, finance, weights};
 use crate::domain::{
     capture::{Draft, PROMPT_VERSION, Record},
     meal::{Day, Meal},
@@ -444,6 +444,37 @@ impl CaptureUndo {
         self.budget.map(|(_, after)| after)
     }
 
+    /// Publish one transaction-level change set after durable commit/undo.
+    /// Other domain snapshots retain their original identity and revisions.
+    pub(super) fn reflect(&self, adding: bool) {
+        use crate::data::{meals, notes};
+        use nsh_core::prelude::batch;
+        let mut finance = finance::CaptureChanges {
+            accounts: self.created_accounts.clone(),
+            ..Default::default()
+        };
+        batch(|| {
+            for written in &self.written {
+                match written {
+                    Written::Money(entry) => finance.entries.push(entry.clone()),
+                    Written::Balance(check, entry) => {
+                        finance.checks.push(check.clone());
+                        finance.entries.extend(entry.clone());
+                    }
+                    Written::Trade(_) => finance.trades = true,
+                    Written::Price(..) => finance.quotes = true,
+                    Written::Meal(meal) if adding => meals::reflect(meal.clone()),
+                    Written::Meal(meal) => meals::forget(&meal.id),
+                    Written::Weight { day, .. } => weights::reflect_day(*day),
+                    Written::Note { day, text, .. } => {
+                        notes::reflect(*day, adding.then(|| text.clone()));
+                    }
+                }
+            }
+            finance.reflect(adding);
+        });
+    }
+
     /// Read-only validity of the exact confirmed batch. Reactive mirrors cause
     /// pending event cards to expire when any confirmed row is changed/undone.
     #[cfg(feature = "extensions")]
@@ -798,10 +829,12 @@ pub fn undo(receipt: &CaptureUndo) -> Result<(), String> {
     db::with(|c| undo_in(c, receipt))
         .ok_or("database unavailable")?
         .map_err(|e| e.to_string())?;
-    if let Some((before, _)) = receipt.budget {
-        super::super::settings::save_monthly_budget(before);
-    }
-    refresh_records();
+    nsh_core::prelude::batch(|| {
+        if let Some((before, _)) = receipt.budget {
+            super::super::settings::save_monthly_budget(before);
+        }
+        receipt.reflect(false);
+    });
     Ok(())
 }
 fn dependent_checks(

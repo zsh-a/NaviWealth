@@ -50,12 +50,14 @@ Use the date role for a sticky reading band and native local effects when
 your composition covers independently moving content.
 
 Use `useQuery` for native resources: pass the exact scope, typed request and
-an active accessor. Results are cached by the native source revision and
-request; re-entering an unchanged page retains its data without a loading
-cycle. A resource executes at most one read at a time and keeps only the
-latest queued selection. Already-running native work may finish, but
-outdated results are ignored. Debounce free-text search before changing
-the request and keep large result lists paged.
+an active accessor. Results are cached in the shared host runtime by the
+request's source revision and authorized projection; re-entering an unchanged
+page retains its data without a loading cycle. Equivalent reads share one
+native computation. A resource cancels its previous ticket when the request
+or visibility changes. Already-running shared work may finish, but cannot
+publish to the cancelled consumer. Debounce free-text search before changing
+the request and keep large result lists paged. The direct `NativePages.query`
+uses the same host queue.
 Use `RecordPhoto` for a permitted saved meal: its exact `RecordRef` and active
 scope resolve the local image inside the host; the query exposes only
 `has_photo`, never file paths or image bytes. Today providers may place

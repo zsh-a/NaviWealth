@@ -56,11 +56,7 @@ fn seed(dir: &Path, later_messages: usize) -> Draft {
         ],
     )
     .unwrap();
-    db.execute(
-        "INSERT INTO assistant_sessions(id,updated_at_ms,body) VALUES('review-session',1,?1)",
-        [session.to_string()],
-    )
-    .unwrap();
+    common::provider::write_assistant_record(&db, &session);
     draft
 }
 
@@ -75,14 +71,10 @@ fn stored_draft(db: &rusqlite::Connection) -> Option<Draft> {
 }
 
 fn session(db: &rusqlite::Connection) -> Value {
-    let text: String = db
-        .query_row(
-            "SELECT body FROM assistant_sessions WHERE id='review-session'",
-            [],
-            |r| r.get(0),
-        )
-        .unwrap();
-    serde_json::from_str(&text).unwrap()
+    common::provider::assistant_records(db)
+        .into_iter()
+        .find(|value| value["id"] == "review-session")
+        .unwrap()
 }
 
 #[test]

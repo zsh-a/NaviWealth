@@ -379,6 +379,21 @@ pub(super) async fn native_query(
     inputs: &Inputs,
     private: Option<&PrivateDatabase>,
 ) -> Result<Value, String> {
+    if let Query::SnapshotHistory { period, page, gaps } = request {
+        return serde_json::to_value(snapshots::native_history(*period, *page, *gaps).await?)
+            .map_err(|error| error.to_string());
+    }
+    if let Query::SnapshotDetail {
+        id,
+        balances,
+        holdings,
+    } = request
+    {
+        return serde_json::to_value(
+            snapshots::native_detail(id.clone(), *balances, *holdings).await?,
+        )
+        .map_err(|error| error.to_string());
+    }
     if let Query::AccountDetail {
         id,
         transactions,

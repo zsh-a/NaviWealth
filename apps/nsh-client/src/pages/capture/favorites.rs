@@ -62,9 +62,6 @@ pub fn favorites_row(close: impl Fn() + Copy + 'static) -> impl IntoElement {
             .child(dynamic(move || {
                 let list = favorites::all();
                 untracked(move || {
-                    spawn(photos::load(
-                        list.iter().filter_map(|f| f.photo.clone()).collect(),
-                    ));
                     scroll()
                         .horizontal()
                         .scrollbar(false)
@@ -160,8 +157,7 @@ fn tile(
 }
 
 fn photo(name: Option<String>) -> impl IntoElement {
-    let name = stored(name);
-    let uri = move || name.with(|n| n.as_deref().and_then(photos::uri));
+    let source = photos::resource(move || name.clone(), photos::MediaSize::Thumbnail);
     view()
         .w(px(TILE))
         .h(px(PHOTO))
@@ -172,9 +168,9 @@ fn photo(name: Option<String>) -> impl IntoElement {
         .justify_center()
         .child(
             when(
-                move || uri().is_some(),
+                move || source.with(Option::is_some),
                 move || {
-                    image(move || uri().unwrap_or_default())
+                    image(move || source.get().unwrap_or_else(|| "".into()))
                         .object_fit(ResizeMode::Cover)
                         .w(px(TILE))
                         .h(px(PHOTO))

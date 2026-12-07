@@ -14,7 +14,7 @@ use super::db;
 // Each slice has its own dependency. Shared snapshots make repeated derived
 // reads cheap; the Vec-returning API remains available to existing callers.
 #[derive(Clone, Default, PartialEq)]
-struct Ledger {
+pub(crate) struct Ledger {
     transactions: Arc<Vec<Transaction>>,
     accounts: Arc<Vec<Account>>,
     archived: Arc<Vec<Account>>,
@@ -82,42 +82,48 @@ fn update(f: impl FnOnce(&mut Ledger)) {
 
 pub fn load() -> Result<(), String> {
     let started = Instant::now();
-    let loaded = db::with(|c| -> Result<Ledger, repository::Error> {
-        // Validate first: opening a damaged journal must not mutate it.
-        repository::validate(c)?;
-        repository::ensure_defaults(c)?;
-        Ok(Ledger {
-            rates: navi_finance::currency::rates(c)
-                .map_err(|_| repository::Error::Invalid("exchange rates"))?
-                .into(),
-            transactions: repository::transactions(c)?.into(),
-            accounts: repository::accounts(c)?.into(),
-            archived: repository::archived_accounts(c)?.into(),
-            purposes: repository::account_purposes(c)?.into(),
-            checks: repository::balance_checks(c)?.into(),
-            holdings: navi_finance::market::valued_book(
-                c,
-                navi_finance::holdings::store::load(c)
-                    .map_err(|_| repository::Error::Invalid("holdings"))?,
-            )
-            .map_err(|_| repository::Error::Invalid("market quotes"))?
-            .into(),
-        })
-    })
-    .ok_or("the database is not open")?
-    .map_err(|error| {
-        log::error!("finance: cannot load ledger: {error}");
-        error.to_string()
-    })?;
-    batch(|| {
-        publish(loaded);
-        super::market::provenance_changed();
-    });
+    let loaded = db::with(read_ledger).ok_or("the database is not open")??;
+    publish_loaded(loaded);
     log::debug!(
         "finance load and publish: {:.2}ms",
         started.elapsed().as_secs_f64() * 1000.0
     );
     Ok(())
+}
+
+/// Prepared on a storage worker during application boot. All repository
+/// validation occurs before the mirror is published.
+pub(crate) fn read_ledger(c: &rusqlite::Connection) -> Result<Ledger, String> {
+    let loaded = (|| -> Result<Ledger, repository::Error> {
+        // Validate first: opening a damaged journal must not mutate it.
+        let (entries, book) = repository::validated_ledger(c)?;
+        repository::ensure_defaults(c)?;
+        Ok(Ledger {
+            rates: navi_finance::currency::rates(c)
+                .map_err(|_| repository::Error::Invalid("exchange rates"))?
+                .into(),
+            transactions: entries.into(),
+            accounts: repository::accounts(c)?.into(),
+            archived: repository::archived_accounts(c)?.into(),
+            purposes: repository::account_purposes(c)?.into(),
+            checks: repository::balance_checks(c)?.into(),
+            holdings: navi_finance::market::valued_book(c, book)
+                .map_err(|_| repository::Error::Invalid("market quotes"))?
+                .into(),
+        })
+    })()
+    .map_err(|error| {
+        log::error!("finance: cannot load ledger: {error}");
+        error.to_string()
+    })?;
+    Ok(loaded)
+}
+
+pub(crate) fn publish_loaded(loaded: Ledger) {
+    batch(|| {
+        publish(loaded);
+        super::market::provenance_changed();
+    });
 }
 
 /// Publish only the two ledger slices affected by prices and FX.
@@ -203,6 +209,123 @@ fn reflect(saved: navi_finance::holdings::store::Saved) {
         started.elapsed().as_secs_f64() * 1000.0
     );
 }
+
+/// The committed receipt identifies exactly which finance slices changed.
+/// Plain spending and balance checks update their rows without re-reading the
+/// journal. Trade replay can rewrite historic postings and quotes; read only
+/// those authoritative slices (never the unrelated health or FX stores).
+#[derive(Default)]
+pub(super) struct CaptureChanges {
+    pub entries: Vec<Transaction>,
+    pub checks: Vec<repository::BalanceCheck>,
+    pub accounts: Vec<Account>,
+    pub trades: bool,
+    pub quotes: bool,
+}
+
+impl CaptureChanges {
+    pub fn reflect(self, adding: bool) {
+        if self.entries.is_empty()
+            && self.checks.is_empty()
+            && self.accounts.is_empty()
+            && !self.trades
+            && !self.quotes
+        {
+            return;
+        }
+        let read = db::with(|c| -> Result<_, String> {
+            let replayed = self
+                .trades
+                .then(|| repository::transactions(c))
+                .transpose()
+                .map_err(|e| e.to_string())?;
+            let book = (self.trades || self.quotes)
+                .then(|| {
+                    let book = navi_finance::holdings::store::load(c).map_err(|e| e.to_string())?;
+                    navi_finance::market::valued_book(c, book).map_err(|e| e.to_string())
+                })
+                .transpose()?;
+            let purposes = (!self.accounts.is_empty())
+                .then(|| repository::account_purposes(c))
+                .transpose()
+                .map_err(|e| e.to_string())?;
+            Ok((replayed, book, purposes))
+        });
+        let Some(Ok((replayed, book, purposes))) = read else {
+            log::error!("finance: committed batch slices could not refresh");
+            return;
+        };
+        batch(|| {
+            update(|ledger| {
+                if let Some(entries) = replayed {
+                    ledger.transactions = entries.into();
+                } else if !self.entries.is_empty() {
+                    let ids: std::collections::HashSet<_> =
+                        self.entries.iter().map(|t| t.id.as_str()).collect();
+                    let rows = Arc::make_mut(&mut ledger.transactions);
+                    rows.retain(|t| !ids.contains(t.id.as_str()));
+                    if adding {
+                        rows.extend(self.entries);
+                        rows.sort_by(|a, b| a.at.cmp(&b.at).then(a.id.cmp(&b.id)));
+                    }
+                }
+                if !self.checks.is_empty() {
+                    let ids: std::collections::HashSet<_> =
+                        self.checks.iter().map(|c| c.id.as_str()).collect();
+                    let rows = Arc::make_mut(&mut ledger.checks);
+                    rows.retain(|c| !ids.contains(c.id.as_str()));
+                    if adding {
+                        rows.extend(self.checks);
+                        rows.sort_by(|a, b| a.checked_at.cmp(&b.checked_at).then(a.id.cmp(&b.id)));
+                    }
+                }
+                if !self.accounts.is_empty() {
+                    if !adding {
+                        Arc::make_mut(&mut ledger.archived).retain(|a| !self.accounts.contains(a));
+                    }
+                    let rows = Arc::make_mut(&mut ledger.accounts);
+                    rows.retain(|a| !self.accounts.contains(a));
+                    if adding {
+                        rows.extend(self.accounts);
+                        rows.sort();
+                    }
+                }
+                if let Some(purposes) = purposes {
+                    ledger.purposes = purposes.into();
+                }
+                if let Some(book) = book {
+                    ledger.holdings = book.into();
+                }
+            });
+            if self.trades || self.quotes {
+                super::market::provenance_changed();
+            }
+        });
+    }
+}
+/// Imports can create account definitions, while Undo retains those definitions.
+pub(super) fn reflect_import(entries: &[Transaction], adding: bool) {
+    let accounts = if adding {
+        let Some(Ok(accounts)) = db::with(repository::accounts) else {
+            log::error!("finance: committed import accounts could not refresh");
+            return;
+        };
+        let previous = untracked(accounts_snapshot);
+        accounts
+            .into_iter()
+            .filter(|account| !previous.contains(account))
+            .collect()
+    } else {
+        Vec::new()
+    };
+    CaptureChanges {
+        entries: entries.to_vec(),
+        accounts,
+        ..Default::default()
+    }
+    .reflect(adding);
+}
+
 /// The production proposal path commits trades as part of a reviewed batch.
 /// Preview and unit fixtures can seed a standalone trade.
 #[cfg(any(test, not(any(target_os = "android", target_os = "ios"))))]
