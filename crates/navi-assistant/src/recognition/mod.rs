@@ -28,7 +28,14 @@ fn validate_output(schema: &Option<Value>, text: &str) -> Result<(), LlmError> {
     if !object.is_object() {
         return Err(LlmError::new("recognition_invalid_json"));
     }
-    let validator = jsonschema::JSONSchema::compile(schema)
+    // Keep the original Draft 7 default for schemas without a declaration.
+    // An explicit $schema still selects its own dialect.
+    let mut options = jsonschema::options();
+    if schema.get("$schema").is_none() {
+        options = options.with_draft(jsonschema::Draft::Draft7);
+    }
+    let validator = options
+        .build(schema)
         .map_err(|_| LlmError::new("recognition_invalid_schema"))?;
     if !validator.is_valid(&object) {
         return Err(LlmError::new("recognition_schema_mismatch"));
@@ -267,6 +274,15 @@ mod tests {
             assert!(validate_output(&format, text).is_err(), "{text}");
         }
         assert!(validate_output(&format, &" ".repeat(MAX_RESPONSE_BYTES + 1)).is_err());
+    }
+
+    #[test]
+    fn local_schema_preserves_draft7_default_format_validation() {
+        let schema = Some(
+            json!({"type":"object","properties":{"email":{"type":"string","format":"email"}}}),
+        );
+        assert!(validate_output(&schema, r#"{"email":"owner@example.com"}"#).is_ok());
+        assert!(validate_output(&schema, r#"{"email":"not-an-email"}"#).is_err());
     }
 
     #[test]

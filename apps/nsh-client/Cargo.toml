@@ -56,7 +56,7 @@ url = "2"
 market-data-rs = { path = "../../third_party/market-data-rs/crates/market-data", default-features = false }
 reqwest = { version = "0.13", default-features = false, features = ["rustls"] }
 tokio = { version = "1", features = ["rt-multi-thread", "time", "net", "io-util"] }
-rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
 webpki-roots = "1"
 
 [dev-dependencies]
