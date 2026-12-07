@@ -2611,7 +2611,7 @@ name = "navi-assistant"
 version = "0.1.0"
 dependencies = [
  "async-trait",
- "base64 0.22.1",
+ "base64 0.23.1",
  "futures",
  "jsonschema",
  "reqwest 0.12.28",
@@ -2678,7 +2678,7 @@ name = "naviwealth-app"
 version = "0.31.7"
 dependencies = [
  "argon2",
- "base64 0.22.1",
+ "base64 0.23.1",
  "chacha20poly1305",
  "ed25519-dalek",
  "futures",
