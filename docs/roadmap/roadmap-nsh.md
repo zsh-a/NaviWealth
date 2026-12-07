@@ -1113,6 +1113,14 @@ existing emulator installation; all five core providers were running and
 the pending draft remained visible. Physical-device acceptance remains open.
 The unpublished 0.31.16 release was blocked by the extension SDK formatter;
 0.31.17 corrects the format and refreshes the versioned mixed-app fixture.
+Its unpublished release was blocked by the headless Records test, which
+attempted to scroll a fully visible page and requested native screenshots.
+0.31.18 pins the CLI, Rust SDK, existing module-source engine snapshot and
+Android embedding SDK to NSH 0.8.1. The Records test checks actual viewport
+clearance and scrolls only when required; visual screenshots remain in the
+native-only date test. All thirteen generated extension installers and the
+offline Store catalog remain byte-identical; the app fixture uses the new
+SDK and app version.
 
 #### Remaining work and dependency gates
 
@@ -1165,7 +1173,7 @@ are met.
   default to extensions under [Extension-first Architecture](../architecture/extension-first.md).
   The native UI owns rendering, confirmation and system/recovery boundaries.
   New crates need a current caller.
-- Pin NSH 0.8.0 behind local UI adapters (owner-requested upgrade, 2026-12-03).
+- Pin NSH 0.8.1 behind local UI adapters (owner-requested upgrade).
   Headless/build checks and physical-device acceptance remain separate; the
   upgrade still needs keyboard/Back, BLE, TLS and signed data-retention evidence.
 - Record headless tests and Android device evidence separately.

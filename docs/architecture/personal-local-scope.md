@@ -108,7 +108,7 @@ features. The migration became a reduced rewrite, not a port.
 
 Also holds: Android only (no Web, no iOS), domain truth in Rust crates with
 native shell and capabilities in `apps/nsh-client` and feature modules in
-`extensions/`, no backend AI relay, NSH 0.8.0 pinned behind local UI adapters.
+`extensions/`, no backend AI relay, NSH 0.8.1 pinned behind local UI adapters.
 
 ## Consequences
 

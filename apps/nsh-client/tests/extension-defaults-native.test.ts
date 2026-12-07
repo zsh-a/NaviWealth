@@ -49,8 +49,24 @@ test("bundled extension defaults, safe-area scrolling and exact Records navigati
     await app.waitFor("id:native-records-overview");
     await app.waitFor("id:extension-action-open-calendar");
     await app.waitFor("id:pane-today", { state: "gone" });
-    await app.scroll("id:pane-records", 480);
-    await app.scroll("id:pane-records", -480);
+    // A page may fit entirely in the headless viewport. Exercise scrolling
+    // only when the last action is clipped or covered by the floating dock.
+    const nextPage = "id:extension-action-records-next";
+    await app.waitUntil(() => app.layout(nextPage) !== null);
+    const next = app.layout(nextPage)!;
+    const dock = app.layout("label:Records")!;
+    if (next.clipped || next.y + next.height > dock.y) {
+      const distance = Math.max(48, next.y + next.height - dock.y + 16);
+      await app.scroll("id:pane-records", distance);
+      await app.waitUntil(() => {
+        const item = app.layout(nextPage);
+        const tab = app.layout("label:Records");
+        return !!item && !!tab && !item.clipped && item.y + item.height <= tab.y;
+      });
+      await app.scroll("id:pane-records", -distance);
+    } else {
+      expect(next.clipped).toBe(false);
+    }
     await app.press("label:Records");
     await app.waitFor("id:extension-action-open-calendar");
     await app.press("id:extension-action-open-calendar");
@@ -64,11 +80,9 @@ test("bundled extension defaults, safe-area scrolling and exact Records navigati
     await app.press(`id:date-${yesterday}`);
     expect(app.shows("id:task-sheet")).toBe(true);
     expect(app.shows("id:native-records-record-day")).toBe(false);
-    await app.screenshot(`.nsh/records-date-${colorScheme}.png`);
     await app.press("task-actions >> text:/^Choose /");
     await app.waitFor("id:native-records-record-day");
     await app.waitFor("text:Meal yesterday 13");
-    await app.screenshot(`.nsh/records-focus-${colorScheme}.png`);
     await app.back();
     await app.waitFor("id:extension-action-open-calendar");
     await app.press("label:Assets");
@@ -87,7 +101,9 @@ test("bundled extension defaults, safe-area scrolling and exact Records navigati
     await app.waitFor("id:pane-today");
     await app.press("label:Settings");
     await app.waitFor("text:5/5 extensions running");
-    await app.scroll("text:Connections", 500);
+    await app.waitUntil(() => app.layout("text:Extensions") !== null);
+    const extensions = app.layout("text:Extensions")!;
+    if (extensions.clipped) await app.scroll("text:Connections", 500);
     await app.press("text:Extensions");
     for (const id of [
       "today-overview",

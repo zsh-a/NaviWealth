@@ -20,7 +20,7 @@ concurrency:
 
 env:
   CARGO_TERM_COLOR: always
-  NSH_VERSION: v0.8.0
+  NSH_VERSION: v0.8.1
   ANDROID_BUILD_TOOLS_VERSION: '35.0.1'
 
 jobs:
