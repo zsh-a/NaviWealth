@@ -620,8 +620,8 @@ Further native implementation (2026-12-06):
   saved weight editing remains available. New money, meal, account and trade forms are retired; editing a transaction
   selects an existing account, and editing a saved meal retains its food/date
   controls.
-- R4 now supports picked `.nwx` packages with bounded manifest/script/sample
-  validation, sample-only contract checks, explicit permission review/install,
+- R4 now supports picked `.nwx` packages with bounded package and metadata
+  validation, explicit permission review/install,
   individual management pages, enable/disable, revoke/grant and uninstall.
   Private package storage and bounded audit join the encrypted backup at schema
   28. The built-in subscription example still provides the Today card and
@@ -663,11 +663,9 @@ Further native delivery:
   summaries from the last 30 days, and appears only with two measured days on
   each side. Days without a headache *log* are not asserted to be headache-free.
 - Extension updates and rollback use immutable reviewed revisions and a
-  sample-only contract check. New grants are off by default; retained grants
+  metadata and compatibility review. New grants are off by default; retained grants
   keep their current owner decisions. Schema 30 backs up version history and
-  host-owned event kinds separately from script storage. The read-only view
-  vocabulary now includes stacks, bars, progress and daily dot grids with
-  typed bounds and accessible figures.
+  host-owned event kinds separately from script storage.
 - Statement import has payment mapping, four filters, duplicate evidence,
   exact selected totals by currency and a separate confirmation with
   affected accounts and selections outside the filter. An atomic guarded
@@ -675,19 +673,18 @@ Further native delivery:
   confirmed mappings; changed imported rows prevent that Undo.
 - R4 foreground scopes now cover Today cards and dismissible suggestions,
   the exact Review interval, account, holding and transaction detail, Settings,
-  and a one-level extension page. Invocation results are tied to their
-  current scope and grants. The separate holding grant provides exact
+  and an extension page. Access is tied to actual scope and grants. The separate holding grant provides exact
   position quantities and native-currency valuations, not the portfolio.
   Schema 31 retains dismissal keys, typed assistant package proposals and
   parsed extension statement drafts in encrypted backups.
 - Statement import chooses a native or explicitly granted installed reader
   separately from the picked file. An external reader receives only bounded
-  UTF-8 CSV/TXT input; sample checks precede installation and parsed exact-money
+  UTF-8 CSV/TXT input; metadata review precedes installation and parsed exact-money
   reports use the same mapping, duplicate review, confirmation and Undo as
   native readers. The CCB `.nwx` package demonstrates this path. Saved drafts
   remain reviewable without the reader or the execution feature.
 - The assistant can inspect installed extension code and propose a new package
-  or revision. Its checked sample preview, requested access and code remain
+  or revision. Its requested access and code remain
   in a durable conversation card. The shared explicit install/update review
   commits the revision, grants and conversation receipt together; Edit with
   AI starts an unsent request. There is no assistant installation tool.
@@ -752,7 +749,7 @@ review, quick logging, event detail/Review, kind creation and typed charts.
 Both themes also exercise scoped Today suggestions, the one-level full page,
 account/holding/transaction sections, selected-period Review and extension
 Settings, the CCB reader's mapping, exact import totals and Undo, and the AI
-proposal, checked preview, owner install review and receipt. Model and backup
+proposal, owner install review and receipt. Model and backup
 credential forms are exercised with saved and mismatched passphrases.
 Both themes now exercise the caffeine estimate and controls, both sides of
 the pair grant and revocation, extension data export confirmation, pending
@@ -891,259 +888,103 @@ save/Undo/retry guarantees.
 The [Extension-first Architecture](../architecture/extension-first.md) owns
 feature ownership and completion criteria. The [current runtime](../architecture/agent-runtime-current.md#app-extensions-and-the-assistant)
 and [extension development guide](../../extensions/README.md) own the executable
-contracts and authoring workflow. The platform uses API 2 data contracts,
-NWX format 2 for native page modules, and format 1 for unmigrated handlers.
+contracts and authoring workflow. The platform uses host API 2 and NWX format 2
+for all executable modules and metadata-only packages.
 
 #### Current implementation (2026-12-07)
 
-The native TSX migration replaces the whole-page invocation path for the four
-main tabs and the three independent asset features in the mixed app. Detail
-pages retain their own NSH component instances in the native navigation stack.
-The direct NativePages module preserves the typed native query and command
-contracts; revision subscriptions replace repeated preparation and equality
-checks of full data snapshots. Review snapshots follow the selected period;
-portfolio history, valuation and Review attribution computation run off the
-engine thread. The focused mixed Review and Assets flows exercise the actual
-native components and local records, including nested navigation and period
-changes. This is not a physical-device frame-pacing result.
-All 41 mixed-flow tests and the 188 extension runtime tests passed. An isolated
-Android x86_64 emulator APK rendered the four native tabs and Review scroll
-with live blur enabled; 118 of 147 frames were janky in the sampled interaction.
-That sample leaves frame pacing open and is not a comparable before/after
-benchmark or a substitute for physical-device testing.
+The native component architecture uses the pinned NSH engine's app-owned
+source resolver to link the exact installed module revision. The seven
+bundled semantic page providers, alternate Review provider, subscription
+tracking, caffeine, supplements and statement handlers use that same linker.
+The host mounts native `Page` and `Contribution` exports for tabs, feature
+routes, Today, Review, account/holding, Settings and record details. Local
+signals retain independent component state; typed observation/query resources
+subscribe to source revisions. Financial aggregation and valuation use Rust
+calculations on background workers. The former serialized view protocol,
+handler interpreter and separate compiler are retired. General events is a
+metadata-only package whose native host surfaces and confirmed event records
+remain available.
 
-The pinned NSH 0.8.0 engine now accepts an app-owned source resolver from
-the native registry. Independently installed NWX format 2 page modules use
-this resolver and the ordinary NSH ES-module linker. The native page loader
-preserves owner review, exact package identity, provider selection and
-navigation frames. The seven bundled page sources and installers are now
-native modules too; their legacy UI scripts and preview contracts are gone.
-Native Today, Review, account and holding contribution placements now resolve
-installed `Contribution` exports through the same native component loader.
-The Supplements package uses this direct path. Owned events have a reactive
-native read API, while record-kind quick logging remains a native host action.
-Native named statement handlers now cover CCB parsing and selected-row enrichment.
-The installed NSH module linker executes them after consent, preserving the
-file/row validation and confirmed import workflow. Format 1 parser and
-enricher dispatch and sample contract presentation are removed; independent
-compiled-handler samples and the actual import/enrichment flows pass.
-The optional bundled Spending & Budget provider is also native: period and
-proposed budget amount are local component signals, the exact CNY aggregation
-comes from Rust, and the ordinary draft confirmation and Undo remain in the
-host. All bundled tab and asset feature providers now use the native loader.
-The extension inventory has been reduced to practical features: 13 maintained
-packages, including ten bundled defaults/alternatives and three installable
-packages (CCB import, caffeine estimates and supplements). Synthetic demos
-and duplicate standalone workflows were removed from the distribution; generic
-capability regression tests use minimal fixtures outside the package build.
-Only subscription tracking and caffeine still execute legacy handlers; general
-events is a declarative package.
+Named exports now supply scoped facts, Today suggestions, import parsing and
+enrichment, receipt hooks, assistant tools, foreground suggestions and
+versioned read-only services. The same native capability API provides JSON
+preferences with expected-value checking, private-table operations, direct
+queries/commands and owner-reviewed model, file and source tasks. Package
+review validates metadata without executing native code; only trusted modules
+should be installed. The host retains domain validation, explicit confirmation,
+receipt/Undo and data provenance. Exact previously shipped bundled revisions
+upgrade to their native successors while preserving owner decisions and data.
+Other incompatible packages remain inert; no old executable protocol is used.
 
-The remaining transition is migrating Settings, record details and Today
-suggestions, native contribution commands, private-data workflows, receipt
-hooks, assistant tools, foreground subscriptions and inter-extension services.
-AI-authored packages still require the sample-checked authoring contract.
-The cutover is complete only when the remaining packages and AI authoring
-use native modules, the format 1 validator, JSON View protocol, renderer,
-QuickJS sandbox/host thread and legacy compiler path can all be deleted, and
-the actual workflows pass in the mixed application.
-
-The mixed app's development bundle decreased from about 355 KB to 78 KB
-when the seven page implementations moved to separately linked packages.
-Rust flow tests now mount the actual compiled mixed application. The four
-mixed tests cover default tab providers, Review, Assets (including its three
-independent tool pages), and an installed module update. An isolated Android
-x86_64 installation was upgraded and opened Today, Assets, asset history,
-and Review with the live blur design intact. These are functional checks,
-not evidence of physical-device frame pacing. The client regression run
-covered 590 tests (including four ignored); its 35 initial failures were
-resolved and passed on targeted reruns. The seven mixed test files passed
-42 tests, including scale, sharing and updates. Strict Clippy, native TSX
-checking and extension package tooling passed.
-
-The independent compiled-package mixed test covers picker import, consent,
-real Rust queries, local state, nested navigation, tab selection and replacing
-the loaded namespace on an approved update. The extension kernel passed 189
-tests. An isolated Android x86_64 APK also installed the same NWX file through
-the system picker and rendered its native component; a counter stayed at 1
-after opening and returning from a separate native detail, and the query
-returned the device's actual day. Emulator display size was temporarily
-reduced for that functional check and restored afterwards. At the original
-1280 × 2856 resolution the emulator logged an input-dispatch ANR during
-Settings navigation (HWUI recorded a roughly 20-second draw frame). A second
-input-dispatch ANR occurred after reducing resolution, again before opening
-the independent page. Live blur remains enabled; this does not close
-the physical-device performance gate.
-
-Before the native TSX migration, the four semantic tabs had default first-party bundled providers using the same
-SDK, sandbox, permission review and native capability adapters as installed
-and AI-authored packages. Asset history, valuation maintenance and recorded
-net worth likewise have bundled defaults. The runtime is required by the
-client at that stage. Native duplicate pages were retired; the shell's management, recovery,
-system permissions and confirmed workflows remain available. Physical-device
-and signed-release acceptance remain open.
-
-Before the native TSX transition, the V5 provider layout used one semantic full-page SDK and renderer:
-provider-authored headers, flat sections, native figures and selection strips,
-material groups, sticky day timelines, compact trend previews and allocation
-ribbons. The first-party packages adopted these nodes; native confirmation sheets
-remain independently mounted. Android x86_64 emulator evidence covers all four
-pages, calendar-to-exact-day navigation, asset trend period switching and
-Review period switching. The material pass restores the iris light opacity,
-continuous Assets/Review glass panels, neutral shaded trend, glass controls
-and local Android backdrop blur. The first all-panel-blur build reproduced an
-input-dispatch ANR while scrolling Settings at 1280×2856 / 480 dpi. The
-previous emulator candidate composed translucent in-flow glass over the
-smooth light field and reserved live blur for floating/overlapping surfaces.
-Repeating four-tab switching and scrolling, including Settings, recorded no
-new ANR; light-mode `gfxinfo` reported 346 frames, 252 missed deadlines,
-median 65 ms and p95 97 ms. All four dark pages rendered and Review scrolled
-without a new ANR. These are SwiftShader emulator observations, not a
-physical-device frame-pacing acceptance. The owner subsequently requested
-all live glass effects on Android, including cards, small controls, the dock
-lens and feather, regardless of SwiftShader measurements. The Records SDK now
-carries canonical days and individual wrapping facts; the native timeline
-uses full-width muted glass bands and connected rows. The full-live-blur
-candidate rendered Records in light and dark on the 1280×2856 / 480 dpi
-emulator, including a sticky scroll in each theme, with no new ANR observed
-in those particular interactions. It is not a whole-app or device
-frame-pacing result; physical-device acceptance remains open.
-
-| Area | Implemented |
+| Area | Implemented design |
 |---|---|
-| Today | Current-day native summaries, separately granted one-day timeline, latest dated body evidence, pending drafts, hardware/setup actions, independent contributions and event shortcuts |
-| Records | Paged confirmed timeline and separate pending drafts, search/kind and weights-only filters, daily totals, calendar/empty days, exact day/detail entry, native record review/edit/delete and Garmin/import actions |
-| Assets | Grouped cash, holdings and debt, exact totals, 7/30/90-day trend preview, allocation ribbon, account/holding detail and history, archived accounts/closed holdings; independent estimated history, valuation maintenance and recorded net-worth snapshot providers |
-| Review | Headline summary and inline AI reading, complete calendar-period finance, Body, Events, notes and AI reading chapters, scoped lists and charts, measured associations, native consent/editor actions and independent Review contributions |
-| Platform | Typed TSX views, accepted action IDs, mount state and navigation; exact scoped Query/Command effects; private tables and schema migration, foreground events, pair-granted services, consented model/file/source tasks, importers and assistant tools |
-| Packaging | Separate manifests, runtime sources and named typed contracts, compact versioned NWX envelope, shared installation and activation checks, explicit grants, reviewed revisions, export, audit and encrypted backup/restore |
+| Today | Current-day summaries, separately granted daily timeline, latest dated body evidence, pending drafts, device actions, independent contributions and event shortcuts |
+| Records | Paged confirmed timeline and independent pending drafts, search/kind and weights-only filters, daily totals, calendar/empty days, exact record entry, native review/edit/delete and Garmin/import actions |
+| Assets | Grouped cash, holdings and debt, exact totals, trend preview, allocation, account/holding detail and history, archived accounts/closed holdings; independent history, valuation maintenance and recorded net-worth snapshot providers |
+| Review | Complete calendar-period finance, Body, Events, notes and AI reading chapters, scoped charts/lists, measured associations, native consent/editor actions and independent period contributions |
+| Platform | Native components, local reactive state, exact scopes, typed native data/query/command APIs, private tables, foreground metadata events, pair-granted services, consented model/file/source tasks, importers and tools |
+| Packaging | Independent manifest and TS module, format 2 envelope, permission/trust review, exact revisions, export, audit and encrypted backup/restore |
 
-The unified owner registry resolves tabs and independent feature families with
-exact grants and lifecycle checks. The installed package body contract is marked by SQLite schema 55. Format 2
-installers are checked by the NSH compiler and native mixed flows; the
-remaining format 1 installers continue to execute their declared contracts.
-The 256 KiB per-package cap remains unchanged.
+The extension inventory retains 13 practical packages. Generic capability
+regressions use test fixtures outside the distribution. The 256 KiB package
+limit and existing domain data bounds remain.
 
-Before default adoption, development evidence included 183 runtime and 136 no-runtime kernel tests;
-367 extension-enabled client library/integration tests passed (three ignored),
-including package recovery, fresh permissions, private data retention, AI
-proposal isolation and strict backup export/restore. Both kernel and client
-configurations pass strict Clippy, 157 TypeScript files pass Biome, three
-build-tool tests pass, and all generated installers match their sources.
+#### Native-only cutover evidence (2026-12-07)
 
-Early emulator (Android 16, x86_64) measurements for the embedded
-`quickjs-jit` 0.14.2 engine were about 0.25 ms sandbox creation, 0.08 ms warm
-execution and 105 KB per sandbox. The app links one embedded engine. These
-are historical baseline measurements, not acceptance of the current
-whole-page runtime on the owner's phone.
+The extension kernel's 114 tests and strict Clippy passed. Native integration
+flows exercise component state, published facts and suggestions, explicit
+preferences, import hooks, assistant tools, pair grants, private data,
+foreground receipts and model/file/source consent. The default-provider mixed TSX test, AI proposal review and event management
+previews passed. All 13 installers regenerated and passed the freshness
+check. The complete Rust client run covered 64 integration binaries,
+the library and doctests; four obsolete fixture expectations were corrected
+and passed on focused rerun (569 passing, four ignored in combined evidence).
 
-#### Android emulator page verification (2026-12-06)
+The arm64 app-owned debug APK installed over the emulator's existing
+`.bledev` installation. Today, Records, Assets and Review rendered and
+switched successfully. Settings reported 10/10 extensions running; the
+manager showed subscriptions and events v2.0.0, Today/Review v2.1.1 and
+Assets v4.1.1. This is functional emulator evidence, not signed-release
+upgrade or physical-device performance acceptance.
 
-An isolated Android 16 x86_64 test APK built from `d0d041627` with NSH
-0.8.0 and extensions enabled ran on `emulator-5554`. Six format-1 NWX
-packages were installed through the Android picker and permission review
-alongside four bundled packages. All ten were enabled at the end; SQLite
-schema 55 passed integrity and foreign-key checks.
+#### Previous delivery evidence
 
-- Today, Records, Assets and Review rendered the synthetic fixture. Today
-  showed 650 kcal, CNY 123.45 spending and 70.5 kg; Records filtered the
-  exact transaction and opened its native detail. Assets showed CNY
-  18,096.55, with CNY 10,996.55 cash and USD 1,000 at a manual rate of 7.1.
-  Allocation, account detail, asset history, valuation maintenance and
-  recorded net-worth detail were exercised. Review period changes, finance
-  drill-down, Body-to-Records navigation and unsent AI question composition
-  worked.
-- All four tab providers were inspected in light and dark themes. Selections
-  survived restart; revoking/restoring the Today read grant and selecting
-  the native fallback worked.
-- Initial interaction defect: Today new-record and today's-spending buttons
-  returned to loading without navigating, including after restart; the audit
-  recorded page runs but no successful Today actions. The native fallback
-  remained usable.
-- Initial rendering/performance defects: at 1280×2856 / 480 dpi, scrolling
-  Settings triggered one Android input-dispatch ANR (5.007 s); the Android
-  main thread was waiting in HWUI frame rendering. Testing continued at
-  720×1608 / 270 dpi without another observed ANR, but long frames, a slow
-  Review-to-Records transition and content overlapping the status bar during
-  scroll remain. Original display settings were restored.
+The first native page transition reduced the mixed app development bundle
+from about 355 KB to 78 KB by linking the seven page packages separately.
+The earlier mixed flows exercised native Review and Assets, exact object and
+period navigation, independent compiled-package import, local state and
+approved module updates. Desktop and emulator checks are functional evidence,
+not physical-device performance measurements.
 
-The follow-up fix moved scale-launch availability into the app surface's
-shared capability state, so mounted pages, detached Android callbacks and
-app-root tasks build identical Today snapshots. It did not relax freshness
-or action ownership checks. That follow-up used opaque Android materials
-and a static idle light field; extension tab scroll viewports begin below
-the status bar.
+An Android x86_64 emulator rendered native tabs, Review scroll and independently
+installed native components. Live blur was enabled. A sampled interaction had
+118 janky frames of 147. At 1280 × 2856 an input-dispatch ANR occurred in
+Settings navigation, with an approximately 20-second HWUI draw; a second ANR
+occurred after reducing display resolution. The owner's decision remains to
+enable all live glass effects for actual device testing. No emulator result
+closes the physical-device frame-pacing gate.
 
-Retested the same installation and database at 1280×2856 / 480 dpi:
-
-- Today new-record and spending succeeded from the selected tab and its
-  standalone page; new-record also succeeded after restart. Five successful
-  actions were retained in the audit. Spending opened the selected Records
-  provider, filtered to the one CNY 123.45 transaction.
-- Review Body-to-Records displayed the exact day within a 1.34 s
-  ADB tap-and-capture cycle (previously about 10 s to settle). Assets and
-  Review scrolling no longer overlaid the status icons, including dark
-  Assets. Settings and extension management scrolling completed without
-  another ANR.
-- Frame pacing is still not production-grade: the full-resolution follow-up
-  interaction session reported 419 janky frames out of 875 (47.89%, Android
-  `gfxinfo`), median 46 ms and p99 105 ms. The earlier accumulated session
-  reported 99.66% jank, but the workloads differ. The physical-device
-  frame-pacing gate remains open. All ten packages remained enabled;
-  SQLite integrity and foreign-key checks passed and the five fixture
-  transactions were unchanged.
-
-This is emulator interaction evidence for seven page providers, not complete
-coverage of all 23 packages. Physical-device acceptance remains open.
-
-#### Default provider adoption (2026-12-06)
-
-The client now installs ten bundled packages, including all seven canonical
-page providers, on a fresh database. Their declared first-party read grants
-allow the pages to open immediately; explicit grant changes remain authoritative.
-Installed alternative providers are selected through the same registry. When
-no usable provider exists, the shared recovery page offers management and retry.
-
-The current build generates 23 installers (741,804 bytes combined) and runs
-138 independent package contracts. The kernel suites passed 186 runtime and 139 no-runtime tests, with strict
-Clippy passing.
-The client regression suite covered 583 passing tests (four ignored),
-including the corrected asynchronous account and holding workflow retests.
-The headless native default-provider flow and the mixed scale flow (33 cases)
-passed, as did strict client Clippy.
-
-ADB verification on the Android 16 emulator at 1280×2856 / 480 dpi used two
-isolated application IDs. An in-place upgrade replaced four exact retired
-bundled asset packages, retained the ten enabled packages, owner grants and
-five balanced fixture transactions, and reproduced the CNY 18,096.55 asset
-value. Disabling Today opened the shared recovery page; reenabling it restored
-Today. A clean installation showed all four tabs without importing an NWX
-or choosing a provider. With the synthetic fixture, the three separate asset
-features opened directly, including the exact 12-01 to 12-06 comparison
-(CNY +1,431.95), the manual USD rate of 7.1, and an immutable recorded snapshot.
-Today spending opened the filtered Records provider with the CNY 123.45 row.
-
-These results establish emulator default-provider and recovery behavior. The
-owner explicitly authorized publishing version 0.31.0 after CI and fixed-key
-signing checks pass, deferring physical-device performance and signed-upgrade
-acceptance for this release only. The unpublished 0.31.0 tag failed CI;
-the 0.31.1 retry was canceled when a local regression exposed asynchronous
-confirmation races. The 0.31.2 retry also exposed direct presses before
-asynchronous extension views and native editors were ready. The 0.31.3
-replacement standardizes positive action and input readiness in the headless
-flows using NSH’s actual press-target and input selectors. The final four-core
-local run passed all 583 client tests (four ignored), and [main CI](https://github.com/zsh-a/NaviWealth/actions/runs/47676175237)
-passed formatting, strict Clippy, Rust tests, extension checks and mixed TSX
-flows. The physical-device acceptance items remain open.
+Earlier emulator default-provider adoption and recovery checks passed, including
+clean installation, selected-provider fallback, and exact dated valuation and
+Records navigation. The owner explicitly authorized publishing 0.31.0 after
+CI and fixed-key signing checks, deferring physical-device performance and
+signed-upgrade acceptance for that release only. The unpublished 0.31.0 tag
+failed CI; subsequent 0.31.1/0.31.2 retries found native confirmation/readiness
+regressions. The 0.31.3 candidate standardized action and input readiness;
+its local run passed 583 client tests (four ignored) and
+[main CI](https://github.com/zsh-a/NaviWealth/actions/runs/47676175237) passed
+formatting, strict Clippy, Rust tests, extension checks and mixed TSX flows.
+That evidence predates the complete native-module cutover.
 
 #### Remaining work and dependency gates
 
-1. **Physical-device runtime and release readiness.** Measure interpreter
-   binary-size delta, startup/warm execution, memory, time/memory/step
-   enforcement, cancellation and resource cost on the physical Android
+1. **Physical-device runtime and release readiness.** Measure app size,
+   module-load/startup latency, rendering responsiveness, memory, cancellation
+   and native capability resource cost on the physical Android
    device. Exercise simultaneous scoped mounts, whole-page providers,
    tab/Back transitions, picker lifecycle, foreground/resume and failure
-   isolation. Record accepted limits, signed-upgrade and data-retention
+   recovery. Record accepted limits, signed-upgrade and data-retention
    evidence before subsequent releases. Keep both themes, small
    phone layouts, large text, reduced motion and on-device interaction in
    acceptance.
@@ -1168,11 +1009,11 @@ flows. The physical-device acceptance items remain open.
    consumers. Preserve receipt binding, atomic schema migration, retained
    kind semantics, exact service grants and dependency isolation; no
    automatic business writes or replay.
-5. **Developer experience.** Extend the current typed contract authoring with
+5. **Developer experience.** Extend the current native TypeScript authoring with
    integrated native visual preview, diagnostics and local development reload.
    Verify a representative complete new feature can be authored, checked and
    installed without an APK update when its native capabilities already exist.
-   Each capability change updates SDK types, contract fixtures, AI authoring
+   Each capability change updates SDK types, capability tests, AI authoring
    descriptions, permissions and integration tests together.
 
 R4 exits when the

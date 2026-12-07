@@ -1,4 +1,4 @@
-//! AI-authored packages are checked on synthetic samples, persisted as inert
+//! AI-authored native packages are checked without executing code, persisted as inert
 //! conversation cards, then installed only through the package review.
 #![cfg(feature = "extensions")]
 mod common;
@@ -6,7 +6,7 @@ use common::provider::*;
 use common::*;
 
 fn supplement_package(version: &str) -> Value {
-    json!({"format":1,"manifest":{"id":"supplements","name":"Supplements","version":version,"api":"2","slots":[],"permissions":["write-events"],
+    json!({"format":2,"manifest":{"id":"supplements","name":"Supplements","version":version,"api":"2","slots":[],"permissions":["write-events"],
         "record_kinds":[{"id":"vitd","name":"Vitamin D","value":{"type":"occurrence"},"pinned":true},{"id":"fishoil","name":"Fish oil","value":{"type":"occurrence"},"pinned":true}]},"script":"","contracts":[]})
 }
 
@@ -88,7 +88,7 @@ fn ai_proposal_restarts_then_confirms_package_and_receipt_in_one_transaction() -
     assert_eq!(
         model.requests().len(),
         1,
-        "restart and sample review never replay the model"
+        "restart and metadata review never replay the model"
     );
     db.execute_batch("CREATE TRIGGER fail_ai_receipt BEFORE UPDATE ON assistant_sessions BEGIN SELECT RAISE(ABORT,'fixture rejects confirmation'); END;").unwrap();
     app.press_ready("text:Install and enable")?;
@@ -178,44 +178,61 @@ fn ai_proposal_restarts_then_confirms_package_and_receipt_in_one_transaction() -
     Ok(())
 }
 
-fn chart_package(expected_count: &str) -> Value {
-    json!({"format":1,"manifest":{"id":"transaction-count","name":"Transaction count","version":"1.0.0","api":"2","slots":["today-cards"],"permissions":["read-finance"],"inputs":{"transactions_days":7}},
-        "script":"function handle({api}) { return {views:[{slot:'today-cards',view:{type:'metric',value:String(api.query.transactions().length),caption:'Transaction sample count'}}]}; }",
-        "contracts":[{"id":"view-1","type":"view","case":{"slot":"today-cards","inputs":{"today":"2026-12-01","storage":{},"transactions":[{"day":"2026-12-01","payee":"Synthetic fixture","minor":-200}]},"expected":{"views":[{"slot":"today-cards","view":{"type":"metric","value":expected_count,"caption":"Transaction sample count"}}]}}}]})
+fn native_card_package() -> Value {
+    json!({"format":2,"manifest":{"id":"transaction-count","name":"Transaction count","version":"1.0.0","api":"2","slots":["today-cards"],"permissions":["read-finance"],"inputs":{"transactions_days":7}},
+        "script":r#"import { element,append,insert } from "nsh:rt";
+import { signal } from "nsh";
+import { NativePages } from "naviwealth/native";
+export function Contribution({extension,scope}) {
+    const source=signal(null);
+    NativePages.data(extension,scope).then(memo=>source.set(memo));
+    const root=element("view");
+    const label=element("text");
+    insert(label,()=>{
+        const data=source()?.().data;
+        return data?.transactions
+            ? "Native count card: "+data.transactions.length
+            : "Native count card: loading";
+    });
+    append(root,label);
+    return root;
+}"#,
+        "contracts":[]})
 }
 
 #[test]
-fn checked_sample_preview_is_inert_until_owner_installs_and_bad_samples_are_rejected()
--> Result<(), String> {
-    let mut obsolete = chart_package("1");
-    obsolete.as_object_mut().unwrap().remove("format");
+fn native_package_metadata_review_never_executes_uninstalled_code() -> Result<(), String> {
+    let mut obsolete = native_card_package();
+    obsolete["format"] = json!(1);
+    let mut invalid = native_card_package();
+    invalid["manifest"]["id"] = json!("INVALID ID");
     let model = Provider::new(vec![
         proposal("call-old-format", obsolete),
-        proposal("call-bad-sample", chart_package("2")),
-        proposal("call-corrected-sample", chart_package("1")),
+        proposal("call-invalid-manifest", invalid),
+        proposal("call-native-package", native_card_package()),
     ]);
     let dir = tempfile::tempdir().unwrap();
     let (mut app, _) = start_in(Some(dir.path()), model.account(), None);
     app.press_ready("label:Conversation")?;
     send(&mut app, "Build a transaction count card")?;
-    app.wait_for("text:Checked preview · sample data")?;
-    app.wait_for("text:Transaction sample count")?;
+    app.wait_for("text:Metadata checked · not executed")?;
     app.wait_for_gone("text:Stop", GONE)?;
     assert_eq!(
         model.requests().len(),
         3,
-        "obsolete format and failed contract cannot yield a successful proposal"
+        "obsolete format and invalid metadata cannot yield a successful proposal"
     );
     let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
     assert!(!installed(&db, "transaction-count"));
+    assert!(!app.shows("text:Native count card: 0"));
     let kept = session(dir.path());
     assert_eq!(kept["pending"].as_array().unwrap().len(), 1);
-    assert_eq!(
-        kept["pending"][0]["kind"]["proposal"]["preview"]["view"]["value"],
-        "1"
-    );
+    let saved = &kept["pending"][0]["kind"]["proposal"];
+    assert_eq!(saved["package"]["format"], 2);
+    assert!(saved.get("preview").is_none());
     app.press_ready("text:Review extension")?;
-    app.wait_for("text:Preview · sample data")?;
+    app.wait_for("text:Install and enable")?;
+    assert!(!app.shows("text:Native count card: 0"));
     app.press_ready("text:Cancel")?;
     app.wait_for("text:Review extension")?;
     assert!(!installed(&db, "transaction-count"));
@@ -223,10 +240,10 @@ fn checked_sample_preview_is_inert_until_owner_installs_and_bad_samples_are_reje
     app.wait_for("text:Install and enable")?;
     app.press_ready("text:Install and enable")?;
     app.wait_for("text:Extension confirmed")?;
-    app.press_ready("label:Back")?;
-    app.wait_for("text:Transaction sample count")?;
-    app.wait_for("text:0")?; // Actual local ledger, not the sample.
     assert!(installed(&db, "transaction-count"));
+    // The module can now be mounted by the native extension runtime.
+    app.press_ready("label:Back")?;
+    app.wait_for("text:Native count card: 0")?;
     Ok(())
 }
 

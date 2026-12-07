@@ -5,7 +5,7 @@ use super::portfolio::{period_window, sample_indices};
 use crate::{
     data::{
         clock, finance, history,
-        market::{self, RateRequests, RateStatus},
+        market::{self, RateStatus},
     },
     domain::meal::Day,
     nav::{self, Route},
@@ -23,20 +23,6 @@ use navi_finance::{
     currency::{self, Currency, FxRate},
     history::{ArchivePage, CloseKey, DailyBar, Instrument, PriceChange},
 };
-
-/// Even when an observation does not change the effective mark, archive
-/// publication and native status transitions invalidate accepted results.
-#[derive(Clone, PartialEq, Eq)]
-pub(crate) struct ValuationFreshness {
-    history_revision: u64,
-    statuses: RateRequests,
-}
-pub(crate) fn freshness() -> ValuationFreshness {
-    ValuationFreshness {
-        history_revision: history::revision(),
-        statuses: market::rate_requests_snapshot(),
-    }
-}
 
 fn foreign(value: &str) -> Result<Currency, String> {
     match value {
@@ -426,6 +412,10 @@ mod tests {
     use nsh_core::prelude::*;
     use nsh_engine::{EngineConfig, Root};
     use nsh_testing::Headless;
+
+    fn freshness() -> impl PartialEq {
+        (history::revision(), market::rate_requests_snapshot())
+    }
 
     #[component]
     fn HistoricalProbe() -> impl IntoElement {

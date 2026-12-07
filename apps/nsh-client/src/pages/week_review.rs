@@ -64,28 +64,19 @@ pub(super) fn extension_review(
             }
             view()
                 .gap_4()
-                .child(crate::ui::ext_view::event_review(
+                .child(crate::ui::extension_surfaces::event_review(
                     from,
                     to,
                     previous_from,
                     previous_to,
                 ))
-                .child({
+                .children(detail.map(|(selection, area)| {
                     let scope = move || navi_extensions::Scope::Review {
                         from: from.to_string(),
                         to: to.to_string(),
                     };
-                    match detail {
-                        Some((selection, area)) => {
-                            crate::ui::ext_view::review_detail_slot(scope, selection, area)
-                        }
-                        None => crate::ui::ext_view::mounted_slot(
-                            navi_extensions::Slot::ReviewSections,
-                            scope,
-                            None,
-                        ),
-                    }
-                })
+                    crate::ui::extension_surfaces::review_detail_slot(scope, selection, area)
+                }))
                 .into_element()
         })
         .into_element(),

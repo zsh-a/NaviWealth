@@ -30,7 +30,6 @@ fn minutes_label(minutes: u64) -> String {
 pub fn event_review_snapshot(selected: &EventRecord) -> Option<EventReviewSnapshot> {
     let extension = get(&selected.extension_id)?;
     if !extension.enabled
-        || !extension.ready
         || !extension.granted.contains(&Permission::ModelCalls)
         || !super::dependencies_available(&selected.extension_id)
     {

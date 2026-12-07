@@ -42,7 +42,7 @@ features. The migration became a reduced rewrite, not a port.
    | `crates/navi-health` | Meal/favorite models and validated repositories, nutrition, weight and review calculations, Garmin request/parsing contracts |
    | `crates/navi-assistant` | Embedded pi-rust Agent loop, provider adaptation, bounded execution and replay contracts |
    | `apps/nsh-client` | Four tabs, settings, reactive adapters, device clock/photos/network, encrypted backup orchestration and cross-domain capture/scale transactions |
-   | `navi-extensions` (client feature `extensions`) | Extension manifest validation, capability checks, namespaced extension storage and audit; legacy handler runtime during migration (decision 8) |
+   | `navi-extensions` (client feature `extensions`) | Extension manifest validation, capability checks, namespaced extension storage and audit; native module capability contracts (decision 8) |
 
    No `knowledge-core`, `execution-core` or domain registry; the extension
    platform (decision 8) provides contributions and owner-selected
@@ -76,7 +76,7 @@ features. The migration became a reduced rewrite, not a port.
    model/search keys do not. Process death never authorizes tool replay.
 8. **App extension platform (2026-12-05, native TSX direction 2026-12-07).** The
    owner authorized extending the app itself, not the embedded agent runtime.
-   New native page modules run in NSH's existing application runtime, with
+   Installed native modules run in NSH's existing application runtime, with
    owner trust consent, native capability grants and namespaced storage. They mount inside the
    four tabs or supply the whole content of a tab selected by the owner
    (extension-first decision 2026-12-06), and change business data only through
@@ -105,7 +105,7 @@ features. The migration became a reduced rewrite, not a port.
      extension credentials stay in app-private storage outside backups.
 
 Also holds: Android only (no Web, no iOS), domain truth in Rust crates with
-native UI rendering in `apps/nsh-client` and feature declarations in
+native shell and capabilities in `apps/nsh-client` and feature modules in
 `extensions/`, no backend AI relay, NSH 0.8.0 pinned behind local UI adapters.
 
 ## Consequences
@@ -120,5 +120,4 @@ native UI rendering in `apps/nsh-client` and feature declarations in
   a real key (2026-11-13).
 - The extension platform adds a module loader, permission model and manifest
   format to maintain, and extension data to every backup and restore. Runtime
-  startup cost and frame pacing need physical-device evidence; remaining
-  legacy handlers retain their separate bounded runtime until migrated.
+  startup cost and frame pacing need physical-device evidence from the shared native runtime.

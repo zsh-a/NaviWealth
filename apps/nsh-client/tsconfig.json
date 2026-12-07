@@ -19,6 +19,8 @@
     "../../extensions/valuation-maintenance/src/**/*",
     "../../extensions/supplement-tracker/src/**/*",
     "../../extensions/ccb-import/src/**/*",
-    "../../extensions/budget-spending/src/**/*"
+    "../../extensions/budget-spending/src/**/*",
+    "../../extensions/subs/src/**/*",
+    "../../extensions/caffeine/src/**/*"
   ]
 }

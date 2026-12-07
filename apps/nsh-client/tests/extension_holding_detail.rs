@@ -114,19 +114,25 @@ fn generated_holding_detail_keeps_price_history_and_native_tasks() -> Result<(),
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
     manager(&mut app)?;
     let child = json!({
-        "format":1,
+        "format":2,
         "manifest":{"id":"holding-contributor","name":"Holding contributor","version":"1","api":"2","slots":["holding-details"],"permissions":["read-portfolio","read-holding-details"]},
-        "script":r#"function handle({slot,api}) {
-            if (!api.can('read-portfolio') || !api.can('read-holding-details')) {
-                return {views:[{slot,view:{type:'text',text:'Holding contribution hidden'}}]};
-            }
-            if (api.event?.type === 'query-result' && api.event.query === 'holding-detail') {
-                return {views:[{slot,view:{type:'text',text:'Holding contribution '+api.event.value.holding.id}}]};
-            }
-            return {effect:{type:'query',id:'holding',query:{type:'holding-detail',id:api.scope.id,period:'month',
-                trades:{offset:0,limit:1},prices:{offset:0,limit:1}}}};
-        }"#,
-        "contracts":[{"id":"view-1","type":"view","case":{"slot":"holding-details","inputs":{"today":"2026-12-06","scope":{"type":"holding","id":"sample"},"storage":{}},"expected":{"effect":{"type":"query","id":"holding","query":{"type":"holding-detail","id":"sample","period":"month","trades":{"offset":0,"limit":1},"prices":{"offset":0,"limit":1}}}}}}]}).to_string().into_bytes();
+        "script":r#"import {element,text,append,insert,component,prop,bindProp} from "nsh:rt";
+import {signal,effect} from "nsh";
+import {Button} from "nsh/base";
+import {NativePages} from "naviwealth/native";
+function label(value){const node=element("text");append(node,text(value));return node;}
+function button(title,onPress,accessibilityLabel=title){return component(Button,{onPress,accessibilityLabel,get children(){return label(title)}});}
+function view(render){const root=element("view");insert(root,render);return root;}
+function data(props){const source=signal(null);NativePages.data(props.extension,props.scope).then(value=>source.set(value));return ()=>source()?.().data;}
+export function Contribution(props){
+  const source=data(props),result=signal("");
+  effect(()=>{const d=source();if(!d)return;
+    if(!d.permissions.includes("read-portfolio")||!d.permissions.includes("read-holding-details")){result.set("Holding contribution hidden");return;}
+    NativePages.query(props.extension,props.scope,{type:"holding-detail",id:props.scope.id,period:"month",trades:{offset:0,limit:1},prices:{offset:0,limit:1}}).then(value=>result.set("Holding contribution "+value.holding.id),()=>result.set(""));
+  });
+  return view(()=>label(result()));
+}"#,
+        "contracts":[]}).to_string().into_bytes();
     app.on_pick(move |_| {
         vec![PickedFile::new(
             "holding.nwx",

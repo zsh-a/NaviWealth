@@ -252,7 +252,7 @@ fn record_extensions(
     panel: Signal<Panel>,
 ) -> Option<AnyElement> {
     #[cfg(feature = "extensions")]
-    return Some(crate::ui::ext_view::record_slot(
+    return Some(crate::ui::extension_surfaces::record_slot(
         navi_extensions::Scope::Record { id: id.clone() },
         move || {
             open.try_get()

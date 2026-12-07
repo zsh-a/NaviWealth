@@ -706,7 +706,7 @@ fn seed_extension_upgrade() {
     let old = Package {
         manifest,
         script: String::new(),
-        format: 1,
+        format: navi_extensions::PACKAGE_FORMAT,
         contracts: vec![],
     }
     .encode()

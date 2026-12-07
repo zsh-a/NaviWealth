@@ -559,6 +559,7 @@ impl RecordIndex {
         Ok(())
     }
 
+    #[cfg(test)]
     pub(crate) fn check_range(&self, first: Date, last: Date) -> Result<(), String> {
         if [&self.previous, &self.next]
             .into_iter()

@@ -155,7 +155,13 @@ fn model_review_needs_both_grants_and_consent_and_keeps_exact_facts() -> Result<
     app.wait_for("text:7 h 30 min")?;
     let kept = records(dir.path(), "assistant_sessions").remove(0);
     let receipt = kept["messages"][1]["event_review_receipt"].clone();
-    assert_eq!(receipt["snapshot"]["source"]["version"], "1.2.0");
+    assert_eq!(
+        receipt["snapshot"]["source"]["version"],
+        navi_extensions::Package::parse(navi_extensions::examples::GENERAL_EVENTS)
+            .unwrap()
+            .manifest
+            .version
+    );
     assert!(
         kept["history"].as_array().unwrap().is_empty(),
         "host receipt is not fabricated provider history"

@@ -76,37 +76,18 @@ impl FileTask {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
-    use crate::{Effect, Interaction, Package, Permission, Scope, Slot};
+    use crate::{Package, Slot};
     use serde_json::json;
 
     pub(crate) fn package() -> Package {
         let source = json!({
-            "format":1,"manifest":{
+            "format":2,"manifest":{
                 "id":"file-test","name":"File","version":"1","api":"2",
                 "slots":["extension-page"],"permissions":["file-tasks"],
                 "file_tasks":[{"id":"inspect","label":"Inspect","extensions":["csv","txt"],"max_bytes":65536}]
             },
-            "script":r#"
-                function handle({slot,api}) {
-                    const event=api.event;
-                    if (event?.type==='file-result') {
-                        if (event.file.text==='again') return {effect:{type:'file',id:'read',task:'inspect'}};
-                        if (event.file.text==='write') return {storage:{file:event.file.text}};
-                        return {views:[{slot,view:{type:'text',text:event.file.name+':'+Object.isFrozen(event.file)}}],
-                            state:{text:event.file.text}};
-                    }
-                    if (event?.type==='action'||api.state.automatic)
-                        return {effect:{type:'file',id:'read',task:'inspect'}};
-                    return {views:[{slot,view:{type:'button',label:'Read',action:'start'}}]};
-                }"#,
-            "contracts":[
-                {"id":"file-task-view-1","type":"view","case":{"slot":"extension-page","inputs":{"today":"2026-12-06","scope":{"type":"page"},"storage":{}},
-                    "event":{"type":"action","id":"start"},
-                    "expected":{"effect":{"type":"file","id":"read","task":"inspect"}}}},
-                {"id":"file-task-view-2","type":"view","case":{"slot":"extension-page","inputs":{"today":"2026-12-06","scope":{"type":"page"},"storage":{}},
-                    "event":{"type":"file-result","id":"read","task":"inspect","file":{"name":"Example.CSV","text":"a,b\r\n1,2"}},
-                    "expected":{"views":[{"slot":"extension-page","view":{"type":"text","text":"Example.CSV:true"}}],"state":{"text":"a,b\r\n1,2"}}}}
-            ]
+            "script":"export function Page() {}",
+            "contracts":[]
         });
         Package::parse(source.to_string().as_bytes()).unwrap()
     }
@@ -180,122 +161,7 @@ pub(crate) mod tests {
             .push(pkg.manifest.file_tasks[0].clone());
         assert!(pkg.manifest.check().is_err());
         let mut pkg = package();
-        pkg.contracts.pop();
+        pkg.script.clear();
         assert!(pkg.encode().is_err());
-        let mut pkg = package();
-        if let Some(Interaction::FileResult { id, .. }) = &mut pkg.view_case_mut(1).event {
-            *id = "other".into();
-        }
-        assert!(pkg.encode().is_err());
-        let mut pkg = crate::model_task::tests::package();
-        if let Some(Interaction::ModelResult { id, .. }) = &mut pkg.view_case_mut(1).event {
-            *id = "other".into();
-        }
-        assert!(pkg.encode().is_err());
-        let mut pkg = package();
-        pkg.resize_view_cases(16);
-        assert!(pkg.encode().is_ok());
-        pkg.push_view_case(pkg.view_case(0).clone());
-        assert!(pkg.encode().is_err());
-        let mut pkg = package();
-        let model = crate::model_task::tests::package();
-        pkg.manifest.permissions.push(Permission::ModelTasks);
-        pkg.manifest.model_tasks = model.manifest.model_tasks;
-        pkg.contracts.extend(model.contracts);
-        pkg.resize_view_cases(24);
-        assert!(pkg.encode().is_ok());
-        pkg.push_view_case(pkg.view_case(0).clone());
-        assert!(pkg.encode().is_err());
-    }
-
-    #[test]
-    fn one_shot_file_grant_scope_and_terminal_output_are_enforced() {
-        let pkg = package();
-        let manifest = &pkg.manifest;
-        let request = pkg.view_case(0);
-        let result = pkg.view_case(1);
-        let effect = request.expected.effect.as_ref().unwrap();
-        let event = result.event.as_ref().unwrap();
-        let grants = [Permission::FileTasks];
-        assert!(
-            effect
-                .check_context(manifest, &grants, &request.inputs, request.event.as_ref())
-                .is_ok()
-        );
-        assert!(
-            effect
-                .check_context(manifest, &[], &request.inputs, request.event.as_ref())
-                .is_err()
-        );
-        assert!(
-            effect
-                .check_context(manifest, &grants, &request.inputs, None)
-                .is_err()
-        );
-        assert!(
-            effect
-                .check_context(manifest, &grants, &request.inputs, Some(event))
-                .is_err()
-        );
-        let mut inputs = request.inputs.clone();
-        inputs.scope = Scope::Account {
-            id: "account".into(),
-        };
-        assert!(
-            effect
-                .check_context(manifest, &grants, &inputs, request.event.as_ref())
-                .is_err()
-        );
-        assert!(
-            event
-                .check(manifest, &grants, &result.inputs, Slot::ExtensionPage)
-                .is_ok()
-        );
-        assert!(
-            event
-                .check(manifest, &[], &result.inputs, Slot::ExtensionPage)
-                .is_err()
-        );
-        assert!(
-            event
-                .check(manifest, &grants, &result.inputs, Slot::AccountDetails)
-                .is_err()
-        );
-        for output in [
-            json!({"storage":{}}),
-            json!({"state":{}}),
-            json!({"views":[{"slot":"extension-page","view":{"type":"text","text":"extra"}}]}),
-        ] {
-            let mut output = output.as_object().unwrap().clone();
-            output.insert("effect".into(), serde_json::to_value(effect).unwrap());
-            assert!(
-                crate::Outputs::parse(
-                    &json!(output).to_string(),
-                    manifest,
-                    &grants,
-                    Slot::ExtensionPage
-                )
-                .is_err()
-            );
-        }
-        let bad = Effect::File {
-            id: "read".into(),
-            task: "unknown".into(),
-        };
-        assert!(
-            bad.check_context(manifest, &grants, &request.inputs, request.event.as_ref())
-                .is_err()
-        );
-        let mut invalid = pkg.clone();
-        invalid.view_case_mut(1).expected.effect = Some(bad);
-        assert!(invalid.encode().is_err());
-        let mut invalid = pkg.clone();
-        invalid.view_case_mut(1).expected.storage = Some(Default::default());
-        assert!(invalid.encode().is_err());
-        let mut invalid = pkg;
-        if let Some(Interaction::FileResult { file, .. }) = &mut invalid.view_case_mut(1).event {
-            file.name = "../secret.csv".into();
-        }
-        assert!(invalid.encode().is_err());
     }
 }

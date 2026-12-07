@@ -1,5 +1,5 @@
 {
-  "format": 1,
+  "format": 2,
   "manifest": {
     "id": "model-task-probe",
     "name": "Model task probe",
@@ -44,76 +44,6 @@
       }
     ]
   },
-  "script": "function handle({slot,api}) {\n  const text=api.state.text??'';\n  if (!api.can('model-tasks')) return {views:[{slot,view:{type:'text',text:'Model task not granted'}},{slot,view:{type:'control',control:{key:'text',binding:'state',label:'Test input',value:text,spec:{type:'text',max_chars:160,allow_empty:true}}}}]};\n  if (api.event?.type==='action') return {effect:{type:'model',id:'request',task:'summarize',input:{text}}};\n  if (api.event?.type==='model-result') return {views:[{slot,view:{type:'text',text:api.event.value.title}}]};\n  return {views:[{slot,view:{type:'control',control:{key:'text',binding:'state',label:'Test input',value:text,spec:{type:'text',max_chars:160,allow_empty:true}}}},...(text?[{slot,view:{type:'button',label:'Generate',action:'generate'}}]:[])]};\n}",
-  "contracts": [
-    {
-      "id": "request",
-      "type": "view",
-      "case": {
-        "slot": "extension-page",
-        "inputs": {
-          "today": "2026-12-05",
-          "scope": {
-            "type": "page"
-          },
-          "storage": {},
-          "state": {
-            "text": "Example"
-          }
-        },
-        "event": {
-          "type": "action",
-          "id": "generate"
-        },
-        "expected": {
-          "effect": {
-            "type": "model",
-            "id": "request",
-            "task": "summarize",
-            "input": {
-              "text": "Example"
-            }
-          }
-        }
-      }
-    },
-    {
-      "id": "result",
-      "type": "view",
-      "case": {
-        "slot": "extension-page",
-        "inputs": {
-          "today": "2026-12-05",
-          "scope": {
-            "type": "page"
-          },
-          "storage": {},
-          "state": {
-            "text": "Example"
-          }
-        },
-        "event": {
-          "type": "model-result",
-          "id": "request",
-          "task": "summarize",
-          "value": {
-            "title": "Sample title",
-            "summary": "Sample summary",
-            "next-action": "Sample action"
-          }
-        },
-        "expected": {
-          "views": [
-            {
-              "slot": "extension-page",
-              "view": {
-                "type": "text",
-                "text": "Sample title"
-              }
-            }
-          ]
-        }
-      }
-    }
-  ]
+  "script": "import { element, text, append, insert, component, prop, bindProp } from \"nsh:rt\";\nimport { signal } from \"nsh\";\nimport { Button } from \"nsh/base\";\nimport { NativePages } from \"naviwealth/native\";\n\nfunction label(value) {\n  const node = element(\"text\");\n  append(node, text(value));\n  return node;\n}\nfunction button(testID, title, onPress) {\n  return component(Button, { testID, onPress, get children() { return label(title); } });\n}\nexport function Page(props) {\n  const source = signal(null);\n  const result = signal(null);\n  const draft = signal(\"\");\n  const saved = signal(\"\");\n  const error = signal(null);\n  NativePages.data(props.extension, props.scope).then(value => source.set(value), problem => error.set(String(problem)));\n  const permitted = () => source()?.().data?.permissions.includes(\"model-tasks\");\n  function input() {\n    const node = element(\"input\");\n    prop(node, \"accessibilityLabel\", \"Test input\");\n    prop(node, \"maxLength\", 160);\n    prop(node, \"style\", { minHeight: 44 });\n    bindProp(node, \"value\", draft);\n    prop(node, \"onChange\", ({value}) => draft.set(value));\n    return node;\n  }\n  async function request() {\n    result.set(null);\n    error.set(null);\n    try {\n      result.set(await NativePages.requestModel(props.extension, props.scope, \"summarize\", {text:saved()}));\n    } catch (problem) {\n      error.set(String(problem));\n    }\n  }\n  const root = element(\"view\");\n  insert(root, () => permitted() ? [\n    input(),\n    button(\"save-test-input\", \"Save Test input\", () => saved.set(draft())),\n    ...(saved() ? [button(\"extension-action-generate\", \"Generate\", request)] : []),\n    ...(result() ? [label(result().title)] : []),\n    ...(error() ? [label(\"Could not complete the extension action.\"), label(error())] : [])\n  ] : source() ? [label(\"Model task not granted\")] : []);\n  return root;\n}\n",
+  "contracts": []
 }

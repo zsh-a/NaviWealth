@@ -6,32 +6,36 @@ use common::*;
 
 fn fixture() -> Vec<u8> {
     let script = r#"
-function handle(request) {
-  const api = request.api;
-  const scope = api.scope;
-  const feature = scope.type === 'feature';
-  const depth = feature ? scope.params.depth : 0;
-  const params = feature ? scope.params : {label:'Project: Alpha', depth:0, pinned:true, day:'2026-12-05'};
-  if(api.event?.type === 'action') {
-    if (api.event.id === 'next') return {effect:{type:'command',command:{type:'open-page',route:'detail',params:{...params,depth:depth+1}}}};
-    if (api.event.id === 'duplicate') return {effect:{type:'command',command:{type:'open-page',route:'detail',params}}};
-  }
-  const remember = api.event?.type === 'action' && api.event.id === 'remember';
-  const count = (api.state.count || 0) + (remember ? 1 : 0);
-  const summary = feature ? `Feature ${depth} · ${params.label} · ${params.pinned} · ${params.day}` : scope.type === 'tab' ? 'Tab root' : 'Package root';
-  const children = [{type:'text',text:summary},{type:'text',text:`Local count ${count}`},{type:'button',label:'Remember',action:'remember'},{type:'button',label:feature?'Open next':'Open detail',action:'next'}];
-  if (feature) children.push({type:'button',label:'Open duplicate',action:'duplicate'});
-  return {views:[{slot:'extension-page',view:{type:'stack',children}}],...(remember ? {state:{count}} : {})};
+import { element, text, append, insert, component } from "nsh:rt";
+import { signal } from "nsh";
+import { Button } from "nsh/base";
+import { NativePages } from "naviwealth/native";
+function label(value) { const node=element("text"); append(node,text(value)); return node; }
+function button(title, action) { return component(Button,{onPress:action,get children(){return label(title);}}); }
+export function Page({extension,scope}) {
+    const feature=scope.type==='feature';
+    const depth=feature?scope.params.depth:0;
+    const params=feature?scope.params:{label:'Project: Alpha',depth:0,pinned:true,day:'2026-12-05'};
+    const count=signal(0), failure=signal('');
+    async function open(params) {
+        try { await NativePages.command(extension,scope,{type:'open-page',route:'detail',params}); }
+        catch (error) { failure.set('Could not complete the extension action.'); }
+    }
+    const root=element('view');
+    insert(root,label(feature?`Feature ${depth} · ${params.label} · ${params.pinned} · ${params.day}`:scope.type==='tab'?'Tab root':'Package root'));
+    insert(root,()=>label(`Local count ${count()}`));
+    insert(root,button('Remember',()=>count.set(count()+1)));
+    insert(root,button(feature?'Open next':'Open detail',()=>open({...params,depth:depth+1})));
+    if (feature) insert(root,button('Open duplicate',()=>open(params)));
+    insert(root,()=>label(failure()));
+    return root;
 }
 "#;
-    let params = json!({"label":"Project: Alpha","depth":1,"pinned":true,"day":"2026-12-05"});
-    json!({"format":1,"manifest":{
+    json!({"format":2,"manifest":{
         "id":"route-fixture","name":"Route fixture","version":"1","api":"2",
         "slots":["extension-page"],"page_tab":"review",
         "routes":[{"id":"detail","title":"Declared detail","params":{"label":"text","depth":"integer","pinned":"boolean","day":"day"}}]
-    },"script":script,"contracts":[
-        {"id":"view-1","type":"view","case":{"slot":"extension-page","inputs":{"today":"2026-12-05","scope":{"type":"page"},"storage":{}},"expected":{"views":[{"slot":"extension-page","view":{"type":"stack","children":[{"type":"text","text":"Package root"},{"type":"text","text":"Local count 0"},{"type":"button","label":"Remember","action":"remember"},{"type":"button","label":"Open detail","action":"next"}]}}]}}},
-        {"id":"view-2","type":"view","case":{"slot":"extension-page","inputs":{"today":"2026-12-05","scope":{"type":"feature","route":"detail","params":params},"storage":{}},"expected":{"views":[{"slot":"extension-page","view":{"type":"stack","children":[{"type":"text","text":"Feature 1 · Project: Alpha · true · 2026-12-05"},{"type":"text","text":"Local count 0"},{"type":"button","label":"Remember","action":"remember"},{"type":"button","label":"Open next","action":"next"},{"type":"button","label":"Open duplicate","action":"duplicate"}]}}]}}}]}).to_string().into_bytes()
+    },"script":script,"contracts":[]}).to_string().into_bytes()
 }
 
 fn install(app: &mut Headless) -> Result<(), String> {

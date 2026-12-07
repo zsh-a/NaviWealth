@@ -77,10 +77,13 @@ fn caffeine_settings_change_exact_estimates_and_pair_revocation_removes_controls
     extensions(&mut app)?;
     app.press_ready("Import from file")?;
     app.wait_for("text:Review extension")?;
-    app.wait_for("text:估算设置")?;
+    assert!(
+        !app.shows("text:估算设置"),
+        "review does not execute native code"
+    );
     assert!(
         !app.shows("label:Increase 每日个人上限"),
-        "sample controls are read-only"
+        "package review does not mount controls"
     );
     assert_eq!(private(&db, "caffeine"), json!({}));
     app.press_ready("Install and enable")?;
@@ -123,7 +126,7 @@ fn caffeine_settings_change_exact_estimates_and_pair_revocation_removes_controls
     )
     .unwrap();
     app.press_ready("label:Increase 每日个人上限")?;
-    app.wait_for("text:/^This extension setting has changed/")?;
+    app.wait_for("text:/This extension setting has changed/")?;
     assert_eq!(private(&db, "caffeine")["limitMg"], 300);
     app.press_ready("label:Back")?;
     app.wait_for("id:extension-control-limitMg >> text:300 mg")?;
@@ -133,6 +136,26 @@ fn caffeine_settings_change_exact_estimates_and_pair_revocation_removes_controls
     assert_eq!(private(&db, "caffeine")["limitMg"], 300);
     app.wait_for("text:Waiting for dependency")?;
     app.press_ready("text:Read from 通用事件")?;
+    app.wait_for("id:extension-control-limitMg >> text:300 mg")?;
+    let audit: i64 = db
+        .query_row(
+            "SELECT count(*) FROM ext_audit WHERE ext='caffeine' AND event='control-changed'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(audit, 4);
+    // A failed audit must roll back the exact preference in the same transaction.
+    db.execute_batch("CREATE TRIGGER reject_control_audit BEFORE INSERT ON ext_audit WHEN NEW.ext='caffeine' AND NEW.event='control-changed' BEGIN SELECT RAISE(ABORT,'disk failure'); END;").unwrap();
+    app.press_ready("label:Decrease 每日个人上限")?;
+    app.wait_for("text:/disk failure/")?;
+    assert_eq!(private(&db, "caffeine")["limitMg"], 300);
+    db.execute_batch("DROP TRIGGER reject_control_audit")
+        .unwrap();
+    app.press_ready("label:Decrease 每日个人上限")?;
+    app.wait_for("id:extension-control-limitMg >> text:275 mg")?;
+    assert_eq!(private(&db, "caffeine")["limitMg"], 275);
+    app.press_ready("label:Increase 每日个人上限")?;
     app.wait_for("id:extension-control-limitMg >> text:300 mg")?;
     for _ in 0..3 {
         app.press_ready("label:Back")?;
@@ -154,82 +177,5 @@ fn caffeine_settings_change_exact_estimates_and_pair_revocation_removes_controls
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
     app.wait_for("text:315 mg")?;
     app.wait_for("text:315 / 300")?;
-    Ok(())
-}
-
-#[test]
-fn every_control_type_has_native_bounded_owner_actions_and_read_only_sample() -> Result<(), String>
-{
-    let dir = tempfile::tempdir().unwrap();
-    let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
-    let nodes = vec![
-        json!({"type":"control","control":{"key":"count","label":"Count","value":2,"spec":{"type":"stepper","min":0,"max":4,"step":1}}}),
-        json!({"type":"control","control":{"key":"mode","label":"Mode","value":"small","spec":{"type":"chips","options":[{"value":"small","label":"Small"},{"value":"large","label":"Large"}]}}}),
-        json!({"type":"control","control":{"key":"enabled","label":"Enabled option","value":false,"spec":{"type":"toggle"}}}),
-        json!({"type":"control","control":{"key":"day","label":"Target date","value":"2026-12-05","spec":{"type":"date","min":"2026-12-01","max":"2026-12-31"}}}),
-        json!({"type":"control","control":{"key":"alias","label":"Alias","value":"Seed","spec":{"type":"text","max_chars":8}}}),
-    ];
-    let node = json!({"type":"card","title":"Control values","children":nodes});
-    let script = format!(
-        "function handle({{api}}) {{ const view={node}; for(const child of view.children) {{ const saved=api.storage.get(child.control.key); if(saved!==null) child.control.value=saved; }} return {{views:[{{slot:'settings',view}}]}}; }}"
-    );
-    let package = json!({"format":1,"manifest":{"id":"control-values","name":"Control values","version":"1.0.0","api":"2","slots":["settings"]},"script":script,"contracts":[{"id":"view-1","type":"view","case":{"slot":"settings","inputs":{"today":"2026-12-05","scope":{"type":"settings"},"storage":{}},"expected":{"views":[{"slot":"settings","view":node}]}}}]});
-    pick(&mut app, package.to_string().as_bytes());
-    extensions(&mut app)?;
-    app.press_ready("Import from file")?;
-    app.wait_for("text:Review extension")?;
-    app.wait_for("id:extension-control-count")?;
-    assert!(!app.shows("label:Increase Count"));
-    assert!(!app.shows("label:Alias"));
-    let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
-    assert_eq!(private(&db, "control-values"), json!({}));
-    app.press_ready("Install and enable")?;
-    app.wait_for("id:extension-control-values")?;
-    app.press_ready("text:Control values")?;
-    app.wait_for("label:Increase Count")?;
-    app.press_ready("label:Increase Count")?;
-    app.wait_for("id:extension-control-count >> text:3")?;
-    app.press_ready("label:Increase Count")?;
-    app.wait_for("id:extension-control-count >> text:4")?;
-    assert!(!app.screen().enabled("label:Increase Count")?);
-    app.press_ready("label:Mode: Large")?;
-    app.wait_for("label:Mode: Large")?;
-    assert_eq!(private(&db, "control-values")["mode"], "large");
-    app.press_ready("text:Enabled option")?;
-    app.wait_for("text:Enabled option")?;
-    assert_eq!(private(&db, "control-values")["enabled"], true);
-    app.press_ready("label:Target date")?;
-    app.press_ready("label:2026-12-06")?;
-    app.wait_for("id:extension-control-day >> text:2026-12-06")?;
-    app.clear_ready("label:Alias")?;
-    app.type_ready("label:Alias", "123456789")?;
-    assert!(!app.screen().enabled("Save Alias")?);
-    assert_eq!(private(&db, "control-values").get("alias"), None);
-    app.clear_ready("label:Alias")?;
-    app.type_ready("label:Alias", "Owner")?;
-    app.press_ready("Save Alias")?;
-    app.wait_for("label:Alias")?;
-    assert_eq!(
-        private(&db, "control-values"),
-        json!({"count":4,"mode":"large","enabled":true,"day":"2026-12-06","alias":"Owner"})
-    );
-    let audit: i64 = db
-        .query_row(
-            "SELECT count(*) FROM ext_audit WHERE ext='control-values' AND event='control-changed'",
-            [],
-            |r| r.get(0),
-        )
-        .unwrap();
-    assert_eq!(audit, 6);
-    // An audit failure rolls the private setting back in the same transaction.
-    db.execute_batch("CREATE TRIGGER reject_control_audit BEFORE INSERT ON ext_audit WHEN NEW.ext='control-values' AND NEW.event='control-changed' BEGIN SELECT RAISE(ABORT,'disk failure'); END;").unwrap();
-    app.press_ready("label:Decrease Count")?;
-    app.wait_for("text:/^Could not keep this extension setting/")?;
-    assert_eq!(private(&db, "control-values")["count"], 4);
-    db.execute_batch("DROP TRIGGER reject_control_audit")
-        .unwrap();
-    app.press_ready("label:Decrease Count")?;
-    app.wait_for("id:extension-control-count >> text:3")?;
-    assert_eq!(private(&db, "control-values")["count"], 3);
     Ok(())
 }

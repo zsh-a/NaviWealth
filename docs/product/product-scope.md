@@ -320,12 +320,11 @@ product packages; their generic contracts are tested using test-only fixtures.
   opens the shell recovery surface. They never add a main tab, alter shell chrome or claim
   another extension's private contribution.
 - **Host API.** Extensions use the versioned, grant-checked API rather than
-  core internals. The platform uses host API 2, NWX format 2 for native pages,
-  contributions and named statement handlers, and format 1 for remaining
-  legacy handlers and declarative packages. Native components use direct
-  typed domain queries and commands. Legacy handlers use scoped snapshots,
-  Query/Command effects, private JSON preferences and declared typed private
-  tables through `handle(request)`. Current domain queries cover
+  core internals. The platform uses host API 2 and NWX format 2 for native
+  pages, scoped contributions and named non-visual handlers. A metadata-only
+  package can supply host-owned event kinds without code. Native components
+  use reactive scoped observations, typed queries and commands, private JSON
+  preferences and declared typed private tables. Current domain queries cover
   exact CNY spending, paged current portfolio valuation, separately granted
   dated portfolio estimates, scoped health series, and a separately granted
   paged cross-domain Records timeline (including pending draft metadata),
@@ -371,20 +370,14 @@ product packages; their generic contracts are tested using test-only fixtures.
   Dependencies are declared; when a provider is disabled or revokes
   publishing, dependent contributions disappear without failing their
   extension.
-- **Views and controls.** New pages are native NSH TSX components with local
-  reactive state, running in the application's runtime. During migration,
-  legacy contributions are host-rendered from a vocabulary of cards,
-  metrics, lists, rows, progress, charts (sparkline, bars, calendar heatmap,
-  Sankey), controls (chips, stepper, toggle, date, single-line text) and
-  action buttons. A current owner action invokes the extension handler with
-  an event; typed effects request host queries or invoke scoped commands.
-  Controls can write persisted private preferences or temporary page state.
-  Business data still changes only through drafts and Confirm and save.
+- **Views and controls.** Pages and contributions are native NSH TypeScript
+  components with reactive state, reusable native UI and direct capability
+  calls. Controls can update private preferences or transient state. Core
+  data changes only through native domain validation, drafts and confirmation.
 - **Package.** A manifest (identity, version, permissions, contributions) and
-  an independently compiled NSH ES module for native pages. The existing
-  handler packages remain only until their migration. Extensions use the
-  shared NSH design components and native business services. Native binary
-  plugins and a device shell are not part of the package model.
+  independently compiled NSH ES module if executable. The same installed
+  module exports pages, contributions and named operation functions.
+  Native binary plugins and a device shell are not part of the package model.
 - **Permissions.** Each capability is granted per extension and can be revoked:
   namespaced storage; scoped, date-bounded local reads; drafts that pass
   existing domain validation and the ordinary Confirm and save; and files
@@ -395,12 +388,11 @@ product packages; their generic contracts are tested using test-only fixtures.
   The native service API permits only the declared foreground workflows and
   authorized reads; core writes use confirmed domain operations. Native TSX
   modules share the app runtime and are installed only as owner-trusted code,
-  not isolated processes. Per-invocation sandbox bounds apply to the legacy
-  handler runtime until it is retired; native model requests and drafts keep
-  their existing bounded contracts.
+  not isolated processes. Native services retain bounded data, task and draft
+  contracts; these do not constitute an arbitrary-code sandbox.
 - **AI-native.** In the conversation the assistant can draft an extension
   package as a proposal showing its mounts, the permissions it uses, the data it
-  never accesses, a preview rendered with sample data, and its manifest and code.
+  requests through native capabilities, and its manifest and code.
   Installing requires a separate permission confirmation; the model cannot
   install, enable, grant, update or choose a primary tab provider. Revisions
   keep versions with rollback.
@@ -412,8 +404,8 @@ product packages; their generic contracts are tested using test-only fixtures.
   Disabling keeps data; uninstalling keeps or deletes it, with export first.
   Native modules receive metadata review and explicit trust consent before
   their code is imported; a module-load or render error has its own recovery
-  surface. Legacy handlers retain their bounded sample contract preview and
-  repeated-failure disable behavior until migrated. Each extension's page
+  surface. Incompatible old packages cannot execute; exact previously shipped
+  bundled revisions have a controlled local upgrade path. Each extension's page
   shows the applicable checks, declared access and published facts and who may
   read them. Business operations and permission changes leave audit entries. Packages,
   grants and extension data enter encrypted backups; extension credentials stay
@@ -477,7 +469,7 @@ conversation and photos fill gaps.
   Android shares always use native detection. Optional installed extension
   readers appear only with the owner's file-import grant, and run only on a
   parser and file the owner explicitly selects. They receive bounded UTF-8
-  CSV/text in the local sandbox, never a path, model request or ledger write
+  bounded CSV/text in the installed module, never a path, model request or ledger write
   capability. Their validated typed report keeps the stable package source
   identity, parser name and version in the local draft; revocation, update,
   uninstall, restart and backup restore do not run that reader again.
@@ -681,7 +673,7 @@ The full target is:
 | ExecutionOS (plans, actions, progress) | Whole domain |
 | The seven Flutter named agents, legacy Memory Runtime, voice | The new local general assistant is a separate NSH implementation; retired agents and their data model are not ported |
 | Sync v3, accounts/login, backend dependency | Local backups only |
-| Domain opt-in, `DomainPack` registry, command palette, Life signals | Four fixed semantic tabs. The [Extension Platform](#extension-platform) replaces the registry idea with sandboxed contributions and owner-selected page providers; it does not restore domain opt-in, the command palette or Life signals |
+| Domain opt-in, `DomainPack` registry, command palette, Life signals | Four fixed semantic tabs. The [Extension Platform](#extension-platform) replaces the registry idea with native contributions and owner-selected page providers; it does not restore domain opt-in, the command palette or Life signals |
 | Web and iOS | Decided 2026-11-13 |
 | Flutter client and the Sync v3 backend | Retired 2026-11-15; archive at the `flutter-final` tag |
 | Multi-axis portfolio analytics / rebalance targets | Replaced by the concise Instrument asset allocation view (authorized 2026-12-01) covering positive assets by type and currency |

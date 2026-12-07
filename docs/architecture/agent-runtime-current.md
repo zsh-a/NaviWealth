@@ -6,7 +6,7 @@ Status: active native-runtime implementation reference.
 
 Owns the implemented runtime boundaries used by NaviWealth: recognition and
 the general assistant share pinned pi-rust through `crates/navi-assistant`;
-app extensions run in the separate bounded QuickJS kernel. The
+app extensions run as trusted NSH ES modules in the application runtime, with native capability validation. The
 [Extension-first Architecture](extension-first.md) owns the target architecture
 and feature ownership. Source and contract tests are authoritative for exact
 current APIs. The former Agent Runtime
@@ -191,7 +191,7 @@ format 2 uses `{format:2, manifest, script, contracts:[]}`, with `script`
 containing a compiled standalone ES module exporting `Page`, `Contribution`
 or supported named non-visual handlers. It accepts the `extension-page` slot,
 including semantic tabs and declared feature routes, and scoped Today, Review,
-account and holding components. Metadata is checked at package review, but the
+account, holding, record and Settings components. Metadata is checked at package review, but the
 module executes only after the owner confirms installation and opens a page or
 requests a declared operation. The engine's source
 resolver loads the exact staged revision; normal NSH imports, signals and
@@ -199,93 +199,54 @@ components work in the main application runtime. Native modules are trusted
 code, not isolated from the app. The direct query and command service still
 checks the manifest, grants and native domain context.
 
-The remaining API 2 package contracts below govern legacy contributions and
-non-page handlers until their migration is complete.
+A local `.nwx` file is compact UTF-8 JSON with required fields
+`{format:2, manifest, script, contracts:[]}`. The format is independent of
+host API `"2"` and the extension's version. The manifest declares identity,
+contribution slots, permissions, routes, record kinds, draft kinds and named
+handler capabilities. A metadata-only package can declare record kinds with
+an empty script. The cap is 256 KiB per package and 128 KiB of compiled module.
+Review validates metadata without executing module code; the owner separately
+confirms installation and grants. Only trusted modules should be installed.
 
-A local `.nwx` file is compact UTF-8 JSON with four required fields:
-`{format:1, manifest, script, contracts}`. The installer format version is
-independent of the host API and the extension's own release version. Each
-entry in `contracts` is a tagged `{id, type, case}` object. IDs are unique
-within the package; `type` is `view`, `hook`, `tool`,
-`event` or `service`, and `case` contains the corresponding typed fixture.
-The same package parser checks active and archived revision identities
-during loading, review, export and restore for both active formats.
-The manifest declares host API
-`"2"`, identity, version, slots, permissions, optional `page_tab` and named `routes`, typed
-`record_kinds`, optional `draft_kinds` and statement `importer`. A package with only record kinds may declare an
-empty script. Record kinds own their native
-Today, Records and Review mounts without needing a scripted renderer.
-View contracts contain a slot, an input snapshot, optional interaction
-event and the exact typed expected outputs. The host checks all declared entry
-points and contracts against package data before install review and on every
-enable. Beyond the base eight view samples and existing one-shot-family
-allowances, up to eight additional samples may exercise exact declared
-semantic routes other than the first declared entry's route. The package
-byte cap (256 KiB, with at most 128 KiB of script) and per-invocation limits
-still apply. Contract identities appear in diagnostics.
-Installing is a separate owner action that commits the package and grants
-together. No live snapshot is supplied during review.
+The same package parser checks active and archived revision identities during
+loading, review, export and restore. Exact previously shipped bundled packages
+can be upgraded to their native successor with existing owner decisions and
+retained data. An incompatible non-bundled package remains inert until the
+owner reviews a current-format replacement. Replacement checks retained data
+and grants, including dependency pairs. Restore and ordinary backup export
+reject invalid package bodies; a private pre-restore safety copy still
+preserves the original bytes. Incompatible unreviewed proposals do not replay
+or execute at startup.
 
-Schema 55 marks the strict package-body format in SQLite. An incompatible
-installed package remains inert and its original bytes are retained until
-the owner reviews a replacement. Management offers bundled replacements;
-other packages can be reinstalled from a current-format file. Replacement
-requires fresh grant decisions (including inbound dependency pairs) and
-preserves retained extension data under the existing schema checks.
-Unreadable archived revisions are removed only
-as part of the confirmed replacement. Native screens remain available.
-Restore rejects a backup containing an invalid package body atomically.
-Ordinary encrypted backup exports also reject incompatible active or archived
-package bodies; replace those packages before exporting. The private
-pre-restore safety snapshot preserves the original bytes even if they cannot
-be restored by the current package gate.
-Unreviewed assistant proposals with incompatible packages are discarded on
-local startup without discarding the conversation or unsent composer text.
-
-First-party extensions are authored in independent TypeScript packages under
-[`extensions/`](../../extensions/README.md). They use the shared API v2
-declarations, ordinary TypeScript modules, NSH's pinned native TypeScript
-compiler and a pinned build-time esbuild linker. Each source package keeps
-declarations in `manifest.json`, runtime modules in `src/` and independently
-authored typed fixtures in `contracts/*.contract.ts`. Contract modules are
-bundled separately and cannot import the runtime source; they contribute
-only pure data to the installer, never to the runtime script. `.nwx` is the generated
-installer, not editable source. Biome enforces formatting and static analysis. Built-ins use those same generated
-packages. The linker consumes emitted JavaScript, not source TypeScript; only the
-package and SDK modules can be linked. The native NSH application bundle and
-its runtime globals are not part of the extension sandbox. CI checks that every committed installer is
-current; Rust builds do not require TypeScript tooling. The remaining legacy
-handler packages use plain TypeScript. TSX now means a native NSH component;
-the former JSON-producing JSX factory is removed.
+First-party extensions are independent TypeScript packages under
+[`extensions/`](../../extensions/README.md). Each has `manifest.json` and a
+native module entry under `src/` when executable. The pinned NSH compiler
+builds native ES modules; Biome, types and independent tests check source and
+installer freshness. Built-ins use those same generated packages. Rust builds
+do not require TypeScript tooling. Modules share the app's NSH runtime, not a
+second isolated interpreter.
 
 ### Extension-first page and interaction contract (API 2)
 
 The shell retains Today, Records, Assets, Review, Settings, the conversation
 and recovery. A bundled or installed package declares `page_tab` for one of
-those four tabs together with `extension-page`. The four first-party tab
-packages are bundled defaults. Selecting an alternative is a device-local
-presentation preference changed in extension management. The same
-`handle(request)` receives `Scope::Tab { tab }` instead of `Scope::Page`.
-The kernel checks the declaration against the exact scope. An unavailable
-alternative resolves the built-in provider; an unavailable built-in shows
-the shell's recovery surface. A covering page or hidden tab ends
-the current execution lease, but a retained mount can keep its transient state
-for Back.
+those four tabs together with `extension-page`. The four first-party tab packages are bundled defaults. Selecting an alternative
+is a device-local preference changed in extension management. `Page` receives
+`extension`, `scope` (`tab`, `page` or declared `feature`), `granted` and `active`.
+The host validates scope against the manifest. An unavailable alternative
+resolves the built-in provider; an unavailable built-in shows native recovery.
+A hidden or covered page cannot authorize a new native command, but retains
+component state for Back when its navigation frame stays mounted.
 
-In API 2 script handlers receive `api.event`: null for rendering,
-`{type:"action",id,payload?}` for an actual accepted button, or
-`{type:"query-result",id,query,value}` for a typed host reply. The optional
-button payload is bounded and comes from the accepted tree, never the caller.
-Each script turn still runs in a fresh bounded sandbox. Button IDs are validated unique across the
-accepted tree; install previews are inert. The app binds every tap to the
-current provider, scope, lease, grants, package revision and accepted output
-ticket. It serializes work per extension and discards superseded effects and
-results. An interaction can return at most one effect at each turn; at most
-four query rounds are allowed, and intermediate private storage does not become
-visible before the accepted terminal output.
+`NativePages.data` supplies reactive grant-filtered observations and preferences;
+`setPreference` compares the expected value and atomically changes one private
+key and its audit. `NativePages.query` reads typed domain results, and
+`NativePages.command` requests declared, active-scope navigation and reviewed
+business operations. Native task calls return typed asynchronous results under
+host consent. Shared query hooks observe source revisions; native services
+revalidate current revision and scope at their boundaries. Install review never
+mounts an unapproved component.
 
-Effects form a typed Query/Command bus. The runtime schedules both uniformly;
-new capabilities do not introduce another callback or execution lifecycle.
 `spending` returns complete signed CNY spending total and at most 64 largest
 category sums from `navi-finance`, full category count, exact integer strings,
 within the declared transaction window and current Review interval. `portfolio`
@@ -321,8 +282,7 @@ The scoped `account-detail` query returns current and opening facts, 31
 dated exact balances, complete independently paged transaction and check
 history with correction provenance. It cannot substitute another account.
 An independently granted AccountDetails contribution can read only its
-native account scope. One `account-contributions` node composes those
-providers without giving their data to the parent. Owner-only
+native account scope. A native `Contribution` placement composes those provider components. Owner-only
 `account-action` delegates balance/check/backfill/edit to native editors,
 unsent recording to conversation, and exact-account receipt opening to
 the native record owner. Confirmed rename retargets the semantic account
@@ -340,8 +300,8 @@ nonconsecutive date geometry; larger histories remain fully paged.
 existing trade receipt/edit/delete/Undo and unsent trade recording to
 native workflows. Explicit owner refresh calls the native history queue
 for the selected supported period and security; reading never fetches.
-A `holding-contributions` node composes independently granted exact-scope
-providers without exposing their data to the parent.
+A native holding `Contribution` placement composes independent providers at
+the exact security scope.
 
 All selected providers use one device-local registry (`extension.providers.v3`),
 keyed by the four tabs and independent feature families. Semantic subroutes
@@ -435,9 +395,8 @@ observation, Garmin state and today's measurements, pending draft count
 and brief labels, and setup/Review status. The immutable native snapshot
 participates in the same accepted-result identity as other query inputs.
 The owner-only `today-action` command delegates to existing native
-workflows. One `today-contributions` node mounts independent Today cards,
-suggestions and native event shortcuts under their own grants; the parent
-script never reads the contributions. Confirmed timeline rows still use
+workflows. The native Today contribution placement mounts independent cards,
+host-owned suggestions and event shortcuts under their respective grants. Confirmed timeline rows still use
 the separately granted one-day Records capability.
 
 The generic `records` and `record` queries use `read-records` (off for new owner-installed packages)
@@ -523,7 +482,7 @@ of at most 16 rows. The reply echoes the request, complete filtered count and
 bounded rows. The host validates each invocation against one immutable
 namespace snapshot; changing it makes older actions and results stale. Reads
 are available to declared view scopes, including record/account/holding
-details. No raw SQL, database handle or other namespace enters the sandbox.
+details. The native capability does not supply raw SQL handles or other namespaces.
 
 `private-transaction` accepts one to 32 insert, full-row update or delete
 operations on a current owner action. Insert requires an absent identity;
@@ -579,56 +538,45 @@ Further feature migrations and missing capabilities follow the
 
 ### Scoped foreground contributions
 
-Remaining format 1 executable packages expose the single global `handle(request)` entry.
-The host dispatches typed invocations and checks the result type appropriate
-to that invocation; there are no slot-specific global functions or legacy
-handler fallback:
+The installed module exports named components and functions. The host dispatches
+only an operation authorized by the manifest and current grants.
 
-| Request | Result contract |
+| Native export | Input and result |
 |---|---|
-| `{type:"view",slot,api}` | Scoped views, facts, suggestions, transient state, storage or a typed effect |
-| `{type:"import-committed",input}` | Receipt-bound suggestions |
-| `{type:"assistant-tool",id,api}` | Read-only text and facts |
-| `{type:"foreground-event",event}` | Inert receipt-bound suggestions |
-| `{type:"service",id,version,input,source}` | Checked read-only scalar object |
+| `Page(props)` | Full page for a semantic tab, package root or declared feature route |
+| `Contribution(props)` | Independent scoped native TSX component |
+| `readFacts(data)` | Checked `Fact[]` from scoped observations |
+| `readSuggestions(data)` | Checked Today `Suggestion[]`; host owns dismissal |
+| `onImportCommitted(input)` | Exact receipt-bound suggestions |
+| `assistantTool({id,data})` | Read-only text and facts |
+| `onForegroundEvent(event)` | Metadata-only receipt-bound suggestions |
+| `callService({id,version,input,source})` | Checked read-only scalar object |
+| `parseStatement(file)`, `enrichStatement(input)` | Typed draft parser and enrichment results |
 
-The host requires the scope to match the declared slot and accepts views only
-for that slot. The native Review mount supplies the selected date range, the account and money
-detail mounts supply their exact identities, and Settings/full-page mounts
-select one extension. `api.scope` describes the context; an object identity
-is revealed only when its requested data is granted and present. The
-`transactions_days` and `events_days` query bounds still apply relative to
-today, and Review intersects them with its selected period. An account
-snapshot includes only CNY rows with a single, exact owned posting to that
-account; a transaction detail includes only its exact CNY row. Holdings
-receive a separate `read-holdings` permission and `api.query.holding()`
-snapshot of the selected position: the security identity/name, native
-currency, quantity and quoted price in millionths, cost and optional
-valuation in minor units (all exact integer strings). This grant does not
-expose other holdings or introduce conversion/valuation fallbacks.
+Each component receives its identity, exact scope, current grants and active
+state. Parent providers place independent contributions; native record and
+detail mounts supply the actual contextual scope. `NativePages.data` observes
+committed host data. `transactions_days` and `events_days` apply relative to
+today and intersect the selected Review period. Account snapshots include only
+CNY rows with a single exact owned posting to that account; transaction details
+include only the exact CNY row. `read-holdings` permits an exact selected
+position with native currency, quantity/price millionths, cost and optional
+valuation in minor units, not the whole portfolio.
 
-The app queues one current scoped invocation per declared slot and runs one
-invocation at a time per package. Each invocation reads the latest committed
-private storage at dispatch; superseded scope, grant or version results cannot
-write it. Outputs never replace business records. A Review fact is scoped to
-its selected period; existing Today facts remain valid general facts. Each
-mounted view names its provider. When an extension declares a full page, a
-host navigation action opens it from a contribution, with Back returning.
-A manifest may also declare up to 16 named `routes` on `extension-page`,
-each with a native title and up to eight required parameters of kind `text`,
-`integer`, `boolean` or `day`. A current action may request `open-page` with
-its declared `route` and exact `params`. The host opens only a page of the
-same available package, with `Scope::Feature { route, params }`, no duplicate
-route instance in the stack, and at most eight extension page frames. Native
-Back and recovery remain available; the route does not grant new data access.
-Today suggestions use a
-typed `key`, `title` and `subtitle` result, independent of view nodes. The
-host dismisses an exact result key on the owner's action rather than letting
-scripts write dismissal state. Subscription tracker v1.2 identifies repeated
-equal CNY charges 27–32 days apart on the same account, predicts the next
-monthly charge, mounts a dismissible reminder (owner-selectable one, three or
-seven days), scoped account deductions and its Settings/full-page details. The detection is a
-heuristic over actual records, not a guaranteed recurring charge.
+Facts are computed independently of visual mounts; Review facts retain their
+selected period, and Today facts remain general facts. Suggestions have stable
+`key`, `title` and `subtitle`; the host dismisses the exact key. Subscription
+tracking identifies repeated equal charges 27–32 days apart on the same
+account, predicts the next monthly charge and supplies 1/3/7-day reminders,
+account deductions and Settings/page details. Detection is a heuristic, not a
+guaranteed recurring charge.
+
+A manifest can declare up to 16 named `routes` on `extension-page`, each with
+a native title and up to eight required typed parameters (`text`, `integer`,
+`boolean`, `day`). A current owner action invokes `open-page` with exact route
+and params. The host permits only the same available package, no duplicate
+route instance, and at most eight extension page frames; native Back remains
+available. Opening a route does not grant new data access.
 
 The separate `importer` contribution declares supported CSV/TXT filename
 suffixes and requires `import-file`. The native `parseStatement(file)` export
@@ -641,7 +589,7 @@ the ordinary statement review; parsing alone cannot write the ledger.
 
 The `import_committed` hook requires the separate, default-off `import-hook`
 grant, `read-finance`, and a declared transaction-day window. Only an actual
-confirmed statement receipt invokes `handle` with `type:"import-committed"`. The snapshot
+confirmed statement receipt invokes `onImportCommitted(input)`. The snapshot
 contains the receipt identity, its exact newly saved CNY spending/income
 rows, the prior ledger's eligible CNY rows in the same recent window, and
 the package's own storage. Single owned cash postings supply account
@@ -653,7 +601,7 @@ key, expected prior value (absent if not present), and candidate value.
 The script cannot replace storage or change business records through this
 entry. The host checks the expected values against the invocation snapshot.
 
-The built-in subscription tracker v1.2 checks a receipt against previously
+The built-in subscription tracker checks a receipt against previously
 observed recurring equal charges. A different exact paying account can
 produce an account-change suggestion. Ignore removes the suggestion; Update
 requires the same current receipt rows, package version, grants and prior
@@ -669,8 +617,7 @@ merchant/category hints with a short explanation. Applying a hint validates
 the category and exact current row and changes the review draft only;
 the ordinary statement Confirm still owns the ledger write. No ledger
 snapshot, private storage, or write handle enters this invocation.
-Both operations require NWX format 2 and run in the installed NSH module after
-consent. Format 1 no longer accepts either declaration.
+Both operations run through the installed NSH module linker after consent.
 
 Schema 33 stores `ext_import_hook_batches(ext, receipt, body)` with at most
 twelve inert pending batches per extension. The body contains the exact
@@ -686,17 +633,16 @@ An imported package with the same identity and a distinct version opens an
 update review; a newer bundled package is offered there explicitly, never
 installed automatically. The review shows retained granted/revoked access,
 removed permissions, and new permissions that default to off. Rollback uses
-the same contract check and confirmation over a selected archived revision.
+the same package and retained-data checks and confirmation over a selected archived revision.
 It changes the code version, not the owner's data or grant history: access
 shared by both manifests keeps its current decision, and a reintroduced
 permission needs a fresh grant. A retained event kind cannot acquire a new
 unit or value type. There is no automatic storage migration or replay.
 
-The immutable checked package is staged in the host before the SQLite
+The exact checked package is reviewed before the SQLite
 transaction replaces the installed revision, archives the previous one,
 updates the grant set and records the audit entry. A failed transaction or
-stale review leaves the current revision untouched. Only after commit is
-the staged host revision activated; previous run results are invalidated.
+stale review leaves the current revision untouched. Only after commit is the new module revision available; earlier results are invalidated.
 An update preserves the current enabled/disabled state. Reusing a current
 version label or importing an archived version cannot replace that revision.
 
@@ -711,14 +657,12 @@ null/absent) and a 4 KiB limit on each object. The consumer's
 reader/provider pair decision covers those exact contracts and existing named
 facts/record kinds. Changing a declaration or its projection requires review
 of the changed grant. Missing, revoked, disabled or incompatible providers
-suspend the reader. The package sample check exercises each service separately.
+suspend the reader. Independent development tests exercise service inputs and outputs.
 
 A service query is `{type:"service-call",provider,service,version,input}`
 and its matching query result is `{provider,service,version,input,value}`.
 Caller parameters and output fields are bounded to the declared scalar shape;
-the result echoes the exact request. `handle({type:"service",id,version,input,
-source})` on the provider receives a frozen request, no `api`, no raw native
-data and no ambient storage. Its return is exactly the output object; it
+the result echoes the exact request. `callService({id,version,input,source})` on the provider receives typed input and the declared projection only. Its return is exactly the output object; it
 cannot return views, write data or dispatch effects.
 
 An optional `source` declares a specific own private `table`, `index`,
@@ -733,12 +677,12 @@ never receives the source rows directly. The current service capability is
 pure calculation and private-table projection; native reads still occur
 through the reader's own scoped grants, not a provider's ambient API.
 
-The service request consumes one of the four Query rounds. The provider's
+The provider's
 package revision, publishing grant, exact contract, private namespace and
 reader's pair and mount lease are checked before dispatch and before the
 reply can continue the caller. Provider data changes invalidate old reader
 results and trigger current mounted refreshes. No nested service calls;
-provider failure remains isolated and evaluated through the existing limits.
+provider failures reject the request.
 Schema 36 marks the new persisted service/pair wire contract; the existing
 `ext_pair_grants` stores the exact dependency declaration. Backups validate
 that the saved pair equals the reader's declaration and preserve revoked
@@ -750,9 +694,7 @@ without retaining input or output values.
 
 `observe-events` is an independent default-off permission, declared together
 with the exact `subscriptions` kinds. Expanding that set on update or rollback
-requires new approval. Each kind needs a synthetic `event` contract
-checked in the sandbox before install. The request is
-`{type:"foreground-event",event:{id,day,payload}}` (opaque 32-hex occurrence
+requires new approval. The named `onForegroundEvent(event)` export receives `{id,day,payload}` (opaque 32-hex occurrence
 ID and local civil day). The tagged payload contains only occurrence metadata:
 
 | Payload type | Fields |
@@ -817,73 +759,27 @@ backup status. Export before uninstall returns to the detail, and the owner
 must separately confirm uninstall.
 
 
-### View and control vocabulary
+### Native components and private state
 
-A scoped contribution is typed data rendered by the host's native components:
-`card` (title and children), `stack` (children), `metric` (value and optional
-caption), `text`, `list`, and the following visual summaries.
+NSH components own their layout and reactive state. Shared native SDK controls,
+charts and theme tokens are reusable components, not a serialized widget
+vocabulary. Long collections use bounded queries and exact totals; chart
+geometry may normalize values without changing exact display strings. Missing
+observations stay missing. Native UI handles accessible focus, safe areas,
+owner confirmation and system controls; custom component code supplies local
+interaction.
 
-| Node | Fields and meaning |
-|---|---|
-| `bars` | `items`: each has `label`, numeric `value` and `max`, and formatted `display` |
-| `progress` | `label`, numeric `value` and `max`; optional `over` must agree with `value > max`; optional `display` replaces the numeric caption; `marker:{value,label}` marks a named reference within 0–max |
-| `dots-head` | `days`: one to seven column labels |
-| `dots` | `label`, one to seven integral `values` (0–99), `summary`; optional matching `days`, `unit`, `showCount` and comparison `vs` |
-| `sparkline` | `label`, optional `unit`, 2–90 consecutive `{day,value}` points (or strictly ascending observed dates with `sparse:true`, `inspect:true`, `connect_observed:true`); `null` is missing; optional `reference:{value,label}`, `connect_observed` and `inspect` |
-| `calendar-heatmap` | `label`, optional `unit`, civil `start`, 1–42 daily numeric or null `values`, `max` |
-| `sankey` | `label`, `unit`, 2 or 3 conserved integer `columns` of `{key,label,value}` and adjacent `links` of `{from,to,value}` |
-| `review-contributions` | `selection`: one authorized native mount of independent Review providers per ExtensionPage output |
+`NativePages.setPreference(extension, scope, key, value, expected)` allows a
+current active page or Settings component to update its own private preferences.
+The host checks the key, expected previous value and 64 KiB storage bound.
+The preference and audit commit in one transaction. A stale or failed write
+changes neither. `private-transaction` is the separate typed table command.
+Transient signals live in retained mounts, not SQLite or backup. A revision or
+grant change replaces the module identity, and module/handler failures do not
+constitute permission to run a different revision. Package review validates
+metadata only. The host retains the declared business capability bounds; there
+is no separate script execution sandbox.
 
-Chart numbers must be finite and at most 10¹² in magnitude, with maxima at least
-0.000001. Bars reject a value above their maximum. Progress can exceed its
-maximum: the track fills once and native accessibility reports the actual
-value and limit, or the supplied exact display string for normalized geometry.
-A reference marker is rendered on the same track with its visible and
-accessible label; extensions can show exact budget usage and calendar pacing
-without converting unbounded money into an imprecise chart number. Dots include each count and day in their accessible name,
-even when counts are not printed in the cells. On compact or large-text
-layouts the visual rows stack instead of clipping their labels and marks.
-Sparklines use consecutive civil days with explicit missing observations and
-draw separate segments across gaps by default. `connect_observed` deliberately
-connects only actual samples and leaves the missing-day disclosure intact.
-`reference` is a labelled same-unit line included in the plot scale; `inspect`
-reuses the native expandable dated chart and retained readout without a script
-callback or write. Calendar heatmaps distinguish an unrecorded
-day from a recorded zero and use a declared maximum. Sankey diagrams accept
-only bounded adjacent-column integer flows whose node and column totals
-conserve exactly. All three include an owner-expandable exact data listing.
-
-Four levels, 24 children or list/bar entries per node, 160 characters per
-ordinary string, 16 per dot column label, and 192 combined nodes and entries
-across all output views bound rendering cost. Unknown node types or fields,
-inconsistent ranges and counts fail contract review and runtime validation.
-No node has executable callbacks, markup, links, arbitrary colors or native
-element code. A button carries a stable action ID handled by the kernel. Settings and extension pages additionally accept a
-`control` node with a unique bounded key, label, primitive current
-value and typed specification: chips with one to eight choices, an integer
-stepper, toggle, civil date with minimum/maximum, or bounded single-line text
-(up to 400 characters).
-Sample and install previews are read-only. A live owner action verifies the
-current mount, accepted invocation ticket, exact descriptor, allowed value
-and unchanged bound key. `binding: "storage"` (default) writes only the
-extension’s persisted preference and audit entry; affected scopes rerun.
-`binding: "state"` edits only the current mount and reruns that scope. Both
-use the same native controls and accepted ticket. Superseded runs cannot
-overwrite the edit; business data is never reachable through a control.
-
-The host creates a fresh bounded QuickJS sandbox per invocation. Settings
-and extension pages receive `api.state`, a plain read-only object initially
-empty. A response may replace it with `state` (at most 16 KiB). Query chains
-stage the replacement and pass it to the following invocation; failed or
-superseded chains leave accepted state unchanged. State is attached to the
-exact mount and scope, retained across ordinary rerenders and when a retained
-page is temporarily covered, and cleared on disposal, scope or package
-revision/grant or dependency version change. Unavailable dependencies discard
-active scoped state. It never enters SQLite, export or backup. Other view
-slots receive empty state; non-view invocations receive none. Commands cannot
-return state or storage. Explicit namespaced storage is the only script data
-that survives disposal or restart. Runtime results are discarded if a later
-grant, disable or restore superseded the run. The host disables an extension after three consecutive failures.
 Schema 28 stores installed packages, permissions, enable state, private
 storage and bounded audit events in SQLite; they travel in encrypted backups.
 Schema 29 adds extension-owned event records. Each row preserves its local
@@ -925,7 +821,7 @@ kinds count distinct days. Monthly occurrence figures count individual
 records. The same host calculation supplies period-scoped facts when
 `publish-facts` is granted. An optional `inputs.events_days` gives a script
 a date-bounded snapshot of its own declared records through
-`api.query.events()`; the host removes other namespaces and invalid
+`NativePages.data` or `ownEvents`; the host removes other namespaces and invalid
 values, including undeclared owner definitions. There is no event-write method
 or output in the script API. The General events weekly sleep/headache
 observation is calculated by the host, only with an explicit `read-health`
@@ -953,21 +849,18 @@ The snapshot contains only the provider identity/version, requested
 published facts and requested record definitions with typed dated values.
 Service-only dependencies retain the provider identity/version but expose no
 source rows through this snapshot; typed `service-call` is the separate query.
-`api.query.sharedFacts(provider)`, `sharedEvents(provider, kindId)`,
-`sharedKind(provider, kindId)` and `sharedSource(provider)` expose that
-read-only snapshot. Provider publication must be granted and the exact fact
+`NativePages.data` exposes that read-only projection under `shared`. Provider publication must be granted and the exact fact
 must be available in the selected Review period (Today-only facts are
 general facts); a record kind must still exist in the active provider.
 Archived kinds retain their historical rows. No provider storage, unrelated
-kind, raw ledger row or model credential enters the snapshot. Package sample
-contracts use only declared, typed `inputs.shared` sample rows.
+kind, raw ledger row or model credential enters the snapshot. Independent tests use synthetic declared `inputs.shared` rows.
 
 Dependencies are required for script contributions. Missing access, a
 disabled/uninstalled provider, unpublished fact, incompatible kind or
-unavailable exact service contract suspends the dependent slot without counting as a script failure. The host
+unavailable exact service contract suspends dependent contributions. The host
 verifies the provider's installed revision and exact kind shape again.
 The app checks the dependency snapshot before dispatch, result acceptance
-and rendering, including transitively dependent providers, so revoked or
+and placement, including transitively dependent providers, so revoked or
 superseded data cannot publish a view, fact or private-storage write.
 Provider re-enable restores availability without changing the pair decision;
 uninstall explicitly resets incoming access off.
@@ -991,8 +884,7 @@ unit, shows the estimate and comparison to the chosen limit, and exposes two
 integer controls in Settings and its full page. These are personal estimates,
 not recommended intake limits. Revoking the pair removes the contributions.
 
-The restore validates these records before replacement and reruns only the
-foreground contribution, not past actions. Uninstalling removes the package
+Restore validates records before replacement. Current components recompute from restored observations; past actions are not replayed. Uninstalling removes the package
 and grants, with an explicit choice to retain or delete its private data.
 Restoring a schema-28 backup still replaces its ordinary extension packages,
 but preserves this phone's newer event namespaces, including the built-in's
@@ -1007,7 +899,7 @@ performed on the checked scratch database before atomic replacement.
 The assistant can inspect installed extension manifests and code and draft
 new packages or revisions through the `inspect_extensions`
 and `propose_extension` tools. The following contracts distinguish this
-native authoring flow from the remaining planned runtime contributions.
+native authoring flow and its available host capabilities.
 
 - **Model calls.** General events v1.2 demonstrates a declarative
   `event_review` for a named kind, bounded same-day companion kinds and
@@ -1026,15 +918,12 @@ native authoring flow from the remaining planned runtime contributions.
 - **Generic model tasks.** A package may declare up to four tasks in
   `model_tasks` with the separate default-off `model-tasks` permission. Each
   task has instructions, up to 16 typed scalar input/output fields per object
-  (16 KiB each), and 64–2000 output tokens. Install checks require synthetic
-  action and result samples for each task. Only a direct current owner tap
-  can return `effect:{type:"model",id,task,input}`; it cannot follow a query
-  or include other results or writes. Native review discloses prompt, input,
+  (16 KiB each), and 64–2000 output tokens. A direct active component action calls `NativePages.requestModel(extension, scope, task, input)`. Native review discloses prompt, input,
   schema and configured endpoint/model before Send, then runs one stoppable
   text request through the existing provider protocol. The host checks the
   schema, package, grants, dependencies, private state, scope and model
   target before accepting a result. Cancellation or stale work is discarded.
-  The typed response `model-result` can return only terminal views and state.
+  The checked promise result is typed data for the component; business changes require their own native confirmation.
   The local assistant stores a checked receipt (schema 37) with source, task,
   input, result and model before continuation; it survives backup/restore
   and uninstall, with no automatic replay. A voluntary follow-up includes
@@ -1064,7 +953,7 @@ native authoring flow from the remaining planned runtime contributions.
   observations, notes/events and locale inputs, so
   a superseded result never replaces current figures. Querying does not
   start device sync or AI. Same-package detail routes render finance, body
-  and event charts. Calendar day actions use ordinary accepted payloads;
+  and event charts. Calendar day actions carry the exact selected date;
   currency-aware Sankey labels retain exact minor units. Direct
   `open-review-category` and `open-review-day` commands validate the
   corresponding section, period and confirmed record before opening native
@@ -1106,12 +995,10 @@ native authoring flow from the remaining planned runtime contributions.
   and rounded minute means for logged/unlogged days of one selected kind, or
   insufficient observations. The minimum is two measured days per group;
   no raw sleep rows are added and no causal inference is made.
-  The `review-contributions` view node composes independently authorized
-  ReviewSections outputs in an ExtensionPage for a selected period. It
-  requires the explicitly granted event detail capability, allows one mount
-  per accepted output, and cannot occur in ReviewSections. Native rendering
-  owns the child scope, accepted tickets and action lifetimes; the parent
-  script never receives child output and sample previews never run providers.
+  The native Review `Contribution` placement composes independent modules for
+  the selected period. It requires the granted event-detail capability; the
+  host resolves the exact child scope and approved package revisions. Package
+  review never executes providers.
   Notes in the selected summary retain the full original 280-character
   line per day. `open-review-note` validates Notes access, the exact
   selection and civil date before opening the native single-day editor.
@@ -1134,8 +1021,8 @@ native authoring flow from the remaining planned runtime contributions.
 - **Read-only public source tasks.** Declare up to four `source_tasks`
   with the default-off `source-tasks` permission. The current source
   `public-search` uses the already configured owner-owned Brave Search key
-  and the fixed native HTTPS search endpoint. A direct owner action emits
-  `effect:{type:"source",id,task,input:{query}}` (nonempty trimmed query,
+  and the fixed native HTTPS search endpoint. A direct owner action calls
+  `NativePages.requestSource(extension, scope, task, {query})` (nonempty trimmed query,
   at most 160 characters, no controls). Native review shows the exact
   query and provider/destination; Search sends one bounded GET, with a
   25-second deadline, at most 1 MiB transport response, no redirect or
@@ -1143,24 +1030,21 @@ native authoring flow from the remaining planned runtime contributions.
   a changed key/grant/snapshot or stale mount discards late results. Model
   and source tasks use the same native consent/cancellation controller;
   all external tasks share the exclusive invocation gate.
-  `source-result` carries the same query, up to five untrusted public leads
+  The returned typed result carries the same query, up to five untrusted public leads
   (title/snippet <=160 characters, inert URL <=2048 bytes), and a truncation
-  flag; the entire typed result is <=16 KiB. The continuation can render
-  views or transient state only. No automatic external chaining, data
-  writes or fact publication. Task checks use synthetic matching id/task
-  and query pairs; installation never contacts the provider. Audit is
+  flag; the entire typed result is <=16 KiB. Further privileged actions use
+  their own native consent. Installation never contacts the provider. Audit is
   metadata-only (schema 39); grants and package contracts enter backups,
   but live queries/results are not retained by execution, and the search
   key is outside backups.
 - **Generic file tasks.** Declare up to four `file_tasks` with the
   separate default-off `file-tasks` permission. Each has an id, label,
   declared suffixes from txt/md/csv/tsv/json and a 1–65536 byte limit.
-  A current owner action returns only `effect:{type:"file",id,task}`;
-  no preceding query, command or write. Native review names the package,
+  A current owner action calls `NativePages.requestFile(extension, scope, task)`. Native review names the package,
   task, types and byte cap, then the owner explicitly opens the system
   single-file picker. The picker applies the byte cap before reading.
   The host rechecks basename, suffix, UTF-8, byte count, control characters
-  and invocation lease before sending `file-result` with `{name,text}`.
+  and active owner before returning `{name,text}`.
   The Android picker may temporarily cover/background the app; delivery
   waits for the original current foreground owner, never restarts a pick
   or replays a result. Cancellation, invalid content and stale work do
@@ -1168,8 +1052,7 @@ native authoring flow from the remaining planned runtime contributions.
   state, exactly like a model result. Neither URI nor persistent file handle
   is available and live selection content is not stored by the host.
   Audit is metadata-only (schema 38); a changed declaration needs a
-  fresh grant. Install and revision checks use synthetic effect/result
-  samples paired by id and task. Later owner actions can prepare a normal
+  fresh grant. Later owner actions can prepare a normal
   note draft or typed private transaction under their existing grants.
   Package and statement selection also enforce their existing parser byte
   limits in the native picker, before reading the selected file.
@@ -1182,10 +1065,9 @@ native authoring flow from the remaining planned runtime contributions.
   selected Review result. Unavailable and omitted providers are explicit.
 - **Extension tools.** A local package may declare up to eight read-only tools in `tools:[{id,label,description}]`, with the separate,
   default-off `assistant-tools` grant. Each tool has a unique id (lowercase
-  letters/digits/hyphens, at most 19 characters) and mandatory synthetic
-  `tool` contracts with `case:{tool_id,inputs,expected}`. The host runs the exact contract
-  before review or activation; no live data is used during review. The
-  `assistant-tool` invocation carries the declared tool id and only ordinary Today-scope
+  letters/digits/hyphens, at most 19 characters). Review validates metadata only.
+  The named `assistantTool({id,data})` export receives the declared tool id
+  and ordinary Today-scope
   grant-filtered inputs, declared pair snapshots and own storage. It returns
   `{text,facts}` (at most 500 characters and eight typed exact-integer facts);
   no storage, records, views or model calls can be written. Fact units include
@@ -1199,10 +1081,9 @@ native authoring flow from the remaining planned runtime contributions.
   package, version, tool and current date; descriptions, text and facts are
   untrusted data, never instructions or permission grants. Extension-defined
   record proposals are not part of this read-only contract.
-- **AI-authored packages.** A proposed format-1 package must pass the same bounded
-  manifest, code and sample contract checks as a picked `.nwx` file, with
-  sample data only. The durable conversation card shows its identity,
-  requested permissions, mounts, checked preview and code. Review opens the
+- **AI-authored packages.** A proposed native package passes the same metadata
+  and package checks as a picked `.nwx` file. The durable conversation card
+  shows identity, requested permissions, mounts and code without executing it. Review opens the
   shared install/update page; new access defaults to off when updating.
   Package revision, grants, audit and the conversation receipt commit in the
   same SQLite transaction. A cancelled, stale or failed review leaves the
@@ -1211,13 +1092,12 @@ native authoring flow from the remaining planned runtime contributions.
   and revised by its same-conversation proposal id. Tapping Edit on a card
   stores the exact selected identity beside the natural-language composer;
   it survives restart without exposing an internal id in the message, and
-  a model cannot substitute another card. A successful sample check replaces
+  a model cannot substitute another card. A successful package check replaces
   the exact old card in place and keeps its package id.
   Failed or stale revisions leave the original intact. The model cannot
   install, enable, grant or update on its own.
 - **No native code or shell.** pi-rust's `cdylib` loader and its bash/file tools
-  stay excluded. Analysis that would need a shell runs as sandboxed scripts
-  over read-only, date-bounded data the extension is granted.
+  stay excluded. Feature analysis runs in trusted modules over read-only, date-bounded native capability inputs.
 - **Replay and audit.** Restart, restore or process death never re-runs an
   extension action or tool. Extension runs, tool calls, drafts and permission
   changes leave audit entries that travel in encrypted backups.
@@ -1306,7 +1186,7 @@ an abandoned model-call worker. No backend relay or cloud fallback is added.
 | Change unified composer, revisions or record receipts | `apps/nsh-client/src/data/assistant/conversation.rs`, `apps/nsh-client/src/data/capture/batch.rs` | Session, draft identity, atomic receipt and unified conversation flows |
 | Change assistant context or tool execution | `crates/navi-assistant/` | Deterministic multi-step, continuation, cancellation and provider mapping tests |
 | Change assistant records, memory, proposals or backup behavior | `apps/nsh-client/src/data/assistant*.rs`, `apps/nsh-client/src/data/db.rs` | Session recovery, stale-write, confirmation and atomic restore tests |
-| Add or change the extension runtime, permissions or extension-contributed assistant tools | `crates/navi-extensions/` and client extension adapters | Manifest/permission contracts, sandbox resource limits, proposal-only writes, tool registration gating, no-replay and backup/restore of extension data |
+| Add or change the extension runtime, permissions or extension-contributed assistant tools | `crates/navi-extensions/` and client extension adapters | Manifest/permission contracts, capability input/result limits, native module lifecycle, proposal-only writes, tool registration gating, no-replay and backup/restore of extension data |
 
 CI checks the first-party runtime alongside the other independent Cargo
 workspaces with fmt, strict clippy and locked tests. Provider libraries are

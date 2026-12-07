@@ -1,5 +1,4 @@
-//! Installed extension packages, explicit grants, sandbox contract checks and foreground outputs.
-//! Only sample data is used before installation; the committed registry drives live runs.
+//! Installed native packages, owner grants, lifecycle and capability registry.
 
 use std::{
     cell::{Cell, RefCell},
@@ -7,7 +6,7 @@ use std::{
     rc::Rc,
 };
 
-use navi_extensions::{Host, Limits, Manifest, Package, Permission, Scope, Slot, examples};
+use navi_extensions::{Manifest, Package, Permission, Scope, Slot, examples};
 use nsh_core::prelude::*;
 use rusqlite::{OptionalExtension, params};
 use serde_json::{Map, Value};
@@ -17,13 +16,12 @@ use super::{clock, db, tasks};
 mod assistant_tool;
 pub use assistant_tool::RegisteredTools;
 mod consent;
-mod controls;
 mod effects;
-pub(crate) use effects::selected_review_scope;
 pub(crate) mod emissions;
 mod enrich;
 mod event_review;
 pub(crate) mod foreground;
+mod native_tasks;
 pub use enrich::{EnrichmentCard, apply_enrichment, enrich_available, enrich_row};
 mod events;
 pub(crate) mod file_tasks;
@@ -38,10 +36,9 @@ pub(crate) mod native_pages;
 mod pairs;
 mod private_data;
 pub mod providers;
-mod runtime;
+mod publications;
 mod services;
 mod versions;
-pub use controls::{ControlTarget, set_control};
 pub use event_review::{event_review_snapshot, review_event};
 pub(crate) use events::selected_event;
 pub use events::{
@@ -53,13 +50,11 @@ pub use pairs::{
     PairDecision, dependencies_available, incoming as incoming_pairs, outgoing as outgoing_pairs,
     set_pair_granted,
 };
-pub use runtime::{
-    ActionOwner, ActionTarget, MountedSlot, PageStatus, accepted_ticket, dismiss_suggestion, facts,
-    facts_for_period, page_status, request_slot, retry_page, review_pending, run_action,
-    scoped_views, suggestions,
+pub(crate) use publications::{ReadingFactState, reading_fact_state};
+use publications::{clear, forget_inputs};
+pub use publications::{
+    dismiss_suggestion, facts, facts_for_period, request_slot, review_pending, suggestions,
 };
-pub(crate) use runtime::{ReadingFactState, reading_fact_state};
-use runtime::{clear, forget_inputs};
 pub use versions::{
     Prepared, ReviewMode, bundled_update, commit, commit_pairs, commit_with_pairs, history,
     prepare, prepare_bundled, prepare_bundled_recovery, prepare_rollback, recoverable_packages,
@@ -69,18 +64,13 @@ pub use versions::{
 pub struct Extension {
     package: Rc<Package>,
     pub enabled: bool,
-    pub ready: bool,
+
     pub granted: Vec<Permission>,
-    pub check_failed: bool,
 }
 
 impl Extension {
     pub fn manifest(&self) -> &Manifest {
         &self.package.manifest
-    }
-
-    pub fn is_native_module(&self) -> bool {
-        self.package.is_native_module()
     }
 }
 
@@ -92,28 +82,11 @@ struct Activity(u64);
 fn registry() -> Signal<Registry> {
     global::<Registry>()
 }
-fn host() -> Host {
-    HOST.with(Clone::clone)
-}
-
 thread_local! {
-    static HOST: Host = Host::start(Limits::default());
     static EPOCH: Cell<u64> = const { Cell::new(0) };
-    static LATEST: RefCell<HashMap<String, u64>> = RefCell::new(HashMap::new());
     static LIFECYCLE: RefCell<HashMap<String, u64>> = RefCell::new(HashMap::new());
 }
 
-fn invalidate(id: &str) -> u64 {
-    LATEST.with(|l| {
-        let mut l = l.borrow_mut();
-        let n = l.entry(id.into()).or_default();
-        *n += 1;
-        *n
-    })
-}
-fn current(id: &str, run: u64) -> bool {
-    LATEST.with(|l| l.borrow().get(id) == Some(&run))
-}
 fn revision(id: &str) -> (u64, u64) {
     (
         EPOCH.with(Cell::get),
@@ -251,21 +224,11 @@ fn stored() -> Result<Vec<Extension>, String> {
         installed.push(Extension {
             package: Rc::new(package),
             enabled,
-            ready: false,
+
             granted: grants,
-            check_failed: false,
         });
     }
     Ok(installed)
-}
-
-async fn activate(package: Package) -> Result<(), String> {
-    host()
-        .activate(package)
-        .await
-        .ok_or("extension host stopped")?
-        .map_err(|_| "extension contract check failed")?;
-    Ok(())
 }
 
 /// Once a restore commits, old packages must stop before the new ledger is
@@ -276,13 +239,8 @@ pub fn suspend_for_restore() {
     file_tasks::discard();
     source_tasks::discard();
     EPOCH.with(|epoch| epoch.set(epoch.get() + 1));
-    runtime::reset();
+    publications::reset();
     foreground::reset();
-    for ext in untracked(installed) {
-        let id = &ext.manifest().id;
-        invalidate(id);
-        host().remove(id);
-    }
     registry().set(Registry::default());
     events::clear();
 }
@@ -300,38 +258,7 @@ pub fn reload() {
             Vec::new()
         }
     };
-    registry().set(Registry(extensions.clone()));
-    for ext in extensions {
-        let id = ext.manifest().id.clone();
-        let generation = invalidate(&id);
-        if !ext.enabled {
-            continue;
-        }
-        tasks::spawn_app(async move {
-            let checked = activate((*ext.package).clone()).await.is_ok();
-            if !current(&id, generation) {
-                return;
-            }
-            if !checked {
-                let _ = persist_enabled(&id, false);
-            }
-            registry().update(|r| {
-                if let Some(ext) = r.0.iter_mut().find(|e| e.manifest().id == id) {
-                    ext.ready = checked;
-                    ext.enabled = checked;
-                    ext.check_failed = !checked;
-                }
-            });
-            audit(
-                &id,
-                if checked {
-                    "contract-passed"
-                } else {
-                    "contract-failed"
-                },
-            );
-        });
-    }
+    registry().set(Registry(extensions));
 }
 
 /// The app root calls this once after the ledger is loaded.
@@ -361,7 +288,6 @@ pub fn importers() -> Vec<Extension> {
         .into_iter()
         .filter(|e| {
             e.enabled
-                && e.ready
                 && e.granted.contains(&Permission::ImportFile)
                 && e.manifest().importer.is_some()
         })
@@ -424,13 +350,10 @@ fn disable(id: &str) -> Result<(), String> {
     persist_enabled(id, false)?;
     revise(id);
     forget_inputs(id);
-    invalidate(id);
     clear(id);
-    host().remove(id);
     registry().update(|r| {
         if let Some(ext) = r.0.iter_mut().find(|e| e.manifest().id == id) {
             ext.enabled = false;
-            ext.ready = false;
         }
     });
     Ok(())
@@ -445,18 +368,12 @@ pub async fn set_enabled(id: &str, enabled: bool) -> Result<(), String> {
         audit(id, "disabled");
         return Ok(());
     }
-    let generation = invalidate(id);
-    activate((*ext.package).clone()).await?;
-    if !current(id, generation) {
-        return Err("extension state changed; try again".into());
-    }
+    ext.package.encode()?;
     persist_enabled(id, true)?;
     revise(id);
     registry().update(|r| {
         if let Some(ext) = r.0.iter_mut().find(|e| e.manifest().id == id) {
             ext.enabled = true;
-            ext.ready = true;
-            ext.check_failed = false;
         }
     });
     audit(id, "enabled");
@@ -481,9 +398,6 @@ pub fn set_granted(id: &str, permission: Permission, granted: bool) -> Result<()
     })?;
     revise(id);
     // Drop already rendered content as well as any in-flight pre-revocation result.
-    if ext.ready {
-        invalidate(id);
-    }
     forget_inputs(id);
     clear(id);
     registry().update(|r| {
@@ -542,10 +456,8 @@ pub fn uninstall(id: &str, keep_data: bool) -> Result<(), String> {
     for reader in readers {
         pairs::invalidate_reader(&reader);
     }
-    invalidate(id);
     forget_inputs(id);
     clear(id);
-    host().remove(id);
     registry().update(|r| r.0.retain(|e| e.manifest().id != id));
     events::invalidate_namespace(id);
     if !keep_data {
@@ -564,12 +476,6 @@ fn storage(id: &str) -> Result<Map<String, Value>, String> {
     })?;
     body.map(|s| serde_json::from_str(&s).map_err(|e| e.to_string()))
         .unwrap_or_else(|| Ok(Map::new()))
-}
-fn save_storage(id: &str, storage: &Map<String, Value>) -> Result<(), String> {
-    let body = serde_json::to_string(storage).map_err(|e| e.to_string())?;
-    with_db(|c| {
-        c.execute("INSERT INTO ext_storage VALUES(?1,?2) ON CONFLICT(ext) DO UPDATE SET body=excluded.body", params![id,body]).map(drop)
-    })
 }
 pub fn storage_bytes(id: &str) -> usize {
     global::<Activity>().with(|_| ());
@@ -593,6 +499,9 @@ fn append_audit(c: &rusqlite::Connection, id: &str, event: &'static str) -> rusq
     )?;
     c.execute("DELETE FROM ext_audit WHERE ext=?1 AND rowid NOT IN (SELECT rowid FROM ext_audit WHERE ext=?1 ORDER BY rowid DESC LIMIT 20)", [id])?;
     Ok(())
+}
+pub(super) fn activity_changed_dependency() {
+    global::<Activity>().with(|_| ());
 }
 fn activity_changed() {
     global::<Activity>().update(|v| v.0 += 1);

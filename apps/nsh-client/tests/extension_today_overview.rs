@@ -286,10 +286,18 @@ fn generated_today_exact_totals_paged_records_contributions_and_native_commands(
     })?;
     manager(&mut app)?;
     let foreign = json!({
-        "format":1,
+        "format":2,
         "manifest":{"id":"today-fixture-card","name":"Foreign Today","version":"1.0.0","api":"2","slots":["today-cards"],"permissions":["read-finance"],"inputs":{"transactions_days":1}},
-        "script":"function handle({slot,api}){return {views:[{slot,view:{type:'text',text:'Foreign Today · '+api.today+' · '+(api.can('read-finance')?'allowed':'denied')}}]}}",
-        "contracts":[{"id":"view-1","type":"view","case":{"slot":"today-cards","inputs":{"today":"2026-12-05","scope":{"type":"today"},"storage":{}},"expected":{"views":[{"slot":"today-cards","view":{"type":"text","text":"Foreign Today · 2026-12-05 · allowed"}}]}}}]});
+        "script":r#"import {element,text,append,insert,component,prop,bindProp} from "nsh:rt";
+import {signal,effect} from "nsh";
+import {Button} from "nsh/base";
+import {NativePages} from "naviwealth/native";
+function label(value){const node=element("text");append(node,text(value));return node;}
+function button(title,onPress,accessibilityLabel=title){return component(Button,{onPress,accessibilityLabel,get children(){return label(title)}});}
+function view(render){const root=element("view");insert(root,render);return root;}
+function data(props){const source=signal(null);NativePages.data(props.extension,props.scope).then(value=>source.set(value));return ()=>source()?.().data;}
+export function Contribution(props){const value=data(props);return view(()=>{const d=value();return d?label("Foreign Today · "+d.today+" · "+(d.permissions.includes("read-finance")?"allowed":"denied")):null;});}"#,
+        "contracts":[]});
     import(
         &mut app,
         "today-fixture-card",

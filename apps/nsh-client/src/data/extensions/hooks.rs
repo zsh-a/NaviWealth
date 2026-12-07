@@ -4,7 +4,7 @@
 use std::{cell::RefCell, collections::HashMap};
 
 use navi_extensions::{
-    ExtError, HookInput, HookSuggestion, MAX_STORAGE, Permission, StoredHookBatch, Txn,
+    HookInput, HookOutput, HookSuggestion, MAX_STORAGE, Permission, StoredHookBatch, Txn,
 };
 use navi_finance::{import::store::Receipt, journal::Transaction, repository};
 use nsh_core::prelude::*;
@@ -12,8 +12,8 @@ use rusqlite::{OptionalExtension, params};
 use serde_json::{Map, Value};
 
 use super::{
-    Activity, activity_changed, append_audit, audit, clock, db, dependencies_available, disable,
-    get, host, installed, revision, runtime, storage, tasks, with_db,
+    Activity, activity_changed, append_audit, audit, clock, db, dependencies_available, get,
+    installed, native_pages, publications, revision, storage, tasks, with_db,
 };
 use crate::{
     data::ext_hook_contract::{current_rows, exact_row},
@@ -41,7 +41,6 @@ fn applicable(storage: &Map<String, Value>, suggestion: &HookSuggestion) -> bool
 fn enabled(id: &str, version: &str) -> bool {
     get(id).is_some_and(|ext| {
         ext.enabled
-            && ext.ready
             && ext.manifest().version == version
             && ext.manifest().import_committed
             && ext.granted.contains(&Permission::ReadFinance)
@@ -112,7 +111,6 @@ pub fn after_commit(receipt: &Receipt, baseline: &[Transaction]) {
                 id.clone(),
                 version,
                 revision(&id),
-                ext.granted,
                 HookInput {
                     today: today.to_string(),
                     receipt_id: receipt_id.clone(),
@@ -135,23 +133,33 @@ pub fn after_commit(receipt: &Receipt, baseline: &[Transaction]) {
             },
         )
     });
-    for (id, version, epoch, grants, input) in works {
+    for (id, version, epoch, input) in works {
         tasks::spawn_app(async move {
             let receipt_id = input.receipt_id.clone();
             let rows = input.rows.clone();
-            let result = host().run_import_committed(&id, input, &grants).await;
+            let result = async {
+                let owner = get(&id).ok_or("extension unavailable")?;
+                input.check()?;
+                let value = native_pages::call_handler(
+                    &owner,
+                    "onImportCommitted",
+                    serde_json::to_value(&input).map_err(|e| e.to_string())?,
+                )
+                .await?;
+                let output: HookOutput =
+                    serde_json::from_value(value).map_err(|e| e.to_string())?;
+                output.check(&input.storage)?;
+                Ok::<_, String>(output)
+            }
+            .await;
             if active(&receipt_id) && revision(&id) == epoch && untracked(|| enabled(&id, &version))
             {
                 match result {
-                    Some(Ok(output)) => {
+                    Ok(output) => {
                         let stored = keep(&id, &receipt_id, version, rows, output.suggestions);
                         if stored.is_err() {
                             audit(&id, "import-hook-failed");
                         }
-                    }
-                    Some(Err(ExtError::Disabled)) => {
-                        let _ = disable(&id);
-                        audit(&id, "runtime-disabled");
                     }
                     _ => audit(&id, "import-hook-failed"),
                 }
@@ -301,7 +309,7 @@ pub fn resolve_hook(card: &HookCard, apply: bool) -> Result<(), String> {
     }).ok_or("database unavailable")?;
     result?;
     if apply {
-        runtime::storage_changed(&card.owner);
+        publications::storage_changed(&card.owner);
     } else {
         activity_changed();
     }

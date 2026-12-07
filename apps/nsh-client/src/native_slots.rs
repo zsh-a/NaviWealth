@@ -10,14 +10,14 @@ pub(crate) struct NativeSlots {
     pub records: Option<Slot>,
     pub assets: Option<Slot>,
     pub review: Option<Slot>,
+    pub settings: Option<Slot>,
+    pub contextual: Option<Slot>,
     pub features: [Option<Slot>; 8],
 }
 
 impl NativeSlots {
     pub fn for_tab(tab: Tab, provider: &str) -> Option<Slot> {
-        if !crate::data::extensions::get(provider)?.is_native_module() {
-            return None;
-        }
+        crate::data::extensions::get(provider)?;
         let slots = use_context::<Self>()?;
         match tab {
             Tab::Today => slots.today,
@@ -29,9 +29,7 @@ impl NativeSlots {
 
     pub fn for_feature(self, provider: &str, index: usize) -> Option<Slot> {
         use crate::nav::{self, Route};
-        if !crate::data::extensions::get(provider)?.is_native_module() {
-            return None;
-        }
+        crate::data::extensions::get(provider)?;
         // Count preceding extension frames rather than looking up an equal
         // scope: the same feature can appear twice in a navigation stack.
         let frames = untracked(nav::open);

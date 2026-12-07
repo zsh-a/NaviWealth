@@ -268,7 +268,7 @@ fn body(meal: Meal, close: impl Fn() + Copy + 'static, active: Signal<Active>) -
 
 fn record_extensions(id: String, active: Signal<Active>) -> Option<AnyElement> {
     #[cfg(feature = "extensions")]
-    return Some(crate::ui::ext_view::record_slot(
+    return Some(crate::ui::extension_surfaces::record_slot(
         navi_extensions::Scope::Meal { id: id.clone() },
         move || {
             active.try_get().is_some_and(|a| a.0.as_ref() == Some(&id)) && meals::get(&id).is_some()

@@ -1,8 +1,8 @@
 //! Owner-approved reads between two extension namespaces. The declaration
 //! and exact pair decision are stored together; storage is never shared.
 use super::{
-    Activity, activity_changed, append_audit, clear, events, forget_inputs, get, installed, revise,
-    runtime, with_db,
+    Activity, activity_changed, append_audit, clear, events, forget_inputs, get, installed,
+    publications, revise, with_db,
 };
 use crate::{data::clock, domain::meal::Day};
 use navi_extensions::{
@@ -169,7 +169,7 @@ fn collect(
             if !granted {
                 return None;
             }
-            let provider = get(&dep.provider).filter(|ext| ext.enabled && ext.ready)?;
+            let provider = get(&dep.provider).filter(|ext| ext.enabled)?;
             if !super::services::available(&dep, &provider) {
                 return None;
             }
@@ -195,7 +195,7 @@ fn collect(
                 } else {
                     collect(provider.manifest(), &publication_scope, visiting)?
                 };
-                let mut available = runtime::published_facts(
+                let mut available = publications::published_facts(
                     &dep.provider,
                     &publication_scope,
                     &publication_shared,
@@ -301,26 +301,24 @@ mod projection_tests {
     fn SelectedEventProbe() -> impl IntoElement {
         db::open().unwrap();
         let provider = Package::parse(br#"{
-            "format":1,
+            "format":2,
             "manifest":{"id":"provider","name":"Provider","version":"1","api":"2","slots":["record-details"],
                 "permissions":["write-events"],"owner_defined_kinds":true,"inputs":{"events_days":1},
                 "record_kinds":[{"id":"water","name":"Current water","value":{"type":"quantity","unit":"cups","step":1}}]},
-            "script":"function handle(){return {}}",
+            "script":"export function Contribution() {}",
             "contracts":[]}"#).unwrap();
         let reader = Package::parse(br#"{
-            "format":1,
+            "format":2,
             "manifest":{"id":"reader","name":"Reader","version":"1","api":"2","slots":["record-details"],
                 "permissions":["write-events","read-finance"],"inputs":{"events_days":1,"transactions_days":1},
                 "record_kinds":[{"id":"other","name":"Other","value":{"type":"occurrence"}}],
                 "dependencies":[{"provider":"provider","record_kinds":["water"],"events_days":1}]},
-            "script":"function handle(){return {}}",
+            "script":"export function Contribution() {}",
             "contracts":[]}"#).unwrap();
         let extension = |package: Package| super::super::Extension {
             granted: package.manifest.permissions.clone(),
             package: Rc::new(package),
             enabled: true,
-            ready: true,
-            check_failed: false,
         };
         super::super::registry().set(super::super::Registry(vec![
             extension(provider.clone()),

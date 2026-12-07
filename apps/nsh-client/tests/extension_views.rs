@@ -1,26 +1,18 @@
-//! Import real .nwx packages through Settings and inspect their mounted Today views.
+//! Native contribution mounts compose independently installed modules and
+//! only execute package code after installation.
 #![cfg(feature = "extensions")]
 mod common;
 use common::*;
-use nsh_core::{AccessibilityRole, Points, Size};
+use nsh_core::Points;
 
 fn open_extensions(app: &mut Headless) -> Result<(), String> {
     app.open_extension_manager()
 }
 
-fn pick_package(app: &mut Headless, id: &str, name: &str, views: Vec<Value>) -> Result<(), String> {
-    let script = format!(
-        "function handle({{api}}) {{ return {{views:{views}}}; }}",
-        views = serde_json::to_string(&views).unwrap()
-    );
-    let package = json!({"format":1,"manifest":{"id":id,"name":name,"version":"1.0.0","api":"2","slots":["today-cards"]},"script":script,"contracts":[]});
-    pick_bytes(app, package.to_string().into_bytes())
-}
-
 fn pick_bytes(app: &mut Headless, bytes: Vec<u8>) -> Result<(), String> {
     app.on_pick(move |_| {
         vec![PickedFile::new(
-            "chart.nwx",
+            "extension.nwx",
             "application/json",
             ImageData::new(bytes.clone()),
         )]
@@ -28,12 +20,64 @@ fn pick_bytes(app: &mut Headless, bytes: Vec<u8>) -> Result<(), String> {
     app.press_ready("Import from file")
 }
 
-fn slot(view: Value) -> Value {
-    json!({"slot":"today-cards","view":view})
+fn child(id: &str, name: &str, slot: &str) -> Value {
+    json!({"format":2,"manifest":{"id":id,"name":name,"version":"1","api":"2","slots":[slot,"extension-page"]},
+        "script":r#"import { element, text, append, insert, component } from "nsh:rt";
+import { signal } from "nsh";
+import { Button } from "nsh/base";
+import { NativePages } from "naviwealth/native";
+function label(value) { const node=element("text"); append(node,text(value)); return node; }
+function button(title, action) { return component(Button,{onPress:action,get children(){return label(title);}}); }
+function resource(extension,scope) {
+    const source=signal(null);
+    NativePages.data(extension,scope).then(memo=>source.set(memo));
+    return ()=>source()?.().data?.storage.count ?? null;
+}
+export function Contribution({extension,scope}) {
+    const count=resource(extension,scope);
+    const root=element("view");
+    insert(root,()=>label((scope.type==='review' ? `Contribution ${scope.from} — ${scope.to}` : "Today contribution")+" · "+(count()??0)));
+    insert(root,button("Open contributor settings",()=>NativePages.openExtension(extension)));
+    return root;
+}
+export function Page({extension,scope}) {
+    const count=resource(extension,scope);
+    const root=element("view");
+    insert(root,()=>label("Contributor settings · "+(count()??0)));
+    insert(root,button("Increment contribution",()=>{const value=count(); return NativePages.setPreference(extension,scope,"count",(value??0)+1,value); }));
+    return root;
+}"#,"contracts":[]})
+}
+
+fn installed_child(app: &mut Headless, id: &str, name: &str, slot: &str) -> Result<(), String> {
+    open_extensions(app)?;
+    pick_bytes(app, child(id, name, slot).to_string().into_bytes())?;
+    app.wait_for("text:Review extension")?;
+    assert!(!app.shows("text:Increment contribution"));
+    assert!(!app.shows("text:Open contributor settings"));
+    app.press_ready("Install and enable")?;
+    app.wait_for(&format!("id:extension-{id}"))?;
+    app.press_ready("label:Back")?;
+    app.press_ready("label:Back")
+}
+
+fn assert_owned_setting(db: &rusqlite::Connection, child: &str, parent: &str) {
+    let stored: String = db
+        .query_row(
+            "SELECT body FROM ext_storage WHERE ext=?1",
+            [child],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(
+        serde_json::from_str::<Value>(&stored).unwrap(),
+        json!({"count":1})
+    );
+    assert_eq!(db.query_row("SELECT count(*) FROM ext_storage WHERE ext=?1 AND json_extract(body,'$.count') IS NOT NULL",[parent],|row|row.get::<_,i64>(0)).unwrap(),0);
 }
 
 #[test]
-fn review_composition_preview_is_inert_and_live_contributions_own_their_actions()
+fn review_composition_uses_the_selected_period_and_contributor_owns_preferences()
 -> Result<(), String> {
     let dir = tempfile::tempdir().unwrap();
     let now = jiff::civil::date(2026, 12, 5)
@@ -45,284 +89,80 @@ fn review_composition_preview_is_inert_and_live_contributions_own_their_actions(
         std::time::SystemTime::UNIX_EPOCH + Duration::from_secs(now.as_second() as u64),
     );
     let (mut app, _) = start_in_with_clock(Some(dir.path()), Vec::new(), None, clock);
-    open_extensions(&mut app)?;
-    let child = json!({
-        "format":1,
-        "manifest":{"id":"review-contributor","name":"Review contributor","version":"1","api":"2","slots":["review-sections"]},
-        "script":r#"function handle({slot,api}) {
-            const count = (api.storage.get('count') || 0) + (api.event?.id === 'increment' ? 1 : 0);
-            return {views:[{slot,view:{type:'stack',children:[
-                {type:'text',text:'Contribution '+api.scope.from+' — '+api.scope.to+' · '+count},
-                {type:'button',label:'Increment contribution',action:'increment'}
-            ]}}],...(api.event?.id === 'increment' ? {storage:{count}} : {})};
-        }"#,
-        "contracts":[]
-    });
-    pick_bytes(&mut app, child.to_string().into_bytes())?;
-    app.wait_for("text:Review extension")?;
-    app.press_ready("Install and enable")?;
-    app.wait_for("id:extension-review-contributor")?;
-    let selection = json!({"period":"month","back":1,"currency":"CNY"});
-    let parent = json!({
-        "format":1,
-        "manifest":{"id":"review-composer","name":"Review composer","version":"1","api":"2","slots":["extension-page"],"permissions":["read-review"],"inputs":{"review":{"max_back":1,"sections":["events"],"event_details":true}}},
-        "script":r#"function handle({slot,api}) {
-            const mount = api.can('read-review') ? {type:'review-contributions',selection:{period:'month',back:1,currency:'CNY'}} : {type:'text',text:'Grant required'};
-            return {views:[{slot,view:mount}]};
-        }"#,
-        "contracts":[{"id":"view-1","type":"view","case":{"slot":"extension-page","inputs":{"today":"2026-12-05","scope":{"type":"page"},"storage":{}},"expected":{"views":[{"slot":"extension-page","view":{"type":"review-contributions","selection":selection}}]}}}]});
-    pick_bytes(&mut app, parent.to_string().into_bytes())?;
-    app.wait_for("text:Enabled Review contributions appear here for the selected period.")?;
-    assert!(!app.shows("text:Contribution 2026-11-01 — 2026-11-30 · 0"));
-    assert!(!app.shows("id:extension-action-increment"));
-    app.press_ready("Install and enable")?;
-    app.wait_for("id:extension-review-composer")?;
-    app.press_ready("text:Review composer")?;
-    let grant = "text:/^Read selected period summaries/";
-    app.press_ready("Open extension page")?;
-    app.wait_for("text:Grant required")?;
-    assert!(!app.shows("id:extension-action-increment"));
-    app.press_ready("label:Back")?;
-    app.press_ready(grant)?;
-    app.press_ready("Open extension page")?;
+    installed_child(
+        &mut app,
+        "review-contributor",
+        "Review contributor",
+        "review-sections",
+    )?;
+    app.press_ready("label:Review")?;
+    common::review::press(&mut app, "label:期间: 上月")?;
+    common::review::press(&mut app, "id:extension-action-open-events")?;
     app.wait_for("text:Contribution 2026-11-01 — 2026-11-30 · 0")?;
-    app.press_ready("id:extension-action-increment")?;
+    common::review::press(&mut app, "Open contributor settings")?;
+    app.wait_for("text:Contributor settings · 0")?;
+    app.press_ready("Increment contribution")?;
+    app.wait_for("text:Contributor settings · 1")?;
+    app.press_ready("label:Back")?;
     app.wait_for("text:Contribution 2026-11-01 — 2026-11-30 · 1")?;
     let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
-    let stored: String = db
-        .query_row(
-            "SELECT body FROM ext_storage WHERE ext='review-contributor'",
-            [],
-            |row| row.get(0),
-        )
-        .unwrap();
-    assert_eq!(
-        serde_json::from_str::<Value>(&stored).unwrap(),
-        json!({"count":1})
-    );
-    assert_eq!(db.query_row("SELECT count(*) FROM ext_storage WHERE ext='review-composer' AND json_extract(body,'$.count') IS NOT NULL",[],|row|row.get::<_,i64>(0)).unwrap(), 0);
+    assert_owned_setting(&db, "review-contributor", "review-overview");
     app.press_ready("label:Back")?;
-    app.wait_for_gone("id:extension-action-increment", GONE)?;
-    app.press_ready(grant)?;
+    app.wait_for_gone("text:Open contributor settings", GONE)?;
+    // Removing the parent grant prevents any of its period mounts.
+    open_extensions(&mut app)?;
+    app.press_ready("text:回顾总览")?;
+    app.press_ready("text:/^Read selected period summaries/")?;
     app.press_ready("Open extension page")?;
-    app.wait_for("text:Grant required")?;
-    assert!(!app.shows("id:extension-action-increment"));
+    app.wait_for("text:请在扩展权限中允许读取回顾汇总，才能查看所选期间的记录。")?;
+    assert!(!app.shows("text:Open contributor settings"));
+    assert_owned_setting(&db, "review-contributor", "review-overview");
     Ok(())
 }
 
 #[test]
-fn today_composition_preview_is_inert_and_live_child_keeps_own_storage() -> Result<(), String> {
+fn today_composition_mounts_an_independent_contributor_and_preserves_its_storage()
+-> Result<(), String> {
     let dir = tempfile::tempdir().unwrap();
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
-    open_extensions(&mut app)?;
-    let child = json!({
-        "format":1,
-        "manifest":{"id":"today-contributor","name":"Today contributor","version":"1","api":"2","slots":["today-cards"]},
-        "script":r#"function handle({slot,api}) {
-            const count = (api.storage.get('count') || 0) + (api.event?.id === 'increment' ? 1 : 0);
-            return {views:[{slot,view:{type:'stack',children:[
-                {type:'text',text:'Today contribution '+count},
-                {type:'button',label:'Increment Today contribution',action:'increment'}
-            ]}}],...(api.event?.id === 'increment' ? {storage:{count}} : {})};
-        }"#,
-        "contracts":[]
-    });
-    pick_bytes(&mut app, child.to_string().into_bytes())?;
-    app.wait_for("text:Review extension")?;
-    app.press_ready("Install and enable")?;
-    app.wait_for("id:extension-today-contributor")?;
-    let parent = json!({
-        "format":1,
-        "manifest":{"id":"today-composer","name":"Today composer","version":"1","api":"2","slots":["extension-page"],"permissions":["read-today"]},
-        "script":r#"function handle({slot,api}) {
-            const mount = api.can('read-today') ? {type:'today-contributions'} : {type:'text',text:'Today grant required'};
-            return {views:[{slot,view:mount}]};
-        }"#,
-        "contracts":[{"id":"view-1","type":"view","case":{"slot":"extension-page","inputs":{"today":"2026-12-05","scope":{"type":"page"},"storage":{}},"expected":{"views":[{"slot":"extension-page","view":{"type":"today-contributions"}}]}}}]});
-    pick_bytes(&mut app, parent.to_string().into_bytes())?;
-    app.wait_for("text:Enabled Today cards, suggestions and event shortcuts appear here.")?;
-    assert!(!app.shows("id:extension-action-increment"));
-    app.press_ready("Install and enable")?;
-    app.wait_for("id:extension-today-composer")?;
-    app.press_ready("text:Today composer")?;
-    let grant = "text:/^Read Today overview/";
-    app.press_ready("Open extension page")?;
-    app.wait_for("text:Today grant required")?;
-    assert!(!app.shows("id:extension-action-increment"));
+    installed_child(
+        &mut app,
+        "today-contributor",
+        "Today contributor",
+        "today-cards",
+    )?;
+    app.wait_for("text:Today contribution · 0")?;
+    app.scroll("id:pane-today", Points(450.0))?;
+    app.press_ready("Open contributor settings")?;
+    app.wait_for("text:Contributor settings · 0")?;
+    app.press_ready("Increment contribution")?;
+    app.wait_for("text:Contributor settings · 1")?;
     app.press_ready("label:Back")?;
-    app.press_ready(grant)?;
-    app.press_ready("Open extension page")?;
-    app.wait_for("text:Today contribution 0")?;
-    app.press_ready("id:extension-action-increment")?;
-    app.wait_for("text:Today contribution 1")?;
+    app.wait_for("text:Today contribution · 1")?;
     let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
-    let stored: String = db
-        .query_row(
-            "SELECT body FROM ext_storage WHERE ext='today-contributor'",
-            [],
-            |row| row.get(0),
-        )
-        .unwrap();
-    assert_eq!(
-        serde_json::from_str::<Value>(&stored).unwrap(),
-        json!({"count":1})
-    );
-    assert_eq!(db.query_row("SELECT count(*) FROM ext_storage WHERE ext='today-composer' AND json_extract(body,'$.count') IS NOT NULL", [], |row| row.get::<_,i64>(0)).unwrap(), 0);
-    app.press_ready("label:Back")?;
-    app.wait_for_gone("id:extension-action-increment", GONE)?;
-    app.press_ready(grant)?;
-    app.press_ready("Open extension page")?;
-    app.wait_for("text:Today grant required")?;
-    assert!(!app.shows("id:extension-action-increment"));
+    assert_owned_setting(&db, "today-contributor", "today-overview");
+    app.press_ready("label:Assets")?;
+    app.wait_for_gone("text:Open contributor settings", GONE)?;
+    app.press_ready("label:Today")?;
+    app.wait_for("text:Today contribution · 1")?;
     Ok(())
 }
 
 #[test]
-fn normalized_progress_retains_exact_display_and_reference_geometry() -> Result<(), String> {
+fn retired_handler_package_is_not_installable() -> Result<(), String> {
     let dir = tempfile::tempdir().unwrap();
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
     open_extensions(&mut app)?;
-    pick_package(
-        &mut app,
-        "progress-reference",
-        "Progress reference",
-        vec![slot(json!({
-            "type":"progress","label":"Budget used","value":10001,"max":10000,"over":true,
-            "display":"175%","marker":{"value":4000,"label":"Day 12/30"}
-        }))],
-    )?;
-    app.wait_for("text:Review extension")?;
-    app.press_ready("Install and enable")?;
-    app.wait_for("text:Progress reference")?;
-    app.press_ready("label:Back")?;
-    app.press_ready("label:Back")?;
-    let selector = "label:Budget used";
-    app.wait_for(selector)?;
-    let progress = app.screen().accessibility(Some(selector))?.unwrap();
-    assert_eq!(progress.role, Some(AccessibilityRole::Progressbar));
-    assert_eq!(
-        progress.value.as_deref(),
-        Some("175% · Over limit · Day 12/30")
-    );
-    for (width, scale) in [(390.0, 1.0), (320.0, 1.8)] {
-        app.set_viewport(Size::new(Points(width), Points(1700.0)))?;
-        app.set_environment("progress text scale", |e| e.font_scale = scale)?;
-        let bounds = |part: &str| -> Result<_, String> {
-            Ok(app
-                .screen()
-                .layout(&format!("{selector} >> id:{part}"))?
-                .expect("progress component")
-                .bounds)
-        };
-        let track = bounds("extension-chart-track")?;
-        let fill = bounds("extension-chart-fill")?;
-        let marker = bounds("extension-progress-marker")?;
-        assert!(track.size.width.0 > 30.0 && track.origin.x.0 + track.size.width.0 <= width + 0.1);
-        assert!((fill.size.width.0 / track.size.width.0 - 1.0).abs() < 0.02);
-        assert!(((marker.origin.x.0 - track.origin.x.0) / track.size.width.0 - 0.4).abs() < 0.02);
-        assert!(marker.size.height.0 >= track.size.height.0);
-    }
-    Ok(())
-}
-
-#[test]
-fn inspected_sparse_sparkline_keeps_goal_and_missing_observations() -> Result<(), String> {
-    let dir = tempfile::tempdir().unwrap();
-    let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
-    open_extensions(&mut app)?;
-    pick_package(
-        &mut app,
-        "inspect-weights",
-        "Inspect weights",
-        vec![slot(json!({
-            "type":"sparkline","label":"Weight history","unit":"kg","inspect":true,"connect_observed":true,
-            "reference":{"value":70,"label":"Goal"},"points":[{"day":"2026-12-01","value":71},{"day":"2026-12-02","value":null},{"day":"2026-12-03","value":70.5}]
-        }))],
-    )?;
-    app.wait_for("text:Review extension")?;
-    app.press_ready("Install and enable")?;
-    app.wait_for("text:Inspect weights")?;
-    app.press_ready("label:Back")?;
-    app.press_ready("label:Back")?;
-    app.set_viewport(Size::new(Points(320.0), Points(1700.0)))?;
-    app.set_environment("large chart text", |e| e.font_scale = 1.8)?;
-    app.wait_for("text:Goal · 70 kg")?;
-    app.wait_for("text:70.5 kg")?;
-    let inspector = "id:trend-inspector";
-    let layout = app
-        .screen()
-        .layout(inspector)?
-        .expect("native chart inspector");
-    assert!(
-        layout.bounds.size.width.0 > 30.0
-            && layout.bounds.origin.x.0 + layout.bounds.size.width.0 <= 320.1
-    );
-    app.press_ready("id:extension-sparkline >> text:Expand chart")?;
-    app.wait_until(inspector, GONE, |screen| {
-        screen
-            .layout(inspector)
-            .ok()
-            .flatten()
-            .is_some_and(|layout| layout.bounds.size.height.0 > 180.0)
-    })?;
-    app.drag_and_hold(
-        inspector,
-        nsh_core::geometry::point(
-            nsh_core::geometry::px(5.0 - layout.bounds.size.width.0 / 2.0),
-            nsh_core::geometry::px(0.0),
-        ),
-        Default::default(),
-    )?;
-    app.drop_held()?;
-    app.wait_for("text:71 kg")?;
-    app.press_ready("id:extension-sparkline >> text:Latest")?;
-    app.wait_for("text:70.5 kg")?;
-    app.press_ready("id:extension-sparkline >> text:Collapse")?;
-    // Inspect the full disclosure without the Today dock covering its button.
-    app.set_viewport(Size::new(Points(320.0), Points(2400.0)))?;
-    app.press_ready("id:extension-sparkline >> text:Show data")?;
-    app.wait_for("text:2026-12-02")?;
-    app.wait_for("text:No record")?;
-    Ok(())
-}
-
-#[test]
-fn malformed_chart_packages_fail_review_before_installation() -> Result<(), String> {
-    let dir = tempfile::tempdir().unwrap();
-    let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
-    open_extensions(&mut app)?;
-    let many = json!({"type":"bars","items":vec![json!({"label":"x","value":1,"max":1,"display":"1"});24]});
-    // Each view fits independently; the combined output does not.
-    let excessive = vec![slot(many); 8];
-    for views in [
-        vec![slot(
-            json!({"type":"progress","label":"Bad max","value":1,"max":0}),
-        )],
-        vec![slot(
-            json!({"type":"bars","items":[{"label":"Outside range","value":2,"max":1,"display":"2"}]}),
-        )],
-        vec![slot(
-            json!({"type":"dots","label":"Bad count","values":[100],"summary":"100"}),
-        )],
-        vec![slot(
-            json!({"type":"dots","label":"No match","values":[1,2],"days":["Mon"],"summary":"3"}),
-        )],
-        vec![slot(
-            json!({"type":"progress","label":"Callback","value":1,"max":2,"onPress":"run"}),
-        )],
-        excessive,
-    ] {
-        pick_package(&mut app, "invalid-charts", "Invalid charts", views)?;
-        app.wait_for("text:extension contract check failed")?;
-        assert!(!app.shows("Review extension"));
-        assert!(!app.shows("Install and enable"));
-    }
+    let package = json!({"format":1,"manifest":{"id":"obsolete-handler","name":"Obsolete handler","version":"1","api":"2","slots":["today-cards"]},"script":"function handle(){return {}}","contracts":[]});
+    pick_bytes(&mut app, package.to_string().into_bytes())?;
+    app.wait_for("text:/unsupported NWX format/")?;
+    assert!(!app.shows("Install and enable"));
     let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
     assert_eq!(
         db.query_row(
-            "SELECT count(*) FROM ext_packages WHERE ext='invalid-charts'",
+            "SELECT count(*) FROM ext_packages WHERE ext='obsolete-handler'",
             [],
-            |r| r.get::<_, i64>(0)
+            |row| row.get::<_, i64>(0)
         )
         .unwrap(),
         0
@@ -331,8 +171,7 @@ fn malformed_chart_packages_fail_review_before_installation() -> Result<(), Stri
 }
 
 #[test]
-fn installed_native_contribution_reacts_to_own_events_without_handler_views() -> Result<(), String>
-{
+fn installed_native_contribution_reacts_to_own_events() -> Result<(), String> {
     let dir = tempfile::tempdir().unwrap();
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
     open_extensions(&mut app)?;

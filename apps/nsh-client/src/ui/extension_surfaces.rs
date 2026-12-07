@@ -1,0 +1,247 @@
+//! Host-owned extension surfaces. Extension content always mounts as native TSX.
+
+use std::sync::atomic::{AtomicU64, Ordering};
+
+use navi_extensions::{ReviewSelection, Scope, Slot};
+use nsh_core::prelude::*;
+
+use super::{
+    Typo,
+    surface::card,
+    theme::{Type, color, space},
+};
+use crate::data::extensions;
+
+mod events;
+mod foreground;
+mod hooks;
+pub(crate) use events::request_event_delete;
+pub use events::{
+    event_detail, event_host, event_review, event_row, event_sheet_open, manage_event_kinds,
+};
+pub(crate) use foreground::review_open as foreground_review_open;
+
+#[derive(Clone, PartialEq)]
+struct ContextualMount {
+    id: u64,
+    slot: Slot,
+    scope: Scope,
+}
+
+#[derive(Clone, Default, PartialEq)]
+struct ContextualMounts(Vec<ContextualMount>);
+
+fn contextual_mounts() -> Signal<ContextualMounts> {
+    global::<ContextualMounts>()
+}
+
+/// The active native detail determines scope, not an extension-supplied claim.
+pub(crate) fn contextual_scope() -> Option<(Slot, Scope)> {
+    contextual_mounts().with(|mounts| {
+        mounts
+            .0
+            .last()
+            .map(|mount| (mount.slot, mount.scope.clone()))
+    })
+}
+
+fn contextual_slot(
+    slot: Slot,
+    scope: impl Fn() -> Scope + 'static,
+    active: impl Fn() -> bool + 'static,
+) -> AnyElement {
+    let Some(content) =
+        use_context::<crate::native_slots::NativeSlots>().and_then(|slots| slots.contextual)
+    else {
+        return view().into_element();
+    };
+    static NEXT: AtomicU64 = AtomicU64::new(1);
+    let id = NEXT.fetch_add(1, Ordering::Relaxed);
+    let active = std::rc::Rc::new(active);
+    let watch = active.clone();
+    effect(move || {
+        let mount = watch().then(|| ContextualMount {
+            id,
+            slot,
+            scope: scope(),
+        });
+        contextual_mounts().update(|mounts| {
+            mounts.0.retain(|current| current.id != id);
+            mounts.0.extend(mount);
+            mounts.0.sort_by_key(|mount| mount.id);
+        });
+    });
+    cleanup(move || {
+        contextual_mounts().update(|mounts| mounts.0.retain(|mount| mount.id != id));
+    });
+    when(
+        move || {
+            active()
+                && contextual_mounts()
+                    .with(|mounts| mounts.0.last().is_some_and(|mount| mount.id == id))
+        },
+        move || content.element(),
+    )
+    .into_element()
+}
+
+/// Native Review details own the exact selected period while visible.
+pub fn review_detail_slot(
+    scope: impl Fn() -> Scope + 'static,
+    selection: ReviewSelection,
+    area: navi_extensions::ReviewArea,
+) -> AnyElement {
+    contextual_slot(Slot::ReviewSections, scope, move || {
+        matches!(crate::nav::open().last(),
+            Some(crate::nav::Route::ExtensionReview { selection: current, area: current_area })
+                if *current == selection && *current_area == area)
+            && !crate::pages::record_actions::overlay_open()
+    })
+}
+
+/// A saved record's native owner supplies its exact selected scope.
+pub fn record_slot(scope: Scope, selected: impl Fn() -> bool + 'static) -> AnyElement {
+    record_slot_for(move || scope.clone(), selected)
+}
+
+pub fn record_slot_for(
+    scope: impl Fn() -> Scope + 'static,
+    selected: impl Fn() -> bool + 'static,
+) -> AnyElement {
+    let origin = untracked(crate::nav::open);
+    contextual_slot(Slot::RecordDetails, scope, move || {
+        selected() && crate::nav::open() == origin
+    })
+}
+
+pub fn holding_slot(scope: impl Fn() -> Scope + Clone + 'static) -> AnyElement {
+    let selected = scope.clone();
+    contextual_slot(Slot::HoldingDetails, scope, move || {
+        matches!(selected(), Scope::Holding { id } if matches!(crate::nav::open().last(), Some(crate::nav::Route::SavedTrade { security, .. }) if security == &id))
+            && !crate::pages::record_actions::overlay_open()
+    })
+}
+
+pub(crate) fn foreground_host() -> AnyElement {
+    foreground::host()
+}
+
+pub(crate) fn foreground_cards() -> AnyElement {
+    foreground::panel()
+}
+
+fn suggestion_cards() -> AnyElement {
+    dynamic(|| {
+        extensions::suggestions()
+            .into_iter()
+            .map(|(id, name, item)| {
+                let key = item.key.clone();
+                let page = (extensions::get(&id)
+                    .is_some_and(|ext| ext.manifest().slots.contains(&Slot::ExtensionPage))
+                    && extensions::dependencies_available(&id))
+                .then_some(id.clone());
+                card()
+                    .p(px(space::GUTTER))
+                    .gap_2()
+                    .child(
+                        view()
+                            .flex_row()
+                            .gap_3()
+                            .items_center()
+                            .child(crate::ui::icon(
+                                crate::ui::Icon::Calendar,
+                                18.0,
+                                color::MUTED,
+                            ))
+                            .child(
+                                view()
+                                    .flex_1()
+                                    .child(text(item.title).typo(Type::Body).text_color(color::INK))
+                                    .child(
+                                        text(item.subtitle)
+                                            .typo(Type::Subhead)
+                                            .text_color(color::MUTED),
+                                    ),
+                            )
+                            .child(text(name).typo(Type::Caption).text_color(color::MUTED)),
+                    )
+                    .child(
+                        crate::ui::Btn::ghost()
+                            .label(|| crate::i18n::catalog::copy("Dismiss", "知道了").into())
+                            .on_press(move || {
+                                if let Err(error) = extensions::dismiss_suggestion(&id, &key) {
+                                    crate::ui::toast::show_toast(error, None);
+                                }
+                            }),
+                    )
+                    .children(page.map(|id| {
+                        crate::ui::Btn::tonal()
+                            .label(|| {
+                                crate::i18n::catalog::copy("Open extension page", "打开扩展页面")
+                                    .into()
+                            })
+                            .on_press(move || {
+                                if let Err(error) = crate::nav::open_extension_root(&id) {
+                                    crate::ui::toast::show_toast(error, None);
+                                }
+                            })
+                    }))
+                    .into_element()
+            })
+            .chain(hooks::cards())
+            .collect::<Vec<_>>()
+    })
+    .into_element()
+}
+
+/// Native system UI within a provider's contribution surface.
+#[derive(Clone, PartialEq, Props)]
+pub struct NativeContributionProps {
+    pub extension: Prop<String>,
+    pub scope: Prop<String>,
+    pub kind: Prop<String>,
+    #[prop(default)]
+    pub selection: Prop<Option<String>>,
+}
+
+#[component]
+pub fn NativeContribution(props: NativeContributionProps) -> impl IntoElement {
+    dynamic(move || {
+        let id = props.extension.get();
+        let Ok(scope) = serde_json::from_str::<Scope>(&props.scope.get()) else {
+            return view().into_element();
+        };
+        let kind = props.kind.get();
+        let selection = props
+            .selection
+            .get()
+            .and_then(|value| serde_json::from_str::<ReviewSelection>(&value).ok());
+        let Some((Slot::TodayCards, expected)) = extensions::get(&id).and_then(|owner| {
+            extensions::native_pages::contribution_scope(&owner, &scope, &kind, selection)
+        }) else {
+            return view().into_element();
+        };
+        when(
+            move || {
+                extensions::get(&id).is_some_and(|owner| {
+                    owner.enabled
+                        && extensions::native_pages::active(&id, &scope)
+                        && !crate::pages::record_actions::overlay_open()
+                        && extensions::native_pages::contribution_scope(
+                            &owner, &scope, &kind, selection,
+                        )
+                        .is_some_and(|(slot, child_scope)| {
+                            slot == Slot::TodayCards && child_scope == expected
+                        })
+                })
+            },
+            || {
+                view()
+                    .gap_3()
+                    .child(events::quick_log())
+                    .child(suggestion_cards())
+            },
+        )
+        .into_element()
+    })
+}

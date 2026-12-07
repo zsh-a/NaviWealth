@@ -35,7 +35,6 @@ pub struct EnrichmentCard {
 fn eligible(id: &str, version: &str) -> bool {
     get(id).is_some_and(|ext| {
         ext.enabled
-            && ext.ready
             && ext.manifest().version == version
             && ext.manifest().statement_enricher
             && ext.granted.contains(&Permission::EnrichStatement)

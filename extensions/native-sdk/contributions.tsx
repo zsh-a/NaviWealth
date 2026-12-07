@@ -20,24 +20,45 @@ export function Contribution(props: {
   const error = signal<string | null>(null);
   const retry = signal(0);
   let generation = 0;
-  cleanup(() => generation++);
+  let mount: number | undefined;
+  function release() {
+    if (mount !== undefined) {
+      void NativePages.unmountContribution(mount);
+      mount = undefined;
+    }
+  }
+  cleanup(() => {
+    generation++;
+    release();
+  });
   effect(() => {
     retry();
     const ticket = ++generation;
+    release();
     source.set(null);
     error.set(null);
-    void NativePages.contributions(props.extension, props.scope, props.kind, props.selection).then(
-      (value) => {
+    void NativePages.mountContribution(props.extension, props.scope, props.kind, props.selection)
+      .then(async (placement) => {
+        if (ticket !== generation) {
+          await NativePages.unmountContribution(placement);
+          return;
+        }
+        mount = placement;
+        const value = await NativePages.contributions(
+          props.extension,
+          props.scope,
+          props.kind,
+          props.selection,
+        );
         if (ticket === generation) {
           source.set(value as Accessor<Placement>);
         }
-      },
-      (problem: unknown) => {
+      })
+      .catch((problem: unknown) => {
         if (ticket === generation) {
           error.set(String(problem));
         }
-      },
-    );
+      });
   });
   const placement = () => source()?.();
   const entries = () => {

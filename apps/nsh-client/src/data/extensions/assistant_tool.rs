@@ -5,10 +5,10 @@ use std::collections::BTreeMap;
 
 use futures::future::{Either, select};
 use navi_assistant::{CancellationToken, ToolSpec};
-use navi_extensions::{ExtError, Inputs, Permission, Scope};
+use navi_extensions::{Inputs, Permission, Scope, ToolOutput};
 use serde_json::{Value, json};
 
-use super::{audit, disable, get, host, installed, pairs, revision, storage};
+use super::{audit, get, installed, native_pages, pairs, revision, storage};
 use crate::data::ext_inputs;
 
 const PREFIX: &str = "ext_";
@@ -26,7 +26,7 @@ struct Identity {
 
 impl Identity {
     fn capture(id: &str, permission: Permission) -> Option<Self> {
-        let ext = get(id).filter(|e| e.enabled && e.ready && e.granted.contains(&permission))?;
+        let ext = get(id).filter(|e| e.enabled && e.granted.contains(&permission))?;
         pairs::snapshot(ext.manifest(), &Scope::Today)?;
         let mut revisions = BTreeMap::new();
         capture_revisions(id, &mut revisions)?;
@@ -59,7 +59,7 @@ fn capture_revisions(id: &str, revisions: &mut BTreeMap<String, (u64, u64)>) -> 
     if revisions.contains_key(id) {
         return Some(());
     }
-    let ext = get(id).filter(|e| e.enabled && e.ready)?;
+    let ext = get(id).filter(|e| e.enabled)?;
     revisions.insert(id.into(), revision(id));
     for dep in &ext.manifest().dependencies {
         capture_revisions(&dep.provider, revisions)?;
@@ -192,7 +192,7 @@ impl RegisteredTools {
                 continue;
             };
             if let Some(facts) =
-                super::runtime::published_facts_checked(&identity.id, &Scope::Today, &shared)
+                super::publications::published_facts_checked(&identity.id, &Scope::Today, &shared)
             {
                 let provider =
                     json!({"extension_id":identity.id,"version":identity.version,"facts":facts});
@@ -217,19 +217,14 @@ impl Binding {
     async fn call(&self, cancel: &CancellationToken) -> Result<Value, String> {
         let identity = &self.identity;
         let inputs = identity.inputs()?;
-        let shared_grants = inputs
-            .shared
-            .iter()
-            .map(|s| s.provider.clone())
-            .collect::<Vec<_>>();
         let day = inputs.today.clone();
         audit(&identity.id, "assistant-tool-requested");
-        let reply = host().call_tool(
-            &identity.id,
-            &self.tool_id,
-            inputs.clone(),
-            &identity.grants,
-            &shared_grants,
+        let owner = get(&identity.id).ok_or("extension_tool_unavailable")?;
+        let data = native_pages::data_value(&owner, &inputs);
+        let reply = native_pages::call_handler(
+            &owner,
+            "assistantTool",
+            json!({"id":self.tool_id,"data":data}),
         );
         let result = match select(Box::pin(cancel.cancelled()), Box::pin(reply)).await {
             Either::Left(_) => return Err("assistant_cancelled".into()),
@@ -249,18 +244,17 @@ impl Binding {
             }
             return Err("extension_tool_changed".into());
         }
-        let result = match result {
-            Some(Ok(result)) => result,
-            Some(Err(ExtError::Disabled)) => {
-                let _ = disable(&identity.id);
-                audit(&identity.id, "runtime-disabled");
-                return Err("extension_tool_disabled".into());
-            }
-            _ => {
+        let result = result
+            .and_then(|value| {
+                let output: ToolOutput =
+                    serde_json::from_value(value).map_err(|e| e.to_string())?;
+                output.check()?;
+                Ok(output)
+            })
+            .map_err(|_| {
                 audit(&identity.id, "assistant-tool-failed");
-                return Err("extension_tool_failed".into());
-            }
-        };
+                "extension_tool_failed".to_owned()
+            })?;
         audit(&identity.id, "assistant-tool-ran");
         Ok(json!({
             "extension_id":identity.id,"version":identity.version,"tool_id":self.tool_id,

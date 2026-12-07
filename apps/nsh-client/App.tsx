@@ -4,7 +4,7 @@ import { checkForUpdate, shellInfo } from "nsh/updater";
 import { App, NativePages, Updates } from "naviwealth/native";
 import { ScalePanel } from "./tsx/ScalePanel";
 import { scaleNative } from "./tsx/scale-bridge";
-import { TabPage, FeaturePage } from "./tsx/extensions/Pages";
+import { TabPage, FeaturePage, SettingsPage, ContextualPage } from "./tsx/extensions/Pages";
 import { invokeHandler } from "../../extensions/native-sdk/modules";
 
 async function connectUpdater() {
@@ -29,6 +29,8 @@ function MixedApp() {
         recordsPage={<TabPage tab="records" />}
         assetsPage={<TabPage tab="assets" />}
         reviewPage={<TabPage tab="review" />}
+        extensionSettings={<SettingsPage />}
+        extensionContextual={<ContextualPage />}
         extensionPageFirst={<FeaturePage depth={0} />}
         extensionPageSecond={<FeaturePage depth={1} />}
         extensionPageThird={<FeaturePage depth={2} />}

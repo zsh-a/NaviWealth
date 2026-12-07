@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{RecordKind, view::Slot};
+use crate::{RecordKind, Slot};
 
 /// The host API version this crate implements.
 pub const API_VERSION: &str = "2";

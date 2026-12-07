@@ -76,9 +76,9 @@ fn generated_review_reading_uses_scoped_facts_and_explicit_native_consent() -> R
     seeded(dir.path());
     let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
     let fact_provider = json!({
-        "format":1,
+        "format":2,
         "manifest":{"id":"reading-fact-fixture","name":"Reading fact fixture","version":"1","api":"2","slots":["review-sections"],"permissions":["publish-facts"]},
-        "script":"function handle({api}) { return {facts:[{id:'period-value',label:'Selected-period fixture',value:77,unit:'count'}]}; }",
+        "script":"export function readFacts() { return [{id:'period-value',label:'Selected-period fixture',value:77,unit:'count'}]; } export function Contribution(){return null;}",
         "contracts":[]
     });
     let package = navi_extensions::Package::parse(fact_provider.to_string().as_bytes()).unwrap();

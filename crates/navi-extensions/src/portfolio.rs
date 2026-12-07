@@ -897,13 +897,9 @@ pub(crate) mod tests {
                 .is_ok()
         );
         assert!(
-            crate::Outputs::parse(
-                &json!({"effect":command}).to_string(),
-                &manifest,
-                &[],
-                Slot::ExtensionPage
-            )
-            .is_err()
+            command
+                .check_context(&manifest, &[], &inputs, Some(&action))
+                .is_err()
         );
         assert!(
             command

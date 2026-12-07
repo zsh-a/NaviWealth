@@ -1,6 +1,6 @@
 # Extension-first Architecture
 
-Status: active target architecture, revised 2026-12-07.
+Status: active architecture, revised 2026-12-07.
 
 ## Document Contract
 
@@ -23,91 +23,60 @@ direction decision, not a claim that every proposed capability ships today.
 
 ## Decision
 
-NaviWealth will implement user-facing extension pages as native NSH TypeScript
-components running in the application's existing QuickJS host. The owner
-authorized replacing the previous invocation-based JSON view protocol without
-requiring a compatibility layer or separate extension VM. Native modules
+NaviWealth implements user-facing extensions as native NSH TypeScript
+components and named functions running in the application runtime. Native modules
 expose typed business services; NSH owns component state, layout and rendering.
 Adding a feature should normally mean authoring or revising a native module.
 
-### Native TSX transition
+### Native component and handler model
 
-All seven default page providers and the bundled alternative Review provider
-(`budget-spending`) are native NWX format 2 modules. Their
-TypeScript sources live in their own `extensions/<id>/src/page.tsx` packages,
-with shared native UI and query helpers in
-[`extensions/native-sdk/`](../../extensions/native-sdk/). The host's generic
-[`Pages.tsx`](../../apps/nsh-client/tsx/extensions/Pages.tsx) imports the
-selected installed revision at mount time. It has no built-in component
-registry or alternate compiled-in page implementation. The shared
-[`modules.tsx`](../../extensions/native-sdk/modules.tsx) loader mounts either
-`Page` or `Contribution` exports using the same module identity and error recovery.
-The Rust shell owns the tab and navigation frames, including a retained native
-slot for each extension detail frame. The direct
-[`NativePages` module](../../apps/nsh-client/src/data/extensions/native_pages.rs)
-exposes the existing typed domain queries and commands. Page hooks keep source
-revision subscriptions and bounded query results; an independent change such
-as a chart period does not require another whole-page invocation. Financial
-valuation and attribution queries run in a background worker.
+All seven default page providers, the alternative `budget-spending` provider,
+subscription tracking, caffeine, supplements and statement extensions use the
+same NWX format 2 model. Each independent source package declares its identity,
+capabilities and grants in `manifest.json` and exports native NSH components or
+named operation functions. Metadata-only packages such as General events need
+no executable module. There is one app-owned module linker and no secondary
+extension interpreter or JSON view runtime.
 
-Native page providers can place scoped Today, Review, account and holding
-contributions. The host resolves the placement to an exact scope and enabled
-package revisions; NSH mounts each independent `Contribution` directly. The
-same scope definition drives the remaining legacy contribution renderer during
-migration. The Supplements package uses these native mounts. Own event
-observations are reactive, bounded by the declared event window and filtered by
-package identity. Native contribution reads and local component state are
-implemented; the generic business command path still belongs to full pages.
+The host's generic [`Pages.tsx`](../../apps/nsh-client/tsx/extensions/Pages.tsx)
+loads the exact installed revision using the shared
+[`modules.tsx`](../../extensions/native-sdk/modules.tsx) loader. `Page` supplies
+full pages; `Contribution` supplies Today, Review, account, holding, record
+and Settings components. Native contextual mounts are scoped to the actual
+record or detail owner. NSH retains navigation frames and local component state;
+the Rust shell owns native confirmation, system surfaces and recovery.
+[`NativePages`](../../apps/nsh-client/src/data/extensions/native_pages.rs)
+provides reactive scoped observations, preferences, typed queries, commands,
+and consent-mediated model, file and source requests. Query hooks observe
+source revisions and cache bounded results. Financial aggregation and valuation
+run outside the UI thread.
 
-Statement parsers and selected-row enrichment now run as named
-`parseStatement` and `enrichStatement` exports of installed native modules.
-The owner-initiated workflow stages the same package revision and calls the
-NSH linker; Rust retains file validation, exact minor-unit and row contracts,
-revision checks and draft confirmation. Their former QuickJS jobs, sample
-contract variants and preview UI have been removed. Both capabilities require
-NWX format 2.
+Non-visual functions share the same installed module linker: `readFacts`,
+`readSuggestions`, `assistantTool`, `onImportCommitted`, `onForegroundEvent`,
+`callService`, `parseStatement` and `enrichStatement`. The host dispatches
+only declared capabilities with current grants, bounded typed inputs and
+validated outputs. `readFacts` and `readSuggestions` do not depend on rendering
+or mounting a page. The host owns reminder dismissal and receipt validation.
 
-The following sections describe the remaining API 2 capability contracts until
-they have been migrated. They are not a second target UI architecture. The
-installed package manager, independent contribution hooks and non-page
-packages still use that runtime; it cannot be removed while they are the only
-implementations of those capabilities.
-
-Bundled and independently installed pages both use NWX format 2. The
-[native module builder](../../tool/build-native-extension.mjs) compiles a
-named component or handler exports as a standalone NSH ES module, without app bootstrap.
-At navigation time the host stages the exact enabled package revision;
-the [pinned NSH engine patch](../../third_party/nsh-engine/VENDORED.md)
-supplies it to the existing split-module importer. The engine resolves the
-same native components and business services as the bundled app. Module
-identity changes on package revision or permission changes; the renderer
-remounts the new module rather than reusing an old namespace. Package review
-validates metadata without executing the module, and owner consent is
-required before import. Native modules share the app's runtime and are
-trusted code; business writes still use native confirmed workflows.
-
-The remaining migration is to move the remaining contributions, additional
-mount locations and non-page handlers onto the native runtime, and remove the previous JSON view/handler
-implementation. The old seven built-in handler sources and view contracts
-have been retired. Exact previously shipped provider revisions are upgraded
-atomically without granting additional permissions or replacing user code.
-
-The Rust application is a small, reliable shell and a provider of native
-services. The financial ledger, holdings, valuation, nutrition and health
-calculations remain authoritative Rust models. Moving a feature to an extension
-means moving its presentation, workflow, composition and feature-specific logic,
-not porting the accounting or health domain into JavaScript.
-
-Extensions can provide either scoped contributions or complete feature pages
-through the same API 2 platform contract. Confirmed domain data, provenance
-and recovery remain native responsibilities.
+The [native module builder](../../tool/build-native-extension.mjs) compiles the
+standalone ES module without application bootstrap. The
+[pinned NSH engine patch](../../third_party/nsh-engine/VENDORED.md) supplies
+staged installed source to the normal module importer. Revision or permission
+changes replace module identity; review validates metadata without executing
+code. Exact retired bundled revisions can be replaced automatically as part
+of the local upgrade, preserving existing decisions and data; arbitrary old
+packages are not interpreted or upgraded as if they were first-party code.
+Native modules share the application runtime and must be explicitly trusted.
+The host's capability APIs check grants and context but are not an isolation
+boundary against arbitrary malicious module code.
 
 **Architecture rule:** implement new user-facing functionality as an extension
-by default. Add native code for a new generic host capability, domain invariant,
-system permission, device adapter, security boundary or essential shell and
-recovery interaction. A feature-specific Rust page is a migration exception, not
-the preferred way to add product behavior. Before adding a host capability,
-identify its reusable contract and the extension or extensions that consume it.
+by default. Native code owns reusable domain invariants, system permissions,
+device adapters, host capabilities and confirmation/recovery. The financial
+ledger, holdings, valuation, nutrition and health calculations remain authoritative
+Rust models; moving presentation and workflow to TypeScript does not move
+accounting truth. Before adding a host capability, identify its reusable
+contract and the extension or extensions that consume it.
 
 ## Layer And Ownership Model
 
@@ -123,8 +92,8 @@ Feature Extensions (TypeScript)
 Versioned Extension SDK
   UI, Navigation, State, Query, Command, Storage, Events, AI, Services
                   |
-Extension Kernel (Rust / QuickJS)
-  Manifest + grants, invocation scheduler, validation, resource budgets,
+Extension Host (Rust; NSH shared module runtime)
+  Manifest + grants, module identity, validation, capability bounds,
   lifecycle and cancellation, effect dispatch, audit, package management
                   |
 Native Capability Providers (Rust / device APIs)
@@ -136,14 +105,13 @@ Native Capability Providers (Rust / device APIs)
 |---|---|---|
 | Shell | Stable navigation and system surfaces, provider selection, confirmation, extension management and safe recovery | Individual feature layouts or calculations that can use the SDK |
 | Feature extension | Views, feature-specific interaction, preferences, derived analysis, draft intent, its own record types and public services | Direct SQLite access, ledger truth, shared credentials, system UI or permission changes |
-| SDK | Versioned typed data and effect protocol, authoring ergonomics, component vocabulary | Privileged app globals or mutable native object handles |
-| Kernel | Package identity and validation, bounded execution, dispatch and result acceptance, permission/dependency enforcement, lifecycle, audit | Feature-specific business calculations or UI decisions |
+| SDK | Versioned typed data and native capability API, reusable components | Privileged app globals or mutable native object handles |
+| Kernel | Package identity, native module staging, dispatch and result acceptance, permission/dependency enforcement, lifecycle, audit | Feature-specific business calculations or UI decisions |
 | Native capabilities | Canonical domain queries and commands, exact calculations, transactions, storage, devices, model and network transport | Feature-specific composition and presentation |
 
 The kernel sits in `crates/navi-extensions/`; application adapters in
 `apps/nsh-client/src/data/extensions/` bridge neutral typed effects to domain and
-system operations. The native renderer in `apps/nsh-client/src/ui/ext_view/`
-uses the shared theme and components. Extension sources live in `extensions/`,
+system operations. Host-owned native surfaces live in `apps/nsh-client/src/ui/extension_surfaces/`. Extension sources live in `extensions/`,
 with the common SDK in `extensions/sdk/`. Native services do not depend on
 feature packages; extensions consume native services through the SDK. Rust
 domain crates remain mutually independent.
@@ -201,41 +169,26 @@ in this target document.
 
 ### UI And Actions
 
-Authors should be able to build a whole native-feeling feature from reusable
-layout, text, list, form, search/filter, chart, button and feedback primitives.
-The SDK supports declarative TypeScript/JSX (TSX), compiled
-into the validated view tree using the pinned NSH compiler and pure JSON
-component factory. JSX is authoring syntax; it does not add a native
-component handle, arbitrary HTML, WebView, injected application runtime or an
-unbounded renderer to the sandbox. The current JSON view vocabulary is the wire
-foundation for this tree, not a second rendering system. Full-page providers
-compose a single `page` root with their own header and toolbar, flat sections,
-figures, action rows, segments, material surfaces, grouped sticky timelines
-and proportional ribbons. Timeline days have canonical dates, optional
-captions and individually wrapping facts; the renderer localizes headings,
-maintains sticky bands and a continuous rail, and supports full-width page
-bands without changing record identity. Contribution mounts retain their bounded card
-presentation; the renderer interprets the same semantic nodes using native
-components. Page actions, toolbar actions and selection actions share the
-same accepted-view payload and owner-lease validation.
+Authors use NSH's ordinary TypeScript/JSX (TSX) with native layout, text,
+forms, native controls, reusable charts, signals and accessibility semantics.
+The shared `extensions/native-sdk/` provides common UI helpers and theme
+roles; feature packages own their layout, interactions, state and feedback.
+The host supplies its outer navigation and scroll surfaces. No JSON view
+renderer, serialized action ticket or host-defined widget vocabulary is
+required. Custom layout and local interaction do not require a host update.
 
 Use the host's typography, spacing, colors, light/dark theme, accessibility,
 touch targets, keyboard and focus behavior from the
-[NSH design system](../../apps/nsh-client/DESIGN.md). The host validates view depth,
-size, numeric bounds and supported node types; long collections need bounded
-paging or rendering rather than an unbounded tree. Loading, empty, unavailable,
-error and retry states are part of the supported page contract. Shared
-components should express semantic actions and data; custom feature layout
-belongs to the extension. Sensitive confirmation, consent and credential forms
-remain native.
+[NSH design system](../../apps/nsh-client/DESIGN.md). Long lists use bounded
+paging and native rendering. Loading, empty, unavailable, error and retry
+states are part of the feature's UI. Sensitive confirmation, consent and
+credential forms remain native.
 
-An action has a stable identity and an optional bounded typed payload from the
-currently accepted view. Inputs and controls may change private preferences or
-transient feature state; business fields may populate a review draft but never
-commit a core record on change. Compose existing host-owned capture and review
-flows rather than restoring deleted manual core entry forms or bypassing the
-unified conversation. Native confirmation, receipts and Undo retain their
-meaning even if the initiating UI is scripted.
+Component actions call the typed SDK directly when the current owner is
+active. Local controls may change component signals or persist a preference
+with `setPreference`; business intents use `command` and native review. A
+hidden or covered page cannot authorize a new native command. The ordinary
+confirmation, receipt and Undo remain authoritative.
 
 ### Query And Computation
 
@@ -332,28 +285,22 @@ Keep three distinct lifetimes:
 | Extension private data | Package identity namespace; explicit persisted configuration, typed records and private tables |
 | Core business data | Owning Rust domain; committed only through host validation and confirmation |
 
-The state model is pure rendering plus event handling, not a permanently
-resident JS object with stale capabilities. Settings and extension pages now
-receive host-owned `api.state` (16 KiB), including transient control bindings.
-A query chain stages state changes until its accepted terminal view; changing
-mount scope or revision discards accepted state. Transient state never enters
-backup. JSON private storage has a 64 KiB bound. Separately, `private_data`
-declares versioned typed tables with bounded fields and composite indexes;
-`private-rows` queries return exact paged results by a declared index prefix,
-and `private-transaction` commits an owner-initiated batch atomically. The
-current implementation stores each namespace as one bounded SQLite value
-(1 MiB, 2048 rows) and evaluates the declared logical indexes over that
-snapshot, rather than creating package-controlled physical SQLite indexes.
-No arbitrary SQL, storage path or other package namespace is exposed. A named
-custom record kind has stable identity, typed fields, date/unit semantics and
-explicit owner actions; shared timeline/filter/detail contributions reference
-the same persisted record rather than keeping duplicates. Keep current General
-events behavior, including preserved historical units and archive semantics.
+NSH signals hold local component state and survive a retained navigation frame;
+mount changes or module revision replacement discard that state. Private JSON
+preferences have a 64 KiB bound and `setPreference` compares the expected
+previous value before writing a named key and audit atomically. Transient
+state never enters backup. Separately, `private_data` declares versioned typed
+tables with bounded fields and composite indexes. `private-rows` queries return
+exact paged results by a declared index prefix; `private-transaction` commits
+an owner-initiated batch atomically. Namespaces are bounded SQLite values
+(1 MiB, 2048 rows), not package-controlled physical SQLite indexes. A custom
+record kind has stable identity, typed value and date/unit semantics; shared
+timeline and detail surfaces refer to one persisted record. Archive preserves
+historical units.
 
 Storage migration is declarative, deterministic and bounded. A candidate may
 add tables or optional fields, rename tables/fields or add required fields with
-a typed default, while preserving existing rows and field types. Sample view
-contracts are checked independently; the host checks compatibility against the
+a typed default, while preserving existing rows and field types. The host checks compatibility against the
 retained namespace without passing live data into the candidate script. On
 confirmation it recomputes the migration and commits revision, grants and
 private data atomically. Failure leaves the installed version and its data
@@ -381,7 +328,7 @@ opaque occurrence ID, civil day and bounded category/count metadata; it never
 contains record contents, object identities, raw API access or another
 namespace's data.
 
-A fresh bounded invocation of `handle({type:"foreground-event",event})`
+The named module export `onForegroundEvent(event)`
 returns at most four inert suggestions. A suggestion can propose a typed
 private-data batch, but never write data itself or emit another host effect.
 The host owns the suggestion queue and reviews the exact before/after rows;
@@ -401,62 +348,39 @@ broader approved service calls remain future capabilities.
 
 ### AI And External Effects
 
-Generic model tasks are implemented through the default-off `model-tasks`
-grant and `manifest.model_tasks`. Each task declares its instructions,
-bounded scalar input and output schema, and output token limit. A direct
-owner button action may return a single model effect, without preceding
-queries or writes. Before any request, the native review shows the exact
-instructions, input, response schema and configured destination. Send starts
-one bounded, cancellable text-only `navi-assistant` call. The host checks the
-result against the declared schema and current invocation lease. Revocation,
-navigation, backgrounding, changed inputs or model settings discard late
-results. The extension receives a typed `model-result` for terminal views
-and transient state only, never credentials, raw provider responses or a
-follow-on effect. Each checked call becomes a durable local conversation
-receipt before the extension resumes. A separate later owner action may
-prepare an ordinary record draft; business writes still require native
-confirmation. Synthetic request and result samples are checked without
-contacting a model.
+Generic model tasks require default-off `model-tasks` and `manifest.model_tasks`.
+Each declaration specifies instructions, scalar input/output schemas and token
+limit. A current component owner invokes `NativePages.requestModel(extension,
+scope, task, input)`; native review discloses the exact instructions, data,
+response schema and configured destination. Send starts one bounded cancellable
+text-only `navi-assistant` call. The host checks the result and current owner
+scope, returning typed data to the component and recording a durable
+conversation receipt. Revocation, navigation, backgrounding or configuration
+changes discard stale results. A separate later owner action may prepare a
+record draft; ordinary native confirmation remains necessary.
 
-AI authors extensions through inert, sample-checked package/revision proposals;
-it never installs, enables, grants, selects a provider or changes live data by
-a proposal alone. Extensions may register bounded tools for the shared
-assistant subject to the same capabilities and request scope. Read-only tools
-return named facts/results; any future proposal capability must reuse the
-trusted draft and confirmation path.
+AI-authored packages are inert metadata-validated proposals; the model cannot
+install, activate, grant, select a provider or change live data. Read-only
+assistant tools are declared and exported as named functions under explicit
+permissions. They return validated named facts and read-only text.
 
-External source tasks implement the allowlisted network boundary through
-declared host adapters, not arbitrary destinations. Up to four
-`source_tasks` require the default-off `source-tasks` permission.
-The first source is `public-search`, reusing the owner's configured Brave
-Search connection and existing fixed native HTTPS endpoint. A current owner
-button supplies one bounded query; the native review identifies the exact
-query and destination before explicit Send. The host makes one read-only
-request, bounded in duration, transport bytes and typed result size, without
-redirects, retries or script-controlled credentials. A checked result carries
-up to five public search leads, with inert source URLs and explicit
-truncation. They are unverified evidence, not facts. The continuation can
-only update views and transient state. Cancelling, revoking, changing the
-connection or losing the foreground lease drops late results. The script
-has no ambient `fetch`, sockets, arbitrary URLs, credential access,
-filesystem or device shell. Further source adapters need their own concrete
-product permission and bounded typed contracts.
-Generic file tasks implement the owner-picked boundary. An extension declares
-up to four `file_tasks` and needs the separate default-off `file-tasks`
-grant. A direct current button may request one task; native review names
-the extension, file type and size limit before opening the system picker.
-The host reads one selected UTF-8 text document, validates its basename,
-suffix, byte limit and content, and delivers only `{name,text}` in a
-`file-result` interaction. No path, persistent handle, URI, permission to
-enumerate files or network access is exposed. The result can render views
-or replace transient page state; a later separate owner action is needed
-for a proposal or approved private write. Cancelled, revoked, stale and
-malformed results are discarded. No live file content enters package
-samples, audit or backup simply because it was read. Installation checks
-synthetic request/result pairs without opening a picker. Device connections
-stay native. Host-mediated event AI reviews, assistant tools and statement
-importers remain useful. Additional external sources beyond public search
-remain capability-specific work.
+Declared `source_tasks` with the distinct default-off grant use
+`NativePages.requestSource(extension, scope, task, input)`. Public search is the
+current allowlisted adapter, reusing the configured Brave Search connection and
+fixed native endpoint. Consent shows the exact bounded query and destination.
+It returns up to five public leads with source URLs and truncation; leads are
+unverified evidence. Host transport bounds, cancellation and stale-result
+checks still apply. The SDK does not expose arbitrary destination or credential
+access. This is a capability contract, not a process-level sandbox.
+
+Declared `file_tasks` with the distinct default-off grant use
+`NativePages.requestFile(extension, scope, task)`. The native review identifies
+the requester, file types and limits before opening the system picker. The host
+validates one explicitly selected UTF-8 file and delivers `{name,text}` only,
+without a persistent handle or path. Cancellation, revocation, navigation and
+malformed input do not deliver a result. Reading a file does not commit an
+import or persist it automatically. Statement import and event AI review
+remain dedicated owner-authorized native workflows.
 
 ### Services And Composition
 
@@ -469,8 +393,8 @@ enough: service version, input/output fields and data source must all match.
 Adding or changing published contracts requires fresh publishing approval, and
 changing a consumer dependency requires a fresh pair grant.
 
-A `service-call` query uses the same bounded Query continuation as native
-queries. The handler receives typed caller parameters and, if declared, a
+A `service-call` query uses the same native query API as domain queries.
+The `callService` export receives typed caller parameters and, if declared, a
 bounded host projection of the provider's own private table. It sees only
 selected fields and matching count, not row IDs, ambient API, full tables,
 other storage, domain credentials or native business data. Pure services
@@ -487,11 +411,10 @@ service evaluation the host revalidates the exact reader lease and pair before
 returning the checked result. Disable, revoke, provider failure, absent or
 mismatched contracts suspend dependent contributions and retain the native
 recovery path. Services cannot themselves make further queries or service
-calls; the installed dependency graph rejects cycles, while the invocation
-query-round budget bounds composition. The older named fact and event-kind
+calls; the installed dependency graph rejects cycles, while the host validates each service request against its exact declaration. The older named fact and event-kind
 pair grants remain independent parts of the same dependency contract.
 
-The current first-party proof is a checklist provider exposing an exact
+A regression fixture exercises a checklist provider exposing an exact
 per-day, per-status count with only a projected completion flag, and a
 separate progress consumer reading that count through its reviewed pair.
 Private item titles and identities remain in the owning extension. Broader
@@ -500,84 +423,54 @@ only with explicit scope and resource contracts.
 
 ## Execution, Trust And Lifecycle
 
-Each invocation is a short deterministic step on a grant-filtered snapshot.
-The host owns effect execution and returns a typed result to the same handler;
-the script requests operations as data rather than using ambient capabilities.
-All executable contributions now enter through `handle(request)`; kind-specific
-validation belongs to the host. The API event/Query/Command protocol is the
-starting point for the following target interaction model:
-
 ```text
-mount / accepted user action / authorized foreground event
-  -> validated scope + inputs + current state
-  -> fresh bounded QuickJS invocation
-  -> validated view/state/draft intent or typed effect
-  -> capability broker (check grants and scope again)
-  -> native domain / storage / navigation / model / service
-  -> typed result event -> next bounded invocation
-  -> accepted terminal view + permitted private-state commit
+Owner-approved installed module revision
+  -> NSH Page / Contribution or named non-visual function
+  -> reactive scoped data and local component state
+  -> typed native capability calls or checked handler result
+  -> host validates identity, grant, dependency and context
+  -> domain query / confirmed command / consent-bound request / private operation
+  -> reactive result or receipt
 ```
 
-Keep the scheduler and capability families independent: adding a native query
-or command should not create new scheduling or page-lifecycle code. Bind each
-turn to extension identity, version, grants, dependency versions, selected
-scope, mount/workflow lease, state and relevant committed-data revision. The
-host authenticates a UI action by its accepted tree and ticket; a script or an
-install preview cannot fabricate an actual owner action. Do not copy private
-storage into other namespaces or persist intermediate query state before the
-current chain succeeds. Each turn and complete chain has explicit time, memory,
-step/output, query, command/draft, storage, model and network budgets. The
-current runtime allows one effect per step and up to four query rounds; changes
-to limits require evidence. Slow services do not block the UI; cancellation or
-revocation stops further effects and makes late results inert. Hidden or covered
-pages lose their interactive lease. No mutable interpreter globals survive an
-invocation. Restart/backup restore cannot repeat side effects.
+The same NSH runtime executes bundled and independently installed modules.
+The kernel stages the exact enabled revision; each capability validates the
+manifest, grant, scope, dependencies and current revision. Writes and requests
+that require a visible owner check native lifecycle independently from component
+state. Host-controlled asynchronous operations revalidate freshness and discard
+late results. Host-defined limits apply to inputs, query/result sizes,
+preferences, private tables, queues, drafts, model and network requests.
+There is no general instruction or memory sandbox for installed TSX modules.
+Install only trusted code. Module and component failures are surfaced through
+native recovery; the shell, encrypted backup and confirmation workflows remain
+host-owned. Restart and restore never intentionally replay a receipt or task.
 
-Permissions are narrow, declared per package and granted explicitly where
-needed; new sensitive permissions start off. The actual capability broker
-checks them at every boundary, not merely at installation or in the UI.
-Treat package code and model-generated code as untrusted, including bundled
-packages for runtime authorization. No direct schema access to core tables,
-native FFI, shell, unrestricted network or secret retrieval. Audit identity,
-permitted scope, operation and outcome locally without exposing credentials or
-unnecessary sensitive values. Isolate errors to the contribution, show recovery
-and disable repeated failures. Critical shell and recovery continue independently.
-
-Keep one embedded QuickJS engine; do not add a WebView/server runtime, second
-JS engine, native dynamic plugin loader, backend, account system, marketplace
-or Sync. Physical-device resource and lifecycle acceptance remains a release
-gate. The owner-authorized exception for the 0.31 release candidate is
-recorded in the roadmap.
+No second VM, WebView, native binary plugin loader, backend, account system,
+marketplace or Sync is part of this architecture. The public SDK does not
+expose raw database handles, device shell or credentials. Native capability
+validation and consent are not a guarantee against malicious code sharing the
+app's runtime. Physical-device performance, lifecycle and signed upgrade
+acceptance remain release gates.
 
 ## Authoring And Packaging
 
-Each independently authored package separates static identity, version,
-permissions, dependencies and contribution declarations in `manifest.json`,
-the runtime handler and modules in `src/`, and named typed fixtures in
-`contracts/*.contract.ts`. The manifest owns the extension version. Validate
-style with Biome and compile with the pinned NSH compiler. A pinned esbuild
-linker bundles the emitted JS into one private script exposing the handler;
-the separately bundled fixtures supply synthetic inputs and independent
-expected results, with no dependency on the runtime implementation.
-The portable `.nwx` installer is compact JSON with required fields
-`format: 1`, `manifest`, `script` and `contracts`. The format version is
-separate from the host API version. Every contract has a unique ID and a
-discriminated type-specific case; the host uses the same checked contracts
-for previews, installation and activation.
-The same checked output is used
-by built-in packaging, file installation and AI proposals; do not maintain
-hand-edited generated installers or hidden first-party APIs. Package format and
-host API are checked before runtime dispatch. New capabilities must be reflected in the
-SDK types, validation and AI authoring contract together.
+Each independent package has `manifest.json` (identity, version, permissions,
+dependencies and contributions) and, for executable features, a TypeScript
+module entry in `src/`. The [native builder](../../tool/build-native-extension.mjs)
+uses the pinned NSH compiler and emits a standalone module. The portable
+`.nwx` installer is compact JSON with `format: 2`, `manifest`, `script` and
+`contracts: []`; package format is separate from host API `"2"`. A metadata-only
+package has an empty script. Biome, type checking and independent tests cover
+source correctness and installer freshness. Review checks metadata and does not
+execute the proposed package. The same artifact is used for bundled packages,
+file imports, and assistant proposals. No generated installer is hand-edited.
 
-The intended developer workflow is one independent source package per feature,
-with sample fixtures for initial render, controls, actions, query replies,
-permission-denied states and expected drafts. Develop toward an extension
-studio/preview with contract diagnostics, native visual previews in both themes,
-local development reload and bounded audit traces. Live-data execution is a
-separate owner-reviewed action; sample checking never accesses user records or
-performs effects. Version history, grant review, update/rollback, disable,
-export and data/backup management stay available in native extension management.
+The developer workflow uses independent source tests and mixed-app tests for
+actual installed components, navigation, commands, grant changes, failure
+paths and supported handler outputs. Package/revision review, rollback,
+disable, export and data/backup management remain native. Diagnostic and
+local reload improvements, native component preview in a trusted development
+context, and physical device evidence remain acceptance work.
 
 ## Feature Ownership And Migration Acceptance
 
@@ -626,8 +519,8 @@ The extension-first transition is complete when:
    foreground events, cross-package service composition, and consent-bound AI
    and external effects allowed by Product Scope. Each has a real feature
    consumer and checked failure/authorization behavior.
-4. Extensions cannot corrupt domain truth or bypass user consent. Integration
-   and contract tests cover malformed/ungranted input, revocation and stale
+4. The supported capability API preserves domain truth and requires native user consent. Integration
+   and capability tests cover malformed/ungranted input, revocation and stale
    results, cancellation, update/rollback/migration failure, dependency failure,
    exact figures, explicit confirmation/Undo, atomic restore and no replay.
    A disabled or failed provider leaves recovery and the core user data usable.

@@ -8,7 +8,7 @@ pub mod confirm;
 pub mod currency;
 pub mod date_picker;
 #[cfg(feature = "extensions")]
-pub mod ext_view;
+pub mod extension_surfaces;
 pub mod feedback;
 pub mod field;
 pub mod figures;

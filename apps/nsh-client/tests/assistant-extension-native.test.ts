@@ -10,7 +10,7 @@ async function reveal(app: App, selector: string, distance: number) {
 }
 
 // NW_PREVIEW_ROUTE=assistant-extension nsh test --target linux tests/assistant-extension-native.test.ts
-// Uses the real package check, pending card and atomic install receipt, with
+// Uses the real manifest check, pending card and atomic install receipt, with
 // synthetic owner input and no model request.
 test("V5 AI extension proposal and explicit install review", async () => {
   for (const colorScheme of ["light", "dark"] as const) {
@@ -29,8 +29,8 @@ test("V5 AI extension proposal and explicit install review", async () => {
     await reveal(app, "text:Supplements", -640);
     await snap("proposal");
     await reveal(app, "text:Supplements", 600);
-    await app.waitFor("text:Checked preview · sample data");
-    await snap("preview");
+    await app.waitFor("text:Metadata checked · not executed");
+    await snap("metadata");
     await app.press("text:Edit proposal");
     expect(app.value("label:Message")).toContain("Revise the pending extension Supplements");
     await snap("revise");

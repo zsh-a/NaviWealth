@@ -37,30 +37,31 @@ fn pushed_extension_page_uses_native_health_and_meal_actions() -> Result<(), Str
     .unwrap();
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
     let script = format!(
-        r#"function handle(request) {{
-            const api = request.api;
-            if (!api.can('read-records')) {{
-                return {{views:[{{slot:request.slot,view:{{type:'text',text:'Grant records'}}}}]}};
-            }}
-            const actions = [
-                ['weight','open','Open saved weight',api.today],
-                ['weight','edit','Edit saved weight',api.today],
-                ['weight','delete','Delete saved weight',api.today],
-                ['meal','open','Open saved meal',{meal_id}],
-                ['meal','edit','Edit saved meal',{meal_id}],
-                ['meal','delete','Delete saved meal',{meal_id}],
-                ['garmin','open','Open saved Garmin',api.today],
-            ];
-            if (api.event?.type === 'action') {{
-                const [kind,action,,id] = actions[Number(api.event.id.slice(1))];
-                return {{effect:{{type:'command', command:{{type:'record-action',record:{{kind,id,day:api.today}},action}}}}}};
-            }}
-            return {{views:actions.map((a,i)=>({{slot:request.slot,view:{{type:'button',label:a[2],action:'a'+i}}}}))}};
-        }}"#,
+        r#"import {{element,text,append,insert,component,prop,bindProp}} from "nsh:rt";
+import {{signal,effect}} from "nsh";
+import {{Button}} from "nsh/base";
+import {{NativePages}} from "naviwealth/native";
+function label(value){{const node=element("text");append(node,text(value));return node;}}
+function button(title,onPress,accessibilityLabel=title){{return component(Button,{{onPress,accessibilityLabel,get children(){{return label(title)}}}});}}
+function view(render){{const root=element("view");insert(root,render);return root;}}
+function data(props){{const source=signal(null);NativePages.data(props.extension,props.scope).then(value=>source.set(value));return ()=>source()?.().data;}}
+export function Page(props){{
+    const source=data(props);
+    return view(()=>{{
+      const d=source();if(!d)return null;if(!d.permissions.includes("read-records"))return label("Grant records");
+      const day=d.today;
+      const actions=[
+        ["weight","open","Open saved weight",day],["weight","edit","Edit saved weight",day],["weight","delete","Delete saved weight",day],
+        ["meal","open","Open saved meal",{meal_id}],["meal","edit","Edit saved meal",{meal_id}],["meal","delete","Delete saved meal",{meal_id}],
+        ["garmin","open","Open saved Garmin",day]
+      ];
+      return actions.map(([kind,action,title,id])=>button(title,()=>NativePages.command(props.extension,props.scope,{{type:"record-action",record:{{kind,id,day}},action}})));
+    }});
+}}"#,
         meal_id = serde_json::to_string(&meal.id).unwrap()
     );
     let bytes = json!({
-        "format":1,
+        "format":2,
         "manifest":{
             "id":"native-record-fixture","name":"Record actions fixture","version":"2.1","api":"2",
             "slots":["extension-page"],"permissions":["read-records"],

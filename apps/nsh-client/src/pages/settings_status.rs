@@ -126,15 +126,17 @@ pub fn status_card() -> impl IntoElement {
                     .iter()
                     .filter(|e| {
                         e.enabled
-                            && e.ready
                             && crate::data::extensions::dependencies_available(&e.manifest().id)
                     })
                     .count();
-                if extensions.iter().any(|e| e.check_failed) {
+                if !crate::data::extensions::recoverable_packages().is_empty() {
                     needs.push(
                         attention(
                             copy("Check extensions", "检查扩展"),
-                            copy("A contract check failed", "有扩展的契约检查未通过"),
+                            copy(
+                                "An extension package needs replacement",
+                                "有扩展需要替换安装包",
+                            ),
                             Route::Extensions,
                         )
                         .into_element(),
@@ -404,7 +406,6 @@ fn extension_flow() -> Option<AnyElement> {
             let installed = crate::data::extensions::installed();
             let external_actions = installed.iter().any(|e| {
                 e.enabled
-                    && e.ready
                     && (e.granted.contains(&Permission::ModelCalls)
                         || e.granted.contains(&Permission::ModelTasks)
                         || e.granted.contains(&Permission::SourceTasks)
@@ -413,9 +414,7 @@ fn extension_flow() -> Option<AnyElement> {
             let rows = installed
                 .into_iter()
                 .filter(|e| {
-                    e.enabled
-                        && e.ready
-                        && crate::data::extensions::dependencies_available(&e.manifest().id)
+                    e.enabled && crate::data::extensions::dependencies_available(&e.manifest().id)
                 })
                 .map(|e| {
                     let mut grants: Vec<String> = e

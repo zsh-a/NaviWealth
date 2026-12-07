@@ -13,14 +13,14 @@ static SHARE_BACKEND: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 fn package(version: &str) -> Value {
     json!({
-        "format":1,
+        "format":2,
         "manifest": {
             "id": ID, "name": "Export test", "version": version, "api": "2",
             "slots": ["today-cards"], "permissions": ["write-events"], "owner_defined_kinds": true,
             "record_kinds": [{"id":"coffee","name":"Coffee marker","value":{"type":"occurrence"},"pinned":true}],
             "private_data": {"version":1,"tables":[{"name":"items","fields":[{"name":"title","type":"text"}],"indexes":[]}]}
         },
-        "script": "function handle() { return {views:[{slot:'today-cards',view:{type:'text',text:'Export test contribution'}}],storage:{memo:'OWN-PRIVATE-DATA'}}; }",
+        "script": "import { element,append,text } from 'nsh:rt'; export function Contribution(){const label=element('text');append(label,text('Export test contribution'));return label;}",
         "contracts":[]
     })
 }
@@ -101,7 +101,7 @@ fn package_export_saves_a_reviewable_file_without_private_data_or_grants() -> Re
     install(&mut app)?;
     let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
     db.execute(
-        "UPDATE ext_storage SET body=?1 WHERE ext=?2",
+        "INSERT OR REPLACE INTO ext_storage(body,ext) VALUES(?1,?2)",
         rusqlite::params![r#"{"private_only":"RUNTIME-PRIVATE-STATE"}"#, ID],
     )
     .unwrap();
@@ -112,7 +112,7 @@ fn package_export_saves_a_reviewable_file_without_private_data_or_grants() -> Re
     app.wait_for("text:Extension package exported")?;
     let bytes = std::fs::read(&target).unwrap();
     let wire: Value = serde_json::from_slice(&bytes).unwrap();
-    assert_eq!(wire["format"], 1);
+    assert_eq!(wire["format"], 2);
     assert!(wire["contracts"].is_array());
     assert!(wire.get("samples").is_none());
     let exported = Package::parse(&bytes).unwrap();
@@ -177,6 +177,11 @@ fn scoped_data_requires_consent_and_export_first_never_uninstalls() -> Result<()
     // Scope fixtures: the real imported package and its real archived revision,
     // plus historical owner rows that need not be recreated through date controls.
     let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
+    db.execute(
+        "INSERT OR REPLACE INTO ext_storage(ext,body) VALUES(?1,?2)",
+        rusqlite::params![ID, r#"{"memo":"OWN-PRIVATE-DATA"}"#],
+    )
+    .unwrap();
     let kind = json!({"id":"owner-123456789012345678901234","name":"Own custom kind","value":{"type":"occurrence"}});
     let owner = json!({"kind":kind,"archived":true,"custom":true});
     let event = json!({"id":"0123456789abcdef0123456789abcdef","extension_id":ID,"extension_name":"Export test","kind":kind,"day":today().to_string(),"at_ms":1,"value":{"type":"occurrence"}});

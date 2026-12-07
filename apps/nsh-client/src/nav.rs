@@ -343,7 +343,6 @@ fn ready_extension(id: &str) -> Result<crate::data::extensions::Extension, Strin
     extensions::get(id)
         .filter(|ext| {
             ext.enabled
-                && ext.ready
                 && ext
                     .manifest()
                     .slots

@@ -1003,11 +1003,9 @@ fn listing_link(
 
 fn holding_extensions(id: Stored<String>) -> Option<AnyElement> {
     #[cfg(feature = "extensions")]
-    return Some(crate::ui::ext_view::mounted_slot(
-        navi_extensions::Slot::HoldingDetails,
-        move || navi_extensions::Scope::Holding { id: id.get() },
-        None,
-    ));
+    return Some(crate::ui::extension_surfaces::holding_slot(move || {
+        navi_extensions::Scope::Holding { id: id.get() }
+    }));
     #[cfg(not(feature = "extensions"))]
     {
         let _ = id;

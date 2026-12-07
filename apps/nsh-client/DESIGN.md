@@ -3,8 +3,7 @@
 The NSH client's shared design system and the decisions behind it. Tokens
 live in `src/ui/theme.rs`. Native shell and task surfaces use `src/ui/`;
 default feature pages are authored as native TSX in the installed TypeScript
-packages and share the native SDK's UI and tokens. Unmigrated contributions
-still use `src/ui/ext_view.rs`. Product
+packages and share the native SDK's UI and tokens. Independent contributions are native TSX components; the host mounts contextual surfaces through `src/ui/extension_surfaces.rs`. Product
 rules come from `docs/product/product-scope.md`: personal use, local-first,
 AI capture drafts and a general assistant using the owner's model account.
 
@@ -601,11 +600,7 @@ dark appearance.
 
 ## Components (`src/ui/`)
 
-V5 extension layout (2026-12-07): the full-page `page` root controls its
-header and toolbar; sections sit directly on the canvas, with material surfaces
-only for distinct content. The same native renderer in `src/ui/ext_view/layout.rs`
-provides display figures, adaptive columns, compact action rows, selection
-strips, sticky day groups and proportional ribbons. Contribution cards retain
+V5 extension layout (2026-12-07): native `Page` and `Contribution` components own their presentation. Sections sit directly on the canvas, with material surfaces only for distinct content. Shared TSX components in `extensions/native-sdk/ui.tsx` provide consistent figures, adaptive columns, action rows and selection controls. Contribution cards retain
 attribution; full feature pages do not add a provider-name frame. On large
 text, columns stack and long amounts reflow without changing their precision.
 

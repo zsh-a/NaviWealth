@@ -1,5 +1,5 @@
 {
-  "format": 1,
+  "format": 2,
   "manifest": {
     "id": "source-task-probe",
     "name": "Source task probe",
@@ -19,89 +19,6 @@
       }
     ]
   },
-  "script": "function handle({slot,api}) {\n  const text=api.state.query??'';\n  if (!api.can('source-tasks')) return {};\n  if (api.event?.type==='action') return {effect:{type:'source',id:'request',task:'lookup',input:{query:text}}};\n  if (api.event?.type==='source-result') return {views:[{slot,view:{type:'text',text:'Test source result'}},...api.event.value.results.map(r=>({slot,view:{type:'text',text:r.title}}))]};\n  return {views:[{slot,view:{type:'control',control:{key:'query',binding:'state',label:'Test query',value:text,spec:{type:'text',max_chars:160,allow_empty:true}}}},...(text?[{slot,view:{type:'button',label:'Search',action:'search'}}]:[])]};\n}",
-  "contracts": [
-    {
-      "id": "request",
-      "type": "view",
-      "case": {
-        "slot": "extension-page",
-        "inputs": {
-          "today": "2026-12-05",
-          "scope": {
-            "type": "page"
-          },
-          "storage": {},
-          "state": {
-            "query": "Example"
-          }
-        },
-        "event": {
-          "type": "action",
-          "id": "search"
-        },
-        "expected": {
-          "effect": {
-            "type": "source",
-            "id": "request",
-            "task": "lookup",
-            "input": {
-              "query": "Example"
-            }
-          }
-        }
-      }
-    },
-    {
-      "id": "result",
-      "type": "view",
-      "case": {
-        "slot": "extension-page",
-        "inputs": {
-          "today": "2026-12-05",
-          "scope": {
-            "type": "page"
-          },
-          "storage": {},
-          "state": {
-            "query": "Example"
-          }
-        },
-        "event": {
-          "type": "source-result",
-          "id": "request",
-          "task": "lookup",
-          "value": {
-            "query": "Example",
-            "results": [
-              {
-                "title": "Sample title",
-                "url": "https://example.org/",
-                "snippet": "Sample"
-              }
-            ],
-            "truncated": false
-          }
-        },
-        "expected": {
-          "views": [
-            {
-              "slot": "extension-page",
-              "view": {
-                "type": "text",
-                "text": "Test source result"
-              }
-            },
-            {
-              "slot": "extension-page",
-              "view": {
-                "type": "text",
-                "text": "Sample title"
-              }
-            }
-          ]
-        }
-      }
-    }
-  ]
+  "script": "import { element, text, append, insert, component, prop, bindProp } from \"nsh:rt\";\nimport { signal } from \"nsh\";\nimport { Button } from \"nsh/base\";\nimport { NativePages } from \"naviwealth/native\";\n\nfunction label(value) {\n  const node = element(\"text\");\n  append(node, text(value));\n  return node;\n}\nfunction button(testID, title, onPress) {\n  return component(Button, { testID, onPress, get children() { return label(title); } });\n}\nexport function Page(props) {\n  const source = signal(null);\n  const result = signal(null);\n  const draft = signal(\"\");\n  const saved = signal(\"\");\n  const error = signal(null);\n  NativePages.data(props.extension, props.scope).then(value => source.set(value), problem => error.set(String(problem)));\n  const permitted = () => source()?.().data?.permissions.includes(\"source-tasks\");\n  function input() {\n    const node = element(\"input\");\n    prop(node, \"accessibilityLabel\", \"Test query\");\n    prop(node, \"maxLength\", 160);\n    prop(node, \"style\", { minHeight: 44 });\n    bindProp(node, \"value\", draft);\n    prop(node, \"onChange\", ({value}) => draft.set(value));\n    return node;\n  }\n  async function request() {\n    result.set(null);\n    error.set(null);\n    try {\n      result.set(await NativePages.requestSource(props.extension, props.scope, \"lookup\", {query:saved()}));\n    } catch (problem) {\n      error.set(problem instanceof Error ? problem.message : String(problem));\n    }\n  }\n  const root = element(\"view\");\n  insert(root, () => permitted() ? [\n    input(),\n    button(\"save-test-query\", \"Save Test query\", () => saved.set(draft())),\n    ...(saved() ? [button(\"extension-action-search\", \"Search\", request)] : []),\n    ...(result() ? [label(\"Test source result\"), ...result().results.map(hit => label(hit.title))] : []),\n    ...(error() ? [label(\"Could not complete the extension action.\"), label(error())] : [])\n  ] : source() ? [label(\"Source task not granted\")] : []);\n  return root;\n}\n",
+  "contracts": []
 }

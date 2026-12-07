@@ -20,7 +20,7 @@ all = { level = "warn", priority = -1 }
 [features]
 # The primary feature pages require the extension runtime.
 default = ["extensions"]
-extensions = ["navi-extensions/runtime"]
+extensions = []
 
 [dependencies]
 nsh-core = "=0.8.0"
@@ -38,7 +38,7 @@ navi-health = { path = "../../crates/navi-health" }
 navi-finance = { path = "../../crates/navi-finance" }
 navi-storage = { path = "../../crates/navi-storage" }
 navi-assistant = { path = "../../crates/navi-assistant" }
-navi-extensions = { path = "../../crates/navi-extensions", default-features = false }
+navi-extensions = { path = "../../crates/navi-extensions" }
 html2text = "0.17.4"
 # Local calendar dates from the device's time zone (Android's tzdata included).
 jiff = "1.0"

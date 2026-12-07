@@ -507,11 +507,17 @@ fn seed_long_history(dir: &Path) -> Vec<Value> {
     let pair = session["history"].as_array().unwrap().clone();
     assert_eq!(pair.len(), 2);
     let mut history = Vec::new();
+    // Exceed the actual context budget without depending on the size of the
+    // extension authoring tool description.
+    let repetitions = navi_assistant::Limits::default()
+        .context_chars
+        .div_ceil(12 * "past details ".len())
+        + 100;
     for index in 0..12 {
         let mut user = pair[0].clone();
         user["content"] = json!(format!(
             "Earlier turn {index}: travel choice is a red bicycle. {}",
-            "past details ".repeat(500)
+            "past details ".repeat(repetitions)
         ));
         history.push(user);
         history.push(pair[1].clone());

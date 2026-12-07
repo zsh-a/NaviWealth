@@ -18,16 +18,17 @@ mod account_detail;
 mod asset_archive;
 mod asset_history;
 mod holding_detail;
-mod valuation;
-pub(super) use valuation::{ValuationFreshness, freshness as valuation_freshness};
 mod portfolio;
+mod valuation;
 pub(super) use portfolio::quote_refresh as portfolio_quote_refresh;
 mod records;
 mod review_summary;
 mod snapshots;
 mod today;
 pub(super) use records::{RecordSnapshot, snapshot as record_snapshot};
-pub(super) use review_summary::{ReviewSnapshot, snapshot as review_snapshot};
+pub(super) use review_summary::ReviewSnapshot;
+#[cfg(test)]
+pub(super) use review_summary::snapshot as review_snapshot;
 pub(super) use today::snapshot as today_snapshot;
 
 pub(crate) fn selected_review_scope(selection: ReviewSelection) -> Scope {
@@ -607,7 +608,7 @@ pub(super) fn command(
             let owner = super::get(extension).ok_or("review extension no longer available")?;
             let record =
                 review_summary::event_target(owner.manifest(), *selection, event, id, day)?;
-            crate::ui::ext_view::event_detail(record);
+            crate::ui::extension_surfaces::event_detail(record);
             Ok(())
         }
         Command::OpenReviewNote { selection, day } => {

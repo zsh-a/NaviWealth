@@ -13,7 +13,7 @@ use crate::{
     },
     i18n::{catalog::copy, s},
     nav::{self, Route},
-    ui::ext_view,
+    ui::extension_surfaces,
 };
 
 use super::{finance as finance_page, home, meal_detail, today};
@@ -97,8 +97,8 @@ pub(crate) fn overlay_open() -> bool {
         || health.weight.with(Option::is_some)
         || health.body.with(Option::is_some)
         || health.garmin.with(Option::is_some)
-        || ext_view::event_sheet_open()
-        || ext_view::foreground_review_open()
+        || extension_surfaces::event_sheet_open()
+        || extension_surfaces::foreground_review_open()
 }
 
 pub(crate) fn perform(record: &RecordRef, action: RecordAction) -> Result<(), String> {
@@ -125,8 +125,8 @@ pub(crate) fn perform(record: &RecordRef, action: RecordAction) -> Result<(), St
         (Target::Weight(weight), Edit) => home::health_sheets().weight.set(Some(weight.day)),
         (Target::Weight(weight), Delete) => today::request_weight_delete(weight)?,
         (Target::Garmin(day), Open) => home::health_sheets().garmin.set(Some(day)),
-        (Target::Event(event), Open) => ext_view::event_detail(event),
-        (Target::Event(event), Delete) => ext_view::request_event_delete(event),
+        (Target::Event(event), Open) => extension_surfaces::event_detail(event),
+        (Target::Event(event), Delete) => extension_surfaces::request_event_delete(event),
         (Target::Draft(id), Review) => crate::data::assistant::open_capture_session(&id)?,
         _ => {
             return Err(copy(

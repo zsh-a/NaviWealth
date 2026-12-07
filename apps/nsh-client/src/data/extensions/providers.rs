@@ -153,7 +153,6 @@ pub fn selected(key: ProviderKey) -> Option<String> {
 fn ready(key: ProviderKey, id: &str) -> Option<super::Extension> {
     super::get(id).filter(|extension| {
         extension.enabled
-            && extension.ready
             && super::dependencies_available(id)
             && match key.declaration() {
                 Declaration::Tab(tab) => extension.manifest().page_tab == Some(tab),
@@ -257,15 +256,7 @@ mod tests {
             Permission::ModelCalls
         ));
 
-        // The registry distinguishes a stored/checked provider from a ready
-        // provider. Exercise its selection policy independently of activation.
         super::super::registry().set(super::super::Registry(extensions));
-        assert_eq!(available(ProviderKey::Today), None);
-        super::super::registry().update(|r| {
-            for extension in &mut r.0 {
-                extension.ready = true;
-            }
-        });
         for key in ProviderKey::ALL {
             assert_eq!(selected(key).as_deref(), Some(key.default_id()));
             assert_eq!(available(key).as_deref(), Some(key.default_id()));
@@ -276,16 +267,15 @@ mod tests {
         );
 
         let package = Package::parse(
-            br#"{"format":1,"manifest":{"id":"alternative-assets","name":"Alternative Assets","version":"1","api":"2","slots":["extension-page"],"page_tab":"assets"},"script":"function handle(){return {}}","contracts":[]}"#,
+            br#"{"format":2,"manifest":{"id":"alternative-assets","name":"Alternative Assets","version":"1","api":"2","slots":["extension-page"],"page_tab":"assets"},"script":"export function Page() {}","contracts":[]}"#,
         )
         .unwrap();
         super::super::registry().update(|r| {
             r.0.push(super::super::Extension {
                 package: Rc::new(package),
                 enabled: true,
-                ready: true,
+
                 granted: vec![],
-                check_failed: false,
             });
         });
         choose(ProviderKey::Assets, Some("alternative-assets")).unwrap();

@@ -8,12 +8,14 @@ use std::{
 };
 
 use navi_extensions::{
-    ExtError, ForegroundEvent, ForegroundEventPayload, ForegroundSuggestion, Manifest, Permission,
-    PrivateDatabase, PrivateOperation, PrivateRow, PrivateSchema, Slot,
+    ForegroundEvent, ForegroundEventPayload, ForegroundOutput, ForegroundSuggestion, Manifest,
+    Permission, PrivateDatabase, PrivateOperation, PrivateRow, PrivateSchema, Slot,
 };
 use nsh_core::prelude::*;
 
-use super::{audit, clock, disable, get, host, installed, private_data, revision, runtime, tasks};
+use super::{
+    audit, clock, get, installed, native_pages, private_data, publications, revision, tasks,
+};
 
 const MAX_PENDING: usize = 24;
 const MAX_CARDS: usize = 24;
@@ -44,7 +46,7 @@ fn dependency_revisions(manifest: &Manifest) -> Option<Vec<(String, Revision)>> 
         if !seen.insert(id.clone()) {
             continue;
         }
-        let provider = get(&id).filter(|ext| ext.enabled && ext.ready)?;
+        let provider = get(&id).filter(|ext| ext.enabled)?;
         pending.extend(
             provider
                 .manifest()
@@ -67,7 +69,6 @@ impl Observer {
     fn capture(extension: &super::Extension, event: &ForegroundEvent) -> Option<Self> {
         let manifest = extension.manifest();
         if !extension.enabled
-            || !extension.ready
             || !extension.granted.contains(&Permission::ObserveEvents)
             || !manifest.subscriptions.contains(&event.kind())
         {
@@ -367,12 +368,22 @@ fn pump() {
         };
         state().update(|s| s.running = Some(work.clone()));
         tasks::spawn_app(async move {
-            let output = host()
-                .run_foreground_event(&id, work.receipt.event.clone(), &work.observer.grants)
-                .await;
+            let output = async {
+                let value = native_pages::call_handler(
+                    &extension,
+                    "onForegroundEvent",
+                    serde_json::to_value(&work.receipt.event).map_err(|e| e.to_string())?,
+                )
+                .await?;
+                let output: ForegroundOutput =
+                    serde_json::from_value(value).map_err(|e| e.to_string())?;
+                output.check(extension.manifest())?;
+                Ok::<_, String>(output)
+            }
+            .await;
             if work.current() {
                 match output {
-                    Some(Ok(output)) => {
+                    Ok(output) => {
                         let mut failed = false;
                         for suggestion in output.suggestions {
                             match proposal(&work, &extension, suggestion, database.clone()) {
@@ -388,10 +399,6 @@ fn pump() {
                                 "foreground-ran"
                             },
                         );
-                    }
-                    Some(Err(ExtError::Disabled)) => {
-                        let _ = disable(&id);
-                        audit(&id, "runtime-disabled");
                     }
                     _ => audit(&id, "foreground-failed"),
                 }
@@ -511,7 +518,7 @@ pub(crate) fn accept(ticket: u64) -> Result<(), String> {
         // Failed writes leave the card available for retry if still current.
         private_data::commit_with_audit(&card.extension, &database, &next, "foreground-applied")?;
         state().update(|s| s.cards.retain(|card| card.ticket != ticket));
-        runtime::storage_changed(&card.extension);
+        publications::storage_changed(&card.extension);
         Ok(())
     })
 }
@@ -520,7 +527,7 @@ pub(crate) fn accept(ticket: u64) -> Result<(), String> {
 mod tests {
     use super::*;
     use navi_extensions::{ConfirmedRecordKind, Package};
-    use nsh_engine::{EngineConfig, Root};
+    use nsh_engine::{Bundle, EngineConfig};
     use nsh_testing::Headless;
 
     async fn settled() {
@@ -540,15 +547,16 @@ mod tests {
         watch();
         let status = signal("Waiting");
         spawn(async move {
+            while !native_pages::handlers_ready() {
+                timer(std::time::Duration::from_millis(10)).await;
+            }
             let package = Package::parse(br#"{
-              "format":1,
+              "format":2,
               "manifest":{"id":"foreground-probe","name":"Foreground probe","version":"1","api":"2","slots":[],
                 "permissions":["observe-events"],"subscriptions":["record-confirmed"],
                 "private_data":{"version":1,"tables":[{"name":"receipts","fields":[{"name":"day","type":"day"}],"indexes":[]}]}},
-              "script":"function handle({type,event}) { if(type !== 'foreground-event') return {}; return {suggestions:[{key:'remember',title:'Keep receipt',subtitle:'A local receipt',operations:[{type:'insert',table:'receipts',row:{id:event.id,values:{day:event.day}}}]}]}; }",
-              "contracts":[{"id":"event-1","type":"event","case":{"event":{"id":"0123456789abcdef0123456789abcdef","day":"2026-12-06","payload":{"type":"record-confirmed","kinds":["weight"],"count":1}},
-                "expected":{"suggestions":[{"key":"remember","title":"Keep receipt","subtitle":"A local receipt","operations":[{"type":"insert","table":"receipts","row":{"id":"0123456789abcdef0123456789abcdef","values":{"day":"2026-12-06"}}}]}]}}}]}"#).unwrap();
-            super::super::activate(package.clone()).await.unwrap();
+              "script":"export function onForegroundEvent(event) { return {suggestions:[{key:'remember',title:'Keep receipt',subtitle:'A local receipt',operations:[{type:'insert',table:'receipts',row:{id:event.id,values:{day:event.day}}}]}]}; }",
+              "contracts":[]}"#).unwrap();
             let schema = package.manifest.private_data.clone().unwrap();
             super::super::db::with(|db| {
                 private_data::install(db, "foreground-probe", None, Some(&schema)).unwrap();
@@ -558,8 +566,6 @@ mod tests {
                 granted: package.manifest.permissions.clone(),
                 package: Rc::new(package),
                 enabled: true,
-                ready: true,
-                check_failed: false,
             }]));
             let load = || private_data::load("foreground-probe", &schema).unwrap();
             let payload = || ForegroundEventPayload::RecordConfirmed {
@@ -655,9 +661,24 @@ mod tests {
         text(move || status.get())
     }
 
+    #[native_module("foreground/test")]
+    fn native_test(registry: &mut Registry) {
+        registry.register::<ForegroundProbe>();
+    }
+
     #[test]
     fn foreground_proposals_are_review_only_scoped_and_one_shot() {
-        let mut app = Headless::start(EngineConfig::new(Root::of::<ForegroundProbe>())).unwrap();
+        let script = r#"
+import { mount } from "nsh";
+import { component } from "nsh:rt";
+import { NativePages } from "naviwealth/native";
+import { ForegroundProbe } from "foreground/test";
+NativePages.setHandlerLoader(async ({module,entry,input}) => (await __nsh_import(module, []))[entry](input));
+mount(() => component(ForegroundProbe, {}));
+"#;
+        let mut config = EngineConfig::new(Bundle::source(script.to_owned()));
+        config.ui_sets = vec![crate::__nsh_native_module(), __nsh_native_module()];
+        let mut app = Headless::start(config).unwrap();
         app.wait_for("Foreground receipt lifecycle checked")
             .unwrap();
     }

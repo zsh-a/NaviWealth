@@ -21,44 +21,59 @@ fn manager(app: &mut Headless) -> Result<(), String> {
 fn private_crud_is_atomic_indexed_and_refreshes_each_mounted_view() -> Result<(), String> {
     let dir = tempfile::tempdir().unwrap();
     let (mut app, storage) = start_in(Some(dir.path()), Vec::new(), None);
-    let script = r#"function handle({slot,api}) {
-        const query = {type:'query', id:'today-entries',query:{
-            type:'private-rows',table:'entries',index:'by-day',equals:{day:api.today},
-            page:{offset:0,limit:1},descending:false}};
-        const row = (id,label,amount) => ({id,values:{day:api.today,label,amount,units:1,done:false}});
-        const first = row('first','First','12.34');
-        const second = row('second','Second','23.45');
-        const put = row => ({type:'insert',table:'entries',row});
-        const command = operations => ({effect:{type:'command',command:{type:'private-transaction',operations}}});
-        if (api.event?.type === 'action') {
-            switch (api.event.id) {
-                case 'add': return command([put(first),put(second)]);
-                case 'update': return command([{type:'update',table:'entries',row:row('first','Updated','45.67')}]);
-                case 'remove': return command([{type:'delete',table:'entries',id:'first'}]);
-                case 'remove-second': return command([{type:'delete',table:'entries',id:'second'}]);
-                case 'bad': return command([put(row('third','Should not exist','99.99')),put(first)]);
-                case 'remember': return {state:{marker:true},effect:query};
-            }
-        }
-        if (api.event?.type !== 'query-result') return {effect:query};
-        const page=api.event.value.page;
-        const summary='Private entries: '+page.total+' / '+page.items.map(r=>r.values.label+' '+r.values.amount).join(', ');
-        const views=[{slot,view:{type:'text',text:summary}}];
-        if (slot==='extension-page') {
-            views.push({slot,view:{type:'text',text:'Local marker '+(api.state.marker?'on':'off')}});
-            if (page.total===0) views.push({slot,view:{type:'button',label:'Add private rows',action:'add'}});
-            if (page.total===1) views.push({slot,view:{type:'button',label:'Remove remaining row',action:'remove-second'}});
-            if (page.total===2) {
-                views.push({slot,view:{type:'button',label:'Update first row',action:'update'}});
-                views.push({slot,view:{type:'button',label:'Fail whole transaction',action:'bad'}});
-                views.push({slot,view:{type:'button',label:'Remove first row',action:'remove'}});
-            }
-            views.push({slot,view:{type:'button',label:'Remember local marker',action:'remember'}});
-        }
-        return {views,...(!api.storage.get('legacy')?{storage:{legacy:'kept'}}:{})};
-    }"#;
+    let script = r#"import {element,text,append,insert,component,prop,bindProp} from "nsh:rt";
+import {signal,effect} from "nsh";
+import {Button} from "nsh/base";
+import {NativePages} from "naviwealth/native";
+function label(value){const node=element("text");append(node,text(value));return node;}
+function button(title,onPress,accessibilityLabel=title){return component(Button,{onPress,accessibilityLabel,get children(){return label(title)}});}
+function view(render){const root=element("view");insert(root,render);return root;}
+function data(props){const source=signal(null);NativePages.data(props.extension,props.scope).then(value=>source.set(value));return ()=>source()?.().data;}
+function Rows(props,pageMode){
+  const source=data(props),rows=signal(null),marker=signal(false),error=signal("");
+  const query=()=>({type:"private-rows",table:"entries",index:"by-day",equals:{day:source().today},page:{offset:0,limit:1},descending:false});
+  const read=()=>NativePages.query(props.extension,props.scope,query()).then(value=>value.page);
+  const refresh=()=>read().then(value=>rows.set(value));
+  effect(()=>{if(source())refresh();});
+  const row=(id,label,amount)=>({id,values:{day:source().today,label,amount,units:1,done:false}});
+  const put=row=>({type:"insert",table:"entries",row});
+  async function command(operations){
+    error.set("");
+    try{
+      // The native component owns stale row selection; it compares the exact
+      // displayed page before committing an owner-selected operation.
+      const current=await read();
+      if(JSON.stringify(current)!==JSON.stringify(rows())){error.set("This extension view has changed");return;}
+      await NativePages.command(props.extension,props.scope,{type:"private-transaction",operations});
+      await refresh();
+    }catch(e){error.set("Could not complete the extension action.");}
+  }
+  async function remember(){
+    const previous=source().storage.legacy??null;
+    if(previous===null)await NativePages.setPreference(props.extension,props.scope,"legacy","kept",null);
+    marker.set(true);
+  }
+  return view(()=>{
+    const p=rows();if(!p)return null;
+    const content=[label("Private entries: "+p.total+" / "+p.items.map(r=>r.values.label+" "+r.values.amount).join(", "))];
+    if(!pageMode)return content;
+    content.push(label("Local marker "+(marker()?"on":"off")));
+    if(p.total===0)content.push(button("Add private rows",()=>command([put(row("first","First","12.34")),put(row("second","Second","23.45"))])));
+    if(p.total===1)content.push(button("Remove remaining row",()=>command([{type:"delete",table:"entries",id:"second"}])));
+    if(p.total===2){
+      content.push(button("Update first row",()=>command([{type:"update",table:"entries",row:row("first","Updated","45.67")}])));
+      content.push(button("Fail whole transaction",()=>command([put(row("third","Should not exist","99.99")),put(row("first","First","12.34"))])));
+      content.push(button("Remove first row",()=>command([{type:"delete",table:"entries",id:"first"}])));
+    }
+    content.push(button("Remember local marker",remember),label(error()));
+    return content;
+  });
+}
+export function Page(props){return Rows(props,true);}
+export function Contribution(props){return Rows(props,false);}
+"#;
     let package = json!({
-        "format":1,
+        "format":2,
         "manifest":{
             "id":"private-fixture","name":"Private fixture","version":"1","api":"2",
             "slots":["today-cards","extension-page"],
@@ -112,9 +127,9 @@ fn private_crud_is_atomic_indexed_and_refreshes_each_mounted_view() -> Result<()
             |r| r.get(0),
         )
         .unwrap();
-    // Three durable transactions and the transient marker action; retries,
-    // query-only redraws and the failed atomic batch are never extra successes.
-    assert_eq!(successful_actions, 4);
+    // Three durable transactions; the local marker is component state and its
+    // private preference has a separate control-changed receipt.
+    assert_eq!(successful_actions, 3);
     let prior: String = db
         .query_row(
             "SELECT body FROM ext_storage WHERE ext='private-fixture'",

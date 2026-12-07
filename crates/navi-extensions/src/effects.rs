@@ -8,18 +8,12 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 use crate::{
-    AccountAction, AccountDetailResult, AssetArchiveKind, AssetArchiveResult, AssetHistoryAction,
-    AssetHistoryBreakdownResult, AssetHistoryPeriod, AssetHistoryResult, DraftKind, HealthInput,
-    HistoricalRatesResult, HoldingAction, HoldingDetailResult, HoldingPeriod, Inputs, Manifest,
-    PageRequest, PendingDraftsResult, Permission, PortfolioAllocationResult, PortfolioDimension,
-    PortfolioHistoryResult, PortfolioResult, PrivateOperation, PrivateRowsResult, RecordAction,
-    RecordDaysResult, RecordRef, RecordRow, RecordType, RecordUtility, RecordsResult, ReviewArea,
-    ReviewBodyDetail, ReviewBodyTarget, ReviewEventDetail, ReviewEventQuery, ReviewEventRef,
-    ReviewFinanceDetail, ReviewFinanceDetailKind, ReviewFinanceTarget, ReviewReadingDetail,
-    ReviewReadingTarget, ReviewSelection, ReviewSummary, Scope, ServiceCall, ServiceCallResult,
-    SnapshotDetailResult, SnapshotHistoryResult, SourceInput, SourceResult, TextFile, TodayAction,
-    TodaySummary, ValuationAction, ValuationChangesResult, ValuationCloseKey,
-    ValuationCloseVersionsResult, ValuationClosesResult, ValuationRatesResult,
+    AccountAction, AssetArchiveKind, AssetHistoryAction, AssetHistoryPeriod, DraftKind,
+    HoldingAction, HoldingPeriod, Inputs, Manifest, PageRequest, Permission, PortfolioDimension,
+    PrivateOperation, RecordAction, RecordRef, RecordType, RecordUtility, ReviewArea,
+    ReviewBodyTarget, ReviewEventQuery, ReviewEventRef, ReviewFinanceDetailKind,
+    ReviewFinanceTarget, ReviewReadingTarget, ReviewSelection, Scope, ServiceCall, TodayAction,
+    ValuationAction, ValuationCloseKey,
     asset_history::asset_history_scope,
     io::{civil, recent_range},
     portfolio::valid_portfolio_id,
@@ -27,15 +21,26 @@ use crate::{
     review::review_scope,
     snapshot::{check_snapshot_id, snapshot_scope},
     today::today_scope,
-    valid_extension_id,
     valuation::{
         check_security, historical_rate_scope, valid_rate_currency, valuation_feature_scope,
         valuation_security_scope,
     },
 };
+#[cfg(test)]
+use crate::{
+    AccountDetailResult, AssetArchiveResult, AssetHistoryBreakdownResult, AssetHistoryResult,
+    HealthInput, HistoricalRatesResult, HoldingDetailResult, PendingDraftsResult,
+    PortfolioAllocationResult, PortfolioHistoryResult, PortfolioResult, PrivateRowsResult,
+    RecordDaysResult, RecordRow, RecordsResult, ReviewBodyDetail, ReviewEventDetail,
+    ReviewFinanceDetail, ReviewReadingDetail, ReviewSummary, ServiceCallResult,
+    SnapshotDetailResult, SnapshotHistoryResult, SourceInput, SourceResult, TextFile, TodaySummary,
+    ValuationChangesResult, ValuationCloseVersionsResult, ValuationClosesResult,
+    ValuationRatesResult, valid_extension_id,
+};
 
 /// The host supplies an event only for a current owner action or a response
 /// to the extension's own checked query. Render calls have no event.
+#[cfg(test)]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "kebab-case", deny_unknown_fields)]
 pub enum Interaction {
@@ -68,34 +73,8 @@ pub enum Interaction {
 
 /// A one-shot host interaction cannot combine outputs or trigger follow-up
 /// effects. Contract pairing uses the same request and result identity.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum OneShotKind {
-    Model,
-    File,
-    Source,
-}
-
+#[cfg(test)]
 impl Interaction {
-    pub(crate) fn one_shot_result(&self) -> Option<(OneShotKind, &str, &str)> {
-        match self {
-            Self::ModelResult { id, task, .. } => Some((OneShotKind::Model, id, task)),
-            Self::FileResult { id, task, .. } => Some((OneShotKind::File, id, task)),
-            Self::SourceResult { id, task, .. } => Some((OneShotKind::Source, id, task)),
-            _ => None,
-        }
-    }
-    /// A health query result also supplies the declared series sample contract.
-    pub(crate) fn health_sample(&self) -> Option<HealthInput> {
-        match self {
-            Self::QueryResult {
-                query: QueryKind::Health,
-                value,
-                ..
-            } => HealthResult::parse(value).ok().map(|r| r.series),
-            _ => None,
-        }
-    }
-
     pub(crate) fn check(
         &self,
         manifest: &Manifest,
@@ -406,6 +385,7 @@ impl Interaction {
 
 /// At most one effect is returned per invocation. The client binds effects
 /// to a current invocation and checks its grants again before execution.
+#[cfg(test)]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "kebab-case", deny_unknown_fields)]
 pub enum Effect {
@@ -714,6 +694,7 @@ pub enum AssetTool {
     AssetSnapshots,
 }
 
+#[cfg(test)]
 pub(crate) fn valid_action_payload(payload: Option<&Value>) -> bool {
     payload.is_none_or(|value| serde_json::to_vec(value).is_ok_and(|json| json.len() <= 1024))
 }
@@ -858,6 +839,7 @@ fn check_record_ref(
     Ok(())
 }
 
+#[cfg(test)]
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct HealthResult {
@@ -866,6 +848,7 @@ struct HealthResult {
     series: HealthInput,
 }
 
+#[cfg(test)]
 impl HealthResult {
     fn parse(value: &Value) -> Result<Self, String> {
         serde_json::from_value(value.clone()).map_err(|e| e.to_string())
@@ -1741,30 +1724,8 @@ impl Command {
     }
 }
 
+#[cfg(test)]
 impl Effect {
-    pub(crate) fn one_shot(&self) -> Option<(OneShotKind, &str, &str)> {
-        match self {
-            Self::Model { id, task, .. } => Some((OneShotKind::Model, id, task)),
-            Self::File { id, task } => Some((OneShotKind::File, id, task)),
-            Self::Source { id, task, .. } => Some((OneShotKind::Source, id, task)),
-            _ => None,
-        }
-    }
-    pub(crate) fn matches_one_shot_result(&self, event: &Interaction) -> bool {
-        let Some(identity) = self.one_shot() else {
-            return false;
-        };
-        if event.one_shot_result() != Some(identity) {
-            return false;
-        }
-        match (self, event) {
-            (Self::Source { input, .. }, Interaction::SourceResult { value, .. }) => {
-                input.query == value.query
-            }
-            _ => true,
-        }
-    }
-
     /// Validate declarative output even before applying the invocation context.
     pub(crate) fn check_permission(
         &self,
@@ -1981,7 +1942,19 @@ impl Command {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Outputs, Slot};
+    use crate::Slot;
+    fn parse_effect(
+        json: &str,
+        manifest: &Manifest,
+        grants: &[Permission],
+        _slot: Slot,
+    ) -> Result<Effect, String> {
+        let body: Value = serde_json::from_str(json).map_err(|e| e.to_string())?;
+        let effect: Effect =
+            serde_json::from_value(body["effect"].clone()).map_err(|e| e.to_string())?;
+        effect.check_permission(manifest, grants)?;
+        Ok(effect)
+    }
     use serde_json::json;
 
     #[test]
@@ -2125,7 +2098,7 @@ mod tests {
             "page":{"offset":0,"limit":16},"descending":false
         }});
         assert!(
-            Outputs::parse(
+            parse_effect(
                 &json!({"effect":query}).to_string(),
                 &manifest,
                 &[],
@@ -2144,14 +2117,14 @@ mod tests {
         );
         assert!(manifest.check().is_ok());
         let parse = |effect: Value| {
-            Outputs::parse(
+            parse_effect(
                 &json!({"effect":effect}).to_string(),
                 &manifest,
                 &[],
                 Slot::ExtensionPage,
             )
         };
-        let parsed = parse(query.clone()).unwrap().effect.unwrap();
+        let parsed = parse(query.clone()).unwrap();
         let mut inputs = Inputs {
             scope: Scope::Page,
             ..review()
@@ -2202,7 +2175,7 @@ mod tests {
         let command = json!({"type":"command","command":{"type":"private-transaction","operations":[
             {"type":"insert","table":"tasks","row":row}
         ]}});
-        let command_effect = parse(command.clone()).unwrap().effect.unwrap();
+        let command_effect = parse(command.clone()).unwrap();
         assert!(
             command_effect
                 .check_context(&manifest, &[], &inputs, None)
@@ -2226,15 +2199,6 @@ mod tests {
             command_effect
                 .check_context(&manifest, &[], &detail_inputs, Some(&owner))
                 .is_err()
-        );
-        assert!(
-            Outputs::parse(
-                &json!({"effect":command,"state":{}}).to_string(),
-                &manifest,
-                &[],
-                Slot::ExtensionPage
-            )
-            .is_err()
         );
         let mut wrong = command;
         wrong["command"]["operations"][0]["row"]["values"]["unknown"] = json!(true);
@@ -2314,7 +2278,7 @@ mod tests {
             value: json!({}),
         };
         let parse = |value: Value, granted: &[Permission]| {
-            Outputs::parse(&value.to_string(), &manifest, granted, Slot::ReviewSections)
+            parse_effect(&value.to_string(), &manifest, granted, Slot::ReviewSections)
         };
         let output = |records: Value| json!({"effect":{"type":"command","command":{"type":"propose-records","records":records}}});
         let budget = json!({"kind":"budget","day":"2026-12-06","budget":{"monthly":"1.00"}});
@@ -2330,16 +2294,10 @@ mod tests {
         ] {
             assert!(parse(output(records), &manifest.permissions).is_err());
         }
-        let mut storage = output(json!([budget]));
-        storage["storage"] = json!({});
-        assert!(parse(storage, &manifest.permissions).is_err());
         assert!(parse(output(json!([budget])), &[Permission::ReadFinance]).is_err());
         // The kernel validates declared kinds and size. Their owning domain
         // parser, not this wire layer, determines semantic validity of amounts.
-        let effect = parse(output(json!([budget])), &manifest.permissions)
-            .unwrap()
-            .effect
-            .unwrap();
+        let effect = parse(output(json!([budget])), &manifest.permissions).unwrap();
         assert!(
             effect
                 .check_context(&manifest, &manifest.permissions, &inputs, None)
@@ -2498,29 +2456,6 @@ mod tests {
     }
 
     #[test]
-    fn healthy_query_result_samples_satisfy_declared_series_contract() {
-        let mut source = json!({
-            "format":1,"manifest":{"id":"health","name":"Health","version":"1","api":"2",
-                "slots":["extension-page"],"permissions":["read-health-series"],
-                "inputs":{"health":{"days":31,"series":["weight"]}}},
-            "script":"function handle(){return {}}",
-            "contracts":[
-                {"id":"effects-view-1","type":"view","case":{"slot":"extension-page","inputs":{"today":"2026-12-06","scope":{"type":"page"},"storage":{}},
-                    "event":{"type":"query-result","id":"health","query":"health","value":{
-                    "from":"2026-12-01","to":"2026-12-06","series":{"weight":[{"day":"2026-12-06","kg":72.0}]}}},
-                    "expected":{}}}
-            ]
-        });
-        let parse = |value: &Value| crate::Package::parse(value.to_string().as_bytes());
-        assert!(parse(&source).is_ok());
-        source["contracts"][0]["case"]["event"]["value"]["series"] = json!({});
-        assert!(parse(&source).is_err());
-        source["contracts"][0]["case"]["event"]["value"]["series"] =
-            json!({"weight":[{"day":"2026-11-30","kg":72.0}]});
-        assert!(parse(&source).is_err());
-    }
-
-    #[test]
     fn feature_scope_keeps_page_read_grants_and_own_route_actions() {
         let mut manifest = manifest();
         manifest.routes = vec![
@@ -2571,7 +2506,7 @@ mod tests {
         }
 
         let parse = |route: &str, params: Value| {
-            Outputs::parse(
+            parse_effect(
                 &json!({"effect":{"type":"command","command":{
                     "type":"open-page","route":route,"params":params
                 }}})
@@ -2584,10 +2519,7 @@ mod tests {
         assert!(parse("foreign", json!({"day":"2026-12-06"})).is_err());
         assert!(parse("detail", json!({})).is_err());
         assert!(parse("detail", json!({"day":"2026-12-32"})).is_err());
-        let command = parse("detail", json!({"day":"2026-12-06"}))
-            .unwrap()
-            .effect
-            .unwrap();
+        let command = parse("detail", json!({"day":"2026-12-06"})).unwrap();
         let event = Interaction::Action {
             id: "open".into(),
             payload: None,
@@ -2624,7 +2556,7 @@ mod tests {
         };
         assert_eq!(portfolio_query().kind(), QueryKind::Portfolio);
         let parse = |grant: &[Permission]| {
-            Outputs::parse(
+            parse_effect(
                 &json!({"effect":effect}).to_string(),
                 &manifest,
                 grant,
@@ -2726,7 +2658,7 @@ mod tests {
         let mut manifest = manifest();
         manifest.permissions.push(Permission::ReadPortfolio);
         let parse = |query: Value| {
-            Outputs::parse(
+            parse_effect(
                 &json!({"effect":{"type":"query","id":"portfolio","query":query}}).to_string(),
                 &manifest,
                 &manifest.permissions,
@@ -2899,7 +2831,7 @@ mod tests {
             ..review()
         };
         let parse = |tool: &str, granted: &[Permission]| {
-            Outputs::parse(
+            parse_effect(
             &json!({"effect":{"type":"command","command":{"type":"open-asset-tool","tool":tool}}}).to_string(),
             &manifest,granted,Slot::ExtensionPage,
         )
@@ -2912,7 +2844,7 @@ mod tests {
             "asset-history",
             "asset-snapshots",
         ] {
-            let effect = parse(tool, &manifest.permissions).unwrap().effect.unwrap();
+            let effect = parse(tool, &manifest.permissions).unwrap();
             assert!(parse(tool, &[Permission::ReadPortfolioHistory]).is_err());
             assert!(
                 effect
@@ -3126,16 +3058,13 @@ mod tests {
             payload: None,
         };
         let parse = |record: Value, action: &str, granted: &[Permission]| {
-            Outputs::parse(
+            parse_effect(
             &json!({"effect":{"type":"command","command":{"type":"record-action","record":record,"action":action}}}).to_string(),
             &manifest,granted,Slot::ReviewSections,
         )
         };
         let weight = json!({"kind":"weight","id":"2026-12-04","day":"2026-12-04"});
-        let allowed = parse(weight.clone(), "edit", &grant)
-            .unwrap()
-            .effect
-            .unwrap();
+        let allowed = parse(weight.clone(), "edit", &grant).unwrap();
         assert!(
             allowed
                 .check_context(&manifest, &grant, &inputs, Some(&action))
@@ -3158,8 +3087,6 @@ mod tests {
             "open",
             &grant,
         )
-        .unwrap()
-        .effect
         .unwrap();
         assert!(
             tomorrow
@@ -3216,7 +3143,7 @@ mod tests {
                 if let Some(storage) = storage {
                     output["storage"] = storage;
                 }
-                Outputs::parse(&output.to_string(), &manifest, grants, Slot::ExtensionPage)
+                parse_effect(&output.to_string(), &manifest, grants, Slot::ExtensionPage)
             };
             for invalid in [
                 "",
@@ -3229,11 +3156,7 @@ mod tests {
                 assert!(parse(invalid, &manifest.permissions, None).is_err());
             }
             assert!(parse("资产:银行卡", &[Permission::ReadFinance], None).is_err());
-            assert!(parse("资产:银行卡", &manifest.permissions, Some(json!({}))).is_err());
-            let effect = parse("资产:银行卡", &manifest.permissions, None)
-                .unwrap()
-                .effect
-                .unwrap();
+            let effect = parse("资产:银行卡", &manifest.permissions, None).unwrap();
             assert!(
                 effect
                     .check_context(&manifest, &manifest.permissions, &inputs, Some(&action))
@@ -3250,111 +3173,5 @@ mod tests {
                     .is_err()
             );
         }
-    }
-
-    #[test]
-    fn action_payloads_are_bounded_and_resolved_by_stable_button_id() {
-        let manifest = manifest();
-        let payload = json!({"id":"资产:银行卡"});
-        let tree: crate::View = serde_json::from_value(json!({
-            "type":"card","title":"Account",
-            "children":[{"type":"button","label":"Open","action":"open","payload":payload},
-                        {"type":"button","label":"Other","action":"other"}]
-        }))
-        .unwrap();
-        assert!(tree.check().is_ok());
-        assert_eq!(tree.button_payload("open"), Some(Some(&payload)));
-        assert_eq!(tree.button_payload("other"), Some(None));
-        assert_eq!(tree.button_payload("missing"), None);
-        let huge = json!("x".repeat(1023)); // two quote bytes also count
-        let bad: crate::View = serde_json::from_value(json!({
-            "type":"button","label":"Open","action":"open","payload":huge
-        }))
-        .unwrap();
-        assert!(bad.check().is_err());
-        let inputs = Inputs {
-            scope: Scope::Page,
-            ..review()
-        };
-        let event = |payload| Interaction::Action {
-            id: "open".into(),
-            payload: Some(payload),
-        };
-        assert!(
-            event(payload)
-                .check(
-                    &manifest,
-                    &manifest.permissions,
-                    &inputs,
-                    Slot::ExtensionPage
-                )
-                .is_ok()
-        );
-        assert!(
-            event(huge)
-                .check(
-                    &manifest,
-                    &manifest.permissions,
-                    &inputs,
-                    Slot::ExtensionPage
-                )
-                .is_err()
-        );
-        assert!(
-            event(json!("x".repeat(1022)))
-                .check(
-                    &manifest,
-                    &manifest.permissions,
-                    &inputs,
-                    Slot::ExtensionPage
-                )
-                .is_ok()
-        );
-    }
-
-    #[test]
-    fn buttons_have_unique_bounded_ids_and_only_owner_action_slots() {
-        let manifest = manifest();
-        let parse = |view: Value, slot| {
-            Outputs::parse(
-                &json!({"views":[{"slot":slot,"view":view}]}).to_string(),
-                &manifest,
-                &manifest.permissions,
-                slot,
-            )
-        };
-        let button = json!({"type":"button","label":"Run","action":"refresh"});
-        assert!(parse(button.clone(), Slot::ExtensionPage).is_ok());
-        assert!(parse(button.clone(), Slot::RecordDetails).is_err());
-        assert!(
-            parse(
-                json!({"type":"stack","children":[button.clone(),button]}),
-                Slot::ExtensionPage
-            )
-            .is_err()
-        );
-        for invalid in [
-            json!({"type":"button","label":"Run","action":"other/id"}),
-            json!({"type":"button","label":" ","action":"refresh"}),
-            json!({"type":"button","label":"Run","action":"refresh","onclick":"native"}),
-        ] {
-            assert!(parse(invalid, Slot::ExtensionPage).is_err());
-        }
-    }
-
-    #[test]
-    fn sample_tab_claim_must_match_manifest() {
-        let manifest = manifest();
-        let mut source = json!({"format":1,"manifest":manifest,"script":"function handle(){return {}}","contracts":[
-            {"id":"effects-view-1","type":"view","case":{"slot":"extension-page","inputs":{"today":"2026-12-06","scope":{"type":"tab","tab":"assets"},"storage":{}},"expected":{}}}
-        ]});
-        let parse = |value: &Value| crate::Package::parse(value.to_string().as_bytes());
-        assert!(parse(&source).is_err());
-        source["manifest"]["page_tab"] = json!("review");
-        assert!(parse(&source).is_err());
-        source["manifest"]["page_tab"] = json!("assets");
-        assert!(parse(&source).is_ok());
-        source["manifest"]["slots"] = json!(["review-sections"]);
-        assert!(parse(&source).is_err());
     }
 }

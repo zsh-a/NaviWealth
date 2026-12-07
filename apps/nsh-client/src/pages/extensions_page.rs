@@ -60,9 +60,8 @@ mod enabled {
         },
     };
     use navi_extensions::{
-        Dependency, DraftKind, ForegroundEventKind, HealthRecordKind, HealthSeriesKind, Limits,
-        Manifest, Permission, PrivateField, PrivateFieldType, RecordType, ServiceSpec, Slot,
-        ValueSpec,
+        Dependency, DraftKind, ForegroundEventKind, HealthRecordKind, HealthSeriesKind, Manifest,
+        Permission, PrivateField, PrivateFieldType, RecordType, ServiceSpec, Slot, ValueSpec,
     };
 
     pub(crate) fn permission_label(p: Permission) -> &'static str {
@@ -307,11 +306,8 @@ mod enabled {
                 "提供方尚未授权发布服务",
             ));
         }
-        if !provider.enabled || !provider.ready {
-            return Some(copy(
-                "Provider is disabled or checking",
-                "提供方已停用或正在检查",
-            ));
+        if !provider.enabled {
+            return Some(copy("Provider is disabled", "提供方已停用"));
         }
         None
     }
@@ -883,12 +879,8 @@ mod enabled {
         });
     }
     fn status(ext: &Extension) -> &'static str {
-        if ext.check_failed {
-            copy("Contract check failed", "契约检查未通过")
-        } else if !ext.enabled {
+        if !ext.enabled {
             copy("Disabled", "已停用")
-        } else if !ext.ready {
-            copy("Checking…", "正在检查…")
         } else if !extensions::dependencies_available(&ext.manifest().id) {
             copy("Waiting for dependency", "等待依赖扩展")
         } else {
@@ -1178,12 +1170,6 @@ mod enabled {
         dynamic(move || {
             let id = key.default_id();
             let installed = extensions::get(id);
-            if installed
-                .as_ref()
-                .is_some_and(|ext| ext.enabled && !ext.ready && !ext.check_failed)
-            {
-                return note(copy("Preparing extension…", "正在准备扩展…")).into_element();
-            }
             view()
                 .test_id("provider-unavailable")
                 .gap_3()
@@ -1502,78 +1488,6 @@ mod enabled {
         let manifest = &package.manifest;
         let manifest_json = serde_json::to_string_pretty(manifest).unwrap_or_default();
         let script = package.script.clone();
-        let preview_views: Vec<_> = p
-            .previews()
-            .iter()
-            .flat_map(|o| o.views.iter().map(|v| v.view.clone()))
-            .collect();
-        let preview_suggestions: Vec<_> = p
-            .previews()
-            .iter()
-            .flat_map(|out| out.suggestions.iter().cloned())
-            .collect();
-        let action_previews = package
-            .hook_contracts()
-            .flat_map(|(_, sample)| {
-                sample.expected.suggestions.iter().map(|suggestion| {
-                    format!(
-                        "{} · {} · {}",
-                        copy("Import suggestion", "账单建议"),
-                        suggestion.title,
-                        suggestion.subtitle
-                    )
-                })
-            })
-            .chain(package.service_contracts().map(|(_, sample)| {
-                format!(
-                    "{} · {} v{} · {}",
-                    copy("Service sample", "服务样例"),
-                    sample.id,
-                    sample.version,
-                    serde_json::to_string(&sample.expected).unwrap_or_default()
-                )
-            }))
-            .chain(package.event_contracts().flat_map(|(_, sample)| {
-                sample.expected.suggestions.iter().map(|suggestion| {
-                    format!(
-                        "{} · {} · {}",
-                        copy("Foreground suggestion", "前台事件建议"),
-                        suggestion.title,
-                        suggestion.subtitle
-                    )
-                })
-            }))
-            .chain(package.tool_contracts().map(|(_, sample)| {
-                let figures = sample
-                    .expected
-                    .facts
-                    .iter()
-                    .map(|fact| {
-                        let value = match fact.unit {
-                            navi_extensions::FactUnit::CnyMinor => crate::ui::currency::format(
-                                fact.value,
-                                navi_finance::currency::Currency::CNY,
-                            ),
-                            navi_extensions::FactUnit::Count => fact.value.to_string(),
-                            navi_extensions::FactUnit::Milligrams => format!("{} mg", fact.value),
-                            navi_extensions::FactUnit::MilligramsPerCup => {
-                                format!("{} mg/{}", fact.value, copy("cup", "杯"))
-                            }
-                        };
-                        format!("{}: {value}", fact.label)
-                    })
-                    .collect::<Vec<_>>()
-                    .join("\n");
-                format!(
-                    "{} · {}\n{}{}{}",
-                    copy("Assistant tool", "对话工具"),
-                    sample.tool_id,
-                    sample.expected.text,
-                    if figures.is_empty() { "" } else { "\n" },
-                    figures
-                )
-            }))
-            .collect::<Vec<_>>();
         let subtitle = p
             .previous_version()
             .map(|old| format!("v{old} → v{}", manifest.version))
@@ -1595,13 +1509,7 @@ mod enabled {
         let cancel_proposal = proposal.is_some();
         view().gap_4()
             .child(detail_kit::identity(Icon::Chip, manifest.name.clone(), subtitle))
-            .child(note(if package.is_native_module() {
-                copy("Native modules run in the application's runtime. Install only code you trust. The module has not been executed during this review.", "原生扩展与应用共用运行时。请只安装你信任的代码。本次检查未执行模块。")
-            } else if mode == ReviewMode::Install {
-                copy("Package code is untrusted. Install only if you approve its code and choose its access. The checked preview uses sample data, never your records.", "扩展代码按不可信处理。请确认代码并选择允许的权限后再安装。检查使用包内示例数据，并未读取你的记录。")
-            } else {
-                copy("The candidate was checked only on sample data. Your current version, storage and records stay unchanged until you confirm. Revoked permissions stay off; new ones are optional.", "候选版本只使用示例数据检查。确认前当前版本、存储和记录不会更改。已撤销的权限继续关闭；新权限由你选择。")
-            }))
+            .child(note(copy("Native modules run in the application's runtime. Install only code you trust. The module has not been executed during this review.", "原生扩展与应用共用运行时。请只安装你信任的代码。本次检查未执行模块。")))
             .child(p.replacing_incompatible().then(|| note(copy("This replaces unreadable package code and incompatible archived revisions. Your retained extension data stays. Choose access again; previous grants are not reused.", "这会替换无法读取的扩展代码，并移除不兼容的历史版本。保留扩展数据，请重新选择权限；不会沿用以前的授权。"))))
             .child(detail_kit::facts(copy("Mounts", "挂载位置"), mounts(manifest, None)))
             .children((!manifest.record_kinds.is_empty()).then(|| detail_kit::facts(copy("Record kinds", "记录类型"), kind_rows(manifest))))
@@ -1612,8 +1520,7 @@ mod enabled {
             }))
             .child(permission_body)
             .child(pair_body)
-            .child(detail_kit::facts(copy("Compatibility and tests", "兼容与测试"), vec![(copy("Host API", "宿主 API").into(), format!("v{}", manifest.api)), (if package.is_native_module() { copy("Package manifest", "扩展清单") } else { copy("Contract check", "契约检查") }.into(), copy("Passed", "通过").into())]))
-            .children((!preview_views.is_empty() || !preview_suggestions.is_empty() || !action_previews.is_empty()).then(|| detail_kit::group(copy("Preview · sample data", "预览 · 示例数据"), view().gap_3().children(preview_views.iter().map(crate::ui::ext_view::render)).children(preview_suggestions.into_iter().map(|item|view().gap_1().child(text(item.title).typo(Type::Body).text_color(color::INK)).child(text(item.subtitle).typo(Type::Subhead).text_color(color::MUTED)))).children(action_previews.into_iter().map(|sample|text(sample).typo(Type::Subhead).text_color(color::BODY))))))
+            .child(detail_kit::facts(copy("Compatibility and tests", "兼容与测试"), vec![(copy("Host API", "宿主 API").into(), format!("v{}", manifest.api)), (copy("Package manifest", "扩展清单").into(), copy("Passed", "通过").into())]))
             .child(Btn::tonal().label(move || if ui.code.get() { copy("Hide manifest and code", "收起清单与代码").into() } else { copy("View manifest and code", "查看清单与代码").into() }).on_press(move || ui.code.update(|v| *v = !*v)))
             .child(when(move || ui.code.get(), move || card().p(px(space::CARD)).gap_3().child(text(manifest_json.clone()).typo(Type::Caption).text_color(color::BODY)).child(hairline(0.0)).child(text(script.clone()).typo(Type::Caption).text_color(color::BODY))))
             .child(Btn::primary().label(move || match mode { ReviewMode::Install => copy("Install and enable", "安装并启用"), ReviewMode::Update => copy("Apply update", "确认更新"), ReviewMode::Rollback => copy("Apply rollback", "确认回滚") }.into()).busy(move || ui.busy.get()).on_press(move || {
@@ -1654,7 +1561,6 @@ mod enabled {
         let manage_id = id.clone();
         let version_id = id.clone();
         let enabled = ext.enabled;
-        let limits = Limits::default();
         let kinds = extensions::package_kinds(&id);
         let pinned = kinds
             .iter()
@@ -1698,7 +1604,7 @@ mod enabled {
         let status_extension = ext.clone();
         let status_id = id.clone();
         let open_id = id.clone();
-        let can_open_page = ext.ready && manifest.slots.contains(&Slot::ExtensionPage);
+        let can_open_page = ext.enabled && manifest.slots.contains(&Slot::ExtensionPage);
         let pair_id = id.clone();
         let pairs = computed(move || pair_rows(&pair_id));
         let facts_id = id.clone();
@@ -1706,7 +1612,7 @@ mod enabled {
         let data_id = id.clone();
         let has_kinds = !manifest.record_kinds.is_empty() || manifest.owner_defined_kinds;
         view().gap_4().child(detail_kit::identity(Icon::Chip, manifest.name.clone(), format!("v{} · {}", manifest.version, copy("Local package", "本地扩展"))))
-            .child(dynamic(move || text(status(&status_extension)).typo(Type::Title).text_color(if status_extension.ready && extensions::dependencies_available(&status_id) { color::POSITIVE } else if status_extension.check_failed { color::DANGER } else { color::INK })))
+            .child(dynamic(move || text(status(&status_extension)).typo(Type::Title).text_color(if status_extension.enabled && extensions::dependencies_available(&status_id) { color::POSITIVE } else { color::INK })))
             .child(view().flex_row().flex_wrap().gap_2()
                 .child(Btn::secondary().icon(if enabled { Icon::Close } else { Icon::Check }).label(move || if enabled { copy("Disable", "停用").into() } else { copy("Enable", "启用").into() }).busy(move || busy.get()).on_press(move || set_enabled(toggle_id.clone(), !enabled, busy, error)))
                 .child(Btn::secondary().icon(Icon::Archive).label(|| copy("Update from file", "从文件更新").into()).disabled(move || busy.get()).on_press(move || ui.pick(Some(update_id.clone())))))
@@ -1725,7 +1631,7 @@ mod enabled {
             .children(manifest.owner_defined_kinds.then(|| Btn::secondary()
                 .label(|| copy("Manage event kinds", "管理事件类型").into())
                 .disabled(move || busy.get() || !extensions::can_manage_kinds(&manage_id))
-                .on_press({ let id = id.clone(); move || crate::ui::ext_view::manage_event_kinds(id.clone()) })))
+                .on_press({ let id = id.clone(); move || crate::ui::extension_surfaces::manage_event_kinds(id.clone()) })))
             .child(detail_kit::group(copy("Permissions", "权限"), view().child(view().min_h(px(52.0)).flex_row().justify_between().items_center().child(text(copy("Private storage", "自有数据空间")).typo(Type::Body).text_color(color::INK)).child(text(copy("Always on", "始终开启")).typo(Type::Subhead).text_color(color::MUTED))).children(permissions)))
             .child(dynamic(move || view().children(pair_section(pairs.get(), error))))
             .child(dynamic(move || {
@@ -1737,9 +1643,8 @@ mod enabled {
                     .collect::<Vec<_>>();
                 view().children((!rows.is_empty()).then(|| detail_kit::facts(copy("Published facts", "公开的事实"), rows)))
             }))
-            .child(detail_kit::facts(copy("Compatibility and tests", "兼容与测试"), vec![(copy("Host API", "宿主 API").into(), format!("v{}", manifest.api)), (if ext.is_native_module() { copy("Package manifest", "扩展清单") } else { copy("Contract check", "契约检查") }.into(), if ext.check_failed { copy("Failed", "未通过").into() } else if ext.ready { copy("Passed", "通过").into() } else { copy("Checked on enabling", "启用时检查").into() })]))
-            .children((!manifest.slots.is_empty() || manifest.importer.is_some() || manifest.import_committed || !manifest.subscriptions.is_empty() || !manifest.services.is_empty() || manifest.statement_enricher || !manifest.tools.is_empty()).then(|| detail_kit::facts(copy("Budget", "预算"), vec![(copy("Time per call", "单次运行时间").into(), format!("{} ms", limits.run_budget.as_millis())), (copy("Memory", "内存").into(), format!("{} MB", limits.memory_bytes / (1024 * 1024)))])))
-            .children(manifest.slots.contains(&Slot::Settings).then(||crate::ui::ext_view::mounted_slot(Slot::Settings,||navi_extensions::Scope::Settings,Some(id.clone()))))
+            .child(detail_kit::facts(copy("Compatibility and tests", "兼容与测试"), vec![(copy("Host API", "宿主 API").into(), format!("v{}", manifest.api)), (copy("Package manifest", "扩展清单").into(), copy("Passed", "通过").into())]))
+            .children(manifest.slots.contains(&Slot::Settings).then(|| use_context::<crate::native_slots::NativeSlots>().and_then(|slots| slots.settings).map(|slot| slot.element().into_element())).flatten())
             .child(dynamic(move || version_history(version_id.clone(), ui)))
             .child(dynamic(move || {
                 let audits = extensions::recent(&audits_id).into_iter().map(|(ms,event)| (
@@ -1968,14 +1873,7 @@ mod enabled {
         let content = if let Some(slot) = slot {
             slot.element().into_element()
         } else {
-            crate::ui::ext_view::mounted_slot(
-                Slot::ExtensionPage,
-                {
-                    let scope = scope.clone();
-                    move || scope.clone()
-                },
-                Some(id.clone()),
-            )
+            note(copy("Native component unavailable", "原生组件不可用")).into_element()
         };
         let title_id = id.clone();
         let title_scope = scope.clone();
@@ -2009,7 +1907,7 @@ mod enabled {
                             Some(copy("This extension is disabled.", "此扩展已停用。"))
                         }
                         Some(ext)
-                            if !ext.ready || !extensions::dependencies_available(&status_id) =>
+                            if !extensions::dependencies_available(&status_id) =>
                         {
                             Some(status(&ext))
                         }

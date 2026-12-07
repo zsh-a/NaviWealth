@@ -28,6 +28,10 @@ pub struct NativePages;
 #[derive(Clone, Default)]
 struct HandlerLoader(Option<Callback<Value, Value>>);
 
+pub(super) fn handlers_ready() -> bool {
+    global::<HandlerLoader>().with(|loader| loader.0.is_some())
+}
+
 /// Run a named non-visual export through the same NSH linker as components.
 /// The caller owns capability input and result validation; no code is loaded
 /// until the owner has installed and enabled the exact package revision.
@@ -38,11 +42,7 @@ pub(super) async fn call_handler(
 ) -> Result<Value, String> {
     let id = &owner.manifest().id;
     let revision = super::revision(id);
-    if !owner.enabled
-        || !owner.ready
-        || !owner.is_native_module()
-        || super::get(id).as_ref() != Some(owner)
-    {
+    if !owner.enabled || super::get(id).as_ref() != Some(owner) {
         return Err("native extension handler is unavailable".into());
     }
     let callback = global::<HandlerLoader>()
@@ -51,7 +51,7 @@ pub(super) async fn call_handler(
     let module = module_key(owner);
     stage(owner, module.clone());
     let result = callback
-        .call_async(json!({"module":module,"entry":entry,"input":input}))
+        .call_async(json!({"extension":id,"module":module,"entry":entry,"input":input}))
         .await;
     // An already-linked module does not ask the source resolver again.
     // Release its unused staged source without touching a newer revision.
@@ -128,16 +128,15 @@ fn module_ref(owner: &Extension) -> Value {
         "extension": owner.manifest().id,
         "module": module_key(owner),
         "granted": owner.granted,
+        "name": owner.manifest().name,
+        "page": owner.manifest().slots.contains(&Slot::ExtensionPage),
     })
 }
 
 fn page_ref(id: &str) -> Option<Value> {
     let owner = super::get(id)?;
-    (owner.enabled
-        && owner.ready
-        && owner.is_native_module()
-        && owner.manifest().slots.contains(&Slot::ExtensionPage))
-    .then(|| module_ref(&owner))
+    (owner.enabled && owner.manifest().slots.contains(&Slot::ExtensionPage))
+        .then(|| module_ref(&owner))
 }
 
 fn parse<T: serde::de::DeserializeOwned>(value: Value) -> Result<T, String> {
@@ -146,7 +145,7 @@ fn parse<T: serde::de::DeserializeOwned>(value: Value) -> Result<T, String> {
 
 fn page_extension(id: &str, scope: &Scope) -> Result<Extension, String> {
     let extension = super::get(id)
-        .filter(|extension| extension.enabled && extension.ready && extension.is_native_module())
+        .filter(|extension| extension.enabled)
         .ok_or("extension page is unavailable")?;
     let manifest = extension.manifest();
     let allowed = match scope {
@@ -166,15 +165,13 @@ fn page_extension(id: &str, scope: &Scope) -> Result<Extension, String> {
 
 /// The same installed module can supply a full page and independent visual
 /// contributions. Scope and declared slots, rather than package IDs, select it.
-fn visual_extension(id: &str, scope: &Scope) -> Result<Extension, String> {
+pub(super) fn visual_extension(id: &str, scope: &Scope) -> Result<Extension, String> {
     if scope.matches(Slot::ExtensionPage) {
         return page_extension(id, scope);
     }
     super::get(id)
         .filter(|owner| {
             owner.enabled
-                && owner.ready
-                && owner.is_native_module()
                 && owner.manifest().slots.iter().any(|slot| {
                     matches!(
                         slot,
@@ -182,10 +179,47 @@ fn visual_extension(id: &str, scope: &Scope) -> Result<Extension, String> {
                             | Slot::ReviewSections
                             | Slot::AccountDetails
                             | Slot::HoldingDetails
+                            | Slot::Settings
+                            | Slot::RecordDetails
                     ) && scope.matches(*slot)
                 })
         })
         .ok_or_else(|| "extension contribution is unavailable".into())
+}
+
+/// The current, grant-filtered observations and private preferences, not a view invocation.
+pub(super) fn observations(owner: &Extension, scope: Scope) -> Result<Inputs, String> {
+    super::activity_changed_dependency();
+    let mut data = ext_inputs::build(owner.manifest(), &owner.granted, scope.clone());
+    data.shared = super::pairs::snapshot(owner.manifest(), &scope)
+        .ok_or("extension dependencies unavailable")?;
+    let shared_grants = data
+        .shared
+        .iter()
+        .map(|item| item.provider.clone())
+        .collect::<Vec<_>>();
+    if data.record.as_ref().is_some_and(|record| {
+        !record.allowed(
+            owner.manifest(),
+            &scope,
+            &data.today,
+            &owner.granted,
+            Some(&shared_grants),
+            &data.shared,
+        )
+    }) {
+        data.record = None;
+    }
+    data.storage = super::storage(&owner.manifest().id)?;
+    if let Some(rows) = data.transactions.as_mut() {
+        rows.retain(|row| row.minor.unsigned_abs() <= 9_007_199_254_740_991);
+    }
+    Ok(data)
+}
+pub(super) fn data_value(owner: &Extension, inputs: &Inputs) -> Value {
+    let mut value = serde_json::to_value(inputs).expect("serializable extension observations");
+    value["permissions"] = json!(owner.granted);
+    value
 }
 
 pub(crate) fn contribution_scope(
@@ -231,9 +265,49 @@ pub(crate) fn contribution_scope(
     }
 }
 
+#[derive(Clone)]
+struct Placement {
+    parent: String,
+    scope: Scope,
+    kind: String,
+    selection: Option<ReviewSelection>,
+}
+#[derive(Clone, Default)]
+struct Placements {
+    next: Rc<Cell<u64>>,
+    mounts: Rc<RefCell<HashMap<u64, Placement>>>,
+}
+fn active_placement(id: &str, scope: &Scope) -> bool {
+    let Ok(owner) = visual_extension(id, scope) else {
+        return false;
+    };
+    let mounts = global::<Placements>().with_untracked(|placements| {
+        placements
+            .mounts
+            .borrow()
+            .values()
+            .cloned()
+            .collect::<Vec<_>>()
+    });
+    mounts.iter().any(|mount| {
+        active(&mount.parent, &mount.scope)
+            && page_extension(&mount.parent, &mount.scope)
+                .ok()
+                .and_then(|parent| {
+                    contribution_scope(&parent, &mount.scope, &mount.kind, mount.selection)
+                })
+                .is_some_and(|(slot, current)| {
+                    current == *scope && owner.manifest().slots.contains(&slot)
+                })
+    })
+}
+
 pub(crate) fn active(id: &str, scope: &Scope) -> bool {
     match scope {
         Scope::Tab { tab } => providers::active(*tab, id),
+        Scope::Settings => {
+            matches!(nav::open().last(), Some(Route::ExtensionDetail(current)) if current == id)
+        }
         Scope::Page => {
             matches!(nav::open().last(), Some(Route::ExtensionPage(current)) if current == id)
         }
@@ -241,7 +315,11 @@ pub(crate) fn active(id: &str, scope: &Scope) -> bool {
             matches!(nav::open().last(), Some(Route::ExtensionFeature { extension, route: current, params: current_params }) if extension == id && current == route && current_params == params)
                 && nav::extension_feature_available(id, route, params)
         }
-        _ => false,
+        _ => {
+            crate::ui::extension_surfaces::contextual_scope()
+                .is_some_and(|(_, current)| current == *scope)
+                || active_placement(id, scope)
+        }
     }
 }
 
@@ -275,9 +353,6 @@ async fn query_data(id: &str, scope: Scope, query: Query) -> Result<Value, Strin
         inputs = ext_inputs::build(manifest, &extension.granted, scope.clone());
     }
     query.check_context(manifest, &extension.granted, &inputs)?;
-    if matches!(query, Query::ServiceCall { .. }) {
-        return Err("extension services need a native provider".into());
-    }
     if super::pairs::snapshot(manifest, &scope).is_none() {
         return Err("extension dependencies are unavailable".into());
     }
@@ -286,7 +361,34 @@ async fn query_data(id: &str, scope: Scope, query: Query) -> Result<Value, Strin
     } else {
         None
     };
-    let result = effects::native_query(&query, manifest, &inputs, private.as_ref()).await?;
+    let result = if let Query::ServiceCall {
+        provider,
+        service,
+        version,
+        input,
+    } = query
+    {
+        let providers = super::services::snapshot(manifest)?;
+        let granted = super::pairs::decisions(manifest)
+            .into_iter()
+            .filter_map(|(dep, allowed)| allowed.then_some(dep.provider))
+            .collect::<Vec<_>>();
+        super::services::run(
+            navi_extensions::ServiceCall {
+                provider,
+                service,
+                version,
+                input,
+            },
+            manifest,
+            &scope,
+            &providers,
+            &granted,
+        )
+        .await?
+    } else {
+        effects::native_query(&query, manifest, &inputs, private.as_ref()).await?
+    };
     // Only the page declaration/grant generation is relevant across a native
     // await. Data updates are observed by the caller's own query accessor.
     if super::revision(id) != revision || visual_extension(id, &scope).is_err() {
@@ -325,6 +427,7 @@ fn observe_data(extension: &Extension) {
         finance::checks_snapshot();
         finance::purposes_snapshot();
         market::price_provenance_revision();
+        market::rate_requests_snapshot();
         effects::portfolio_quote_refresh();
         valuation::revision();
         history::revision();
@@ -452,6 +555,38 @@ impl NativePages {
         Ok(())
     }
 
+    /// Registers the live provider placement until the TSX owner disposes it.
+    pub fn mount_contribution(
+        parent: String,
+        scope: Value,
+        kind: String,
+        selection: Option<Value>,
+        _cx: &mut ModuleCx,
+    ) -> Result<u64, String> {
+        let scope: Scope = parse(scope)?;
+        let selection = selection.map(parse::<ReviewSelection>).transpose()?;
+        page_extension(&parent, &scope)?;
+        let placements = global::<Placements>().get_untracked();
+        let ticket = placements.next.get() + 1;
+        placements.next.set(ticket);
+        placements.mounts.borrow_mut().insert(
+            ticket,
+            Placement {
+                parent,
+                scope,
+                kind,
+                selection,
+            },
+        );
+        Ok(ticket)
+    }
+
+    /// Ends a native contribution placement, including its action eligibility.
+    pub fn unmount_contribution(ticket: u64, _cx: &mut ModuleCx) {
+        global::<Placements>()
+            .with_untracked(|placements| placements.mounts.borrow_mut().remove(&ticket));
+    }
+
     /// Installed native contributors for one provider-owned placement. Each
     /// child has its own identity, grants and exact domain scope.
     pub fn contributions(
@@ -474,8 +609,6 @@ impl NativePages {
                 .iter()
                 .filter(|owner| {
                     owner.enabled
-                        && owner.ready
-                        && owner.is_native_module()
                         && owner.manifest().slots.contains(&slot)
                         && super::pairs::snapshot(owner.manifest(), &child_scope).is_some()
                 })
@@ -483,6 +616,90 @@ impl NativePages {
                 .collect::<Vec<_>>();
             json!({"active":active(&parent,&scope) && !crate::pages::record_actions::overlay_open(), "scope":child_scope, "modules":modules})
         }))
+    }
+
+    /// Native contribution mounts in host-owned record or detail sheets.
+    pub fn contextual_contributions(_cx: &mut ModuleCx) -> Memo<Value> {
+        computed(|| {
+            let Some((slot, scope)) = crate::ui::extension_surfaces::contextual_scope() else {
+                return Value::Null;
+            };
+            let modules = super::installed()
+                .iter()
+                .filter(|owner| {
+                    owner.enabled
+                        && owner.manifest().slots.contains(&slot)
+                        && super::pairs::snapshot(owner.manifest(), &scope).is_some()
+                })
+                .map(module_ref)
+                .collect::<Vec<_>>();
+            json!({"scope":scope,"modules":modules})
+        })
+    }
+
+    /// The installed extension's reactive declared data and preferences.
+    pub fn data(
+        extension: String,
+        scope: Value,
+        _cx: &mut ModuleCx,
+    ) -> Result<Memo<Value>, String> {
+        let scope: Scope = parse(scope)?;
+        visual_extension(&extension, &scope)?;
+        Ok(computed(move || {
+            match visual_extension(&extension, &scope).and_then(|owner| {
+                observations(&owner, scope.clone()).map(|data| data_value(&owner, &data))
+            }) {
+                Ok(data) => json!({"data":data}),
+                Err(error) => json!({"error":error}),
+            }
+        }))
+    }
+
+    /// Changes one owner preference, rejecting edits rendered from stale data.
+    pub fn set_preference(
+        extension: String,
+        scope: Value,
+        key: String,
+        value: Value,
+        expected: Value,
+        _cx: &mut ModuleCx,
+    ) -> Result<(), String> {
+        let scope: Scope = parse(scope)?;
+        let owner = visual_extension(&extension, &scope)?;
+        if !active(&extension, &scope) || crate::pages::record_actions::overlay_open() {
+            return Err("extension preference is not on the active page".into());
+        }
+        if key.is_empty() || key.len() > 180 || key.chars().any(char::is_control) {
+            return Err("invalid preference key".into());
+        }
+        let mut storage = super::storage(&extension)?;
+        if storage.get(&key).unwrap_or(&Value::Null) != &expected {
+            super::activity_changed();
+            return Err("This extension setting has changed".into());
+        }
+        storage.insert(key, value);
+        if serde_json::to_vec(&storage)
+            .map_err(|error| error.to_string())?
+            .len()
+            > navi_extensions::MAX_STORAGE
+        {
+            return Err("extension storage limit exceeded".into());
+        }
+        let body = serde_json::to_string(&storage).map_err(|error| error.to_string())?;
+        super::with_db(|connection| {
+            let tx = connection.unchecked_transaction()?;
+            tx.execute("INSERT INTO ext_storage VALUES(?1,?2) ON CONFLICT(ext) DO UPDATE SET body=excluded.body",rusqlite::params![extension,body])?;
+            super::append_audit(&tx, &extension, "control-changed")?;
+            tx.commit()
+        })?;
+        super::publications::storage_changed(&extension);
+        drop(owner);
+        Ok(())
+    }
+
+    /// Opens an installed extension's native root page.
+    pub fn open_extension(extension: String, _cx: &mut ModuleCx) -> Result<(), String> {
+        nav::open_extension_root(&extension)
     }
 
     /// Reactive, declared, owner-namespaced event observations. This is the
@@ -508,6 +725,33 @@ impl NativePages {
         }))
     }
 
+    /// Request an owner-reviewed structured model result.
+    pub async fn request_model(
+        extension: String,
+        scope: Value,
+        task: String,
+        input: Value,
+    ) -> Result<Value, String> {
+        super::native_tasks::model(extension, parse(scope)?, task, input).await
+    }
+    /// Request an owner-selected bounded text file.
+    pub async fn request_file(
+        extension: String,
+        scope: Value,
+        task: String,
+    ) -> Result<Value, String> {
+        super::native_tasks::file(extension, parse(scope)?, task).await
+    }
+    /// Request an owner-reviewed public source search.
+    pub async fn request_source(
+        extension: String,
+        scope: Value,
+        task: String,
+        input: Value,
+    ) -> Result<Value, String> {
+        super::native_tasks::source(extension, parse(scope)?, task, input).await
+    }
+
     /// A native read-only domain request. Returns the declared query result.
     pub async fn query(extension: String, scope: Value, query: Value) -> Result<Value, String> {
         query_data(&extension, parse(scope)?, parse(query)?).await
@@ -523,7 +767,7 @@ impl NativePages {
     ) -> Result<(), String> {
         let scope: Scope = parse(scope)?;
         let command: Command = parse(command)?;
-        let owner = page_extension(&extension, &scope)?;
+        let owner = visual_extension(&extension, &scope)?;
         if !active(&extension, &scope) || crate::pages::record_actions::overlay_open() {
             return Err("extension page is no longer the active page".into());
         }
@@ -537,10 +781,16 @@ impl NativePages {
         let revision = super::revision(&extension);
         let guard_id = extension.clone();
         let guard_scope = scope.clone();
-        effects::command(&extension, &command, private.as_ref(), &scope, move || {
-            super::revision(&guard_id) == revision && active(&guard_id, &guard_scope)
-        })?;
-        super::audit(&extension, "action-ran");
+        let outcome =
+            effects::command(&extension, &command, private.as_ref(), &scope, move || {
+                super::revision(&guard_id) == revision && active(&guard_id, &guard_scope)
+            })?;
+        match outcome {
+            effects::CommandOutcome::Native => super::audit(&extension, "action-ran"),
+            effects::CommandOutcome::PrivateChanged => {
+                super::publications::storage_changed(&extension)
+            }
+        }
         Ok(())
     }
 
@@ -598,6 +848,7 @@ impl NativePages {
                 },
                 "feature": feature,
                 "features": features,
+                "settings": routes.last().and_then(|route| match route { Route::ExtensionDetail(id) => super::get(id).filter(|owner|owner.enabled&&owner.manifest().slots.contains(&Slot::Settings)).map(|owner|module_ref(&owner)), _=>None }),
             })
         })
     }
@@ -628,11 +879,6 @@ mod tests {
         finance::load().unwrap();
         let installed = crate::data::extensions::stored().unwrap();
         crate::data::extensions::registry().set(crate::data::extensions::Registry(installed));
-        crate::data::extensions::registry().update(|registry| {
-            for owner in &mut registry.0 {
-                owner.ready = true;
-            }
-        });
         // A placement is resolved against the provider's declared semantic
         // route and grant, not the contributor's own guessed object identity.
         let assets_owner = super::super::get("asset-overview").unwrap();

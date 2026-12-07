@@ -1,0 +1,343 @@
+//! Reactive native publications. Only typed facts and suggestions are cached;
+//! UI state and component lifecycle belong to NSH.
+use super::{
+    Activity, Extension, activity_changed, append_audit, clock, get, installed, native_pages,
+    revision, tasks, with_db,
+};
+use crate::domain::meal::Day;
+use navi_extensions::{Fact, Inputs, Permission, Scope, SharedInput, Slot, Suggestion};
+use nsh_core::prelude::*;
+use std::collections::HashSet;
+
+#[derive(Clone, PartialEq)]
+struct Publication {
+    owner: String,
+    owner_snapshot: Extension,
+    slot: Slot,
+    scope: Scope,
+    revision: (u64, u64),
+    inputs: Inputs,
+    pending: bool,
+    failed: bool,
+    facts: Vec<Fact>,
+    suggestions: Vec<Suggestion>,
+}
+#[derive(Clone, Default, PartialEq)]
+struct Publications(Vec<Publication>);
+fn cache() -> Signal<Publications> {
+    global::<Publications>()
+}
+fn key_matches(
+    entry: &Publication,
+    owner: &Extension,
+    slot: Slot,
+    scope: &Scope,
+    inputs: &Inputs,
+) -> bool {
+    entry.owner == owner.manifest().id
+        && &entry.owner_snapshot == owner
+        && entry.slot == slot
+        && &entry.scope == scope
+        && entry.revision == revision(&entry.owner)
+        && &entry.inputs == inputs
+}
+fn permitted(owner: &Extension, slot: Slot) -> bool {
+    owner.enabled
+        && owner.manifest().slots.contains(&slot)
+        && match slot {
+            Slot::TodayCards | Slot::ReviewSections => {
+                owner.granted.contains(&Permission::PublishFacts)
+            }
+            Slot::TodaySuggestions => true,
+            _ => false,
+        }
+}
+pub(super) fn clear(id: &str) {
+    cache().update(|c| c.0.retain(|p| p.owner != id));
+}
+pub(super) fn forget_inputs(id: &str) {
+    clear(id);
+}
+pub(super) fn reset() {
+    cache().set(Publications::default());
+}
+pub fn storage_changed(id: &str) {
+    clear(id);
+    activity_changed();
+}
+
+pub fn request_slot(slot: Slot, scope: Scope, only: Option<&str>) {
+    if !native_pages::handlers_ready()
+        || !matches!(
+            slot,
+            Slot::TodayCards | Slot::ReviewSections | Slot::TodaySuggestions
+        )
+    {
+        return;
+    }
+    for owner in installed()
+        .into_iter()
+        .filter(|owner| permitted(owner, slot) && only.is_none_or(|id| owner.manifest().id == id))
+    {
+        let Ok(inputs) = native_pages::observations(&owner, scope.clone()) else {
+            continue;
+        };
+        if cache().with(|c| {
+            c.0.iter()
+                .any(|entry| key_matches(entry, &owner, slot, &scope, &inputs))
+        }) {
+            continue;
+        }
+        let id = owner.manifest().id.clone();
+        let entry = Publication {
+            owner: id.clone(),
+            owner_snapshot: owner.clone(),
+            slot,
+            scope: scope.clone(),
+            revision: revision(&id),
+            inputs: inputs.clone(),
+            pending: true,
+            failed: false,
+            facts: vec![],
+            suggestions: vec![],
+        };
+        cache().update(|c| {
+            c.0.retain(|p| p.owner != id || p.slot != slot);
+            c.0.push(entry.clone());
+        });
+        tasks::spawn_app(async move {
+            let handler = if slot == Slot::TodaySuggestions {
+                "readSuggestions"
+            } else {
+                "readFacts"
+            };
+            let output = native_pages::call_handler(
+                &owner,
+                handler,
+                native_pages::data_value(&owner, &inputs),
+            )
+            .await;
+            let current = get(&id)
+                .filter(|current| {
+                    permitted(current, slot)
+                        && current == &entry.owner_snapshot
+                        && revision(&id) == entry.revision
+                })
+                .and_then(|current| native_pages::observations(&current, entry.scope.clone()).ok());
+            if current.as_ref() != Some(&inputs) {
+                return;
+            }
+            let mut settled = entry.clone();
+            settled.pending = false;
+            let checked = output.and_then(|value| {
+                if slot == Slot::TodaySuggestions {
+                    let items: Vec<Suggestion> =
+                        serde_json::from_value(value).map_err(|error| error.to_string())?;
+                    if !valid_suggestions(&items) {
+                        return Err("invalid suggestion publication".into());
+                    }
+                    settled.suggestions = items;
+                } else {
+                    let items: Vec<Fact> =
+                        serde_json::from_value(value).map_err(|error| error.to_string())?;
+                    if !valid_facts(&owner, &items) {
+                        return Err("invalid fact publication".into());
+                    }
+                    settled.facts = items;
+                }
+                Ok(())
+            });
+            if let Err(error) = checked {
+                settled.failed = true;
+                log::warn!("extension {id} {handler}: {error}");
+            }
+            cache().update(|c| {
+                if let Some(p) = c.0.iter_mut().find(|p| **p == entry) {
+                    *p = settled;
+                }
+            });
+        });
+    }
+}
+fn valid_facts(owner: &Extension, facts: &[Fact]) -> bool {
+    facts.len() <= 64
+        && facts.iter().enumerate().all(|(i, f)| {
+            !f.id.is_empty()
+                && f.id.len() <= 40
+                && f.id
+                    .bytes()
+                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+                && !f.label.trim().is_empty()
+                && f.label.chars().count() <= 80
+                && f.value.unsigned_abs() <= 9_007_199_254_740_991
+                && !facts[..i].iter().any(|prev| prev.id == f.id)
+                && ((owner.manifest().record_kinds.is_empty()
+                    && !owner.manifest().owner_defined_kinds)
+                    || !f.id.starts_with("event-"))
+        })
+}
+fn valid_suggestions(items: &[Suggestion]) -> bool {
+    items.len() <= 12
+        && items.iter().enumerate().all(|(i, s)| {
+            !s.key.is_empty()
+                && s.key.len() <= 120
+                && !s.key.chars().any(char::is_control)
+                && !s.title.trim().is_empty()
+                && s.title.chars().count() <= 160
+                && s.subtitle.chars().count() <= 160
+                && !items[..i].iter().any(|old| old.key == s.key)
+        })
+}
+fn available(p: &Publication) -> Option<Extension> {
+    let owner = get(&p.owner).filter(|owner| {
+        permitted(owner, p.slot) && owner == &p.owner_snapshot && revision(&p.owner) == p.revision
+    })?;
+    let mut current =
+        crate::data::ext_inputs::build(owner.manifest(), &owner.granted, p.scope.clone());
+    current.storage = super::storage(&p.owner).ok()?;
+    current.shared = p.inputs.shared.clone();
+    if let Some(rows) = current.transactions.as_mut() {
+        rows.retain(|row| row.minor.unsigned_abs() <= 9_007_199_254_740_991);
+    }
+    (current == p.inputs).then_some(owner)
+}
+pub(super) fn published_facts_checked(
+    id: &str,
+    scope: &Scope,
+    expected: &[SharedInput],
+) -> Option<Vec<Fact>> {
+    cache().with(|c| {
+        c.0.iter()
+            .find(|p| {
+                p.owner == id
+                    && &p.scope == scope
+                    && p.slot != Slot::TodaySuggestions
+                    && !p.pending
+                    && !p.failed
+                    && p.inputs.shared == expected
+                    && available(p).is_some()
+            })
+            .map(|p| p.facts.clone())
+    })
+}
+pub(super) fn published_facts(id: &str, scope: &Scope, expected: &[SharedInput]) -> Vec<Fact> {
+    published_facts_checked(id, scope, expected).unwrap_or_default()
+}
+fn facts_for(scope: Option<&Scope>) -> Vec<(String, String, Fact)> {
+    let mut out = Vec::new();
+    cache().with(|c| {
+        for slot in [Slot::TodayCards, Slot::ReviewSections] {
+            for entry in c.0.iter().filter(|p| {
+                p.slot == slot
+                    && !p.pending
+                    && !p.failed
+                    && (slot == Slot::TodayCards || scope.is_none_or(|s| s == &p.scope))
+            }) {
+                if let Some(owner) = available(entry) {
+                    for f in &entry.facts {
+                        out.retain(|(id, _, old): &(String, String, Fact)| {
+                            id != &entry.owner || old.id != f.id
+                        });
+                        out.push((
+                            entry.owner.clone(),
+                            owner.manifest().name.clone(),
+                            f.clone(),
+                        ));
+                    }
+                }
+            }
+        }
+    });
+    out
+}
+pub fn facts() -> Vec<(String, String, Fact)> {
+    facts_for(None)
+}
+pub fn facts_for_period(from: Day, to: Day) -> Vec<(String, String, Fact)> {
+    let scope = Scope::Review {
+        from: from.to_string(),
+        to: to.to_string(),
+    };
+    request_slot(Slot::ReviewSections, scope.clone(), None);
+    facts_for(Some(&scope))
+}
+#[derive(Clone, PartialEq)]
+pub(crate) struct ReadingFactState {
+    owner: String,
+    revision: (u64, u64),
+    scope: Scope,
+    pending: bool,
+    facts: Vec<Fact>,
+}
+pub(crate) fn reading_fact_state() -> Vec<ReadingFactState> {
+    cache().with(|c| {
+        c.0.iter()
+            .filter(|p| p.slot != Slot::TodaySuggestions)
+            .map(|p| ReadingFactState {
+                owner: p.owner.clone(),
+                revision: p.revision,
+                scope: p.scope.clone(),
+                pending: p.pending,
+                facts: p.facts.clone(),
+            })
+            .collect()
+    })
+}
+pub fn review_pending(from: Day, to: Day) -> bool {
+    let scope = Scope::Review {
+        from: from.to_string(),
+        to: to.to_string(),
+    };
+    request_slot(Slot::TodayCards, Scope::Today, None);
+    request_slot(Slot::ReviewSections, scope.clone(), None);
+    cache().with(|c| {
+        c.0.iter().any(|p| {
+            p.pending
+                && p.slot != Slot::TodaySuggestions
+                && (p.scope == Scope::Today || p.scope == scope)
+                && available(p).is_some()
+        })
+    })
+}
+pub fn suggestions() -> Vec<(String, String, Suggestion)> {
+    global::<Activity>().with(|_| ());
+    let Ok(dismissed) = with_db(|c| {
+        let mut q = c.prepare("SELECT ext,key FROM ext_dismissals")?;
+        q.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?
+            .collect::<rusqlite::Result<HashSet<_>>>()
+    }) else {
+        return vec![];
+    };
+    cache().with(|c| {
+        c.0.iter()
+            .filter(|p| p.slot == Slot::TodaySuggestions && !p.pending && !p.failed)
+            .filter_map(|p| available(p).map(|owner| (p, owner)))
+            .flat_map(|(p, owner)| {
+                p.suggestions
+                    .iter()
+                    .filter(|s| !dismissed.contains(&(p.owner.clone(), s.key.clone())))
+                    .map(move |s| (p.owner.clone(), owner.manifest().name.clone(), s.clone()))
+            })
+            .collect()
+    })
+}
+pub fn dismiss_suggestion(id: &str, key: &str) -> Result<(), String> {
+    if !untracked(suggestions)
+        .iter()
+        .any(|(owner, _, item)| owner == id && item.key == key)
+    {
+        return Err("Suggestion is no longer available".into());
+    }
+    with_db(|c| {
+        let tx = c.unchecked_transaction()?;
+        tx.execute(
+            "INSERT OR IGNORE INTO ext_dismissals VALUES(?1,?2,?3)",
+            rusqlite::params![id, key, clock::now_ms()],
+        )?;
+        tx.execute("DELETE FROM ext_dismissals WHERE ext=?1 AND rowid NOT IN (SELECT rowid FROM ext_dismissals WHERE ext=?1 ORDER BY rowid DESC LIMIT 128)",[id])?;
+        append_audit(&tx, id, "suggestion-dismissed")?;
+        tx.commit()
+    })?;
+    activity_changed();
+    Ok(())
+}

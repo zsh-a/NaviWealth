@@ -36,7 +36,7 @@ fn native(registry: &mut Registry) {
     registry
         .assets(assets!())
         .register::<App>()
-        .register::<ui::ext_view::NativeContribution>()
+        .register::<ui::extension_surfaces::NativeContribution>()
         .module::<scale::Scale>()
         .module::<updates::Updates>()
         .setup(data::extensions::native_pages::register_module_source)
@@ -80,6 +80,10 @@ pub struct AppProps {
     pub assets_page: Prop<Option<Slot>>,
     /// Native TSX content for the review tab.
     pub review_page: Prop<Option<Slot>>,
+    /// Native extension settings component.
+    pub extension_settings: Prop<Option<Slot>>,
+    /// Native scoped component in a host detail sheet.
+    pub extension_contextual: Prop<Option<Slot>>,
     /// Retained native TSX content for extension navigation frame 1.
     pub extension_page_first: Prop<Option<Slot>>,
     /// Retained native TSX content for extension navigation frame 2.
@@ -118,6 +122,8 @@ fn app_content(props: AppProps, cx: Scope<AppEvent>) -> impl IntoElement {
         records: props.records_page.get(),
         assets: props.assets_page.get(),
         review: props.review_page.get(),
+        settings: props.extension_settings.get(),
+        contextual: props.extension_contextual.get(),
         features: [
             props.extension_page_first.get(),
             props.extension_page_second.get(),

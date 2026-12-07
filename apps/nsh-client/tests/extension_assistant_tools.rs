@@ -1,4 +1,4 @@
-//! The real model loop receives only checked, explicitly granted extension
+//! The real model loop receives only installed, explicitly granted native extension
 //! tools. Revocation changes the next registration and rejects a stale call.
 #![cfg(feature = "extensions")]
 mod common;
@@ -152,6 +152,7 @@ fn caffeine_is_opt_in_and_returns_exact_owner_parameters_on_today_only() -> Resu
     app.press_ready(format!("text:{PAIR}").as_str())?;
     app.wait_for("id:extension-control-mgPerCup >> text:95 mg")?;
     app.press_ready("label:Increase 每杯咖啡因")?;
+    app.wait_for("id:extension-control-mgPerCup >> text:100 mg")?;
     app.press_ready("label:Increase 每日个人上限")?;
     app.wait_for("id:extension-control-limitMg >> text:275 mg")?;
     leave_detail(&mut app)?;
@@ -280,9 +281,22 @@ fn published_fact_tool_reads_today_publications_not_the_selected_review_period()
     let mut entries = model.account();
     entries.extend(pasta_today());
     let (mut app, _) = start_in(Some(dir.path()), entries, None);
-    let package = json!({"format":1,"manifest":{"id":"scope-facts","name":"Scope fact fixture","version":"1.0.0","api":"2","slots":["today-cards","review-sections"],"permissions":["publish-facts","assistant-tools"],"tools":[{"id":"summary","label":"Summary","description":"Fixture summary"}]},
-        "script":"function handle({type,slot,api,id}) { function today(){return {views:[{slot:'today-cards',view:{type:'text',text:'Today publication'}}],facts:[{id:'total',label:'Today fixture',value:10,unit:'count'}]};} function review(){return {views:[{slot:'review-sections',view:{type:'text',text:'Review publication'}}],facts:[{id:'total',label:'Review fixture',value:999,unit:'count'}]};} function assistantTool(api,id){return {text:'Synthetic fixture',facts:[]};} return type==='assistant-tool' ? assistantTool(api,id) : slot==='today-cards' ? today() : review(); }",
-        "contracts":[{"id":"tool-1","type":"tool","case":{"tool_id":"summary","inputs":{"today":"2026-12-05","scope":{"type":"today"},"storage":{}},"expected":{"text":"Synthetic fixture","facts":[]}}}]});
+    let package = json!({"format":2,"manifest":{"id":"scope-facts","name":"Scope fact fixture","version":"1.0.0","api":"2","slots":["today-cards","review-sections"],"permissions":["publish-facts","assistant-tools"],"tools":[{"id":"summary","label":"Summary","description":"Fixture summary"}]},
+        "script":r#"import { element,append,text } from "nsh:rt";
+export function Contribution({scope}) {
+    const label=element("text");
+    append(label,text(scope.type==="today" ? "Today publication" : "Review publication"));
+    return label;
+}
+export function readFacts(data) {
+    return data.scope.type==="today"
+        ? [{id:"total",label:"Today fixture",value:10,unit:"count"}]
+        : [{id:"total",label:"Review fixture",value:999,unit:"count"}];
+}
+export function assistantTool({id,data}) {
+    return {text:"Synthetic fixture",facts:[]};
+}"#,
+        "contracts":[]});
     install(
         &mut app,
         package.to_string().as_bytes(),
@@ -325,7 +339,7 @@ fn published_fact_tool_reads_today_publications_not_the_selected_review_period()
         .unwrap()
         .iter()
         .find(|p| p["extension_id"] == "scope-facts")
-        .unwrap();
+        .unwrap_or_else(|| panic!("provider unavailable: {raw}"));
     assert_eq!(own["facts"][0]["value"], 10);
     assert_eq!(own["facts"][0]["label"], "Today fixture");
     assert!(!raw.contains("Review fixture"));
@@ -333,27 +347,31 @@ fn published_fact_tool_reads_today_publications_not_the_selected_review_period()
 }
 
 #[test]
-fn ai_authored_tool_preview_is_inert_until_review_and_separate_grant() -> Result<(), String> {
+fn ai_authored_native_tool_is_inert_until_install_and_separate_grant() -> Result<(), String> {
     let package = json!({
-        "format":1,
+        "format":2,
         "manifest":{"id":"fixture-tool","name":"Fixture tool","version":"1.0.0","api":"2","slots":[],
-            "permissions":["assistant-tools"],"tools":[{"id":"summary","label":"Sample summary","description":"Read the synthetic fixture value"}]},
-        "script":"function handle({api,id}){return {text:'Synthetic sample only',facts:[{id:'fixture',label:'Fixture value',value:42,unit:'count'}]};}",
-        "contracts":[{"id":"tool-1","type":"tool","case":{"tool_id":"summary","inputs":{"today":"2026-12-05","scope":{"type":"today"},"storage":{}},"expected":{"text":"Synthetic sample only","facts":[{"id":"fixture","label":"Fixture value","value":42,"unit":"count"}]}}}]});
+            "permissions":["assistant-tools"],"tools":[{"id":"summary","label":"Fixture summary","description":"Read the synthetic fixture value"}]},
+        "script":r#"export function assistantTool({id,data}) {
+    return {text:"Synthetic fixture value",facts:[{id:"fixture",label:"Fixture value",value:42,unit:"count"}]};
+}"#,
+        "contracts":[]});
     let model = Provider::new(vec![
         Reply::Tool(
             "create-tool",
             "propose_extension",
-            json!({"summary":"A read-only tool on sample data.","package_json":package.to_string()}),
+            json!({"summary":"A read-only tool returning a fixed fixture value.","package_json":package.to_string()}),
         ),
         Reply::Text("The tool is not granted."),
+        Reply::Tool("call-granted-tool", "ext_fixture-tool_summary", json!({})),
+        Reply::Text("The fixture value is available."),
     ]);
     let dir = tempfile::tempdir().unwrap();
     let (mut app, _) = start_in(Some(dir.path()), model.account(), None);
     app.press_ready("label:Conversation")?;
     send(&mut app, "Create a sample read-only assistant tool")?;
-    app.wait_for("text:Assistant tool sample")?;
-    app.wait_for("text:Fixture value · 42")?;
+    app.wait_for("text:Metadata checked · not executed")?;
+    assert!(!app.shows("text:Fixture value · 42"));
     app.wait_for("text:Read-only assistant tools")?;
     app.wait_for_gone("text:Stop", GONE)?;
     assert_eq!(model.requests().len(), 1);
@@ -370,9 +388,26 @@ fn ai_authored_tool_preview_is_inert_until_review_and_separate_grant() -> Result
     assert!(!db.query_row("SELECT granted FROM ext_grants WHERE ext='fixture-tool' AND permission='assistant-tools'",[],|r|r.get::<_,bool>(0)).unwrap());
     send(&mut app, "Call the fixture tool")?;
     app.wait_for("The tool is not granted.")?;
+    app.wait_for_gone("text:Stop", GONE)?;
     assert!(!advertised(
         &model.requests()[1],
         "ext_fixture-tool_summary"
     ));
+    app.press_ready("label:Back")?;
+    manager(&mut app)?;
+    app.press_ready("text:Fixture tool")?;
+    app.press_ready(&format!("text:{GRANT}"))?;
+    leave_detail(&mut app)?;
+    ask(
+        &mut app,
+        "Read the fixture value",
+        "The fixture value is available.",
+    )?;
+    let requests = model.requests();
+    assert!(advertised(&requests[2], "ext_fixture-tool_summary"));
+    let raw = result(&requests[3], "call-granted-tool");
+    let output: Value = serde_json::from_str(&raw).unwrap();
+    assert_eq!(output["text"], "Synthetic fixture value");
+    assert_eq!(output["facts"][0]["value"], 42);
     Ok(())
 }

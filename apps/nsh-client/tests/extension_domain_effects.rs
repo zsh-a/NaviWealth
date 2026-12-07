@@ -31,21 +31,32 @@ fn one_record_command_prepares_and_confirms_a_cross_domain_batch_with_provenance
     seed_accounts(dir.path(), &[("资产:Cash", Some(AccountPurpose::Bank))]);
     let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
     let (mut app, storage) = start_in(Some(dir.path()), Vec::new(), None);
-    let script = r#"function handle(request) {
-      const api = request.api;
-      if (!api.can('propose-records')) return {views:[{slot:request.slot,view:{type:'text',text:'Drafts need permission'}}]};
-      if (api.event?.type === 'action') {
-        const records = [
-          {kind:'money',day:api.today,money:{kind:'expense',currency:'CNY',amount:'35.05',account:null,category:'支出:餐饮',payee:'Lunch'}},
-          {kind:'meal', day:api.today, slot:'lunch', meal:{title:'Local lunch',foods:[{name:'Rice',grams:100,per_100g:{kcal:130,protein:2.7,carbs:28,fat:0.3}}]}},
-          {kind:'weight',day:api.today,weight_kg:68.4}
+    let script = r#"import {element,text,append,insert,component,prop,bindProp} from "nsh:rt";
+import {signal,effect} from "nsh";
+import {Button} from "nsh/base";
+import {NativePages} from "naviwealth/native";
+function label(value){const node=element("text");append(node,text(value));return node;}
+function button(title,onPress,accessibilityLabel=title){return component(Button,{onPress,accessibilityLabel,get children(){return label(title)}});}
+function view(render){const root=element("view");insert(root,render);return root;}
+function data(props){const source=signal(null);NativePages.data(props.extension,props.scope).then(value=>source.set(value));return ()=>source()?.().data;}
+export function Page(props){
+    const source=data(props),error=signal("");
+    async function prepare(invalid){
+        error.set("");
+        const day=source().today;
+        const records=[
+          {kind:"money",day,money:{kind:"expense",currency:"CNY",amount:invalid?"not a number":"35.05",account:null,category:"支出:餐饮",payee:"Lunch"}},
+          {kind:"meal",day,slot:"lunch",meal:{title:"Local lunch",foods:[{name:"Rice",grams:100,per_100g:{kcal:130,protein:2.7,carbs:28,fat:0.3}}]}},
+          {kind:"weight",day,weight_kg:68.4}
         ];
-        if (api.event.id === 'invalid') records[0].money.amount = 'not a number';
-        return {effect:{type:'command',command:{type:'propose-records',records}}};
-      }
-      return {views:[{slot:request.slot,view:{type:'button',label:'Prepare lunch batch',action:'prepare'}},{slot:request.slot,view:{type:'button',label:'Invalid batch',action:'invalid'}}]};
-    }"#;
-    let bytes=json!({"format":1,"manifest":{"id":"batch-proposer","name":"Batch proposer","version":"2.1","api":"2","slots":["extension-page"],"permissions":["propose-records"],"draft_kinds":["money","meal","weight"]},"script":script,"contracts":[]}).to_string();
+        try{await NativePages.command(props.extension,props.scope,{type:"propose-records",records});}
+        catch(e){error.set("Could not complete the extension action.");}
+    }
+    return view(()=>{const d=source();return !d?null:!d.permissions.includes("propose-records")?label("Drafts need permission"):[
+      button("Prepare lunch batch",()=>prepare(false)),button("Invalid batch",()=>prepare(true)),label(error())
+    ];});
+}"#;
+    let bytes=json!({"format":2,"manifest":{"id":"batch-proposer","name":"Batch proposer","version":"2.1","api":"2","slots":["extension-page"],"permissions":["propose-records"],"draft_kinds":["money","meal","weight"]},"script":script,"contracts":[]}).to_string();
     install(
         &mut app,
         "batch-proposer",
@@ -124,24 +135,38 @@ fn transient_state_is_staged_and_scoped_to_the_mounted_page() -> Result<(), Stri
     let dir = tempfile::tempdir().unwrap();
     let db = prepared_db(dir.path());
     let (mut app, storage) = start_in(Some(dir.path()), Vec::new(), None);
-    let script = r#"function handle(request) {
-      const a = request.api;
-      const state = a.state;
-      const count = state.count ?? 0;
-      if (a.event?.type === 'action') {
-        if (a.event.id === 'advance') return {state:{...state,count:count+1},effect:{type:'query',id:'next',query:{type:'portfolio',accounts:{offset:0,limit:8},holdings:{offset:0,limit:8},debts:{offset:0,limit:8}}}};
-        if (a.event.id === 'fail') return {state:{...state,count:99},effect:{type:'query',id:'bad',query:{type:'portfolio',accounts:{offset:0,limit:8},holdings:{offset:0,limit:8},debts:{offset:0,limit:8}}}};
-      }
-      if (a.event?.type === 'query-result' && a.event.id === 'bad') throw new Error('failed continuation');
-      return {views:[
-        {slot:request.slot,view:{type:'text',text:'Step '+count+' / '+(state.filter??'none')}},
-        {slot:request.slot,view:{type:'control',control:{binding:'state',key:'filter',label:'Local filter',value:state.filter??'',spec:{type:'text',max_chars:20,allow_empty:true}}}},
-        {slot:request.slot,view:{type:'control',control:{key:'preference',label:'Keep preference',value:a.storage.get('preference')??0,spec:{type:'stepper',min:0,max:3,step:1}}}},
-        {slot:request.slot,view:{type:'button',label:'Advance state',action:'advance'}},
-        {slot:request.slot,view:{type:'button',label:'Fail state',action:'fail'}}
-      ]};
-    }"#;
-    let bytes = json!({"format":1,"manifest":{"id":"state-probe","name":"State probe","version":"2.1","api":"2","slots":["extension-page"],"permissions":["read-portfolio"]},"script":script,"contracts":[]}).to_string();
+    let script = r#"import {element,text,append,insert,component,prop,bindProp} from "nsh:rt";
+import {signal,effect} from "nsh";
+import {Button} from "nsh/base";
+import {NativePages} from "naviwealth/native";
+function label(value){const node=element("text");append(node,text(value));return node;}
+function button(title,onPress,accessibilityLabel=title){return component(Button,{onPress,accessibilityLabel,get children(){return label(title)}});}
+function view(render){const root=element("view");insert(root,render);return root;}
+function data(props){const source=signal(null);NativePages.data(props.extension,props.scope).then(value=>source.set(value));return ()=>source()?.().data;}
+export function Page(props){
+    const source=data(props),count=signal(0),draft=signal(""),filter=signal(""),error=signal("");
+    const query={type:"portfolio",accounts:{offset:0,limit:8},holdings:{offset:0,limit:8},debts:{offset:0,limit:8}};
+    async function advance(fail){
+      error.set("");
+      try{await NativePages.query(props.extension,props.scope,query);if(fail)throw new Error("failed continuation");count.update(value=>value+1);}
+      catch(e){error.set("Could not complete the extension action.");}
+    }
+    const root=element("view");
+    insert(root,()=>label("Step "+count()+" / "+(filter()||"none")));
+    const input=element("input");
+    prop(input,"accessibilityLabel","Local filter");prop(input,"maxLength",20);prop(input,"style",{minHeight:44});
+    bindProp(input,"value",draft);prop(input,"onChange",({value})=>draft.set(value));
+    append(root,input);
+    insert(root,button("Save Local filter",()=>filter.set(draft())));
+    insert(root,()=>source()?button("Increase Keep preference",async()=>{
+      const previous=source().storage.preference??null;
+      await NativePages.setPreference(props.extension,props.scope,"preference",(previous??0)+1,previous);
+    }):null);
+    insert(root,button("Advance state",()=>advance(false)));
+    insert(root,button("Fail state",()=>advance(true)));
+    insert(root,()=>label(error()));return root;
+}"#;
+    let bytes = json!({"format":2,"manifest":{"id":"state-probe","name":"State probe","version":"2.1","api":"2","slots":["extension-page"],"permissions":["read-portfolio"]},"script":script,"contracts":[]}).to_string();
     install(&mut app, "state-probe", "State probe", bytes.as_bytes())?;
     app.press_ready("text:Read current portfolio (account balances and holdings)")?;
     app.press_ready("Open extension page")?;
@@ -156,7 +181,14 @@ fn transient_state_is_staged_and_scoped_to_the_mounted_page() -> Result<(), Stri
     app.press_ready("Save Local filter")?;
     app.wait_for("Step 1 / coffee")?;
     app.press_ready("label:Increase Keep preference")?;
-    app.wait_for("Step 1 / coffee")?;
+    app.wait_until("preference saved", GONE, |_| {
+        db.query_row(
+            "SELECT json_extract(body,'$.preference') FROM ext_storage WHERE ext='state-probe'",
+            [],
+            |row| row.get::<_, i64>(0),
+        )
+        .is_ok_and(|value| value == 1)
+    })?;
     let stored: String = db
         .query_row(
             "SELECT body FROM ext_storage WHERE ext='state-probe'",

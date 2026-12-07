@@ -5,12 +5,12 @@
 use std::rc::Rc;
 
 use navi_extensions::{
-    Dependency, ExtError, Manifest, Permission, PrivateDatabase, Scope, ServiceCall, ServiceSpec,
+    Dependency, Manifest, Permission, PrivateDatabase, Scope, ServiceCall, ServiceSpec,
 };
 use nsh_core::prelude::*;
 use serde_json::Value;
 
-use super::{Activity, Extension, audit, disable, get, host, private_data, revision};
+use super::{Activity, Extension, audit, get, native_pages, private_data, revision};
 
 /// Both sides declare the same complete service contract, including its
 /// source projection, rather than merely agreeing on an identifier.
@@ -36,7 +36,7 @@ pub(super) struct ProviderSnapshot {
 impl ProviderSnapshot {
     fn capture(dependency: &Dependency) -> Result<Self, String> {
         let provider = get(&dependency.provider)
-            .filter(|ext| ext.enabled && ext.ready && available(dependency, ext))
+            .filter(|ext| ext.enabled && available(dependency, ext))
             .ok_or("Service provider is unavailable")?;
         let manifest = provider.manifest();
         let database = if dependency.services.iter().any(|spec| spec.source.is_some()) {
@@ -61,7 +61,6 @@ impl ProviderSnapshot {
     fn same_provider(&self) -> bool {
         get(&self.id).is_some_and(|ext| {
             ext.enabled
-                && ext.ready
                 && revision(&self.id) == self.revision
                 && ext.granted == self.grants
                 && ext.manifest().version == self.version
@@ -113,56 +112,27 @@ pub(super) async fn run(
     }
     let database = expected.source.as_ref().and(provider.database.as_deref());
     let source = expected.source_projection(database, &call.input)?;
-    let reply = host()
-        .run_service(
-            &reader.id,
-            call.clone(),
-            scope.clone(),
-            source,
-            &provider.grants,
-            shared_grants,
-        )
-        .await;
-    let result = match reply {
-        Some(Ok(value)) => {
-            if provider.same_provider() {
-                audit(&provider.id, "service-ran");
-            }
-            value
-        }
-        Some(Err(ExtError::Disabled)) => {
-            // The provider owns service execution failures. Never disable a
-            // replacement package on the basis of an obsolete invocation.
-            if provider.same_provider() {
-                let _ = disable(&provider.id);
-                audit(&provider.id, "runtime-disabled");
-            }
-            return Err("Service provider is disabled".into());
-        }
-        Some(Err(error)) => {
-            // Reader/permission/contract rejection does not execute the
-            // provider; its audit records actual failed evaluations only.
-            if matches!(
-                &error,
-                ExtError::Timeout
-                    | ExtError::OutOfMemory
-                    | ExtError::StackOverflow
-                    | ExtError::Script(_)
-                    | ExtError::InvalidOutput(_)
-            ) && provider.same_provider()
-            {
-                audit(&provider.id, "service-failed");
-            }
-            return Err(error.to_string());
-        }
-        None => return Err("Extension host stopped".into()),
-    };
-    if result.provider != call.provider
-        || result.service != call.service
-        || result.version != call.version
-        || result.input != call.input
-    {
-        return Err("Service response does not match its request".into());
+    let owner = get(&provider.id).ok_or("Service provider unavailable")?;
+    let result = native_pages::call_handler(&owner,"callService",serde_json::json!({"id":call.service,"version":call.version,"input":call.input,"source":source})).await;
+    let result = result.and_then(|value| {
+        let value: serde_json::Map<String, Value> =
+            serde_json::from_value(value).map_err(|e| e.to_string())?;
+        expected.check_output(&value)?;
+        Ok(value)
+    });
+    if !provider.same_provider() {
+        return Err("Service provider changed".into());
     }
-    serde_json::to_value(result).map_err(|error| error.to_string())
+    match result {
+        Ok(value) => {
+            audit(&provider.id, "service-ran");
+            Ok(
+                serde_json::json!({"provider":call.provider,"service":call.service,"version":call.version,"input":call.input,"value":value}),
+            )
+        }
+        Err(error) => {
+            audit(&provider.id, "service-failed");
+            Err(error)
+        }
+    }
 }

@@ -103,38 +103,18 @@ impl SourceTask {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
-    use crate::{Effect, Interaction, Package, Permission, Scope, Slot};
+    use crate::{Package, Slot};
     use serde_json::json;
 
     pub(crate) fn package() -> Package {
         let source = json!({
-            "format":1,"manifest":{
+            "format":2,"manifest":{
                 "id":"source-test","name":"Source","version":"1","api":"2",
                 "slots":["extension-page"],"permissions":["source-tasks"],
                 "source_tasks":[{"id":"search","label":"Search","source":"public-search"}]
             },
-            "script":r#"
-                function handle({slot,api}) {
-                    const event=api.event;
-                    if (event?.type==='source-result') {
-                        if (event.value.query==='again') return {effect:{type:'source',id:'lookup',task:'search',input:{query:'Again'}}};
-                        if (event.value.query==='write') return {storage:{result:event.value}};
-                        return {views:[{slot,view:{type:'text',text:event.value.query+':'+Object.isFrozen(event.value)}}],
-                            state:{count:event.value.results.length}};
-                    }
-                    if (event?.type==='action'||api.state.automatic)
-                        return {effect:{type:'source',id:'lookup',task:'search',input:{query:'local history'}}};
-                    return {views:[{slot,view:{type:'button',label:'Search',action:'start'}}]};
-                }"#,
-            "contracts":[
-                {"id":"source-task-view-1","type":"view","case":{"slot":"extension-page","inputs":{"today":"2026-12-06","scope":{"type":"page"},"storage":{}},
-                    "event":{"type":"action","id":"start"},
-                    "expected":{"effect":{"type":"source","id":"lookup","task":"search","input":{"query":"local history"}}}}},
-                {"id":"source-task-view-2","type":"view","case":{"slot":"extension-page","inputs":{"today":"2026-12-06","scope":{"type":"page"},"storage":{}},
-                    "event":{"type":"source-result","id":"lookup","task":"search","value":{
-                    "query":"local history","results":[{"url":"https://example.com","title":"History","snippet":""}],"truncated":false}},
-                    "expected":{"views":[{"slot":"extension-page","view":{"type":"text","text":"local history:true"}}],"state":{"count":1}}}}
-            ]
+            "script":"export function Page() {}",
+            "contracts":[]
         });
         Package::parse(source.to_string().as_bytes()).unwrap()
     }
@@ -221,123 +201,7 @@ pub(crate) mod tests {
         pkg.manifest.source_tasks[0].label.clear();
         assert!(pkg.manifest.check().is_err());
         let mut pkg = package();
-        pkg.contracts.pop();
+        pkg.script.clear();
         assert!(pkg.encode().is_err());
-        let mut pkg = package();
-        if let Some(Interaction::SourceResult { value, .. }) = &mut pkg.view_case_mut(1).event {
-            value.query = "another valid query".into();
-        }
-        assert!(pkg.encode().is_err());
-        let mut pkg = package();
-        if let Some(Interaction::SourceResult { id, .. }) = &mut pkg.view_case_mut(1).event {
-            *id = "other".into();
-        }
-        assert!(pkg.encode().is_err());
-        let mut pkg = package();
-        pkg.resize_view_cases(16);
-        assert!(pkg.encode().is_ok());
-        pkg.push_view_case(pkg.view_case(0).clone());
-        assert!(pkg.encode().is_err());
-        let mut pkg = package();
-        let model = crate::model_task::tests::package();
-        let file = crate::file_task::tests::package();
-        pkg.manifest
-            .permissions
-            .extend([Permission::ModelTasks, Permission::FileTasks]);
-        pkg.manifest.model_tasks = model.manifest.model_tasks;
-        pkg.manifest.file_tasks = file.manifest.file_tasks;
-        pkg.contracts.extend(model.contracts);
-        pkg.contracts.extend(file.contracts);
-        pkg.resize_view_cases(32);
-        assert!(pkg.encode().is_ok());
-        pkg.push_view_case(pkg.view_case(0).clone());
-        assert!(pkg.encode().is_err());
-    }
-
-    #[test]
-    fn source_grant_scope_and_terminal_output_are_enforced() {
-        let pkg = package();
-        let manifest = &pkg.manifest;
-        let request = pkg.view_case(0);
-        let result = pkg.view_case(1);
-        let effect = request.expected.effect.as_ref().unwrap();
-        let event = result.event.as_ref().unwrap();
-        let grants = [Permission::SourceTasks];
-        assert!(
-            effect
-                .check_context(manifest, &grants, &request.inputs, request.event.as_ref())
-                .is_ok()
-        );
-        assert!(
-            effect
-                .check_context(manifest, &[], &request.inputs, request.event.as_ref())
-                .is_err()
-        );
-        assert!(
-            effect
-                .check_context(manifest, &grants, &request.inputs, None)
-                .is_err()
-        );
-        assert!(
-            effect
-                .check_context(manifest, &grants, &request.inputs, Some(event))
-                .is_err()
-        );
-        let mut inputs = request.inputs.clone();
-        inputs.scope = Scope::Account {
-            id: "account".into(),
-        };
-        assert!(
-            effect
-                .check_context(manifest, &grants, &inputs, request.event.as_ref())
-                .is_err()
-        );
-        assert!(
-            event
-                .check(manifest, &grants, &result.inputs, Slot::ExtensionPage)
-                .is_ok()
-        );
-        assert!(
-            event
-                .check(manifest, &[], &result.inputs, Slot::ExtensionPage)
-                .is_err()
-        );
-        assert!(
-            event
-                .check(manifest, &grants, &result.inputs, Slot::AccountDetails)
-                .is_err()
-        );
-        for output in [
-            json!({"storage":{}}),
-            json!({"state":{}}),
-            json!({"views":[{"slot":"extension-page","view":{"type":"text","text":"extra"}}]}),
-        ] {
-            let mut output = output.as_object().unwrap().clone();
-            output.insert("effect".into(), serde_json::to_value(effect).unwrap());
-            assert!(
-                crate::Outputs::parse(
-                    &json!(output).to_string(),
-                    manifest,
-                    &grants,
-                    Slot::ExtensionPage
-                )
-                .is_err()
-            );
-        }
-        let bad = Effect::Source {
-            id: "lookup".into(),
-            task: "unknown".into(),
-            input: input("abc"),
-        };
-        assert!(
-            bad.check_context(manifest, &grants, &request.inputs, request.event.as_ref())
-                .is_err()
-        );
-        let mut invalid = pkg.clone();
-        invalid.view_case_mut(1).expected.storage = Some(Default::default());
-        assert!(invalid.encode().is_err());
-        let mut invalid = pkg;
-        invalid.view_case_mut(1).expected.effect = Some(bad);
-        assert!(invalid.encode().is_err());
     }
 }

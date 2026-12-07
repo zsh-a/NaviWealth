@@ -1,6 +1,6 @@
 //! Foreground non-view extension contracts. Every return is inert typed data;
 //! only the owning app may confirm a private patch or use a statement hint.
-use crate::{ControlValue, Fact, ImportRow, Inputs, Txn, valid_extension_id};
+use crate::{Fact, ImportRow, Txn, valid_extension_id};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use std::collections::HashSet;
@@ -45,6 +45,24 @@ fn committed_rows(rows: &[Txn]) -> bool {
             .iter()
             .all(|row| txn(row, true) && ids.insert(row.id.as_ref().unwrap()))
 }
+/// Scalar value used by reviewed import preference patches.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum ControlValue {
+    Bool(bool),
+    Integer(i64),
+    Text(String),
+}
+impl ControlValue {
+    pub fn json(&self) -> serde_json::Value {
+        match self {
+            Self::Bool(value) => (*value).into(),
+            Self::Integer(value) => (*value).into(),
+            Self::Text(value) => value.clone().into(),
+        }
+    }
+}
+
 fn scalar(value: &ControlValue) -> bool {
     match value {
         ControlValue::Bool(_) => true,
@@ -198,12 +216,6 @@ impl StoredHookBatch {
         check_suggestions(&self.suggestions)
     }
 }
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct HookCase {
-    pub input: HookInput,
-    pub expected: HookOutput,
-}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -297,11 +309,4 @@ impl ToolOutput {
         }
         Ok(())
     }
-}
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct ToolCase {
-    pub tool_id: String,
-    pub inputs: Inputs,
-    pub expected: ToolOutput,
 }

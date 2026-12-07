@@ -1,19 +1,19 @@
-//! Local version review is sample-only; the owner commits a specific
+//! Local version review is metadata-only; the owner commits a specific
 //! candidate with explicit new permissions. Exercise the native entry points.
 #![cfg(feature = "extensions")]
 mod common;
 use common::*;
 
 fn v1() -> Value {
-    json!({"format":1,"manifest":{"id":"versioned","name":"Versioned","version":"1.0.0","api":"2",
+    json!({"format":2,"manifest":{"id":"versioned","name":"Versioned","version":"1.0.0","api":"2",
         "slots":["today-cards"],"permissions":["read-finance","publish-facts"]},
-        "script":"function handle() { return { views:[{slot:'today-cards',view:{type:'text',text:'Version one'}}], storage:{kept:7} }; }","contracts":[]})
+        "script":"import { element,append,text } from 'nsh:rt'; export function Contribution(){const label=element('text');append(label,text('Version one'));return label;}","contracts":[]})
 }
 fn v2() -> Value {
-    json!({"format":1,"manifest":{"id":"versioned","name":"Versioned","version":"2.0.0","api":"2",
+    json!({"format":2,"manifest":{"id":"versioned","name":"Versioned","version":"2.0.0","api":"2",
         "slots":["today-cards"],"permissions":["read-finance","write-events"],
         "record_kinds":[{"id":"marker","name":"Version marker","value":{"type":"occurrence"},"pinned":true}]},
-        "script":"function handle({api}) { return { views:[{slot:'today-cards',view:{type:'text',text:'Version two '+(api.storage.get('kept')||0)}}] }; }","contracts":[]})
+        "script":"import { element,insert } from 'nsh:rt'; import { signal } from 'nsh'; import { NativePages } from 'naviwealth/native'; export function Contribution({extension,scope}){const source=signal(null);NativePages.data(extension,scope).then(memo=>source.set(memo));const label=element('text');insert(label,()=>source() ? 'Version two '+(source()().data?.storage.kept??0) : 'Loading');return label;}","contracts":[]})
 }
 fn pick(app: &mut Headless, package: Value) {
     let body = package.to_string().into_bytes();
@@ -96,6 +96,11 @@ fn update_and_rollback_preserve_current_grants_data_and_revision_identity() -> R
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
     install_v1(&mut app)?;
     let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
+    db.execute(
+        "INSERT OR REPLACE INTO ext_storage VALUES('versioned','{\"kept\":7}')",
+        [],
+    )
+    .unwrap();
     assert_eq!(storage(&db), r#"{"kept":7}"#);
     detail(&mut app)?;
     app.press_ready("text:Read CNY transactions (recent days only)")?;
@@ -105,7 +110,7 @@ fn update_and_rollback_preserve_current_grants_data_and_revision_identity() -> R
     app.wait_for("text:Keep revoked")?;
     app.wait_for("text:Removed permissions")?;
     app.wait_for("text:New permissions")?;
-    app.wait_for("text:Version two 0")?; // sample snapshot, not kept storage
+    assert!(!app.shows("text:Version two 7")); // candidate code remains inert until update
     assert_eq!(version(&db, "versioned"), "1.0.0");
     assert_eq!(storage(&db), r#"{"kept":7}"#);
     assert!(archive(&db).is_empty());
@@ -168,17 +173,17 @@ fn update_and_rollback_preserve_current_grants_data_and_revision_identity() -> R
     app.press_ready("Update from file")?;
     app.wait_for("text:record kind conflicts with retained data")?;
     let mut legacy = v2();
+    legacy["format"] = json!(1);
     legacy["manifest"]["version"] = json!("3.0.0");
-    legacy["script"] = json!("function today() { return {}; }");
     pick(&mut app, legacy);
     app.press_ready("Update from file")?;
-    app.wait_for("text:extension contract check failed")?;
+    app.wait_for("text:unsupported NWX format 1")?;
     let mut broken = v2();
     broken["manifest"]["version"] = json!("3.0.0");
-    broken["script"] = json!("function handle() { throw new Error('sample failed'); }");
+    broken["script"] = json!("");
     pick(&mut app, broken);
     app.press_ready("Update from file")?;
-    app.wait_for("text:extension contract check failed")?;
+    app.wait_for("text:/compiled module is required/")?;
     pick(&mut app, v2());
     app.press_ready("Update from file")?;
     app.wait_for("text:This version is already active")?;
@@ -200,6 +205,11 @@ fn stale_or_failed_transaction_leaves_running_version_and_disabled_update_stays_
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
     install_v1(&mut app)?;
     let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
+    db.execute(
+        "INSERT OR REPLACE INTO ext_storage VALUES('versioned','{\"kept\":7}')",
+        [],
+    )
+    .unwrap();
     detail(&mut app)?;
     update_review(&mut app, v2())?;
     // A stale durable baseline must not overwrite a newer grant decision.
@@ -265,6 +275,7 @@ fn newer_bundled_events_requires_review_and_does_not_grant_health_implicitly() -
     assert_eq!(granted(&db, "events", "model-calls"), Some(false));
     let mut source =
         navi_extensions::Package::parse(navi_extensions::examples::GENERAL_EVENTS).unwrap();
+    let bundled_version = source.manifest.version.clone();
     let old = &mut source.manifest;
     old.version = "1.0.0".into();
     old.owner_defined_kinds = false;
@@ -292,7 +303,7 @@ fn newer_bundled_events_requires_review_and_does_not_grant_health_implicitly() -
     app.wait_for("text:Keep revoked")?;
     assert_eq!(version(&db, "events"), "1.0.0");
     app.press_ready("Apply update")?;
-    app.wait_for("text:v1.2.0 · Local package")?;
+    app.wait_for(&format!("text:v{bundled_version} · Local package"))?;
     assert_eq!(granted(&db, "events", "write-events"), Some(false));
     assert_eq!(granted(&db, "events", "read-health"), Some(false));
     assert_eq!(granted(&db, "events", "model-calls"), Some(false));
@@ -436,12 +447,12 @@ fn exact_service_pair_remains_dormant_across_incompatible_provider_revision() ->
     let contract = |version: &str| json!({"id":"count","version":version,"label":"Count","input":[],"output":[{"name":"count","type":"integer"}]});
     let package = |version: &str, count: i64| {
         json!({
-            "format":1,
+            "format":2,
             "manifest":{"id":"service-versioned","name":"Versioned service","version":version,"api":"2","slots":[],"permissions":["publish-services"],"services":[contract(version)]},
-            "script":format!("function handle() {{ return {{count:{count}}}; }}"),
-            "contracts":[{"id":"service-1","type":"service","case":{"id":"count","version":version,"input":{},"source":null,"expected":{"count":count}}}]})
+            "script":format!("export function callService() {{ return {{count:{count}}}; }}"),
+            "contracts":[]})
     };
-    let reader = json!({"format":1,"manifest":{"id":"service-reader","name":"Service reader","version":"1","api":"2","slots":["extension-page"],"dependencies":[{"provider":"service-versioned","services":[contract("1.0.0")]}]},"script":"function handle({slot,api}) { if(api.event?.type==='query-result') return {views:[{slot,view:{type:'text',text:'Service count '+api.event.value.value.count}}]}; return {effect:{type:'query',id:'count',query:{type:'service-call',provider:'service-versioned',service:'count',version:'1.0.0',input:{}}}}; }","contracts":[]});
+    let reader = json!({"format":2,"manifest":{"id":"service-reader","name":"Service reader","version":"1","api":"2","slots":["extension-page"],"dependencies":[{"provider":"service-versioned","services":[contract("1.0.0")]}]},"script":"import { element,insert } from 'nsh:rt'; import { signal } from 'nsh'; import { NativePages } from 'naviwealth/native'; export function Page({extension,scope}) {const label=element('text');const count=signal(null);NativePages.query(extension,scope,{type:'service-call',provider:'service-versioned',service:'count',version:'1.0.0',input:{}}).then(result=>count.set(result.value.count));insert(label,()=>count()===null?'Loading':'Service count '+count());return label;}","contracts":[]});
     const PUBLISH: &str = "text:/^Publish declared read-only services/";
     manager(&mut app)?;
     pick(&mut app, package("1.0.0", 1));
@@ -546,7 +557,7 @@ fn incompatible_builtin_requires_reviewed_replacement_and_fresh_grants() -> Resu
     .unwrap();
     assert_eq!(granted(&db, "subs", "read-finance"), Some(true));
     let dep = json!({"provider":"subs","facts":["total"]});
-    let reader = json!({"format":1,"manifest":{"id":"old-reader","name":"Reader","version":"1","api":"2","slots":["today-cards"],"dependencies":[dep.clone()]},"script":"function handle(){return {}}","contracts":[]});
+    let reader = json!({"format":2,"manifest":{"id":"old-reader","name":"Reader","version":"1","api":"2","slots":["today-cards"],"dependencies":[dep.clone()]},"script":"export function Contribution(){return null;}","contracts":[]});
     db.execute(
         "INSERT INTO ext_packages VALUES('old-reader',?1)",
         [reader.to_string()],

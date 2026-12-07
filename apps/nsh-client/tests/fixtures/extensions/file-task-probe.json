@@ -1,5 +1,5 @@
 {
-  "format": 1,
+  "format": 2,
   "manifest": {
     "id": "file-task-probe",
     "name": "File task probe",
@@ -23,88 +23,6 @@
       }
     ]
   },
-  "script": "function handle({slot,api}) {\n  const e=api.event;\n  const button={slot,view:{type:'button',label:'Pick test file',action:'pick-file'}};\n  if (!api.can('file-tasks')) return {};\n  if (e?.type==='action') return {effect:{type:'file',id:'request',task:'read'}};\n  if (e?.type==='file-result') return {views:[button,{slot,view:{type:'text',text:'Test file result'}},{slot,view:{type:'text',text:e.file.name}},{slot,view:{type:'text',text:e.file.text}}]};\n  return {views:[button]};\n}",
-  "contracts": [
-    {
-      "id": "request",
-      "type": "view",
-      "case": {
-        "slot": "extension-page",
-        "inputs": {
-          "today": "2026-12-05",
-          "scope": {
-            "type": "page"
-          },
-          "storage": {}
-        },
-        "event": {
-          "type": "action",
-          "id": "pick-file"
-        },
-        "expected": {
-          "effect": {
-            "type": "file",
-            "id": "request",
-            "task": "read"
-          }
-        }
-      }
-    },
-    {
-      "id": "result",
-      "type": "view",
-      "case": {
-        "slot": "extension-page",
-        "inputs": {
-          "today": "2026-12-05",
-          "scope": {
-            "type": "page"
-          },
-          "storage": {}
-        },
-        "event": {
-          "type": "file-result",
-          "id": "request",
-          "task": "read",
-          "file": {
-            "name": "sample.txt",
-            "text": "Sample"
-          }
-        },
-        "expected": {
-          "views": [
-            {
-              "slot": "extension-page",
-              "view": {
-                "type": "button",
-                "label": "Pick test file",
-                "action": "pick-file"
-              }
-            },
-            {
-              "slot": "extension-page",
-              "view": {
-                "type": "text",
-                "text": "Test file result"
-              }
-            },
-            {
-              "slot": "extension-page",
-              "view": {
-                "type": "text",
-                "text": "sample.txt"
-              }
-            },
-            {
-              "slot": "extension-page",
-              "view": {
-                "type": "text",
-                "text": "Sample"
-              }
-            }
-          ]
-        }
-      }
-    }
-  ]
+  "script": "import { element, text, append, insert, component } from \"nsh:rt\";\nimport { signal } from \"nsh\";\nimport { Button } from \"nsh/base\";\nimport { NativePages } from \"naviwealth/native\";\n\nfunction label(value) {\n  const node = element(\"text\");\n  append(node, text(value));\n  return node;\n}\nfunction button(testID, title, onPress) {\n  return component(Button, { testID, onPress, get children() { return label(title); } });\n}\nexport function Page(props) {\n  const source = signal(null);\n  const result = signal(null);\n  const error = signal(null);\n  NativePages.data(props.extension, props.scope).then(value => source.set(value), problem => error.set(String(problem)));\n  const permitted = () => source()?.().data?.permissions.includes(\"file-tasks\");\n  async function request() {\n    result.set(null);\n    error.set(null);\n    try {\n      result.set(await NativePages.requestFile(props.extension, props.scope, \"read\"));\n    } catch (problem) {\n      error.set(String(problem));\n    }\n  }\n  const root = element(\"view\");\n  insert(root, () => permitted() ? [\n    label(\"Read selected text\"),\n    button(\"extension-action-pick-file\", \"Pick test file\", request),\n    ...(result() ? [label(\"Test file result\"), label(result().name), label(result().text)] : []),\n    ...(error() ? [label(\"Could not complete the extension action.\"), label(error())] : [])\n  ] : source() ? [label(\"File task not granted\")] : []);\n  return root;\n}\n",
+  "contracts": []
 }

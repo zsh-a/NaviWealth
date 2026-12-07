@@ -18,7 +18,6 @@ pub enum Glass {
 enum Level {
     Content,
     Floating,
-    Band,
 }
 
 impl Level {
@@ -26,7 +25,6 @@ impl Level {
         match self {
             Self::Content => (color::GLASS_1_TOP, color::GLASS_1_BOTTOM),
             Self::Floating => (color::GLASS_2_TOP, color::GLASS_2_BOTTOM),
-            Self::Band => (color::TIMELINE_TOP, color::TIMELINE_BOTTOM),
         }
     }
 }
@@ -80,13 +78,6 @@ pub fn glass_float<E: Styled>(element: E) -> E {
 /// moving rows legible, but do not introduce a second layer of elevation.
 pub fn page_header<E: Styled>(element: E) -> E {
     optical(element, Level::Floating, material::GLASS_BLUR, 2.0)
-        .border_b(px(0.5))
-        .border_color(color::GLASS_RIM)
-}
-
-/// A timeline day is a translucent reading band, with no lifted rim or shadow.
-pub fn timeline_header<E: Styled>(element: E) -> E {
-    optical(element, Level::Band, material::GLASS_BLUR, 2.0)
         .border_b(px(0.5))
         .border_color(color::GLASS_RIM)
 }

@@ -8,41 +8,27 @@ export interface ModuleRef {
   extension: string;
   module: string;
   granted: NaviExtension.Permission[];
+  name: string;
+  page: boolean;
 }
 
 // NSH's split-module loader. It links real ES modules with the same runtime
 // and UI modules as this application, rather than evaluating source strings.
 declare function __nsh_import(id: string, needs: string[]): Promise<ModuleExports>;
 
-type HandlerExports = {
-  parseStatement: (file: NaviExtension.ImportFile) => NaviExtension.ImportReport;
-  enrichStatement: (input: NaviExtension.EnrichmentInput) => NaviExtension.EnrichmentOutput;
-};
-type ModuleExports = Partial<Record<ExportName, Component<NativePageProps>> & HandlerExports>;
+type ModuleExports = Partial<Record<ExportName, Component<NativePageProps>>> &
+  Record<string, unknown>;
 export type ExportName = "Page" | "Contribution";
 const modules = new Map<string, { id: string; promise: Promise<ModuleExports> }>();
 
-/** Non-visual exports use the ordinary NSH linker, just like components. */
-export async function invokeHandler(request: unknown): Promise<unknown> {
-  const { module, entry, input } = request as
-    | { module: string; entry: "parseStatement"; input: NaviExtension.ImportFile }
-    | { module: string; entry: "enrichStatement"; input: NaviExtension.EnrichmentInput };
-  const exports = await __nsh_import(module, []);
-  if (entry === "parseStatement" && exports.parseStatement) {
-    return exports.parseStatement(input);
-  }
-  if (entry === "enrichStatement" && exports.enrichStatement) {
-    return exports.enrichStatement(input);
-  }
-  throw new Error(`Extension module does not export ${entry}`);
-}
-
-function loadModule(extension: string, id: string, scope: PageScope) {
+// Both component mounts and named handlers share one in-flight import per
+// exact revision. The Rust source resolver consumes its staged source once.
+function importModule(extension: string, id: string, stage: () => Promise<unknown>) {
   const existing = modules.get(extension);
   if (existing?.id === id) {
     return existing.promise;
   }
-  const promise = NativePages.stageModule(extension, scope, id).then(() => __nsh_import(id, []));
+  const promise = stage().then(() => __nsh_import(id, []));
   modules.set(extension, { id, promise });
   void promise.catch(() => {
     if (modules.get(extension)?.promise === promise) {
@@ -50,6 +36,26 @@ function loadModule(extension: string, id: string, scope: PageScope) {
     }
   });
   return promise;
+}
+
+/** Named non-visual functions share the same module linker. */
+export async function invokeHandler(request: unknown): Promise<unknown> {
+  const { extension, module, entry, input } = request as {
+    extension: string;
+    module: string;
+    entry: string;
+    input: unknown;
+  };
+  const exports = await importModule(extension, module, () => Promise.resolve());
+  const handler = exports[entry];
+  if (typeof handler !== "function") {
+    throw new Error(`Extension module does not export ${entry}`);
+  }
+  return handler(input);
+}
+
+function loadModule(extension: string, id: string, scope: PageScope) {
+  return importModule(extension, id, () => NativePages.stageModule(extension, scope, id));
 }
 
 export function Recovery(props: { error: unknown; retry: () => void }) {

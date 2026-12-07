@@ -203,3 +203,46 @@ export function useOwnEvents(extension: string, scope: () => PageScope) {
   });
   return { data: () => source()?.(), error };
 }
+
+export type NativeData = NaviExtension.Inputs & {
+  scope: NaviExtension.Scope;
+  permissions: NaviExtension.Permission[];
+};
+
+export function useExtensionData(extension: string, scope: () => PageScope) {
+  const source = signal<Accessor<{ data?: NativeData; error?: string }> | null>(null);
+  const connectionError = signal<string | null>(null);
+  let generation = 0;
+  cleanup(() => generation++);
+  effect(() => {
+    const ticket = ++generation;
+    source.set(null);
+    connectionError.set(null);
+    void NativePages.data(extension, scope()).then(
+      (value) => {
+        if (ticket === generation) {
+          source.set(value as Accessor<{ data?: NativeData; error?: string }>);
+        }
+      },
+      (problem: unknown) => {
+        if (ticket === generation) {
+          connectionError.set(String(problem));
+        }
+      },
+    );
+  });
+  return {
+    data: () => source()?.().data,
+    error: () => connectionError() ?? source()?.().error ?? null,
+  };
+}
+
+export async function setPreference(
+  extension: string,
+  scope: PageScope,
+  key: string,
+  value: NaviExtension.Json,
+  expected: NaviExtension.Json | null,
+): Promise<void> {
+  await NativePages.setPreference(extension, scope, key, value, expected);
+}

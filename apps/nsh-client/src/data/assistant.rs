@@ -570,7 +570,7 @@ pub(super) fn requested_extension_revision(session_id: &str) -> Option<String> {
     })
 }
 
-/// Replace only the exact pending card observed before the asynchronous sample
+/// Replace only the exact pending card observed before the asynchronous metadata
 /// check. The old draft remains reviewable if the check fails or the proposal
 /// changes while the model is working.
 #[cfg(feature = "extensions")]
@@ -597,7 +597,7 @@ fn revise_extension(
     publish(session);
     Ok(
         json!({"status":"awaiting_confirmation","proposal_id":proposal_id,
-        "note":"The sample-checked revision replaced the pending card. No package was installed or granted access."}),
+        "note":"The metadata-checked revision replaced the pending card. No package was installed or granted access."}),
     )
 }
 
@@ -795,17 +795,17 @@ pub(crate) fn preview_extension_proposal() {
     tasks::spawn_app(async {
         let result = async {
             let args = json!({
-                "summary":copy("Estimate daily caffeine intake from the general events coffee records.", "根据通用事件中的咖啡记录估算每日咖啡因摄入。"),
-                "package_json":include_str!("../../../../crates/navi-extensions/examples/caffeine.nwx")
+                "summary":copy("Track supplements with one tap and review daily check-ins.", "一键记录补充剂，并查看每日打卡。"),
+                "package_json":include_str!("../../../../crates/navi-extensions/examples/supplement-tracker.nwx")
             });
             let proposal = super::assistant_extension::prepare(&args).await?;
             new_session()?;
             let session = current().ok_or("session_missing")?;
             let at = clock::now_ms();
             mutate_session(&session.id, |s| {
-                s.title = copy("Caffeine tracker", "咖啡因追踪扩展");
+                s.title = copy("Supplements", "补充剂追踪扩展");
                 s.messages.push(Message {
-                    id: id(), role: Role::User, text: copy("Build a daily caffeine tracker from my coffee events.", "帮我根据咖啡记录估算每日咖啡因摄入。"), created_at_ms: at, ..Default::default()
+                    id: id(), role: Role::User, text: copy("Build a daily supplement tracker.", "帮我创建每日补充剂追踪扩展。"), created_at_ms: at, ..Default::default()
                 });
             });
             save(&session.id)?;
@@ -1622,6 +1622,6 @@ pub(super) fn propose(session_id: &str, kind: PendingKind) -> Result<Value, Stri
     publish(session);
     Ok(
         json!({"status":"awaiting_confirmation","proposal_id":proposal_id,
-        "note":if extension { "Only a sample-checked proposal was saved. No extension was installed, enabled or granted access. The owner must review the package and confirm separately." } else { "Only a proposal was saved. The owner must use the confirmation button; no memory or business record was written." }}),
+        "note":if extension { "Only a metadata-checked proposal was saved. No extension was installed, enabled or granted access. The owner must review the package and confirm separately." } else { "Only a proposal was saved. The owner must use the confirmation button; no memory or business record was written." }}),
     )
 }

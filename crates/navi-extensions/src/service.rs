@@ -16,7 +16,6 @@ use crate::{
 
 pub const MAX_SERVICE_FIELDS: usize = 16;
 pub const MAX_SERVICE_OBJECT_BYTES: usize = 4 * 1024;
-pub const MAX_SERVICE_CONTRACTS: usize = 16;
 pub const MAX_SERVICES: usize = 16;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -70,17 +69,6 @@ pub struct ServiceCallResult {
     pub version: String,
     pub input: Map<String, Value>,
     pub value: Map<String, Value>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct ServiceCase {
-    pub id: String,
-    pub version: String,
-    pub input: Map<String, Value>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub source: Option<ServiceSourceData>,
-    pub expected: Map<String, Value>,
 }
 
 fn decimal_component(value: &str) -> bool {
@@ -724,16 +712,13 @@ mod tests {
     }
 
     #[test]
-    fn service_only_package_requires_publish_grant_and_samples_for_every_exact_contract() {
+    fn service_only_package_requires_publish_grant_and_module() {
         let spec = spec();
         let bundle = json!({
-            "format":1,"manifest":{"id":"tasks","name":"Tasks","version":"1","api":"2","slots":[],
+            "format":2,"manifest":{"id":"tasks","name":"Tasks","version":"1","api":"2","slots":[],
                 "permissions":["publish-services"],"services":[spec],"private_data":schema()},
-            "script":"function handle(){return {count:0}}",
-            "contracts":[
-                {"id":"service-service-1","type":"service","case":{"id":"count","version":"1.0.0","input":call().input,
-                    "source":{"total":0,"items":[]},"expected":{"count":0}}}
-            ]
+            "script":"export function callService() {return {}}",
+            "contracts":[]
         });
         let parse = |value: &Value| crate::Package::parse(value.to_string().as_bytes());
         let package = parse(&bundle).unwrap();
@@ -744,20 +729,8 @@ mod tests {
         let mut bad = bundle.clone();
         bad["manifest"]["permissions"] = json!([]);
         assert!(parse(&bad).is_err());
-        let mut bad = bundle.clone();
-        bad["contracts"] = json!([]);
-        assert!(parse(&bad).is_err());
-        let mut bad = bundle.clone();
-        bad["contracts"][0]["case"]["version"] = json!("1.0.1");
-        assert!(parse(&bad).is_err());
-        let mut bad = bundle.clone();
-        bad["script"] = json!("");
-        assert!(parse(&bad).is_err());
-        let mut bad = bundle.clone();
-        bad["contracts"][0]["case"]["source"] = json!(null);
-        assert!(parse(&bad).is_err());
         let mut bad = bundle;
-        bad["contracts"][0]["case"]["expected"] = json!({"count":0,"effect":{}});
+        bad["script"] = json!("");
         assert!(parse(&bad).is_err());
     }
 }

@@ -94,10 +94,7 @@ fn proposal_details(draft: &ExtensionDraft) -> impl IntoElement {
         }))
         .collect::<Vec<_>>();
     let matches = |key: &str| manifest.permissions.iter().any(|p| p.key() == key);
-    let mut excludes = vec![copy(
-        "Other extensions’ private data · model and search credentials · direct internet access",
-        "其他扩展私有数据 · 模型与搜索凭据 · 直接联网",
-    )];
+    let mut excludes = Vec::new();
     if !matches("read-finance") {
         excludes.push(copy("Finance transactions", "财务交易"));
     }
@@ -237,7 +234,7 @@ fn proposal_details(draft: &ExtensionDraft) -> impl IntoElement {
         .child(
             view()
                 .gap_2()
-                .child(section_title(copy("Does not access", "不会访问")))
+                .child(section_title(copy("Not requested in manifest", "清单未申请")))
                 .children(
                     excludes
                         .into_iter()
@@ -268,63 +265,20 @@ fn proposal_details(draft: &ExtensionDraft) -> impl IntoElement {
                 .child(text(copy("Requires a separate explicit grant. Results are sent only in an owner-initiated assistant turn.", "需要单独明确授权，仅在你发起的助手对话中传送结果。")).typo(Type::Caption).text_color(color::MUTED))
         }))
         .child(
-            (draft.preview.is_some()
-                || draft.suggestion_preview.is_some()
-                || draft.package.tool_contracts().next().is_some()
-                || draft.package.hook_contracts().next().is_some())
-            .then(|| {
-                view()
-                    .gap_2()
-                    .child(section_title(copy(
-                        "Checked preview · sample data",
-                        "已检查预览 · 示例数据",
-                    )))
-                    .child(draft.preview.as_ref().map(|preview| {
-                        card()
-                            .p_3()
-                            .child(crate::ui::ext_view::render(&preview.view))
-                    }))
-                    .child(draft.suggestion_preview.as_ref().map(|suggestion| {
-                        card()
-                            .p_3()
-                            .gap_1()
-                            .child(
-                                text(suggestion.title.clone())
-                                    .typo(Type::Headline)
-                                    .text_color(color::INK),
-                            )
-                            .child(
-                                text(suggestion.subtitle.clone())
-                                    .typo(Type::Subhead)
-                                    .text_color(color::MUTED),
-                            )
-                    }))
-                    .child(draft.package.tool_contracts().next().map(|(_, sample)| {
-                        card().p_3().gap_1()
-                            .child(text(copy("Assistant tool sample", "助手工具样例")).typo(Type::Headline).text_color(color::INK))
-                            .child(text(sample.expected.text.clone()).typo(Type::Subhead).text_color(color::MUTED))
-                            .children(sample.expected.facts.iter().map(|fact| {
-                                let value = match fact.unit {
-                                    navi_extensions::FactUnit::Count => fact.value.to_string(),
-                                    navi_extensions::FactUnit::CnyMinor => format!("{} CNY fen", fact.value),
-                                    navi_extensions::FactUnit::Milligrams => format!("{} mg", fact.value),
-                                    navi_extensions::FactUnit::MilligramsPerCup => format!("{} mg/cup", fact.value),
-                                };
-                                text(format!("{} · {}", fact.label, value)).typo(Type::Body).text_color(color::BODY)
-                            }))
-                    }))
-                    .child(draft.package.hook_contracts().next().map(|(_, sample)| {
-                        card().p_3().gap_2()
-                            .child(text(copy("After-import suggestion sample", "导入后建议样例")).typo(Type::Headline).text_color(color::INK))
-                            .children(sample.expected.suggestions.is_empty().then(||text(copy("No suggestions in this sample", "此样例没有建议")).typo(Type::Subhead).text_color(color::MUTED)))
-                            .children(sample.expected.suggestions.iter().map(|suggestion| {
-                                view().gap_1()
-                                    .child(text(suggestion.title.clone()).typo(Type::Body).text_color(color::INK))
-                                    .child(text(suggestion.subtitle.clone()).typo(Type::Subhead).text_color(color::MUTED))
-                                    .child(text(format!("{} · {}", copy("Own storage changes require Update", "自有数据变更须确认更新"), suggestion.patch.len())).typo(Type::Caption).text_color(color::MUTED))
-                            }))
-                    }))
-            }),
+            view()
+                .gap_1()
+                .child(section_title(copy(
+                    "Metadata checked · not executed",
+                    "清单已检查 · 代码未运行",
+                )))
+                .child(
+                    text(copy(
+                        "Native extension code runs in the app after installation. Inspect the code and install only packages you trust.",
+                        "原生扩展代码将在安装后于应用内运行。请检查代码，只安装你信任的扩展。",
+                    ))
+                    .typo(Type::Caption)
+                    .text_color(color::MUTED),
+                ),
         )
         .child(when(
             move || reveal_code.get(),

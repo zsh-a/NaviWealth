@@ -29,9 +29,7 @@ pub fn shell(native_slots: crate::native_slots::NativeSlots) -> impl IntoElement
                             #[cfg(feature = "extensions")]
                             Route::ExtensionFeature {
                                 extension, route, ..
-                            } if crate::data::extensions::get(extension)
-                                .is_some_and(|ext| ext.is_native_module()) =>
-                            {
+                            } => {
                                 format!("native-feature:{extension}:{route}")
                             }
                             _ => route.key(),
@@ -165,7 +163,7 @@ pub fn shell(native_slots: crate::native_slots::NativeSlots) -> impl IntoElement
         .child(health);
     #[cfg(feature = "extensions")]
     let root = root
-        .child(crate::ui::ext_view::event_host())
+        .child(crate::ui::extension_surfaces::event_host())
         .child(crate::pages::model_task_review::host())
         .child(crate::pages::file_task_review::host())
         .child(crate::pages::source_task_review::host());

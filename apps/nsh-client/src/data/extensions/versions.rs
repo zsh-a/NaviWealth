@@ -2,13 +2,11 @@
 //! switched atomically; data and permission decisions are not version snapshots.
 
 use super::{
-    Activity, Extension, activity_changed, append_audit, clear, current, events, forget_inputs,
-    get, host, invalidate, pairs, persist_enabled, registry, revise, revision, with_db,
+    Activity, Extension, activity_changed, append_audit, clear, events, forget_inputs, get, pairs,
+    registry, revise, revision, with_db,
 };
 use crate::data::clock;
-use navi_extensions::{
-    CheckedPackage, Dependency, Manifest, Outputs, Package, Permission, examples,
-};
+use navi_extensions::{Dependency, Manifest, Package, Permission, examples};
 use nsh_core::prelude::*;
 use rusqlite::{OptionalExtension, params};
 use std::rc::Rc;
@@ -40,7 +38,7 @@ fn baseline(id: &str) -> Option<Baseline> {
 
 #[derive(Clone, PartialEq)]
 pub struct Prepared {
-    checked: CheckedPackage,
+    package: Package,
     mode: ReviewMode,
     previous: Option<Baseline>,
     token: (u64, u64),
@@ -164,10 +162,7 @@ fn retains_grant(old: &Manifest, new: &Manifest, permission: Permission) -> bool
 
 impl Prepared {
     pub fn package(&self) -> &Package {
-        self.checked.package()
-    }
-    pub fn previews(&self) -> &[Outputs] {
-        self.checked.previews()
+        &self.package
     }
     pub fn replacing_incompatible(&self) -> bool {
         self.recovery.is_some()
@@ -355,13 +350,11 @@ async fn review(package: Package, rollback: bool) -> Result<Prepared, String> {
         previous.as_ref().map(|old| &old.package.manifest),
         package.manifest.private_data.as_ref(),
     )?;
-    let checked = host()
-        .check(package)
-        .await
-        .ok_or("extension host stopped")?
-        .map_err(|_| "extension contract check failed")?;
+    // Validate the exact package metadata without importing executable code.
+    // The owner sees this revision before it can enter the active registry.
+    package.encode()?;
     let prepared = Prepared {
-        checked,
+        package,
         mode,
         previous,
         token,
@@ -579,17 +572,7 @@ pub async fn commit_with_pairs<T>(
         .collect();
     let enabled = prepared.previous.as_ref().is_none_or(|old| old.enabled);
     let body = package.encode()?;
-    // No new runtime code runs until the transaction commits. A failed
-    // transaction drops this stage, leaving the previous host entry intact.
-    let stage = if enabled {
-        Some(
-            host()
-                .stage(prepared.checked.clone())
-                .map_err(|_| "extension host stopped")?,
-        )
-    } else {
-        None
-    };
+    // Do not publish the package until the durable transaction commits.
     let written = super::db::with(|c| -> rusqlite::Result<T> {
         let tx = c.unchecked_transaction()?;
         if prepared.mode == ReviewMode::Install && incompatible_revisions(&tx, &id)? != prepared.recovery {
@@ -706,14 +689,12 @@ pub async fn commit_with_pairs<T>(
 
     revise(&id);
     forget_inputs(&id);
-    let generation = invalidate(&id);
     clear(&id);
     let next = Extension {
         package: Rc::new(package),
         enabled,
-        ready: false,
+
         granted,
-        check_failed: false,
     };
     registry().update(|r| {
         if let Some(ext) = r.0.iter_mut().find(|ext| ext.manifest().id == id) {
@@ -725,23 +706,6 @@ pub async fn commit_with_pairs<T>(
     events::invalidate_namespace(&id);
     activity_changed();
     publish(completion);
-    if let Some(stage) = stage {
-        let activated = stage.commit().await.is_some_and(|reply| reply.is_ok());
-        if current(&id, generation) {
-            if !activated {
-                let _ = persist_enabled(&id, false);
-            }
-            registry().update(|r| {
-                if let Some(ext) = r.0.iter_mut().find(|ext| ext.manifest().id == id) {
-                    ext.ready = activated;
-                    ext.enabled = activated;
-                    ext.check_failed = !activated;
-                }
-            });
-        }
-    } else {
-        host().remove(&id);
-    }
     Ok(())
 }
 

@@ -211,9 +211,6 @@ fn bundled_today_and_review_use_the_default_records_day_entry_and_recover() -> R
         std::time::SystemTime::UNIX_EPOCH + Duration::from_secs(fixed.as_second() as u64),
     );
     let (mut app, storage) = start_in_with_clock(Some(dir.path()), Vec::new(), None, clock);
-    app.wait_until("selected Records package ready", GONE, |_| db.query_row(
-        "SELECT count(*) FROM ext_audit WHERE ext='records-overview' AND event='contract-passed'", [], |row|row.get::<_,i64>(0),
-    ).is_ok_and(|count|count>0))?;
     ready(&mut app, "id:extension-action-spending")?;
     app.wait_for("id:extension-action-all-days")?;
     app.wait_for("text:Today coffee")?;
@@ -1059,14 +1056,22 @@ fn generated_body_detail_syncs_only_on_owner_action_and_keeps_sparse_latest() ->
 fn event_provider(owner: &str, name: &str, prefix: &str, contributes: bool) -> Vec<u8> {
     let kinds:Vec<_>=(1..=12).map(|i|json!({"id":format!("habit-{i:02}"),"name":format!("{prefix}{i:02}"),"value":{"type":"quantity","unit":"ml","step":1},"pinned":true})).collect();
     let mut manifest = json!({"id":owner,"name":name,"version":"1.0.0","api":"2","slots":[],"permissions":["write-events"],"record_kinds":kinds});
-    let mut package = json!({"format":1,"manifest":manifest.clone(),"script":"","contracts":[]});
+    let mut package = json!({"format":2,"manifest":manifest.clone(),"script":"","contracts":[]});
     if contributes {
         manifest["slots"] = json!(["review-sections"]);
         manifest["permissions"] = json!(["write-events", "read-finance"]);
         manifest["inputs"] = json!({"transactions_days":30});
-        package = json!({"format":1,"manifest":manifest,
-          "script":"function handle({slot,api}){return {views:[{slot,view:{type:'text',text:'Foreign period '+api.scope.from+' — '+api.scope.to+' · own '+(api.can('read-finance')?'allowed':'denied')}}]}}",
-          "contracts":[{"id":"view-1","type":"view","case":{"slot":"review-sections","inputs":{"today":"2026-12-05","scope":{"type":"review","from":"2026-11-23","to":"2026-11-29"},"storage":{}},"expected":{"views":[{"slot":"review-sections","view":{"type":"text","text":"Foreign period 2026-11-23 — 2026-11-29 · own allowed"}}]}}}]});
+        package = json!({"format":2,"manifest":manifest,
+          "script":r#"import {element,text,append,insert,component,prop,bindProp} from "nsh:rt";
+import {signal,effect} from "nsh";
+import {Button} from "nsh/base";
+import {NativePages} from "naviwealth/native";
+function label(value){const node=element("text");append(node,text(value));return node;}
+function button(title,onPress,accessibilityLabel=title){return component(Button,{onPress,accessibilityLabel,get children(){return label(title)}});}
+function view(render){const root=element("view");insert(root,render);return root;}
+function data(props){const source=signal(null);NativePages.data(props.extension,props.scope).then(value=>source.set(value));return ()=>source()?.().data;}
+export function Contribution(props){const value=data(props);return view(()=>{const d=value();return d?label("Foreign period "+props.scope.from+" — "+props.scope.to+" · own "+(d.permissions.includes("read-finance")?"allowed":"denied")):null;});}"#,
+          "contracts":[]});
     }
     package.to_string().into_bytes()
 }

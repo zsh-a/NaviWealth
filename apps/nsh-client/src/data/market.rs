@@ -23,10 +23,10 @@ mod fx;
 pub(super) use automatic::generation;
 pub(crate) use automatic::retry_quotes;
 pub use automatic::start;
+#[cfg(feature = "extensions")]
+pub(crate) use fx::rate_requests_snapshot;
 pub(super) use fx::set_rate_status;
 use fx::{FetchRates, fetch_fx};
-#[cfg(feature = "extensions")]
-pub(crate) use fx::{RateRequests, rate_requests_snapshot};
 pub(crate) use fx::{RateStatus, rate_status};
 
 /// Immediately retry fetching the latest exchange rate for one currency.

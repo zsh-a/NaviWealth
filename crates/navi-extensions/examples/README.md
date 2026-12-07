@@ -1,11 +1,12 @@
 # Generated extension examples
 
-These `.nwx` files are generated installation artifacts with a manifest and
-compiled NSH module (format 2), or remaining legacy script and contracts
-(format 1). Only maintained user-facing packages are built here. The
-editable manifests, runtime sources, independent tests,
-API types and NSH build commands are in the
-[extension development guide](../../../extensions/README.md).
+These `.nwx` installation artifacts are generated from independent TypeScript
+packages under [`extensions/`](../../../extensions/README.md). All packages use
+NWX format 2 with a manifest and compiled NSH module (or empty script for
+metadata-only packages). Owners review identity, capabilities and trust before
+installing; review does not execute module code. Only maintained user-facing
+packages are distributed here. Generic capability tests use independent test
+fixtures. Do not edit generated installers by hand.
 
 ## Statement importer example
 
@@ -19,7 +20,7 @@ The five valid rows total CNY 806.40 spending and CNY 12,003.12 income. With a n
 
 `caffeine.nwx` is an installable sample, not a default enabled extension. It asks for the exact `events` → `coffee` kind, limited to today. The owner must grant this dependency pair after installing it. The Today card uses recorded coffee cups multiplied by the editable estimate (default 95 mg per cup), compared with the owner's personal limit (default 250 mg). This is an estimate, not a medical recommendation. The Settings and extension page use bounded native steppers to change those two private settings.
 
-The package's contract samples use two synthetic cups, giving 190 mg; no install preview reads the phone's events or writes its settings. The declared shared-kind unit is `杯` with step 1. Incompatible kinds and counts outside the estimate range are reported instead of inventing a total.
+Two recorded cups at the default estimate give 190 mg; package review does not read live events or write settings. The declared shared-kind unit is `杯` with step 1. Incompatible kinds and counts outside the estimate range are reported instead of inventing a total.
 
 ## Spending and budget example
 
@@ -150,39 +151,15 @@ model while rendering the overview.
 
 ## Native controls and state
 
-A package declares a control in a `settings` or `extension-page` view, for example:
+Settings and full-page components own their controls and local signals. The
+caffeine extension's steppers read the current `limitMg` and `mgPerCup` from
+reactive `NativePages.data`. An explicit current owner action calls
+`NativePages.setPreference(extension, scope, key, value, expected)` with the
+exact previous stored value (null only for an absent key). The host checks
+scope, permissions, staleness and storage bounds, then commits the private key
+and audit atomically. No package code runs in install review. Page filters
+and temporary proposed values use local signals and are not backed up.
 
-```json
-{
-  "type": "control",
-  "control": {
-    "key": "limitMg",
-    "label": "每日个人上限",
-    "value": 250,
-    "spec": { "type": "stepper", "min": 50, "max": 1000, "step": 25, "unit": "mg" }
-  }
-}
-```
-
-The native host owns the interaction. A control edits one unique, safe key in
-its binding; its displayed primitive value must match that key if present. An
-absent key can offer its declared initial value. The default `storage` binding
-is a persisted preference, read using `api.storage.get(key)`. Set
-`binding: "state"` for a temporary page input, read using `api.state[key]`.
-The script need not return any write. Install and update previews show values
-without active controls.
-
-| `spec.type` | `value` | Additional fields |
-|---|---|---|
-| `stepper` | Integer | `min`, `max`, `step` (aligned bounded integers), optional `unit` |
-| `chips` | Choice key string | `options` (1–8 distinct `{value,label}` entries) |
-| `toggle` | Boolean | None |
-| `date` | Civil date string | `min`, `max` (`YYYY-MM-DD`, between 1900 and 2100) |
-| `text` | Single-line string | `max_chars` (1–400), optional `allow_empty` |
-
-Settings and extension pages accept only the currently mounted descriptor.
-Changing (or revoking) the package or its input grant, navigating away, or a
-newer storage value makes an old action invalid. There are no script
-callbacks, cross-namespace writes or business record writes in these controls.
-Separate `button` nodes dispatch accepted action identities to the script;
-host requests and drafts are checked independently.
+See the [TypeScript development guide](../../../extensions/README.md) for the
+native query, command, preferences and named export contracts. All generated
+installers and metadata-only packages share the same NWX format 2.

@@ -8,6 +8,22 @@ import { fileURLToPath } from "node:url";
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const app = join(repo, "apps/nsh-client");
 
+/** The public native exports required by the declared capabilities. */
+export function nativeExports(manifest) {
+  const exports = [];
+  if (manifest.slots.includes("extension-page")) exports.push("Page");
+  if (manifest.slots.some(slot => ["today-cards","review-sections","account-details","holding-details","record-details","settings"].includes(slot))) exports.push("Contribution");
+  if (manifest.importer) exports.push("parseStatement");
+  if (manifest.statement_enricher) exports.push("enrichStatement");
+  if ((manifest.permissions ?? []).includes("publish-facts") && manifest.slots.some(slot=>["today-cards","review-sections"].includes(slot))) exports.push("readFacts");
+  if (manifest.slots.includes("today-suggestions")) exports.push("readSuggestions");
+  if (manifest.import_committed) exports.push("onImportCommitted");
+  if (manifest.tools?.length) exports.push("assistantTool");
+  if (manifest.subscriptions?.length) exports.push("onForegroundEvent");
+  if (manifest.services?.length) exports.push("callService");
+  return exports;
+}
+
 export function buildNativeExtension(directory) {
   const manifest = JSON.parse(readFileSync(join(directory, "manifest.json"), "utf8"));
   const entries = ["src/page.tsx", "src/contribution.tsx", "src/handlers.ts", "src/index.ts", "src/index.tsx"].filter((entry) => existsSync(join(directory, entry)));
@@ -19,11 +35,7 @@ export function buildNativeExtension(directory) {
     // NSH's own split compiler emits the component module without app bootstrap,
     // theme setup or mount(). All its runtime imports stay native imports.
     const specifier = relative(work, join(directory, entries[0])).replaceAll("\\", "/");
-    const exports = [];
-    if (manifest.slots.includes("extension-page")) exports.push("Page");
-    if (manifest.slots.some(slot => slot !== "extension-page")) exports.push("Contribution");
-    if (manifest.importer) exports.push("parseStatement");
-    if (manifest.statement_enricher) exports.push("enrichStatement");
+    const exports = nativeExports(manifest);
     if (!exports.length) throw new Error("Native package needs a component or handler export");
     writeFileSync(join(work, "Page.ts"), `export { ${exports.join(", ")} } from ${JSON.stringify(specifier.startsWith(".") ? specifier : `./${specifier}`)};\n`);
     writeFileSync(join(work, "Entry.ts"), 'export const load = () => import("./Page");\n');

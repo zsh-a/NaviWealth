@@ -177,7 +177,7 @@ fn record_extensions(active: Signal<Option<Day>>) -> Option<AnyElement> {
         when(
             move || active.with(Option::is_some),
             move || {
-                crate::ui::ext_view::record_slot_for(
+                crate::ui::extension_surfaces::record_slot_for(
                     move || navi_extensions::Scope::Garmin {
                         day: active.get().unwrap_or_else(clock::today).to_string(),
                     },

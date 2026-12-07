@@ -63,23 +63,9 @@ mod tests {
 
     #[test]
     fn generated_installers_match_the_package_contract() {
-        #[cfg(feature = "runtime")]
-        let host = crate::Host::start(crate::Limits::default());
         for bytes in GENERATED {
             let package = crate::Package::parse(bytes).unwrap();
-            #[cfg(feature = "runtime")]
-            {
-                let id = package.manifest.id.clone();
-                host.check(package)
-                    .wait()
-                    .unwrap()
-                    .unwrap_or_else(|error| panic!("{id}: {error}"));
-            }
-            #[cfg(not(feature = "runtime"))]
-            assert!(matches!(
-                package.format,
-                crate::PACKAGE_FORMAT | crate::NATIVE_PACKAGE_FORMAT
-            ));
+            assert_eq!(package.format, crate::PACKAGE_FORMAT);
         }
     }
 

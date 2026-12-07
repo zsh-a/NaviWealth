@@ -1666,17 +1666,14 @@ mod tests {
         let connection = navi_storage::memory(&[SCHEMA]).unwrap();
         let mut original = chat();
         let package = navi_extensions::Package::parse(include_bytes!(
-            "../../../../crates/navi-extensions/examples/caffeine.nwx"
+            "../../../../crates/navi-extensions/examples/supplement-tracker.nwx"
         ))
         .unwrap();
-        let preview = package.view_contracts().next().unwrap().1.expected.views[0].clone();
         original.pending.push(PendingAction {
             id: "extension-proposal".into(),
             kind: PendingKind::Extension {
                 proposal: Box::new(ExtensionDraft {
-                    summary: "Track caffeine".into(),
-                    preview: Some(preview),
-                    suggestion_preview: None,
+                    summary: "Track supplements".into(),
                     package,
                 }),
             },
@@ -1703,8 +1700,8 @@ mod tests {
             original.messages.last().unwrap().extension_receipt
         );
         let mut malformed = serde_json::to_value(&kept).unwrap();
-        malformed["pending"][0]["kind"]["proposal"]["preview"]["view"] =
-            serde_json::json!({"type":"text","text":"Forged preview"});
+        malformed["pending"][0]["kind"]["proposal"]["package"]["manifest"]["id"] =
+            serde_json::json!("INVALID ID");
         connection
             .execute(
                 "UPDATE assistant_sessions SET body=?1",

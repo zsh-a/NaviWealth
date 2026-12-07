@@ -10,7 +10,6 @@ declare namespace NaviExtension {
   type CurrencyCode = "CNY" | "HKD" | "USD";
   type Storage = Record<string, Json>;
   /** Bounded transient state, owned by the current view mount. */
-  type State = Record<string, Json>;
   type RouteParams = Record<string, string | number | boolean>;
   type RouteParamKind = "text" | "integer" | "boolean" | "day";
   type FeatureRoute = { id: string; title: string; params: Record<string, RouteParamKind> };
@@ -55,15 +54,6 @@ declare namespace NaviExtension {
     | "extension-page";
   type PageTab = "today" | "records" | "assets" | "review";
   type Scope =
-    | { type: "today" | "settings" | "page" }
-    | { type: "tab"; tab: PageTab }
-    | { type: "feature"; route: string; params: RouteParams }
-    | { type: "review"; from: string; to: string }
-    | { type: "account" | "record" | "holding" | "meal"; id?: string }
-    | { type: "body" | "garmin"; day?: string }
-    | { type: "event"; owner?: string; id?: string };
-  /** Samples supply the complete mount identity; the API redacts it when unreadable. */
-  type InputScope =
     | { type: "today" | "settings" | "page" }
     | { type: "tab"; tab: PageTab }
     | { type: "feature"; route: string; params: RouteParams }
@@ -235,38 +225,6 @@ declare namespace NaviExtension {
     "review-reading": ReviewReading;
   };
   type QueryKind = keyof QueryResults;
-  type QueryResult = {
-    [Kind in QueryKind]: {
-      type: "query-result";
-      id: string;
-      query: Kind;
-      value: QueryResults[Kind];
-    };
-  }[QueryKind];
-  type ModelResult = {
-    type: "model-result";
-    id: string;
-    task: string;
-    value: ModelValues;
-  };
-  type FileResult = {
-    type: "file-result";
-    id: string;
-    task: string;
-    file: PickedTextFile;
-  };
-  type SourceResult = {
-    type: "source-result";
-    id: string;
-    task: string;
-    value: PublicSearchResult;
-  };
-  type Interaction =
-    | { type: "action"; id: string; payload?: Json }
-    | QueryResult
-    | ModelResult
-    | FileResult
-    | SourceResult;
   type PageRequest = { offset: number; limit: number };
   type Page<T> = PageRequest & { total: number; items: T[] };
   type Query =
@@ -465,12 +423,6 @@ declare namespace NaviExtension {
   /** Requests executed by the host after permission and scope validation.
    * A record draft requires a declared kind, a direct owner action and ordinary confirmation.
    */
-  type Effect =
-    | { type: "query"; id: string; query: Query }
-    | { type: "command"; command: Command }
-    | { type: "model"; id: string; task: string; input: ModelValues }
-    | { type: "file"; id: string; task: string }
-    | { type: "source"; id: string; task: string; input: PublicSearchInput };
   type ReviewSelection = { period: "week" | "month"; back: number; currency: CurrencyCode };
   type ReviewArea = "finance" | "body" | "events" | "notes" | "reading";
   type ReviewSection = "finance" | "health" | "events" | "notes";
@@ -1358,58 +1310,7 @@ declare namespace NaviExtension {
     input: ServiceValues;
     value: ServiceValues;
   };
-  /**
-   * The API reads the grant-filtered snapshot. To request additional host
-   * computations or submit reviewed operations, return an Effect.
-   */
-  interface API {
-    readonly version: "2";
-    readonly today: string;
-    readonly scope: Readonly<Scope>;
-    readonly event: Readonly<Interaction> | null;
-    readonly state: Readonly<State>;
-    can(permission: Permission): boolean;
-    readonly query: {
-      transactions(): Readonly<Txn>[];
-      events(): Readonly<Event>[];
-      holding(): Readonly<Holding>;
-      /** Throws when the declaration, grant or current scope does not allow series. */
-      health(): Readonly<HealthInput>;
-      /** Throws when this exact selected record cannot be read. */
-      record(): Readonly<RecordInput>;
-      sharedSource(provider: string): Readonly<{ provider: string; version: string }>;
-      sharedFacts(provider: string): Readonly<Fact>[];
-      sharedEvents(provider: string, kindId: string): Readonly<Event>[];
-      sharedKind(provider: string, kindId: string): Readonly<RecordKind>;
-    };
-    readonly storage: { get(key: string): Json };
-  }
-  /** Assistant tools have read capabilities but no transient view state. */
-  type AssistantAPI = Omit<API, "state">;
-
-  // Declarative view nodes and control descriptors.
-  type Control = { key: string; label: string; binding?: "storage" | "state" } & (
-    | {
-        value: number;
-        spec: {
-          type: "stepper";
-          min: number;
-          max: number;
-          step: number;
-          unit?: string;
-        };
-      }
-    | {
-        value: string;
-        spec: { type: "chips"; options: { value: string; label: string }[] };
-      }
-    | { value: boolean; spec: { type: "toggle" } }
-    | { value: string; spec: { type: "date"; min: string; max: string } }
-    | {
-        value: string;
-        spec: { type: "text"; max_chars: number; allow_empty?: boolean };
-      }
-  );
+  /** Nodes and links used by the native proportion/flow chart components. */
   interface FlowNode {
     key: string;
     label: string;
@@ -1420,166 +1321,10 @@ declare namespace NaviExtension {
     to: string;
     value: number;
   }
-  type ActionIcon =
-    | "food"
-    | "transaction"
-    | "weight"
-    | "garmin"
-    | "event"
-    | "account"
-    | "holding"
-    | "calendar"
-    | "search"
-    | "add"
-    | "settings"
-    | "edit"
-    | "receipt"
-    | "clock"
-    | "sparkle"
-    | "more";
-  interface ToolbarAction {
-    label: string;
-    action: string;
-    icon: ActionIcon;
-    payload?: Json;
-  }
-  interface SegmentAction {
-    label: string;
-    detail?: string;
-    selected: boolean;
-    action: string;
-    payload?: Json;
-  }
-  type View =
-    | {
-        type: "page";
-        title: string;
-        subtitle?: string;
-        toolbar?: ToolbarAction[];
-        children: View[];
-      }
-    | { type: "row"; children: View[] }
-    | { type: "section"; title?: string; children: View[] }
-    | { type: "surface"; children: View[] }
-    | {
-        type: "figure";
-        label: string;
-        value: string;
-        scale: "display" | "lead" | "tile";
-        caption?: string;
-      }
-    | {
-        type: "action-row";
-        label: string;
-        subtitle?: string;
-        time?: string;
-        value?: string;
-        action: string;
-        payload?: Json;
-        icon?: ActionIcon;
-        key?: string;
-      }
-    | {
-        type: "action-button";
-        label: string;
-        action: string;
-        payload?: Json;
-        variant: "primary" | "tonal" | "ghost";
-        icon?: ActionIcon;
-      }
-    | { type: "segments"; label?: string; options: SegmentAction[] }
-    | { type: "timeline"; full_width?: boolean; children: View[] }
-    | { type: "timeline-day"; day: string; caption?: string; facts: string[]; children: View[] }
-    | { type: "ribbon"; items: { label: string; value: number; max: number; display: string }[] }
-    | { type: "card"; title: string; children: View[] }
-    | { type: "stack"; children: View[] }
-    | { type: "metric"; value: string; caption?: string }
-    | { type: "list"; items: { title: string; sub?: string; value: string }[] }
-    | { type: "text"; text: string }
-    | { type: "control"; control: Control }
-    /** Host-owned foreign Review section, not visible in extension data. */
-    | { type: "review-contributions"; selection: ReviewSelection }
-    /** Native Today quick log, cards and suggestions, with each contributor’s own grant. */
-    | { type: "today-contributions" }
-    /** Native account-detail contribution mount bound to this route identity. */
-    | { type: "account-contributions" }
-    /** Native holding-detail contribution mount bound to this route identity. */
-    | { type: "holding-contributions" }
-    | { type: "button"; label: string; action: string; payload?: Json }
-    | {
-        type: "bars";
-        items: { label: string; value: number; max: number; display: string }[];
-      }
-    | {
-        type: "progress";
-        label: string;
-        value: number;
-        max: number;
-        over?: boolean;
-        /** Exact visible label for a normalized geometry. */
-        display?: string;
-        marker?: { value: number; label: string };
-      }
-    | { type: "dots-head"; days: string[] }
-    | {
-        type: "dots";
-        label: string;
-        values: number[];
-        days?: string[];
-        unit?: string;
-        showCount?: boolean;
-        summary: string;
-        vs?: string;
-      }
-    | {
-        type: "sparkline";
-        label: string;
-        unit?: string;
-        points: { day: string; value: number | null }[];
-        reference?: { value: number; label: string };
-        /** Connect actual observed points without filling gaps. */
-        connect_observed?: boolean;
-        /** Use actual nonconsecutive civil dates (requires inspect and connect_observed). */
-        sparse?: boolean;
-        /** Native expandable/scrubbable inspection plot. */
-        inspect?: boolean;
-        /** Compact read-only preview; use a separate detail route for inspection. */
-        compact?: boolean;
-      }
-    | {
-        type: "calendar-heatmap";
-        label: string;
-        unit?: string;
-        start: string;
-        values: (number | null)[];
-        max: number;
-        /** Owner tap on a specifically declared civil day. */
-        day_actions?: { day: string; action: string; payload?: Json }[];
-        marks?: string[];
-        mark_label?: string;
-      }
-    | {
-        type: "sankey";
-        label: string;
-        unit: string;
-        /** Exact native minor-unit labels when set to the declared unit. */
-        currency?: CurrencyCode;
-        columns: FlowNode[][];
-        links: FlowLink[];
-      };
   interface Suggestion {
     key: string;
     title: string;
     subtitle: string;
-  }
-  interface Output {
-    views?: { slot: Slot; view: View }[];
-    facts?: Fact[];
-    storage?: Storage;
-    /** Replace transient state at the end of the accepted view/query turn. */
-    state?: State;
-    suggestions?: Suggestion[];
-    effect?: Effect;
   }
   // Statement imports, enrichments, hooks, and assistant tools.
   interface ImportFile {
@@ -1691,25 +1436,7 @@ declare namespace NaviExtension {
   /** Inert proposal, applied by an owner action only while the event receipt is current. */
   type ForegroundSuggestion = Suggestion & { operations?: PrivateOperation[] };
   type ForegroundEventOutput = { suggestions: ForegroundSuggestion[] };
-  // Package entry, declarations, and executable sample contracts.
-  /**
-   * Every executable source package exports handle(request). The build exposes
-   * it as the sandbox entry. Dispatch by type and, for views, by slot; return
-   * that invocation's result.
-   */
-  type Invocation =
-    | { type: "view"; slot: Slot; api: API }
-    | { type: "import-committed"; input: HookInput }
-    | { type: "assistant-tool"; id: string; api: AssistantAPI }
-    | { type: "foreground-event"; event: ForegroundEvent }
-    | {
-        type: "service";
-        id: string;
-        version: string;
-        input: ServiceValues;
-        source: ServiceSourceData | null;
-      };
-  type InvocationResult = Output | HookOutput | ToolOutput | ForegroundEventOutput | ServiceValues;
+  // Native package declarations.
   interface Manifest {
     id: string;
     name: string;
@@ -1718,7 +1445,7 @@ declare namespace NaviExtension {
     slots: Slot[];
     /** Optional full tab page provider. The owner selects it explicitly. */
     page_tab?: PageTab;
-    /** Feature pages use extension-page views and typed route parameters. */
+    /** Feature pages use the Page component and typed route parameters. */
     routes?: FeatureRoute[];
     /** Native semantic navigation resolves to these declared typed routes. */
     entry_points?: {
@@ -1779,7 +1506,7 @@ declare namespace NaviExtension {
   }
   interface Inputs {
     today: string;
-    scope?: InputScope;
+    scope: Scope;
     transactions?: Txn[];
     events?: Event[];
     holding?: Holding;
@@ -1792,6 +1519,5 @@ declare namespace NaviExtension {
       records?: { kind: RecordKind; events: Event[] }[];
     }[];
     storage: Storage;
-    state?: State;
   }
 }

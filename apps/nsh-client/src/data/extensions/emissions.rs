@@ -8,7 +8,7 @@ use navi_extensions::{
 use nsh_core::prelude::*;
 use rusqlite::OptionalExtension;
 
-use super::{clock, foreground, installed};
+use super::{clock, foreground, native_pages};
 use crate::{
     domain::meal::Day,
     nav::{self, Route, Tab},
@@ -187,11 +187,7 @@ pub(super) fn observe() {
         }
         let (key, page) = current_page();
         let first = seen.borrow().is_none();
-        if first
-            && installed()
-                .iter()
-                .any(|ext| ext.enabled && !ext.ready && !ext.check_failed)
-        {
+        if !native_pages::handlers_ready() {
             return;
         }
         foreground::set_active(true);

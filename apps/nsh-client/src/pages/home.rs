@@ -172,7 +172,7 @@ pub fn home_page() -> NavPage {
                         .style_when(
                             move || {
                                 #[cfg(feature = "extensions")]
-                                if crate::ui::ext_view::event_sheet_open() {
+                                if crate::ui::extension_surfaces::event_sheet_open() {
                                     return true;
                                 }
                                 sheets.finance.get().is_some()
@@ -184,7 +184,7 @@ pub fn home_page() -> NavPage {
                         .child(toast_host(|| dock_top_inset() + 12.0)),
                 )
                 .child(jump_sheet(sheets))
-                .child(crate::ui::ext_view::foreground_host()),
+                .child(crate::ui::extension_surfaces::foreground_host()),
         )
 }
 
@@ -246,21 +246,6 @@ fn extension_tab(tab: Tab, page_tab: navi_extensions::PageTab, id: Option<String
         .as_deref()
         .and_then(|id| crate::native_slots::NativeSlots::for_tab(tab, id));
     let manage_id = id.clone();
-    let header_id = id.clone();
-    let full_page = computed(move || {
-        if native_slot.is_some() {
-            return false;
-        }
-        header_id.as_deref().is_some_and(|id| {
-            extensions::scoped_views(
-                navi_extensions::Slot::ExtensionPage,
-                &navi_extensions::Scope::Tab { tab: page_tab },
-                Some(id),
-            )
-            .iter()
-            .any(|(_, _, node)| matches!(node, navi_extensions::View::Page { .. }))
-        })
-    });
     let list = element_ref();
     let seen = stored(untracked(|| nav::retap_count(tab)));
     effect(move || {
@@ -285,42 +270,39 @@ fn extension_tab(tab: Tab, page_tab: navi_extensions::PageTab, id: Option<String
                 .pt_3()
                 .pb(move || px(dock_top_inset() + 28.0))
                 .gap_4()
-                .child(when(
-                    move || !full_page.get(),
-                    move || {
-                        view()
-                            .flex_row()
-                            .items_center()
-                            .gap_3()
-                            .child(
-                                text(move || {
-                                    if native_slot.is_some() {
-                                        match tab {
-                                            Tab::Today => "今日",
-                                            Tab::Records => "记录",
-                                            Tab::Assets => "资产",
-                                            Tab::Review => "回顾",
-                                        }
-                                    } else {
-                                        tab_name(tab)
+                .child({
+                    view()
+                        .flex_row()
+                        .items_center()
+                        .gap_3()
+                        .child(
+                            text(move || {
+                                if native_slot.is_some() {
+                                    match tab {
+                                        Tab::Today => "今日",
+                                        Tab::Records => "记录",
+                                        Tab::Assets => "资产",
+                                        Tab::Review => "回顾",
                                     }
-                                })
-                                .flex_1()
-                                .min_w(px(0.0))
-                                .typo(Type::LargeTitle)
-                                .text_color(color::INK)
-                                .role(AccessibilityRole::Header),
-                            )
-                            .child(
-                                ToolbarIcon::new(Icon::Sliders, || s().settings.into())
-                                    .on_press(|| nav::push(Route::Settings)),
-                            )
-                    },
-                ))
+                                } else {
+                                    tab_name(tab)
+                                }
+                            })
+                            .flex_1()
+                            .min_w(px(0.0))
+                            .typo(Type::LargeTitle)
+                            .text_color(color::INK)
+                            .role(AccessibilityRole::Header),
+                        )
+                        .child(
+                            ToolbarIcon::new(Icon::Sliders, || s().settings.into())
+                                .on_press(|| nav::push(Route::Settings)),
+                        )
+                })
                 .child(crate::ui::feedback::offline_notice())
                 .child(when(
-                    move || tab == Tab::Today && !full_page.get(),
-                    crate::ui::ext_view::foreground_cards,
+                    move || tab == Tab::Today,
+                    crate::ui::extension_surfaces::foreground_cards,
                 ))
                 .child(dynamic(move || {
                     let Some(id) = &manage_id else {
@@ -351,12 +333,7 @@ fn extension_tab(tab: Tab, page_tab: navi_extensions::PageTab, id: Option<String
                 }))
                 .child(match (native_slot, id) {
                     (Some(slot), _) => slot.element().into_element(),
-                    (None, Some(id)) => crate::ui::ext_view::mounted_slot(
-                        navi_extensions::Slot::ExtensionPage,
-                        move || navi_extensions::Scope::Tab { tab: page_tab },
-                        Some(id),
-                    ),
-                    (None, None) => super::extensions_page::provider_recovery(key),
+                    (None, _) => super::extensions_page::provider_recovery(key),
                 }),
         );
     // The system status icons occupy a fixed inset, not part of the

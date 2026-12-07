@@ -71,6 +71,7 @@ struct HealthSnapshot {
     body: Option<BodySnapshot>,
 }
 
+#[cfg(test)]
 pub(in crate::data::extensions) fn snapshot(manifest: &Manifest) -> Option<ReviewSnapshot> {
     snapshot_for(manifest, None)
 }

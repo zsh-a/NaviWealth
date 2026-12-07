@@ -105,19 +105,25 @@ fn generated_account_detail_scopes_history_and_reuses_native_tasks() -> Result<(
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
     manager(&mut app)?;
     let child = json!({
-        "format":1,
+        "format":2,
         "manifest":{"id":"account-contributor","name":"Account contributor","version":"1","api":"2","slots":["account-details"],"permissions":["read-portfolio","read-account-details"]},
-        "script":r#"function handle({slot,api}) {
-            if (!api.can('read-portfolio') || !api.can('read-account-details')) {
-                return {views:[{slot,view:{type:'text',text:'Account contribution hidden'}}]};
-            }
-            if (api.event?.type === 'query-result' && api.event.query === 'account-detail') {
-                return {views:[{slot,view:{type:'text',text:'Account contribution '+api.event.value.account.id}}]};
-            }
-            return {effect:{type:'query',id:'account',query:{type:'account-detail',id:api.scope.id,
-                transactions:{offset:0,limit:1},checks:{offset:0,limit:1}}}};
-        }"#,
-        "contracts":[{"id":"view-1","type":"view","case":{"slot":"account-details","inputs":{"today":"2026-12-06","scope":{"type":"account","id":"资产:Sample"},"storage":{}},"expected":{"effect":{"type":"query","id":"account","query":{"type":"account-detail","id":"资产:Sample","transactions":{"offset":0,"limit":1},"checks":{"offset":0,"limit":1}}}}}}]}).to_string().into_bytes();
+        "script":r#"import {element,text,append,insert,component,prop,bindProp} from "nsh:rt";
+import {signal,effect} from "nsh";
+import {Button} from "nsh/base";
+import {NativePages} from "naviwealth/native";
+function label(value){const node=element("text");append(node,text(value));return node;}
+function button(title,onPress,accessibilityLabel=title){return component(Button,{onPress,accessibilityLabel,get children(){return label(title)}});}
+function view(render){const root=element("view");insert(root,render);return root;}
+function data(props){const source=signal(null);NativePages.data(props.extension,props.scope).then(value=>source.set(value));return ()=>source()?.().data;}
+export function Contribution(props){
+  const source=data(props),result=signal("");
+  effect(()=>{const d=source();if(!d)return;
+    if(!d.permissions.includes("read-portfolio")||!d.permissions.includes("read-account-details")){result.set("Account contribution hidden");return;}
+    NativePages.query(props.extension,props.scope,{type:"account-detail",id:props.scope.id,transactions:{offset:0,limit:1},checks:{offset:0,limit:1}}).then(value=>result.set("Account contribution "+value.account.id),()=>result.set(""));
+  });
+  return view(()=>label(result()));
+}"#,
+        "contracts":[]}).to_string().into_bytes();
     app.on_pick(move |_| {
         vec![PickedFile::new(
             "account.nwx",

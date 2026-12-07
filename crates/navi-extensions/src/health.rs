@@ -426,7 +426,7 @@ impl RecordInput {
             Err("invalid selected health or event record".into())
         }
     }
-    pub(crate) fn allowed(
+    pub fn allowed(
         &self,
         manifest: &Manifest,
         scope: &Scope,

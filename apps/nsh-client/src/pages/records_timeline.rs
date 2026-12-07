@@ -56,7 +56,7 @@ impl Row {
                         .into_element()
                     }
                     #[cfg(feature = "extensions")]
-                    Entry::Event(e) => crate::ui::ext_view::event_row(e.as_ref().clone()),
+                    Entry::Event(e) => crate::ui::extension_surfaces::event_row(e.as_ref().clone()),
                 };
                 view()
                     .px(px(space::GUTTER))

@@ -325,7 +325,7 @@ fn extensions_row() -> Option<AnyElement> {
                 || {
                     let running = crate::data::extensions::installed()
                         .iter()
-                        .filter(|e| e.enabled && e.ready)
+                        .filter(|e| e.enabled)
                         .count();
                     format!("{running} {}", copy("running", "个运行中"))
                 },

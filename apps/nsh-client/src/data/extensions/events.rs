@@ -385,7 +385,7 @@ pub fn update_owner_kind(
 pub fn writable_kinds() -> Vec<MountedKind> {
     installed()
         .into_iter()
-        .filter(|e| e.enabled && e.ready && e.granted.contains(&Permission::WriteEvents))
+        .filter(|e| e.enabled && e.granted.contains(&Permission::WriteEvents))
         .flat_map(|e| mounted_kinds(&e))
         .filter(|kind| !kind.archived)
         .collect()
@@ -396,7 +396,7 @@ pub fn writable_kinds() -> Vec<MountedKind> {
 pub fn events() -> Vec<EventRecord> {
     let mounted: Vec<_> = installed()
         .into_iter()
-        .filter(|ext| ext.enabled && ext.ready)
+        .filter(|ext| ext.enabled)
         .flat_map(|ext| mounted_kinds(&ext))
         .collect();
     visible_rows(&mounted)
@@ -418,7 +418,7 @@ fn visible_rows(mounted: &[MountedKind]) -> Vec<EventRecord> {
 }
 /// Read exactly one visible event without cloning unrelated history.
 pub(crate) fn selected_event(owner: &str, id: &str) -> Option<EventRecord> {
-    let extension = super::get(owner).filter(|extension| extension.enabled && extension.ready)?;
+    let extension = super::get(owner).filter(|extension| extension.enabled)?;
     let kinds = mounted_kinds(&extension);
     rows().with(|rows| {
         rows.0
@@ -563,7 +563,6 @@ pub fn restore_event(receipt: &DeletedEvent) -> Result<(), String> {
     check_receipt(record)?;
     let active = untracked(installed).iter().any(|ext| {
         ext.enabled
-            && ext.ready
             && ext.manifest().id == record.extension_id
             && untracked(|| mounted_kinds(ext))
                 .iter()
@@ -688,7 +687,7 @@ pub(super) struct ReviewSnapshot {
 pub(super) fn review_snapshot() -> ReviewSnapshot {
     let kinds: Vec<_> = installed()
         .into_iter()
-        .filter(|e| e.enabled && e.ready)
+        .filter(|e| e.enabled)
         .flat_map(|ext| mounted_kinds(&ext))
         .collect();
     let rows = visible_rows(&kinds);
@@ -861,7 +860,6 @@ pub fn headache_sleep_observation(from: Day, to: Day) -> Option<SleepObservation
     let ext = installed().into_iter().find(|ext| {
         ext.manifest().id == "events"
             && ext.enabled
-            && ext.ready
             && ext.granted.contains(&Permission::ReadHealth)
     })?;
     if !mounted_kinds(&ext)

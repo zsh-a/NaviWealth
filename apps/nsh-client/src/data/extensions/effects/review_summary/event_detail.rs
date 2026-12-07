@@ -331,19 +331,18 @@ mod tests {
             })
             .collect::<Vec<_>>();
         let package = Package::parse(
-            &serde_json::to_vec(&json!({"format":1,"manifest":{
+            &serde_json::to_vec(&json!({"format":2,"manifest":{
             "id":id,"name":format!("{id} current"),"version":"1","api":"2","slots":["today-cards"],
             "permissions":["write-events"],"record_kinds":kinds,"owner_defined_kinds":true
-        },"script":"function handle(){return {}}","contracts":[]}))
+        },"script":"export function Contribution() {}","contracts":[]}))
             .unwrap(),
         )
         .unwrap();
         Extension {
             package: Rc::new(package),
             enabled: true,
-            ready: true,
+
             granted: vec![Permission::WriteEvents],
-            check_failed: false,
         }
     }
 

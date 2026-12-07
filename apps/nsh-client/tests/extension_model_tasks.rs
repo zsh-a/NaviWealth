@@ -126,7 +126,6 @@ fn stopped_invalid_and_background_model_tasks_never_deliver_or_persist_late_outp
     app.press_ready("label:Back")?;
     app.press_ready(GRANT)?;
     app.press_ready("Open extension page")?;
-    source(&mut app)?;
     app.wait_for("text:Model task not granted")?;
     assert!(!app.shows(GENERATE));
     assert_eq!(model.requests().len(), 3);
@@ -139,7 +138,7 @@ fn valid_model_receipt_survives_a_rejected_extension_continuation() -> Result<()
     let model = network(200, model_response(r#"{"summary":"Keep this receipt"}"#));
     let (mut app, _) = start_in(Some(dir.path()), account(true), Some(model.clone()));
     let package=json!({
-        "format":1,
+        "format":2,
         "manifest":{
             "id":"model-receipt-fixture","name":"Model receipt fixture","version":"1","api":"2",
             "slots":["extension-page"],"permissions":["model-tasks"],
@@ -147,22 +146,29 @@ fn valid_model_receipt_survives_a_rejected_extension_continuation() -> Result<()
                 "input":[{"name":"text","type":"text"}],"output":[{"name":"summary","type":"text"}],
                 "max_output_tokens":128}]
         },
-        "script":r#"function handle({slot,api}) {
-            const event=api.event;
-            if(event?.type==='model-result') {
-                if(event.value.summary==='Keep this receipt') return {storage:{forbidden:event.value.summary}};
-                return {views:[{slot,view:{type:'text',text:event.value.summary}}]};
-            }
-            if(event?.type==='action') return {effect:{type:'model',id:'request',task:'summarize',input:{text:'Exact reviewed input'}}};
-            return {views:[{slot,view:{type:'button',label:'Request fixture model',action:'request'}}]};
-        }"#,
-        "contracts":[
-            {"id":"view-1","type":"view","case":{"slot":"extension-page","inputs":{"today":"2026-12-06","scope":{"type":"page"},"storage":{}},
-                "event":{"type":"action","id":"request"},
-                "expected":{"effect":{"type":"model","id":"request","task":"summarize","input":{"text":"Exact reviewed input"}}}}},
-            {"id":"view-2","type":"view","case":{"slot":"extension-page","inputs":{"today":"2026-12-06","scope":{"type":"page"},"storage":{}},
-                "event":{"type":"model-result","id":"request","task":"summarize","value":{"summary":"Sample"}},
-                "expected":{"views":[{"slot":"extension-page","view":{"type":"text","text":"Sample"}}]}}}]}).to_string().into_bytes();
+        "script":r#"import { element, text, append, insert, component } from "nsh:rt";
+            import { signal } from "nsh";
+            import { Button } from "nsh/base";
+            import { NativePages } from "naviwealth/native";
+            function label(value) { const node=element("text"); append(node,text(value)); return node; }
+            export function Page(props) {
+                const status=signal("");
+                async function request() {
+                    try {
+                        const value=await NativePages.requestModel(props.extension,props.scope,"summarize",{text:"Exact reviewed input"});
+                        if (value.summary==="Keep this receipt") throw new Error("Rejected extension continuation");
+                        status.set(value.summary);
+                    } catch (error) {
+                        status.set("Could not complete the extension action.");
+                    }
+                }
+                const root=element("view");
+                insert(root,component(Button,{onPress:request,get children(){return label("Request fixture model");}}));
+                insert(root,()=>label(status()));
+                return root;
+            }"#,
+        "contracts":[]
+    }).to_string().into_bytes();
     app.on_pick(move |_| {
         vec![PickedFile::new(
             "model.nwx",

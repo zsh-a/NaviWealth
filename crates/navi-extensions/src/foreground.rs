@@ -9,7 +9,6 @@ use serde::{Deserialize, Serialize};
 use crate::{Manifest, PrivateOperation, io::civil};
 
 pub const MAX_FOREGROUND_SUGGESTIONS: usize = 4;
-pub const MAX_EVENT_CONTRACTS: usize = 12;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -241,13 +240,6 @@ impl ForegroundOutput {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct EventCase {
-    pub event: ForegroundEvent,
-    pub expected: ForegroundOutput,
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -392,15 +384,12 @@ mod tests {
     }
 
     #[test]
-    fn event_only_packages_require_exact_permission_and_each_subscription_sample() {
-        let occurrence = event("2026-12-06", json!({"type":"app-foreground"}));
+    fn event_only_packages_require_exact_permission_and_module() {
         let bundle = json!({
-            "format":1,"manifest":{"id":"observer","name":"Observer","version":"1","api":"2","slots":[],
+            "format":2,"manifest":{"id":"observer","name":"Observer","version":"1","api":"2","slots":[],
                 "permissions":["observe-events"],"subscriptions":["app-foreground"]},
-            "script":"function handle(){return {}}",
-            "contracts":[
-                {"id":"foreground-event-1","type":"event","case":{"event":occurrence,"expected":{}}}
-            ]
+            "script":"export function onForegroundEvent() {return {}}",
+            "contracts":[]
         });
         let parse = |value: &Value| crate::Package::parse(value.to_string().as_bytes());
         let package = parse(&bundle).unwrap();
@@ -408,38 +397,11 @@ mod tests {
             crate::Package::parse(package.encode().unwrap().as_bytes()).unwrap(),
             package
         );
-        let mut changed = bundle.clone();
-        changed["manifest"]["permissions"] = json!([]);
-        assert!(parse(&changed).is_err());
-        let mut changed = bundle.clone();
-        changed["manifest"]["subscriptions"] = json!([]);
-        assert!(parse(&changed).is_err());
-        let mut changed = bundle.clone();
-        changed["manifest"]["subscriptions"] = json!(["app-foreground", "app-foreground"]);
-        assert!(parse(&changed).is_err());
-        let mut changed = bundle.clone();
-        changed["manifest"]["subscriptions"] = json!(["app-foreground", "page-opened"]);
-        assert!(parse(&changed).is_err());
-        let mut changed = bundle.clone();
-        changed["contracts"][0]["case"]["event"]["payload"] =
-            json!({"type":"page-opened","page":"today"});
-        assert!(parse(&changed).is_err());
-        let mut changed = bundle.clone();
-        changed["script"] = json!("");
-        assert!(parse(&changed).is_err());
-        let mut changed = bundle.clone();
-        changed["contracts"] = json!(
-            (0..13)
-                .map(|i| {
-                    let mut contract = bundle["contracts"][0].clone();
-                    contract["id"] = json!(format!("event-{i}"));
-                    contract
-                })
-                .collect::<Vec<_>>()
-        );
-        assert!(parse(&changed).is_err());
-        let mut changed = bundle;
-        changed["contracts"][0]["case"]["expected"] = json!({"storage":{}});
-        assert!(parse(&changed).is_err());
+        let mut bad = bundle.clone();
+        bad["manifest"]["permissions"] = json!([]);
+        assert!(parse(&bad).is_err());
+        let mut bad = bundle;
+        bad["script"] = json!("");
+        assert!(parse(&bad).is_err());
     }
 }

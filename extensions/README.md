@@ -2,18 +2,24 @@
 
 Extensions are independent TypeScript packages. The
 [Extension-first Architecture](../docs/architecture/extension-first.md) defines
-the target platform and feature ownership.
+feature ownership and host boundaries; the [runtime reference](../docs/architecture/agent-runtime-current.md#app-extensions-and-the-assistant)
+describes the typed capability contracts. Install only trusted modules: they
+share NSH's application runtime rather than running in a separate sandbox.
 
 ## Native component packages
 
-Use NSH's normal TSX component model as in
-[`today-overview/src/page.tsx`](today-overview/src/page.tsx) and the other
-six bundled page providers.
-Use `signal`, native components from `nsh` / `nsh/base`, and the
-[`useQuery` and `command` helpers](native-sdk/runtime.ts)
-for direct Rust domain services. The shell owns outer navigation and scrolling.
-An independently installable page needs its own `manifest.json` and
-`src/page.tsx` exporting `Page`. For a minimal example:
+A package has a `manifest.json` and a TypeScript entry under `src/`. For a
+full page use `src/page.tsx` and export `Page`:
+
+```json
+{
+  "id": "counter",
+  "name": "Counter",
+  "version": "1.0.0",
+  "api": "2",
+  "slots": ["extension-page"]
+}
+```
 
 ```tsx
 import { signal, Text } from "nsh";
@@ -21,604 +27,222 @@ import { Button } from "nsh/base";
 
 export function Page() {
   const count = signal(0);
-  return <Button onPress={() => count.update(n => n + 1)}><Text>{count()}</Text></Button>;
+  return <Button onPress={() => count.set(count() + 1)}><Text>{count()}</Text></Button>;
 }
 ```
 
-Declare `api: "2"`, `slots: ["extension-page"]`, and the package identity,
-version and permissions in the manifest; optionally declare a `page_tab`
-or named routes. The component receives `extension`, `scope`, `granted` and `active`
-props. `granted` contains the permissions currently approved by the owner. Native service calls use `NativePages` from `naviwealth/native`.
-`active` indicates whether the page is currently exposed, even if the
-component remains mounted underneath another page.
+The ordinary NSH component model supports local state, native UI and input
+handling. The shell owns navigation chrome and outer scrolling. The
+`NativePageProps` from [native-sdk/runtime.ts](native-sdk/runtime.ts) contain
+`extension`, `scope`, current `granted` permissions and `active` state.
+`active` indicates whether a retained page is currently exposed. Declare
+`page_tab` for an alternative provider, or `routes` for typed feature pages.
+Use shared [native UI helpers](native-sdk/ui.tsx), host palette and the
+[design system](../apps/nsh-client/DESIGN.md) for consistent surfaces.
 
-```sh
-node tool/build-native-extension.mjs path/to/my-extension my-extension.nwx
-```
-
-The pinned NSH compiler emits a single ES module into NWX format 2. No
-JSON View, `handle(request)`, extra runtime bootstrap or preview contracts
-are required. Install the file in Settings → Extensions → Import from file,
-review its manifest and grants, then open its page or select it as a tab
-provider. Because native modules share the application runtime, install
-only code you trust. Metadata validation takes place before consent;
-module linking and execution occur when the approved page opens. See the
-[independently compiled example](../apps/nsh-client/tests/fixtures/native-page/src/index.tsx).
-
-The seven default semantic providers (Today, Records, Assets, Review, asset
-history, valuation maintenance and recorded net worth) use the same package
-format and loader as owner-installed pages. They are seeded with the read
-grants required by their features. Default provider recovery belongs to the
-native shell.
-The bundled alternative Review provider
-[`budget-spending`](budget-spending/src/page.tsx) uses the same native query,
-local signals and confirmed command path. `useDay` subscribes to the host's
-local civil day for date-bounded queries.
-
-Built-in native packages use the same builder through
-`node tool/build-extensions.mjs <id>`. `npm --prefix extensions run check`
-checks both native and remaining handler packages with Biome and checks
-installer freshness. The app's `nsh check` checks the native TypeScript
-sources against the shared native module declarations. The Rust headless
-flows mount the compiled mixed application, rebuilt with
-`node tool/build-native-test-app.mjs` when the app entry changes.
-
-### Scoped contributions
-
-A native package can also supply an independent TSX `Contribution` export.
-Declare `today-cards`, `review-sections`, `account-details` or `holding-details`
-(as appropriate) in its manifest. Author the component in `src/contribution.tsx`;
-for a package that supplies both a page and contributions, export both from its
-single `src/page.tsx` entry. The same native builder links the module and the
-same SDK loader mounts the chosen export. The parent provider chooses where
-contributions appear; the host resolves enabled installed packages and passes
-each its own identity, approved grants and exact contribution scope.
-
-[`supplement-tracker`](supplement-tracker/src/contribution.tsx) subscribes directly
-to its own event observations using `useOwnEvents`. The native quick-log actions
-continue to record its declared event kinds; the contribution updates from the
-committed observations without an extension handler or serialized view.
-Native contributions currently support local TSX state and scoped reads. Native
-business commands remain attached to full-page owners; record-kind quick log
-remains a host action. Other contribution locations and non-visual handlers are
-still being migrated.
-
-### Statement handlers
-
-Non-visual packages use the same NWX format 2 compiler and installed module
-loader. Declare the capability in `manifest.json` and export the corresponding
-function from `src/handlers.ts`:
-
-| Declaration | Native export |
-|---|---|
-| `importer` with `import-file` | `parseStatement(file: ImportFile): ImportReport` |
-| `statement_enricher` with `enrich-statement` | `enrichStatement(input: EnrichmentInput): EnrichmentOutput` |
-
-See [CCB import](ccb-import/src/handlers.ts). Both handler exports receive
-typed data from the owner-requested workflow after permission review. The Rust
-host validates input and output, and ordinary draft confirmation owns the
-ledger write. Use independent test samples under `tests/` rather than packaged
-preview contracts: `npm --prefix extensions run test:tooling` exercises the
-compiled exports. Format 1 no longer accepts these capabilities.
-
-## Existing handler packages during migration
-
-The remaining API 2 handler packages still use NWX format 1. Each has three distinct parts:
-
-```text
-my-extension/
-  manifest.json             # identity, version, permissions and contributions
-  src/
-    index.ts                # runtime entry (or index.tsx)
-    tsconfig.json           # extends shared TypeScript configuration
-  contracts/page.contract.ts # independently authored input/output examples
-  nsh.json
-  package.json
-```
-
-The manifest is the only source of the extension version. Runtime modules
-belong under `src/`; contracts are checked TypeScript data bundled separately
-and never linked into the runtime script. Build the portable `.nwx` installer
-from these sources rather than editing generated packages.
-
-Use the same NSH CLI pinned for the Android client (currently 0.8.0). Install
-the locked, development-only tools once, from the repository root:
+Compile and install from the repository root:
 
 ```sh
 npm ci --prefix extensions --ignore-scripts --no-audit
-npm --prefix extensions run format          # format all TS/TSX sources
-npm --prefix extensions run lint            # static analysis only
-npm --prefix extensions run fix             # apply safe fixes and organize imports
-npm --prefix extensions run build           # type-check, bundle, regenerate installers
-npm --prefix extensions run check           # CI: style, types, tooling tests and freshness
-npm --prefix extensions test                # execute packaged contracts in the host
-node tool/build-extensions.mjs caffeine     # rebuild just one extension
+node tool/build-native-extension.mjs path/to/my-extension my-extension.nwx
 ```
 
-Biome enforces the shared format and lint rules from [`biome.json`](biome.json).
-NSH's pinned TypeScript compiler checks and emits ES modules independently for
-each package. The pinned esbuild linker bundles that emitted JavaScript; it
-is not a second TypeScript compiler or an app runtime. A build rejects imports
-outside the allowed runtime source and shared SDK. Only the bundled
-`handle(request)` entry is exposed to the sandbox; its script has no module
-loader or runtime dependency. Rust builds and the phone do not require
-these development tools.
+The pinned NSH compiler produces a standalone ES module in NWX format 2.
+The envelope is `{format:2, manifest, script, contracts:[]}`: the package
+format, host API and package version are independent. A package with only
+metadata and host-owned event kinds needs no script. Install in Settings →
+Extensions → Import from file; review capabilities and trust the code before
+confirmation. The module is not executed inside package review.
 
-## Source conventions
+The seven default semantic providers and the bundled alternative Review
+provider use exactly the same builder and loader as owner-installed packages.
+They receive their declared default read grants. Native recovery remains
+available when a selected provider is unavailable. The package manager
+supports enable/disable, permission review, version updates, rollback,
+backup and export; disabling retains data.
 
-The two remaining legacy executable packages use `src/index.ts` for the exported handler. Keep the handler focused
-on dispatching typed requests and delegating to the feature's logic. Use named
-exports and relative imports for normal internal modules. For a larger feature,
-separate data/model functions, workflows and view components where the boundaries
-are meaningful; small contributions can stay in one file. Shared stateless
-helpers belong in `sdk/` only when more than one feature actually uses them.
-For example, Asset Overview and Asset History are separate providers, and the
-subscription package separates detection, views and import-hook proposals.
+For maintained packages use `npm --prefix extensions run build` to regenerate
+installers and `npm --prefix extensions run check` for formatting, lint, types
+and installer freshness. Run independent tooling tests with
+`npm --prefix extensions run test:tooling`. The app's `nsh check` checks its
+native TypeScript entry; Rust headless flows run its compiled mixed bundle,
+rebuilt with `node tool/build-native-test-app.mjs` after the entry changes.
+Keep source, installer and tests together. Never hand-edit generated `.nwx`.
 
-Use strict TypeScript, explicit control-flow blocks and readable names. The
-formatter sets two-space indentation, double quotes and a 100-column line
-width; lint checks unused declarations/imports, explicit `any`, non-null
-assertions, brace conventions and other recommended rules. The native TSX
-vocabulary is not HTML: the browser-only button-type rule does not apply. Use the SDK's
-snake_case wire fields unchanged; do not rename serialized fields for style.
-Prefer typed input/output boundaries and pure formatting/calculation helpers.
-Host-owned accounting and health rules remain in Rust. Do not store business
-records in extension state or reimplement native totals.
+### Scoped contributions
 
-The API v2 SDK [`sdk/index.d.ts`](sdk/index.d.ts) describes the host API, views,
-storage, statement readers, hooks and assistant tools. The request discriminant
-chooses the operation and the `slot` chooses the view contribution. For example:
+Declare one or more `today-cards`, `review-sections`, `account-details`,
+`holding-details`, `record-details` or `settings` slots and export
+`Contribution`. A contribution-only package can use `src/contribution.tsx`;
+a package supplying both page and contributions exports both from `src/page.tsx`.
+The host resolves exact eligible packages and scopes for native placements.
+A parent page may choose where its independent Today, Review, account and
+holding contributions appear; record and other host-owned contexts mount
+their scoped components through the same loader.
 
-```ts
-export function handle(request: NaviExtension.Invocation): NaviExtension.InvocationResult {
-  if (request.type !== "view" || request.slot !== "today-cards") {
-    throw new Error("Unsupported invocation");
-  }
-  return {
-    views: [{ slot: request.slot, view: { type: "text", text: request.api.today } }],
-  };
+[`supplement-tracker`](supplement-tracker/src/contribution.tsx) reacts to its
+own event observations via `useOwnEvents`; native quick-log actions record its
+declared event kinds. [`subs`](subs/src/page.tsx) supplies Today, account and
+Settings contributions and an independent page. The host still owns draft
+confirmation and suggestion dismissal.
+
+### Named non-visual handlers
+
+Non-visual operations use the same module loader. Export only the functions
+needed by the manifest, from `src/handlers.ts` or the package's component entry.
+
+| Declaration / operation | Native export |
+|---|---|
+| Published facts | `readFacts(data)` → `Fact[]` |
+| Today suggestions | `readSuggestions(data)` → `Suggestion[]` |
+| `import_committed` | `onImportCommitted(input)` → `HookOutput` |
+| `tools` | `assistantTool({id,data})` → `ToolOutput` |
+| `subscriptions` | `onForegroundEvent(event)` → `ForegroundEventOutput` |
+| `services` | `callService({id,version,input,source})` → scalar object |
+| `importer` | `parseStatement(file)` → `ImportReport` |
+| `statement_enricher` | `enrichStatement(input)` → `EnrichmentOutput` |
+
+See [subscription tracking](subs/src/page.tsx), [caffeine](caffeine/src/page.tsx)
+and [CCB import](ccb-import/src/handlers.ts). The host checks declared grants,
+scope, dependencies, revision and typed outputs; functions return data, not
+native side effects. For parsers and enrichers the ordinary statement review
+owns final business writes. Facts and suggestions are independent of mounting
+a page. Write independent synthetic inputs and expected results in tests;
+installation review does not execute code or perform a live request.
+
+### Read observations and change preferences
+
+Use `useExtensionData(extension, () => scope)` for reactive observations
+filtered by the package's permissions and manifest windows. Data includes
+current scope, civil day, approved permissions, available finance/health/event
+observations, granted dependency projections, and private JSON `storage`.
+The hook exposes accessors for `data` and `error`. For a preference in a
+visible Settings or full page, pass the exact value that the rendered control
+observed:
+
+```tsx
+import { useExtensionData, setPreference, type NativePageProps } from "../../native-sdk/runtime";
+import { Action, Note } from "../../native-sdk/ui";
+import { signal } from "nsh";
+
+export function Contribution(props: NativePageProps) {
+  const { data } = useExtensionData(props.extension, () => props.scope);
+  const error = signal<string | null>(null);
+  return <>
+    <Action label="Remember" disabled={!data()} run={() => {
+      const current = data()?.storage.remembered ?? null;
+      void setPreference(props.extension, props.scope, "remembered", true, current)
+        .catch(problem => error.set(String(problem)));
+    }} />
+    {error() && <Note error>{error()}</Note>}
+  </>;
 }
 ```
 
-There are no NSH app globals, DOM, imports of host modules or Node APIs in the
-extension sandbox. The phone runs the generated JavaScript with NaviWealth's
-bounded QuickJS host, which filters the snapshot by grants and validates the
-returned data. Install the generated file from Settings → AI & extensions →
-Extensions; contract checks precede explicit permission review.
+Preferences are limited to 64 KiB per namespace. A changed expected value
+rejects the write; storage and audit commit atomically. For local filters,
+form input, chart selections and temporary workflow state, use NSH signals
+instead. Retained mounts preserve that state on Back; it is not backed up.
 
-## Write installation contracts
+### Host queries and commands
 
-Use a named `.contract.ts` file for related cases with the build-only
-[`defineContracts`](sdk/contracts.ts) helper. Each contract has a stable,
-package-wide unique ID, a type discriminator and a type-specific `case`:
-
-```ts
-import { defineContracts } from "../../sdk/contracts";
-
-export default defineContracts([
-  {
-    id: "view-today-card",
-    type: "view",
-    case: {
-      slot: "today-cards",
-      inputs: { today: "2026-12-05", storage: {} },
-      expected: {
-        views: [{ slot: "today-cards", view: { type: "text", text: "2026-12-05" } }],
-      },
-    },
-  },
-]);
-```
-
-The types are `view`, `hook`, `tool`, `event` and
-`service`. IDs start with a lowercase letter, use lowercase letters, digits
-and single hyphens, and are at most 64 characters. Files are collected in
-lexical order. Keep expectations independent of the runtime implementation;
-do not call the handler to produce them. Include synthetic cases for declared
-contributions and meaningful interaction paths. Ordinary development tests
-can exercise implementation details separately; only the installation
-contracts ship in the package.
-
-The generated installer is compact UTF-8 JSON with the envelope
-`{ "format": 1, "manifest": ..., "script": ..., "contracts": [...] }`.
-`format` versions the installer structure independently of `manifest.api`
-(currently `"2"`) and the extension's own `manifest.version`. It contains one
-linked JavaScript script, no TypeScript sources or development dependencies.
-The installer is limited to 256 KiB, of which the script may use at most
-128 KiB; the existing per-contribution contract limits also apply. The host
-executes the contracts in its bounded sandbox using only packaged synthetic
-inputs and checks exact typed results before installation and activation.
-
-## Interactive views and host requests
-
-Buttons carry an action identity and optional JSON payload instead of a
-JavaScript callback. The host accepts taps only for the current mounted view
-and supplies that exact payload to the same entry as an `api.event` of type
-`action`. An initial render receives `null`. Return one
-`effect` to request a host operation, for example an exact ledger aggregate:
-
-```ts
-export function handle(request: NaviExtension.Invocation): NaviExtension.InvocationResult {
-  if (request.type !== "view" || request.slot !== "extension-page") {
-    throw new Error("Unsupported invocation");
-  }
-  const { api, slot } = request;
-  if (!api.can("read-finance")) {
-    return {};
-  }
-  if (api.event?.type === "query-result" && api.event.query === "spending") {
-    const summary = api.event.value;
-    return {
-      views: [{
-        slot,
-        view: {
-          type: "metric",
-          value: `${summary.total_minor} fen`,
-          caption: `${summary.from} – ${summary.to}`,
-        },
-      }],
-    };
-  }
-  return {
-    effect: {
-      type: "query",
-      id: "today",
-      query: { type: "spending", from: api.today, to: api.today },
-    },
-  };
-}
-```
-
-Declare `extension-page`, `read-finance`, and a `transactions_days` bound in the
-manifest. The `query-result` event is discriminated by `query`, so the SDK
-infers the reply type without casts. The response is CNY spending with date
-bounds and exact minor-unit strings; refunds can reduce the total. The full
-category count accompanies up to 64 largest categories. Contract samples can supply an `event`
-so installation validates initial renders, user actions and query-result
-renders without accessing live data. `budget-spending` shows a complete flow,
-including a `command` effect of type `propose-records` that requires the
-`propose-records` grant and `draft_kinds: ["budget"]`, an accepted button tap
-and the existing confirmation screen before any budget changes.
-It also declares `page_tab: "review"`; the owner may select it as the provider
-of the Review tab.
-
-### Keep workflow state scoped to a view
-
-A Settings or full-page view receives `api.state`, initially empty. An output
-may replace it with up to 16 KiB of JSON state; a query can stage that state
-until its final response is accepted. Unlike `storage`, state belongs to the
-current mount and is not backed up. Do not return a state update with a
-command. A control with `binding: "state"` edits the same scoped value through
-the native host; omitting the binding still edits durable storage. This keeps
-an in-progress form separate from settings and business records.
-
-Native `budget-spending` holds the period and proposed amount in component signals.
-`caffeine` uses durable storage for its personal estimate and limit settings.
-
-### Open feature pages
-
-Declare a feature route and its exact parameter types in the manifest:
-
-```json
-"routes": [ { "id": "observation", "title": "当日健康记录", "params": { "day": "day" } } ]
-```
-
-The accepted button can request an `open-page` command with a declared route
-and its parameters, e.g. `{"type":"open-page","route":"observation","params":{"day":"2026-12-05"}}`.
-The same `handle` renders the `extension-page` slot with
-`api.scope.type === "feature"`, its route identity and validated parameters.
-The destination has its own transient state and can issue its own queries.
+For domain data use `NativePages.query(extension, scope, query)` or the shared
+`useQuery` resource to observe revisions and read bounded cached results.
+`NativePages.command(extension, scope, command)` requests a scoped navigation
+or native workflow. For example, a `record-action` opens the current saved
+record editor, and `propose-records` opens an ordinary reviewed capture card.
+Neither commits a core record. Declared `open-page` routes need exact typed
+parameters and are limited to eight active extension route frames. Back
+returns to the retained component with its local state. Consult the
+[SDK declarations](sdk/index.d.ts) for current query and command shapes.
 
 ### Keep typed private records
 
-Declare `private_data` for an extension's own structured records. These
-records belong only to that extension's namespace; no business database
-handle or additional user-data grant is exposed. A schema declares a version,
-field types and indexes. For example, a daily checklist can declare:
-
-```json
-"private_data": {
-  "version": 1,
-  "tables": [{
-    "name": "tasks",
-    "fields": [
-      { "name": "day", "type": "day" },
-      { "name": "title", "type": "text" },
-      { "name": "done", "type": "boolean" }
-    ],
-    "indexes": [{ "name": "by-day", "fields": ["day", "done"] }]
-  }]
-}
-```
-
-The field vocabulary is text, safe integer, boolean, civil day and exact
-string decimal (`decimal`, up to 38 digits with at most 18 fractional digits).
-An optional field may be absent or null; required fields must have values.
-Table, field and index names use lowercase letters, digits and hyphens
-(up to 40 characters); row IDs are nonempty, trimmed text up to 180 UTF-8 bytes.
-Use a `private-rows` query to read a bounded page of one table. Equality filters match a contiguous prefix of the selected
-index, and a query with no index uses an empty equality map. This example
-selects today's incomplete tasks:
+Declare `private_data` with a schema version, typed tables and logical
+composite indexes. Field types are text, integer, boolean, civil day and
+exact decimal string. Use a `private-rows` query for bounded pages and
+complete matching counts, with equality filters matching an index prefix.
+For example, given a table `tasks` with indexed `day` and `done` fields:
 
 ```ts
-return { effect: { type: "query", id: "tasks", query: {
+const rows = await NativePages.query(extension, scope, {
   type: "private-rows", table: "tasks", index: "by-day",
-  equals: { day: api.today, done: false },
-  page: { offset: 0, limit: 8 }, descending: false,
-} } };
+  equals: { day, done: false }, page: { offset: 0, limit: 8 }, descending: false,
+});
 ```
 
-Results include the full matching count and the requested page. The host
-sorts by all index fields, then by row identity; `descending` reverses that
-order. Optional missing and null values compare equal. Indexes are logical
-query contracts over a bounded namespace snapshot. Create, replace or delete
-rows only in a `private-transaction` command triggered by an accepted owner button. For example:
-
-```ts
-return { effect: { type: "command", command: {
-  type: "private-transaction", operations: [
-    { type: "insert", table: "tasks", row: {
-      id: `${api.today}:read`, values: { day: api.today, title: "Read", done: false },
-    } },
-  ],
-} } };
-```
-
-The entire batch (up to 32 operations) commits or fails together. An insert
-requires an unused identity; an update replaces the complete existing row,
-not an upsert, and a delete requires a current row. The total private
-namespace is bounded by 2,048 rows and 1 MiB, with each row at most 3 KiB.
-Text fields are limited to 256 characters.
-
-A later private schema version declares migrations from supported prior
-versions. For an added field, the new table definition owns its type and the
-migration names the field and supplies the initial value. For example, a
-version adding the `done` field can include:
-
-```json
-"migrations": [{ "from": 1, "steps": [
-  { "type": "add-field", "table": "tasks", "field": "done", "value": false }
-] }]
-```
+A visible owner action invokes a `private-transaction` command with 1–32
+insert, update or delete operations. Inserts require absent IDs, updates
+replace existing complete rows, and deletes require an existing row. The host
+validates the whole candidate and commits atomically. A namespace holds at
+most 2048 rows and 1 MiB including schema, with each row at most 3 KiB.
+Declare deterministic schema migrations for added/renamed fields or tables;
+package update and migration commit together. Rollback cannot downgrade an
+incompatible schema or overwrite newer data.
 
 ### Observe foreground activity
 
-An extension can declare exact `subscriptions` with the separate,
-default-off `observe-events` permission. Supported notifications are
+Declare exact `subscriptions` kinds under default-off `observe-events`:
 `app-foreground`, `page-opened`, `record-confirmed`, `import-committed`,
-`holding-updated` and `period-closed`. These are foreground metadata only:
-page names, record kinds and counts, holding action, or closed period dates.
-They do not include record contents, credentials, or other extensions' data.
-
-The `foreground-event` request contains `event.id`, its civil `day` and a
-payload discriminated by `type`. It does not contain an API or storage
-snapshot. Return inert suggestions, not effects or state. For example, an
-extension with a declared `activity` private table could propose a receipt:
-
-```ts
-if (request.type === "foreground-event") {
-  const { event } = request;
-  if (event.payload.type === "import-committed") {
-    return { suggestions: [{
-      key: `save-${event.id}`,
-      title: "Save import activity",
-      subtitle: `${event.payload.count} imported records`,
-      operations: [{ type: "insert", table: "activity", row: {
-        id: event.id,
-        values: { day: event.day, kind: "import-committed", count: event.payload.count, kinds: null },
-      } }],
-    }] };
-  }
-}
-```
-
-The host shows a current receipt-bound suggestion. Operations, if any, are
-only applied when the owner reviews and confirms them; stale receipts are
-not executed. The callback itself cannot write tables or make queries.
-Declare a named `event` contract for every subscribed type; its `case.event` and
-expected suggestions are ordinary JSON, checked before installation. Nothing
-is replayed on restart or restore.
+`holding-updated` and `period-closed`. The named `onForegroundEvent(event)`
+export receives only occurrence metadata (opaque id, civil day and tagged
+payload). It can return up to four inert suggestions, optionally containing
+typed private-data operations to review. The host validates the actual source
+receipt, current grant and revision before showing and accepting suggestions.
+No background scheduling, automatic business writes or replay.
 
 ### Compose read-only extension services
 
-An extension can declare a versioned read-only service that another owner-
-authorized extension calls. For example, a task provider can publish a count
-of matching tasks for a given date and completion status. A declaration is:
-
-```json
-{
-  "id": "daily-status",
-  "version": "1.0.0",
-  "label": "每日事项数量",
-  "input": [
-    { "name": "day", "type": "day" },
-    { "name": "done", "type": "boolean" }
-  ],
-  "output": [{ "name": "count", "type": "integer" }],
-  "source": {
-    "table": "tasks", "index": "by-day",
-    "bind": { "day": "day", "done": "done" },
-    "fields": ["done"], "limit": 1, "descending": false,
-    "day_field": "day"
-  }
-}
-```
-
-Input and output use the same scalar field types as private table schemas;
-each object is limited to 16 fields and 4 KiB.
-The optional source selects **only** a declared table and field projection
-with typed index filters, at most 16 rows and a complete matching count.
-The service handler receives the projected field maps, not row IDs or the
-provider's other data. A pure calculation omits `source`. A dated source
-requires a `day_field` bound to a required day input; service calls from the
-Review scope cannot request dates outside the selected period.
-
-The unified dispatcher processes a separate `service` invocation with no
-view API, storage, queries, commands or other side effects. For a counting
-service, use the complete matching count rather than the number of projected
-rows:
+A provider declares `services` with exact versioned scalar input/output
+schemas and optional declared own-table projection. `publish-services`
+requires approval; the reader's `dependencies[].services` must repeat the
+exact expected contract and receives a separate owner pair grant.
+`callService({id,version,input,source})` returns the typed output object. The
+projection has complete matching `total` and bounded selected `items`, not
+raw tables or row IDs. Pure calculation services receive null source.
+A reader calls the normal native query:
 
 ```ts
-if (request.type === "service" && request.id === "daily-status" &&
-    request.version === "1.0.0" && request.source !== null) {
-  return { count: request.source.total };
-}
+const result = await NativePages.query(extension, scope, {
+  type: "service-call", provider: "task-provider", service: "daily-status",
+  version: "1.0.0", input: { day, done: false },
+});
 ```
 
-Declare `publish-services` on the provider. A consumer declares the named
-provider and the **full exact service contract** in `dependencies[].services`.
-Both publication and the specific consumer/provider access grant default off;
-revoking either or changing the exact contract/version suspends the calls.
-A service-enabled provider upgrade need not change its private schema.
-
-From a view, the consumer issues a `service-call` query:
-
-```ts
-return { effect: { type: "query", id: "pending", query: {
-  type: "service-call", provider: "task-provider",
-  service: "daily-status", version: "1.0.0",
-  input: { day: api.today, done: false },
-} } };
-```
-
-The `service-call` query result echoes provider, service, version and input
-with the validated output under `value`. Declare a named `service` contract for
-each published service. Its `case` contains the service `id`, `version`, `input`,
-optional `source` and `expected` output. The outer contract ID identifies the
-test case. The generated installer checks these before use.
+Provider disable, revoke or incompatible contract suspends the dependency.
+Review limits dated service requests to the selected period. No nested
+service calls or cyclic dependencies. Facts and event kinds use the same
+explicit pair-grant system with their own declared scope.
 
 ### Request a model result with owner consent
 
-For a feature that needs AI processing, declare a bounded `model_tasks`
-entry and request the separate, default-off `model-tasks` grant. A task has
-an ID and label, its instructions, exact scalar input and output fields and
-an output token budget (64–2,000). Text fields may declare `max_chars`
-(1–2,000, default 256); day, boolean, integer and exact decimal fields use
-their ordinary scalar types. For example:
-
-```json
-"model_tasks": [{
-  "id": "reflect", "label": "Review note suggestion",
-  "instructions": "Summarize the supplied reflection and suggest one action.",
-  "input": [{ "name": "text", "type": "text", "max_chars": 160 }],
-  "output": [
-    { "name": "summary", "type": "text", "max_chars": 90 },
-    { "name": "next-action", "type": "text", "max_chars": 60 }
-  ],
-  "max_output_tokens": 320
-}]
-```
-
-Only a direct owner button action may request a declared task. Return the
-model effect alone, supplying exactly the intended input fields:
-
-```ts
-return { effect: { type: "model", id: "reflection", task: "reflect", input: {
-  text: ownerText,
-} } };
-```
-
-The native consent sheet discloses the actual input, task and configured
-model. The call uses the owner's selected model configuration; extensions
-cannot read credentials or set an endpoint. Cancelling the consent sheet
-sends nothing; a running request may be stopped. The extension receives
-only the validated structured output in an interaction:
-
-```ts
-if (api.event?.type === "model-result" &&
-    api.event.id === "reflection" && api.event.task === "reflect") {
-  const summary = api.event.value.summary;
-  if (typeof summary === "string") {
-    return { views: [{ slot, view: { type: "text", text: summary } }] };
-  }
-}
-```
-
-A model-result interaction may return only views and transient state. It
-cannot propose a record, issue another effect, publish a fact or write
-storage automatically. Include both an owner-action sample returning the
-model effect and a synthetic model-result sample for every declared task.
-Installation checks these contracts without calling a model.
+Declare `model_tasks` and the default-off `model-tasks` grant. Each task
+specifies instructions, typed scalar input/output and a token limit. A visible
+owner action requests `NativePages.requestModel(extension, scope, task, input)`.
+The host reviews the actual input, prompt, schema and configured destination
+before Send. Checked typed results return to the current component and are
+saved as local conversation receipts. Cancellation, stale scope or changes in
+relevant configuration reject late results. Native confirmation still owns
+any subsequent business write.
 
 ### Read a text file that the owner chooses
 
-An extension can declare up to four `file_tasks` and request the separate,
-default-off `file-tasks` grant. A task has a stable ID and label, an exact
-list of supported extensions (`txt`, `md`, `csv`, `tsv`, `json`) and a byte
-limit from 1 to 65,536. For example, a small personal note reader declares:
-
-```json
-"file_tasks": [{
-  "id": "read-note", "label": "Choose review note text",
-  "extensions": ["txt", "md"], "max_bytes": 8192
-}]
-```
-
-Only an accepted owner button can request a file task. Return a file effect
-alone; the extension cannot specify a path or open a file itself:
-
-```ts
-return { effect: { type: "file", id: "note-file", task: "read-note" } };
-```
-
-The native disclosure sheet shows the task, permitted extensions and byte
-limit. The owner's **Choose file** action opens the single-file system
-picker. Cancelling sends no file to the extension. The host rejects an
-unsupported suffix, oversized content or invalid UTF-8; the result contains
-only a validated basename and the selected text, never its path or MIME
-information.
-
-```ts
-if (api.event?.type === "file-result" &&
-    api.event.id === "note-file" && api.event.task === "read-note") {
-  const { name, text } = api.event.file;
-  return { views: [{ slot, view: { type: "text", text: name } }],
-    state: { name, preview: [...text].slice(0, 140).join("") } };
-}
-```
-
-A file-result interaction can return views and transient state only. It
-cannot write storage or core data, issue another effect, publish a fact or
-call a model automatically. Include an owner-action sample returning the
-file effect and a synthetic file-result sample with the same ID and task
-for every declaration; sample checks never open the system picker.
+Declare `file_tasks` and `file-tasks`, with a label, supported suffixes and
+byte cap. Call `NativePages.requestFile(extension, scope, task)` on an explicit
+owner action. The native review precedes the system picker. It returns only
+validated `{name,text}` from the selected UTF-8 document, not a path or
+persistent handle. No automatic import or persistence follows.
 
 ### Search a public source with owner consent
 
-For a feature that benefits from public references, declare up to four
-`source_tasks` and the separate, default-off `source-tasks` permission.
-The supported source is `public-search`. For example:
-
-```json
-"source_tasks": [{
-  "id": "lookup", "label": "Look up public references",
-  "source": "public-search"
-}]
-```
-
-Only a direct owner action may request a declared task. Return the source
-effect alone, with a nonempty trimmed query of at most 160 characters and
-no control characters:
-
-```ts
-return { effect: { type: "source", id: "public-search", task: "lookup",
-  input: { query: ownerInput.trim() } } };
-```
-
-The native request sheet discloses the exact query and fixed provider
-before sending. The owner must have configured the app's public search
-key and approve each request. Extensions cannot read the key, choose
-an endpoint, provide headers or fetch an arbitrary URL. Cancellation
-before approval sends nothing; a running lookup may be stopped.
-
-A checked `source-result` interaction carries the exact query, a bounded
-list of up to five `{title,url,snippet}` results and a `truncated` flag.
-Titles and snippets are at most 160 characters, URLs at most 2,048 bytes.
-These are untrusted public leads, not verified facts or downloaded pages.
-The callback may return only views and transient state; it cannot chain
-another effect, publication or write. Include an owner-action sample and
-a synthetic result with the same ID, task and query for each declaration.
-Sample checking makes no real network request.
+Declare `source_tasks` and the distinct `source-tasks` grant. Public search
+is the current allowlisted native adapter to the configured Brave connection.
+Call `NativePages.requestSource(extension, scope, task, {query})`; native
+review discloses the exact query and destination before Send. The result
+contains up to five bounded public leads and a truncation flag. They are
+unverified evidence, not facts; no arbitrary endpoint or credentials are
+passed through the SDK. The host enforces request and response bounds and
+cancels stale work.
 
 ### Build a native-data Review page
 
@@ -646,9 +270,9 @@ any change. `review-summary` accepts a `selection` with period (`week` or
 `max_back`) and currency (`CNY`, `HKD`, `USD`):
 
 ```ts
-return { effect: { type: "query", id: "review", query: {
+const result = await NativePages.query(extension, scope, {
   type: "review-summary", selection: { period: "week", back: 1, currency: "CNY" },
-} } };
+});
 ```
 
 The result names `selection`, `current`, `previous` and `previous_full`
@@ -670,23 +294,12 @@ pages using the same typed selection. Their independently mounted state
 retains period and currency. Finance renders comparison bars and a monthly
 Sankey from exact native minor units only within the supported chart range;
 large amounts remain exact in tables. A week can open the month containing
-its end date. The monthly CNY budget compares exact minor units using BigInt.
-Only the chart geometry is normalized, and the `progress` node accepts an
-exact display string and an optional pacing marker. For example, an
-overspent budget displays its true percentage while the bar fills to its end:
-
-```tsx
-<progress label="Budget used" value={10001} max={10000} over={true}
-  display="123%" marker={{ value: 1600, label: "Day 5 of 31" }} />
-```
-
-`value: 10001` is the bounded over-budget indicator, not the raw money or
-actual ratio; the host validates that `over` agrees with `value > max`.
-The marker value shares the normalized scale and stays within `0..max`.
+its end date. The monthly CNY budget compares exact minor units using BigInt. Only chart
+geometry is normalized: the progress track fills once when over budget while
+its exact percentage stays visible and its pacing marker uses the same scale.
 
 Body renders a month calendar with null observation gaps and weight marks.
-Calendar `day_actions` bind an owner tap on an exact day;
-`marks` and `mark_label` describe a second observation type. Events display
+Calendar taps carry the exact civil day; weight marks describe a second observation type. Events display
 one selected event's daily chart at a time.
 
 To render all financial categories or exact attribution details, declare
@@ -695,10 +308,10 @@ To render all financial categories or exact attribution details, declare
 retain an older summary-only grant. Use a separate page for each detail kind:
 
 ```ts
-return { effect: { type: "query", id: "finance-detail", query: {
+const result = await NativePages.query(extension, scope, {
   type: "review-finance-detail", selection: currentSelection,
   kind: "spending-categories", page: { offset: 0, limit: 8 },
-} } };
+});
 ```
 
 Kinds include `spending-categories`, `income-categories`, `investment`,
@@ -721,10 +334,10 @@ close before the period through its last elapsed date. For example, an accepted 
 holding detail:
 
 ```ts
-return { effect: { type: "command", command: {
+await NativePages.command(extension, scope, {
   type: "open-review-finance", selection: currentSelection,
   target: { type: "holding", id: selectedHoldingId },
-} } };
+});
 ```
 
 For the advanced Body page and its independently mounted `body-trends`
@@ -733,9 +346,9 @@ consent. `review-body-detail` requests the same selected period plus a 30- or
 90-day trailing trend window ending on the actual selected period end:
 
 ```ts
-return { effect: { type: "query", id: "body-detail", query: {
+const result = await NativePages.query(extension, scope, {
   type: "review-body-detail", selection: currentSelection, days: 90,
-} } };
+});
 ```
 
 This result includes actual logged-day nutrition and Garmin averages with
@@ -743,17 +356,10 @@ per-metric measurement counts, current/prior sync coverage, native status,
 raw weights and rolling seven-day trend points, weight goal and trend
 comparison, plus dated body-fat estimates grouped by algorithm. A latest
 reading can precede the shorter window; absent data remains null.
-`review-overview` renders one selected series at a time. On a `sparkline`,
-`inspect: true` enables the expandable native inspection chart, `reference`
-adds a labelled goal line and `connect_observed: true` connects raw measured
-points without inventing intermediate observations. Rolling trend gaps are
-left disconnected, and body-fat algorithms never share a curve.
-
-```tsx
-<sparkline label="Measured body weight" unit="kg" points={observations}
-  inspect={true} connect_observed={true}
-  reference={{ value: 68, label: "Weight goal" }} />
-```
+`review-overview` renders one selected series at a time. Its native trend
+component can include a labeled goal line, connect actual measured points and
+retain a dated readout. Missing rolling trend points are not interpolated;
+body-fat algorithms never share a curve.
 
 Native `open-review-body` targets are `calorie-goal`, `body-profile`,
 `garmin-settings`, `sync-garmin`, and `weight-day` with an exact measured
@@ -770,11 +376,11 @@ Adding either flag requires expanded `read-review` consent. Use the typed
 original records (all days or an exact civil day), or compare measured sleep:
 
 ```ts
-return { effect: { type: "query", id: "event-detail", query: {
+const result = await NativePages.query(extension, scope, {
   type: "review-event-detail", selection: currentSelection,
   detail: { type: "records", event: { owner: "events", kind: "coffee" },
     day: null, page: { offset: 0, limit: 8 } },
-} } };
+});
 ```
 
 The kinds page includes full counts beyond the bounded overview projection;
@@ -791,22 +397,20 @@ rounded minutes, grouped by whether that event was logged. A day without a
 log does not mean it did not occur, and a difference is observational, not
 causal. No model or network request is involved in this query.
 
-A granted Review page can also place a native foreign contribution mount:
+A granted Review page can place independent contributions using the native
+SDK helper from `native-sdk/contributions.tsx`:
 
 ```tsx
-<review-contributions selection={currentSelection} />
+<Contribution extension={extension} scope={scope} kind="review" selection={currentSelection} />
 ```
 
-The host mounts enabled extensions' own `review-sections` at that exact
-selection, with their own independent grants, without disclosing their
-views or outputs to the parent extension script. Only one mount is permitted
-in a combined output.
+The host resolves enabled packages' `review-sections` at the exact selected
+period and mounts their own components with their respective grants.
 
 For Notes, `review-summary.notes` contains the complete selected period,
-one original note per day (up to 31). Keep its exact text; split across
-160-character text nodes as needed, and page longer lists locally. Use
+one original note per day (up to 31). Keep its exact text and wrap it in native text; page longer lists locally. Use
 `open-review-note` with the selection and the actual day within that period
-to open the native note editor. A state-bound date control can select an
+to open the native note editor. A date control backed by a local signal can select an
 existing or new note date, bounded to the returned current interval.
 
 Declare `reading_details: true` with Finance, Health and Events to render the
@@ -818,7 +422,7 @@ preparing facts, idle, running, failure (with recovery code/setup flag), and
 done. Done contains model provenance and a paged ordered list of text,
 filled facts, and follow-ups. Render all the rows without reconstructing
 figures in JavaScript; fact labels and values may each be up to 400
-characters, so use multiple view text nodes for longer content.
+characters, so allow native text to wrap.
 
 Only an accepted owner action can dispatch the `review-reading` command:
 generate/retry, stop, model settings, a cited fact by identity, a follow-up
@@ -847,12 +451,12 @@ accounts with their complete counts, group subtotals and CNY valuation (not
 a subtotal of the displayed rows):
 
 ```ts
-return { effect: { type: "query", id: "portfolio", query: {
+const result = await NativePages.query(extension, scope, {
   type: "portfolio",
   accounts: { offset: accountOffset, limit: 8 },
   holdings: { offset: holdingOffset, limit: 8 },
   debts: { offset: debtOffset, limit: 8 },
-} } };
+});
 ```
 
 Unknown balances and unavailable group totals remain null rather than zero.
@@ -873,10 +477,10 @@ negative cash account count. Native integer tenths of a percent add up to
 a bounded member page:
 
 ```ts
-return { effect: { type: "query", id: "allocation", query: {
+const result = await NativePages.query(extension, scope, {
   type: "portfolio-allocation", dimension: "type", key: "holdings",
   page: { offset: 0, limit: 8 },
-} } };
+});
 ```
 
 Use `key: null` for the dimension summary only. Members retain exact native
@@ -910,11 +514,11 @@ provider and passes the exact canonical account ID. Without the additional
 grant or a matching entry, the shell offers provider recovery. Query only that account:
 
 ```ts
-return { effect: { type: "query", id: "account", query: {
+const result = await NativePages.query(extension, scope, {
   type: "account-detail", id: accountId,
   transactions: { offset: transactionOffset, limit: 8 },
   checks: { offset: checkOffset, limit: 8 },
-} } };
+});
 ```
 
 The response contains current balance and purpose, opening observation,
@@ -932,9 +536,8 @@ and the same accepted owner-tap contract. Other targets are
 `open-transaction` with exact transaction ID and date belonging to the account.
 The native editor owns confirmation, cancellation, errors and rename
 identity. Recording opens an unsent conversation, not a direct write.
-One `{type:"account-contributions"}` node mounts the independent native
-AccountDetails providers against the exact account; their contents never
-return to the parent script. A read-only account contribution can use
+The shared `Contribution` helper with `kind="account"` mounts independent
+providers against the exact account scope. A read-only account contribution can use
 `account-detail` with its own approved grants in its exact account scope.
 
 ### Holding detail and sparse price observations
@@ -946,11 +549,11 @@ text `id` parameter. Native holding links, including the closed-position
 list, resolve the authorized provider or show the provider recovery surface.
 
 ```ts
-return { effect: { type: "query", id: "holding", query: {
+const result = await NativePages.query(extension, scope, {
   type: "holding-detail", id: securityId, period: "year",
   trades: { offset: tradeOffset, limit: 5 },
   prices: { offset: priceOffset, limit: 8 },
-} } };
+});
 ```
 
 The fixed period is `week`, `month`, `quarter`, `year-to-date`, `year` or
@@ -971,9 +574,8 @@ exact `open-trade` (trade ID and date), and
 `refresh-prices` for a selected supported period. The owner tap is
 required to initiate the native price refresh; a query never fetches.
 Trade edit, deletion, Undo, manual quote and binding confirmation stay
-native. The `holding-contributions` node mounts independently authorized
-HoldingDetails providers for the exact security, without sharing their
-data with the parent script.
+native. The shared `Contribution` helper with `kind="holding"` mounts
+independent providers for the exact security.
 
 The generic `portfolio-history` query independently uses the separate
 default-off `read-portfolio-history` grant and an inclusive
@@ -1057,7 +659,7 @@ or revoked, the same links recover natively.
 Amounts are exact native millionths; unknown data and missing rates are
 explicit. The rate result uses a scoped 96 KiB bound. Queries never fetch
 or modify price observations. An accepted owner action
-`{type:"valuation-action",target:{type:"edit-rate",currency:"USD",day:api.today}}`
+`{type:"valuation-action",target:{type:"edit-rate",currency:"USD",day:today}}`
 opens the native rate editor. Other targets include `retry-rate`,
 and `refresh-rates` for supported longer windows.
 The owner controls saving and refresh; no script commits money data.
@@ -1126,12 +728,12 @@ interval of at most 366 days, selected kinds, optional search text (up to 120
 characters) and a page of at most 16 summaries:
 
 ```ts
-return { effect: { type: "query", id: "records", query: {
+const result = await NativePages.query(extension, scope, {
   type: "records", from, to,
   kinds: ["transaction", "meal", "weight"],
   search: searchText || null,
   page: { offset: 0, limit: 8 },
-} } };
+});
 ```
 
 Rows carry a stable `RecordRef` (`kind`, `id`, `day`), dated summaries and the
@@ -1175,17 +777,16 @@ at most 90 days. Browsing the timeline or calendar does not initiate sync.
 Use a separate `pending-drafts` query to show pending drafts independently
 of timeline dates, filters and pagination. It exposes only metadata such
 as status and record count, never raw input or a conversation transcript.
-Keep the pending projection only in staged query state for the combined
-render, then remove it before accepting the terminal view. This avoids
+Keep pending projections separate from confirmed-record totals and local to the render. This avoids
 duplicating pending drafts in saved-record totals.
 
-To open, edit, delete or review a record, an accepted owner tap returns a
+To open, edit, delete or review a record, an active owner tap calls a
 `record-action` command with the same `RecordRef` and an allowed action:
 
 ```ts
-return { effect: { type: "command", command: {
+await NativePages.command(extension, scope, {
   type: "record-action", record: selectedRecord, action: "edit",
-} } };
+});
 ```
 
 The host revalidates the exact current record and its actions and opens the
@@ -1212,10 +813,9 @@ opens the corresponding native workflow. Targets are `new-entry`, `records`,
 `settings` and `scale`. No command supplies credentials, a record value
 or an arbitrary date. Logging weight opens an unsent conversation.
 
-An accepted extension page may include one `{type:"today-contributions"}`
-node to mount other providers' Today cards and suggestions, and native
-event quick-log controls using their own grants and action leases. The parent
-does not receive their data. The native shell retains foreground confirmations.
+A Today provider places the shared `Contribution` helper with `kind="today"`
+to mount independent native Today cards, host-owned suggestion cards and event
+quick-log controls. The native shell retains foreground confirmations.
 
 `today-overview.nwx` supplies the bundled default Today provider; both read
 grants are approved on the fresh bundled install. Owner-installed alternatives
@@ -1252,4 +852,4 @@ Do not edit them by hand. Commit source and generated installers together so
 Rust builds and installs need no TypeScript toolchain. See the
 [example guide](../crates/navi-extensions/examples/README.md) for the installable
 samples and `cargo test --manifest-path crates/navi-extensions/Cargo.toml --locked`
-for the real sandbox and output-contract checks.
+for manifest and typed business contract checks.

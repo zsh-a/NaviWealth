@@ -1,3 +1,5 @@
+import type { NativeData } from "../../native-sdk/runtime";
+
 // Monthly subscriptions are inferred from equal, 27–32 day charges.
 // Only an exact owned posting supplies an account identity.
 export type Subscription = {
@@ -123,73 +125,67 @@ export function detect(transactions: readonly NaviExtension.Txn[]): Subscription
   }
   return subs.sort((a, b) => b.minor - a.minor);
 }
-export type SubscriptionInputs = Pick<NaviExtension.API, "can" | "query" | "scope" | "storage">;
-
-export function subscriptions(api: SubscriptionInputs): Subscription[] {
-  if (!api.can("read-finance")) {
+export function subscriptions(data: NativeData): Subscription[] {
+  if (!data.permissions.includes("read-finance") || !data.transactions) {
     return [];
   }
-  try {
-    const rows = api.query.transactions();
-    let subs = detect(rows);
-    const seen = new Set<string>();
-    for (const t of rows) {
-      if (t.minor >= 0 || !Number.isSafeInteger(t.minor)) {
-        continue;
-      }
-      const key = metadataKey(t.payee, -t.minor);
-      if (seen.has(key)) {
-        continue;
-      }
-      seen.add(key);
-      const m = metadata(api.storage.get(key));
-      if (!m || m.name !== t.payee || m.minor !== -t.minor) {
-        continue;
-      }
-      const matching = rows.find(
-        (r) =>
-          r.id === m.newId &&
-          r.day === m.newDay &&
-          r.payee === m.name &&
-          r.minor === -m.minor &&
-          r.account === m.to,
-      );
-      if (matching) {
-        // The owner confirmed this observed move, and its exact row still
-        // exists in this granted scope. Never invent an active charge after Undo.
-        const current = subs.find(
-          (s) => s.name === m.name && s.minor === m.minor && s.account === m.to,
-        );
-        subs = subs.filter(
-          (s) =>
-            !(
-              s.name === m.name &&
-              s.minor === m.minor &&
-              (s.account === m.from || s.account === m.to)
-            ),
-        );
-        subs.push({
-          ...(current || {
-            name: m.name,
-            minor: m.minor,
-            account: m.to,
-            last: m.newDay,
-            next: nextChargeDay(m.newDay),
-          }),
-          confirmed: true,
-        });
-      } else if (api.scope.type === "account" && api.scope.id === m.from) {
-        // This scope contains only the old account's rows. Keep their history
-        // visible, without claiming the other account is active here.
-        subs = subs.map((s) =>
-          s.name === m.name && s.minor === m.minor && s.account === m.from
-            ? { ...s, historical: true }
-            : s,
-        );
-      }
+  const rows = data.transactions;
+  let subs = detect(rows);
+  const seen = new Set<string>();
+  for (const t of rows) {
+    if (t.minor >= 0 || !Number.isSafeInteger(t.minor)) {
+      continue;
     }
-    return subs.sort((a, b) => b.minor - a.minor);
-  } catch {
-    return [];
+    const key = metadataKey(t.payee, -t.minor);
+    if (seen.has(key)) {
+      continue;
+    }
+    seen.add(key);
+    const m = metadata(data.storage[key] ?? null);
+    if (!m || m.name !== t.payee || m.minor !== -t.minor) {
+      continue;
+    }
+    const matching = rows.find(
+      (r) =>
+        r.id === m.newId &&
+        r.day === m.newDay &&
+        r.payee === m.name &&
+        r.minor === -m.minor &&
+        r.account === m.to,
+    );
+    if (matching) {
+      // The owner confirmed this observed move, and its exact row still
+      // exists in this granted scope. Never invent an active charge after Undo.
+      const current = subs.find(
+        (s) => s.name === m.name && s.minor === m.minor && s.account === m.to,
+      );
+      subs = subs.filter(
+        (s) =>
+          !(
+            s.name === m.name &&
+            s.minor === m.minor &&
+            (s.account === m.from || s.account === m.to)
+          ),
+      );
+      subs.push({
+        ...(current || {
+          name: m.name,
+          minor: m.minor,
+          account: m.to,
+          last: m.newDay,
+          next: nextChargeDay(m.newDay),
+        }),
+        confirmed: true,
+      });
+    } else if (data.scope.type === "account" && data.scope.id === m.from) {
+      // This scope contains only the old account's rows. Keep their history
+      // visible, without claiming the other account is active here.
+      subs = subs.map((s) =>
+        s.name === m.name && s.minor === m.minor && s.account === m.from
+          ? { ...s, historical: true }
+          : s,
+      );
+    }
   }
+  return subs.sort((a, b) => b.minor - a.minor);
 }

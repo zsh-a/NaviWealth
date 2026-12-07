@@ -6,10 +6,23 @@ use common::*;
 use nsh_testing::DialogAnswer;
 
 fn provider() -> Value {
-    json!({"format":1,"manifest":{"id":"provider","name":"Provider package","version":"1","api":"2","slots":["today-cards"],"permissions":["write-events","publish-facts"],"record_kinds":[{"id":"water","name":"Pair water","value":{"type":"occurrence"},"pinned":true},{"id":"private","name":"Pair private","value":{"type":"occurrence"},"pinned":true}]},"script":"function handle({api}){return {facts:api.can('publish-facts')?[{id:'total',label:'Total',value:7}]:[]}}","contracts":[]})
+    json!({"format":2,"manifest":{"id":"provider","name":"Provider package","version":"1","api":"2","slots":["today-cards"],"permissions":["write-events","publish-facts"],"record_kinds":[{"id":"water","name":"Pair water","value":{"type":"occurrence"},"pinned":true},{"id":"private","name":"Pair private","value":{"type":"occurrence"},"pinned":true}]},"script":"export function readFacts(){return [{id:'total',label:'Total',value:7}]} export function Contribution(){return null;}","contracts":[]})
 }
 fn reader(version: &str, days: u16) -> Value {
-    json!({"format":1,"manifest":{"id":"reader","name":"Reader package","version":version,"api":"2","slots":["today-cards"],"dependencies":[{"provider":"provider","facts":["total"],"record_kinds":["water"],"events_days":days}]},"script":"function handle({api}){try{const rows=api.query.sharedEvents('provider','water');const fact=api.query.sharedFacts('provider')[0];let hidden=false;try{api.query.sharedEvents('provider','private')}catch{hidden=true}return {views:[{slot:'today-cards',view:{type:'text',text:'Reader count '+rows.length+' total '+fact.value+' hidden '+hidden}}],storage:{seen:rows.length}}}catch{return {}}}","contracts":[]})
+    json!({"format":2,"manifest":{"id":"reader","name":"Reader package","version":version,"api":"2","slots":["today-cards"],"dependencies":[{"provider":"provider","facts":["total"],"record_kinds":["water"],"events_days":days}]},"script":r#"import {element,text,append,insert,component,prop,bindProp} from "nsh:rt";
+import {signal,effect} from "nsh";
+import {Button} from "nsh/base";
+import {NativePages} from "naviwealth/native";
+function label(value){const node=element("text");append(node,text(value));return node;}
+function button(title,onPress,accessibilityLabel=title){return component(Button,{onPress,accessibilityLabel,get children(){return label(title)}});}
+function view(render){const root=element("view");insert(root,render);return root;}
+function data(props){const source=signal(null);NativePages.data(props.extension,props.scope).then(value=>source.set(value));return ()=>source()?.().data;}
+export function Contribution(props){
+  const value=data(props);
+  return view(()=>{const p=value()?.shared.find(p=>p.provider==="provider");const rows=p?.records.find(r=>r.kind.id==="water")?.events;const fact=p?.facts.find(f=>f.id==="total");
+    return rows&&fact?label("Reader count "+rows.length+" total "+fact.value+" hidden "+!p.records.some(r=>r.kind.id==="private")):null;
+  });
+}"#,"contracts":[]})
 }
 fn pick(app: &mut Headless, package: Value) {
     let bytes = package.to_string().into_bytes();
@@ -49,15 +62,6 @@ fn granted(db: &rusqlite::Connection) -> bool {
     )
     .unwrap()
 }
-fn seen(db: &rusqlite::Connection) -> i64 {
-    db.query_row(
-        "SELECT json_extract(body,'$.seen') FROM ext_storage WHERE ext='reader'",
-        [],
-        |row| row.get(0),
-    )
-    .unwrap()
-}
-
 #[test]
 fn pair_grants_on_both_details_suspend_without_failures_and_update_never_expands_access()
 -> Result<(), String> {
@@ -90,11 +94,9 @@ fn pair_grants_on_both_details_suspend_without_failures_and_update_never_expands
     assert!(granted(&db));
     home(&mut app, 3)?;
     app.wait_for("text:Reader count 1 total 7 hidden true")?;
-    assert_eq!(seen(&db), 1);
     app.wait_for("text:Pair water")?;
     app.press_ready("text:Pair water >> nth=0")?;
     app.wait_for("text:Reader count 2 total 7 hidden true")?;
-    assert_eq!(seen(&db), 2);
     detail(&mut app, "Provider package")?;
     app.press_ready("text:Publish figures for the Review reading")?;
     home(&mut app, 3)?;
@@ -103,7 +105,6 @@ fn pair_grants_on_both_details_suspend_without_failures_and_update_never_expands
         granted(&db),
         "provider state is distinct from owner pair decision"
     );
-    assert_eq!(seen(&db), 2);
     detail(&mut app, "Provider package")?;
     app.press_ready("text:Publish figures for the Review reading")?;
     home(&mut app, 3)?;
@@ -139,7 +140,14 @@ fn pair_grants_on_both_details_suspend_without_failures_and_update_never_expands
     assert!(granted(&db));
     home(&mut app, 3)?;
     app.wait_for("text:Reader count 2 total 7 hidden true")?;
-    assert_eq!(db.query_row("SELECT count(*) FROM ext_audit WHERE ext='reader' AND event IN ('run-failed','runtime-disabled')",[],|row|row.get::<_,i64>(0)).unwrap(),0);
+    assert!(
+        db.query_row(
+            "SELECT enabled FROM ext_state WHERE ext='reader'",
+            [],
+            |row| row.get::<_, bool>(0)
+        )
+        .unwrap()
+    );
     detail(&mut app, "Provider package")?;
     app.on_dialog(|_| DialogAnswer::Press("Uninstall and keep data".into()));
     app.press_ready("Uninstall extension")?;
