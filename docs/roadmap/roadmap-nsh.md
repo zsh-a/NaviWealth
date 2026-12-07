@@ -1234,3 +1234,39 @@ memory and no transfer of prior native tool-call identity. Strict clippy and
 documentation checks passed. GTK visual/interaction checks passed in both
 light and dark themes; physical Android performance and signed migration
 remain separate acceptance gates.
+
+
+### Personal Agent — durable tasks and capability composition
+
+The second increment separates submitted tasks, owner turns, execution
+attempts and artifact references from provider-context storage. Task IDs
+survive clarification and retry; attempt IDs and terminal outcomes remain
+distinct. Pending action state is derived from the authoritative proposal,
+draft and receipt, with terminal proposal resolution retained even after
+bounded conversation outcomes are pruned. Task and artifact relationships
+participate in migration, encrypted backup validation and atomic restore.
+
+Ordinary thread scrolling loads bounded earlier display-message pages
+across physical context boundaries, with reading-position preservation.
+The task directory opens the exact original message or action without
+replaying it. Older provider-native history is hydrated only for an explicit
+source review.
+
+Extension capabilities use one per-turn registry: existing read handlers,
+declared canonical native contexts and opted-in structured model tasks.
+The active model supplies validated structured task results without another
+provider call, and the host commits a durable artifact and receipt. New
+grants remain default-off, including the bundled Today 2.1.9 capability
+example.
+
+
+Verification: the app library suite and corrected default-provider policy
+regression passed 292 checks (three existing ignored cases); the affected
+integration suites passed 87 checks, including stable task identity across
+clarification and retry, exact source navigation, reading-position preservation,
+extension grant revocation, invalid structured output rejection and typed
+artifact persistence. The extension crate passed 116 tests. Strict clippy,
+extension packaging and documentation checks passed. GTK light and dark
+previews exercised the empty and completed task directory, including exact
+source navigation after one actual loopback model request per appearance.
+Android physical-device performance and signed upgrade remain separate.

@@ -28,7 +28,9 @@ record batch requires explicit owner confirmation.
    Text, images, questions, record proposals and receipts share a timeline.
    General questions do not require a record mode. The four main tabs remain;
    Personal Agent is an auxiliary page with Back and Threads. The directory
-   includes local search, pending actions, memory and historical contexts.
+   includes local search, submitted tasks, pending actions and memory. Earlier
+   messages page into the same timeline; exact archived actions remain
+   reviewable at their original source.
 2. **Session-owned composition.** Unsent text, attachments and the selected
    record revision target persist on the session. Switching conversations,
    closing the page and restarting preserve that state. Sent messages retain

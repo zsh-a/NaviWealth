@@ -400,6 +400,19 @@ install, activate, grant, select a provider or change live data. Read-only
 assistant tools are declared and exported as named functions under explicit
 permissions. They return validated named facts and read-only text.
 
+The active conversation's capability inventory combines declared read tools,
+canonical `agent_contexts` and opt-in `model_tasks` (`agent: true`). The
+owner explicitly grants `assistant-tools` plus the corresponding domain or
+model-task capability; wider definitions require fresh authorization.
+Canonical contexts use the same typed query kernel and bounded queue without
+impersonating a visual page. The active model can submit a structured result
+for a declared task only within the owner's requested, bounded conversation.
+The native host validates the exact input/output contract and package,
+dependency and grant revision before publication of a local conversation
+receipt. The task does not trigger another provider call, persistent tool
+execution, shell access or direct record writes. Standalone page-triggered
+model tasks retain per-request native consent.
+
 Declared `source_tasks` with the distinct default-off grant use
 `NativePages.requestSource(extension, scope, task, input)`. Public search is the
 current allowlisted adapter, reusing the configured Brave Search connection and

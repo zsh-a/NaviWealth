@@ -223,6 +223,8 @@ const MIGRATIONS: &[&str] = &[
     super::assistant_store::NORMALIZED_SCHEMA,
     // 57: permanent logical conversations and ordered bounded context segments.
     super::assistant_store::THREAD_SCHEMA,
+    // 58: logical tasks, owner turns, distinct attempts and exact artifact references.
+    super::assistant_store::TASK_SCHEMA,
 ];
 
 #[derive(Clone, Default)]
@@ -3083,6 +3085,83 @@ mod tests {
         assert_eq!(
             assistant::session(&destination, &next.id).unwrap(),
             Some(next)
+        );
+    }
+
+    #[test]
+    fn assistant_task_restore_retains_attempts_artifacts_and_rejects_forged_source() {
+        use super::super::assistant_store as assistant;
+        let source = navi_storage::memory(MIGRATIONS).unwrap();
+        let destination = navi_storage::memory(MIGRATIONS).unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("task-backup.sqlite");
+        let mut chat = assistant_session("task-segment");
+        chat.status = assistant::Status::Idle;
+        assistant::create_session(&source, &chat).unwrap();
+        let task = assistant::start_run(
+            &source,
+            &assistant::RunStart {
+                task_id: "backup-task".into(),
+                thread_id: assistant::MAIN_THREAD_ID.into(),
+                segment_id: chat.id.clone(),
+                turn_id: chat.messages[0].id.clone(),
+                run_id: "backup-run".into(),
+                message_id: chat.messages[0].id.clone(),
+                title: "Remember preference".into(),
+                started_at_ms: 1,
+                parent_task: None,
+            },
+        )
+        .unwrap();
+        assistant::register_artifact(
+            &source,
+            "backup-run",
+            assistant::ArtifactKind::MemoryProposal,
+            "proposal-1",
+            "Remember preference",
+            2,
+        )
+        .unwrap();
+        assistant::finish_run(&source, "backup-run", assistant::RunStatus::Succeeded, 2).unwrap();
+        chat.pending.clear();
+        assistant::save_session(&source, &chat).unwrap();
+        assistant::resolve_artifact(
+            &source,
+            &chat.id,
+            "proposal-1",
+            assistant::ArtifactStatus::Completed,
+            3,
+        )
+        .unwrap();
+        let expected = assistant::list_tasks_page(&source, None, 0, 10).unwrap();
+        let artifacts = assistant::artifacts_for_task(&source, &task).unwrap();
+        assert_eq!(artifacts[0].status, assistant::ArtifactStatus::Completed);
+        snapshot_file(&source, &path).unwrap();
+        restore_file(&destination, &path).unwrap();
+        assert_eq!(
+            assistant::list_tasks_page(&destination, None, 0, 10).unwrap(),
+            expected
+        );
+        assert_eq!(
+            assistant::artifacts_for_task(&destination, &task).unwrap(),
+            artifacts
+        );
+        source
+            .execute(
+                "UPDATE assistant_artifacts SET message_id='forged-source'",
+                [],
+            )
+            .unwrap();
+        assert!(snapshot_file(&source, &dir.path().join("rejected-task.sqlite")).is_err());
+        let corrupt = dir.path().join("corrupt-task.sqlite");
+        navi_storage::snapshot(&source, &corrupt).unwrap();
+        assert_eq!(
+            restore_file(&destination, &corrupt),
+            Err(RestoreError::Unreadable)
+        );
+        assert_eq!(
+            assistant::artifacts_for_task(&destination, &task).unwrap(),
+            artifacts
         );
     }
 

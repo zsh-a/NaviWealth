@@ -162,8 +162,8 @@ mod enabled {
                 "为账单行建议商户和类别",
             ),
             Permission::AssistantTools => copy(
-                "Allow assistant to call read-only tools",
-                "允许对话调用只读工具",
+                "Allow assistant extension capabilities",
+                "允许对话使用扩展能力",
             ),
             Permission::SourceTasks => copy(
                 "Search public sources (confirmation required)",
@@ -173,10 +173,7 @@ mod enabled {
                 "Read text files you pick (confirmation required)",
                 "读取你选择的文本文件（须逐次确认）",
             ),
-            Permission::ModelTasks => copy(
-                "Run declared AI tasks (confirmation required)",
-                "运行已声明的 AI 任务（须逐次确认）",
-            ),
+            Permission::ModelTasks => copy("Run declared AI tasks", "运行已声明的 AI 任务"),
             Permission::ModelCalls => copy(
                 "Review an event with your model (only when tapped)",
                 "使用你的模型解读事件（仅在你点击时）",
@@ -510,20 +507,74 @@ mod enabled {
                     .join("\n")
             );
         }
+        if p == Permission::AssistantTools {
+            let mut declared = manifest
+                .tools
+                .iter()
+                .map(|tool| format!("{} · {}", tool.label, tool.description))
+                .collect::<Vec<_>>();
+            declared.extend(
+                manifest
+                    .agent_contexts
+                    .iter()
+                    .map(|context| format!("{} · {}", context.label, context_kind(context.kind))),
+            );
+            declared.extend(
+                manifest
+                    .model_tasks
+                    .iter()
+                    .filter(|task| task.agent)
+                    .map(|task| {
+                        format!(
+                            "{} · {}",
+                            task.label,
+                            copy("Structured AI result", "结构化 AI 结果")
+                        )
+                    }),
+            );
+            return format!("{}\n{}", permission_label(p), declared.join("\n"));
+        }
         if p == Permission::ModelTasks {
             return format!(
                 "{}\n{}\n{}",
                 permission_label(p),
                 copy(
-                    "Every request shows its exact input and configured model before sending.",
-                    "每次发送前均审核实际输入与已配置模型。"
+                    "Standalone tasks show their exact input and model before sending. Tasks marked for conversation can be completed within your requested assistant turn when both grants are enabled.",
+                    "独立任务每次发送前均审核实际输入与模型。标为对话任务的能力，在两项授权开启后，可于你请求的对话中完成。"
                 ),
                 manifest
                     .model_tasks
                     .iter()
-                    .map(|task| format!("{} · {}", task.label, task.id))
+                    .map(|task| {
+                        if task.agent {
+                            let input = task
+                                .input
+                                .iter()
+                                .map(|field| field.name.as_str())
+                                .collect::<Vec<_>>()
+                                .join("、");
+                            let output = task
+                                .output
+                                .iter()
+                                .map(|field| field.name.as_str())
+                                .collect::<Vec<_>>()
+                                .join("、");
+                            format!(
+                                "{} · {}\n{}\n{}: {} · {}: {}",
+                                task.label,
+                                copy("Conversation task", "对话任务"),
+                                task.instructions,
+                                copy("Input", "输入"),
+                                input,
+                                copy("Result", "结果"),
+                                output
+                            )
+                        } else {
+                            format!("{} · {}", task.label, task.id)
+                        }
+                    })
                     .collect::<Vec<_>>()
-                    .join(" · ")
+                    .join("\n")
             );
         }
         if p == Permission::PublishServices {
@@ -754,6 +805,17 @@ mod enabled {
             .to_owned()
         })
     }
+    fn context_kind(kind: navi_extensions::AgentContextKind) -> &'static str {
+        use navi_extensions::AgentContextKind::*;
+        match kind {
+            TodaySummary => copy("Today's summary", "今日汇总"),
+            Spending => copy("Bounded spending summary", "限定日期支出汇总"),
+            Health => copy("Bounded health series", "限定日期健康序列"),
+            ReviewSummary => copy("Declared Review sections", "已声明回顾分区"),
+            Portfolio => copy("Current portfolio", "当前资产组合"),
+        }
+    }
+
     fn mounts(manifest: &Manifest, effective_pins: Option<usize>) -> Vec<(String, String)> {
         let mut rows: Vec<_> = manifest
             .slots
@@ -789,6 +851,12 @@ mod enabled {
         }
         for task in &manifest.model_tasks {
             rows.push((copy("AI task", "AI 任务").into(), task.label.clone()));
+        }
+        for context in &manifest.agent_contexts {
+            rows.push((
+                copy("Assistant read context", "对话读取上下文").into(),
+                format!("{} · {}", context.label, context_kind(context.kind)),
+            ));
         }
         for service in &manifest.services {
             rows.push((
@@ -1798,7 +1866,7 @@ mod enabled {
         .into_element()
     }
     fn assistant_tool_disclosure() -> impl IntoElement {
-        text(copy("Read-only tool results and granted Today published facts can go to your configured model during the conversation you requested.","在你请求的对话中，只读工具结果及获准公开的今日事实可能发送给你配置的模型。")).typo(Type::Subhead).text_color(color::MUTED)
+        text(copy("Read-only tool/context results and granted Today facts can go to your configured model during your requested conversation. Declared conversation tasks may produce validated local receipts; they never start another model request or change records.","在你请求的对话中，只读工具与上下文结果、获准公开的今日事实可能发送给你配置的模型。已声明的对话任务可生成经验证的本地凭证，不会启动其他模型请求或修改记录。")).typo(Type::Subhead).text_color(color::MUTED)
     }
     fn permission_review(p: &Prepared, selected: Signal<Vec<Permission>>) -> AnyElement {
         let manifest = &p.package().manifest;

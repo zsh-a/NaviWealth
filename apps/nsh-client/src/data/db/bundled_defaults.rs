@@ -24,6 +24,14 @@ struct Retired<'a> {
 // Verified against the actual schema-55 Android test installation.
 const RETIRED: &[Retired<'_>] = &[
     Retired {
+        id: "today-overview",
+        previous: "2.1.8",
+        digest: "b9aa2780a9af3eeac02033fa6b8607a365f4d372bbe21fe3ae3444f5bf878df0",
+        replacement: "2.1.9",
+        package: examples::TODAY_OVERVIEW,
+        add_history: false,
+    },
+    Retired {
         id: "records-overview",
         previous: "2.0.6",
         digest: "084f7bd1263a3d0770355253d1114944fe94d8575806029da3c61bd371940b40",
@@ -43,7 +51,7 @@ const RETIRED: &[Retired<'_>] = &[
         id: "today-overview",
         previous: "2.1.7",
         digest: "129a7a7eefdc93a9085b53f0d0ac66c4723e6a0a7c054c1a13944f44a91ae9e6",
-        replacement: "2.1.8",
+        replacement: "2.1.9",
         package: examples::TODAY_OVERVIEW,
         add_history: false,
     },
@@ -91,7 +99,7 @@ const RETIRED: &[Retired<'_>] = &[
         id: "today-overview",
         previous: "2.1.6",
         digest: "94e4e355f31c86657c79968279c198d6ac8b7af8fde10d625f694a66d534d095",
-        replacement: "2.1.8",
+        replacement: "2.1.9",
         package: examples::TODAY_OVERVIEW,
         add_history: false,
     },
@@ -123,7 +131,7 @@ const RETIRED: &[Retired<'_>] = &[
         id: "today-overview",
         previous: "2.1.5",
         digest: "427953fe5d53351cf41bfde272f25810099700e75652ab4b54b964e1d305e7ab",
-        replacement: "2.1.8",
+        replacement: "2.1.9",
         package: examples::TODAY_OVERVIEW,
         add_history: false,
     },
@@ -163,7 +171,7 @@ const RETIRED: &[Retired<'_>] = &[
         id: "today-overview",
         previous: "2.1.4",
         digest: "f17798fbbaf2e9d5a9f06b9129cfcacc636a27e10f7ac25d510943408b52be8b",
-        replacement: "2.1.8",
+        replacement: "2.1.9",
         package: examples::TODAY_OVERVIEW,
         add_history: false,
     },
@@ -203,7 +211,7 @@ const RETIRED: &[Retired<'_>] = &[
         id: "today-overview",
         previous: "2.1.3",
         digest: "668c34d570c21ae1de495b5026592d94b068e99890ac20b196b5ce97aa1df190",
-        replacement: "2.1.8",
+        replacement: "2.1.9",
         package: examples::TODAY_OVERVIEW,
         add_history: false,
     },
@@ -243,7 +251,7 @@ const RETIRED: &[Retired<'_>] = &[
         id: "today-overview",
         previous: "2.1.2",
         digest: "9ba2c37c405f6d45a90631812807fdfc3628aa5e4400c7d8297f0412d3ffdc82",
-        replacement: "2.1.8",
+        replacement: "2.1.9",
         package: examples::TODAY_OVERVIEW,
         add_history: false,
     },
@@ -251,7 +259,7 @@ const RETIRED: &[Retired<'_>] = &[
         id: "today-overview",
         previous: "2.1.1",
         digest: "6a0990069ec227520d7886f292389e09c81226d4dd93611410d8f2d93ae28932",
-        replacement: "2.1.8",
+        replacement: "2.1.9",
         package: examples::TODAY_OVERVIEW,
         add_history: false,
     },
@@ -299,7 +307,7 @@ const RETIRED: &[Retired<'_>] = &[
         id: "today-overview",
         previous: "2.1.0",
         digest: "d53d661347e70b159c7b6774ccfdca0bb284f53b7f8b562e27552a50341782c0",
-        replacement: "2.1.8",
+        replacement: "2.1.9",
         package: examples::TODAY_OVERVIEW,
         add_history: false,
     },
@@ -307,7 +315,7 @@ const RETIRED: &[Retired<'_>] = &[
         id: "today-overview",
         previous: "2.0.0",
         digest: "b71b688e8cead301f15ad0941de49d35b0d21198a05853da6bb27f4c1453fa37",
-        replacement: "2.1.8",
+        replacement: "2.1.9",
         package: examples::TODAY_OVERVIEW,
         add_history: false,
     },
@@ -331,7 +339,7 @@ const RETIRED: &[Retired<'_>] = &[
         id: "today-overview",
         previous: "1.0.1",
         digest: "94fbf42b50fabc79ebfc2a29b1130c12cfd4e7bf92075bc304a51d0a23c203f2",
-        replacement: "2.1.8",
+        replacement: "2.1.9",
         package: examples::TODAY_OVERVIEW,
         add_history: false,
     },
@@ -403,7 +411,7 @@ const RETIRED: &[Retired<'_>] = &[
         id: "today-overview",
         previous: "1.0.0",
         digest: "631820e1b2659daf92e6766d644bbac863468ab7db367f89de855784ff0fe3ac",
-        replacement: "2.1.8",
+        replacement: "2.1.9",
         package: examples::TODAY_OVERVIEW,
         add_history: false,
     },
@@ -495,6 +503,30 @@ fn replacement_manifest_matches(old: &str, new: &str, add_history: bool) -> bool
             .expect("checked input object")
             .remove("portfolio_history_days");
     }
+    // The exact reviewed Today revision adds opt-in agent capabilities. No
+    // grant is created: existing owners must explicitly enable both switches.
+    if old["id"] == "today-overview"
+        && new["id"] == "today-overview"
+        && old.get("agent_contexts").is_none()
+        && old.get("model_tasks").is_none()
+        && new.get("agent_contexts").is_some()
+        && new.get("model_tasks").is_some()
+    {
+        let Some(manifest) = new.as_object_mut() else {
+            return false;
+        };
+        if manifest.remove("agent_contexts").is_none() || manifest.remove("model_tasks").is_none() {
+            return false;
+        }
+        let Some(permissions) = manifest
+            .get_mut("permissions")
+            .and_then(Value::as_array_mut)
+        else {
+            return false;
+        };
+        permissions
+            .retain(|permission| permission != "assistant-tools" && permission != "model-tasks");
+    }
     if old["id"].as_str() == Some("records-overview")
         && new["id"].as_str() == Some("records-overview")
         && let Some(routes) = old["routes"].as_array_mut()
@@ -583,6 +615,16 @@ fn upgrade_one(connection: &Connection, retired: &Retired<'_>) -> rusqlite::Resu
                         [retired.id],
                     )?;
                 }
+                if retired.id == "today-overview" && retired.replacement == "2.1.9" {
+                    // The previous manifest never declared either permission.
+                    // No historic row can authorize this new exposure.
+                    for permission in ["assistant-tools", "model-tasks"] {
+                        connection.execute(
+                            "INSERT INTO ext_grants VALUES(?1,?2,0) ON CONFLICT(ext,permission) DO UPDATE SET granted=0",
+                            params![retired.id, permission],
+                        )?;
+                    }
+                }
                 if conflict.is_some() {
                     connection.execute(
                         "DELETE FROM ext_versions WHERE ext=?1 AND version=?2",
@@ -634,6 +676,68 @@ mod tests {
             .unwrap()
             .push(serde_json::json!("read-today"));
         assert!(!replacement_manifest_matches(&old.to_string(), &new, false));
+    }
+
+    #[test]
+    fn canonical_today_upgrade_keeps_agent_grants_off() {
+        let replacement = Package::parse(examples::TODAY_OVERVIEW).unwrap();
+        let id = replacement.manifest.id.as_str();
+        let encoded = replacement.encode().unwrap();
+        let mut old: Value = serde_json::from_str(&encoded).unwrap();
+        let manifest = old["manifest"].as_object_mut().unwrap();
+        manifest.remove("agent_contexts");
+        manifest.remove("model_tasks");
+        manifest.insert("version".into(), Value::String("old-fixture".into()));
+        manifest["permissions"]
+            .as_array_mut()
+            .unwrap()
+            .retain(|p| p != "assistant-tools" && p != "model-tasks");
+        let digest = canonical_digest(old.clone()).unwrap();
+        let connection = navi_storage::memory(super::super::MIGRATIONS).unwrap();
+        connection
+            .execute(
+                "INSERT INTO ext_packages VALUES(?1,?2)",
+                params![id, old.to_string()],
+            )
+            .unwrap();
+        connection
+            .execute("INSERT INTO ext_grants VALUES(?1,'read-today',1)", [id])
+            .unwrap();
+        let retired = Retired {
+            id,
+            previous: "old-fixture",
+            digest: &digest,
+            replacement: "2.1.9",
+            package: examples::TODAY_OVERVIEW,
+            add_history: false,
+        };
+        upgrade_one(&connection, &retired).unwrap();
+        let active: String = connection
+            .query_row("SELECT body FROM ext_packages WHERE ext=?1", [id], |row| {
+                row.get(0)
+            })
+            .unwrap();
+        assert_eq!(active, encoded);
+        assert!(
+            connection
+                .query_row(
+                    "SELECT granted FROM ext_grants WHERE ext=?1 AND permission='read-today'",
+                    [id],
+                    |row| row.get::<_, bool>(0)
+                )
+                .unwrap()
+        );
+        for permission in ["assistant-tools", "model-tasks"] {
+            assert!(
+                !connection
+                    .query_row(
+                        "SELECT granted FROM ext_grants WHERE ext=?1 AND permission=?2",
+                        params![id, permission],
+                        |row| row.get::<_, bool>(0)
+                    )
+                    .unwrap()
+            );
+        }
     }
 
     #[test]

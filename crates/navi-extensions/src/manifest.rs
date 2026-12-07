@@ -396,6 +396,8 @@ pub struct Manifest {
     pub statement_enricher: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub tools: Vec<crate::ToolSpec>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub agent_contexts: Vec<crate::AgentContext>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -500,6 +502,8 @@ impl Manifest {
             && !m.import_committed
             && !m.statement_enricher
             && m.tools.is_empty()
+            && m.agent_contexts.is_empty()
+            && !m.model_tasks.iter().any(|task| task.agent)
             && m.subscriptions.is_empty()
             && m.services.is_empty()
         {
@@ -534,7 +538,10 @@ impl Manifest {
                 "statement enricher requires enrich-statement and vice versa".into(),
             ));
         }
-        if m.tools.is_empty() == m.permissions.contains(&Permission::AssistantTools)
+        let has_agent_capabilities = !m.tools.is_empty()
+            || !m.agent_contexts.is_empty()
+            || m.model_tasks.iter().any(|task| task.agent);
+        if has_agent_capabilities != m.permissions.contains(&Permission::AssistantTools)
             || m.tools.len() > 8
             || m.tools
                 .iter()
@@ -542,14 +549,27 @@ impl Manifest {
                 .any(|(i, tool)| m.tools[..i].iter().any(|old| old.id == tool.id))
         {
             return Err(ManifestError::Invalid(
-                "assistant-tools requires one to eight unique tool declarations".into(),
+                "assistant-tools requires declared read/context or agent model tasks, with at most eight unique read tools".into(),
             ));
         }
         for tool in &m.tools {
             tool.check().map_err(ManifestError::Invalid)?;
         }
+        if m.agent_contexts.len() > crate::MAX_AGENT_CONTEXTS
+            || m.agent_contexts
+                .iter()
+                .enumerate()
+                .any(|(i, context)| m.agent_contexts[..i].iter().any(|old| old.id == context.id))
+        {
+            return Err(ManifestError::Invalid(
+                "agent contexts must have unique bounded declarations".into(),
+            ));
+        }
+        for context in &m.agent_contexts {
+            context.check(m).map_err(ManifestError::Invalid)?;
+        }
         if m.dependencies.len() > 8
-            || (!m.dependencies.is_empty() && m.slots.is_empty() && m.tools.is_empty())
+            || (!m.dependencies.is_empty() && m.slots.is_empty() && !has_agent_capabilities)
             || m.dependencies.iter().enumerate().any(|(i, d)| {
                 m.dependencies[..i]
                     .iter()
@@ -656,6 +676,7 @@ impl Manifest {
         if let Some(spec) = &m.inputs.health {
             spec.check().map_err(ManifestError::Invalid)?;
             if m.tools.is_empty()
+                && m.agent_contexts.is_empty()
                 && !m.slots.iter().any(|slot| {
                     matches!(
                         slot,
@@ -696,14 +717,15 @@ impl Manifest {
         }
         if m.model_tasks.is_empty() == m.permissions.contains(&Permission::ModelTasks)
             || m.model_tasks.len() > crate::MAX_MODEL_TASKS
-            || (!m.model_tasks.is_empty() && !m.slots.iter().any(|slot| slot.allows_actions()))
+            || (m.model_tasks.iter().any(|task| !task.agent)
+                && !m.slots.iter().any(|slot| slot.allows_actions()))
             || m.model_tasks
                 .iter()
                 .enumerate()
                 .any(|(i, task)| m.model_tasks[..i].iter().any(|old| old.id == task.id))
         {
             return Err(ManifestError::Invalid(
-                "model-tasks requires up to four unique tasks and an interactive slot".into(),
+                "model-tasks requires up to four unique tasks; standalone tasks need an interactive slot".into(),
             ));
         }
         for task in &m.model_tasks {

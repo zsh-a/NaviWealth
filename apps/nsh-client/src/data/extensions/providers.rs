@@ -255,7 +255,25 @@ mod tests {
                 .unwrap();
             assert!(extension.enabled);
             assert_eq!(extension.granted, key.default_grants());
-            assert_eq!(extension.manifest().permissions, key.default_grants());
+            let mut declarations = key.default_grants().to_vec();
+            if key == ProviderKey::Today {
+                declarations.extend([Permission::AssistantTools, Permission::ModelTasks]);
+            }
+            assert_eq!(extension.manifest().permissions, declarations);
+        }
+        for permission in [Permission::AssistantTools, Permission::ModelTasks] {
+            assert!(!super::super::initial_bundled_grant(
+                "today-overview",
+                permission
+            ));
+            assert!(
+                !super::super::with_db(|connection| connection.query_row(
+                    "SELECT granted FROM ext_grants WHERE ext='today-overview' AND permission=?1",
+                    [permission.key()],
+                    |row| row.get::<_, bool>(0)
+                ))
+                .unwrap()
+            );
         }
         assert!(!super::super::default_install_grant(Permission::ReadToday));
         assert!(!super::super::initial_bundled_grant(
@@ -349,7 +367,12 @@ mod tests {
             assert!(prepared.retained_permissions().is_empty());
             assert_eq!(
                 prepared.added_permissions(),
-                [Permission::ReadToday, Permission::ReadRecords]
+                [
+                    Permission::ReadToday,
+                    Permission::ReadRecords,
+                    Permission::AssistantTools,
+                    Permission::ModelTasks,
+                ]
             );
             super::super::commit(prepared, vec![Permission::ReadToday])
                 .await

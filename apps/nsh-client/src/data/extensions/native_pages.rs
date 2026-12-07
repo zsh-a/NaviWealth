@@ -403,7 +403,35 @@ async fn execute_query(
     force: bool,
 ) -> Result<Value, String> {
     let extension = visual_extension(id, &scope)?;
-    let lease = super::revision(id);
+    let result = execute_query_for(extension.clone(), scope.clone(), query, ticket, force).await?;
+    if visual_extension(id, &scope).as_ref() != Ok(&extension) {
+        return Err("extension page changed while the query was running".into());
+    }
+    Ok(result)
+}
+
+/// An agent context has its own exact per-turn lease, not a fabricated
+/// active visual placement. The same bounded domain query queue is used.
+pub(super) async fn agent_query(
+    extension: Extension,
+    query: Query,
+    ticket: query_runtime::Ticket,
+) -> Result<Value, String> {
+    execute_query_for(extension, Scope::Page, query, Some(ticket), true).await
+}
+
+async fn execute_query_for(
+    extension: Extension,
+    scope: Scope,
+    query: Query,
+    ticket: Option<query_runtime::Ticket>,
+    force: bool,
+) -> Result<Value, String> {
+    let id = extension.manifest().id.clone();
+    if super::get(&id).as_ref() != Some(&extension) || !extension.enabled {
+        return Err("extension query is unavailable".into());
+    }
+    let lease = super::revision(&id);
     let manifest = extension.manifest();
     let mut inputs = request_inputs(scope.clone());
     if matches!(query, Query::Health { .. }) {
@@ -476,8 +504,10 @@ async fn execute_query(
     .await?;
     // A shared result is not a shared capability lease. Revalidate the exact
     // consuming package, scope and dependency grant even on a cache hit.
-    let current = visual_extension(id, &scope)?;
-    if super::revision(id) != lease || super::pairs::snapshot(current.manifest(), &scope).is_none()
+    let current = super::get(&id)
+        .filter(|owner| owner.enabled)
+        .ok_or("extension query is unavailable")?;
+    if super::revision(&id) != lease || super::pairs::snapshot(current.manifest(), &scope).is_none()
     {
         return Err("extension changed while the query was running".into());
     }

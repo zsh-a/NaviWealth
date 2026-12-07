@@ -62,6 +62,12 @@ fn mount_labels(manifest: &navi_extensions::Manifest) -> Vec<&'static str> {
     if !manifest.model_tasks.is_empty() {
         labels.push(copy("AI tasks", "AI 任务"));
     }
+    if !manifest.agent_contexts.is_empty() {
+        labels.push(copy("Assistant read contexts", "对话读取上下文"));
+    }
+    if manifest.model_tasks.iter().any(|task| task.agent) {
+        labels.push(copy("Structured conversation tasks", "结构化对话任务"));
+    }
     if !manifest.services.is_empty() {
         labels.push(copy("Read-only services", "只读服务"));
     }
@@ -263,6 +269,21 @@ fn proposal_details(draft: &ExtensionDraft) -> impl IntoElement {
                         .child(text(tool.description.clone()).typo(Type::Subhead).text_color(color::MUTED))
                 }))
                 .child(text(copy("Requires a separate explicit grant. Results are sent only in an owner-initiated assistant turn.", "需要单独明确授权，仅在你发起的助手对话中传送结果。")).typo(Type::Caption).text_color(color::MUTED))
+        }))
+        .child((!manifest.agent_contexts.is_empty() || manifest.model_tasks.iter().any(|task| task.agent)).then(|| {
+            view().gap_2()
+                .child(section_title(copy("Assistant capabilities", "对话扩展能力")))
+                .children(manifest.agent_contexts.iter().map(|context| {
+                    view().gap_1()
+                        .child(text(context.label.clone()).typo(Type::Body).text_color(color::INK))
+                        .child(text(copy("Canonical bounded read · assistant-tools + domain grant", "原生限定读取 · 对话工具与领域授权")).typo(Type::Caption).text_color(color::MUTED))
+                }))
+                .children(manifest.model_tasks.iter().filter(|task| task.agent).map(|task| {
+                    view().gap_1()
+                        .child(text(task.label.clone()).typo(Type::Body).text_color(color::INK))
+                        .child(text(copy("Structured result · assistant-tools + model-tasks grants", "结构化结果 · 对话工具与模型任务授权")).typo(Type::Caption).text_color(color::MUTED))
+                }))
+                .child(text(copy("These grants start off. A conversation task records a validated local result only in the owner-requested turn.", "这些授权默认关闭。对话任务仅在你发起的会话轮次内保存经验证的本地结果。")).typo(Type::Caption).text_color(color::MUTED))
         }))
         .child(
             view()

@@ -2,6 +2,7 @@
 
 mod account_detail;
 mod actions;
+mod agent_context;
 mod asset_history;
 mod effects;
 pub mod examples;
@@ -35,6 +36,7 @@ pub use actions::{
     HookSuggestion, MAX_HOOK_BATCH_BYTES, MAX_HOOK_BATCHES, StorageChange, StoredHookBatch,
     ToolOutput, ToolSpec, valid_hook_receipt,
 };
+pub use agent_context::{AgentContext, AgentContextKind, MAX_AGENT_CONTEXTS, MAX_AGENT_MEMBER_ID};
 pub use asset_history::{
     AssetArchiveKind, AssetArchiveResult, AssetArchiveRow, AssetHistoryAction,
     AssetHistoryBreakdownResult, AssetHistoryDetail, AssetHistoryGap, AssetHistoryPeriod,

@@ -6,7 +6,7 @@ use common::{provider::*, *};
 use navi_extensions::{EventValue, RecordKind, StoredEvent, ValueSpec};
 
 const TOOL: &str = "ext_caffeine_today-estimate";
-const GRANT: &str = "Allow assistant to call read-only tools";
+const GRANT: &str = "/^Allow assistant extension capabilities/";
 const PAIR: &str = "Read from 通用事件";
 const CAFFEINE: &[u8] = include_bytes!("../../../crates/navi-extensions/examples/caffeine.nwx");
 
@@ -406,5 +406,134 @@ fn ai_authored_native_tool_is_inert_until_install_and_separate_grant() -> Result
     let output: Value = serde_json::from_str(&raw).unwrap();
     assert_eq!(output["text"], "Synthetic fixture value");
     assert_eq!(output["facts"][0]["value"], 42);
+    Ok(())
+}
+
+#[test]
+fn declared_today_context_and_structured_task_obey_both_grants() -> Result<(), String> {
+    const CONTEXT: &str = "extc_today-overview_day-summary";
+    const TASK: &str = "extm_today-overview_day-reflection";
+    let date = today().to_string();
+    let model = Provider::new(vec![
+        Reply::Text("No agent capability enabled."),
+        Reply::Tool("day-context", CONTEXT, json!({})),
+        Reply::Text("Today's context is available."),
+        Reply::Tool(
+            "invalid-task",
+            TASK,
+            json!({"input":{"day":date,"observations":"No meals."},"output":{"unexpected":true}}),
+        ),
+        Reply::Tool(
+            "invalid-native",
+            TASK,
+            json!({"input":{"day":"2026-02-30","observations":"No meals."},"output":{"summary":"Impossible date."}}),
+        ),
+        Reply::Tool(
+            "valid-task",
+            TASK,
+            json!({"input":{"day":date,"observations":"No meals."},"output":{"summary":"No meal records today."}}),
+        ),
+        Reply::Text("A structured reflection was saved."),
+        Reply::Text("The capability was revoked."),
+    ]);
+    let dir = tempfile::tempdir().unwrap();
+    let (mut app, _) = start_in(Some(dir.path()), model.account(), None);
+    ask(
+        &mut app,
+        "Read today's summary.",
+        "No agent capability enabled.",
+    )?;
+    assert!(!advertised(&model.requests()[0], CONTEXT));
+    assert!(!advertised(&model.requests()[0], TASK));
+    manager(&mut app)?;
+    app.press_ready("text:今日总览")?;
+    app.press_ready(&format!("text:{GRANT}"))?;
+    leave_detail(&mut app)?;
+    ask(
+        &mut app,
+        "Read today's summary.",
+        "Today's context is available.",
+    )?;
+    let requests = model.requests();
+    assert!(advertised(&requests[1], CONTEXT));
+    assert!(!advertised(&requests[1], TASK));
+    let context: Value = serde_json::from_str(&result(&requests[2], "day-context")).unwrap();
+    assert_eq!(context["extension_id"], "today-overview");
+    assert_eq!(context["scope"], "agent-context");
+    assert_eq!(context["as_of"], date);
+    assert!(context["data"].is_object());
+    manager(&mut app)?;
+    app.press_ready("text:今日总览")?;
+    app.press_ready("text:/^Run declared AI tasks/")?;
+    leave_detail(&mut app)?;
+    ask(
+        &mut app,
+        "Write a structured reflection for today based on the summary.",
+        "A structured reflection was saved.",
+    )?;
+    let requests = model.requests();
+    assert_eq!(
+        requests.len(),
+        7,
+        "structured completion never calls a second model endpoint"
+    );
+    assert!(advertised(&requests[3], CONTEXT));
+    assert!(advertised(&requests[3], TASK));
+    let rejected = result(&requests[4], "invalid-task");
+    assert!(
+        rejected.contains("schema error")
+            && rejected.contains("summary")
+            && rejected.contains("unexpected"),
+        "rejected result: {rejected}"
+    );
+    let native_rejected = result(&requests[5], "invalid-native");
+    assert!(
+        native_rejected.contains("extension_model_task_invalid"),
+        "native rejected result: {native_rejected}"
+    );
+    let accepted: Value = serde_json::from_str(&result(&requests[6], "valid-task")).unwrap();
+    assert_eq!(accepted["validated"], true);
+    let sessions = records(dir.path(), "assistant_sessions");
+    let receipts = sessions
+        .iter()
+        .flat_map(|session| session["messages"].as_array().into_iter().flatten())
+        .filter_map(|message| {
+            message
+                .get("model_task_receipt")
+                .filter(|value| !value.is_null())
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(
+        receipts.len(),
+        1,
+        "invalid and ungranted tasks produce no receipts"
+    );
+    assert_eq!(receipts[0]["source"]["id"], "today-overview");
+    assert_eq!(receipts[0]["task"]["id"], "day-reflection");
+    assert_eq!(
+        receipts[0]["value"],
+        json!({"summary":"No meal records today."})
+    );
+    let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
+    assert_eq!(
+        db.query_row(
+            "SELECT count(*) FROM assistant_artifacts WHERE kind='model_task_receipt'",
+            [],
+            |row| row.get::<_, u32>(0)
+        )
+        .unwrap(),
+        1
+    );
+    manager(&mut app)?;
+    app.press_ready("text:今日总览")?;
+    app.press_ready(&format!("text:{GRANT}"))?;
+    leave_detail(&mut app)?;
+    ask(
+        &mut app,
+        "Read today's context again.",
+        "The capability was revoked.",
+    )?;
+    assert!(!advertised(&model.requests()[7], CONTEXT));
+    assert!(!advertised(&model.requests()[7], TASK));
     Ok(())
 }

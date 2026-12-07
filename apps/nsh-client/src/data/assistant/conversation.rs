@@ -322,6 +322,10 @@ pub fn restore_capture(id: &str) -> Result<(), String> {
             rusqlite::params![id, undo.draft.created_at_ms, body],
         )
         .map_err(|_| "assistant_storage")?;
+        let now = clock::now_ms();
+        for (session_id, _) in &undo.outcomes {
+            store::resolve_artifact(&tx, session_id, id, ArtifactStatus::Pending, now)?;
+        }
         tx.commit().map_err(|_| "assistant_storage".into())
     })?;
     state().update(|s| {
@@ -647,6 +651,14 @@ pub(in crate::data) fn propose_records(
         let body = serde_json::to_string(&draft).map_err(|_| "assistant_storage")?;
         tx.execute("INSERT INTO capture_drafts(id,created_at_ms,body) VALUES(?1,?2,?3) ON CONFLICT(id) DO UPDATE SET body=excluded.body", rusqlite::params![draft.id,draft.created_at_ms,body]).map_err(|_|"assistant_storage")?;
         store::save_session(&tx, &session)?;
+        register_active_artifact(
+            &tx,
+            session_id,
+            ArtifactKind::Capture,
+            &draft.id,
+            &draft.input,
+            session.updated_at_ms,
+        )?;
         tx.commit().map_err(|_| "assistant_storage".into())
     })?;
     capture::load()?;
@@ -905,7 +917,28 @@ pub(in crate::data) fn open_extension_records(
     draft.extension_origin = Some(provider);
     let mut session = draft_session(&draft);
     session.composer.clear();
-    session.messages[0].text = draft.input.clone();
+    let owner = id();
+    session.messages.insert(
+        0,
+        Message {
+            id: owner.clone(),
+            role: Role::User,
+            text: draft.input.clone(),
+            created_at_ms: session.created_at_ms,
+            ..Default::default()
+        },
+    );
+    let run = RunStart {
+        task_id: id(),
+        thread_id: MAIN_THREAD_ID.into(),
+        segment_id: session.id.clone(),
+        turn_id: owner.clone(),
+        run_id: id(),
+        message_id: owner,
+        title: session.title.clone(),
+        started_at_ms: session.created_at_ms,
+        parent_task: None,
+    };
     local(|c| {
         let tx = c.unchecked_transaction().map_err(|_| "assistant_storage")?;
         let body = serde_json::to_string(&draft).map_err(|_| "assistant_storage")?;
@@ -915,6 +948,21 @@ pub(in crate::data) fn open_extension_records(
         )
         .map_err(|_| "assistant_storage")?;
         store::append_segment(&tx, MAIN_THREAD_ID, &session)?;
+        store::start_run(&tx, &run)?;
+        store::register_artifact(
+            &tx,
+            &run.run_id,
+            ArtifactKind::Capture,
+            &draft.id,
+            &draft.input,
+            session.updated_at_ms,
+        )?;
+        store::finish_run(
+            &tx,
+            &run.run_id,
+            RunStatus::Succeeded,
+            session.updated_at_ms,
+        )?;
         tx.commit().map_err(|_| "assistant_storage".into())
     })?;
     capture::load()?;
@@ -1096,8 +1144,9 @@ pub(super) fn import_proposal(
     index: usize,
     value: Value,
 ) -> Result<(), String> {
+    let source = session.pending[index].id.clone();
     let mut draft = capture::new();
-    draft.id = format!("{}-record", session.pending[index].id);
+    draft.id = format!("{source}-record");
     record_proposal::apply(&value, &mut draft)?;
     session.messages.push(Message {
         id: id(),
@@ -1118,6 +1167,22 @@ pub(super) fn import_proposal(
         )
         .map_err(|_| "assistant_storage")?;
         store::save_session(&tx, session)?;
+        store::resolve_artifact(
+            &tx,
+            &session.id,
+            &source,
+            ArtifactStatus::Completed,
+            session.updated_at_ms,
+        )?;
+        store::register_followup_artifact(
+            &tx,
+            &session.id,
+            &source,
+            ArtifactKind::Capture,
+            &draft.id,
+            &draft.input,
+            session.updated_at_ms,
+        )?;
         tx.commit().map_err(|_| "assistant_storage".into())
     })
 }

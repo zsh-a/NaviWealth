@@ -659,7 +659,7 @@ pub(in crate::data) fn recover_running(connection: &Connection) -> Result<(), St
                 )
                 .map_err(|e| e.to_string())?;
         }
-        Ok(())
+        super::tasks::recover_tasks(connection)
     })
 }
 
@@ -781,6 +781,15 @@ pub(in crate::data) fn discard_incompatible_extension_proposals(
                 composer.editing_extension = None;
             }
             write_rows(connection, "assistant_proposals", &id, &pending)?;
+            for source_id in discarded {
+                super::tasks::resolve_artifact(
+                    connection,
+                    &id,
+                    &source_id,
+                    ArtifactStatus::Unavailable,
+                    super::super::clock::now_ms(),
+                )?;
+            }
             write_single(
                 connection,
                 "assistant_composers",
@@ -806,6 +815,7 @@ pub(in crate::data) fn discard_incompatible_extension_proposals(
 /// a backup. A forged size ledger cannot bypass the physical payload budget.
 pub(in crate::data) fn validate_inventory(connection: &Connection) -> Result<(), String> {
     super::threads::validate_thread_inventory(connection)?;
+    super::tasks::validate_task_inventory(connection)?;
     for table in ROW_TABLES {
         let orphan:bool=connection.query_row(&format!("SELECT EXISTS(SELECT 1 FROM {table} r LEFT JOIN assistant_sessions s ON s.id=r.session_id WHERE s.id IS NULL)"),
             [],|r|r.get(0)).map_err(|e|e.to_string())?;

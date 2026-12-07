@@ -49,7 +49,7 @@ pub(super) fn latest(error: Signal<Option<String>>) -> bool {
     ok
 }
 
-fn open(
+pub(super) fn open(
     result: Result<(), String>,
     panel: Signal<Panel>,
     error: Signal<Option<String>>,
@@ -97,7 +97,6 @@ pub(super) fn directory(
 ) -> impl IntoElement {
     let thread_scroll = use_context::<super::ThreadScroll>().expect("conversation scroll context");
     let threads = computed(assistant::thread_list);
-    let sections = computed(assistant::segments);
     let shown = signal(40usize);
     let query = signal(String::new());
     let submitted = signal(String::new());
@@ -291,6 +290,20 @@ pub(super) fn directory(
                             .gap_4()
                             .child(
                                 view()
+                                    .child(
+                                        row_button(move || panel.set(Panel::Tasks))
+                                            .min_h(px(52.0))
+                                            .px_0()
+                                            .child(icon(Icon::List, 19.0, color::MUTED))
+                                            .child(
+                                                text(copy("Tasks", "任务"))
+                                                    .typo(Type::Body)
+                                                    .text_color(color::INK)
+                                                    .flex_1(),
+                                            )
+                                            .child(icon(Icon::ChevronRight, 16.0, color::MUTED)),
+                                    )
+                                    .child(hairline(27.0))
                                     .child(shortcut(
                                         Icon::Check,
                                         copy("Pending review", "待确认"),
@@ -327,17 +340,6 @@ pub(super) fn directory(
                                         move |thread, _| thread_row(thread, panel, error),
                                     )),
                             )
-                            .child(when(
-                                move || sections.with(Vec::len) > 1,
-                                move || {
-                                    shortcut(
-                                        Icon::Archive,
-                                        copy("Current thread history", "当前主题历史"),
-                                        move || sections.with(Vec::len).saturating_sub(1),
-                                        move || panel.set(Panel::Segments),
-                                    )
-                                },
-                            ))
                             .child(
                                 view()
                                     .gap_2()
@@ -584,45 +586,5 @@ pub(super) fn pending(panel: Signal<Panel>, error: Signal<Option<String>>) -> im
                         .on_press(move || shown.update(|n| *n += 40))
                 },
             )),
-    )
-}
-
-pub(super) fn segments(panel: Signal<Panel>, error: Signal<Option<String>>) -> impl IntoElement {
-    let thread_scroll = use_context::<super::ThreadScroll>().expect("conversation scroll context");
-    let segments = computed(|| {
-        let mut segments = assistant::segments();
-        segments.sort_by_key(|segment| (!segment.active, std::cmp::Reverse(segment.updated_at_ms)));
-        segments
-    });
-    let shown = signal(40usize);
-    scroll().flex_1().child(
-        view().px(px(space::GUTTER)).py_3().pb_safe_area_plus(px(24.0)).gap_2()
-            .child(text(selected_title).typo(Type::Title).text_color(color::INK))
-            .child(text(copy("Earlier sections remain part of this thread. Open one to read or review its pending items.", "历史段仍属于这个主题，可打开查看消息或处理待确认内容。"))
-                .typo(Type::Subhead).text_color(color::MUTED))
-            .child(each(
-                move || segments.with(|rows| rows.iter().take(shown.get()).cloned().collect::<Vec<_>>()),
-                |segment| segment.id.clone(),
-                move |segment, index| {
-                    view()
-                        .child(when(move || index.get() > 0, || hairline(0.0)))
-                        .child(row_button(move || open(assistant::select_segment(&segment.get_untracked().id), panel, error, thread_scroll))
-                            .px_0().disabled(assistant::busy)
-                            .child(view().flex_1().min_w(px(0.0)).gap_1()
-                                .child(text(move || segment.with(|s| {
-                                    if s.active { copy("Latest section", "最新段").into() }
-                                    else if s.title.trim().is_empty() { copy("Earlier section", "历史段").into() }
-                                    else { s.title.clone() }
-                                })).number_of_lines(2).typo(Type::Body).text_color(color::INK))
-                                .child(text(move || segment.with(|segment| {
-                                    s().long_date(clock::day_of(segment.updated_at_ms))
-                                })).typo(Type::Caption).text_color(color::MUTED)))
-                            .child(icon(Icon::ChevronRight, 16.0, color::MUTED)))
-                },
-            ))
-            .child(when(move || segments.with(Vec::len) > shown.get(), move || {
-                Btn::ghost().label(|| copy("Show more sections", "显示更多历史段").into())
-                    .on_press(move || shown.update(|n| *n += 40))
-            })),
     )
 }

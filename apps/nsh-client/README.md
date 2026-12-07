@@ -47,8 +47,9 @@ estimate records its model and prompt version.
 ## General assistant
 
 The dock Personal Agent action opens a persistent thread. Main is permanent;
-Threads contains explicit topics, local history search, pending actions,
-historical contexts and approved memories. Changing models or rotating a full
+Threads contains explicit topics, local history search, durable tasks,
+pending actions and approved memories. Earlier messages page into the same
+timeline; task details link to the exact response, proposal or receipt. Changing models or rotating a full
 context keeps the same thread and all earlier display messages, without replaying
 native tool identities across destinations. Consent is bound to the provider,
 destination and model: sending can include earlier messages from this thread,
@@ -57,7 +58,9 @@ Unsent input and attachments are durable local state; v3 consent requires
 renewal. Opening the page alone makes no model request. The owner can create
 or delete topical threads, stop a run and manage saved memories. Expand Run details on a
 submitted message to see provider-visible thinking, tool names, native call IDs
-and outcomes. Each explicit retry has its own details in the conversation.
+and outcomes. Each explicit retry retains the original task and turn with a
+separate durable attempt. Explicit clarification or revision continues
+the task associated with the referenced artifact.
 
 `../../crates/navi-assistant` embeds pinned pi-rust `rpi-agent` and `rpi-ai`
 v0.29.0, with an eight-request/150-second run budget. Model input is bounded to

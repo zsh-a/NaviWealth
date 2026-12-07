@@ -3,6 +3,8 @@
 
 use std::time::Duration;
 
+#[path = "assistant_tasks.rs"]
+mod task_directory;
 #[path = "assistant_directory.rs"]
 mod thread_directory;
 #[path = "assistant_scroll.rs"]
@@ -129,8 +131,7 @@ enum Panel {
     Chat,
     Directory,
     Pending,
-    Segments,
-    SegmentsFromChat,
+    Tasks,
 }
 
 fn report(error: Signal<Option<String>>, result: Result<(), String>) {
@@ -210,19 +211,22 @@ pub(crate) fn page() -> NavPage {
         let prior = previous.replace(Some(signature.clone()));
         let switched = prior.as_ref().map(|s| &s.0) != Some(&signature.0);
         if switched {
-            thread.offset.set(0.0);
-        }
-        if switched && assistant::capture_focus().is_none() && assistant::history_focus().is_none()
-        {
-            following.set(true);
-            shown.set(40);
+            thread.reset();
+            messages.reset_earlier();
+            if assistant::capture_focus().is_none() && assistant::history_focus().is_none() {
+                following.set(true);
+                shown.set(40);
+            }
+            if messages.count() < 40 {
+                messages.load_earlier(thread, error, false);
+            }
         }
         if prior.as_ref() != Some(&signature) {
             thread.follow_after_layout();
         }
     });
     let conversation_title = computed(thread_directory::selected_title);
-    let earlier_sections = computed(|| assistant::segments().len() > 1);
+    let selected_task = signal(None::<assistant::TaskSummary>);
     let can_retry = computed(|| {
         assistant::with_current(|session| {
             session.is_some_and(|session| {
@@ -240,12 +244,13 @@ pub(crate) fn page() -> NavPage {
     let back = move || {
         if preview_photo.get_untracked().is_some() {
             preview_photo.set(None);
-        } else if matches!(panel.get_untracked(), Panel::Pending | Panel::Segments) {
+        } else if panel.get_untracked() == Panel::Tasks
+            && selected_task.with_untracked(Option::is_some)
+        {
+            selected_task.set(None);
+        } else if matches!(panel.get_untracked(), Panel::Pending | Panel::Tasks) {
             panel.set(Panel::Directory);
-        } else if matches!(
-            panel.get_untracked(),
-            Panel::Directory | Panel::SegmentsFromChat
-        ) {
+        } else if panel.get_untracked() == Panel::Directory {
             panel.set(Panel::Chat);
         } else {
             nav::pop();
@@ -335,10 +340,12 @@ pub(crate) fn page() -> NavPage {
                         top_bar(|| copy("Pending review", "待确认").into(), back, None)
                             .into_element()
                     }
-                    Panel::Segments | Panel::SegmentsFromChat => {
-                        top_bar(|| copy("Earlier sections", "历史段").into(), back, None)
-                            .into_element()
-                    }
+                    Panel::Tasks => top_bar(
+                        move || if selected_task.with(Option::is_some) { copy("Task details", "任务详情") } else { copy("Tasks", "任务") }.into(),
+                        back,
+                        None,
+                    ).into_element(),
+
                 }))
                 .child(when(
                     move || error.get().or_else(assistant::error).is_some(),
@@ -386,7 +393,7 @@ pub(crate) fn page() -> NavPage {
                                         .min_w(px(0.0))
                                         .gap_1()
                                         .child(
-                                            text(copy("Earlier context", "历史上下文"))
+                                            text(copy("Viewing an earlier item", "正在查看历史事项"))
                                                 .typo(Type::Headline)
                                                 .text_color(color::INK),
                                         )
@@ -408,7 +415,7 @@ pub(crate) fn page() -> NavPage {
                                 .child(
                                     Btn::tonal()
                                         .size(Size::Small)
-                                        .label(|| copy("Return to latest", "回到最新段").into())
+                                        .label(|| copy("Return to latest", "回到最新").into())
                                         .disabled(assistant::busy)
                                         .on_press(move || {
                                             if thread_directory::latest(error) {
@@ -422,9 +429,15 @@ pub(crate) fn page() -> NavPage {
                                 .flex_1()
                                 .child(
                                     scroll()
+                                        .test_id("assistant-thread-scroll")
                                         .element_ref(&list)
                                         .on_scroll(move |event: &nsh_core::element::ScrollEvent| {
-                                            thread.observe_scroll(event);
+                                            if thread.observe_scroll(event)
+                                                && messages.can_load_earlier()
+                                                && !messages.loading.get_untracked()
+                                            {
+                                                messages.load_earlier(thread, error, true);
+                                            }
                                         })
                                         .flex_1()
                                         .keyboard_dismiss_mode(KeyboardDismissMode::OnDrag)
@@ -439,45 +452,32 @@ pub(crate) fn page() -> NavPage {
                                                 .gap_3()
                                                 .child(when(
                                                     move || {
-                                                        messages.count() == 0
+                                                        messages.rows.with(Vec::is_empty)
+                                                            && !messages.loading.get()
+                                                            && !messages.can_load_earlier()
                                                             && !assistant::is_archived_segment()
                                                     },
                                                     move || empty(input, error),
                                                 ))
                                                 .child(when(
-                                                    move || {
-                                                        messages.count() > shown.get()
-                                                            || earlier_sections.get()
-                                                    },
+                                                    move || messages.can_load_earlier(),
                                                     move || {
                                                         view().items_center().child(
-                                                            Btn::tonal()
-                                                                .size(Size::Small)
-                                                                .label(|| {
-                                                                    copy(
-                                                                        "Earlier messages",
-                                                                        "更早的消息",
-                                                                    )
-                                                                    .into()
-                                                                })
-                                                                .on_press(move || {
-                                                                    if messages.count()
-                                                                        > shown.get_untracked()
-                                                                    {
-                                                                        shown.update(|n| *n += 40);
-                                                                    } else {
-                                                                        dismiss_keyboard();
-                                                                        panel.set(
-                                                                            Panel::SegmentsFromChat,
-                                                                        );
-                                                                    }
-                                                                }),
+                                                            when(move || messages.loading.get(), || {
+                                                                view().flex_row().gap_2().items_center().py_2()
+                                                                    .child(spinner(14.0, color::MUTED))
+                                                                    .child(text(copy("Loading earlier messages…", "正在加载更早消息…")).typo(Type::Caption).text_color(color::MUTED))
+                                                            }).otherwise(move || {
+                                                                Btn::ghost().size(Size::Small)
+                                                                    .label(|| copy("Earlier messages", "更早的消息").into())
+                                                                    .on_press(move || messages.load_earlier(thread, error, true))
+                                                            })
                                                         )
                                                     },
                                                 ))
                                                 .child(each(
                                                     move || messages.rows.get(),
-                                                    |row: &DisplayRow| row.message.id.clone(),
+                                                    |row: &DisplayRow| (row.segment_id.clone(), row.message.id.clone()),
                                                     |message, _| message_row(message),
                                                 ))
                                                 .child(when(
@@ -579,9 +579,7 @@ pub(crate) fn page() -> NavPage {
                         thread_directory::directory(panel, error, start).into_element()
                     }
                     Panel::Pending => thread_directory::pending(panel, error).into_element(),
-                    Panel::Segments | Panel::SegmentsFromChat => {
-                        thread_directory::segments(panel, error).into_element()
-                    }
+                    Panel::Tasks => task_directory::page(panel, selected_task, error).into_element(),
                 }))
                 .child(
                     view()
@@ -896,6 +894,8 @@ fn message_row(message: ReadSignal<DisplayRow>) -> impl IntoElement {
     let row = element_ref();
     let search_message = computed(move || message.with(|row| row.message.id.clone()));
     let response_expanded = signal(false);
+    let history_error = signal(None::<String>);
+    let historical = move || message.with(|row| row.historical);
     let has_receipt = move || {
         extension_receipt.get().is_some()
             || event_review_receipt.get().is_some()
@@ -903,13 +903,14 @@ fn message_row(message: ReadSignal<DisplayRow>) -> impl IntoElement {
     };
     effect(move || {
         let id = search_message.get();
-        if assistant::history_focus().as_deref() == Some(id.as_str()) {
+        if !historical() && assistant::history_focus().as_deref() == Some(id.as_str()) {
             response_expanded.set(true);
             thread.reveal_message(row, id);
         }
     });
     effect(move || {
-        if let Some((id, true)) = capture_card.get()
+        if !historical()
+            && let Some((id, true)) = capture_card.get()
             && assistant::capture_focus().as_deref() == Some(&id)
         {
             thread.reveal(row, id);
@@ -984,10 +985,11 @@ fn message_row(message: ReadSignal<DisplayRow>) -> impl IntoElement {
         ))
         .on_layout(move |_: &Bounds<Points>| {
             let message_id = search_message.get();
-            if assistant::history_focus().as_deref() == Some(message_id.as_str()) {
+            if !historical() && assistant::history_focus().as_deref() == Some(message_id.as_str()) {
                 thread.reveal_message(row, message_id);
             }
-            if let Some((id, true)) = capture_card.get()
+            if !historical()
+                && let Some((id, true)) = capture_card.get()
                 && assistant::capture_focus().as_deref() == Some(&id)
             {
                 thread.reveal(row, id);
@@ -998,10 +1000,11 @@ fn message_row(message: ReadSignal<DisplayRow>) -> impl IntoElement {
         .duration(motion::FAST)
         .style_when(
             move || {
-                thread.highlighted.get().as_deref() == Some(search_message.get().as_str())
-                    || capture_card.get().is_some_and(|(id, latest)| {
-                        latest && thread.highlighted.get().as_deref() == Some(&id)
-                    })
+                !historical()
+                    && (thread.highlighted.get().as_deref() == Some(search_message.get().as_str())
+                        || capture_card.get().is_some_and(|(id, latest)| {
+                            latest && thread.highlighted.get().as_deref() == Some(&id)
+                        }))
             },
             |style| style.bg(color::ACCENT_SOFT).p_2(),
         )
@@ -1035,7 +1038,10 @@ fn message_row(message: ReadSignal<DisplayRow>) -> impl IntoElement {
                 .map(|receipt| {
                     view()
                         .mt_2()
-                        .child(event_review_cards::receipt(receipt))
+                        .child(event_review_cards::receipt(
+                            receipt,
+                            !historical() && !assistant::is_archived_segment(),
+                        ))
                         .into_element()
                 })
                 .unwrap_or_else(|| view().into_element())
@@ -1059,7 +1065,65 @@ fn message_row(message: ReadSignal<DisplayRow>) -> impl IntoElement {
             let Some((id, latest)) = capture_card.get() else {
                 return view().into_element();
             };
-            if latest {
+            if latest && historical() {
+                let segment = message.with(|row| row.segment_id.clone());
+                let draft_summary = crate::data::capture::project(|drafts| {
+                    drafts
+                        .iter()
+                        .find(|draft| draft.id == id)
+                        .map(|draft| super::capture::record_brief(&draft.records))
+                });
+                let pending = draft_summary.is_some();
+                view()
+                    .mt_2()
+                    .child(
+                        card()
+                            .p_3()
+                            .gap_2()
+                            .child(
+                                view()
+                                    .flex_row()
+                                    .items_center()
+                                    .gap_2()
+                                    .child(icon(Icon::Receipt, 17.0, color::MUTED))
+                                    .child(
+                                        text(if pending {
+                                            copy("Pending record", "待确认记录")
+                                        } else {
+                                            copy("Record receipt", "记录凭证")
+                                        })
+                                        .typo(Type::Headline)
+                                        .text_color(color::INK)
+                                        .flex_1(),
+                                    ),
+                            )
+                            .child(draft_summary.filter(|summary| !summary.is_empty()).map(
+                                |summary| {
+                                    text(summary).typo(Type::Caption).text_color(color::MUTED)
+                                },
+                            ))
+                            .child(
+                                Btn::tonal()
+                                    .size(Size::Small)
+                                    .label(move || {
+                                        if pending {
+                                            copy("Review record", "核对记录")
+                                        } else {
+                                            copy("Open receipt", "打开凭证")
+                                        }
+                                        .into()
+                                    })
+                                    .disabled(assistant::busy)
+                                    .on_press(move || {
+                                        report(
+                                            history_error,
+                                            assistant::open_capture_from_segment(&segment, &id),
+                                        )
+                                    }),
+                            ),
+                    )
+                    .into_element()
+            } else if latest {
                 view()
                     .mt_2()
                     .child(super::capture::inline_review(id))
@@ -1072,6 +1136,14 @@ fn message_row(message: ReadSignal<DisplayRow>) -> impl IntoElement {
                     .into_element()
             }
         }))
+        .child(when(
+            move || history_error.with(Option::is_some),
+            move || {
+                text(move || history_error.get().unwrap_or_default())
+                    .typo(Type::Caption)
+                    .text_color(color::DANGER)
+            },
+        ))
 }
 
 fn composer(

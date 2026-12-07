@@ -1,7 +1,7 @@
 {
   "id": "today-overview",
   "name": "今日总览",
-  "version": "2.1.8",
+  "version": "2.1.9",
   "api": "3",
   "slots": [
     "extension-page"
@@ -9,7 +9,9 @@
   "page_tab": "today",
   "permissions": [
     "read-today",
-    "read-records"
+    "read-records",
+    "assistant-tools",
+    "model-tasks"
   ],
   "inputs": {
     "records": {
@@ -20,5 +22,45 @@
         "event"
       ]
     }
-  }
+  },
+  "agent_contexts": [
+    {
+      "id": "day-summary",
+      "label": "今日汇总",
+      "kind": "today-summary"
+    }
+  ],
+  "model_tasks": [
+    {
+      "id": "day-reflection",
+      "label": "今日简评",
+      "instructions": "依据用户明确要求和已取得的日期、当日汇总信息，简明描述值得留意的观测与可选下一步。区分观察和推断；没有记录时明确说明，不把缺失值当零，不作医疗诊断、投资建议或直接修改记录。",
+      "input": [
+        {
+          "name": "day",
+          "type": "day"
+        },
+        {
+          "name": "observations",
+          "type": "text",
+          "max_chars": 2000
+        }
+      ],
+      "output": [
+        {
+          "name": "summary",
+          "type": "text",
+          "max_chars": 1000
+        },
+        {
+          "name": "next-step",
+          "type": "text",
+          "optional": true,
+          "max_chars": 500
+        }
+      ],
+      "max_output_tokens": 512,
+      "agent": true
+    }
+  ]
 }

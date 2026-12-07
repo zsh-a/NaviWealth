@@ -90,3 +90,87 @@ fn model_change_preserves_main_and_searches_earlier_local_messages() -> Result<(
     }));
     Ok(())
 }
+
+fn task_count(dir: &std::path::Path, table: &str) -> i64 {
+    let db = rusqlite::Connection::open(database_in(dir)).unwrap();
+    db.query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |row| {
+        row.get(0)
+    })
+    .unwrap()
+}
+
+#[test]
+fn clarification_continues_same_task_and_persists_a_second_turn() -> Result<(), String> {
+    let provider = Provider::new(vec![
+        Reply::Tool(
+            "clarify",
+            "ask_user",
+            json!({"questions":[{
+                "id":"period","text":"Which period should I review?","reason":"Choose the date range.","required":true,
+                "options":[{"id":"week","label":"This week","description":"Current week"},{"id":"month","label":"This month","description":"Current month"}]
+            }]}),
+        ),
+        Reply::Text("This week's review is ready."),
+    ]);
+    let dir = tempfile::tempdir().unwrap();
+    let (mut app, storage) = start_in(Some(dir.path()), provider.account(), None);
+    app.press_ready("label:Personal Agent")?;
+    send(&mut app, "Please review my records.")?;
+    app.wait_for("Which period should I review?")?;
+    app.wait_for_gone("text:Stop", GONE)?;
+    assert_eq!(task_count(dir.path(), "assistant_tasks"), 1);
+    assert_eq!(task_count(dir.path(), "assistant_turns"), 1);
+    assert_eq!(task_count(dir.path(), "assistant_artifacts"), 1);
+    app.press_ready("label:This week")?;
+    let entries = storage.entries().into_iter().collect();
+    drop(app);
+
+    let (mut app, _) = start_in(Some(dir.path()), entries, None);
+    app.press_ready("label:Personal Agent")?;
+    app.press_ready("text:Continue")?;
+    app.wait_for("This week's review is ready.")?;
+    app.wait_for_gone("text:Stop", GONE)?;
+    assert_eq!(task_count(dir.path(), "assistant_tasks"), 1);
+    assert_eq!(task_count(dir.path(), "assistant_turns"), 2);
+    assert_eq!(task_count(dir.path(), "assistant_run_attempts"), 2);
+    assert_eq!(task_count(dir.path(), "assistant_artifacts"), 2);
+    let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
+    let separate: bool = db
+        .query_row(
+            "SELECT NOT EXISTS(SELECT 1 FROM assistant_turns WHERE task_id=id)",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert!(separate, "task identity is distinct from the owner turn");
+    assert_eq!(provider.requests().len(), 2);
+    Ok(())
+}
+
+#[test]
+fn offline_retry_keeps_task_and_turn_but_creates_a_new_run_attempt() -> Result<(), String> {
+    use nsh_core::platform::{Network, NetworkKind};
+    let provider = Provider::new(vec![Reply::Text("Ready after reconnecting.")]);
+    let dir = tempfile::tempdir().unwrap();
+    let (mut app, _) = start_in(Some(dir.path()), provider.account(), None);
+    app.set_environment("offline", |env| {
+        env.network = Network::new(NetworkKind::None)
+    })?;
+    app.press_ready("label:Personal Agent")?;
+    send(&mut app, "Review my week.")?;
+    app.wait_for("text:Retry")?;
+    assert_eq!(task_count(dir.path(), "assistant_tasks"), 1);
+    assert_eq!(task_count(dir.path(), "assistant_turns"), 1);
+    assert_eq!(task_count(dir.path(), "assistant_run_attempts"), 1);
+    app.set_environment("online", |env| {
+        env.network = Network::new(NetworkKind::Wifi)
+    })?;
+    app.press_ready("text:Retry")?;
+    app.wait_for("Ready after reconnecting.")?;
+    app.wait_for_gone("text:Stop", GONE)?;
+    assert_eq!(task_count(dir.path(), "assistant_tasks"), 1);
+    assert_eq!(task_count(dir.path(), "assistant_turns"), 1);
+    assert_eq!(task_count(dir.path(), "assistant_run_attempts"), 2);
+    assert_eq!(provider.requests().len(), 1);
+    Ok(())
+}

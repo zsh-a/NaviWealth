@@ -156,6 +156,19 @@ pub const TABLES: &[(&str, &str)] = &[
     ("assistant_record_actions", "session_id, position, body"),
     ("assistant_prior_attempts", "session_id, message_id, body"),
     ("assistant_memories", "id, updated_at_ms, body"),
+    (
+        "assistant_tasks",
+        "id,thread_id,title,status,created_at_ms,updated_at_ms",
+    ),
+    ("assistant_turns", "segment_id,id,task_id,created_at_ms"),
+    (
+        "assistant_run_attempts",
+        "id,segment_id,turn_id,message_id,ordinal,status,started_at_ms,finished_at_ms",
+    ),
+    (
+        "assistant_artifacts",
+        "id,task_id,run_id,segment_id,message_id,kind,source_id,label,created_at_ms,resolved_status",
+    ),
 ];
 
 const MAX_SESSION_BYTES: usize = 4 * 1024 * 1024;
@@ -802,6 +815,61 @@ fn valid_records(records: &[Record], confirmed: bool) -> bool {
         })
 }
 
+fn valid_message_shape(message: &Message) -> bool {
+    !(!valid_id(&message.id)
+        || message.text.len() > MAX_TEXT_BYTES
+        || message.archived_steps.len() > MAX_RUN_STEPS
+        || !message.archived_steps.iter().all(valid_archived_step)
+        || !valid_images(&message.images)
+        || !valid_images(&message.request_images)
+        || message.record_targets.len() > 8
+        || message.record_targets.iter().any(|id| !valid_id(id))
+        || message.record_targets.iter().collect::<HashSet<_>>().len()
+            != message.record_targets.len()
+        || message
+            .history_start
+            .is_some_and(|start| start > MAX_MESSAGES)
+        || message.capture_id.as_ref().is_some_and(|id| !valid_id(id))
+        || message.extension_receipt.as_ref().is_some_and(|receipt| {
+            message.role != Role::Tool || !receipt.check() || message.capture_id.is_some()
+        })
+        || message
+            .event_review_receipt
+            .as_ref()
+            .is_some_and(|receipt| {
+                message.role != Role::Tool
+                    || receipt.reading().is_none()
+                    || message.capture_id.is_some()
+                    || message.extension_receipt.is_some()
+                    || !message.text.is_empty()
+                    || !message.images.is_empty()
+            })
+        || message.model_task_receipt.as_ref().is_some_and(|receipt| {
+            message.role != Role::Tool
+                || !receipt.check()
+                || message.capture_id.is_some()
+                || message.extension_receipt.is_some()
+                || message.event_review_receipt.is_some()
+                || !message.text.is_empty()
+                || !message.images.is_empty()
+                || !message.request_images.is_empty()
+                || message.history_start.is_some()
+                || !message.record_targets.is_empty()
+                || message.editing_capture.is_some()
+                || message.editing_extension.is_some()
+                || !message.archived_steps.is_empty()
+        })
+        || message
+            .editing_capture
+            .as_ref()
+            .is_some_and(|id| !valid_id(id))
+        || message
+            .editing_extension
+            .as_ref()
+            .is_some_and(|id| !valid_id(id) || message.role != Role::User)
+        || message.created_at_ms < 0)
+}
+
 fn validate_session(session: &Session) -> Result<(), String> {
     let mut ids = HashSet::new();
     let mut outcome_ids = HashSet::new();
@@ -874,59 +942,11 @@ fn validate_session(session: &Session) -> Result<(), String> {
                 }
         })
         || session.messages.iter().any(|message| {
-            !valid_id(&message.id)
+            !valid_message_shape(message)
                 || !ids.insert(&message.id)
-                || message.text.len() > MAX_TEXT_BYTES
-                || message.archived_steps.len() > MAX_RUN_STEPS
-                || !message.archived_steps.iter().all(valid_archived_step)
-                || !valid_images(&message.images)
-                || !valid_images(&message.request_images)
-                || message.record_targets.len() > 8
-                || message.record_targets.iter().any(|id| !valid_id(id))
-                || message.record_targets.iter().collect::<HashSet<_>>().len()
-                    != message.record_targets.len()
                 || message
                     .history_start
-                    .is_some_and(|start| start > MAX_MESSAGES || start > session.history.len())
-                || message.capture_id.as_ref().is_some_and(|id| !valid_id(id))
-                || message.extension_receipt.as_ref().is_some_and(|receipt| {
-                    message.role != Role::Tool || !receipt.check() || message.capture_id.is_some()
-                })
-                || message
-                    .event_review_receipt
-                    .as_ref()
-                    .is_some_and(|receipt| {
-                        message.role != Role::Tool
-                            || receipt.reading().is_none()
-                            || message.capture_id.is_some()
-                            || message.extension_receipt.is_some()
-                            || !message.text.is_empty()
-                            || !message.images.is_empty()
-                    })
-                || message.model_task_receipt.as_ref().is_some_and(|receipt| {
-                    message.role != Role::Tool
-                        || !receipt.check()
-                        || message.capture_id.is_some()
-                        || message.extension_receipt.is_some()
-                        || message.event_review_receipt.is_some()
-                        || !message.text.is_empty()
-                        || !message.images.is_empty()
-                        || !message.request_images.is_empty()
-                        || message.history_start.is_some()
-                        || !message.record_targets.is_empty()
-                        || message.editing_capture.is_some()
-                        || message.editing_extension.is_some()
-                        || !message.archived_steps.is_empty()
-                })
-                || message
-                    .editing_capture
-                    .as_ref()
-                    .is_some_and(|id| !valid_id(id))
-                || message
-                    .editing_extension
-                    .as_ref()
-                    .is_some_and(|id| !valid_id(id) || message.role != Role::User)
-                || message.created_at_ms < 0
+                    .is_some_and(|start| start > session.history.len())
                 || message.created_at_ms > session.updated_at_ms
         })
     {
@@ -974,8 +994,10 @@ fn encode<T: Serialize>(value: &T, limit: usize) -> Result<String, String> {
 }
 
 mod normalized;
+mod tasks;
 mod threads;
 pub use normalized::*;
+pub use tasks::*;
 pub use threads::*;
 
 fn decode_memory(id: String, updated_at_ms: i64, body: String) -> Result<Memory, String> {
@@ -1018,6 +1040,12 @@ pub fn record_capture_outcome(
     let now = super::clock::now_ms();
     for id in session_ids_for_capture(connection, capture_id)? {
         save_record_outcome(connection, &id, capture_id, records, status, now)?;
+        let artifact_status = match status {
+            RecordStatus::Saved => ArtifactStatus::Completed,
+            RecordStatus::Discarded => ArtifactStatus::Dismissed,
+            RecordStatus::Undone => ArtifactStatus::Undone,
+        };
+        resolve_artifact(connection, &id, capture_id, artifact_status, now)?;
     }
     Ok(())
 }
@@ -1031,6 +1059,7 @@ pub fn delete_session(connection: &Connection, id: &str) -> Result<(), String> {
         connection
             .execute("DELETE FROM assistant_sessions WHERE id=?1", [id])
             .map_err(|e| e.to_string())?;
+        tasks::prune_empty_tasks(connection)?;
         if let Some(thread) = thread.filter(|id| id != MAIN_THREAD_ID) {
             connection
                 .execute(
@@ -1148,6 +1177,7 @@ fn linked_drafts(connection: &Connection) -> Result<Vec<Draft>, String> {
 
 pub fn validate_conversation_drafts(connection: &Connection) -> Result<(), String> {
     threads::validate_thread_inventory(connection)?;
+    tasks::validate_task_inventory(connection)?;
     let drafts: HashSet<_> = linked_drafts(connection)?
         .into_iter()
         .map(|draft| draft.id)
@@ -1348,8 +1378,11 @@ mod tests {
                 ],
             )
             .unwrap();
-        navi_storage::migrate(&mut connection, &[SCHEMA, NORMALIZED_SCHEMA, THREAD_SCHEMA])
-            .unwrap();
+        navi_storage::migrate(
+            &mut connection,
+            &[SCHEMA, NORMALIZED_SCHEMA, THREAD_SCHEMA, TASK_SCHEMA],
+        )
+        .unwrap();
         let kept = session(&connection, &original.id).unwrap().unwrap();
         assert_eq!(kept, original);
         assert!(
@@ -1362,7 +1395,8 @@ mod tests {
 
     #[test]
     fn typing_in_a_long_chat_only_writes_the_composer_and_small_header() {
-        let connection = navi_storage::memory(&[SCHEMA, NORMALIZED_SCHEMA, THREAD_SCHEMA]).unwrap();
+        let connection =
+            navi_storage::memory(&[SCHEMA, NORMALIZED_SCHEMA, THREAD_SCHEMA, TASK_SCHEMA]).unwrap();
         let mut original = chat();
         original.status = Status::Idle;
         original.messages = (0..2000)
@@ -1416,7 +1450,8 @@ mod tests {
 
     #[test]
     fn metadata_list_does_not_hydrate_inactive_transcripts() {
-        let connection = navi_storage::memory(&[SCHEMA, NORMALIZED_SCHEMA, THREAD_SCHEMA]).unwrap();
+        let connection =
+            navi_storage::memory(&[SCHEMA, NORMALIZED_SCHEMA, THREAD_SCHEMA, TASK_SCHEMA]).unwrap();
         let original = chat();
         create_session(&connection, &original).unwrap();
         let mut inactive = original.clone();
@@ -1490,7 +1525,11 @@ mod tests {
     fn restart_keeps_history_and_memory_without_resuming_work() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("assistant.sqlite");
-        let first = navi_storage::open(&path, &[SCHEMA, NORMALIZED_SCHEMA, THREAD_SCHEMA]).unwrap();
+        let first = navi_storage::open(
+            &path,
+            &[SCHEMA, NORMALIZED_SCHEMA, THREAD_SCHEMA, TASK_SCHEMA],
+        )
+        .unwrap();
         let chat = chat();
         create_session(&first, &chat).unwrap();
         let fact = Memory {
@@ -1501,8 +1540,11 @@ mod tests {
         };
         save_memory(&first, &fact).unwrap();
         drop(first);
-        let second =
-            navi_storage::open(&path, &[SCHEMA, NORMALIZED_SCHEMA, THREAD_SCHEMA]).unwrap();
+        let second = navi_storage::open(
+            &path,
+            &[SCHEMA, NORMALIZED_SCHEMA, THREAD_SCHEMA, TASK_SCHEMA],
+        )
+        .unwrap();
         recover(&second).unwrap();
         let resumed = session(&second, &chat.id).unwrap().unwrap();
         assert_eq!(resumed.status, Status::Interrupted);
@@ -1541,7 +1583,11 @@ mod tests {
     fn context_summary_survives_restart_without_replacing_history_or_becoming_memory() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("assistant.sqlite");
-        let first = navi_storage::open(&path, &[SCHEMA, NORMALIZED_SCHEMA, THREAD_SCHEMA]).unwrap();
+        let first = navi_storage::open(
+            &path,
+            &[SCHEMA, NORMALIZED_SCHEMA, THREAD_SCHEMA, TASK_SCHEMA],
+        )
+        .unwrap();
         let mut chat = summarized_chat();
         chat.pending.push(PendingAction {
             id: "unapproved-memory".into(),
@@ -1551,8 +1597,11 @@ mod tests {
         });
         create_session(&first, &chat).unwrap();
         drop(first);
-        let second =
-            navi_storage::open(&path, &[SCHEMA, NORMALIZED_SCHEMA, THREAD_SCHEMA]).unwrap();
+        let second = navi_storage::open(
+            &path,
+            &[SCHEMA, NORMALIZED_SCHEMA, THREAD_SCHEMA, TASK_SCHEMA],
+        )
+        .unwrap();
         recover(&second).unwrap();
         let kept = session(&second, &chat.id).unwrap().unwrap();
         assert_eq!(kept.status, Status::Interrupted);
@@ -1572,7 +1621,8 @@ mod tests {
 
     #[test]
     fn context_summary_validation_rejects_stale_prefix_bounds_and_malformed_bodies() {
-        let connection = navi_storage::memory(&[SCHEMA, NORMALIZED_SCHEMA, THREAD_SCHEMA]).unwrap();
+        let connection =
+            navi_storage::memory(&[SCHEMA, NORMALIZED_SCHEMA, THREAD_SCHEMA, TASK_SCHEMA]).unwrap();
         let original = summarized_chat();
         create_session(&connection, &original).unwrap();
         let mut changed_prefix = original.clone();
@@ -1611,7 +1661,8 @@ mod tests {
 
     #[test]
     fn older_checkpoints_and_invalid_records_are_rejected() {
-        let connection = navi_storage::memory(&[SCHEMA, NORMALIZED_SCHEMA, THREAD_SCHEMA]).unwrap();
+        let connection =
+            navi_storage::memory(&[SCHEMA, NORMALIZED_SCHEMA, THREAD_SCHEMA, TASK_SCHEMA]).unwrap();
         let mut chat = chat();
         create_session(&connection, &chat).unwrap();
         chat.updated_at_ms = 1;
@@ -1627,7 +1678,8 @@ mod tests {
 
     #[test]
     fn recovery_is_atomic_if_another_session_is_corrupt() {
-        let connection = navi_storage::memory(&[SCHEMA, NORMALIZED_SCHEMA, THREAD_SCHEMA]).unwrap();
+        let connection =
+            navi_storage::memory(&[SCHEMA, NORMALIZED_SCHEMA, THREAD_SCHEMA, TASK_SCHEMA]).unwrap();
         create_session(&connection, &chat()).unwrap();
         connection
             .execute(
@@ -1644,7 +1696,8 @@ mod tests {
 
     #[test]
     fn pending_proposals_remain_unapproved_and_invalid_shapes_are_refused() {
-        let connection = navi_storage::memory(&[SCHEMA, NORMALIZED_SCHEMA, THREAD_SCHEMA]).unwrap();
+        let connection =
+            navi_storage::memory(&[SCHEMA, NORMALIZED_SCHEMA, THREAD_SCHEMA, TASK_SCHEMA]).unwrap();
         let mut session = chat();
         session.pending.push(PendingAction {
             id: "proposal-1".into(),
@@ -1666,7 +1719,8 @@ mod tests {
     #[test]
     fn extension_proposals_and_receipts_are_schema_valid_even_without_runtime() {
         use crate::domain::extension_proposal::{ExtensionDraft, ExtensionReceipt};
-        let connection = navi_storage::memory(&[SCHEMA, NORMALIZED_SCHEMA, THREAD_SCHEMA]).unwrap();
+        let connection =
+            navi_storage::memory(&[SCHEMA, NORMALIZED_SCHEMA, THREAD_SCHEMA, TASK_SCHEMA]).unwrap();
         let mut original = chat();
         let package = navi_extensions::Package::parse(include_bytes!(
             "../../../../crates/navi-extensions/examples/supplement-tracker.nwx"
@@ -1734,7 +1788,8 @@ mod tests {
 
     #[test]
     fn failed_confirmation_rolls_back_memory_and_preserves_proposal() {
-        let connection = navi_storage::memory(&[SCHEMA, NORMALIZED_SCHEMA, THREAD_SCHEMA]).unwrap();
+        let connection =
+            navi_storage::memory(&[SCHEMA, NORMALIZED_SCHEMA, THREAD_SCHEMA, TASK_SCHEMA]).unwrap();
         let mut chat = chat();
         let action = PendingAction {
             id: "proposal-1".into(),
@@ -1767,7 +1822,8 @@ mod tests {
 
     #[test]
     fn completed_proposal_outcomes_survive_restart_and_cannot_also_be_pending() {
-        let connection = navi_storage::memory(&[SCHEMA, NORMALIZED_SCHEMA, THREAD_SCHEMA]).unwrap();
+        let connection =
+            navi_storage::memory(&[SCHEMA, NORMALIZED_SCHEMA, THREAD_SCHEMA, TASK_SCHEMA]).unwrap();
         let mut chat = chat();
         chat.action_outcomes.push(ActionOutcome {
             proposal_id: "confirmed-1".into(),
@@ -1791,7 +1847,8 @@ mod tests {
 
     #[test]
     fn aggregate_limit_is_checked_before_loading_or_appending_history() {
-        let connection = navi_storage::memory(&[SCHEMA, NORMALIZED_SCHEMA, THREAD_SCHEMA]).unwrap();
+        let connection =
+            navi_storage::memory(&[SCHEMA, NORMALIZED_SCHEMA, THREAD_SCHEMA, TASK_SCHEMA]).unwrap();
         create_session(&connection, &chat()).unwrap();
         // Size inspection happens inside SQLite, before Rust allocates or parses
         // these intentionally invalid bodies from an untrusted source database.
@@ -1882,7 +1939,8 @@ mod tests {
 
     #[test]
     fn unsent_content_survives_recovery_and_photo_paths_are_validated() {
-        let connection = navi_storage::memory(&[SCHEMA, NORMALIZED_SCHEMA, THREAD_SCHEMA]).unwrap();
+        let connection =
+            navi_storage::memory(&[SCHEMA, NORMALIZED_SCHEMA, THREAD_SCHEMA, TASK_SCHEMA]).unwrap();
         let mut chat = chat();
         chat.composer = "Tomorrow's lunch".into();
         chat.attachments = vec!["composed.jpg".into()];
@@ -1909,6 +1967,7 @@ mod tests {
             SCHEMA,
             NORMALIZED_SCHEMA,
             THREAD_SCHEMA,
+            TASK_SCHEMA,
             "CREATE TABLE capture_drafts(id TEXT PRIMARY KEY,created_at_ms INTEGER,body TEXT);
              CREATE TABLE records(id TEXT PRIMARY KEY);",
         ])
@@ -2030,6 +2089,7 @@ mod tests {
             SCHEMA,
             NORMALIZED_SCHEMA,
             THREAD_SCHEMA,
+            TASK_SCHEMA,
             "CREATE TABLE capture_drafts(id TEXT PRIMARY KEY,created_at_ms INTEGER,body TEXT);",
         ])
         .unwrap();
@@ -2074,7 +2134,8 @@ mod tests {
                 answers: Vec::new(),
             },
         });
-        let connection = navi_storage::memory(&[SCHEMA, NORMALIZED_SCHEMA, THREAD_SCHEMA]).unwrap();
+        let connection =
+            navi_storage::memory(&[SCHEMA, NORMALIZED_SCHEMA, THREAD_SCHEMA, TASK_SCHEMA]).unwrap();
         create_session(&connection, &chat).unwrap();
         let PendingKind::Questions { answers, .. } = &mut chat.pending[0].kind else {
             unreachable!()
@@ -2112,7 +2173,8 @@ mod tests {
         };
         assert!(valid_records(std::slice::from_ref(&incomplete), false));
         assert!(!valid_records(std::slice::from_ref(&incomplete), true));
-        let connection = navi_storage::memory(&[SCHEMA, NORMALIZED_SCHEMA, THREAD_SCHEMA]).unwrap();
+        let connection =
+            navi_storage::memory(&[SCHEMA, NORMALIZED_SCHEMA, THREAD_SCHEMA, TASK_SCHEMA]).unwrap();
         let mut chat = chat();
         chat.messages[0].capture_id = Some("incomplete".into());
         create_session(&connection, &chat).unwrap();
@@ -2143,7 +2205,8 @@ mod tests {
     }
     #[test]
     fn retry_history_boundary_must_exist_in_the_saved_native_history() {
-        let connection = navi_storage::memory(&[SCHEMA, NORMALIZED_SCHEMA, THREAD_SCHEMA]).unwrap();
+        let connection =
+            navi_storage::memory(&[SCHEMA, NORMALIZED_SCHEMA, THREAD_SCHEMA, TASK_SCHEMA]).unwrap();
         let mut chat = chat();
         chat.messages[0].history_start = Some(chat.history.len());
         create_session(&connection, &chat).unwrap();
@@ -2157,7 +2220,8 @@ mod tests {
     }
     #[test]
     fn applied_record_targets_are_bounded_unique_historical_references() {
-        let connection = navi_storage::memory(&[SCHEMA, NORMALIZED_SCHEMA, THREAD_SCHEMA]).unwrap();
+        let connection =
+            navi_storage::memory(&[SCHEMA, NORMALIZED_SCHEMA, THREAD_SCHEMA, TASK_SCHEMA]).unwrap();
         let mut chat = chat();
         chat.messages[0].record_targets = vec!["completed-capture".into()];
         create_session(&connection, &chat).unwrap();

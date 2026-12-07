@@ -5,6 +5,7 @@ use std::time::Duration;
 
 #[derive(Clone, Copy)]
 pub(super) struct ThreadScroll {
+    pub(super) owner: Owner,
     pub list: ElementRef,
     pub offset: Signal<f32>,
     pub following: Signal<bool>,
@@ -12,11 +13,14 @@ pub(super) struct ThreadScroll {
     follow_scheduled: Stored<bool>,
     scroll_geometry: Stored<Option<(f32, f32)>>,
     content_height: Stored<Option<f32>>,
+    prepend_anchor: Stored<Option<(f32, f32)>>,
+    anchor_generation: Stored<u64>,
 }
 
 impl ThreadScroll {
     pub fn new() -> Self {
         Self {
+            owner: Owner::current(),
             list: element_ref(),
             offset: signal(0.0),
             following: signal(true),
@@ -24,19 +28,24 @@ impl ThreadScroll {
             follow_scheduled: stored(false),
             scroll_geometry: stored(None),
             content_height: stored(None),
+            prepend_anchor: stored(None),
+            anchor_generation: stored(0),
         }
     }
 
     /// A growing or shrinking draft can change the scroll extent without a
     /// user gesture. Preserve following in that case, but never follow a
     /// reader who has moved away from the latest message.
-    pub fn observe_scroll(self, event: &ScrollEvent) {
+    pub fn observe_scroll(self, event: &ScrollEvent) -> bool {
         let offset = event.offset.y.0;
         let prior_offset = self.offset.get_untracked();
         self.offset.set(offset);
         let geometry = (event.content_size.height.0, event.size.height.0);
         let prior_geometry = self.scroll_geometry.replace(Some(geometry));
         let near_end = geometry.0 - geometry.1 - offset < 80.0;
+        if self.prepend_anchor.with(|anchor| anchor.is_some()) {
+            return false;
+        }
         if near_end {
             self.following.set(true);
         } else if offset < prior_offset - 0.5
@@ -44,12 +53,55 @@ impl ThreadScroll {
         {
             self.following.set(false);
         }
+        prior_geometry == Some(geometry) && offset < prior_offset - 0.5 && offset <= 96.0
+    }
+
+    /// The newly inserted rows are above the old viewport; keep its distance
+    /// from the bottom unchanged after the real content layout arrives.
+    pub fn begin_prepend(self) {
+        if let Some(height) = self.content_height.with(|height| *height) {
+            self.prepend_anchor
+                .replace(Some((height, self.offset.get_untracked())));
+            self.following.set(false);
+        }
+    }
+
+    pub fn reset(self) {
+        self.anchor_generation
+            .with(|generation| *generation = generation.wrapping_add(1));
+        self.prepend_anchor.replace(None);
+        self.content_height.replace(None);
+        self.scroll_geometry.replace(None);
+        self.offset.set(0.0);
     }
 
     /// Follow the actual content layout as well as streamed text. A draft
     /// correction or receipt can resize the thread without changing messages.
     pub fn content_layout(self, height: f32) {
         let prior = self.content_height.replace(Some(height));
+        if let Some((old_height, old_offset)) = self.prepend_anchor.replace(None) {
+            let ticket = self.anchor_generation.with(|generation| {
+                *generation = generation.wrapping_add(1);
+                *generation
+            });
+            let target = (old_offset + height - old_height).max(0.0);
+            self.owner.run(|| {
+                set_timeout(Duration::from_millis(16), move || {
+                    if self.anchor_generation.try_with(|generation| *generation) == Some(ticket) {
+                        self.following.try_set(false);
+                        self.offset.try_set(target);
+                        self.list.scroll_to(
+                            Point {
+                                x: px(0.0),
+                                y: px(target),
+                            },
+                            false,
+                        );
+                    }
+                })
+            });
+            return;
+        }
         if prior.is_none_or(|prior| (prior - height).abs() > 0.5) {
             self.follow_after_layout();
         }
@@ -65,17 +117,22 @@ impl ThreadScroll {
         {
             return;
         }
-        set_timeout(Duration::from_millis(40), move || {
-            if self
-                .follow_scheduled
-                .try_with(|scheduled| *scheduled = false)
-                .is_some()
-                && self.following.try_get() == Some(true)
-                && assistant::capture_focus().is_none()
-                && assistant::history_focus().is_none()
-            {
-                self.list.scroll_to_end(false);
-            }
+        // The effect that follows a streamed reply is re-evaluated while the
+        // timer is pending. Keep the coalesced timer on the conversation page,
+        // not on that transient effect or content-layout callback owner.
+        self.owner.run(|| {
+            set_timeout(Duration::from_millis(40), move || {
+                if self
+                    .follow_scheduled
+                    .try_with(|scheduled| *scheduled = false)
+                    .is_some()
+                    && self.following.try_get() == Some(true)
+                    && assistant::capture_focus().is_none()
+                    && assistant::history_focus().is_none()
+                {
+                    self.list.scroll_to_end(false);
+                }
+            })
         });
     }
 
@@ -86,6 +143,9 @@ impl ThreadScroll {
         if let Some(id) = assistant::history_focus() {
             assistant::clear_history_focus(&id);
         }
+        self.anchor_generation
+            .with(|generation| *generation = generation.wrapping_add(1));
+        self.prepend_anchor.replace(None);
         self.highlighted.set(None);
         self.following.set(true);
         self.list.scroll_to_end(false);

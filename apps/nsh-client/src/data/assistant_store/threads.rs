@@ -436,6 +436,69 @@ pub fn recent_transcript(
     Ok(messages)
 }
 
+#[derive(Debug, Clone, PartialEq)]
+pub struct HistoryRow {
+    pub segment_id: String,
+    pub position: usize,
+    pub message: Message,
+}
+
+/// Page only durable display rows before the cursor in the same logical
+/// thread. A missing position means the whole cursor segment is excluded.
+pub fn history_before(
+    connection: &Connection,
+    segment_id: &str,
+    position: Option<usize>,
+    limit: usize,
+) -> Result<Vec<HistoryRow>, String> {
+    let position = position
+        .map(|p| i64::try_from(p).map_err(|_| "Invalid assistant history cursor"))
+        .transpose()?;
+    let mut query=connection.prepare(
+        "WITH cursor AS (SELECT thread_id,ordinal FROM assistant_thread_segments WHERE session_id=?1)
+         SELECT m.session_id,r.position,r.body,s.updated_at_ms
+         FROM cursor c JOIN assistant_thread_segments m ON m.thread_id=c.thread_id
+         JOIN assistant_messages r ON r.session_id=m.session_id
+         JOIN assistant_sessions s ON s.id=m.session_id
+         WHERE m.ordinal<c.ordinal OR (m.ordinal=c.ordinal AND ?2 IS NOT NULL AND r.position<?2)
+         ORDER BY m.ordinal DESC,r.position DESC LIMIT ?3"
+    ).map_err(|e|e.to_string())?;
+    let mut rows = query
+        .query_map(
+            params![segment_id, position, limit.min(100) as i64],
+            |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, i64>(1)?,
+                    row.get::<_, String>(2)?,
+                    row.get::<_, i64>(3)?,
+                ))
+            },
+        )
+        .map_err(|e| e.to_string())?
+        .map(|row| {
+            let (segment_id, position, body, updated) = row.map_err(|e| e.to_string())?;
+            if !valid_id(&segment_id)
+                || !(0..MAX_MESSAGES as i64).contains(&position)
+                || body.len() > MAX_SESSION_BYTES
+            {
+                return Err("Invalid assistant history row".into());
+            }
+            let message: Message = serde_json::from_str(&body).map_err(|e| e.to_string())?;
+            if !valid_message_shape(&message) || message.created_at_ms > updated {
+                return Err("Invalid assistant history message".into());
+            }
+            Ok(HistoryRow {
+                segment_id,
+                position: position as usize,
+                message,
+            })
+        })
+        .collect::<Result<Vec<_>, String>>()?;
+    rows.reverse();
+    Ok(rows)
+}
+
 /// The table lists alone cannot protect a forged backup schema without its
 /// original constraints. Check membership, ownership and order explicitly.
 pub(super) fn validate_thread_inventory(connection: &Connection) -> Result<(), String> {
@@ -480,7 +543,14 @@ mod tests {
     const CAPTURE_SCHEMA: &str = "CREATE TABLE capture_drafts(id TEXT PRIMARY KEY NOT NULL,created_at_ms INTEGER,body TEXT);";
 
     fn connection() -> Connection {
-        navi_storage::memory(&[SCHEMA, NORMALIZED_SCHEMA, CAPTURE_SCHEMA, THREAD_SCHEMA]).unwrap()
+        navi_storage::memory(&[
+            SCHEMA,
+            NORMALIZED_SCHEMA,
+            CAPTURE_SCHEMA,
+            THREAD_SCHEMA,
+            TASK_SCHEMA,
+        ])
+        .unwrap()
     }
 
     fn segment(id: &str, time: i64, text: &str) -> Session {
@@ -524,7 +594,13 @@ mod tests {
         save_memory(&connection, &memory).unwrap();
         navi_storage::migrate(
             &mut connection,
-            &[SCHEMA, NORMALIZED_SCHEMA, CAPTURE_SCHEMA, THREAD_SCHEMA],
+            &[
+                SCHEMA,
+                NORMALIZED_SCHEMA,
+                CAPTURE_SCHEMA,
+                THREAD_SCHEMA,
+                TASK_SCHEMA,
+            ],
         )
         .unwrap();
 

@@ -69,13 +69,15 @@ Updated 2026-11-28.
   bubble beside the dock opens the Personal Agent. Its permanent Main thread is
   the default home for questions, records and contextual tasks. A Threads
   directory lets the owner explicitly create and revisit topical threads,
-  search the local transcript, find pending actions and manage saved memories.
+  search the local transcript, find pending actions, revisit submitted tasks
+  and manage saved memories. Earlier display messages load as part of the
+  same thread timeline, without opening a new model context.
   Today has no second assistant entry.
 - One composer accepts text and up to four images per request. There is no
   chat/record mode selector. An image-only message can prepare a record; missing
   information can produce one to three questions with selectable options and
   free-text answers. Choices, unsent text and attachments persist across Back,
-  switching threads or historical contexts and restart. Nothing is sent merely by opening a session.
+  switching threads, reviewing earlier items and restarting. Nothing is sent merely by opening a session.
 - Record proposals appear directly as editable cards. Transactions, meals,
   weight, trades, balance checks, prices and review notes reuse existing domain
   validation. A purchase alone does not imply a meal. Missing money fields stay

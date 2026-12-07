@@ -75,9 +75,9 @@ pub(super) fn receipt(receipt: ModelTaskReceipt) -> AnyElement {
                 .size(Size::Small)
                 .label(move || {
                     if opened.get() {
-                        copy("Hide sent data", "收起已发送数据")
+                        copy("Hide task input", "收起任务输入")
                     } else {
-                        copy("Show sent data", "查看已发送数据")
+                        copy("Show task input", "查看任务输入")
                     }
                     .into()
                 })
@@ -105,8 +105,8 @@ pub(super) fn receipt(receipt: ModelTaskReceipt) -> AnyElement {
         ))
         .child(
             text(copy(
-                "AI-generated result · recorded when sent",
-                "AI 生成结果 · 已记录本次调用",
+                "AI-generated result · recorded in this task",
+                "AI 生成结果 · 已记录于此任务",
             ))
             .typo(Type::Caption)
             .text_color(color::MUTED),

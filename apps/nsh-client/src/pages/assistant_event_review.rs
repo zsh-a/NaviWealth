@@ -13,7 +13,7 @@ use crate::{
     },
 };
 
-pub(super) fn receipt(receipt: EventReviewReceipt) -> AnyElement {
+pub(super) fn receipt(receipt: EventReviewReceipt, allow_followups: bool) -> AnyElement {
     let Some(reading) = receipt.reading() else {
         return view().into_element();
     };
@@ -113,7 +113,7 @@ pub(super) fn receipt(receipt: EventReviewReceipt) -> AnyElement {
             .typo(Type::Caption)
             .text_color(color::MUTED),
         )
-        .child(
+        .child(allow_followups.then(|| {
             view()
                 .flex_row()
                 .flex_wrap()
@@ -130,7 +130,7 @@ pub(super) fn receipt(receipt: EventReviewReceipt) -> AnyElement {
                                 crate::ui::toast::show_toast(problem, None);
                             }
                         })
-                })),
-        )
+                }))
+        }))
         .into_element()
 }

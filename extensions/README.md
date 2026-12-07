@@ -248,6 +248,32 @@ saved as local conversation receipts. Cancellation, stale scope or changes in
 relevant configuration reject late results. Native confirmation still owns
 any subsequent business write.
 
+### Offer a capability to the active assistant
+
+Set the default-off `assistant-tools` permission and declare one or more
+`agent_contexts` entries. Each entry has an `id` (up to 18 ASCII identifier
+characters), `label` and one canonical `kind`:
+`today-summary`, `spending`, `health`, `review-summary`, `portfolio`.
+The corresponding domain grant and declared input window are required too.
+No handler export or page mount is needed for a context. The host supplies a
+closed argument schema and performs the same bounded native query as a page.
+For example, Today declares:
+
+```json
+{"id":"day-summary","label":"今日汇总","kind":"today-summary"}
+```
+
+To allow the active model to fulfill a declared `model_tasks` contract in
+the conversation the owner explicitly requests, mark that task `"agent":true`
+and request both `assistant-tools` and `model-tasks`. An agent task ID is at
+most 18 characters. The assistant sees the exact input and output schemas,
+submits its own result, and the host validates both objects through the same
+scalar contract and records the source and result in the current conversation.
+It does not invoke the one-shot model endpoint or allow a package to write
+business data. A visible package action still uses the standalone per-request
+consent flow above. New or changed declarations require fresh authorization;
+disabled, revoked and superseded capabilities cannot complete a turn.
+
 ### Read a text file that the owner chooses
 
 Declare `file_tasks` and `file-tasks`, with a label, supported suffixes and

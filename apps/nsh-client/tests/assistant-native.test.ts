@@ -20,6 +20,10 @@ test("Assistant native visual", async () => {
     await app.press("label:Threads");
     await app.waitFor("text:Personal Agent");
     await app.screenshot(`.nsh/assistant-${colorScheme}-threads.png`);
+    await app.press("text:Tasks");
+    await app.waitFor("No tasks yet.");
+    await app.screenshot(`.nsh/assistant-${colorScheme}-tasks.png`);
+    await app.press("label:Back");
     await app.press("text:Pending review");
     await app.waitFor("Nothing waiting for review.");
     await app.screenshot(`.nsh/assistant-${colorScheme}-pending.png`);

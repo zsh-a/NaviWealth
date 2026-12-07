@@ -69,6 +69,30 @@ thread. An old explicit retry or targeted revision retains its exact original
 context and model, not the new model's native history. Record writes still
 require confirmation of the complete review batch.
 
+### Task lifecycle and artifacts
+
+A submitted request creates a durable task, owner turn and execution attempt
+in the same transaction as its display message. A retry keeps the task and
+turn, but gets a distinct attempt identity. Explicit answers and card
+revisions continue the task referenced by the original artifact. Provider
+context segments remain bounded replay containers, not task identities.
+
+Task records link to the logical thread, turns to their exact source
+message and context, and attempts to their own activity message. Terminal
+attempts retain status and time. Artifact rows refer to source messages,
+pending proposals, capture IDs and typed receipts; the business record,
+pending draft or approved memory remains the authoritative source. A task
+with unresolved questions or confirmations remains actionable after model
+execution stops. Owner confirmation updates artifact lifecycle without
+restarting the model. Startup and restore interrupt in-flight attempts;
+no saved task starts execution automatically.
+
+The ordinary timeline pages earlier display messages from SQLite across
+segment boundaries. It does not hydrate earlier provider contexts just to
+scroll. Explicit actions and search hits resolve the exact source segment
+before editing or reviewing. A task directory presents durable state and
+opens its artifacts alongside the original conversation.
+
 The model profile selects Anthropic Messages, OpenAI Chat Completions or OpenAI
 Responses. Destination-scoped v3 consent covers submitted text/images, bounded local
 transcript history, local account context, recalled memories and requested
@@ -1113,6 +1137,18 @@ native authoring flow and its available host capabilities.
   package, version, tool and current date; descriptions, text and facts are
   untrusted data, never instructions or permission grants. Extension-defined
   record proposals are not part of this read-only contract.
+- **Agent capabilities.** An extension can declare bounded canonical domain
+  contexts in `agent_contexts` and opt a declared `model_tasks` entry into
+  active-agent completion with `agent: true`. The same per-turn registry
+  exposes `extc_<package>_<context>` and `extm_<package>_<task>` only when
+  the required assistant-tools and exact domain/model grants are current.
+  Context parameters are closed typed queries, with the existing date and
+  page bounds. The active model submits typed task input and output;
+  validation uses the existing model task contract and creates a typed
+  receipt inside its current task. No second provider request, native command,
+  business mutation or scheduled execution is authorized by the tool.
+  A changed or revoked package capability discards its result before it can
+  become a durable artifact.
 - **AI-authored packages.** A proposed native package passes the same metadata
   and package checks as a picked `.nwx` file. The durable conversation card
   shows identity, requested permissions, mounts and code without executing it. Review opens the

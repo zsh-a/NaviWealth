@@ -130,14 +130,18 @@ fn indexed_rows<D: PartialEq>(
 
 #[derive(Clone)]
 pub(super) struct DisplayRow {
+    pub segment_id: String,
     pub message: Rc<Message>,
     pub latest_capture: bool,
     pub date_start: bool,
+    pub historical: bool,
 }
 
 impl PartialEq for DisplayRow {
     fn eq(&self, other: &Self) -> bool {
-        Rc::ptr_eq(&self.message, &other.message)
+        self.segment_id == other.segment_id
+            && Rc::ptr_eq(&self.message, &other.message)
+            && self.historical == other.historical
             && self.latest_capture == other.latest_capture
             && self.date_start == other.date_start
     }
@@ -146,7 +150,8 @@ impl PartialEq for DisplayRow {
 /// Only the drawn window retains copied UI messages. Their payloads are
 /// reused across model deltas, while a changed row gets its own new pointer.
 fn project_rows(
-    cache: &mut HashMap<String, Rc<Message>>,
+    cache: &mut HashMap<(String, String), Rc<Message>>,
+    segment_id: &str,
     messages: &[Message],
     index: &[IndexedRow],
     shown: usize,
@@ -155,23 +160,85 @@ fn project_rows(
     let mut rows = Vec::with_capacity(shown.min(index.len()));
     for row in &index[index.len().saturating_sub(shown)..] {
         let message = &messages[row.position];
+        let key = (segment_id.to_owned(), message.id.clone());
         let message = previous
-            .remove(&message.id)
+            .remove(&key)
             .filter(|old| old.as_ref() == message)
             .unwrap_or_else(|| Rc::new(message.clone()));
-        cache.insert(message.id.clone(), message.clone());
+        cache.insert(key, message.clone());
         rows.push(DisplayRow {
+            segment_id: segment_id.to_owned(),
             message,
             latest_capture: row.latest_capture,
             date_start: row.date_start,
+            historical: false,
         });
     }
     rows
 }
 
+#[derive(Clone, PartialEq)]
+struct EarlierRow {
+    segment_id: String,
+    position: usize,
+    message: Rc<Message>,
+}
+
+fn combine_rows(
+    older: &[EarlierRow],
+    current: Vec<DisplayRow>,
+    hidden_drafts: &HashSet<String>,
+) -> Vec<DisplayRow> {
+    // The latest link wins across the loaded timeline, including context
+    // boundaries. Keep real response text on superseded links.
+    let mut seen: HashSet<_> = current
+        .iter()
+        .filter_map(|row| row.message.capture_id.clone())
+        .collect();
+    let mut earlier: Vec<_> = older
+        .iter()
+        .rev()
+        .filter_map(|row| {
+            let latest_capture = row
+                .message
+                .capture_id
+                .as_deref()
+                .is_some_and(|id| seen.insert(id.to_owned()));
+            let visible = !row.message.text.is_empty()
+                || !row.message.images.is_empty()
+                || row
+                    .message
+                    .capture_id
+                    .as_deref()
+                    .is_none_or(|id| latest_capture && !hidden_drafts.contains(id));
+            visible.then(|| DisplayRow {
+                segment_id: row.segment_id.clone(),
+                message: row.message.clone(),
+                latest_capture,
+                date_start: false,
+                historical: true,
+            })
+        })
+        .collect();
+    earlier.reverse();
+    earlier.extend(current);
+    let mut previous = None;
+    for row in &mut earlier {
+        let day = clock::day_of(row.message.created_at_ms);
+        row.date_start = previous != Some(day);
+        previous = Some(day);
+    }
+    earlier
+}
+
 #[derive(Clone, Copy)]
 pub(super) struct ThreadView {
     index: Memo<Vec<IndexedRow>>,
+    current: Signal<usize>,
+    earlier: Signal<Vec<EarlierRow>>,
+    exhausted: Signal<bool>,
+    pub loading: Signal<bool>,
+    generation: Stored<u64>,
     pub rows: Memo<Vec<DisplayRow>>,
 }
 
@@ -197,26 +264,128 @@ impl ThreadView {
             })
         });
         let cache = stored(HashMap::new());
+        let earlier = signal(Vec::<EarlierRow>::new());
+        let exhausted = signal(false);
+        let loading = signal(false);
+        let generation = stored(0u64);
         let rows = computed(move || {
             let shown = shown.get();
-            index.with(|index| {
+            let current = index.with(|index| {
                 assistant::with_current(|session| {
                     cache.with(|cache| {
                         project_rows(
                             cache,
+                            session.map_or("", |session| session.id.as_str()),
                             session.map_or(&[], |session| session.messages.as_slice()),
                             index,
                             shown,
                         )
                     })
                 })
-            })
+            });
+            earlier.with(|older| hidden_drafts.with(|hidden| combine_rows(older, current, hidden)))
         });
-        Self { index, rows }
+        Self {
+            index,
+            current: shown,
+            earlier,
+            exhausted,
+            loading,
+            generation,
+            rows,
+        }
     }
 
     pub(super) fn count(self) -> usize {
         self.index.with(Vec::len)
+    }
+
+    pub(super) fn reset_earlier(self) {
+        self.generation
+            .with(|generation| *generation = generation.wrapping_add(1));
+        self.earlier.set(Vec::new());
+        self.loading.set(false);
+        self.exhausted.set(false);
+    }
+
+    pub(super) fn can_load_earlier(self) -> bool {
+        self.count() > self.current.get()
+            || assistant::selected_segment().is_some() && !self.exhausted.get()
+    }
+
+    pub(super) fn load_earlier(
+        self,
+        thread: super::ThreadScroll,
+        error: Signal<Option<String>>,
+        preserve_anchor: bool,
+    ) {
+        if self.loading.get_untracked() {
+            return;
+        }
+        if self.count() > self.current.get_untracked() {
+            if preserve_anchor {
+                thread.begin_prepend();
+            }
+            self.current.update(|count| *count += 40);
+            return;
+        }
+        if self.exhausted.get_untracked() {
+            return;
+        }
+        let Some(selected) = assistant::selected_segment() else {
+            return;
+        };
+        let cursor = self
+            .earlier
+            .with(|rows| {
+                rows.first()
+                    .map(|row| (row.segment_id.clone(), Some(row.position)))
+            })
+            .unwrap_or_else(|| (selected.clone(), None));
+        let ticket = self.generation.with(|generation| {
+            *generation = generation.wrapping_add(1);
+            *generation
+        });
+        self.loading.set(true);
+        thread.owner.run(|| {
+            spawn(async move {
+                let result = assistant::earlier_messages(cursor.0, cursor.1, 40).await;
+                if self.generation.try_with(|generation| *generation) != Some(ticket)
+                    || assistant::selected_segment().as_deref() != Some(selected.as_str())
+                {
+                    return;
+                }
+                match result {
+                    Ok(rows) => {
+                        if preserve_anchor && !rows.is_empty() {
+                            thread.begin_prepend();
+                        }
+                        let exhausted = rows.len() < 40;
+                        batch(|| {
+                            self.loading.set(false);
+                            self.exhausted.set(exhausted);
+                            if !rows.is_empty() {
+                                self.earlier.update(|existing| {
+                                    let new = rows.into_iter().map(|row| EarlierRow {
+                                        segment_id: row.segment_id,
+                                        position: row.position,
+                                        message: Rc::new(row.message),
+                                    });
+                                    drop(existing.splice(0..0, new));
+                                });
+                            }
+                        });
+                        if !preserve_anchor {
+                            thread.follow_after_layout();
+                        }
+                    }
+                    Err(problem) => {
+                        self.loading.set(false);
+                        error.try_set(Some(problem));
+                    }
+                }
+            })
+        });
     }
 
     /// Number of visible rows needed to reveal an exact historical search hit.
@@ -272,7 +441,7 @@ mod tests {
         let before = Structure::update(&mut source, Some(&session));
         let index = indexed_rows(&before, |_| false, |day| day);
         let mut cache = HashMap::new();
-        let first = project_rows(&mut cache, &session.messages, &index, 40);
+        let first = project_rows(&mut cache, &session.id, &session.messages, &index, 40);
         session
             .messages
             .last_mut()
@@ -281,7 +450,7 @@ mod tests {
             .push_str(" more tokens");
         let after = Structure::update(&mut source, Some(&session));
         assert!(Rc::ptr_eq(&before, &after));
-        let second = project_rows(&mut cache, &session.messages, &index, 40);
+        let second = project_rows(&mut cache, &session.id, &session.messages, &index, 40);
         assert_eq!(cache.len(), 40);
         assert_eq!(
             first
@@ -317,7 +486,7 @@ mod tests {
             vec![(1, false, true), (3, true, true), (4, true, false)]
         );
         let mut cache = HashMap::new();
-        let page = project_rows(&mut cache, &session.messages, &index, 2);
+        let page = project_rows(&mut cache, &session.id, &session.messages, &index, 2);
         assert_eq!(page[0].message.id, "3");
         assert!(page[0].latest_capture && page[0].date_start);
         assert!(!page[1].date_start);

@@ -39,21 +39,23 @@ architecture for ownership and recovery rules.
   the native navigation and thread directory respectively; a new topic is an
   explicit action inside that directory. The directory pins Main above topics,
   shows pending reviews and unsent drafts across threads, searches saved messages
-  locally, and opens the same Saved memories page as Settings. Web search
+  locally, and opens a task directory and the same Saved memories page as Settings.
+  The task directory lists actual durable runs with pending/completed/failed states
+  and links each saved result or approval back to its exact source. Web search
   belongs only to Connections.
   Owner messages indent slightly, assistant Markdown uses the content width,
   and sent images remain beside their message. Remote model-supplied images
   never fetch automatically. The thread follows output near its end; scrolling
-  upward preserves reading position. Earlier messages loads older messages in
-  groups of 40, then opens the earlier context sections of the same thread.
-  A bounded provider context can roll over without creating another topic.
-  An earlier section keeps the original thread title, displays its historical
-  context and offers Return to latest. Ordinary new input is unavailable in
-  that section; an existing unsent draft or explicit pending revision can
-  resume there. Back to latest remains visible when reading away from the end
-  of the active section. Opening a search hit or a pending record from the
-  directory, Today or Records loads its exact context and message beyond the
-  drawn window when needed, positions it in view and briefly highlights it.
+  upward preserves reading position. Earlier messages loads saved display
+  rows from the same thread in groups of 40, keeping the reader's scroll
+  anchor; scrolling across an internal context boundary neither creates
+  another topic nor changes the active composer. Only explicitly opening a
+  search hit, old pending action or record receipt selects its exact saved
+  context; the original thread title remains and Return to latest restores
+  the active composer. Ordinary new input is unavailable while inspecting an
+  older item; an existing unsent draft or explicit revision can resume there.
+  Back to latest is available when reading away from the end. Exact source
+  actions reveal their message beyond the drawn window and briefly highlight it.
   The bottom composer grows from 48 to 120 pt, accepts text or up to four images,
   and stays above the keyboard. A quiet attachment button offers photos and favorites. Contextual starters
   fill the unsent composer on an empty thread; they never send a request.
@@ -963,7 +965,7 @@ and rests when reduced motion is enabled.
 
 The December 2026 Warm Editorial Instrument and UX pass adds:
 - Bundled Adwaita Sans (`assets/AdwaitaSans-Regular.ttf`) for Display numerals and refined light/dark editorial contrast tokens.
-- Inline editing of meal slots/grams/date, money amount/payee/date, and weight/date directly inside Personal Agent capture cards; single-record receipts jump directly to the saved meal, account, or holding. Permanent Main and explicit topics retain their drafts and approvals across context sections; personal message search and the pending directory reopen exact saved items, while ordinary new input stays in the latest section.
+- Inline editing of meal slots/grams/date, money amount/payee/date, and weight/date directly inside Personal Agent capture cards; single-record receipts jump directly to the saved meal, account, or holding. Permanent Main and explicit topics retain their drafts and approvals across transparent context boundaries; the continuous timeline loads earlier display rows without changing the composer, and local search, pending and task directories reopen exact saved items.
 - One-tap quick weight logging on Today when no weight is logged today (with auto-focused decimal input), recent payee suggestions and instant error clearing in the manual finance editor, fixed-footer `task_sheet` food editing with per-row macro previews, and full calendar meal date picking beyond 28 days.
 - Optional single monthly CNY spending budget (Settings auto-save + Monthly Review calendar-paced progress bar), active-currency-only Review chips, manual FX rate entry and retry on exchange-rate pages, closed-holding realized-return hero headers, anchored Week ↔ Month switching, tappable earlier monthly notes, and single-reading body-fat visibility.
 - Polar hit-testing and single continuous clockwise sweep on the Asset Allocation donut ring, relative within-group member bars, Settings access and immediate auto-save for the Brave Search API key, memory provenance captions, WebDAV configuration removal and backup scope clarity, a Today shortcut and legend on the Records jump calendar, and Scale connecting-state "Find another scale" escape and algorithm lock handling.

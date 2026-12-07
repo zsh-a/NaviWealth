@@ -370,6 +370,11 @@ fn thread_search_opens_exact_archived_message_and_returns_to_latest_without_a_mo
     )
     .unwrap();
     db.execute(
+        "UPDATE assistant_tasks SET thread_id='assistant:main' WHERE thread_id<>'assistant:main'",
+        [],
+    )
+    .unwrap();
+    db.execute(
         "DELETE FROM assistant_threads WHERE id<>'assistant:main'",
         [],
     )
@@ -380,12 +385,63 @@ fn thread_search_opens_exact_archived_message_and_returns_to_latest_without_a_mo
     app.press_ready("label:Personal Agent")?;
     app.wait_for("The latest answer is saved.")?;
     app.wait_for("text:Earlier messages")?;
+    // The newest prior SQL page is in the same scrollable conversation;
+    // the oldest rows are not yet mounted and the composer remains active.
+    app.wait_for("id:conversation-message-ui-history-20")?;
+    assert!(
+        !app.screen()
+            .matches("id:conversation-message-ui-history-0")?
+    );
+    app.wait_for("label:Message")?;
+    app.wait_until(
+        "latest answer remains in view after initial history load",
+        GONE,
+        |screen| {
+            screen
+                .layout("text:The latest answer is saved.")
+                .is_ok_and(|layout| {
+                    layout.is_some_and(|row| {
+                        !row.clipped
+                            && row.bounds.origin.y.0 >= 0.0
+                            && row.bounds.origin.y.0 < 844.0
+                    })
+                })
+        },
+    )?;
+    // A single scroll input stops at the top before the older page arrives.
+    // The headless drag helper instead keeps moving to its original absolute
+    // offset even when the app has correctly restored its prepend anchor.
+    app.wheel(
+        "id:assistant-thread-scroll",
+        nsh_core::geometry::Point {
+            x: nsh_core::geometry::Points(0.0),
+            y: nsh_core::geometry::Points(-10_000.0),
+        },
+    )?;
+    app.wait_for("id:conversation-message-ui-history-0")?;
+    app.wait_until(
+        "prior top row remains visible after prepend",
+        GONE,
+        |screen| {
+            screen
+                .layout("id:conversation-message-ui-history-20")
+                .is_ok_and(|layout| {
+                    layout.is_some_and(|row| {
+                        !row.clipped
+                            && row.bounds.origin.y.0 >= 0.0
+                            && row.bounds.origin.y.0 < 844.0
+                    })
+                })
+        },
+    )?;
+    assert!(!app.shows("text:Viewing an earlier item"));
+    app.wait_for("label:Message")?;
     app.press_ready("label:Threads")?;
     app.type_ready("label:Search messages", "Archived needle")?;
     app.press_ready("label:Search")?;
     app.wait_for("text:Search results")?;
     app.press_ready("text:Archived needle message")?;
-    app.wait_for("text:Earlier context")?;
+    app.wait_for("text:Viewing an earlier item")?;
     app.wait_for_gone("label:Message", GONE)?;
     app.wait_until("exact archived message is visible", GONE, |screen| {
         screen
@@ -426,5 +482,38 @@ fn pending_directory_reopens_an_old_topic_without_starting_a_new_request() -> Re
     app.wait_for("Confirm and save")?;
     assert_eq!(provider.requests().len(), 1);
     assert!(stored_meals(dir.path()).is_empty());
+    Ok(())
+}
+
+#[test]
+fn tasks_show_pending_artifact_and_follow_exact_source_without_replay() -> Result<(), String> {
+    use common::provider::{Provider, propose, records, send, wait_card};
+    let provider = Provider::new(vec![propose(vec![meal_record()])]);
+    let dir = tempfile::tempdir().unwrap();
+    let (mut app, _) = start_in(Some(dir.path()), provider.account(), None);
+    app.press_ready("label:Personal Agent")?;
+    send(&mut app, "Record a noodle lunch")?;
+    wait_card(&mut app)?;
+    let capture = records(dir.path(), "capture_drafts").remove(0)["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert!(stored_meals(dir.path()).is_empty());
+
+    app.press_ready("label:Threads")?;
+    app.press_ready("text:Tasks")?;
+    app.wait_for("text:Needs review")?;
+    app.press_ready("id:assistant-task-0")?;
+    app.wait_for("text:Outputs and actions")?;
+    app.press_ready(&format!("id:assistant-task-artifact-Capture-{capture}"))?;
+    app.wait_for("Confirm and save")?;
+    assert_eq!(provider.requests().len(), 1);
+    app.press_ready("Confirm and save")?;
+    app.wait_for("Saved 1 record")?;
+    assert_eq!(stored_meals(dir.path()).len(), 1);
+    app.press_ready("label:Threads")?;
+    app.press_ready("text:Tasks")?;
+    app.wait_for("text:Completed")?;
+    assert_eq!(provider.requests().len(), 1);
     Ok(())
 }

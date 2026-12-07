@@ -33,6 +33,9 @@ pub struct ModelTask {
     pub input: Vec<ModelField>,
     pub output: Vec<ModelField>,
     pub max_output_tokens: u16,
+    /// Explicitly available for structured completion by the active assistant.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub agent: bool,
 }
 
 fn bounded_text(value: &str, limit: usize) -> bool {
@@ -128,6 +131,7 @@ fn check_object(fields: &[ModelField], object: &Map<String, Value>) -> Result<()
 impl ModelTask {
     pub fn check(&self) -> Result<(), String> {
         if !valid_extension_id(&self.id)
+            || (self.agent && self.id.len() > crate::MAX_AGENT_MEMBER_ID)
             || self.label.trim().is_empty()
             || self.label.chars().count() > 80
             || self.label.chars().any(char::is_control)
@@ -154,20 +158,25 @@ impl ModelTask {
     /// Provider-facing closed schema. The exact scalar/date/decimal, control
     /// character and total byte checks still run locally before delivery.
     pub fn response_schema(&self) -> Value {
-        let properties = self
-            .output
-            .iter()
-            .map(|field| (field.name.clone(), field.schema()))
-            .collect::<Map<String, Value>>();
-        let required: Vec<_> = self
-            .output
-            .iter()
-            .filter(|field| !field.optional)
-            .map(|field| &field.name)
-            .collect();
-        json!({"type":"object","properties":properties,"required":required,"additionalProperties":false,
-            "maxProperties":self.output.len()})
+        fields_schema(&self.output)
     }
+
+    pub fn input_schema(&self) -> Value {
+        fields_schema(&self.input)
+    }
+}
+
+fn fields_schema(fields: &[ModelField]) -> Value {
+    let properties = fields
+        .iter()
+        .map(|field| (field.name.clone(), field.schema()))
+        .collect::<Map<String, Value>>();
+    let required: Vec<_> = fields
+        .iter()
+        .filter(|field| !field.optional)
+        .map(|field| &field.name)
+        .collect();
+    json!({"type":"object","properties":properties,"required":required,"additionalProperties":false,"maxProperties":fields.len()})
 }
 
 #[cfg(test)]

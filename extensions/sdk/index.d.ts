@@ -1294,6 +1294,8 @@ declare namespace NaviExtension {
     input: ModelField[];
     output: ModelField[];
     max_output_tokens: number;
+    /** Opt in to active assistant completion; also requires assistant-tools. */
+    agent?: boolean;
   };
   /** One owner-picked UTF-8 text file; no path or device handle. */
   type PickedTextFile = { name: string; text: string };
@@ -1512,6 +1514,12 @@ declare namespace NaviExtension {
     import_committed?: boolean;
     statement_enricher?: boolean;
     tools?: { id: string; label: string; description: string }[];
+    /** Explicit canonical read contexts, separately owner-granted via assistant-tools and the existing domain permission. */
+    agent_contexts?: {
+      id: string;
+      label: string;
+      kind: "today-summary" | "spending" | "health" | "review-summary" | "portfolio";
+    }[];
   }
   interface Inputs {
     today: string;

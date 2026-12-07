@@ -1261,7 +1261,11 @@ fn check_valuation_scope(
 }
 
 impl QueryKind {
-    fn check_permission(self, manifest: &Manifest, granted: &[Permission]) -> Result<(), String> {
+    pub(crate) fn check_permission(
+        self,
+        manifest: &Manifest,
+        granted: &[Permission],
+    ) -> Result<(), String> {
         match self {
             Self::AssetHistory | Self::AssetHistoryBreakdown
                 if has(manifest, granted, Permission::ReadAssetHistory) =>

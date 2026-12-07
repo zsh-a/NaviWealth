@@ -87,6 +87,19 @@ fn retains_grant(old: &Manifest, new: &Manifest, permission: Permission) -> bool
         return false;
     }
     match permission {
+        Permission::AssistantTools => {
+            new.tools.iter().all(|tool| old.tools.contains(tool))
+                && new
+                    .agent_contexts
+                    .iter()
+                    .all(|context| old.agent_contexts.contains(context))
+                && new
+                    .model_tasks
+                    .iter()
+                    .filter(|task| task.agent)
+                    .all(|task| old.model_tasks.contains(task))
+        }
+        Permission::ReadFinance => new.inputs.transactions_days <= old.inputs.transactions_days,
         Permission::ModelTasks => new
             .model_tasks
             .iter()
@@ -839,6 +852,31 @@ mod tests {
         added.file_tasks.push(task);
         assert!(!retains_grant(&original, &added, Permission::FileTasks));
         assert!(retains_grant(&added, &original, Permission::FileTasks));
+    }
+
+    #[test]
+    fn wider_agent_context_and_task_exposure_requires_fresh_grant() {
+        let original = Manifest::parse(r#"{"id":"agent-test","name":"Agent","version":"1","api":"3","slots":["extension-page"],"permissions":["assistant-tools","read-today","model-tasks"],"agent_contexts":[{"id":"day","label":"Day","kind":"today-summary"}],"model_tasks":[{"id":"reflect","label":"Reflect","instructions":"Summarize.","input":[],"output":[{"name":"summary","type":"text"}],"max_output_tokens":128}]}"#).unwrap();
+        let mut changed = original.clone();
+        changed.model_tasks[0].agent = true;
+        assert!(!retains_grant(
+            &original,
+            &changed,
+            Permission::AssistantTools
+        ));
+        assert!(!retains_grant(&original, &changed, Permission::ModelTasks));
+        assert!(retains_grant(
+            &changed,
+            &original,
+            Permission::AssistantTools
+        ));
+        changed = original.clone();
+        changed.agent_contexts[0].label = "Different context".into();
+        assert!(!retains_grant(
+            &original,
+            &changed,
+            Permission::AssistantTools
+        ));
     }
 
     #[test]
