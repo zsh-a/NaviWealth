@@ -14,6 +14,7 @@ export async function exerciseStore(capture: boolean) {
     const snap = async (name: string) => {
       if (capture) await app.screenshot(`.nsh/store-${colorScheme}-${name}.png`);
     };
+    await app.waitFor("label:Settings");
     await app.press("label:Settings");
     await app.waitFor("text:Connections");
     await app.scroll("text:Connections", 500);

@@ -168,6 +168,7 @@ pub(super) fn revision(set: u32) -> Memo<u64> {
                 finance::rates_snapshot();
             }
             if has(PRICES) {
+                clock::market_days();
                 market::price_provenance_revision();
                 market::rate_requests_snapshot();
                 super::effects::portfolio_quote_refresh();

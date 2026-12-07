@@ -490,11 +490,11 @@ const PRIVATE_TABLES: &[&str] = &["meal_drafts", "scale_drafts", "weight_revisio
 /// caches emptied and their pages reclaimed.
 pub async fn snapshot() -> Result<Vec<u8>, String> {
     let dir = scratch_dir();
-    read(move |c| {
+    read_task(move |c| {
         let temp = Scratch::new(&dir, "snapshot").map_err(|e| e.to_string())?;
         snapshot_file(c, &temp.path)
     })
-    .await
+    .await?
 }
 
 /// Normal exports must be accepted by the current package gate. The raw

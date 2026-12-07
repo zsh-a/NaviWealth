@@ -13,7 +13,7 @@ async function start() {
     network: {},
     host: { params: { testMode: true }, handlers: {} },
   });
-  await app.waitFor("label:Conversation");
+  await app.waitFor("label:Settings");
   return app;
 }
 

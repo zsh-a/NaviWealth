@@ -80,7 +80,8 @@ async function start(
         : { "ble.status": { available: false, enabled: false } },
     },
   });
-  await app.waitFor("label:Conversation");
+  // The navigation shell mounts before the Today provider has linked.
+  await app.waitFor("label:Settings");
   if (!openScale) return app;
   await app.press("label:Settings");
   await app.waitFor("Connections");

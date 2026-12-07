@@ -1047,6 +1047,11 @@ The service-version and private-data regressions verify that an audit cannot
 invalidate its own read, and explicit stale-selection checks bypass cached
 results. Physical-device frame pacing remains unmeasured.
 
+The 0.31.10 release CI blocked publication on recovery and market-date
+regressions. The 0.31.11 candidate uses SQLite's standalone `VACUUM INTO`
+for pre-restore safety snapshots and observes both device and trading dates
+for quote freshness.
+
 #### Remaining work and dependency gates
 
 1. **Physical-device runtime and release readiness.** Measure app size,
