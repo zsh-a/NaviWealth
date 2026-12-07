@@ -117,7 +117,11 @@ async function connect(app: App, waitForAcknowledgement = true): Promise<string>
   // Pending-write tests deliberately keep that host reply unresolved.
   if (waitForAcknowledgement) await pressed;
   else void pressed.catch(() => {});
-  await app.waitUntil(() => calls(app, "ble.write").length === previousWrites + 2);
+  if (waitForAcknowledgement) {
+    await app.waitUntil(() => calls(app, "ble.write").length === previousWrites + 2);
+  } else {
+    await waitForNative(app, () => calls(app, "ble.write").length === previousWrites + 2);
+  }
   const connected = data(calls(app, "ble.connect")[previousConnections]);
   expect(connected.address).toBe(DEVICE.address);
   expect(calls(app, "ble.scan.start").length).toBe(previousScans + (direct ? 0 : 1));
@@ -504,13 +508,16 @@ test("scale mixed: retained draft keeps its chosen algorithm and frozen profile 
   await chooseAlgorithm(app, "Wu 2015");
   await home(app);
   await app.press("label:Settings");
+  await app.waitFor("text:Body profile · Goals · Budget");
   await app.press("text:Body profile · Goals · Budget");
+  await app.waitFor("label:Height");
   await app.clear("label:Height");
   await app.type("label:Height", "180");
   await reveal(app, "Estimation algorithm", 1000);
   await app.press("label:Estimation algorithm, Sun 2003");
   expect(algorithmPreference(app)).toBe("sun2003");
   await app.press("label:Back");
+  await app.waitFor("Connections");
   await app.scroll("Smart scale", 250);
   await app.press("text:Smart scale");
   await app.press("Connect scale");
@@ -993,6 +1000,7 @@ test("scale mixed: notifications during profile initialization are replayed only
               acknowledge = resolve;
             }),
     },
+    true,
   );
   const sessionId = await connect(app, false);
   await packet(app, sessionId, STABLE);
@@ -1029,6 +1037,7 @@ test("scale mixed: rejected profile after clock sync discards buffered readings 
               acknowledge = resolve;
             }),
     },
+    true,
   );
   const sessionId = await connect(app, false);
   await packet(app, sessionId, STABLE);

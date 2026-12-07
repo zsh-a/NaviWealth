@@ -86,6 +86,7 @@ test("a recent cache from the previous app survives the updater migration", asyn
     { "updates.v2": oldCache },
   );
   await app.press("label:Settings");
+  await app.waitFor("label:/^Update, v.+ · Update available · v99.0.0$/");
   await app.press("label:/^Update, v.+ · Update available · v99.0.0$/");
   await app.waitFor("text:Open the release page");
   expect(requests).toBe(0);
