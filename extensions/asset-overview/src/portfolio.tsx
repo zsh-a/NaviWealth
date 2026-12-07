@@ -1,4 +1,5 @@
 import type { JSX } from "nsh";
+import { fontScale, View } from "nsh";
 import { signedNativeAmount } from "../../native-sdk/assets/format";
 import { formatNativeAmount } from "../../native-sdk/assets/money";
 import {
@@ -6,15 +7,15 @@ import {
   ActionRow,
   Caption,
   Facts,
-  Figure,
   Glass,
-  Page,
+  MoneyMetric,
   Row,
   Section,
   Stack,
 } from "../../native-sdk/assets/ui";
+import { DesignText, palette } from "../../native-sdk/ui";
 import { AllocationOverview } from "./allocation";
-import { HistoryOverview, type HistoryPeriod, type HistoryPoint } from "./history";
+import { Comparison, HistoryOverview, type HistoryPeriod, type HistoryPoint } from "./history";
 
 type Account = NaviExtension.PortfolioAccount;
 type Holding = NaviExtension.PortfolioHolding;
@@ -68,11 +69,12 @@ function PortfolioTotals(props: {
     const known = knownBalance(data);
     return (
       <Section>
-        <Figure
+        <MoneyMetric
           label={partial ? "可折算净资产" : "净资产"}
-          value={known ? formatNativeAmount(data.net_minor, data.currency) : "—"}
+          minor={known ? data.net_minor : null}
+          currency={data.currency}
           scale="display"
-          caption={data.day}
+          testID="asset-net-worth"
         />
         {!known && (
           <Caption
@@ -92,17 +94,16 @@ function PortfolioTotals(props: {
           />
         ))}
         {data.comparison && (period() === "month" || !canHistory) && (
-          <Caption
-            text={`较 ${data.comparison.from}：${signedNativeAmount(data.comparison.change_minor, data.currency)}`}
+          <Comparison
+            value={data.comparison.change_minor}
+            from={data.comparison.from}
+            baseline={data.comparison.start_minor}
+            day={data.day}
+            currency={data.currency}
           />
         )}
         {canHistory && known && (() => <HistoryOverview period={period()} points={history()} />)}
-        <ActionButton
-          label="查看资产估算历史"
-          action="tool-asset-history"
-          payload={{ tool: "asset-history" }}
-          variant="ghost"
-        />
+        {!data.comparison && !known && <Caption text={data.day} />}
       </Section>
     );
   };
@@ -122,46 +123,82 @@ function PortfolioBalance(props: { data: Portfolio }): JSX.Element {
       data.debt_subtotal.minor !== null || data.debt_subtotal.missing_currencies.length === 0;
     return (
       <Stack>
-        <Row>
-          <Figure
-            label={partial ? "可折算资产合计" : "资产合计"}
-            value={
-              known && assetsKnown ? formatNativeAmount(data.assets_minor, data.currency) : "—"
-            }
-            scale="tile"
-          />
-          <Figure
-            label={partial ? "可折算负债合计" : "负债合计"}
-            value={known && debtKnown ? formatNativeAmount(data.debt_minor, data.currency) : "—"}
-            scale="tile"
-          />
-        </Row>
-        {data.holdings.total > 0 && <Caption text="没有报价的持仓按成本估值，明细标明估值依据。" />}
+        <View
+          style={{
+            flexDirection: fontScale() > 1.2 ? "column" : "row",
+            justifyContent: "space-between",
+            alignItems: "baseline",
+            gap: 12,
+          }}
+        >
+          <View
+            style={{
+              flex: 1,
+              flexDirection: "row",
+              flexWrap: "wrap",
+              gap: 6,
+              alignItems: "baseline",
+            }}
+          >
+            <DesignText variant="caption" tone="muted">
+              {partial ? "可折算资产合计" : "资产合计"}
+            </DesignText>
+            <DesignText variant="caption">
+              {known && assetsKnown ? formatNativeAmount(data.assets_minor, data.currency) : "—"}
+            </DesignText>
+          </View>
+          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6, alignItems: "baseline" }}>
+            <DesignText variant="caption" tone="muted">
+              {partial ? "可折算负债合计" : "负债合计"}
+            </DesignText>
+            <DesignText variant="caption">
+              {known && debtKnown ? formatNativeAmount(data.debt_minor, data.currency) : "—"}
+            </DesignText>
+          </View>
+        </View>
       </Stack>
     );
   };
 }
 
-function Subtotal(props: { title: string; value: NaviExtension.PortfolioSubtotal }): JSX.Element {
+function GroupHeader(props: {
+  title: string;
+  count: number;
+  value: NaviExtension.PortfolioSubtotal;
+}) {
   return () => {
-    const { title, value } = props;
+    const { title, count, value } = props;
     return (
-      <Stack>
-        <Facts
-          items={[
-            {
-              title: value.missing_currencies.length > 0 ? `${title}（可折算部分）` : title,
-              value: value.minor === null ? "—" : formatNativeAmount(value.minor, "CNY"),
-            },
-          ]}
-        />
+      <Stack gap={6}>
+        <View
+          style={{
+            flexDirection: "row",
+            justifyContent: "space-between",
+            alignItems: "baseline",
+            flexWrap: "wrap",
+            gap: 8,
+          }}
+        >
+          <View style={{ flexDirection: "row", alignItems: "baseline", gap: 8 }}>
+            <DesignText variant="headline">{title}</DesignText>
+            <DesignText tone="muted" variant="caption">
+              {String(count)}
+            </DesignText>
+          </View>
+          <DesignText variant="body">
+            {value.minor === null ? "—" : formatNativeAmount(value.minor, "CNY")}
+          </DesignText>
+        </View>
         {value.missing_currencies.length > 0 && (
-          <Caption text={`缺少 ${value.missing_currencies.join("、")} 汇率；原币明细仍保留。`} />
+          <Caption
+            text={`合计仅为可折算部分：缺少 ${value.missing_currencies.join("、")} 汇率；原币明细仍保留。`}
+          />
         )}
       </Stack>
     );
   };
 }
+
 function Unrealized(props: { data: Portfolio }): JSX.Element {
   return () => {
     const { data } = props;
@@ -191,8 +228,11 @@ function Pager(props: {
   return () => {
     const { page, kind } = props;
     const label = kind === "accounts" ? "账户" : kind === "holdings" ? "持仓" : "负债";
+    if (page.offset === 0 && page.items.length === page.total) {
+      return null;
+    }
     return (
-      <Stack>
+      <Stack gap={6}>
         <Caption
           text={`第 ${page.offset + 1}–${page.offset + page.items.length} 个 / 共 ${page.total} 个${label}`}
         />
@@ -234,7 +274,7 @@ function AccountRow(props: { row: Account; index: number }): JSX.Element {
             ? "尚无确认余额"
             : formatNativeAmount(row.balance_minor, row.currency)
         }
-        icon="account"
+        icon={row.kind === "liability" ? "card" : "wallet"}
         action={`${row.kind === "liability" ? "debt" : "account"}-${index}`}
         payload={{ id: row.id }}
       />
@@ -258,7 +298,7 @@ function HoldingRow(props: { row: Holding; index: number }): JSX.Element {
         label={row.name}
         subtitle={`${basis}${fxLine(row)} · ${gain}`}
         value={formatNativeAmount(row.value_minor, row.currency)}
-        icon="holding"
+        icon="chart"
         action={`holding-${index}`}
         payload={{ id: row.id }}
       />
@@ -272,12 +312,12 @@ export function PortfolioPage(props: {
   period: () => HistoryPeriod;
   canHistory: boolean;
   dimension: () => NaviExtension.PortfolioAllocationDimension | null;
-  tab: boolean;
 }): JSX.Element {
   return () => {
-    const { data, history, period, canHistory, dimension, tab } = props;
-    const content = (
-      <Stack testID="native-assets-overview">
+    const { data, history, period, canHistory, dimension } = props;
+    const p = palette();
+    return (
+      <Stack testID="native-assets-overview" gap={16}>
         {data.quote_refresh === "loading" && <Caption text="正在刷新价格…" />}
         {data.quote_refresh === "failed" && (
           <Glass>
@@ -292,45 +332,54 @@ export function PortfolioPage(props: {
         <PortfolioTotals data={data} history={history} period={period} canHistory={canHistory} />
         {() => <AllocationOverview allocation={data.allocation} dimension={dimension()} />}
         <PortfolioBalance data={data} />
-        <Glass>
-          <Section title="账户">
-            <Subtotal title="账户合计" value={data.cash_subtotal} />
-            {data.accounts.total === 0 ? (
-              <Caption text="暂无账户。" />
-            ) : (
-              [
-                data.accounts.items.map((row, i) => <AccountRow row={row} index={i} />),
-                <Pager page={data.accounts} kind="accounts" />,
-              ]
-            )}
-          </Section>
-          <Section title="持仓">
-            <Subtotal title="持仓合计" value={data.holdings_subtotal} />
-            {data.holdings.total === 0 ? (
-              <Caption text="暂无持仓。" />
-            ) : (
-              [
-                <Unrealized data={data} />,
-                data.holdings.items.map((row, i) => <HoldingRow row={row} index={i} />),
-                <Pager page={data.holdings} kind="holdings" />,
-              ]
-            )}
-          </Section>
-          <Section title="负债">
-            <Subtotal title="负债合计" value={data.debt_subtotal} />
-            {data.debts.total === 0 ? (
-              <Caption text="暂无负债。" />
-            ) : (
-              [
-                data.debts.items.map((row, i) => <AccountRow row={row} index={i} />),
-                <Pager page={data.debts} kind="debts" />,
-              ]
-            )}
-          </Section>
-        </Glass>
+        <View style={{ marginHorizontal: -20 }}>
+          <Glass padding={20} radius={32} gap={18}>
+            <Stack gap={6}>
+              <GroupHeader title="账户" count={data.accounts.total} value={data.cash_subtotal} />
+              {data.accounts.total === 0 ? (
+                <Caption text="暂无账户。" />
+              ) : (
+                [
+                  data.accounts.items.map((row, i) => <AccountRow row={row} index={i} />),
+                  <Pager page={data.accounts} kind="accounts" />,
+                ]
+              )}
+            </Stack>
+            <View style={{ height: 0.5, backgroundColor: p().line }} />
+            <Stack gap={6}>
+              <GroupHeader
+                title="持仓"
+                count={data.holdings.total}
+                value={data.holdings_subtotal}
+              />
+              {data.holdings.total === 0 ? (
+                <Caption text="暂无持仓。" />
+              ) : (
+                [
+                  <Unrealized data={data} />,
+                  data.holdings.items.map((row, i) => <HoldingRow row={row} index={i} />),
+                  <Pager page={data.holdings} kind="holdings" />,
+                ]
+              )}
+              {data.holdings.total > 0 && (
+                <Caption text="没有报价的持仓按成本估值，明细标明估值依据。" />
+              )}
+            </Stack>
+            <View style={{ height: 0.5, backgroundColor: p().line }} />
+            <Stack gap={6}>
+              <GroupHeader title="负债" count={data.debts.total} value={data.debt_subtotal} />
+              {data.debts.total === 0 ? (
+                <Caption text="暂无负债。" />
+              ) : (
+                [
+                  data.debts.items.map((row, i) => <AccountRow row={row} index={i} />),
+                  <Pager page={data.debts} kind="debts" />,
+                ]
+              )}
+            </Stack>
+          </Glass>
+        </View>
         <Section title="资产维护">
-          {!tab && <ToolButton tool="new-entry" label="新增记录" />}
-          {!tab && <ToolButton tool="statement-import" label="导入账单" />}
           {data.archived_account_count > 0 && (
             <ToolButton
               tool="archived-accounts"
@@ -340,41 +389,11 @@ export function PortfolioPage(props: {
           {data.closed_holding_count > 0 && (
             <ToolButton tool="closed-holdings" label={`清仓记录（${data.closed_holding_count}）`} />
           )}
+          <ToolButton tool="asset-history" label="查看资产估算历史" />
           <ToolButton tool="prices-and-rates" label="价格与汇率" />
           <ToolButton tool="asset-snapshots" label="净值快照" />
         </Section>
       </Stack>
     );
-    return tab ? (
-      <Page
-        title="资产"
-        toolbar={[
-          {
-            label: "新增记录",
-            action: "tool-new-entry",
-            payload: { tool: "new-entry" },
-            icon: "add",
-          },
-          {
-            label: "导入账单",
-            action: "tool-statement-import",
-            payload: { tool: "statement-import" },
-            icon: "receipt",
-          },
-        ]}
-      >
-        {content}
-      </Page>
-    ) : (
-      content
-    );
   };
-}
-
-export function PortfolioDenied(): JSX.Element {
-  return (
-    <Stack>
-      <Caption text="允许读取资产概览后，即可查看账本的净资产、账户与持仓。权限可在扩展详情中更改。" />
-    </Stack>
-  );
 }

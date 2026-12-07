@@ -16,7 +16,7 @@ full page use `src/page.tsx` and export `Page`:
   "id": "counter",
   "name": "Counter",
   "version": "1.0.0",
-  "api": "2",
+  "api": "3",
   "slots": ["extension-page"]
 }
 ```
@@ -32,13 +32,23 @@ export function Page() {
 ```
 
 The ordinary NSH component model supports local state, native UI and input
-handling. The shell owns navigation chrome and outer scrolling. The
+handling. The shell owns the safe-area viewport, dock, outer scrolling and Back. Each tab provider owns its complete header, controls, insets and composition. The
 `NativePageProps` from [native-sdk/runtime.ts](native-sdk/runtime.ts) contain
 `extension`, `scope`, current `granted` permissions and `active` state.
 `active` indicates whether a retained page is currently exposed. Declare
 `page_tab` for an alternative provider, or `routes` for typed feature pages.
 Use shared [native UI helpers](native-sdk/ui.tsx), host palette and the
 [design system](../apps/nsh-client/DESIGN.md) for consistent surfaces.
+
+Use `Screen` for the standard 20 pt gutter and header, `Surface` for real native
+content/control/floating/date glass, `DesignText` and `DesignIcon` for native
+roles, `Metric` for exact numbers and units, and `Tabs` for selection. These are
+optional components, not a host-enforced view schema. `Design.palette()` and
+`Design.typography()` expose the same design tokens as native Rust surfaces.
+Use `RecordPhoto` for a permitted saved meal: its exact `RecordRef` and active
+scope resolve the local image inside the host; the query exposes only
+`has_photo`, never file paths or image bytes. Today providers may place
+`TodaySuggestions` and native quick logs independently.
 
 Compile and install from the repository root:
 

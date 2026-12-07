@@ -75,7 +75,7 @@ export function Contribution(props){return Rows(props,false);}
     let package = json!({
         "format":2,
         "manifest":{
-            "id":"private-fixture","name":"Private fixture","version":"1","api":"2",
+            "id":"private-fixture","name":"Private fixture","version":"1","api":"3",
             "slots":["today-cards","extension-page"],
             "private_data":{"version":1,"tables":[{
                 "name":"entries",

@@ -1,7 +1,10 @@
 import type { JSX } from "nsh";
+import { View } from "nsh";
 import { shiftDay } from "../../native-sdk/assets/dates";
 import { signedNativeAmount } from "../../native-sdk/assets/format";
+import { formatNativeAmount } from "../../native-sdk/assets/money";
 import { Caption, Segments, Sparkline, Stack } from "../../native-sdk/assets/ui";
+import { DesignText } from "../../native-sdk/ui";
 
 const PERIODS = [
   { value: "week", label: "7天", days: 7 },
@@ -36,6 +39,56 @@ function chartValue(minor: string): number | null {
   return BigInt(Math.round(value * 100)) === exact ? value : null;
 }
 
+function percentChange(change: string, baseline: string): string | null {
+  const amount = BigInt(change),
+    base = BigInt(baseline);
+  if (base <= 0n) {
+    return null;
+  }
+  const magnitude = amount < 0n ? -amount : amount;
+  const tenths = (magnitude * 1000n + base / 2n) / base;
+  return `${amount < 0n ? "−" : amount > 0n ? "+" : ""}${tenths / 10n}.${tenths % 10n}%`;
+}
+export function Comparison(props: {
+  value: string;
+  from: string;
+  baseline: string;
+  day: string;
+  currency: string;
+}) {
+  const amount = BigInt(props.value);
+  const percent = percentChange(props.value, props.baseline);
+  return (
+    <View
+      style={{
+        flexDirection: "row",
+        flexWrap: "wrap",
+        justifyContent: "space-between",
+        alignItems: "baseline",
+        gap: 6,
+      }}
+    >
+      <View style={{ flexDirection: "row", alignItems: "baseline", flexWrap: "wrap", gap: 6 }}>
+        <DesignText
+          variant="subhead"
+          tone={amount > 0n ? "positive" : amount < 0n ? "danger" : "muted"}
+        >{`较 ${props.from}：${signedNativeAmount(props.value, props.currency)}`}</DesignText>
+        {percent && (
+          <DesignText
+            variant="caption"
+            tone={amount > 0n ? "positive" : amount < 0n ? "danger" : "muted"}
+          >
+            {percent}
+          </DesignText>
+        )}
+      </View>
+      <DesignText variant="caption" tone="muted">
+        {props.day.slice(5)}
+      </DesignText>
+    </View>
+  );
+}
+
 export function HistoryOverview(props: {
   period: HistoryPeriod;
   points: HistoryPoint[];
@@ -57,12 +110,31 @@ export function HistoryOverview(props: {
           start?.minor != null &&
           end?.minor != null &&
           start.day !== end.day && (
-            <Caption
-              text={`较 ${start.day}：${signedNativeAmount((BigInt(end.minor) - BigInt(start.minor)).toString(), "CNY")}`}
+            <Comparison
+              value={(BigInt(end.minor) - BigInt(start.minor)).toString()}
+              from={start.day}
+              baseline={start.minor}
+              day={end.day}
+              currency="CNY"
             />
           )}
         {chart.length >= 2 && first >= 0 && safe && (
-          <Sparkline label="净资产走势" unit="CNY" points={chart} compact={true} />
+          <Sparkline
+            label="净资产走势"
+            unit="CNY"
+            points={chart}
+            compact={true}
+            endpoints={{
+              first:
+                start?.minor == null
+                  ? undefined
+                  : { day: start.day, amount: formatNativeAmount(start.minor, "CNY") },
+              last:
+                end?.minor == null
+                  ? undefined
+                  : { day: end.day, amount: formatNativeAmount(end.minor, "CNY") },
+            }}
+          />
         )}
         {!safe && <Caption text="金额超出图表的安全精度；资产历史保留完整金额。" />}
         {points.length > 0 && observed.length === 0 && <Caption text="本期间暂无完整估值。" />}

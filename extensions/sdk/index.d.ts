@@ -1,5 +1,5 @@
 /**
- * NaviWealth extension API v2.
+ * NaviWealth extension API v3.
  *
  * These ambient declarations mirror the validated Rust wire contract. The
  * sandbox has no browser, Node, NSH runtime, or writable host handles.
@@ -1173,6 +1173,7 @@ declare namespace NaviExtension {
         slot: "breakfast" | "lunch" | "dinner" | "snack";
         kcal: number;
         food_count: number;
+        has_photo: boolean;
         source: RecordOrigin;
       }
     | { type: "weight"; kg: number }
@@ -1441,7 +1442,7 @@ declare namespace NaviExtension {
     id: string;
     name: string;
     version: string;
-    api: "2";
+    api: "3";
     slots: Slot[];
     /** Optional full tab page provider. The owner selects it explicitly. */
     page_tab?: PageTab;

@@ -1,18 +1,19 @@
 import type { JSX } from "nsh";
+import { fontScale, View } from "nsh";
 import { formatNativeAmount } from "../../native-sdk/assets/money";
 import {
   ActionButton,
   ActionRow,
-  Bars,
   Caption,
   Facts,
-  Figure,
   FlowChart,
+  MoneyMetric,
   Ribbon,
   Section,
   Segments,
   Stack,
 } from "../../native-sdk/assets/ui";
+import { DesignText, palette } from "../../native-sdk/ui";
 
 type Allocation = NaviExtension.PortfolioAllocationSummary;
 type Slice = NaviExtension.PortfolioAllocationSlice;
@@ -41,19 +42,7 @@ function share(slice: Slice): string {
 export function slices(allocation: Allocation, dimension: Dimension): Slice[] {
   return dimension === "type" ? allocation.by_type : allocation.by_currency;
 }
-function composition(allocation: Allocation, dimension: Dimension): JSX.Element {
-  return (
-    <Bars
-      items={slices(allocation, dimension).map((slice) => ({
-        label: name(slice.key),
-        value: slice.share_tenths,
-        max: 1000,
-        display: `${share(slice)} · ${formatNativeAmount(slice.minor, "CNY")}`,
-      }))}
-    />
-  );
-}
-function exclusions(allocation: Allocation): JSX.Element[] {
+function exclusions(allocation: Allocation, debt = true): JSX.Element[] {
   const rows: JSX.Element[] = [];
   if (allocation.excluded_currencies.length) {
     rows.push(
@@ -67,7 +56,7 @@ function exclusions(allocation: Allocation): JSX.Element[] {
       <Caption text={`${allocation.negative_asset_accounts} 个负资产余额未计入正资产分布。`} />,
     );
   }
-  if (allocation.debt_minor !== "0") {
+  if (debt && allocation.debt_minor !== "0") {
     rows.push(<Caption text={`负债另计 ${formatNativeAmount(allocation.debt_minor, "CNY")}`} />);
   }
   return rows;
@@ -78,6 +67,7 @@ export function AllocationOverview(props: {
   dimension: Dimension | null;
 }): JSX.Element | null {
   return () => {
+    const p = palette();
     const { allocation, dimension } = props;
     const active =
       dimension ??
@@ -87,40 +77,56 @@ export function AllocationOverview(props: {
           ? "currency"
           : "type");
     const rows = slices(allocation, active);
-    const notes = exclusions(allocation);
+    const notes = exclusions(allocation, false);
     if (rows.length === 0 && notes.length === 0) {
       return null;
     }
     return (
-      <Section title="资产分布">
-        <Segments
-          options={[
-            { label: "按类型", selected: active === "type", action: "overview-allocation-type" },
-            {
-              label: "按币种",
-              selected: active === "currency",
-              action: "overview-allocation-currency",
-            },
-          ]}
-        />
+      <Stack gap={14}>
+        <View style={{ height: 0.5, backgroundColor: p().line }} />
+        <View
+          style={{
+            flexDirection: fontScale() > 1.2 ? "column" : "row",
+            justifyContent: "space-between",
+            alignItems: fontScale() > 1.2 ? "stretch" : "center",
+          }}
+        >
+          {rows.length > 0 ? (
+            <ActionButton label="资产分布" action="open-allocation" variant="ghost" />
+          ) : (
+            <DesignText variant="headline">资产分布</DesignText>
+          )}
+          <View style={{ width: fontScale() > 1.2 ? "100%" : 144 }}>
+            <Segments
+              options={[
+                {
+                  label: "按类型",
+                  selected: active === "type",
+                  action: "overview-allocation-type",
+                },
+                {
+                  label: "按币种",
+                  selected: active === "currency",
+                  action: "overview-allocation-currency",
+                },
+              ]}
+            />
+          </View>
+        </View>
         {rows.length > 0 ? (
           <Ribbon
             items={rows.map((slice) => ({
               label: name(slice.key),
               value: slice.share_tenths,
-              max: 1000,
-              display: `${share(slice)} · ${formatNativeAmount(slice.minor, "CNY")}`,
+              share: share(slice),
+              amount: formatNativeAmount(slice.minor, "CNY"),
             }))}
           />
         ) : (
           <Caption text="暂无可折算的正资产。" />
         )}
-        <Caption text="按估值汇率折算的正资产占比。" />
         {notes}
-        {rows.length > 0 && (
-          <ActionButton label="查看资产分布" action="open-allocation" variant="ghost" />
-        )}
-      </Section>
+      </Stack>
     );
   };
 }
@@ -236,12 +242,14 @@ export function AllocationPage(props: {
       selected && members ? memberFlow(selected, members) : allocationFlow(allocation, dimension);
     return (
       <Stack testID="native-assets-allocation">
-        <Section title="资产分布">
+        <Section>
           <Caption text={data.day} />
-          <Figure
-            scale="lead"
-            value={formatNativeAmount(allocation.total_minor, "CNY")}
+          <MoneyMetric
+            scale="display"
+            minor={allocation.total_minor}
+            currency="CNY"
             label="可折算正资产"
+            testID="allocation-total"
           />
           <Segments
             options={[
@@ -256,14 +264,17 @@ export function AllocationPage(props: {
           <Caption text={dimension === "type" ? "当前按资产类型" : "当前按原币种"} />
           {rows.length > 0 ? (
             [
-              composition(allocation, dimension),
-              rows.map((slice, index) => (
-                <ActionRow
-                  label={`${slice.key === key ? "已选 · " : "查看 · "}${name(slice.key)} · ${share(slice)}`}
-                  action={`allocation-slice-${index}`}
-                  payload={{ key: slice.key }}
-                />
-              )),
+              <Ribbon
+                items={rows.map((slice, index) => ({
+                  label: name(slice.key),
+                  value: slice.share_tenths,
+                  share: share(slice),
+                  amount: formatNativeAmount(slice.minor, "CNY"),
+                  action: `allocation-slice-${index}`,
+                  payload: { key: slice.key },
+                  selected: slice.key === key,
+                }))}
+              />,
               key !== null && <ActionRow label="全部分组" action="allocation-all" />,
             ]
           ) : (

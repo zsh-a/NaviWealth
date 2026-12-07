@@ -102,43 +102,6 @@ impl Scale {
         if s().lang == Lang::Zh { "zh" } else { "en" }.into()
     }
 
-    /// Shared Instrument tokens for the TSX surface.
-    pub fn palette(dark: bool) -> Value {
-        use crate::ui::{color, radius};
-        let hex = |role: nsh_core::element::AdaptiveColor| {
-            let color = if dark { role.dark } else { role.light };
-            format!("#{:08X}", u32::from(color.to_rgb()))
-        };
-        json!({
-            "canvas": hex(color::CANVAS),
-            "surface": hex(color::SURFACE),
-            "surface2": hex(color::SURFACE_2),
-            "ink": hex(color::INK),
-            "muted": hex(color::MUTED),
-            "faint": hex(color::FAINT),
-            "line": hex(color::LINE),
-            "lineStrong": hex(color::LINE_STRONG),
-            "well": hex(color::SUNKEN),
-            "danger": hex(color::DANGER),
-            "dangerSoft": hex(color::DANGER_SOFT),
-            "caution": hex(color::CAUTION),
-            "cautionSoft": hex(color::CAUTION_SOFT),
-            "accentSoft": hex(color::ACCENT_SOFT),
-            "accentInk": hex(color::ACCENT_INK),
-            "action": hex(color::ACTION),
-            "actionPressed": hex(color::ACTION_PRESSED),
-            "onAction": hex(color::ON_ACTION),
-            "positive": hex(color::POSITIVE),
-            "scrim": hex(color::SCRIM),
-            "glassTop": hex(color::GLASS_1_TOP),
-            "glassBottom": hex(color::GLASS_1_BOTTOM),
-            "glassRim": hex(color::GLASS_RIM),
-            "timelineTop": hex(color::TIMELINE_TOP),
-            "timelineBottom": hex(color::TIMELINE_BOTTOM),
-            "sheetRadius": radius::SHEET
-        })
-    }
-
     /// Whether the explicit body profile is ready for a measurement.
     pub fn profile_ready(_cx: &mut ModuleCx) -> bool {
         let Some(profile) = profile() else {

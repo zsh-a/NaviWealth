@@ -140,7 +140,7 @@ fn valid_model_receipt_survives_a_rejected_extension_continuation() -> Result<()
     let package=json!({
         "format":2,
         "manifest":{
-            "id":"model-receipt-fixture","name":"Model receipt fixture","version":"1","api":"2",
+            "id":"model-receipt-fixture","name":"Model receipt fixture","version":"1","api":"3",
             "slots":["extension-page"],"permissions":["model-tasks"],
             "model_tasks":[{"id":"summarize","label":"Summarize fixture","instructions":"Summarize this text.",
                 "input":[{"name":"text","type":"text"}],"output":[{"name":"summary","type":"text"}],

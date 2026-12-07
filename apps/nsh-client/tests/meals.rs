@@ -115,6 +115,12 @@ fn a_photo_is_sent_only_after_consent_and_becomes_editable_foods() -> Result<(),
         saved[0]["prompt_version"],
         naviwealth_app::domain::capture::PROMPT_VERSION
     );
+    // Records renders the saved local image without exposing its file to TSX.
+    app.press_ready("label:Records")?;
+    app.wait_for("id:extension-record-photo")?;
+    app.press_ready("id:extension-action-record-0")?;
+    app.wait_for("text:记录详情")?;
+    app.wait_for("id:extension-record-photo")?;
     Ok(())
 }
 

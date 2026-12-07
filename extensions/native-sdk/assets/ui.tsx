@@ -1,252 +1,189 @@
-import type { Accessor, JSX } from "nsh";
-import { colorScheme, context, fontScale, signal, Text, View } from "nsh";
+import type { JSX } from "nsh";
+import { context, fontScale, signal, View } from "nsh";
 import { Button } from "nsh/base";
 import { Area, Line, Plot, Sankey } from "nsh/base/plot";
-import type { Palette } from "../palette";
-import { formatNativeAmount } from "./money";
+import {
+  Action,
+  DesignIcon,
+  Metric as DesignMetric,
+  ActionRow as DesignRow,
+  DesignText,
+  IconAction,
+  type IconName,
+  palette,
+  Row,
+  Screen,
+  Section,
+  Surface,
+  Tabs,
+} from "../ui";
+import { formatNativeAmount, minorParts } from "./money";
 
-// The existing V5 Instrument roles. One glass surface per actual group, not
-// per row. Each component here directly creates NSH views under its owner.
-function dark() {
-  return colorScheme() === "dark";
-}
-const fills = ["#8189C1", "#A9AEC8", "#829F96", "#C6B69F", "#9993A7", "#9FA5AC"];
-
-type Action = (id: string, payload?: NaviExtension.Json) => void;
-export const AssetActions = context<Action>(() => {
+// This layer transfers the asset route's action context into ordinary SDK
+// controls. The design system owns all visuals; only charts and financial
+// formatting belong to the asset family.
+type AssetAction = (id: string, payload?: NaviExtension.Json) => void;
+export const AssetActions = context<AssetAction>(() => {
   throw new Error("Missing asset action owner");
 });
 export const AssetContributions = context<JSX.Element>(undefined);
-export const AssetPalette = context<Accessor<Palette>>(() => {
-  throw new Error("Missing asset palette owner");
-});
 export function Contributions() {
   return AssetContributions();
 }
 
 type Children = { children?: JSX.Element };
-export function Stack(props: Children & { testID?: string }) {
+export function Stack(props: Children & { testID?: string; gap?: number }) {
   return (
-    <View testID={props.testID} style={{ gap: 12 }}>
+    <View testID={props.testID} style={{ gap: props.gap ?? 12 }}>
       {props.children}
     </View>
   );
 }
-export function Row(props: Children) {
+export { Row, Section };
+export function Glass(props: Children & { padding?: number; gap?: number; radius?: number }) {
   return (
-    <View
-      style={{ flexDirection: fontScale() > 1.2 ? "column" : "row", gap: 12, flexWrap: "wrap" }}
-    >
+    <Surface padding={props.padding ?? 18} gap={props.gap ?? 12} radius={props.radius}>
       {props.children}
-    </View>
-  );
-}
-export function Section(props: Children & { title?: string }) {
-  const p = AssetPalette();
-  return (
-    <View style={{ gap: 10, paddingVertical: 6 }}>
-      <If when={props.title}>
-        <Text style={{ fontSize: 18, fontWeight: 600, color: p().ink }}>{props.title}</Text>
-      </If>
-      {props.children}
-    </View>
-  );
-}
-export function Glass(props: Children) {
-  const p = AssetPalette();
-  return (
-    <View
-      style={{
-        padding: 16,
-        gap: 16,
-        borderRadius: 22,
-        borderWidth: 0.5,
-        borderColor: p().glassRim,
-        backgroundImage: `linear-gradient(to bottom, ${p().glassTop}, ${p().glassBottom} 46%)`,
-        backdropFilter: "blur(40px) saturate(2)",
-        boxShadow: "0 5px 15px -8px #2A2E6029",
-      }}
-    >
-      {props.children}
-    </View>
+    </Surface>
   );
 }
 export function Card(props: Children & { title: string }) {
   return (
     <Glass>
-      <Section title={props.title}>{props.children}</Section>
+      <DesignText variant="headline">{props.title}</DesignText>
+      {props.children}
     </Glass>
   );
 }
 export function Caption(props: { text?: string | null }) {
-  const p = AssetPalette();
-  return <Text style={{ fontSize: 14, lineHeight: 20, color: p().muted }}>{props.text}</Text>;
-}
-export function Figure(props: {
-  label: string;
-  value: string;
-  scale: "display" | "lead" | "tile";
-  caption?: string;
-}) {
-  const p = AssetPalette();
   return (
-    <View
-      style={{
-        flexGrow: 1,
-        flexBasis: props.scale === "tile" ? "40%" : "auto",
-        gap: 5,
-        minWidth: 0,
-      }}
-    >
-      <Caption text={props.label} />
-      <Text
-        style={{
-          fontSize: props.scale === "display" ? 36 : props.scale === "lead" ? 30 : 22,
-          color: p().ink,
-          fontWeight: 400,
-          fontVariant: ["tabular-nums"],
-          letterSpacing: -0.4,
-        }}
-      >
-        {props.value}
-      </Text>
-      <If when={props.caption}>
-        <Caption text={props.caption} />
-      </If>
-    </View>
+    <DesignText variant="subhead" tone="muted">
+      {props.text}
+    </DesignText>
   );
+}
+
+/** Use explicit currency symbols in large figures, while retaining exact
+ * integer-minor-unit strings and the full currency code for accessibility. */
+export function MoneyMetric(props: {
+  minor: string | null;
+  currency: string;
+  label?: string;
+  caption?: string;
+  scale?: "display" | "lead" | "tile" | "compact";
+  testID?: string;
+  signed?: boolean;
+}) {
+  return () => {
+    const { minor, currency, label, caption, scale, testID, signed } = props;
+    if (minor === null) {
+      return (
+        <DesignMetric value="—" label={label} caption={caption} scale={scale} testID={testID} />
+      );
+    }
+    const { sign, decimal } = minorParts(minor);
+    const [whole, fraction] = decimal.split(".");
+    const symbol =
+      currency === "CNY"
+        ? "¥"
+        : currency === "USD"
+          ? "US$"
+          : currency === "HKD"
+            ? "HK$"
+            : `${currency} `;
+    return (
+      <DesignMetric
+        value={`${signed && BigInt(minor) > 0n ? "+" : sign}${symbol}${whole}`}
+        fraction={`.${fraction}`}
+        label={label}
+        caption={caption}
+        scale={scale}
+        testID={testID}
+        accessibilityLabel={
+          signed && BigInt(minor) > 0n
+            ? `${currency} +${decimal}`
+            : formatNativeAmount(minor, currency)
+        }
+      />
+    );
+  };
 }
 export function Metric(props: { value: string; caption?: string }) {
-  const p = AssetPalette();
-  return (
-    <View style={{ gap: 5 }}>
-      <Text style={{ fontSize: 28, fontVariant: ["tabular-nums"], color: p().ink }}>
-        {props.value}
-      </Text>
-      <If when={props.caption}>
-        <Caption text={props.caption} />
-      </If>
-    </View>
-  );
+  return <DesignMetric value={props.value} caption={props.caption} scale="lead" />;
 }
-type ActionProps = { label: string; action: string; payload?: NaviExtension.Json; icon?: string };
-export function ActionButton(props: ActionProps & { variant?: "primary" | "tonal" | "ghost" }) {
-  const p = AssetPalette();
+
+type ActionProps = { label: string; action: string; payload?: NaviExtension.Json; icon?: IconName };
+export function ActionButton(
+  props: ActionProps & { variant?: "primary" | "tonal" | "ghost" | "glass" },
+) {
   const action = AssetActions();
-  const primary = () => props.variant === "primary";
   return (
-    <Button
-      testID={`extension-action-${props.action}`}
-      accessibilityLabel={props.label}
-      onPress={() => action(props.action, props.payload)}
-      style={{
-        minHeight: 44,
-        alignItems: "center",
-        justifyContent: "center",
-        paddingHorizontal: 14,
-        borderRadius: 14,
-        backgroundColor: primary()
-          ? p().action
-          : props.variant === "ghost"
-            ? "transparent"
-            : p().accentSoft,
-      }}
-      activeStyle={{ opacity: 0.72 }}
-    >
-      <Text
-        style={{ fontSize: 15, fontWeight: 500, color: primary() ? p().onAction : p().accentInk }}
-      >
-        {props.label}
-      </Text>
-    </Button>
+    <Action
+      id={props.action}
+      label={props.label}
+      variant={props.variant ?? "tonal"}
+      leading={
+        props.icon ? (
+          <DesignIcon
+            icon={props.icon}
+            size={17}
+            tone={props.variant === "primary" ? "onAction" : "ink"}
+          />
+        ) : undefined
+      }
+      run={() => action(props.action, props.payload)}
+    />
   );
 }
 export function ActionRow(
   props: ActionProps & { subtitle?: string; time?: string; value?: string; key?: string },
 ) {
-  const p = AssetPalette();
   const action = AssetActions();
-  const large = () => fontScale() > 1.3;
   return (
-    <Button
-      testID={`extension-action-${props.action}`}
-      accessibilityLabel={props.label}
-      onPress={() => action(props.action, props.payload)}
-      activeStyle={{ opacity: 0.65 }}
-      style={{
-        minHeight: 48,
-        flexDirection: large() ? "column" : "row",
-        alignItems: large() ? "stretch" : "center",
-        gap: 12,
-        paddingVertical: 9,
-        borderBottomWidth: 0.5,
-        borderColor: p().lineStrong,
-      }}
-    >
-      <View style={{ flex: large() ? 0 : 1, gap: 4, minWidth: 0 }}>
-        <Text style={{ fontSize: 15, fontWeight: 500, color: p().ink }}>{props.label}</Text>
-        <If when={props.subtitle}>
-          <Caption text={props.subtitle} />
-        </If>
-        <If when={props.time}>
-          <Caption text={props.time} />
-        </If>
-      </View>
-      <If when={props.value}>
-        <Text
-          style={{
-            color: p().ink,
-            fontSize: 15,
-            fontVariant: ["tabular-nums"],
-            flexShrink: 0,
-            maxWidth: large() ? "100%" : "48%",
-            textAlign: large() ? "left" : "right",
-          }}
-        >
-          {props.value}
-        </Text>
-      </If>
-      <View
-        style={{
-          alignSelf: large() ? "flex-end" : "auto",
-          width: 7,
-          height: 7,
-          borderRightWidth: 1.5,
-          borderTopWidth: 1.5,
-          borderColor: p().muted,
-          transform: [{ rotate: "45deg" }],
-        }}
-      />
-    </Button>
+    <DesignRow
+      id={props.action}
+      label={props.label}
+      subtitle={[props.subtitle, props.time].filter(Boolean).join(" · ") || undefined}
+      value={props.value}
+      leading={
+        props.icon === undefined ? undefined : (
+          <Surface kind="control" padding={8} radius={18}>
+            <DesignIcon icon={props.icon} size={18} />
+          </Surface>
+        )
+      }
+      run={() => action(props.action, props.payload)}
+    />
   );
 }
 export function Facts(props: { items: { title: string; sub?: string; value: string }[] }) {
-  const p = AssetPalette();
+  const p = palette();
   return (
-    <View style={{ gap: 8 }}>
-      {props.items.map((item) => (
+    <Stack gap={0}>
+      {props.items.map((item, index) => (
         <View
           style={{
+            paddingVertical: 11,
+            borderTopWidth: index === 0 ? 0 : 0.5,
+            borderColor: p().line,
             flexDirection: fontScale() > 1.3 ? "column" : "row",
-            alignItems: "baseline",
             justifyContent: "space-between",
-            gap: 10,
+            alignItems: fontScale() > 1.3 ? "stretch" : "baseline",
+            gap: 8,
           }}
         >
-          <View style={{ flex: 1, gap: 3 }}>
+          <View style={{ flex: 1, gap: 3, minWidth: 0 }}>
             <Caption text={item.title} />
             <If when={item.sub}>
               <Caption text={item.sub} />
             </If>
           </View>
-          <Text
-            style={{ color: p().ink, fontSize: 15, fontVariant: ["tabular-nums"], flexShrink: 1 }}
-          >
-            {item.value}
-          </Text>
+          <View style={{ maxWidth: fontScale() > 1.3 ? "100%" : "62%", flexShrink: 1 }}>
+            <DesignText variant="body">{item.value}</DesignText>
+          </View>
         </View>
       ))}
-    </View>
+    </Stack>
   );
 }
 export function Segments(props: {
@@ -259,176 +196,155 @@ export function Segments(props: {
     payload?: NaviExtension.Json;
   }[];
 }) {
-  const p = AssetPalette();
   const action = AssetActions();
   return (
-    <View style={{ gap: 5 }}>
-      <If when={props.label}>
-        <Caption text={props.label} />
-      </If>
-      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
-        {props.options.map((item) => (
-          <Button
-            accessibilityLabel={props.label ? `${props.label}: ${item.label}` : item.label}
-            testID={`extension-action-${item.action}`}
-            selected={item.selected}
-            onPress={() => action(item.action, item.payload)}
-            style={{
-              minHeight: 44,
-              flexGrow: 1,
-              justifyContent: "center",
-              alignItems: "center",
-              gap: 3,
-              paddingHorizontal: 10,
-              borderRadius: 14,
-              borderWidth: 0.5,
-              borderColor: p().lineStrong,
-              backgroundColor: item.selected ? p().accentSoft : "transparent",
-            }}
-          >
-            <Text
-              style={{
-                color: item.selected ? p().accentInk : p().muted,
-                fontSize: 14,
-                fontWeight: item.selected ? 600 : 400,
-              }}
-            >
-              {item.label}
-            </Text>
-            <If when={item.detail}>
-              <Caption text={item.detail} />
-            </If>
-          </Button>
-        ))}
-      </View>
-    </View>
+    <Tabs
+      label={props.label}
+      selected={props.options.find((item) => item.selected)?.action ?? ""}
+      options={props.options.map((item) => ({
+        value: item.action,
+        label: item.label,
+        detail: item.detail,
+        id: item.action,
+      }))}
+      onChange={(value) => {
+        const item = props.options.find((candidate) => candidate.action === value);
+        if (item) {
+          action(item.action, item.payload);
+        }
+      }}
+    />
   );
 }
 export function Choice(props: {
   controlKey: string;
   label: string;
   value: string;
-  options: readonly { value: string; label: string }[];
+  options: readonly { value: string; label: string; shortLabel?: string }[];
 }) {
-  const p = AssetPalette();
   const action = AssetActions();
   return (
-    <View testID={`extension-control-${props.controlKey}`} style={{ gap: 6 }}>
-      <Caption text={props.label} />
-      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
-        {props.options.map((item) => (
-          <Button
-            testID={`extension-control-${props.controlKey}-${item.value}`}
-            accessibilityLabel={`${props.label}: ${item.label}`}
-            selected={item.value === props.value}
-            disabled={item.value === props.value}
-            onPress={() => action(props.controlKey, item.value)}
-            style={{
-              minHeight: 44,
-              paddingHorizontal: 12,
-              justifyContent: "center",
-              borderWidth: 0.5,
-              borderColor: p().lineStrong,
-              borderRadius: 12,
-              backgroundColor: item.value === props.value ? p().accentSoft : "transparent",
-            }}
-          >
-            <Text
-              style={{
-                fontSize: 14,
-                color: item.value === props.value ? p().accentInk : p().muted,
-              }}
-            >
-              {item.label}
-            </Text>
-          </Button>
-        ))}
-      </View>
+    <View testID={`extension-control-${props.controlKey}`}>
+      <Tabs
+        label={props.label}
+        selected={props.value}
+        options={props.options.map((item) => ({
+          value: item.value,
+          label: item.shortLabel ?? item.label,
+          accessibilityLabel: `${props.label}: ${item.label}`,
+          testID: `extension-control-${props.controlKey}-${item.value}`,
+        }))}
+        onChange={(value) => {
+          if (value !== props.value) {
+            action(props.controlKey, value);
+          }
+        }}
+      />
     </View>
   );
 }
 export function Page(props: Children & { title: string; toolbar?: ActionProps[] }) {
+  const action = AssetActions();
   return (
-    <View style={{ gap: 12 }}>
-      <If when={props.toolbar}>
-        <View
-          style={{ flexDirection: "row", flexWrap: "wrap", justifyContent: "flex-end", gap: 8 }}
-        >
-          {props.toolbar?.map((action) => (
-            <ActionButton {...action} variant="ghost" />
-          ))}
-        </View>
-      </If>
+    <Screen
+      title={props.title}
+      actions={props.toolbar?.map((item) => (
+        <IconAction
+          icon={item.icon ?? "more"}
+          id={item.action}
+          label={item.label}
+          run={() => action(item.action, item.payload)}
+        />
+      ))}
+    >
       {props.children}
-    </View>
+    </Screen>
   );
 }
-type BarItem = { label: string; value: number; max: number; display: string };
-export function Ribbon(props: { items: BarItem[] }) {
-  const p = AssetPalette();
-  return (
-    <View style={{ gap: 9 }}>
+
+type RibbonItem = {
+  label: string;
+  value: number;
+  share: string;
+  amount: string;
+  action?: string;
+  payload?: NaviExtension.Json;
+  selected?: boolean;
+};
+export function Ribbon(props: { items: RibbonItem[] }) {
+  const p = palette();
+  const action = AssetActions();
+  const color = (index: number) => p().allocation[index % p().allocation.length];
+  const label = (item: RibbonItem) => `${item.label} · ${item.share} · ${item.amount}`;
+  const entry = (item: RibbonItem, i: number) => (
+    <View style={{ flexDirection: "row", gap: 8, minWidth: 0, flex: 1 }}>
       <View
-        style={{ flexDirection: "row", height: 12, borderRadius: 6, overflow: "hidden", gap: 2 }}
-      >
+        style={{ width: 8, height: 8, borderRadius: 4, marginTop: 6, backgroundColor: color(i) }}
+      />
+      <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+        <View
+          style={{
+            flexDirection: "row",
+            justifyContent: "space-between",
+            flexWrap: "wrap",
+            alignItems: "baseline",
+            gap: 4,
+          }}
+        >
+          <Caption text={item.label} />
+          <DesignText variant="body">{item.share}</DesignText>
+        </View>
+        <DesignText tone="muted" variant="caption">
+          {item.amount}
+        </DesignText>
+      </View>
+    </View>
+  );
+  return (
+    <Stack gap={12}>
+      <View style={{ flexDirection: "row", height: 10, gap: 3 }}>
         {props.items.map((item, i) => (
           <View
             style={{
               flexGrow: Math.max(0, item.value),
               flexBasis: 0,
-              backgroundColor: fills[i % fills.length],
+              backgroundColor: color(i),
+              borderRadius: 5,
             }}
           />
         ))}
       </View>
-      {props.items.map((item, i) => (
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-          <View
-            style={{
-              width: 8,
-              height: 8,
-              borderRadius: 4,
-              backgroundColor: fills[i % fills.length],
-            }}
-          />
-          <Text style={{ flex: 1, fontSize: 14, color: p().muted }}>{item.label}</Text>
-          <Text style={{ color: p().ink, fontSize: 14, fontVariant: ["tabular-nums"] }}>
-            {item.display}
-          </Text>
-        </View>
-      ))}
-    </View>
-  );
-}
-export function Bars(props: { items: BarItem[] }) {
-  const p = AssetPalette();
-  return (
-    <View style={{ gap: 12 }}>
-      {props.items.map((item, i) => (
-        <View style={{ gap: 5 }}>
-          <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 8 }}>
-            <Caption text={item.label} />
-            <Caption text={item.display} />
-          </View>
-          <View
-            style={{
-              height: 6,
-              borderRadius: 3,
-              backgroundColor: p().lineStrong,
-              overflow: "hidden",
-            }}
-          >
-            <View
+      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+        {props.items.map((item, i) =>
+          item.action ? (
+            <Button
+              testID={`extension-action-${item.action}`}
+              accessibilityLabel={label(item)}
+              selected={item.selected}
+              onPress={() => action(item.action ?? "", item.payload)}
+              activeStyle={{ opacity: 0.72 }}
               style={{
-                height: 6,
-                width: `${Math.min(100, Math.max(0, (item.value / item.max) * 100))}%`,
-                backgroundColor: fills[i % fills.length],
+                width: fontScale() > 1.2 ? "100%" : "48%",
+                minHeight: 44,
+                paddingVertical: 4,
+                paddingHorizontal: 3,
+                backgroundColor: item.selected ? p().accentSoft : "transparent",
+                borderRadius: 10,
               }}
-            />
-          </View>
-        </View>
-      ))}
-    </View>
+            >
+              {entry(item, i)}
+            </Button>
+          ) : (
+            <View
+              accessibilityLabel={label(item)}
+              style={{ width: fontScale() > 1.2 ? "100%" : "48%", minWidth: 0 }}
+            >
+              {entry(item, i)}
+            </View>
+          ),
+        )}
+      </View>
+    </Stack>
   );
 }
 type ChartPoint = { day: string; value: number | null };
@@ -441,8 +357,9 @@ export function Sparkline(props: {
   inspect?: boolean;
   sparse?: boolean;
   connect_observed?: boolean;
+  endpoints?: { first?: { day: string; amount: string }; last?: { day: string; amount: string } };
 }) {
-  const p = AssetPalette();
+  const p = palette();
   const hovered = signal<number | null>(null);
   const rows = () =>
     props.points.flatMap((point, index) =>
@@ -478,10 +395,11 @@ export function Sparkline(props: {
     }
     return result;
   };
-  const stroke = () => (dark() ? "#BFC4D9" : "#6D728F");
+  const stroke = () => p().ink;
+  const last = () => rows().slice(-1);
   return (
-    <View testID="extension-sparkline" style={{ gap: 6 }}>
-      <Text style={{ fontSize: 13, color: p().muted }}>{props.label}</Text>
+    <Stack gap={6} testID="extension-sparkline">
+      {!props.compact && <Caption text={props.label} />}
       <Plot<Observation>
         accessibilityLabel={props.label}
         data={rows()}
@@ -490,7 +408,7 @@ export function Sparkline(props: {
         xScale={{ type: "linear" }}
         interactive={props.inspect === true}
         onHoverChange={(event) => hovered.set(event.index)}
-        style={{ height: props.compact ? 88 : 140 }}
+        style={{ height: props.compact ? 92 : 140 }}
         crossLineStyle={{ backgroundColor: p().lineStrong, width: 1 }}
       >
         {segments().map((part) => (
@@ -500,9 +418,7 @@ export function Sparkline(props: {
             y1="value"
             curve="linear"
             backgroundStyle={{
-              backgroundImage: dark()
-                ? "linear-gradient(to bottom,#BFC4D940,#BFC4D900)"
-                : "linear-gradient(to bottom,#6D728F32,#6D728F00)",
+              backgroundImage: `linear-gradient(to bottom,${stroke().slice(0, 7)}30,${stroke().slice(0, 7)}00)`,
             }}
           />
         ))}
@@ -516,21 +432,43 @@ export function Sparkline(props: {
             style={{ stroke: stroke(), strokeWidth: 1.5 }}
           />
         ))}
+        <Line<Observation>
+          data={last()}
+          x="x"
+          y="value"
+          dot={true}
+          dotStyle={{ width: 6, height: 6, backgroundColor: stroke(), borderRadius: 3 }}
+          style={{ stroke: stroke() }}
+        />
       </Plot>
-      <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 5 }}>
-        <Caption text={props.points[0]?.day.slice(5) ?? ""} />
-        {() => {
-          const index = hovered();
-          const row = index === null ? undefined : rows()[index];
-          return row ? (
-            <Text
-              style={{ color: p().ink, fontVariant: ["tabular-nums"] }}
-            >{`${row.day}: ${props.unit} ${row.value}`}</Text>
-          ) : null;
-        }}
-        <Caption text={props.points.at(-1)?.day.slice(5) ?? ""} />
+      <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 8 }}>
+        <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+          <DesignText tone="muted" variant="caption">
+            {(props.endpoints?.first?.day ?? props.points[0]?.day)?.slice(5) ?? ""}
+          </DesignText>
+          {props.endpoints?.first && (
+            <DesignText tone="muted" variant="caption">
+              {props.endpoints.first.amount}
+            </DesignText>
+          )}
+        </View>
+        <View style={{ alignItems: "flex-end", flex: 1, minWidth: 0, gap: 2 }}>
+          <DesignText tone="muted" variant="caption">
+            {(props.endpoints?.last?.day ?? props.points.at(-1)?.day)?.slice(5) ?? ""}
+          </DesignText>
+          {props.endpoints?.last && (
+            <DesignText variant="caption">{props.endpoints.last.amount}</DesignText>
+          )}
+        </View>
       </View>
-    </View>
+      {() => {
+        const index = hovered();
+        const row = index === null ? undefined : rows()[index];
+        return row ? (
+          <DesignText variant="caption">{`${row.day}: ${props.unit} ${row.value}`}</DesignText>
+        ) : null;
+      }}
+    </Stack>
   );
 }
 export function FlowChart(props: {
@@ -540,7 +478,13 @@ export function FlowChart(props: {
   columns: NaviExtension.FlowNode[][];
   links: NaviExtension.FlowLink[];
 }) {
+  const p = palette();
   const nodes = () => props.columns.flat();
+  const color = (index: number) => p().allocation[Math.max(0, index - 1) % p().allocation.length];
+  const amount = (value: number) =>
+    props.currency === undefined
+      ? `${value} ${props.unit}`
+      : formatNativeAmount(Math.round(value).toString(), props.currency);
   const links = () =>
     props.links.map((link) => ({
       source: nodes().findIndex((node) => node.key === link.from),
@@ -548,32 +492,34 @@ export function FlowChart(props: {
       value: link.value,
     }));
   return (
-    <View testID="extension-sankey" style={{ gap: 8 }}>
+    <Stack gap={8} testID="extension-sankey">
       <Caption text={props.label} />
       <Plot<NaviExtension.FlowNode>
         data={nodes()}
-        style={{ height: 180 }}
+        style={{ height: 224, marginHorizontal: 88 }}
         accessibilityLabel={props.label}
         interactive={false}
       >
-        <Sankey
+        <Sankey<NaviExtension.FlowNode>
           links={links()}
-          nodeWidth={12}
+          nodeWidth={7}
           nodeCornerRadius={3}
-          nodePadding={6}
-          nodeStyle={{ fill: "#8189C1" }}
-          linkStyle={{ fill: "#8189C140" }}
+          nodePadding={8}
+          nodeClass={(_, index) => `fill-[${color(index)}]`}
+          linkClass={(link) => `fill-[${color(link.target).slice(0, 7)}40]`}
+          nodeLabel="label"
+          valueLabel={(_, value) => amount(value)}
+          nodeLabelClass="max-w-[84px] truncate"
+          nodeLabelStyle={{ color: p().muted, fontSize: 11 }}
+          valueLabelStyle={{ color: p().ink, fontSize: 11 }}
         />
       </Plot>
       <Facts
         items={nodes().map((node) => ({
           title: node.label,
-          value:
-            props.currency === undefined
-              ? `${node.value} ${props.unit}`
-              : formatNativeAmount(Math.round(node.value).toString(), props.currency),
+          value: amount(node.value),
         }))}
       />
-    </View>
+    </Stack>
   );
 }

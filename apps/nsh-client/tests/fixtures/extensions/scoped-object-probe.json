@@ -4,7 +4,7 @@
     "id": "scoped-object-probe",
     "name": "Scoped object probe",
     "version": "1",
-    "api": "2",
+    "api": "3",
     "slots": [
       "holding-details",
       "record-details"

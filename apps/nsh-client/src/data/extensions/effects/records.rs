@@ -287,6 +287,7 @@ impl NativeRecord {
                 .into(),
                 kcal: row.total().kcal,
                 food_count: row.foods.len() as u32,
+                has_photo: row.photo.is_some(),
                 source: meal_origin(row),
             },
             Self::Weight(row) => RecordSummary::Weight { kg: row.kg },
@@ -335,6 +336,31 @@ fn authorized_window(manifest: &Manifest, scope: &Scope, today: Day) -> Option<(
         last = last.min(to.parse::<Day>().ok()?);
     }
     Some((first, last))
+}
+
+/// Resolve only the photo of a meal that this record-reading provider may see.
+/// The URI stays in native UI; it never crosses the TypeScript capability API.
+pub(crate) fn record_photo(
+    manifest: &Manifest,
+    scope: &Scope,
+    record: &RecordRef,
+) -> Option<String> {
+    if record.kind != RecordType::Meal
+        || record.check().is_err()
+        || !manifest
+            .inputs
+            .records
+            .as_ref()?
+            .kinds
+            .contains(&RecordType::Meal)
+    {
+        return None;
+    }
+    let (first, last) = authorized_window(manifest, scope, clock::today())?;
+    let meal = meals::get(&record.id)?;
+    (meal.day.to_string() == record.day && (first..=last).contains(&meal.day))
+        .then_some(meal.photo)
+        .flatten()
 }
 
 /// One declared date window; the kernel independently checks every requested
@@ -735,7 +761,7 @@ mod tests {
 
     fn reader(index: bool) -> Manifest {
         Manifest::parse(&json!({
-            "id":"record-index-test","name":"Record index fixture","version":"1","api":"2",
+            "id":"record-index-test","name":"Record index fixture","version":"1","api":"3",
             "slots":["extension-page"],"permissions":["read-records"],
             "inputs":{"records":{"days":100,"kinds":["transaction","meal","weight","garmin","draft"],"day_index":index}}
         }).to_string()).unwrap()

@@ -333,7 +333,7 @@ fn holding_rename_unbind_manual_price_override_and_trade_edit_undo_stay_atomic()
     );
     app.press_ready("label:Assets")?;
     holding(&mut app, "Index 300")?;
-    app.wait_for("text:CNY 300.00")?;
+    app.wait_for("label:CNY 300.00")?;
 
     // 1. Linked holding allows manual price override and withdrawing back to provider close.
     action(&mut app, "holding-update-price")?;
@@ -342,13 +342,13 @@ fn holding_rename_unbind_manual_price_override_and_trade_edit_undo_stay_atomic()
     app.press_ready("task-sheet >> text:Update price")?;
     app.wait_for("Price updated")?;
     app.wait_for_gone("task-sheet", GONE)?;
-    app.wait_for("text:CNY 360.00")?;
+    app.wait_for("label:CNY 360.00")?;
     action(&mut app, "holding-update-price")?;
     app.wait_for("label:Withdraw manual price")?;
     app.press_ready("label:Withdraw manual price")?;
     app.wait_for("Manual price withdrawn")?;
     app.wait_for_gone("task-sheet", GONE)?;
-    app.wait_for("text:CNY 300.00")?;
+    app.wait_for("label:CNY 300.00")?;
     assert!(store::load(&db).unwrap().quotes.is_empty());
 
     // 2. Edit an existing trade atomically (and reject an edit that causes oversell).

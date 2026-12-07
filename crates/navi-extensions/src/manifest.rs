@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use crate::{RecordKind, Slot};
 
 /// The host API version this crate implements.
-pub const API_VERSION: &str = "2";
+pub const API_VERSION: &str = "3";
 
 /// Storage namespaces have the same identity contract as installed manifests.
 pub fn valid_extension_id(id: &str) -> bool {
@@ -971,13 +971,13 @@ impl Manifest {
 mod tests {
     use super::*;
 
-    const OK: &str = r#"{"id":"subs","name":"订阅追踪","version":"1.0.0","api":"2","slots":["today-cards"],
+    const OK: &str = r#"{"id":"subs","name":"订阅追踪","version":"1.0.0","api":"3","slots":["today-cards"],
         "inputs":{"transactions_days":90},"permissions":["read-finance","publish-facts"]}"#;
 
     #[test]
     fn semantic_holding_entry_requires_assets_route_and_both_permissions() {
         use serde_json::json;
-        let wire = json!({"api":"2","id":"holdings","name":"Holdings","version":"1","slots":["extension-page"],"page_tab":"assets","permissions":["read-portfolio","read-holding-details"],
+        let wire = json!({"api":"3","id":"holdings","name":"Holdings","version":"1","slots":["extension-page"],"page_tab":"assets","permissions":["read-portfolio","read-holding-details"],
           "routes":[{"id":"holding","title":"Holding","params":{"id":"text"}}],"entry_points":[{"kind":"holding-detail","route":"holding"}]});
         let manifest = Manifest::parse(&wire.to_string()).unwrap();
         assert_eq!(
@@ -1007,7 +1007,7 @@ mod tests {
     #[test]
     fn semantic_account_entry_requires_assets_route_and_both_permissions() {
         use serde_json::{Value, json};
-        let wire = json!({"api":"2","id":"accounts","name":"Accounts","version":"1","slots":["extension-page"],"page_tab":"assets","permissions":["read-portfolio","read-account-details"],
+        let wire = json!({"api":"3","id":"accounts","name":"Accounts","version":"1","slots":["extension-page"],"page_tab":"assets","permissions":["read-portfolio","read-account-details"],
             "routes":[{"id":"account","title":"Account","params":{"id":"text"}}],"entry_points":[{"kind":"account-detail","route":"account"}]});
         let manifest = Manifest::parse(&wire.to_string()).unwrap();
         assert_eq!(
@@ -1037,7 +1037,7 @@ mod tests {
     #[test]
     fn semantic_records_day_entry_requires_exact_tab_route_and_confirmed_grant() {
         use serde_json::{Value, json};
-        let wire = json!({"api":"2","id":"records","name":"Records","version":"1","slots":["extension-page"],"page_tab":"records","permissions":["read-records"],
+        let wire = json!({"api":"3","id":"records","name":"Records","version":"1","slots":["extension-page"],"page_tab":"records","permissions":["read-records"],
             "inputs":{"records":{"days":3660,"day_index":true,"kinds":["transaction","meal","weight","garmin","event"]}},
             "routes":[{"id":"day","title":"Day","params":{"day":"day","filter":"text"}}],
             "entry_points":[{"kind":"records-day","route":"day"}]});
@@ -1089,7 +1089,7 @@ mod tests {
     fn route_declarations_and_values_are_bounded_and_exact() {
         use serde_json::json;
         let source = json!({
-            "api":"2","id":"route-test","name":"Routes","version":"1","slots":["extension-page"],
+            "api":"3","id":"route-test","name":"Routes","version":"1","slots":["extension-page"],
             "routes":[{"id":"detail","title":"Details","params":{
                 "label":"text","count":"integer","active":"boolean","day":"day"
             }},{"id":"empty","title":"Empty","params":{}}]
@@ -1167,7 +1167,7 @@ mod tests {
     #[test]
     fn dependency_declarations_are_exact_bounded_and_acyclic() {
         let parse = |id: &str, provider: &str, days: u16| {
-            Manifest::parse(&serde_json::json!({"id":id,"name":"Reader","version":"1","api":"2","slots":["today-cards"],"dependencies":[{"provider":provider,"record_kinds":["coffee"],"events_days":days}]}).to_string())
+            Manifest::parse(&serde_json::json!({"id":id,"name":"Reader","version":"1","api":"3","slots":["today-cards"],"dependencies":[{"provider":provider,"record_kinds":["coffee"],"events_days":days}]}).to_string())
         };
         assert!(parse("a", "a", 1).is_err());
         assert!(parse("a", "b", 0).is_err());
@@ -1190,7 +1190,7 @@ mod tests {
     #[test]
     fn rejects_other_api_versions_unknown_fields_and_missing_permissions() {
         assert!(matches!(
-            Manifest::parse(&OK.replace(r#""api":"2""#, r#""api":"1""#)),
+            Manifest::parse(&OK.replace(r#""api":"3""#, r#""api":"1""#)),
             Err(ManifestError::Incompatible { .. })
         ));
         assert!(Manifest::parse(&OK.replace(r#""slots""#, r#""shell":true,"slots""#)).is_err());
@@ -1222,7 +1222,7 @@ mod tests {
             ))
             .is_err()
         );
-        let empty = r#"{"id":"tracking","name":"Tracking","version":"1.0","api":"2","slots":[],"permissions":["write-events"],"owner_defined_kinds":true}"#;
+        let empty = r#"{"id":"tracking","name":"Tracking","version":"1.0","api":"3","slots":[],"permissions":["write-events"],"owner_defined_kinds":true}"#;
         assert!(Manifest::parse(empty).is_ok());
         assert!(Manifest::parse(&empty.replace("\"write-events\"", "")).is_err());
     }

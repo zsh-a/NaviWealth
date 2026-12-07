@@ -1,8 +1,8 @@
 {
   "id": "recorded-net-worth",
   "name": "净值快照",
-  "version": "2.0.0",
-  "api": "2",
+  "version": "2.0.1",
+  "api": "3",
   "slots": [
     "extension-page"
   ],

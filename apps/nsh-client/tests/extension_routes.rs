@@ -32,7 +32,7 @@ export function Page({extension,scope}) {
 }
 "#;
     json!({"format":2,"manifest":{
-        "id":"route-fixture","name":"Route fixture","version":"1","api":"2",
+        "id":"route-fixture","name":"Route fixture","version":"1","api":"3",
         "slots":["extension-page"],"page_tab":"review",
         "routes":[{"id":"detail","title":"Declared detail","params":{"label":"text","depth":"integer","pinned":"boolean","day":"day"}}]
     },"script":script,"contracts":[]}).to_string().into_bytes()

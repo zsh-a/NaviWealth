@@ -5,12 +5,12 @@ mod common;
 use common::*;
 
 fn v1() -> Value {
-    json!({"format":2,"manifest":{"id":"versioned","name":"Versioned","version":"1.0.0","api":"2",
+    json!({"format":2,"manifest":{"id":"versioned","name":"Versioned","version":"1.0.0","api":"3",
         "slots":["today-cards"],"permissions":["read-finance","publish-facts"]},
         "script":"import { element,append,text } from 'nsh:rt'; export function Contribution(){const label=element('text');append(label,text('Version one'));return label;}","contracts":[]})
 }
 fn v2() -> Value {
-    json!({"format":2,"manifest":{"id":"versioned","name":"Versioned","version":"2.0.0","api":"2",
+    json!({"format":2,"manifest":{"id":"versioned","name":"Versioned","version":"2.0.0","api":"3",
         "slots":["today-cards"],"permissions":["read-finance","write-events"],
         "record_kinds":[{"id":"marker","name":"Version marker","value":{"type":"occurrence"},"pinned":true}]},
         "script":"import { element,insert } from 'nsh:rt'; import { signal } from 'nsh'; import { NativePages } from 'naviwealth/native'; export function Contribution({extension,scope}){const source=signal(null);NativePages.data(extension,scope).then(memo=>source.set(memo));const label=element('text');insert(label,()=>source() ? 'Version two '+(source()().data?.storage.kept??0) : 'Loading');return label;}","contracts":[]})
@@ -453,11 +453,11 @@ fn exact_service_pair_remains_dormant_across_incompatible_provider_revision() ->
     let package = |version: &str, count: i64| {
         json!({
             "format":2,
-            "manifest":{"id":"service-versioned","name":"Versioned service","version":version,"api":"2","slots":[],"permissions":["publish-services"],"services":[contract(version)]},
+            "manifest":{"id":"service-versioned","name":"Versioned service","version":version,"api":"3","slots":[],"permissions":["publish-services"],"services":[contract(version)]},
             "script":format!("export function callService() {{ return {{count:{count}}}; }}"),
             "contracts":[]})
     };
-    let reader = json!({"format":2,"manifest":{"id":"service-reader","name":"Service reader","version":"1","api":"2","slots":["extension-page"],"dependencies":[{"provider":"service-versioned","services":[contract("1.0.0")]}]},"script":"import { element,insert } from 'nsh:rt'; import { signal } from 'nsh'; import { NativePages } from 'naviwealth/native'; export function Page({extension,scope}) {const label=element('text');const count=signal(null);NativePages.query(extension,scope,{type:'service-call',provider:'service-versioned',service:'count',version:'1.0.0',input:{}}).then(result=>count.set(result.value.count));insert(label,()=>count()===null?'Loading':'Service count '+count());return label;}","contracts":[]});
+    let reader = json!({"format":2,"manifest":{"id":"service-reader","name":"Service reader","version":"1","api":"3","slots":["extension-page"],"dependencies":[{"provider":"service-versioned","services":[contract("1.0.0")]}]},"script":"import { element,insert } from 'nsh:rt'; import { signal } from 'nsh'; import { NativePages } from 'naviwealth/native'; export function Page({extension,scope}) {const label=element('text');const count=signal(null);NativePages.query(extension,scope,{type:'service-call',provider:'service-versioned',service:'count',version:'1.0.0',input:{}}).then(result=>count.set(result.value.count));insert(label,()=>count()===null?'Loading':'Service count '+count());return label;}","contracts":[]});
     const PUBLISH: &str = "text:/^Publish declared read-only services/";
     manager(&mut app)?;
     pick(&mut app, package("1.0.0", 1));
@@ -563,7 +563,7 @@ fn incompatible_optional_requires_reviewed_replacement_and_fresh_grants() -> Res
     .unwrap();
     assert_eq!(granted(&db, "subs", "read-finance"), Some(true));
     let dep = json!({"provider":"subs","facts":["total"]});
-    let reader = json!({"format":2,"manifest":{"id":"old-reader","name":"Reader","version":"1","api":"2","slots":["today-cards"],"dependencies":[dep.clone()]},"script":"export function Contribution(){return null;}","contracts":[]});
+    let reader = json!({"format":2,"manifest":{"id":"old-reader","name":"Reader","version":"1","api":"3","slots":["today-cards"],"dependencies":[dep.clone()]},"script":"export function Contribution(){return null;}","contracts":[]});
     db.execute(
         "INSERT INTO ext_packages VALUES('old-reader',?1)",
         [reader.to_string()],

@@ -1,31 +1,18 @@
-//! Real pointer navigation of the scrollable Review overview under its floating dock.
-use super::{FlowActions, Headless};
-use nsh_core::geometry::Points;
+//! Review-specific actions and selection assertions.
+use super::Headless;
 
 pub fn press(app: &mut Headless, selector: &str) -> Result<(), String> {
-    app.wait_for(selector)?;
-    let screen = app.screen();
-    let scoped = format!("id:pane-review >> {selector}");
-    if let (Some(pane), Some(target), Some(active)) = (
-        screen.layout("id:pane-review")?,
-        screen.layout(&scoped)?,
-        screen.layout(selector)?,
-    ) && !pane.hidden
-        && !target.hidden
-        && target == active
-    {
-        let top = pane.bounds.origin.y.0 + 24.0;
-        let bottom = screen
-            .layout("label:Today")?
-            .map(|dock| dock.bounds.origin.y.0)
-            .unwrap_or(pane.bounds.origin.y.0 + pane.bounds.size.height.0);
-        let y = target.bounds.origin.y.0;
-        // Reveal the requested overview control instead of pressing through
-        // the dock. The native scroll view remains the owner of the gesture.
-        if y < top || y + target.bounds.size.height.0 > bottom {
-            let center = y + target.bounds.size.height.0 / 2.0;
-            app.scroll(&scoped, Points(center - (top + bottom) / 2.0))?;
-        }
-    }
-    app.press_ready(selector)
+    super::tab::press(app, "pane-review", selector)
+}
+
+/// Wait for the actual accessibility selection of a period in the shared strip.
+pub fn selected(app: &mut Headless, key: &str) -> Result<(), String> {
+    let selector = format!("id:extension-action-period-{key}");
+    app.wait_until(&selector, super::GONE, |screen| {
+        screen
+            .accessibility(Some(&selector))
+            .ok()
+            .flatten()
+            .is_some_and(|node| node.selected)
+    })
 }

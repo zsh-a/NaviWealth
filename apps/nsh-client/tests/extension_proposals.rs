@@ -6,7 +6,7 @@ use common::provider::*;
 use common::*;
 
 fn supplement_package(version: &str) -> Value {
-    json!({"format":2,"manifest":{"id":"supplements","name":"Supplements","version":version,"api":"2","slots":[],"permissions":["write-events"],
+    json!({"format":2,"manifest":{"id":"supplements","name":"Supplements","version":version,"api":"3","slots":[],"permissions":["write-events"],
         "record_kinds":[{"id":"vitd","name":"Vitamin D","value":{"type":"occurrence"},"pinned":true},{"id":"fishoil","name":"Fish oil","value":{"type":"occurrence"},"pinned":true}]},"script":"","contracts":[]})
 }
 
@@ -179,7 +179,7 @@ fn ai_proposal_restarts_then_confirms_package_and_receipt_in_one_transaction() -
 }
 
 fn native_card_package() -> Value {
-    json!({"format":2,"manifest":{"id":"transaction-count","name":"Transaction count","version":"1.0.0","api":"2","slots":["today-cards"],"permissions":["read-finance"],"inputs":{"transactions_days":7}},
+    json!({"format":2,"manifest":{"id":"transaction-count","name":"Transaction count","version":"1.0.0","api":"3","slots":["today-cards"],"permissions":["read-finance"],"inputs":{"transactions_days":7}},
         "script":r#"import { element,append,insert } from "nsh:rt";
 import { signal } from "nsh";
 import { NativePages } from "naviwealth/native";

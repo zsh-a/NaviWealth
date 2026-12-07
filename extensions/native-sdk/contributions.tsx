@@ -15,6 +15,7 @@ export function Contribution(props: {
   scope: PageScope;
   kind: "today" | "review" | "account" | "holding";
   selection?: NaviExtension.ReviewSelection;
+  nativePlacement?: "all" | "quick-log" | "suggestions" | "none";
 }) {
   const source = signal<Accessor<Placement> | null>(null);
   const error = signal<string | null>(null);
@@ -73,6 +74,7 @@ export function Contribution(props: {
         scope={JSON.stringify(props.scope)}
         kind={props.kind}
         selection={props.selection === undefined ? undefined : JSON.stringify(props.selection)}
+        placement={props.nativePlacement}
       />
       {error() && <Recovery error={error()} retry={() => retry.update((value) => value + 1)} />}
       <Each of={entries()} key={(item) => JSON.stringify(item)}>
@@ -86,5 +88,17 @@ export function Contribution(props: {
         )}
       </Each>
     </>
+  );
+}
+
+/** A Today provider may place the host suggestion cards separately from quick logs. */
+export function TodaySuggestions(props: { extension: string; scope: PageScope }) {
+  return (
+    <NativeContribution
+      extension={props.extension}
+      scope={JSON.stringify(props.scope)}
+      kind="today"
+      placement="suggestions"
+    />
   );
 }

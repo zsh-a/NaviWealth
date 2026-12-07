@@ -471,7 +471,7 @@ fn overview_opens_the_exact_comparison_and_calendar_windows_remain_available() -
     };
     let mut app = restart();
     app.press_ready("label:Assets")?;
-    app.wait_for("text:CNY 95.00")?;
+    app.wait_for("label:CNY 95.00")?;
     assert!(!app.shows("text:/^较 /"));
     drop(app);
     opening("baseline", -30, 10000);

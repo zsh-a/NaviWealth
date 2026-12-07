@@ -1,10 +1,11 @@
-import { Scale } from "naviwealth/native";
+import { Design } from "naviwealth/native";
 
 export interface Palette {
   canvas: string;
   surface: string;
   surface2: string;
   ink: string;
+  body: string;
   muted: string;
   faint: string;
   line: string;
@@ -14,6 +15,7 @@ export interface Palette {
   dangerSoft: string;
   caution: string;
   cautionSoft: string;
+  accent: string;
   accentSoft: string;
   accentInk: string;
   action: string;
@@ -26,6 +28,8 @@ export interface Palette {
   glassRim: string;
   timelineTop: string;
   timelineBottom: string;
+  track: string;
+  allocation: readonly string[];
   sheetRadius: number;
 }
 
@@ -34,6 +38,7 @@ const paletteKeys = {
   surface: true,
   surface2: true,
   ink: true,
+  body: true,
   muted: true,
   faint: true,
   line: true,
@@ -43,6 +48,7 @@ const paletteKeys = {
   dangerSoft: true,
   caution: true,
   cautionSoft: true,
+  accent: true,
   accentSoft: true,
   accentInk: true,
   action: true,
@@ -55,7 +61,8 @@ const paletteKeys = {
   glassRim: true,
   timelineTop: true,
   timelineBottom: true,
-} satisfies Record<Exclude<keyof Palette, "sheetRadius">, true>;
+  track: true,
+} satisfies Record<Exclude<keyof Palette, "sheetRadius" | "allocation">, true>;
 
 function isPalette(value: unknown): value is Palette {
   if (value === null || typeof value !== "object" || Array.isArray(value)) {
@@ -65,12 +72,15 @@ function isPalette(value: unknown): value is Palette {
   return (
     typeof fields.sheetRadius === "number" &&
     Number.isFinite(fields.sheetRadius) &&
+    Array.isArray(fields.allocation) &&
+    fields.allocation.length === 6 &&
+    fields.allocation.every((item) => typeof item === "string") &&
     Object.keys(paletteKeys).every((key) => typeof fields[key] === "string")
   );
 }
 
 export function readPalette(dark: boolean): Palette {
-  const value = Scale.palette(dark);
+  const value = Design.palette(dark);
   if (!isPalette(value)) {
     throw new Error("invalid_scale_palette");
   }

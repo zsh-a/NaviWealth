@@ -7,11 +7,11 @@ use nsh_core::geometry::{Points, Size};
 
 fn action(app: &mut Headless, id: &str) -> Result<(), String> {
     let selector = format!("id:extension-action-{id}");
-    app.press_ready(&selector)
+    common::tab::press(app, "pane-assets", &selector)
 }
 fn open_account(app: &mut Headless, name: &str) -> Result<(), String> {
     app.wait_until(name, GONE, |screen| screen.enabled(name).unwrap_or(false))?;
-    app.press_ready(name)?;
+    common::tab::press(app, "pane-assets", name)?;
     app.wait_for("text:账户详情")
 }
 
@@ -104,11 +104,11 @@ fn accounts_balances_rename_and_net_worth_survive_restart() -> Result<(), String
     open_account(&mut app, "Card")?;
     verify(&mut app, "250.00", true)?;
     app.press_ready("label:Back")?;
-    app.wait_for("text:CNY 750.00")?;
+    app.wait_for("label:CNY 750.00")?;
     action(&mut app, "tool-asset-history")?;
     app.wait_for("text:资产估算历史")?;
     app.press_ready("label:Back")?;
-    app.wait_for("text:CNY 750.00")?;
+    app.wait_for("label:CNY 750.00")?;
     let c = rusqlite::Connection::open(database_in(dir.path())).unwrap();
     let entries = repository::transactions(&c).unwrap();
     assert_eq!(assets::snapshot(&entries, today().0).net, 75000);
@@ -139,7 +139,7 @@ fn accounts_balances_rename_and_net_worth_survive_restart() -> Result<(), String
         None,
     );
     app.press_ready("label:Assets")?;
-    app.wait_for("text:CNY 750.00")?;
+    app.wait_for("label:CNY 750.00")?;
     open_account(&mut app, "Card")?;
     // Reconfirming the same actual debt adds an observation, not fake spending.
     verify(&mut app, "250.00", true)?;
@@ -170,7 +170,6 @@ fn deactivated_account_keeps_its_balance_and_can_be_reactivated_from_list_footer
         None,
     );
     app.press_ready("label:Assets")?;
-    app.scroll("id:pane-assets", Points(600.0))?;
     action(&mut app, "tool-archived-accounts")?;
     app.wait_for("text:已停用账户")?;
     open_account(&mut app, "Reserve")?;
@@ -184,7 +183,7 @@ fn deactivated_account_keeps_its_balance_and_can_be_reactivated_from_list_footer
     app.press_ready("label:Back")?;
     app.wait_for_gone("id:extension-action-tool-archived-accounts", GONE)?;
     app.wait_for("Reserve")?;
-    app.wait_for("text:CNY 135.50")?;
+    app.wait_for("label:CNY 135.50")?;
     Ok(())
 }
 
@@ -204,7 +203,7 @@ fn new_account_keeps_its_opening_action_until_a_balance_is_recorded() -> Result<
     create(&mut app, "Wallet", false)?;
     app.wait_for("text:未设置起始余额")?;
     verify(&mut app, "0.00", false)?;
-    app.wait_for("text:CNY 0.00")?;
+    app.wait_for("label:CNY 0.00")?;
     app.wait_for("text:核对余额")?;
     let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
     assert_eq!(repository::balance_checks(&db).unwrap().len(), 1);
@@ -215,7 +214,6 @@ fn new_account_keeps_its_opening_action_until_a_balance_is_recorded() -> Result<
     app.wait_for_gone("task-sheet", GONE)?;
     app.press_ready("label:Back")?;
     app.wait_for_gone("text:Wallet", GONE)?;
-    app.scroll("id:pane-assets", Points(600.0))?;
     action(&mut app, "tool-archived-accounts")?;
     app.wait_for("text:已停用账户")?;
     app.wait_for("Wallet")?;
@@ -297,7 +295,7 @@ fn balance_entry_revocation_and_undo_keep_the_check_and_journal_together() -> Re
             .contains(&Account::parse("资产:Cash").unwrap())
     );
     app.press_ready("Undo")?;
-    app.wait_for("text:CNY 500.00")?;
+    app.wait_for("label:CNY 500.00")?;
     assert_eq!(repository::transactions(&db).unwrap(), entries);
     assert_eq!(repository::balance_checks(&db).unwrap(), checks);
     Ok(())
@@ -470,7 +468,7 @@ fn extension_allocation_handles_types_currencies_and_exclusions() -> Result<(), 
         None,
     );
     app.press_ready("label:Assets")?;
-    app.wait_for("text:100.0% · CNY 3,000.00")?;
+    app.wait_for("label:/.*100[.]0% · CNY 3,000[.]00/")?;
     drop(app);
 
     // Add a CNY holding (¥7,000.00), a USD wallet ($1,000 @ 7.0 = ¥7,000.00? Use $1,000? Let's make exact clean numbers:
@@ -566,19 +564,19 @@ fn extension_allocation_handles_types_currencies_and_exclusions() -> Result<(), 
         None,
     );
     app.press_ready("label:Assets")?;
-    app.wait_for("text:40.0% · CNY 4,000.00")?;
+    app.wait_for("label:/.*40[.]0% · CNY 4,000[.]00/")?;
     action(&mut app, "overview-allocation-currency")?;
-    app.wait_for("text:60.0% · CNY 6,000.00")?;
+    app.wait_for("label:/.*60[.]0% · CNY 6,000[.]00/")?;
     action(&mut app, "overview-allocation-type")?;
     action(&mut app, "open-allocation")?;
-    app.wait_for("text:CNY 10,000.00")?;
+    app.wait_for("label:CNY 10,000.00")?;
     app.wait_for("text:缺少 HKD 汇率，相关资产未计入分布。")?;
     app.wait_for("text:负债另计 CNY 1,500.00")?;
-    app.wait_for("text:40.0% · CNY 4,000.00")?;
+    app.wait_for("label:/.*40[.]0% · CNY 4,000[.]00/")?;
     action(&mut app, "allocation-slice-0")?;
     app.wait_for("IBKR")?;
     action(&mut app, "allocation-currency")?;
-    app.wait_for("text:60.0% · CNY 6,000.00")?;
+    app.wait_for("label:/.*60[.]0% · CNY 6,000[.]00/")?;
     action(&mut app, "allocation-slice-0")?;
     app.wait_for("CSI 300 ETF")?;
     action(&mut app, "allocation-holding-1")?;

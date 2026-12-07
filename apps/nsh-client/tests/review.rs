@@ -12,7 +12,8 @@ fn action(app: &mut Headless, id: &str) -> Result<(), String> {
 fn current_week(app: &mut Headless) -> Result<(), String> {
     app.press_ready("label:Review")?;
     ready(app, "label:期间: 本周")?;
-    app.wait_for("text:/^本周 · .*进行中$/")
+    common::review::selected(app, "week-0")?;
+    app.wait_for("id:extension-action-period-week-0 >> text:/^进行中 · /")
 }
 fn open_note(app: &mut Headless) -> Result<(), String> {
     current_week(app)?;

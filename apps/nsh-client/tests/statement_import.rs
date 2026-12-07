@@ -26,8 +26,7 @@ fn text() -> String {
 }
 fn enter(app: &mut Headless) -> Result<(), String> {
     app.press_ready("label:Records")?;
-    app.wait_for("id:extension-action-statement-import")?;
-    app.press_ready("id:extension-action-statement-import")?;
+    app.press_records_utility("statement-import")?;
     Ok(())
 }
 #[test]
@@ -83,8 +82,7 @@ fn picker_review_resumes_and_confirmation_remembers_mapping_only_once() -> Resul
     );
     app.press_ready("Done")?;
     pick(&mut app, "alipay.csv", &text());
-    app.wait_for("id:extension-action-statement-import")?;
-    app.press_ready("id:extension-action-statement-import")?;
+    app.press_records_utility("statement-import")?;
     app.wait_for("Choose statement file")?;
     app.press_ready("Choose statement file")?;
     app.wait_for("text:/Already imported/")?;

@@ -641,7 +641,16 @@ mod tests {
             ids(plan(&catalog.entries, "caffeine", &installed, true).unwrap()),
             ["events", "caffeine"]
         );
-        let mut installed = BTreeMap::from([("events".into(), "2.0.0".into())]);
+        let version = |id: &str| {
+            catalog
+                .entries
+                .iter()
+                .find(|entry| entry.id == id)
+                .unwrap()
+                .version
+                .clone()
+        };
+        let mut installed = BTreeMap::from([("events".into(), version("events"))]);
         assert_eq!(
             ids(plan(&catalog.entries, "caffeine", &installed, true).unwrap()),
             ["caffeine"]
@@ -651,7 +660,7 @@ mod tests {
             ids(plan(&catalog.entries, "caffeine", &installed, true).unwrap()),
             ["caffeine"]
         );
-        installed.insert("caffeine".into(), "2.0.0".into());
+        installed.insert("caffeine".into(), version("caffeine"));
         assert!(plan(&catalog.entries, "caffeine", &installed, true).is_err());
         installed.insert("caffeine".into(), "3.0.0".into());
         assert!(plan(&catalog.entries, "caffeine", &installed, true).is_err());

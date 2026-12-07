@@ -201,7 +201,7 @@ checks the manifest, grants and native domain context.
 
 A local `.nwx` file is compact UTF-8 JSON with required fields
 `{format:2, manifest, script, contracts:[]}`. The format is independent of
-host API `"2"` and the extension's version. The manifest declares identity,
+host API `"3"` and the extension's version. The manifest declares identity,
 contribution slots, permissions, routes, record kinds, draft kinds and named
 handler capabilities. A metadata-only package can declare record kinds with
 an empty script. The cap is 256 KiB per package and 128 KiB of compiled module.
@@ -226,13 +226,21 @@ installer freshness. Built-ins use those same generated packages. Rust builds
 do not require TypeScript tooling. Modules share the app's NSH runtime, not a
 second isolated interpreter.
 
-### Extension-first page and interaction contract (API 2)
+### Extension-first page and interaction contract (API 3)
 
 The shell retains Today, Records, Assets, Review, Settings, the conversation
 and recovery. A bundled or installed package declares `page_tab` for one of
 those four tabs together with `extension-page`. The four first-party tab packages are bundled defaults. Selecting an alternative
 is a device-local preference changed in extension management. `Page` receives
 `extension`, `scope` (`tab`, `page` or declared `feature`), `granted` and `active`.
+Tab providers own the header, controls, insets and content layout. The host
+owns the viewport, dock, Back and system recovery. `Design` exports native
+palette and typography; `DesignSurface` and `DesignGlyph` render the same
+native material and icon roles used by Rust surfaces. The optional shared
+TSX components compose those primitives. `RecordPhoto` resolves a saved meal
+inside the host for an active authorized record scope; no image path or bytes
+are returned to the module.
+
 The host validates scope against the manifest. An unavailable alternative
 resolves the built-in provider; an unavailable built-in shows native recovery.
 A hidden or covered page cannot authorize a new native command, but retains

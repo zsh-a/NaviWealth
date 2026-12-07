@@ -282,7 +282,7 @@ fn ordinary_backup_rejects_obsolete_package_bodies_until_replaced() -> Result<()
     let dir = tempfile::tempdir().unwrap();
     let (mut app, storage) = start_backup(dir.path(), kept(PASSPHRASE));
     let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
-    let package = json!({"format":2,"manifest":{"id":"export-gate","name":"Backup gate","version":"1","api":"2","slots":["today-cards"]},"script":"export function Contribution(){return null;}","contracts":[]});
+    let package = json!({"format":2,"manifest":{"id":"export-gate","name":"Backup gate","version":"1","api":"3","slots":["today-cards"]},"script":"export function Contribution(){return null;}","contracts":[]});
     let mut obsolete = package.clone();
     obsolete.as_object_mut().unwrap().remove("format");
     db.execute(

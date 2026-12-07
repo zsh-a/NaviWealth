@@ -158,8 +158,7 @@ fn import_activity_is_emitted_after_commit_and_undo_or_restart_never_replays() -
             )]
         });
         app.press_ready("label:Records")?;
-        app.wait_for("id:extension-action-statement-import")?;
-        app.press_ready("id:extension-action-statement-import")?;
+        app.press_records_utility("statement-import")?;
         app.wait_for("Choose statement file")?;
         app.press_ready("Choose statement file")?;
         app.wait_for("text:/^activity.csv · /")?;

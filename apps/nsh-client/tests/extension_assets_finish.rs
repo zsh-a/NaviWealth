@@ -10,10 +10,7 @@ use navi_finance::{
     journal::{self, Entry, Source},
     repository,
 };
-use nsh_core::{
-    geometry::Points,
-    platform::{Locale, LocaleSettings},
-};
+use nsh_core::platform::{Locale, LocaleSettings};
 
 fn start_fixed(
     dir: &Path,
@@ -37,7 +34,7 @@ fn ready(app: &mut Headless, selector: &str) -> Result<(), String> {
     app.press_ready(selector)
 }
 fn action(app: &mut Headless, id: &str) -> Result<(), String> {
-    ready(app, &format!("id:extension-action-{id}"))
+    common::tab::press(app, "pane-assets", &format!("id:extension-action-{id}"))
 }
 fn entry(id: &str, day: jiff::civil::Date) -> Entry {
     Entry {
@@ -96,20 +93,20 @@ fn estimated_history_exact_review_comparison_all_dates() -> Result<(), String> {
     .unwrap();
     let (mut app, _) = start_fixed(dir.path(), Vec::new());
     app.press_ready("label:Assets")?;
-    app.wait_for("text:CNY 840.00")?;
+    app.wait_for("label:CNY 840.00")?;
     app.wait_for("id:extension-sparkline")?;
     action(&mut app, "hero-week")?;
     app.wait_for("text:较 2026-11-29：CNY +40.00")?;
     app.wait_for("id:extension-sparkline")?;
-    app.wait_for("text:CNY 840.00")?;
+    app.wait_for("label:CNY 840.00")?;
     action(&mut app, "tool-asset-history")?;
     app.wait_for("text:资产估算历史")?;
     app.press_ready("label:Back")?;
     app.press_ready("label:Review")?;
     ready(&mut app, "label:期间: 本周")?;
-    app.wait_for("text:本周 · 2026-11-30 — 2026-12-05 · 进行中")?;
-    app.scroll("id:extension-action-open-finance", Points(300.0))?;
-    action(&mut app, "open-finance")?;
+    common::review::selected(&mut app, "week-0")?;
+    app.wait_for("id:extension-action-period-week-0 >> text:进行中 · 11/30—12/5")?;
+    common::review::press(&mut app, "id:extension-action-open-finance")?;
     action(&mut app, "open-trend")?;
     app.wait_for("text:资产估算历史")?;
     app.wait_for("text:2026-11-29 — 2026-12-05")?;

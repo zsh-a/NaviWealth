@@ -1,16 +1,24 @@
-import { signal, View } from "nsh";
-import { Contribution } from "../../native-sdk/contributions";
-import { amount, kindNames, recordValue } from "../../native-sdk/format";
+import { fontScale, locale, signal, View } from "nsh";
+import { Button } from "nsh/base";
+import { Contribution, TodaySuggestions } from "../../native-sdk/contributions";
+import { amount, civilDate, kindNames, recordValue } from "../../native-sdk/format";
 import { command, type NativePageProps, useQuery } from "../../native-sdk/runtime";
 import {
   Action,
   ActionRow,
+  DesignIcon,
+  DesignText,
   Figure,
+  Hairline,
+  IconAction,
+  Metric,
   Note,
   palette,
   ResourceState,
   Row,
+  Screen,
   Section,
+  Surface,
 } from "../../native-sdk/ui";
 
 const ID = "today-overview";
@@ -111,68 +119,142 @@ function Garmin(props: { summary: Summary; action: (target: NaviExtension.TodayA
 }
 
 function Glance(props: { summary: Summary; action: (target: NaviExtension.TodayAction) => void }) {
+  const p = palette();
   return () => {
-    const p = palette();
     const s = props.summary;
-    const nutrition = s.nutrition;
+    const n = s.nutrition;
     const goal = s.goal_kcal;
+    const spend = s.spending[0];
+    const exact = spend ? amount(spend.minor, spend.currency) : null;
+    const digits = spend && exact ? exact.slice(spend.currency.length + 1) : null;
+    const value =
+      digits && spend
+        ? `${spend.currency === "CNY" ? "¥" : `${spend.currency} `}${digits.slice(0, -3)}`
+        : "—";
+    const small = fontScale() <= 1.2;
     return (
-      <Section>
-        <Row>
-          <Figure
-            label="今日摄入"
-            value={nutrition ? measure(nutrition.kcal, "kcal") : "—"}
-            large
-            caption={nutrition ? `${nutrition.meals} 餐饮食记录` : "尚未记录饮食"}
-          />
+      <View style={{ gap: 10 }}>
+        <View style={{ flexDirection: small ? "row" : "column", gap: 16, alignItems: "stretch" }}>
+          <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
+            {n ? (
+              <>
+                <Metric
+                  label="今日摄入"
+                  value={String(Math.round(n.kcal))}
+                  unit="kcal"
+                  scale="display"
+                  accessibilityLabel={`${Math.round(n.kcal)} kcal`}
+                />
+                <Note>{`${n.meals} 餐饮食记录`}</Note>
+              </>
+            ) : (
+              <>
+                <DesignText variant="caption" tone="muted">
+                  今日摄入
+                </DesignText>
+                <DesignText variant="headline" tone="muted">
+                  尚未记录饮食
+                </DesignText>
+              </>
+            )}
+          </View>
           {(s.ledger_present || s.spending.length > 0) && (
-            <View style={{ flex: 1, gap: 4 }}>
-              <Figure
+            <Button
+              testID="extension-action-spending"
+              accessibilityLabel="查看今日支出记录"
+              onPress={() => props.action("spending")}
+              activeStyle={{ opacity: 0.65 }}
+              style={{
+                flex: 0.9,
+                minWidth: 0,
+                paddingLeft: small ? 15 : 0,
+                borderLeftWidth: small ? 0.5 : 0,
+                borderColor: p().line,
+                justifyContent: "center",
+                gap: 4,
+              }}
+            >
+              <Metric
                 label="今日支出"
-                value={s.spending[0] ? amount(s.spending[0].minor, s.spending[0].currency) : "—"}
+                value={value}
+                fraction={digits?.slice(-3)}
+                scale="lead"
+                accessibilityLabel={exact ?? undefined}
               />
               {s.spending.slice(1).map((item) => (
-                <Figure label={item.currency} value={amount(item.minor, item.currency)} />
+                <Metric value={amount(item.minor, item.currency)} scale="compact" />
               ))}
-              <Action label="查看今日支出记录" id="spending" run={() => props.action("spending")} />
-            </View>
+            </Button>
           )}
-        </Row>
-        {nutrition && goal !== null && goal > 0 && (
-          <>
+        </View>
+        {n && goal !== null && goal > 0 && (
+          <View
+            accessibilityLabel="热量目标进度"
+            style={{ height: 4, borderRadius: 2, backgroundColor: p().track, overflow: "hidden" }}
+          >
             <View
-              accessibilityLabel="热量目标进度"
-              style={{ height: 6, borderRadius: 6, backgroundColor: p().well, overflow: "hidden" }}
-            >
-              <View
-                style={{
-                  height: 6,
-                  width: `${Math.min(100, (nutrition.kcal / goal) * 100)}%`,
-                  backgroundColor: nutrition.kcal > goal ? p().caution : p().positive,
-                  borderRadius: 6,
-                }}
-              />
-            </View>
-            <Note>
-              {nutrition.kcal > goal
-                ? `超出目标 ${measure(nutrition.kcal - goal, "kcal")}`
-                : `距目标 ${measure(goal - nutrition.kcal, "kcal")}`}
-            </Note>
-          </>
+              style={{
+                height: 4,
+                width: `${Math.min(100, (n.kcal / goal) * 100)}%`,
+                backgroundColor: n.kcal > goal ? p().caution : p().ink,
+                borderRadius: 2,
+              }}
+            />
+          </View>
         )}
-        <Action
-          id="calorie-goal"
-          label={goal === null ? "设置每日热量目标" : `每日目标 ${measure(goal, "kcal")} · 修改`}
-          run={() => props.action("calorie-goal")}
-        />
-        {nutrition && (
-          <Row>
-            <Figure label="蛋白质" value={measure(nutrition.protein_g, "g", 1)} />
-            <Figure label="碳水" value={measure(nutrition.carbs_g, "g", 1)} />
-            <Figure label="脂肪" value={measure(nutrition.fat_g, "g", 1)} />
-          </Row>
+        <View
+          style={{
+            flexDirection: small ? "row" : "column",
+            justifyContent: "space-between",
+            alignItems: small ? "center" : "stretch",
+            gap: 4,
+          }}
+        >
+          <Button
+            testID="extension-action-calorie-goal"
+            accessibilityLabel={
+              goal === null ? "设置每日热量目标" : `每日目标 ${measure(goal, "kcal")} · 修改`
+            }
+            onPress={() => props.action("calorie-goal")}
+            style={{ minHeight: 42, flexDirection: "row", alignItems: "center", gap: 5 }}
+            activeStyle={{ opacity: 0.65 }}
+          >
+            <DesignText variant="subhead" tone="muted">
+              {goal === null ? "设置每日热量目标" : `每日目标 ${measure(goal, "kcal")}`}
+            </DesignText>
+            <DesignIcon icon="pencil" size={13} tone="muted" />
+          </Button>
+          {n && goal !== null && goal > 0 && (
+            <DesignText variant="caption" tone={n.kcal > goal ? "caution" : "muted"}>
+              {n.kcal > goal
+                ? `超出目标 ${measure(n.kcal - goal, "kcal")}`
+                : `距目标 ${measure(goal - n.kcal, "kcal")}`}
+            </DesignText>
+          )}
+        </View>
+        {n && (
+          <View
+            style={{
+              flexDirection: small ? "row" : "column",
+              justifyContent: "space-between",
+              gap: 8,
+            }}
+          >
+            {[
+              ["蛋白质", n.protein_g],
+              ["碳水", n.carbs_g],
+              ["脂肪", n.fat_g],
+            ].map(([label, v]) => (
+              <View style={{ flexDirection: "row", alignItems: "baseline", gap: 5 }}>
+                <DesignText variant="caption" tone="muted">
+                  {label}
+                </DesignText>
+                <DesignText variant="callout">{measure(Number(v), "g", 1)}</DesignText>
+              </View>
+            ))}
+          </View>
         )}
-      </Section>
+      </View>
     );
   };
 }
@@ -180,43 +262,99 @@ function Glance(props: { summary: Summary; action: (target: NaviExtension.TodayA
 function Body(props: { summary: Summary; action: (target: NaviExtension.TodayAction) => void }) {
   return () => {
     const b = props.summary.body;
+    const g = props.summary.garmin;
+    const day = g.summary;
+    const figures: { label: string; value: string; unit?: string }[] = [];
+    if (b) {
+      figures.push({ label: "体重", value: b.kg.toFixed(1), unit: "kg" });
+    }
+    if (day?.sleep_seconds !== undefined) {
+      const minutes = Math.round(day.sleep_seconds / 60);
+      figures.push({ label: "昨夜睡眠", value: `${Math.floor(minutes / 60)}时${minutes % 60}分` });
+    }
+    if (day?.body_battery_high !== undefined) {
+      figures.push({ label: "身体电量", value: String(day.body_battery_high) });
+    }
+    if (day?.burned_kcal !== undefined) {
+      figures.push({ label: "总消耗", value: String(Math.round(day.burned_kcal)), unit: "kcal" });
+    }
+    if (figures.length < 4 && b?.body_fat_percent != null) {
+      figures.push({ label: "体脂率", value: `${b.body_fat_percent.toFixed(1)}%` });
+    }
+    if (figures.length < 4 && b?.bmi != null) {
+      figures.push({ label: "BMI", value: b.bmi.toFixed(1) });
+    }
     return (
-      <Section title="身体">
-        {b ? (
-          <>
-            <Row>
-              <Figure
-                label="体重"
-                value={measure(b.kg, "kg", 1)}
-                caption={
-                  b.weekly_change_kg === null
-                    ? undefined
-                    : (b.weekly_change_kg > 0 ? "+" : "") + measure(b.weekly_change_kg, "kg", 1)
-                }
-              />
-              <Figure
-                label="体脂率"
-                value={b.body_fat_percent === null ? "—" : `${b.body_fat_percent.toFixed(1)}%`}
-              />
-              <Figure label="BMI" value={b.bmi === null ? "—" : b.bmi.toFixed(1)} />
-            </Row>
-            <ActionRow
-              label="查看身体指标"
-              subtitle={`最近体重 · ${b.day}`}
-              id="body"
-              run={() => props.action("body")}
-            />
-          </>
-        ) : (
-          <Note>尚未记录体重。</Note>
+      <View style={{ gap: 8 }}>
+        <Hairline />
+        {!b && <Note>尚未记录体重。</Note>}
+        {figures.length > 0 && (
+          <View
+            style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, alignItems: "flex-start" }}
+          >
+            {figures.map((item) => (
+              <View
+                style={{
+                  flexBasis:
+                    fontScale() <= 1.2 ? `${Math.floor(100 / figures.length) - 3}%` : "45%",
+                  flexGrow: 1,
+                  minWidth: 0,
+                }}
+              >
+                <Metric {...item} scale={figures.length >= 4 ? "compact" : "tile"} />
+              </View>
+            ))}
+          </View>
         )}
+        {b && (
+          <Button
+            testID="extension-action-body"
+            accessibilityLabel="查看身体指标"
+            onPress={() => props.action("body")}
+            style={{ minHeight: 36, flexDirection: "row", alignItems: "center", gap: 6 }}
+            activeStyle={{ opacity: 0.65 }}
+          >
+            <DesignText variant="caption" tone="muted">{`最近体重 · ${b.day}`}</DesignText>
+            {b.weekly_change_kg !== null && (
+              <DesignText variant="caption" tone="muted">
+                {measure(b.weekly_change_kg, "kg", 1)}
+              </DesignText>
+            )}
+            <View style={{ flex: 1 }} />
+            <DesignIcon icon="chevron" size={14} tone="muted" />
+          </Button>
+        )}
+        {b &&
+          (!figures.some((figure) => figure.label === "体脂率") ||
+            !figures.some((figure) => figure.label === "BMI")) && (
+            <Row>
+              {b.body_fat_percent !== null &&
+                !figures.some((figure) => figure.label === "体脂率") && (
+                  <Note>{`体脂率 ${b.body_fat_percent.toFixed(1)}%`}</Note>
+                )}
+              {b.bmi !== null && !figures.some((figure) => figure.label === "BMI") && (
+                <Note>{`BMI ${b.bmi.toFixed(1)}`}</Note>
+              )}
+            </Row>
+          )}
         <Row>
-          <Action label="记录体重" id="log-weight" run={() => props.action("log-weight")} />
+          <Action
+            label="记录体重"
+            id="log-weight"
+            variant="glass"
+            leading={<DesignIcon icon="scale" size={16} tone="muted" />}
+            run={() => props.action("log-weight")}
+          />
           {props.summary.scale_available && (
-            <Action label="打开体脂秤" id="scale" run={() => props.action("scale")} />
+            <Action
+              label="打开体脂秤"
+              id="scale"
+              variant="glass"
+              run={() => props.action("scale")}
+            />
           )}
         </Row>
-      </Section>
+      </View>
     );
   };
 }
@@ -259,8 +397,8 @@ export function Page(props: NativePageProps) {
     void command(ID, props.scope, intent).catch((e: unknown) => error.set(String(e)));
   }
   const action = (target: NaviExtension.TodayAction) => run({ type: "today-action", target });
-  return (
-    <View testID="native-today-overview" style={{ gap: 20 }}>
+  const content = () => (
+    <View testID="native-today-overview" style={{ gap: 16 }}>
       <ResourceState resource={data} />
       {error() && <Note error>{error()}</Note>}
       {() => {
@@ -270,17 +408,20 @@ export function Page(props: NativePageProps) {
         }
         return (
           <>
-            <Note>{s.day}</Note>
+            <DesignText variant="subhead" tone="muted" accessibilityLabel={s.day}>
+              {civilDate(s.day, locale(), true)}
+            </DesignText>
             {s.pending_count > 0 && (
-              <Section glass>
+              <Surface padding={12} gap={2}>
                 <ActionRow
                   label={`${s.pending_count} 条待确认`}
                   subtitle="确认后才写入"
+                  leading={<DesignIcon icon="photo" size={19} tone="muted" />}
                   id="records"
                   run={() => action("records")}
                 />
                 <Note>{s.pending_names.join("、")}</Note>
-              </Section>
+              </Surface>
             )}
             {s.first_use && (
               <Section glass title="从第一条记录开始">
@@ -289,19 +430,26 @@ export function Page(props: NativePageProps) {
               </Section>
             )}
             {s.review_ready && !s.first_use && (
-              <Section glass>
+              <Surface padding={12} gap={0}>
                 <ActionRow
                   label="上周回顾已就绪"
+                  leading={<DesignIcon icon="sparkle" size={18} tone="accent" />}
                   subtitle="查看上周记录的变化与解读。"
                   id="review"
                   run={() => action("review")}
                 />
-              </Section>
+              </Surface>
             )}
+            <TodaySuggestions extension={ID} scope={props.scope} />
             <Glance summary={s} action={action} />
             <Body summary={s} action={action} />
+            <Contribution
+              kind="today"
+              extension={ID}
+              scope={props.scope}
+              nativePlacement="quick-log"
+            />
             <Garmin summary={s} action={action} />
-            <Contribution kind="today" extension={ID} scope={props.scope} />
             {!s.first_use && (
               <Action label="新增记录" id="new-entry" run={() => action("new-entry")} />
             )}
@@ -375,5 +523,23 @@ export function Page(props: NativePageProps) {
         );
       }}
     </View>
+  );
+  return props.scope.type === "tab" ? (
+    <Screen
+      title="今日"
+      notices="today"
+      actions={
+        <IconAction
+          icon="settings"
+          label={locale().startsWith("zh") ? "设置" : "Settings"}
+          id="settings"
+          run={() => action("settings")}
+        />
+      }
+    >
+      {content()}
+    </Screen>
+  ) : (
+    content()
   );
 }

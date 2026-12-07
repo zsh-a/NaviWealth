@@ -21,6 +21,7 @@ pub use serde_json::{Value, json};
 
 pub mod provider;
 pub mod review;
+pub mod tab;
 
 pub const MESSAGES: &str = "POST https://api.anthropic.com/v1/messages";
 pub const GONE: Duration = Duration::from_secs(5);
@@ -56,6 +57,7 @@ pub trait FlowActions {
     fn type_ready(&mut self, selector: &str, value: &str) -> Result<(), String>;
     fn clear_ready(&mut self, selector: &str) -> Result<(), String>;
     fn open_extension_manager(&mut self) -> Result<(), String>;
+    fn press_records_utility(&mut self, id: &str) -> Result<(), String>;
 }
 
 impl FlowActions for Headless {
@@ -87,10 +89,23 @@ impl FlowActions for Headless {
     }
 
     fn open_extension_manager(&mut self) -> Result<(), String> {
+        if !self.shows("label:Settings") {
+            self.press_ready("label:Today")?;
+        }
         self.press_ready("label:Settings")?;
         self.wait_for("text:Connections")?;
         self.scroll("text:Connections", nsh_core::geometry::Points(500.0))?;
         self.press_ready("text:Extensions")
+    }
+
+    /// Open Records' compact tools menu and use its actual visible action.
+    fn press_records_utility(&mut self, id: &str) -> Result<(), String> {
+        self.wait_for("id:extension-action-record-tools")?;
+        if !self.screen().matches("id:extension-record-tools-panel")? {
+            self.press_ready("id:extension-action-record-tools")?;
+            self.wait_for("id:extension-record-tools-panel")?;
+        }
+        self.press_ready(&format!("id:extension-action-{id}"))
     }
 }
 

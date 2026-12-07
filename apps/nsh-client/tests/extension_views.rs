@@ -21,7 +21,7 @@ fn pick_bytes(app: &mut Headless, bytes: Vec<u8>) -> Result<(), String> {
 }
 
 fn child(id: &str, name: &str, slot: &str) -> Value {
-    json!({"format":2,"manifest":{"id":id,"name":name,"version":"1","api":"2","slots":[slot,"extension-page"]},
+    json!({"format":2,"manifest":{"id":id,"name":name,"version":"1","api":"3","slots":[slot,"extension-page"]},
         "script":r#"import { element, text, append, insert, component } from "nsh:rt";
 import { signal } from "nsh";
 import { Button } from "nsh/base";
@@ -153,7 +153,7 @@ fn retired_handler_package_is_not_installable() -> Result<(), String> {
     let dir = tempfile::tempdir().unwrap();
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
     open_extensions(&mut app)?;
-    let package = json!({"format":1,"manifest":{"id":"obsolete-handler","name":"Obsolete handler","version":"1","api":"2","slots":["today-cards"]},"script":"function handle(){return {}}","contracts":[]});
+    let package = json!({"format":1,"manifest":{"id":"obsolete-handler","name":"Obsolete handler","version":"1","api":"3","slots":["today-cards"]},"script":"function handle(){return {}}","contracts":[]});
     pick_bytes(&mut app, package.to_string().into_bytes())?;
     app.wait_for("text:/unsupported NWX format/")?;
     assert!(!app.shows("Install and enable"));

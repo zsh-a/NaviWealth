@@ -1974,7 +1974,7 @@ mod tests {
     #[test]
     fn portfolio_quote_retry_and_missing_rate_require_accepted_current_action_and_grant() {
         let manifest = Manifest::parse(
-            r#"{"id":"portfolio","name":"Portfolio","version":"1","api":"2","slots":["extension-page"],"page_tab":"assets","permissions":["read-portfolio"]}"#,
+            r#"{"id":"portfolio","name":"Portfolio","version":"1","api":"3","slots":["extension-page"],"page_tab":"assets","permissions":["read-portfolio"]}"#,
         )
         .unwrap();
         let action = Interaction::Action {
@@ -2042,7 +2042,7 @@ mod tests {
 
     fn manifest() -> Manifest {
         Manifest::parse(
-            r#"{"id":"test","name":"Test","version":"1","api":"2","slots":["extension-page","review-sections","record-details"],"inputs":{"transactions_days":10},"permissions":["read-finance","propose-records"],"draft_kinds":["budget"]}"#,
+            r#"{"id":"test","name":"Test","version":"1","api":"3","slots":["extension-page","review-sections","record-details"],"inputs":{"transactions_days":10},"permissions":["read-finance","propose-records"],"draft_kinds":["budget"]}"#,
         ).unwrap()
     }
 

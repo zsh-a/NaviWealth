@@ -82,6 +82,20 @@ pub fn page_header<E: Styled>(element: E) -> E {
         .border_color(color::GLASS_RIM)
 }
 
+/// Sticky timeline date: a reading plane with no elevation.
+pub fn date_band<E: Styled>(element: E) -> E {
+    element
+        .bg(AdaptiveColor::TRANSPARENT)
+        .bg_linear_to_b()
+        .gradient_from(color::TIMELINE_TOP)
+        .gradient_to(color::TIMELINE_BOTTOM)
+        .gradient_to_position(percentage(0.46))
+        .backdrop_blur(px(material::GLASS_BLUR))
+        .backdrop_saturate(2.0)
+        .border_b(px(0.5))
+        .border_color(color::LINE)
+}
+
 /// The bottom feather fades the real blurred backdrop into the light field.
 pub fn dock_feather<E: Styled>(element: E) -> E {
     element

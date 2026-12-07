@@ -7,7 +7,7 @@ import {
   setPreference,
   useExtensionData,
 } from "../../native-sdk/runtime";
-import { Action, Note, palette, Section } from "../../native-sdk/ui";
+import { Action, Note, palette, Section, textStyle } from "../../native-sdk/ui";
 import { configuration, type Estimate, readEstimate, SETTINGS, type SettingKey } from "./estimate";
 
 function EstimateCard(props: { result: Estimate | { error: string } }) {
@@ -23,13 +23,15 @@ function EstimateCard(props: { result: Estimate | { error: string } }) {
         const over = mg > limitMg;
         return (
           <>
-            <Text style={{ fontSize: 24, color: p().ink, fontVariant: ["tabular-nums"] }}>
+            <Text style={{ ...textStyle("figure"), color: p().ink, fontVariant: ["tabular-nums"] }}>
               {mg} mg
             </Text>
             <Note>今日记录 {cups} 杯 · 估算</Note>
             <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 8 }}>
               <Note>个人上限（mg）</Note>
-              <Text style={{ color: p().ink, fontSize: 14, fontVariant: ["tabular-nums"] }}>
+              <Text
+                style={{ color: p().ink, ...textStyle("callout"), fontVariant: ["tabular-nums"] }}
+              >
                 {mg} / {limitMg}
               </Text>
             </View>
@@ -64,7 +66,9 @@ function SettingStepper(props: {
   const p = palette();
   return (
     <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 6 }}>
-      <Text style={{ flex: 1, minWidth: 110, fontSize: 16, color: p().ink }}>{props.label}</Text>
+      <Text style={{ flex: 1, minWidth: 110, ...textStyle("headline"), color: p().ink }}>
+        {props.label}
+      </Text>
       <View
         testID={`extension-control-${props.setting}`}
         style={{ flexDirection: "row", alignItems: "center", gap: 4 }}
@@ -75,7 +79,7 @@ function SettingStepper(props: {
           disabled={props.busy || props.value <= SETTINGS[props.setting].min}
           run={() => props.change(props.value - SETTINGS[props.setting].step)}
         />
-        <Text style={{ fontSize: 16, color: p().ink, fontVariant: ["tabular-nums"] }}>
+        <Text style={{ ...textStyle("headline"), color: p().ink, fontVariant: ["tabular-nums"] }}>
           {props.value} mg
         </Text>
         <Action

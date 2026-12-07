@@ -11,6 +11,32 @@ export function amount(minor: string, currency: string): string {
   );
 }
 
+/** Civil-day labels are deterministic on native engines without a complete Intl locale table. */
+export function civilDate(day: string, language = "zh", includeWeekday = false): string {
+  const date = new Date(`${day}T00:00:00Z`);
+  const month = date.getUTCMonth();
+  const weekday = date.getUTCDay();
+  if (language.startsWith("zh")) {
+    return `${month + 1}月${date.getUTCDate()}日${includeWeekday ? `，周${"日一二三四五六"[weekday]}` : ""}`;
+  }
+  const months = [
+    "Jan",
+    "Feb",
+    "Mar",
+    "Apr",
+    "May",
+    "Jun",
+    "Jul",
+    "Aug",
+    "Sep",
+    "Oct",
+    "Nov",
+    "Dec",
+  ];
+  const weekdays = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+  return `${months[month]} ${date.getUTCDate()}${includeWeekday ? `, ${weekdays[weekday]}` : ""}`;
+}
+
 export function shiftDay(day: string, offset: number): string {
   const date = new Date(`${day}T00:00:00Z`);
   date.setUTCDate(date.getUTCDate() + offset);

@@ -47,12 +47,7 @@ fn current_finance(app: &mut Headless) -> Result<(), String> {
     app.press_ready("label:Review")?;
     let selector = "label:期间: 本周";
     app.press_ready(selector)?;
-    app.wait_for("id:extension-action-open-finance")?;
-    app.scroll(
-        "id:extension-action-open-finance",
-        nsh_core::geometry::Points(300.0),
-    )?;
-    action(app, "open-finance")?;
+    common::review::press(app, "id:extension-action-open-finance")?;
     app.wait_for("id:extension-action-open-spending-categories")
 }
 
@@ -331,7 +326,7 @@ fn account_history_keeps_matched_checks_and_original_adjustments_after_backfills
     )?;
     app.press_ready("id:extension-action-debt-0")?;
     app.wait_for("text:账户详情")?;
-    app.wait_for("text:CNY 145.00")?;
+    app.wait_for("label:CNY 145.00")?;
     app.wait_for("text:核对时相符")?;
     app.wait_for("text:实测余额 CNY 100.00")?;
     app.wait_for("text:实测余额 CNY 125.00")?;

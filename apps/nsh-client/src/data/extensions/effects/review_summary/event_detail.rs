@@ -300,7 +300,7 @@ mod tests {
 
     fn reader(details: bool, associations: bool) -> Manifest {
         Manifest::parse(&json!({
-            "id":"event-review","name":"Event review","version":"1","api":"2","slots":["extension-page"],
+            "id":"event-review","name":"Event review","version":"1","api":"3","slots":["extension-page"],
             "permissions":["read-review"],
             "inputs":{"review":{"max_back":12,"sections":["events","health"],"event_details":details,"event_associations":associations}}
         }).to_string()).unwrap()
@@ -332,7 +332,7 @@ mod tests {
             .collect::<Vec<_>>();
         let package = Package::parse(
             &serde_json::to_vec(&json!({"format":2,"manifest":{
-            "id":id,"name":format!("{id} current"),"version":"1","api":"2","slots":["today-cards"],
+            "id":id,"name":format!("{id} current"),"version":"1","api":"3","slots":["today-cards"],
             "permissions":["write-events"],"record_kinds":kinds,"owner_defined_kinds":true
         },"script":"export function Contribution() {}","contracts":[]}))
             .unwrap(),

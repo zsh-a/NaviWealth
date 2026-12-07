@@ -4,7 +4,7 @@
     "id": "foreground-probe",
     "name": "Foreground probe",
     "version": "1",
-    "api": "2",
+    "api": "3",
     "slots": [],
     "permissions": [
       "observe-events"

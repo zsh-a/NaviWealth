@@ -1,6 +1,15 @@
 import { signal, Text, View } from "nsh";
 import { command, type NativePageProps, useDay, useQuery } from "../../native-sdk/runtime";
-import { Action, Note, palette, ResourceState, Row, Section } from "../../native-sdk/ui";
+import {
+  Action,
+  Note,
+  palette,
+  ResourceState,
+  Row,
+  Screen,
+  Section,
+  textStyle,
+} from "../../native-sdk/ui";
 import { shiftDay } from "../../sdk/dates";
 import { minorParts } from "../../sdk/format";
 
@@ -41,7 +50,7 @@ export function Page(props: NativePageProps) {
       records: [{ kind: "budget", day: day(), budget: { monthly: `${amount()}.00` } }],
     }).catch((problem) => error.set(String(problem)));
   }
-  return (
+  const content = (
     <View style={{ gap: 14 }}>
       {canRead() ? (
         <>
@@ -52,7 +61,13 @@ export function Page(props: NativePageProps) {
               return (
                 data && (
                   <>
-                    <Text style={{ color: p().ink, fontSize: 36, fontVariant: ["tabular-nums"] }}>
+                    <Text
+                      style={{
+                        color: p().ink,
+                        ...textStyle("lead"),
+                        fontVariant: ["tabular-nums"],
+                      }}
+                    >
                       {currency(data.total_minor)}
                     </Text>
                     <Note>{`${data.from} — ${data.to}`}</Note>
@@ -126,7 +141,9 @@ export function Page(props: NativePageProps) {
                 disabled={amount() <= 100}
                 run={() => amount.update((v) => v - 100)}
               />
-              <Text style={{ fontSize: 22, color: p().ink, fontVariant: ["tabular-nums"] }}>
+              <Text
+                style={{ ...textStyle("figure"), color: p().ink, fontVariant: ["tabular-nums"] }}
+              >
                 {amount()} 元
               </Text>
               <Action
@@ -146,4 +163,5 @@ export function Page(props: NativePageProps) {
       </Section>
     </View>
   );
+  return props.scope.type === "tab" ? <Screen title="消费与预算">{content}</Screen> : content;
 }

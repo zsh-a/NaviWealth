@@ -154,7 +154,6 @@ fn subscription_reminders_are_owner_dismissed_and_account_sections_use_exact_pos
     assert!(!app.shows("text:Other subscription"));
     app.press_ready("label:Back")?;
     app.wait_for("text:Other card")?;
-    app.scroll("text:Other card", nsh_core::geometry::Points(350.0))?;
     app.press_ready("text:Other card")?;
     app.wait_for("text:预计每月合计 ¥12.00")?;
     assert!(!app.shows("text:Scoped renewal"));
@@ -174,7 +173,7 @@ fn multi_slot_native_reads_preserve_private_storage_and_review_uses_selected_per
     seed_subscriptions(dir.path());
     let reply = json!({"model":"test-model","stop_reason":"tool_use","content":[{"type":"tool_use","id":"scoped-reading","name":"emit_result","input":{"reading":[{"text":"Scoped count: ","fact":null},{"text":null,"fact":"ext:scoped-test.selected"}],"highlights":[],"questions":[]}}]});
     let (mut app, _) = start_in(Some(dir.path()), account(true), Some(network(200, reply)));
-    let package = json!({"format":2,"manifest":{"id":"scoped-test","name":"Scoped test","version":"1","api":"2","slots":["today-cards","today-suggestions","review-sections"],"permissions":["read-finance","publish-facts"],"inputs":{"transactions_days":90}},
+    let package = json!({"format":2,"manifest":{"id":"scoped-test","name":"Scoped test","version":"1","api":"3","slots":["today-cards","today-suggestions","review-sections"],"permissions":["read-finance","publish-facts"],"inputs":{"transactions_days":90}},
         "script":r#"import { element,insert } from "nsh:rt";
 export function Contribution({scope,granted}) {
     const label=element("text");
@@ -227,8 +226,7 @@ export function readFacts(data) {
         json!({"a":7,"b":9})
     );
     app.press_ready("label:Review")?;
-    app.scroll("id:pane-review", nsh_core::geometry::Points(400.0))?;
-    extension_action(&mut app, "open-events")?;
+    common::review::press(&mut app, "id:extension-action-open-events")?;
     app.wait_for("text:/^Scoped period /")?;
     let days = crate::common::today();
     let from = days.plus_days(-i32::from(
@@ -258,8 +256,7 @@ export function readFacts(data) {
     app.press_ready("label:Back")?;
     app.wait_for("label:期间: 本周")?;
     app.press_ready("label:期间: 本周")?;
-    app.scroll("id:pane-review", nsh_core::geometry::Points(400.0))?;
-    extension_action(&mut app, "open-events")?;
+    common::review::press(&mut app, "id:extension-action-open-events")?;
     app.wait_for(&format!("text:Scoped period {from} {days}"))?;
     assert!(!app.shows(&format!("text:Scoped period {prev_from} {prev_to}")));
     app.press_ready("label:Back")?;
@@ -272,8 +269,7 @@ export function readFacts(data) {
         app.press_ready("label:Back")?;
     }
     app.press_ready("label:Review")?;
-    app.scroll("id:pane-review", nsh_core::geometry::Points(400.0))?;
-    extension_action(&mut app, "open-events")?;
+    common::review::press(&mut app, "id:extension-action-open-events")?;
     app.wait(Duration::from_millis(250))?;
     assert!(!app.shows("text:/^Scoped period /"));
     Ok(())
@@ -343,8 +339,7 @@ fn holding_and_money_detail_mounts_read_only_the_exact_granted_object() -> Resul
     app.press_ready("task-sheet >> label:Close")?;
     app.wait_for_gone("task-sheet", GONE)?;
     app.press_ready("label:Assets")?;
-    app.wait_for("Exact ETF")?;
-    app.press_ready("Exact ETF")?;
+    common::tab::press(&mut app, "pane-assets", "Exact ETF")?;
     app.wait_for("text:Position snapshot")?;
     app.wait_for("text:Quantity (millionths): 1234567")?;
     app.press_ready("label:Back")?;
@@ -356,8 +351,7 @@ fn holding_and_money_detail_mounts_read_only_the_exact_granted_object() -> Resul
         app.press_ready("label:Back")?;
     }
     app.press_ready("label:Assets")?;
-    app.wait_for("Exact ETF")?;
-    app.press_ready("Exact ETF")?;
+    common::tab::press(&mut app, "pane-assets", "Exact ETF")?;
     app.wait(Duration::from_millis(250))?;
     assert!(!app.shows("text:Position snapshot"));
     Ok(())
@@ -545,7 +539,7 @@ fn create_with_ai_opens_unsent_composer_and_keeps_the_owners_existing_text() -> 
 fn picked_package_requires_metadata_review_then_owner_preference_persists() -> Result<(), String> {
     let dir = tempfile::tempdir().unwrap();
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
-    let package = json!({"format":2,"manifest":{"id":"local-test","name":"Local example","version":"1.0.0","api":"2","slots":["today-cards","settings"]},
+    let package = json!({"format":2,"manifest":{"id":"local-test","name":"Local example","version":"1.0.0","api":"3","slots":["today-cards","settings"]},
         "script":r#"import { element,append,text,component } from "nsh:rt";
 import { Button } from "nsh/base";
 import { NativePages } from "naviwealth/native";
@@ -646,7 +640,7 @@ fn encrypted_restore_reloads_packages_history_and_grants_against_the_restored_le
     let db = rusqlite::Connection::open(database_in(source.path())).unwrap();
     let body = json!({
         "format":2,
-        "manifest":{"id":"recovered","name":"Recovered package","version":"2.0.0","api":"2","slots":["today-cards"]},
+        "manifest":{"id":"recovered","name":"Recovered package","version":"2.0.0","api":"3","slots":["today-cards"]},
         "script":"import { element,insert } from 'nsh:rt'; import { signal } from 'nsh'; import { NativePages } from 'naviwealth/native'; export function Contribution({extension,scope}){const source=signal(null);NativePages.data(extension,scope).then(memo=>source.set(memo));const label=element('text');insert(label,()=>source() ? 'Recovered counter '+(source()().data?.storage.n??0) : 'Loading');return label;}",
         "contracts":[]
     }).to_string();
@@ -737,7 +731,7 @@ fn imported_record_kind_grants_and_retained_data_keep_their_type() -> Result<(),
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
     let package = json!({
         "format":2,
-        "manifest": {"id":"water","name":"Water logging","version":"1","api":"2","slots":[],"permissions":["write-events","publish-facts"],
+        "manifest": {"id":"water","name":"Water logging","version":"1","api":"3","slots":[],"permissions":["write-events","publish-facts"],
             "record_kinds":[{"id":"glass","name":"Water glass","value":{"type":"quantity","unit":"glasses","step":2},"pinned":true}]},
         "script":"",
         "contracts":[]

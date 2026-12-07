@@ -155,6 +155,8 @@ pub enum RecordSummary {
         slot: String,
         kcal: f64,
         food_count: u32,
+        /// The host can render the kept photo locally; the path and bytes are never projected.
+        has_photo: bool,
         source: RecordOrigin,
     },
     Weight {
@@ -377,6 +379,7 @@ impl RecordSummary {
                     kcal,
                     food_count,
                     source,
+                    ..
                 },
                 RecordType::Meal,
             ) => {
@@ -705,7 +708,7 @@ pub(crate) mod tests {
             "2026-12-06",
             json!("12:00:00"),
             json!({
-                "type":"meal","slot":"lunch","kcal":321.5,"food_count":2,
+                "type":"meal","slot":"lunch","kcal":321.5,"food_count":2,"has_photo":false,
                 "source":{"kind":"recognition","detail":"model","version":null}
             }),
             &["open", "delete"],
@@ -788,7 +791,7 @@ pub(crate) mod tests {
     }
 
     pub(crate) fn maximal_records_manifest() -> crate::Manifest {
-        crate::Manifest::parse(r#"{"id":"record-index","name":"Records","version":"1","api":"2","slots":["extension-page"],"permissions":["read-records"],"inputs":{"records":{"days":3660,"kinds":["transaction","meal","weight","garmin","event"],"day_index":true}}}"#).unwrap()
+        crate::Manifest::parse(r#"{"id":"record-index","name":"Records","version":"1","api":"3","slots":["extension-page"],"permissions":["read-records"],"inputs":{"records":{"days":3660,"kinds":["transaction","meal","weight","garmin","event"],"day_index":true}}}"#).unwrap()
     }
 
     pub(crate) fn large_indexed_records() -> RecordsResult {
@@ -972,7 +975,7 @@ pub(crate) mod tests {
             Command, Effect, Inputs, Interaction, Manifest, PageRequest, Permission, Query,
             QueryKind, Scope, Slot,
         };
-        let manifest=Manifest::parse(r#"{"id":"record-index","name":"Records","version":"1","api":"2","slots":["extension-page"],"permissions":["read-records"],"inputs":{"records":{"days":3660,"kinds":["transaction","meal","weight","garmin","event","draft"],"day_index":true}}}"#).unwrap();
+        let manifest=Manifest::parse(r#"{"id":"record-index","name":"Records","version":"1","api":"3","slots":["extension-page"],"permissions":["read-records"],"inputs":{"records":{"days":3660,"kinds":["transaction","meal","weight","garmin","event","draft"],"day_index":true}}}"#).unwrap();
         let mut ordinary = manifest.clone();
         ordinary.inputs.records.as_mut().unwrap().day_index = false;
         let grants = [Permission::ReadRecords];

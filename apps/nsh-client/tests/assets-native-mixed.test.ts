@@ -46,11 +46,11 @@ test("native TSX Assets period, allocation and retained account navigation", asy
   await app.press("Done");
   await app.waitFor("label:Assets");
   await app.press("label:Assets");
-  await app.waitFor("text:CNY 200.00");
+  await app.waitFor("label:CNY 200.00");
   await app.waitFor("id:extension-sparkline");
   await app.press("id:extension-action-hero-week");
   await app.waitFor("text:较 2026-12-04：CNY +100.00");
-  await app.waitFor("text:CNY 200.00");
+  await app.waitFor("label:CNY 200.00");
   await app.scroll("id:pane-assets", 300);
   await app.press("id:extension-action-overview-allocation-currency");
   await app.press("id:extension-action-open-allocation");
@@ -70,7 +70,7 @@ test("native TSX Assets period, allocation and retained account navigation", asy
   await app.waitFor("id:extension-action-allocation-account-0");
   await app.back();
   await app.waitFor("text:较 2026-12-04：CNY +100.00");
-  await app.waitFor("text:CNY 200.00");
+  await app.waitFor("label:CNY 200.00");
   await app.press("label:Today");
   await app.press("label:Assets");
   await app.waitFor("text:较 2026-12-04：CNY +100.00");

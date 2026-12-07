@@ -106,7 +106,7 @@ fn expense_income_and_transfer_share_one_balanced_persistent_journal() -> Result
     app.wait_for("text:净支出 CNY 31.50")?;
     app.wait_for("text:Tomato pasta")?;
     app.wait_for("text:Employer")?;
-    app.press_ready("text:交易")?;
+    app.press_ready("label:记录类型: 交易")?;
     app.wait_for_gone("text:Tomato pasta", GONE)?;
     app.wait_for("text:Lunch shop")?;
     app.press_ready("text:饮食")?;

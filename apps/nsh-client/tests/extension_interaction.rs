@@ -10,7 +10,7 @@ fn native_controls_are_not_mounted_in_review_and_settings_remain_live() -> Resul
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
     let package = json!({
         "format":2,
-        "manifest":{"id":"fixture-action","name":"Action fixture","version":"1","api":"2","slots":["settings","today-cards"]},
+        "manifest":{"id":"fixture-action","name":"Action fixture","version":"1","api":"3","slots":["settings","today-cards"]},
         "script":r#"import { element, text, append, insert, component } from "nsh:rt";
             import { signal } from "nsh";
             import { Button } from "nsh/base";

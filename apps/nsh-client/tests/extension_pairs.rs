@@ -6,10 +6,10 @@ use common::*;
 use nsh_testing::DialogAnswer;
 
 fn provider() -> Value {
-    json!({"format":2,"manifest":{"id":"provider","name":"Provider package","version":"1","api":"2","slots":["today-cards"],"permissions":["write-events","publish-facts"],"record_kinds":[{"id":"water","name":"Pair water","value":{"type":"occurrence"},"pinned":true},{"id":"private","name":"Pair private","value":{"type":"occurrence"},"pinned":true}]},"script":"export function readFacts(){return [{id:'total',label:'Total',value:7}]} export function Contribution(){return null;}","contracts":[]})
+    json!({"format":2,"manifest":{"id":"provider","name":"Provider package","version":"1","api":"3","slots":["today-cards"],"permissions":["write-events","publish-facts"],"record_kinds":[{"id":"water","name":"Pair water","value":{"type":"occurrence"},"pinned":true},{"id":"private","name":"Pair private","value":{"type":"occurrence"},"pinned":true}]},"script":"export function readFacts(){return [{id:'total',label:'Total',value:7}]} export function Contribution(){return null;}","contracts":[]})
 }
 fn reader(version: &str, days: u16) -> Value {
-    json!({"format":2,"manifest":{"id":"reader","name":"Reader package","version":version,"api":"2","slots":["today-cards"],"dependencies":[{"provider":"provider","facts":["total"],"record_kinds":["water"],"events_days":days}]},"script":r#"import {element,text,append,insert,component,prop,bindProp} from "nsh:rt";
+    json!({"format":2,"manifest":{"id":"reader","name":"Reader package","version":version,"api":"3","slots":["today-cards"],"dependencies":[{"provider":"provider","facts":["total"],"record_kinds":["water"],"events_days":days}]},"script":r#"import {element,text,append,insert,component,prop,bindProp} from "nsh:rt";
 import {signal,effect} from "nsh";
 import {Button} from "nsh/base";
 import {NativePages} from "naviwealth/native";

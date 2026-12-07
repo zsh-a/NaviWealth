@@ -10,7 +10,7 @@ fn navigation_events_are_occurrences_and_restart_only_delivers_the_new_foregroun
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
     let package = json!({
         "format":2,
-        "manifest":{"id":"navigation-observer","name":"Navigation observer","version":"1","api":"2","slots":[],"permissions":["observe-events"],"subscriptions":["app-foreground","page-opened"]},
+        "manifest":{"id":"navigation-observer","name":"Navigation observer","version":"1","api":"3","slots":[],"permissions":["observe-events"],"subscriptions":["app-foreground","page-opened"]},
         "script":"export function onForegroundEvent(event) {const p=event.payload;if(p.type==='app-foreground')return {suggestions:[{key:'foreground',title:'App entered foreground',subtitle:'New occurrence'}]};return {suggestions:[{key:'page',title:'Opened '+p.page,subtitle:'Semantic page only'}]};}",
         "contracts":[]}).to_string().into_bytes();
     app.on_pick(move |_| {

@@ -322,7 +322,7 @@ product packages; their generic contracts are tested using test-only fixtures.
   unavailable core providers open the shell recovery surface. They never add a main tab, alter shell chrome or claim
   another extension's private contribution.
 - **Host API.** Extensions use the versioned, grant-checked API rather than
-  core internals. The platform uses host API 2 and NWX format 2 for native
+  core internals. The platform uses host API 3 and NWX format 2 for native
   pages, scoped contributions and named non-visual handlers. A metadata-only
   package can supply host-owned event kinds without code. Native components
   use reactive scoped observations, typed queries and commands, private JSON

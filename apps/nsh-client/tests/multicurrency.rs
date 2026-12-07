@@ -171,7 +171,7 @@ fn missing_fx_and_stored_provider_rates_are_visible_without_update_controls() ->
     .unwrap();
     let (mut again, _) = start_in(Some(dir.path()), Vec::new(), Some(stub()));
     again.press_ready("label:Assets")?;
-    again.wait_for("text:CNY 7,000.00")?;
+    again.wait_for("label:CNY 7,000.00")?;
     again.wait_for("text:净资产")?;
     assert!(!again.shows("text:可折算资产合计"));
     assert!(!again.shows("id:extension-action-missing-rate-usd"));

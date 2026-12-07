@@ -56,7 +56,7 @@ export function Page(props){
       button("Prepare lunch batch",()=>prepare(false)),button("Invalid batch",()=>prepare(true)),label(error())
     ];});
 }"#;
-    let bytes=json!({"format":2,"manifest":{"id":"batch-proposer","name":"Batch proposer","version":"2.1","api":"2","slots":["extension-page"],"permissions":["propose-records"],"draft_kinds":["money","meal","weight"]},"script":script,"contracts":[]}).to_string();
+    let bytes=json!({"format":2,"manifest":{"id":"batch-proposer","name":"Batch proposer","version":"2.1","api":"3","slots":["extension-page"],"permissions":["propose-records"],"draft_kinds":["money","meal","weight"]},"script":script,"contracts":[]}).to_string();
     install(
         &mut app,
         "batch-proposer",
@@ -166,7 +166,7 @@ export function Page(props){
     insert(root,button("Fail state",()=>advance(true)));
     insert(root,()=>label(error()));return root;
 }"#;
-    let bytes = json!({"format":2,"manifest":{"id":"state-probe","name":"State probe","version":"2.1","api":"2","slots":["extension-page"],"permissions":["read-portfolio"]},"script":script,"contracts":[]}).to_string();
+    let bytes = json!({"format":2,"manifest":{"id":"state-probe","name":"State probe","version":"2.1","api":"3","slots":["extension-page"],"permissions":["read-portfolio"]},"script":script,"contracts":[]}).to_string();
     install(&mut app, "state-probe", "State probe", bytes.as_bytes())?;
     app.press_ready("text:Read current portfolio (account balances and holdings)")?;
     app.press_ready("Open extension page")?;
@@ -367,7 +367,8 @@ fn records_provider_pages_all_native_kinds_and_opens_confirmed_workflows() -> Re
             .any(|text| text.contains("SECRET_UNSENT_DRAFT"))
     );
     app.press_ready("下一页记录")?;
-    app.wait_for("text:第 9–13 / 共 13 条记录")?;
+    app.wait_for("text:第 9–13 条")?;
+    app.wait_for("text:共 13 条记录")?;
     app.wait_for("text:13 条记录")?;
     app.wait_for("text:净支出 CNY 98.72")?;
     app.wait_for("text:净支出 HKD 12.34")?;
@@ -698,12 +699,11 @@ fn records_provider_calendar_focus_body_and_pinned_drafts_use_native_utilities()
     app.press_ready("id:extension-action-toggle-filters")?;
     app.wait_for("id:extension-action-period-30")?;
 
-    app.press_ready("id:extension-action-statement-import")?;
+    app.press_records_utility("statement-import")?;
     app.wait_for("text:Import statement")?;
     app.wait_for("Choose statement file")?;
     app.press_ready("label:Back")?;
-    app.wait_for("id:extension-action-new-entry")?;
-    app.press_ready("id:extension-action-new-entry")?;
+    app.press_records_utility("new-entry")?;
     app.wait_for("label:Message")?;
     assert_eq!(
         db.query_row("SELECT count(*) FROM capture_drafts", [], |r| r

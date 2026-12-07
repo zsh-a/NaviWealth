@@ -1,8 +1,7 @@
 //! The home's floating dock, after prism_ui's `NavigationDock` (FlClash):
 //! one glass bar of the four tabs beside one round glass capture button.
 //!
-//! The chosen tab rests on a soft accent platter, its glyph and label in
-//! the accent. A press lifts the platter into a clear lens that grows and
+//! The chosen tab rests on a clear monochrome platter. A press lifts the platter into a lens that grows and
 //! magnifies the glyph under it; the lens follows the finger across the
 //! tabs, stretching like jelly as it travels, and lifting the finger
 //! chooses the tab under it. Every tab stays an ordinary `Tab` of one
@@ -21,13 +20,15 @@ use crate::{
     ui::{
         Icon, IconBtn, Lift, Type, Typo, Variant, color, icon,
         material::{self, Glass},
-        motion, space,
+        motion,
         theme::{material as material_tokens, shadow},
     },
 };
 
 /// The bar's height.
-pub(super) const BAR: f32 = 62.0;
+pub(super) const BAR: f32 = 56.0;
+const ACTION_SIDE: f32 = 52.0;
+const DOCK_GUTTER: f32 = 16.0;
 /// The bar's padding around the lens.
 const PAD: f32 = 4.0;
 /// A lifted lens grows by this factor: about 8 pt on its 54 pt height.
@@ -191,7 +192,7 @@ pub(super) fn dock() -> impl IntoElement {
         )
         .child(
             view()
-                .px(px(space::GUTTER))
+                .px(px(DOCK_GUTTER))
                 .pb(move || px(safe_area().bottom.0 + super::home::DOCK_GAP))
                 .flex_row()
                 .items_center()
@@ -212,7 +213,7 @@ pub(super) fn dock() -> impl IntoElement {
                             if width <= 0.0 {
                                 return; // Not laid out yet: the tabs' own presses suffice.
                             }
-                            let under = tab_at(point.page.x.0 - space::GUTTER - left, width);
+                            let under = tab_at(point.page.x.0 - DOCK_GUTTER - left, width);
                             let was = pressed.get_untracked();
                             let (now, commit) = steer.with(|steer| steer.touch(e.phase, under));
                             if now != was {
@@ -248,7 +249,7 @@ pub(super) fn dock() -> impl IntoElement {
                         .child(
                             IconBtn::new(Icon::Conversation, || super::assistant::title().into())
                                 .variant(Variant::Dock)
-                                .side(BAR)
+                                .side(ACTION_SIDE)
                                 .on_press(|| nav::push(crate::nav::Route::Assistant)),
                         )
                         .child(when(has_activity, || {
@@ -317,14 +318,14 @@ fn lens(
         .top(px(PAD))
         .bottom(px(PAD))
         .rounded_full()
-        .bg(color::SURFACE.opacity(0.72))
+        .bg(color::SURFACE.opacity(0.82))
         .backdrop_blur(px(material_tokens::GLASS_BLUR))
         .backdrop_saturate(2.0)
         .border(px(0.75))
         .border_color(color::GLASS_EDGE)
         .shadow(shadow::GLASS_CONTROL)
         .dark(|s| {
-            s.bg(color::ACCENT_SOFT.opacity(0.85))
+            s.bg(color::INK.opacity(0.11))
                 .shadow(shadow::GLASS_CONTROL_DARK)
         })
         .transition_colors()
@@ -345,10 +346,10 @@ fn tab_item(
     lens_tab: impl Fn() -> Tab + Copy + 'static,
 ) -> impl IntoElement {
     let chosen = move || nav::tab() == tab_of;
-    // The accent goes with the lens: whatever it covers takes its color.
+    // The lens marks selection through material and contrast, not color.
     let tint = move || {
         if lens_tab() == tab_of {
-            color::ACCENT_INK
+            color::INK
         } else {
             color::ON_GLASS_MUTED
         }
@@ -391,7 +392,7 @@ fn tab_item(
                 .justify_center()
                 .gap(px(2.0))
                 .bind_scale(&magnify)
-                .child(icon(glyph, 24.0, tint))
+                .child(icon(glyph, 19.0, tint))
                 .child(when(
                     move || !compact(),
                     move || {

@@ -8,7 +8,7 @@ use nsh_core::prelude::*;
 use super::{
     Typo,
     surface::card,
-    theme::{Type, color, space},
+    theme::{Type, color},
 };
 use crate::data::extensions;
 
@@ -20,6 +20,62 @@ pub use events::{
     event_detail, event_host, event_review, event_row, event_sheet_open, manage_event_kinds,
 };
 pub(crate) use foreground::review_open as foreground_review_open;
+
+/// A scoped native thumbnail: extension code receives neither a file path nor image bytes.
+#[derive(Clone, PartialEq, Props)]
+pub struct RecordPhotoProps {
+    pub extension: Prop<String>,
+    pub scope: Prop<String>,
+    pub record: Prop<String>,
+    pub height: Prop<f32>,
+}
+
+#[component]
+pub fn RecordPhoto(props: RecordPhotoProps) -> impl IntoElement {
+    dynamic(move || {
+        let id = props.extension.get();
+        let Ok(scope) = serde_json::from_str::<Scope>(&props.scope.get()) else {
+            return None;
+        };
+        let Ok(record) = serde_json::from_str::<navi_extensions::RecordRef>(&props.record.get())
+        else {
+            return None;
+        };
+        let owner = extensions::get(&id)?;
+        if !owner.enabled
+            || !owner
+                .granted
+                .contains(&navi_extensions::Permission::ReadRecords)
+            || !extensions::native_pages::active(&id, &scope)
+        {
+            return None;
+        }
+        let name = extensions::record_photo(owner.manifest(), &scope, &record)?;
+        if crate::data::photos::uri(&name).is_none() {
+            spawn(crate::data::photos::load(vec![name.clone()]));
+        }
+        let visible = name.clone();
+        Some(when(
+            move || crate::data::photos::uri(&visible).is_some(),
+            {
+                let name = name.clone();
+                let height = props.height.get().clamp(48.0, 160.0);
+                move || {
+                    image({
+                        let name = name.clone();
+                        move || crate::data::photos::uri(&name).unwrap_or_default()
+                    })
+                    .test_id("extension-record-photo")
+                    .w_full()
+                    .h(px(height))
+                    .rounded(px(12.0))
+                    .object_fit(ResizeMode::Cover)
+                    .label(|| crate::i18n::s().photo_label)
+                }
+            },
+        ))
+    })
+}
 
 #[derive(Clone, PartialEq)]
 struct ContextualMount {
@@ -141,8 +197,8 @@ fn suggestion_cards() -> AnyElement {
                     && extensions::dependencies_available(&id))
                 .then_some(id.clone());
                 card()
-                    .p(px(space::GUTTER))
-                    .gap_2()
+                    .p(px(14.0))
+                    .gap_1()
                     .child(
                         view()
                             .flex_row()
@@ -166,26 +222,42 @@ fn suggestion_cards() -> AnyElement {
                             .child(text(name).typo(Type::Caption).text_color(color::MUTED)),
                     )
                     .child(
-                        crate::ui::Btn::ghost()
-                            .label(|| crate::i18n::catalog::copy("Dismiss", "知道了").into())
-                            .on_press(move || {
-                                if let Err(error) = extensions::dismiss_suggestion(&id, &key) {
-                                    crate::ui::toast::show_toast(error, None);
-                                }
-                            }),
+                        view()
+                            .flex_row()
+                            .flex_wrap()
+                            .justify_end()
+                            .gap_1()
+                            .child(
+                                crate::ui::Btn::ghost()
+                                    .size(crate::ui::button::Size::Small)
+                                    .label(|| {
+                                        crate::i18n::catalog::copy("Dismiss", "知道了").into()
+                                    })
+                                    .on_press(move || {
+                                        if let Err(error) =
+                                            extensions::dismiss_suggestion(&id, &key)
+                                        {
+                                            crate::ui::toast::show_toast(error, None);
+                                        }
+                                    }),
+                            )
+                            .children(page.map(|id| {
+                                crate::ui::Btn::ghost()
+                                    .size(crate::ui::button::Size::Small)
+                                    .label(|| {
+                                        crate::i18n::catalog::copy(
+                                            "Open extension page",
+                                            "打开扩展页面",
+                                        )
+                                        .into()
+                                    })
+                                    .on_press(move || {
+                                        if let Err(error) = crate::nav::open_extension_root(&id) {
+                                            crate::ui::toast::show_toast(error, None);
+                                        }
+                                    })
+                            })),
                     )
-                    .children(page.map(|id| {
-                        crate::ui::Btn::tonal()
-                            .label(|| {
-                                crate::i18n::catalog::copy("Open extension page", "打开扩展页面")
-                                    .into()
-                            })
-                            .on_press(move || {
-                                if let Err(error) = crate::nav::open_extension_root(&id) {
-                                    crate::ui::toast::show_toast(error, None);
-                                }
-                            })
-                    }))
                     .into_element()
             })
             .chain(hooks::cards())
@@ -202,6 +274,9 @@ pub struct NativeContributionProps {
     pub kind: Prop<String>,
     #[prop(default)]
     pub selection: Prop<Option<String>>,
+    /// Placement of native Today suggestions and quick log controls.
+    #[prop(default)]
+    pub placement: Prop<Option<String>>,
 }
 
 #[component]
@@ -212,6 +287,7 @@ pub fn NativeContribution(props: NativeContributionProps) -> impl IntoElement {
             return view().into_element();
         };
         let kind = props.kind.get();
+        let placement = props.placement.get().unwrap_or_else(|| "all".into());
         let selection = props
             .selection
             .get()
@@ -235,11 +311,13 @@ pub fn NativeContribution(props: NativeContributionProps) -> impl IntoElement {
                         })
                 })
             },
-            || {
+            move || {
                 view()
                     .gap_3()
-                    .child(events::quick_log())
-                    .child(suggestion_cards())
+                    .child((placement == "all" || placement == "quick-log").then(events::quick_log))
+                    .child(
+                        (placement == "all" || placement == "suggestions").then(suggestion_cards),
+                    )
             },
         )
         .into_element()

@@ -302,14 +302,14 @@ mod projection_tests {
         db::open().unwrap();
         let provider = Package::parse(br#"{
             "format":2,
-            "manifest":{"id":"provider","name":"Provider","version":"1","api":"2","slots":["record-details"],
+            "manifest":{"id":"provider","name":"Provider","version":"1","api":"3","slots":["record-details"],
                 "permissions":["write-events"],"owner_defined_kinds":true,"inputs":{"events_days":1},
                 "record_kinds":[{"id":"water","name":"Current water","value":{"type":"quantity","unit":"cups","step":1}}]},
             "script":"export function Contribution() {}",
             "contracts":[]}"#).unwrap();
         let reader = Package::parse(br#"{
             "format":2,
-            "manifest":{"id":"reader","name":"Reader","version":"1","api":"2","slots":["record-details"],
+            "manifest":{"id":"reader","name":"Reader","version":"1","api":"3","slots":["record-details"],
                 "permissions":["write-events","read-finance"],"inputs":{"events_days":1,"transactions_days":1},
                 "record_kinds":[{"id":"other","name":"Other","value":{"type":"occurrence"}}],
                 "dependencies":[{"provider":"provider","record_kinds":["water"],"events_days":1}]},

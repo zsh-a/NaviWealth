@@ -93,12 +93,11 @@ fn generated_today_first_use_and_independent_read_grants() -> Result<(), String>
     app.clear_ready("label:Daily calorie goal")?;
     app.type_ready("label:Daily calorie goal", "1800")?;
     app.press_ready("Save")?;
-    app.wait_for("text:每日目标 1800 kcal · 修改")?;
+    app.wait_for("text:每日目标 1800 kcal")?;
     assert_eq!(
         serde_json::from_str::<Value>(&storage.entries()["settings.v1"]).unwrap()["goal_kcal"],
         1800.0
     );
-    app.scroll("text:Garmin", nsh_core::geometry::Points(300.0))?;
     ready(&mut app, "garmin-settings")?;
     app.wait_for("text:Paste your Garmin key")?;
     app.press_ready("label:Back")?;
@@ -288,7 +287,7 @@ fn generated_today_exact_totals_paged_records_contributions_and_native_commands(
     manager(&mut app)?;
     let foreign = json!({
         "format":2,
-        "manifest":{"id":"today-fixture-card","name":"Foreign Today","version":"1.0.0","api":"2","slots":["today-cards"],"permissions":["read-finance"],"inputs":{"transactions_days":1}},
+        "manifest":{"id":"today-fixture-card","name":"Foreign Today","version":"1.0.0","api":"3","slots":["today-cards"],"permissions":["read-finance"],"inputs":{"transactions_days":1}},
         "script":r#"import {element,text,append,insert,component,prop,bindProp} from "nsh:rt";
 import {signal,effect} from "nsh";
 import {Button} from "nsh/base";
@@ -316,14 +315,14 @@ export function Contribution(props){const value=data(props);return view(()=>{con
     today_detail(&mut app)?;
     app.press_ready(RECORDS_GRANT)?;
     back_to_today(&mut app)?;
-    app.wait_for("text:2026-12-05")?;
+    app.wait_for("label:2026-12-05")?;
     app.wait_for("text:500 kcal")?;
     app.wait_for("text:距目标 1300 kcal")?;
-    app.wait_for("text:CNY 74.04")?;
+    app.wait_for("text:¥74.04")?;
     app.wait_for("text:HKD 12.34")?;
     app.wait_for("text:最近体重 · 2026-12-04")?;
     app.wait_for("text:70.5 kg")?;
-    app.wait_for("text:25.0%")?;
+    app.wait_for("text:体脂率 25.0%")?;
     app.wait_for("text:7 小时 0 分")?;
     app.wait_for("text:1800 kcal")?;
     app.wait_for("text:−1300 kcal")?;
@@ -349,7 +348,7 @@ export function Contribution(props){const value=data(props);return view(()=>{con
     assert!(!app.shows("Yesterday only"));
     assert!(!app.shows("Today's lunch"));
     app.press_ready("label:Back")?;
-    app.wait_for("text:CNY 74.04")?;
+    app.wait_for("text:¥74.04")?;
     app.press_ready("label:Settings")?;
     app.wait_for("text:Connections")?;
     app.scroll("text:Connections", Points(500.0))?;
@@ -365,11 +364,7 @@ export function Contribution(props){const value=data(props);return view(()=>{con
     assert!(!app.shows("Yesterday only"));
     app.set_viewport(Size::new(Points(360.0), Points(640.0)))?;
     app.set_environment("large Today text", |e| e.font_scale = 1.3)?;
-    for selector in [
-        "text:500 kcal",
-        "text:CNY 74.04",
-        "text:最近体重 · 2026-12-04",
-    ] {
+    for selector in ["text:500 kcal", "text:¥74.04", "text:最近体重 · 2026-12-04"] {
         let layout = app.screen().layout(selector)?.unwrap();
         assert!(
             !layout.hidden
@@ -445,14 +440,14 @@ export function Contribution(props){const value=data(props);return view(()=>{con
     }
     ready(&mut app, "records")?;
     app.wait_for("text:共 1 条待审核草稿")?;
-    app.wait_for("text:继续审核草稿")?;
+    app.wait_for("id:extension-action-record-review-0")?;
     assert_eq!(
         db.query_row("SELECT count(*) FROM capture_drafts", [], |r| r
             .get::<_, i64>(0))
             .unwrap(),
         1
     );
-    app.press_ready("继续审核草稿")?;
+    app.press_ready("id:extension-action-record-review-0")?;
     app.wait_for("Confirm and save")?;
     assert_eq!(
         db.query_row(

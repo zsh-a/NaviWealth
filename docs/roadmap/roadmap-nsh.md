@@ -888,10 +888,19 @@ save/Undo/retry guarantees.
 The [Extension-first Architecture](../architecture/extension-first.md) owns
 feature ownership and completion criteria. The [current runtime](../architecture/agent-runtime-current.md#app-extensions-and-the-assistant)
 and [extension development guide](../../extensions/README.md) own the executable
-contracts and authoring workflow. The platform uses host API 2 and NWX format 2
+contracts and authoring workflow. The platform uses host API 3 and NWX format 2
 for all executable modules and metadata-only packages.
 
 #### Current implementation (2026-12-07)
+
+API 3 moves complete tab composition into the selected native extension,
+including headings, actions, gutters and contribution placement. The shared
+native design module owns optical materials, typography and icons; TSX
+primitives reuse them directly. The bundled Today, Records, Assets and Review
+providers implement the V5 visual language with exact metric presentation,
+real backdrop blur, sticky reading surfaces and independent detail routes.
+The scoped native meal-photo component renders saved local images without
+exposing filesystem paths. The shell retains system navigation and recovery.
 
 The native component architecture uses the pinned NSH engine's app-owned
 source resolver to link the exact installed module revision. The seven

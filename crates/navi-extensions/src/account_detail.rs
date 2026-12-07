@@ -298,7 +298,7 @@ pub(crate) mod tests {
     use serde_json::{Value, json};
 
     pub(crate) fn manifest() -> Manifest {
-        Manifest::parse(r#"{"id":"asset","name":"Assets","version":"1","api":"2","slots":["extension-page","account-details"],"page_tab":"assets","permissions":["read-portfolio","read-account-details"],"routes":[{"id":"account","title":"Account","params":{"id":"text"}},{"id":"other","title":"Other","params":{"id":"text"}}],"entry_points":[{"kind":"account-detail","route":"account"}]}"#).unwrap()
+        Manifest::parse(r#"{"id":"asset","name":"Assets","version":"1","api":"3","slots":["extension-page","account-details"],"page_tab":"assets","permissions":["read-portfolio","read-account-details"],"routes":[{"id":"account","title":"Account","params":{"id":"text"}},{"id":"other","title":"Other","params":{"id":"text"}}],"entry_points":[{"kind":"account-detail","route":"account"}]}"#).unwrap()
     }
 
     fn feature(id: &str) -> Scope {

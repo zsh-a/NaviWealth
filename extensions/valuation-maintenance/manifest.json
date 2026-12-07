@@ -1,8 +1,8 @@
 {
   "id": "valuation-maintenance",
   "name": "估值维护",
-  "version": "2.0.0",
-  "api": "2",
+  "version": "2.0.1",
+  "api": "3",
   "slots": [
     "extension-page"
   ],

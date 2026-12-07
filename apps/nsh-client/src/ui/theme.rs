@@ -92,12 +92,12 @@ pub mod color {
     };
     /// A date band is part of the reading plane, not elevated floating glass.
     pub const TIMELINE_TOP: AdaptiveColor = AdaptiveColor {
-        light: super::rgba(0xF2F2F7A0).to_hsla(),
-        dark: super::rgba(0x20233475).to_hsla(),
+        light: super::rgba(0xEFEFF7FC).to_hsla(),
+        dark: super::rgba(0x181C2AFC).to_hsla(),
     };
     pub const TIMELINE_BOTTOM: AdaptiveColor = AdaptiveColor {
-        light: super::rgba(0xF2F2F770).to_hsla(),
-        dark: super::rgba(0x15182766).to_hsla(),
+        light: super::rgba(0xEFEFF7FA).to_hsla(),
+        dark: super::rgba(0x131623FA).to_hsla(),
     };
     /// Dense glass face in a separate native dialog window.
     pub const GLASS_DIALOG_TOP: AdaptiveColor = c(0xFBFBFF, 0x242633);
@@ -240,11 +240,11 @@ impl Type {
         match self {
             Type::Display => (52.0, 58.0, 300, -1.5),
             Type::Lead => (34.0, 40.0, 300, -1.0),
-            Type::LargeTitle => (30.0, 36.0, 600, -0.6),
-            Type::Title => (20.0, 26.0, 600, -0.2),
+            Type::LargeTitle => (24.0, 30.0, 560, -0.4),
+            Type::Title => (19.0, 25.0, 560, -0.2),
             Type::Figure => (22.0, 28.0, 400, -0.3),
-            Type::Headline => (16.0, 22.0, 600, -0.1),
-            Type::Body => (15.5, 22.0, 400, 0.0),
+            Type::Headline => (15.5, 21.0, 500, -0.1),
+            Type::Body => (14.5, 21.0, 400, 0.0),
             Type::Callout => (14.5, 20.0, 400, 0.0),
             Type::Subhead => (13.0, 18.0, 500, 0.0),
             Type::Label => (12.0, 16.0, 600, 0.2),
@@ -347,7 +347,7 @@ pub mod shadow {
 /// then falls back to the system sans for CJK and other scripts.
 pub mod font {
     /// Body, labels and controls.
-    pub const TEXT: &str = "sans-serif";
+    pub const TEXT: &str = "Adwaita Sans, sans-serif";
     /// The figures: Display, Lead and Figure sizes. Variable Inter (`Adwaita Sans`)
     /// gives light weights and tabular numerals an authored Instrument voice,
     /// falling back to system sans for non-Latin units.

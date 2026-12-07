@@ -511,7 +511,7 @@ mod tests {
         #[component]
         fn Probe() -> impl IntoElement {
             crate::data::db::open().unwrap();
-            let manifest=Manifest::parse(r#"{"id":"reading-test","name":"Reading","version":"1","api":"2","slots":["extension-page"],"permissions":["read-review"],"inputs":{"review":{"max_back":12,"sections":["finance","health","events"],"reading_details":true}}}"#).unwrap();
+            let manifest=Manifest::parse(r#"{"id":"reading-test","name":"Reading","version":"1","api":"3","slots":["extension-page"],"permissions":["read-review"],"inputs":{"review":{"max_back":12,"sections":["finance","health","events"],"reading_details":true}}}"#).unwrap();
             let selection = ReviewSelection {
                 period: ReviewPeriod::Month,
                 back: 1,

@@ -316,7 +316,7 @@ mod tests {
     }
     fn manifest(advanced: bool) -> Manifest {
         let manifest = format!(
-            r#"{{"id":"body-review","name":"Body review","version":"1","api":"2","slots":["extension-page"],"permissions":["read-review"],"inputs":{{"review":{{"max_back":120,"sections":["health"],"health_details":{advanced}}}}}}}"#,
+            r#"{{"id":"body-review","name":"Body review","version":"1","api":"3","slots":["extension-page"],"permissions":["read-review"],"inputs":{{"review":{{"max_back":120,"sections":["health"],"health_details":{advanced}}}}}}}"#,
         );
         Manifest::parse(&manifest).unwrap()
     }

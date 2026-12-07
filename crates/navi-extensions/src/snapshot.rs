@@ -431,7 +431,7 @@ pub(crate) mod tests {
     const TODAY: &str = "2026-12-06";
 
     pub(crate) fn manifest() -> Manifest {
-        Manifest::parse(r#"{"id":"recorded","name":"Recorded","version":"1","api":"2","slots":["extension-page"],"permissions":["read-valuation-snapshots"],"routes":[{"id":"snapshots","title":"Snapshots","params":{}}],"entry_points":[{"kind":"net-worth-snapshots","route":"snapshots"}]}"#).unwrap()
+        Manifest::parse(r#"{"id":"recorded","name":"Recorded","version":"1","api":"3","slots":["extension-page"],"permissions":["read-valuation-snapshots"],"routes":[{"id":"snapshots","title":"Snapshots","params":{}}],"entry_points":[{"kind":"net-worth-snapshots","route":"snapshots"}]}"#).unwrap()
     }
 
     pub(crate) fn feature() -> Scope {

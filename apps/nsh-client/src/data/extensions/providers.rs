@@ -277,7 +277,7 @@ mod tests {
         );
 
         let package = Package::parse(
-            br#"{"format":2,"manifest":{"id":"alternative-assets","name":"Alternative Assets","version":"1","api":"2","slots":["extension-page"],"page_tab":"assets"},"script":"export function Page() {}","contracts":[]}"#,
+            br#"{"format":2,"manifest":{"id":"alternative-assets","name":"Alternative Assets","version":"1","api":"3","slots":["extension-page"],"page_tab":"assets"},"script":"export function Page() {}","contracts":[]}"#,
         )
         .unwrap();
         super::super::registry().update(|r| {

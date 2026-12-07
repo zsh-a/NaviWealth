@@ -9,10 +9,7 @@ use navi_finance::{
     journal::{self, Entry, Source},
     repository,
 };
-use nsh_core::{
-    geometry::Points,
-    platform::{Locale, LocaleSettings},
-};
+use nsh_core::platform::{Locale, LocaleSettings};
 
 fn manager(app: &mut Headless) -> Result<(), String> {
     app.press_ready("label:Today")?;
@@ -107,9 +104,9 @@ fn historical_valuation_family_preserves_review_period_and_owner_editor() -> Res
     })?;
     assert!(db.query_row("SELECT granted FROM ext_grants WHERE ext='valuation-maintenance' AND permission='read-valuation-records'",[],|r|r.get::<_,bool>(0)).unwrap());
     app.press_ready("label:Review")?;
-    app.wait_for("text:上周 · 2026-11-23 — 2026-11-29")?;
-    app.scroll("id:extension-action-open-finance", Points(300.0))?;
-    action(&mut app, "open-finance")?;
+    common::review::selected(&mut app, "week-1")?;
+    app.wait_for("id:extension-action-period-week-1 >> text:11月23日—29日")?;
+    common::review::press(&mut app, "id:extension-action-open-finance")?;
     app.wait_for("text:财务详情")?;
     action(&mut app, "open-fx-usd")?;
     app.wait_for("text:历史汇率")?;
@@ -123,9 +120,9 @@ fn historical_valuation_family_preserves_review_period_and_owner_editor() -> Res
     app.press_ready("label:Back")?;
     app.press_ready("label:Back")?;
     ready(&mut app, "label:期间: 本周")?;
-    app.wait_for("text:本周 · 2026-11-30 — 2026-12-05 · 进行中")?;
-    app.scroll("id:extension-action-open-finance", Points(300.0))?;
-    action(&mut app, "open-finance")?;
+    common::review::selected(&mut app, "week-0")?;
+    app.wait_for("id:extension-action-period-week-0 >> text:进行中 · 11/30—12/5")?;
+    common::review::press(&mut app, "id:extension-action-open-finance")?;
     action(&mut app, "open-fx-usd")?;
     app.wait_for("text:2026-11-29 — 2026-12-05")?;
     app.wait_for("text:缺少汇率 · 2026-11-29 — 2026-12-02")?;
@@ -171,9 +168,9 @@ fn historical_valuation_family_preserves_review_period_and_owner_editor() -> Res
     app.wait_for_gone("id:extension-action-open-fx-usd", GONE)?;
     app.press_ready("label:Back")?;
     ready(&mut app, "label:期间: 上月")?;
-    app.wait_for("text:上月 · 2026-11-01 — 2026-11-30")?;
-    app.scroll("id:extension-action-open-finance", Points(300.0))?;
-    action(&mut app, "open-finance")?;
+    common::review::selected(&mut app, "month-1")?;
+    app.wait_for("id:extension-action-period-month-1 >> text:11月1日—30日")?;
+    common::review::press(&mut app, "id:extension-action-open-finance")?;
     action(&mut app, "open-fx-hkd")?;
     app.wait_for("text:2026-10-31 — 2026-11-30")?;
     app.wait_for("text:缺少汇率 · 2026-10-31 — 2026-11-04")?;
@@ -190,11 +187,16 @@ fn historical_valuation_family_preserves_review_period_and_owner_editor() -> Res
     back_to_home(&mut app)?;
     app.press_ready("label:Review")?;
     app.wait_for("label:期间: 上月")?;
-    if !app.shows("text:上月 · 2026-11-01 — 2026-11-30") {
+    if !app
+        .screen()
+        .accessibility(Some("id:extension-action-period-month-1"))?
+        .is_some_and(|node| node.selected)
+    {
         ready(&mut app, "label:期间: 上月")?;
     }
-    app.wait_for("text:上月 · 2026-11-01 — 2026-11-30")?;
-    action(&mut app, "open-finance")?;
+    common::review::selected(&mut app, "month-1")?;
+    app.wait_for("id:extension-action-period-month-1 >> text:11月1日—30日")?;
+    common::review::press(&mut app, "id:extension-action-open-finance")?;
     action(&mut app, "open-fx-hkd")?;
     app.wait_for("id:provider-unavailable")?;
     assert!(!app.shows("text:缺少汇率 · 2026-10-31 — 2026-11-04"));

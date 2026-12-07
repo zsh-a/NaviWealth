@@ -4,7 +4,7 @@
     "id": "enrichment-probe",
     "name": "Enrichment probe",
     "version": "1",
-    "api": "2",
+    "api": "3",
     "slots": [],
     "permissions": [
       "enrich-statement"

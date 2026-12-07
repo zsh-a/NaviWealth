@@ -47,8 +47,7 @@ fn extensions(app: &mut Headless) -> Result<(), String> {
 
 fn enter(app: &mut Headless) -> Result<(), String> {
     app.press_ready("label:Records")?;
-    app.wait_for("id:extension-action-statement-import")?;
-    app.press_ready("id:extension-action-statement-import")?;
+    app.press_records_utility("statement-import")?;
     Ok(())
 }
 

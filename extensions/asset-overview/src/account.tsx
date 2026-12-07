@@ -1,4 +1,5 @@
 import type { JSX } from "nsh";
+import { fontScale, View } from "nsh";
 import { signedNativeAmount } from "../../native-sdk/assets/format";
 import { formatNativeAmount } from "../../native-sdk/assets/money";
 import {
@@ -7,11 +8,13 @@ import {
   Caption,
   Contributions,
   Facts,
-  Figure,
+  Glass,
+  MoneyMetric,
   Section,
   Sparkline,
   Stack,
 } from "../../native-sdk/assets/ui";
+import { DesignIcon, DesignText, Surface } from "../../native-sdk/ui";
 
 type Detail = NaviExtension.AccountDetailResult;
 type Account = NaviExtension.PortfolioAccount;
@@ -42,63 +45,108 @@ function textParts(text: string): string[] {
 
 function AccountSummary(props: { data: Detail }): JSX.Element {
   return () => {
-    const { data } = props;
-    const { account, purpose, opening, change_30d_minor: change } = data;
+    const { account, purpose, change_30d_minor: change, day } = props.data;
     const currency = account.currency;
     const kind = account.kind === "asset" ? "资产账户" : "负债账户";
+    const icon = purpose === "bank" ? "bank" : account.kind === "liability" ? "card" : "wallet";
     return (
-      <Section title={account.name}>
-        <Caption
-          text={`${purpose === null ? kind : PURPOSES[purpose]} · ${currency}${account.archived ? " · 已归档" : ""}`}
-        />
-        <Figure
+      <Stack gap={14}>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
+          <Surface kind="control" padding={11} radius={14}>
+            <DesignIcon icon={icon} size={22} />
+          </Surface>
+          <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
+            <DesignText variant="headline">{account.name}</DesignText>
+            <Caption
+              text={`${purpose === null ? kind : PURPOSES[purpose]} · ${currency}${account.archived ? " · 已归档" : ""}`}
+            />
+          </View>
+        </View>
+        <MoneyMetric
           scale="display"
-          value={
-            account.balance_minor === null
-              ? "—"
-              : formatNativeAmount(account.balance_minor, currency)
-          }
+          minor={account.balance_minor}
+          currency={currency}
           label={account.kind === "liability" ? "负债余额" : "账户余额"}
+          testID="asset-account-balance"
         />
         {account.balance_minor === null ? (
           <Caption text="未设置起始余额" />
         ) : (
-          <Caption text={`账本余额 · ${data.day}`} />
+          <Caption text={`账本余额 · ${day}`} />
         )}
-        <Facts
-          items={[
-            {
-              title: "较 30 天前",
-              value: change === null ? "—" : signedNativeAmount(change, currency),
-            },
-            {
-              title: "起始余额",
-              sub: opening === null ? "尚无独立起始余额记录" : opening.day,
-              value: opening === null ? "—" : formatNativeAmount(opening.minor, currency),
-            },
-            { title: "最近核对", value: account.checked_day ?? "尚未核对" },
-          ]}
-        />
-        {change === null && <Caption text="暂无 30 天前对比。" />}
-        {!account.archived && [
-          <ActionButton
-            variant="primary"
-            label={account.balance_minor === null ? "设置起始余额" : "核对余额"}
-            action="account-check-balance"
-          />,
-          data.can_backfill && (
-            <ActionButton variant="ghost" label="补录起始余额" action="account-backfill-opening" />
-          ),
-          <ActionButton variant="tonal" label="记一笔" action="account-record" />,
-        ]}
+        <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "baseline", gap: 6 }}>
+          <Caption text="较 30 天前" />
+          <DesignText
+            variant="callout"
+            tone={
+              change !== null && BigInt(change) > 0n
+                ? "positive"
+                : change !== null && BigInt(change) < 0n
+                  ? "danger"
+                  : "muted"
+            }
+          >
+            {change === null ? "—" : signedNativeAmount(change, currency)}
+          </DesignText>
+          <Caption
+            text={account.checked_day === null ? "尚未核对" : `${account.checked_day} 核对`}
+          />
+        </View>
+      </Stack>
+    );
+  };
+}
+function AccountActions(props: { data: Detail }) {
+  const account = props.data.account;
+  return (
+    <Stack gap={8}>
+      {!account.archived && (
+        <View style={{ flexDirection: fontScale() > 1.2 ? "column" : "row", gap: 10 }}>
+          <View style={{ flex: 1 }}>
+            <ActionButton
+              variant="glass"
+              icon="check"
+              label={account.balance_minor === null ? "设置起始余额" : "核对余额"}
+              action="account-check-balance"
+            />
+          </View>
+          <View style={{ flex: 1 }}>
+            <ActionButton variant="glass" icon="pencil" label="记一笔" action="account-record" />
+          </View>
+        </View>
+      )}
+      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
+        {!account.archived && props.data.can_backfill && (
+          <ActionButton variant="ghost" label="补录起始余额" action="account-backfill-opening" />
+        )}
         <ActionButton
           variant="ghost"
           label={account.archived ? "编辑账户与恢复" : "编辑账户"}
           action="account-edit-account"
         />
-      </Section>
-    );
-  };
+      </View>
+    </Stack>
+  );
+}
+function AccountFacts(props: { data: Detail }) {
+  const { opening, account } = props.data;
+  return (
+    <Section title="信息">
+      <Glass padding={14} gap={0}>
+        <Facts
+          items={[
+            {
+              title: "起始余额",
+              sub: opening === null ? "尚无独立起始余额记录" : opening.day,
+              value: opening === null ? "—" : formatNativeAmount(opening.minor, account.currency),
+            },
+            { title: "余额来源", value: "按账本记录与已确认余额计算，保留原币金额。" },
+            { title: "最近核对", value: account.checked_day ?? "尚未核对" },
+          ]}
+        />
+      </Glass>
+    </Section>
+  );
 }
 
 const CHART_MAX_MINOR = 100_000_000_000_000n;
@@ -140,12 +188,12 @@ function Trend(props: { data: Detail }): JSX.Element {
               value: point.minor === null ? null : chartAmount(point.minor),
             }))}
             inspect={true}
+            compact={true}
           />
         )}
         {observed.length > 0 && observed.length < trend.length && (
           <Caption text="首个账本或核对记录之前的日期留空，不填零。" />
         )}
-        <Caption text="按账本记录与已确认余额计算，保留原币金额。" />
       </Section>
     );
   };
@@ -198,10 +246,10 @@ function TransactionRow(props: {
           label={label}
           action={`account-transaction-${index}`}
           payload={{ id: row.id, day: row.day }}
+          subtitle={`${row.day} ${row.time}`}
+          value={signedNativeAmount(row.minor, account.currency)}
         />
         {row.title.trim().length > 0 && label !== row.title && <Caption text={row.title} />}
-        <Caption text={`${row.day} ${row.time}`} />
-        <Caption text={signedNativeAmount(row.minor, account.currency)} />
         {textParts(row.note).map((part) => (
           <Caption text={part} />
         ))}
@@ -243,6 +291,8 @@ export function AccountPage(props: { data: Detail }): JSX.Element {
       <Stack testID="native-assets-account">
         <AccountSummary data={data} />
         <Trend data={data} />
+        <AccountActions data={data} />
+        <AccountFacts data={data} />
         <Contributions />
         <Section title="余额核对历史">
           {data.checks.total === 0 ? (
@@ -267,8 +317,4 @@ export function AccountPage(props: { data: Detail }): JSX.Element {
       </Stack>
     );
   };
-}
-
-export function AccountDenied(): JSX.Element {
-  return <Caption text="请在扩展权限中允许读取账户详情与当前资产，才能查看此账户。" />;
 }

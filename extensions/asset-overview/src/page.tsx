@@ -1,6 +1,5 @@
 import type { JSX } from "nsh";
 import { batch, effect, signal, Text, untracked } from "nsh";
-import { Button } from "nsh/base";
 import type { AssetPageProps } from "../../native-sdk/assets/page-tools";
 import {
   actionOwner,
@@ -11,9 +10,10 @@ import {
   QueryView,
   useCommand,
 } from "../../native-sdk/assets/page-tools";
-import { Caption } from "../../native-sdk/assets/ui";
+import { Page as AssetScreen, Caption } from "../../native-sdk/assets/ui";
 import { Contribution } from "../../native-sdk/contributions";
 import { type NativePageProps, useQuery } from "../../native-sdk/runtime";
+import { Action, Screen } from "../../native-sdk/ui";
 import { ACCOUNT_PAGE_SIZE, AccountPage } from "./account";
 import { ALLOCATION_PAGE_SIZE, AllocationPage, slices } from "./allocation";
 import { ArchivePage } from "./archive";
@@ -47,7 +47,7 @@ function scopeId(scope: NaviExtension.Scope): string {
   }
   return scope.params.id;
 }
-function Overview(props: AssetPageProps) {
+function Overview(props: AssetPageProps & { canHistory: boolean }) {
   const accounts = signal(0);
   const holdings = signal(0);
   const debts = signal(0);
@@ -72,7 +72,9 @@ function Overview(props: AssetPageProps) {
     () => props.scope,
     () => {
       const day = portfolio.data()?.day;
-      return day ? { type: "portfolio-history", from: historyFrom(day, period()), to: day } : null;
+      return day && props.canHistory
+        ? { type: "portfolio-history", from: historyFrom(day, period()), to: day }
+        : null;
     },
     () => props.active !== false,
   );
@@ -135,7 +137,23 @@ function Overview(props: AssetPageProps) {
     }
   }
   return actionOwner(props, native.error, action, () => (
-    <>
+    <AssetScreen
+      title="资产"
+      toolbar={[
+        {
+          label: "新增记录",
+          action: "tool-new-entry",
+          payload: { tool: "new-entry" },
+          icon: "plus",
+        },
+        {
+          label: "导入账单",
+          action: "tool-statement-import",
+          payload: { tool: "statement-import" },
+          icon: "import",
+        },
+      ]}
+    >
       <QueryView
         query={portfolio}
         render={(data: NaviExtension.PortfolioSummary) => (
@@ -143,17 +161,16 @@ function Overview(props: AssetPageProps) {
             data={data}
             history={historyPoints}
             period={period}
-            canHistory={true}
+            canHistory={props.canHistory}
             dimension={dimension}
-            tab={props.scope.type === "tab"}
           />
         )}
       />
       <If when={history.error()}>
         <Caption text={history.error()} />
-        <Button onPress={history.retry}>重试趋势</Button>
+        <Action label="重试趋势" run={history.retry} variant="ghost" />
       </If>
-    </>
+    </AssetScreen>
   ));
 }
 function Account(props: AssetPageProps) {
@@ -380,12 +397,24 @@ function Archive(props: AssetPageProps & { kind: NaviExtension.AssetArchiveKind 
 }
 export function Page(props: NativePageProps): JSX.Element {
   if (!props.granted.includes("read-portfolio")) {
-    return <Text>允许读取资产概览后，才能查看账户和持仓。</Text>;
+    return props.scope.type === "tab" ? (
+      <Screen title="资产">
+        <Caption text="允许读取资产概览后，才能查看账户和持仓。" />
+      </Screen>
+    ) : (
+      <Caption text="允许读取资产概览后，才能查看账户和持仓。" />
+    );
   }
   // The shell keys instances by immutable scope; only active can change here.
   const scope = untracked(() => props.scope);
   if (scope.type !== "feature") {
-    return <Overview scope={props.scope} active={props.active} />;
+    return (
+      <Overview
+        scope={props.scope}
+        active={props.active}
+        canHistory={props.granted.includes("read-portfolio-history")}
+      />
+    );
   }
   const feature: Feature = scope;
   switch (feature.route) {

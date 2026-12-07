@@ -283,7 +283,7 @@ fn published_fact_tool_reads_today_publications_not_the_selected_review_period()
     let mut entries = model.account();
     entries.extend(pasta_today());
     let (mut app, _) = start_in(Some(dir.path()), entries, None);
-    let package = json!({"format":2,"manifest":{"id":"scope-facts","name":"Scope fact fixture","version":"1.0.0","api":"2","slots":["today-cards","review-sections"],"permissions":["publish-facts","assistant-tools"],"tools":[{"id":"summary","label":"Summary","description":"Fixture summary"}]},
+    let package = json!({"format":2,"manifest":{"id":"scope-facts","name":"Scope fact fixture","version":"1.0.0","api":"3","slots":["today-cards","review-sections"],"permissions":["publish-facts","assistant-tools"],"tools":[{"id":"summary","label":"Summary","description":"Fixture summary"}]},
         "script":r#"import { element,append,text } from "nsh:rt";
 export function Contribution({scope}) {
     const label=element("text");
@@ -318,12 +318,7 @@ export function assistantTool({id,data}) {
     app.press_ready("label:Review")?;
     app.wait_for("text:本周")?;
     app.press_ready("text:本周")?;
-    app.wait_for("id:extension-action-open-events")?;
-    app.scroll(
-        "id:extension-action-open-events",
-        nsh_core::geometry::Points(650.0),
-    )?;
-    app.press_ready("id:extension-action-open-events")?;
+    common::review::press(&mut app, "id:extension-action-open-events")?;
     app.wait_for("text:Review publication")?;
     app.press_ready("label:Back")?;
     ask(
@@ -352,7 +347,7 @@ export function assistantTool({id,data}) {
 fn ai_authored_native_tool_is_inert_until_install_and_separate_grant() -> Result<(), String> {
     let package = json!({
         "format":2,
-        "manifest":{"id":"fixture-tool","name":"Fixture tool","version":"1.0.0","api":"2","slots":[],
+        "manifest":{"id":"fixture-tool","name":"Fixture tool","version":"1.0.0","api":"3","slots":[],
             "permissions":["assistant-tools"],"tools":[{"id":"summary","label":"Fixture summary","description":"Read the synthetic fixture value"}]},
         "script":r#"export function assistantTool({id,data}) {
     return {text:"Synthetic fixture value",facts:[{id:"fixture",label:"Fixture value",value:42,unit:"count"}]};

@@ -1455,7 +1455,7 @@ mod tests {
     #[test]
     fn typed_extension_namespaces_restore_atomically_and_survive_older_backups() {
         use navi_extensions::{Package, PrivateDatabase, PrivateOperation};
-        let package = Package::parse(br#"{"format":2,"manifest":{"id":"typed-data","name":"Typed data","version":"1","api":"2","slots":["extension-page"],"private_data":{"version":1,"tables":[{"name":"items","fields":[{"name":"title","type":"text"}],"indexes":[]}]}},"script":"export function Page(){return null;}","contracts":[]}"#).unwrap();
+        let package = Package::parse(br#"{"format":2,"manifest":{"id":"typed-data","name":"Typed data","version":"1","api":"3","slots":["extension-page"],"private_data":{"version":1,"tables":[{"name":"items","fields":[{"name":"title","type":"text"}],"indexes":[]}]}},"script":"export function Page(){return null;}","contracts":[]}"#).unwrap();
         let data = PrivateDatabase::new(package.manifest.private_data.clone().unwrap()).unwrap()
             .transact(&[serde_json::from_value::<PrivateOperation>(serde_json::json!({"type":"insert","table":"items","row":{"id":"one","values":{"title":"Kept item"}}})).unwrap()]).unwrap();
         let source = navi_storage::memory(MIGRATIONS).unwrap();
@@ -1516,7 +1516,7 @@ mod tests {
         drop(corrupt);
 
         let old = navi_storage::memory(&MIGRATIONS[..33]).unwrap();
-        let legacy = r#"{"format":2,"manifest":{"id":"typed-data","name":"Old package","version":"0","api":"2","slots":["extension-page"]},"script":"export function Page(){return null;}","contracts":[]}"#;
+        let legacy = r#"{"format":2,"manifest":{"id":"typed-data","name":"Old package","version":"0","api":"3","slots":["extension-page"]},"script":"export function Page(){return null;}","contracts":[]}"#;
         old.execute("INSERT INTO ext_packages VALUES('typed-data',?1)", [legacy])
             .unwrap();
         old.execute("INSERT INTO ext_state VALUES('typed-data',1)", [])
@@ -2078,7 +2078,7 @@ mod tests {
     #[test]
     fn extension_backup_roundtrip_and_invalid_storage_are_atomic() {
         let source = navi_storage::memory(MIGRATIONS).unwrap();
-        let body = r#"{"format":2,"manifest":{"id":"plugin","name":"Example","version":"1.0.0","api":"2","slots":["today-cards"]},"script":"export function Contribution(){return null;}","contracts":[]}"#;
+        let body = r#"{"format":2,"manifest":{"id":"plugin","name":"Example","version":"1.0.0","api":"3","slots":["today-cards"]},"script":"export function Contribution(){return null;}","contracts":[]}"#;
         source
             .execute("INSERT INTO ext_packages VALUES('plugin',?1)", [body])
             .unwrap();
@@ -2240,7 +2240,7 @@ mod tests {
             .execute("UPDATE ext_events SET body=?1", [&body])
             .unwrap();
         // An active manifest cannot give the same kind id a different unit.
-        let manifest = Manifest::parse(r#"{"id":"events","name":"Events","version":"1","api":"2","slots":[],"permissions":["write-events"],"record_kinds":[{"id":"coffee","name":"Coffee","value":{"type":"quantity","unit":"ml","step":1}}]}"#).unwrap();
+        let manifest = Manifest::parse(r#"{"id":"events","name":"Events","version":"1","api":"3","slots":[],"permissions":["write-events"],"record_kinds":[{"id":"coffee","name":"Coffee","value":{"type":"quantity","unit":"ml","step":1}}]}"#).unwrap();
         let package = navi_extensions::Package {
             manifest,
             script: String::new(),
@@ -2294,7 +2294,7 @@ mod tests {
             .unwrap();
 
         let old = navi_storage::memory(&MIGRATIONS[..28]).unwrap();
-        let old_package = r#"{"format":2,"manifest":{"id":"other","name":"Old extension","version":"1","api":"2","slots":["today-cards"]},"script":"export function Contribution(){return null;}","contracts":[]}"#;
+        let old_package = r#"{"format":2,"manifest":{"id":"other","name":"Old extension","version":"1","api":"3","slots":["today-cards"]},"script":"export function Contribution(){return null;}","contracts":[]}"#;
         old.execute("INSERT INTO ext_packages VALUES('other',?1)", [old_package])
             .unwrap();
         old.execute("INSERT INTO ext_state VALUES('other',1)", [])
@@ -2370,7 +2370,7 @@ mod tests {
     #[test]
     fn extension_version_backup_roundtrip_and_older_restore_keep_revision_history() {
         let current = navi_storage::memory(MIGRATIONS).unwrap();
-        let v1 = r#"{"format":2,"manifest":{"id":"plugin","name":"Example","version":"1","api":"2","slots":["today-cards"]},"script":"export function Contribution(){return null;}","contracts":[]}"#;
+        let v1 = r#"{"format":2,"manifest":{"id":"plugin","name":"Example","version":"1","api":"3","slots":["today-cards"]},"script":"export function Contribution(){return null;}","contracts":[]}"#;
         let v2 = v1.replace("\"version\":\"1\"", "\"version\":\"2\"");
         current
             .execute("INSERT INTO ext_packages VALUES('plugin',?1)", [&v2])
@@ -2578,9 +2578,9 @@ mod tests {
     fn service_pair_backup_carries_exact_contract_and_refuses_tampered_scope() {
         use serde_json::json;
         let contract = json!({"id":"count","version":"1.0.0","label":"Count","input":[],"output":[{"name":"count","type":"integer"}]});
-        let provider = json!({"format":2,"manifest":{"id":"provider","name":"Provider","version":"1","api":"2","slots":[],"permissions":["publish-services"],"services":[contract.clone()]},"script":"export function callService(){return {count:1}}","contracts":[]});
+        let provider = json!({"format":2,"manifest":{"id":"provider","name":"Provider","version":"1","api":"3","slots":[],"permissions":["publish-services"],"services":[contract.clone()]},"script":"export function callService(){return {count:1}}","contracts":[]});
         let dep = json!({"provider":"provider","services":[contract.clone()]});
-        let reader = json!({"format":2,"manifest":{"id":"reader","name":"Reader","version":"1","api":"2","slots":["extension-page"],"dependencies":[dep.clone()]},"script":"export function Page(){return null;}","contracts":[]});
+        let reader = json!({"format":2,"manifest":{"id":"reader","name":"Reader","version":"1","api":"3","slots":["extension-page"],"dependencies":[dep.clone()]},"script":"export function Page(){return null;}","contracts":[]});
         let source = navi_storage::memory(MIGRATIONS).unwrap();
         source
             .execute(
@@ -2625,8 +2625,8 @@ mod tests {
     #[test]
     fn pair_backups_validate_exact_declarations_and_keep_new_namespaces_on_old_restore() {
         let current = navi_storage::memory(MIGRATIONS).unwrap();
-        let provider = r#"{"format":2,"manifest":{"id":"provider","name":"Provider","version":"1","api":"2","slots":["today-cards"],"permissions":["publish-facts"]},"script":"export function Contribution(){return null;} export function readFacts(){return [];}","contracts":[]}"#;
-        let reader = r#"{"format":2,"manifest":{"id":"reader","name":"Reader","version":"2","api":"2","slots":["today-cards"],"dependencies":[{"provider":"provider","facts":["total"]}]},"script":"export function Contribution(){return null;}","contracts":[]}"#;
+        let provider = r#"{"format":2,"manifest":{"id":"provider","name":"Provider","version":"1","api":"3","slots":["today-cards"],"permissions":["publish-facts"]},"script":"export function Contribution(){return null;} export function readFacts(){return [];}","contracts":[]}"#;
+        let reader = r#"{"format":2,"manifest":{"id":"reader","name":"Reader","version":"2","api":"3","slots":["today-cards"],"dependencies":[{"provider":"provider","facts":["total"]}]},"script":"export function Contribution(){return null;}","contracts":[]}"#;
         current
             .execute(
                 "INSERT INTO ext_packages VALUES('provider',?1),('reader',?2)",
@@ -2731,7 +2731,7 @@ mod tests {
         repository::save(&source, &transaction).unwrap();
         let row = super::super::ext_hook_contract::exact_row(&transaction).unwrap();
         let receipt = "a".repeat(32);
-        let package=serde_json::json!({"format":2,"manifest":{"id":"hook","name":"Hook","version":"1","api":"2","slots":[],"permissions":["read-finance","import-hook"],"inputs":{"transactions_days":90},"import_committed":true},"script":"export function onImportCommitted(input){return {}}","contracts":[]}).to_string();
+        let package=serde_json::json!({"format":2,"manifest":{"id":"hook","name":"Hook","version":"1","api":"3","slots":[],"permissions":["read-finance","import-hook"],"inputs":{"transactions_days":90},"import_committed":true},"script":"export function onImportCommitted(input){return {}}","contracts":[]}).to_string();
         source
             .execute("INSERT INTO ext_packages VALUES('hook',?1)", [package])
             .unwrap();

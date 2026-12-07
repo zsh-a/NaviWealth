@@ -16,13 +16,12 @@ architecture for ownership and recovery rules.
 
 - **Primary task:** describe or photograph a record, confirm the result, and
   see what today adds up to; each week, see what changed.
-- **Home:** four tabs (Today · Records · Assets · Review) in a floating 62 pt
+- **Home:** four tabs (Today · Records · Assets · Review) in a floating 56 pt
   liquid-glass bar (`src/pages/dock.rs`, after FlClash's prism_ui
-  `NavigationDock`) beside one round 62 pt conversation button of the same glass,
-  its speech bubble in the accent (`IconBtn`, `Variant::Dock`). Its accessible name
+  `NavigationDock`) beside one round 52 pt conversation button of the same glass,
+  its speech bubble in neutral ink (`IconBtn`, `Variant::Dock`). Its accessible name
   is Conversation / 对话; it resumes the last selected session. The chosen
-  tab rests on a soft accent platter with its filled glyph and label in the
-  accent. A finger on the bar lifts the platter into a clear lens that grows,
+  tab rests on a soft accent platter with its line glyph and label in neutral ink. A finger on the bar lifts the platter into a clear lens that grows,
   magnifies the glyph under it and follows the finger across the tabs;
   lifting after a drag onto another tab chooses that tab, while a tap is
   left to the tab's own press. Every tab stays a `Tab` of one `Tabs` list,
@@ -126,79 +125,35 @@ architecture for ownership and recovery rules.
   account changes are explained instead of overwriting newer data.
 - **No hidden gestures.** Every action is a visible control; nothing
   depends on a long press.
-- **Today shows today:** the page leads, flat on the canvas, with intake as
-  the one Display figure, what is left of the goal, and an accent progress
-  ring when a goal is set. The ring fills up to one
-  turn and its center reports the actual percentage, including values above
-  100%. Protein, carbohydrate and fat appear separately in grams. A Garmin
-  burn row appears below when a daily total is available and opens the
-  existing Garmin sheet, which shows the active and resting split. Once the
-  ledger has any entry, a hairline separates Spent today / 今日支出 with the
-  day's spending in each currency (a dash when nothing was spent). Before the
-  first meal the figure is replaced by the sentence Nothing logged yet and a
-  hint to use +, never a figure-sized dash. Flat beneath it, between hairlines, is a full-width Body metrics summary:
-  three compact columns for weight, body fat and BMI. The seven-day trend
-  stays beside the weight as a muted signed value (−0.5 kg · 7天), wrapping locally
-  on narrow screens. The weight history chart lives in Review. Today’s
-  measurement date is omitted visually; an older date
-  shares the trend caption, while the accessible label always includes the date. For a saved measurement, the header’s
-  Overview / 概览 control opens the same overview as the whole row. Large text
-  stacks the columns.
-  Missing facts use a dash. Composition belongs to that weight's day, never
-  a newer or older reading. Extra composition, goal distance and original
-  measurement details live in the overview; its manual editor shares one
-  native sheet and returns to the overview. With no weight, the summary
-  opens entry directly and shows only Log weight / 记录体重 as its action. Its accessible name includes that action. The editor confirms before discarding changes and keeps input available when a write fails. A reading panel uses the sheet's space; entry reserves
-  the keyboard. Sleep and Body Battery occupy a separate equal-width row
-  once Garmin is connected, stacking at large text (a Garmin vital opens all
-  of the day's Garmin data). Then today's records, newest first, whose header carries the count
-  ("3 条"). Spending rows read account then time ("Wallet · 16:30"); the sign
-  and icon already say spending, so narrow rows truncate the time, not the
-  account. Other kinds keep their label first, and every time follows the
-  device's 12/24-hour setting. Opening balances and
-  adjustments remain in the timeline with quieter labels and amounts; they
-  are not spending. Groups are 24 pt apart, the records 32 pt below the
-  vitals. Before any meals are logged, the glance omits the empty ring and macro
-  legend. Model setup is a compact row below the daily content. Past days are
-  in Records.
+- **Today shows today:** the extension owns the header and Settings action. A
+  localized civil date, pending confirmations and review readiness lead to a
+  flat glance with intake as a Display figure and exact spending beside it.
+  The goal track is neutral ink (caution when exceeded), its caption reports
+  the true remaining amount, and the three macros share one compact row.
+  Body metrics and available Garmin observations follow; weight, body and
+  scale actions open the existing native workflows. Today suggestions precede
+  the glance, quick logs and scoped contributions follow body metrics.
+  The timeline, connection status and setup remain below. Missing observations
+  never become zeroes; weight composition belongs to the measurement day.
+  Large text reflows metrics and actions without losing exact amounts.
 - **Drafts:** text/image inputs and recognition results are kept on device,
   pinned on Today and atop Records from one shared source. They can be left,
   reopened, corrected in a sentence, retried, confirmed or discarded with
   Undo. Confirmation consumes the draft and writes all its records together.
   A draft never contributes to totals. Recognized food nutrition remains an
   estimate, and unknown payment accounts are never silently guessed.
-- **Records:** days appear newest first. The date and optional weight / Garmin
-  actions head each group, followed by its recorded totals. The full-width
-  glass day band is the actual sticky row of the virtualized timeline, pinned
-  below the safe area and pushed away by the next section. The same measured
-  row identities preserve scroll position as earlier days load or a run expands.
-  At large text the title, body actions and exact totals wrap and stack.
-  Meals and money use the same flat timeline rows as Today. The filters cover all records, money,
-  meals and body (merging weight, estimated body composition and Garmin daily
-  summaries, with a compact `With weight` toggle chip when both weigh-ins and
-  Garmin data exist). Tapping a weight row with body composition opens its
-  dated `Body metrics` overview; tapping a Garmin row opens the day-stepping
-  Garmin sheet. The timeline loads 21 days at a time, and Body offers loading
-  earlier 90-day Garmin windows on demand when connected. The calendar button
-  opens the shared date picker (record-day dots include Garmin-only days),
-  selects any day through today, and shares the header
-  with the statement import action. In All days, consecutive body-only entries
-  (weight-only or Garmin-only/mixed) collapse into one light summary with the
-  date span as its title and logged-day count plus oldest → newest weight when
-  present as secondary text. The whole row is one accessible button, labelled
-  Show daily records / 展开每日记录 with the full summary and a visible right
-  chevron; its expanded state exposes Collapse with a downward chevron. A run
-  is itself a sticky section boundary, so the previous day's date does not
-  remain over the collapsed span. Mixed days break runs, single days remain
-  individual, and filters or a chosen day
-  show individual entries. A date choice is separate from confirmation; an empty
-  date shows Nothing recorded on this day. Day headers show spending only for currencies with
-  expense records; opening balances, adjustments, income and transfers alone
-  never create a zero-spending summary. A chosen day is shown alone, under a bar
-  with its date, steps to adjacent matching days with records, and All days.
-  System Back closes search and clears its query first, then leaves a focused
-  day, then resets a non-All filter or weight-only selection; Back from
-  the ordinary Records timeline returns to Today.
+- **Records:** the extension owns the date/search tools, five underlined
+  kind choices, pending drafts, paged timeline, calendar and detail routes.
+  Days appear newest first. A sticky canvas-matched glass date band carries
+  localized day, weekday, relative date, count and complete exact day totals.
+  Rows align to a continuous time rail; meals render their real saved photo
+  when the scoped native photo component can resolve it. Money retains each
+  signed native currency. Body filters include weight, Garmin or both and
+  can restrict to weighed days. The search panel exposes a date range of
+  7/30/90/365 days, and earlier/later range actions; each page reads eight
+  rows. The calendar displays record-day marks and opens the exact day,
+  with adjacent saved-day navigation and All days. Garmin synchronization
+  is a visible owner action. Drafts never contribute to confirmed totals.
 - **Assets:** net worth leads, flat on the canvas. Asset and debt totals sit together
   in `Type::Headline` above an optional 8 pt iris-ramp segmented allocation ribbon
   (present when at least two positive asset buckets or currencies exist; opens the
@@ -476,11 +431,11 @@ never marks a gain.
 - **Type** (`Type`): Display 52/58 300 (the page's one headline number),
   Lead 34/40 300 (a section's or record's lead figure: spending, the
   net-worth change, a record's amount, a chart readout, the amount being
-  entered), LargeTitle 30/36 600 (page titles), Title 20/600 (sheet titles,
-  empty states), Figure 22/28 400 (figures among others), Headline 16/22 600
-  (rows and section headers), Body 15.5, Callout 14.5, Subhead 13, Label 12/16 600 +0.2 tracking, Caption
+  entered), LargeTitle 24/30 560 (page titles), Title 19/25 560 (sheet titles,
+  empty states), Figure 22/28 400 (figures among others), Headline 15.5/21 500
+  (rows and section headers), Body 14.5, Callout 14.5, Subhead 13, Label 12/16 600 +0.2 tracking, Caption
   12; tabular numerals everywhere numbers move. Display, Lead and Figure roles
-  use bundled variable Inter (`assets/AdwaitaSans-Regular.ttf`, `"Adwaita Sans, sans-serif"`, SIL OFL 1.1)
+  use bundled Adwaita Sans (`assets/AdwaitaSans-Regular.ttf`, `"Adwaita Sans, sans-serif"`, SIL OFL 1.1)
   so light weights and tabular figures carry an authored Instrument voice while falling back to system sans for CJK. Large numbers are light and
   small labels medium, so the figures lead without shouting.
 - **Numbers:** every standalone number is a `stat`: the whole part in ink,
@@ -600,7 +555,17 @@ dark appearance.
 
 ## Components (`src/ui/`)
 
-V5 extension layout (2026-12-07): native `Page` and `Contribution` components own their presentation. Sections sit directly on the canvas, with material surfaces only for distinct content. Shared TSX components in `extensions/native-sdk/ui.tsx` provide consistent figures, adaptive columns, action rows and selection controls. Contribution cards retain
+V5 extension layout (host API 3, NWX format 2): native `Page` and
+`Contribution` components own their composition, including tab headings,
+actions, insets and feature state. The host owns the safe-area viewport, dock,
+Back, system tasks and recovery. `Screen` is an optional tab composition, not
+an enforced layout. The shared `extensions/native-sdk/ui.tsx` exports
+`Screen`, `Surface`, `DesignText`, `DesignIcon`, `Metric`, `Tabs`, `IconAction`
+and `ActionRow` over the same Rust typography, palette, material and glyphs
+used by system surfaces (`src/ui/design.rs`). Sections sit directly on the
+canvas; surfaces group distinct content. `Surface` has content, control,
+floating, and date material roles; every glass role uses real backdrop blur.
+Contribution cards retain
 attribution; full feature pages do not add a provider-name frame. On large
 text, columns stack and long amounts reflow without changing their precision.
 
@@ -609,18 +574,17 @@ V5 visual treatment:
   `.phone::before`), behind every tab and pushed page. `card()` is level-1 glass:
   the translucent level-1 finish and 22 pt corners. Row icons, toolbar
   controls and tonal buttons share the live optical material. Sheets and
-  toasts use level 2; date bands use the lower-density reading tint. All
+  toasts use level 2; date bands use a dense canvas-matched reading tint so moving text remains legible. All
   glass roles request live local blur on Android.
 - **Today:** the default Today provider presents dated summaries, pending drafts,
   intake and goal, money, body and device facts, contribution cards and today's records.
-- **Records:** the default Records provider owns the collapsed filter controls, category selection, calendar, complete day
+- **Records:** the default Records provider owns search and compact tools, category selection, calendar, complete day
   totals and paged sticky timeline. The day band spans the page, with the
   localized date, weekday, relative day and compact wrapping exact facts;
   record rows align to the same gutter and continuous time rail without
   another icon column. Pending drafts remain separate.
 - **Assets:** the default Assets provider owns net worth, 7/30/90-day history, allocation ribbon, grouped paged
-  accounts, holdings and liabilities in one continuous material panel. Asset history and valuation maintenance have
-  their own bundled providers.
+  accounts, holdings and liabilities in one continuous material panel. Asset history is Store-installed; valuation maintenance is bundled.
 - **Record details:** money and meals share the root sheet hosts, with nearby
   records linked across the two; transaction and meal edits are entered explicitly.
   Meals show their local photo, identity, calories, nutrition ribbon and foods,

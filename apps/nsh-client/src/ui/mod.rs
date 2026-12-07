@@ -7,6 +7,7 @@ pub mod button;
 pub mod confirm;
 pub mod currency;
 pub mod date_picker;
+pub mod design;
 #[cfg(feature = "extensions")]
 pub mod extension_surfaces;
 pub mod feedback;

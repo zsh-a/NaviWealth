@@ -115,7 +115,7 @@ fn generated_holding_detail_keeps_price_history_and_native_tasks() -> Result<(),
     manager(&mut app)?;
     let child = json!({
         "format":2,
-        "manifest":{"id":"holding-contributor","name":"Holding contributor","version":"1","api":"2","slots":["holding-details"],"permissions":["read-portfolio","read-holding-details"]},
+        "manifest":{"id":"holding-contributor","name":"Holding contributor","version":"1","api":"3","slots":["holding-details"],"permissions":["read-portfolio","read-holding-details"]},
         "script":r#"import {element,text,append,insert,component,prop,bindProp} from "nsh:rt";
 import {signal,effect} from "nsh";
 import {Button} from "nsh/base";
@@ -163,7 +163,7 @@ export function Contribution(props){
     app.wait_for("Index fund")?;
     action(&mut app, "holding-0")?;
     app.wait_for("text:持仓详情")?;
-    app.wait_for("text:CNY 200.00")?;
+    app.wait_for("label:CNY 200.00")?;
     app.wait_for("text:Holding contribution fund-open")?;
     app.wait_for("id:extension-sparkline")?;
     assert!(!app.shows("Closed fund"));
@@ -227,14 +227,14 @@ export function Contribution(props){
     app.wait_for("label:Price")?;
     app.press_ready("Cancel")?;
     app.wait_for_gone("task-sheet", GONE)?;
-    app.wait_for("text:CNY 200.00")?;
+    app.wait_for("label:CNY 200.00")?;
     action(&mut app, "holding-update-price")?;
     app.wait_for("label:Price")?;
     app.clear_ready("label:Price")?;
     app.type_ready("label:Price", "22")?;
     app.press_ready("task-sheet >> text:Update price")?;
     app.wait_for_gone("task-sheet", GONE)?;
-    app.wait_for("text:CNY 220.00")?;
+    app.wait_for("label:CNY 220.00")?;
     action(&mut app, "holding-edit-holding")?;
     app.wait_for("label:Name or code")?;
     app.clear_ready("label:Name or code")?;
@@ -258,7 +258,7 @@ export function Contribution(props){
     app.press_ready("Closed fund")?;
     app.wait_for("text:持仓详情")?;
     app.wait_for("text:累计实现收益")?;
-    app.wait_for("text:CNY +10.00")?;
+    app.wait_for("label:CNY +10.00")?;
     assert!(!app.shows("id:extension-action-holding-update-price"));
     Ok(())
 }

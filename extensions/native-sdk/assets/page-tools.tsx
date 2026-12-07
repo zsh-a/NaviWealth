@@ -1,10 +1,9 @@
 import type { JSX, Signal } from "nsh";
 import { effect, signal } from "nsh";
-import { Button } from "nsh/base";
 import type { QueryResource } from "../runtime";
 import { command } from "../runtime";
-import { palette } from "../ui";
-import { AssetActions, AssetContributions, AssetPalette, Caption, Stack } from "./ui";
+import { Action, DesignText } from "../ui";
+import { AssetActions, AssetContributions, Caption, Stack } from "./ui";
 export interface AssetPageProps {
   scope: NaviExtension.Scope;
   active?: boolean;
@@ -24,7 +23,9 @@ export function useCommand(extension: string, props: AssetPageProps) {
 export function ActionError(props: { error: () => string | null }): JSX.Element {
   return (
     <If when={props.error()}>
-      <Caption text={props.error()} />
+      <DesignText tone="danger" variant="body">
+        {props.error()}
+      </DesignText>
     </If>
   );
 }
@@ -44,10 +45,10 @@ export function QueryView<T>(props: {
         <Caption text="正在读取…" />
       </If>
       <If when={props.query.error()}>
-        <Caption text={props.query.error()} />
-        <Button onPress={props.query.retry} accessibilityLabel="重试">
-          重试
-        </Button>
+        <DesignText tone="danger" variant="body">
+          {props.query.error()}
+        </DesignText>
+        <Action label="重试" run={props.query.retry} variant="ghost" />
       </If>
     </Stack>
   );
@@ -83,15 +84,12 @@ export function actionOwner(
   action: (id: string, payload?: NaviExtension.Json) => void,
   children: () => JSX.Element,
 ) {
-  const p = palette();
   return (
-    <AssetPalette.Provider value={p}>
-      <AssetActions.Provider value={action}>
-        <AssetContributions.Provider value={props.contributions}>
-          <ActionError error={commandError} />
-          {children}
-        </AssetContributions.Provider>
-      </AssetActions.Provider>
-    </AssetPalette.Provider>
+    <AssetActions.Provider value={action}>
+      <AssetContributions.Provider value={props.contributions}>
+        <ActionError error={commandError} />
+        {children}
+      </AssetContributions.Provider>
+    </AssetActions.Provider>
   );
 }

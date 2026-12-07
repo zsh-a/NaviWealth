@@ -36,7 +36,7 @@ test("V5 native event and extension management surfaces", async () => {
       data: new TextEncoder().encode(JSON.stringify(candidate)),
     }]);
     await app.press("text:Update from file");
-    await app.waitFor("text:v1.0.0 → v2.0.0");
+    await app.waitFor("text:v1.0.0 → v2.0.1");
     await snap("update");
     await reveal(app, "text:Mounts", 560);
     await app.waitFor("text:New permissions");
@@ -61,7 +61,7 @@ test("V5 native event and extension management surfaces", async () => {
     await app.waitFor("text:Rollback to v1.0.0");
     await snap("versions");
     await app.press("text:Rollback to v1.0.0");
-    await app.waitFor("text:v2.0.0 → v1.0.0");
+    await app.waitFor("text:v2.0.1 → v1.0.0");
     await snap("rollback");
     await app.press("text:Cancel"); // Inspection does not change the current version.
     await app.waitFor("text:Manage event kinds");
@@ -87,8 +87,8 @@ test("V5 native event and extension management surfaces", async () => {
     await app.press("label:Back");
     await app.press("label:Review");
     await app.press("text:本周");
-    await app.waitFor("text:查看事件详情");
-    await reveal(app, "text:查看财务详情", 600);
+    await app.waitFor("id:extension-action-open-events");
+    await reveal(app, "id:extension-action-open-finance", 600);
     await snap("review");
     await app.press("label:Today");
     await app.press("label:Settings");

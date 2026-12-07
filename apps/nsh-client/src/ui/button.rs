@@ -69,7 +69,7 @@ impl Variant {
             Variant::Tonal | Variant::Secondary | Variant::Ghost => color::INK,
             Variant::Danger => color::DANGER,
             Variant::Glass => color::ON_MEDIA,
-            Variant::Dock => color::ACCENT_INK,
+            Variant::Dock => color::INK,
         }
     }
 

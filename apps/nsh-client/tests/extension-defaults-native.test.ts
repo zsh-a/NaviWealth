@@ -78,7 +78,8 @@ test("bundled extension defaults, safe-area scrolling and exact Records navigati
     await app.waitFor("id:extension-action-period-week-0");
     await app.waitFor("id:pane-assets", { state: "gone" });
     await app.press("id:extension-action-period-week-0");
-    await app.waitFor("text:/进行中/");
+    await app.waitFor("id:extension-action-period-week-0 >> text:/进行中/");
+    expect(app.accessibility("id:extension-action-period-week-0")?.selected).toBe(true);
     await app.back();
     await app.waitFor("id:pane-today");
     await app.press("label:Settings");

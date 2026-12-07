@@ -4,7 +4,7 @@
     "id": "file-task-probe",
     "name": "File task probe",
     "version": "1",
-    "api": "2",
+    "api": "3",
     "slots": [
       "extension-page"
     ],

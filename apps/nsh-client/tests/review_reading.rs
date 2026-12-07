@@ -48,7 +48,7 @@ fn extension_action(app: &mut Headless, id: &str) -> Result<(), String> {
 fn extension_dialog(app: &mut Headless, selector: &str) -> Result<(), String> {
     app.answer_dialogs_myself();
     let dialogs = app.screen().dialogs().len();
-    app.press_ready(selector)?;
+    common::review::press(app, selector)?;
     app.wait_until("native Review confirmation", GONE, |screen| {
         screen.dialogs().len() > dialogs
     })
@@ -77,7 +77,7 @@ fn generated_review_reading_uses_scoped_facts_and_explicit_native_consent() -> R
     let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
     let fact_provider = json!({
         "format":2,
-        "manifest":{"id":"reading-fact-fixture","name":"Reading fact fixture","version":"1","api":"2","slots":["review-sections"],"permissions":["publish-facts"]},
+        "manifest":{"id":"reading-fact-fixture","name":"Reading fact fixture","version":"1","api":"3","slots":["review-sections"],"permissions":["publish-facts"]},
         "script":"export function readFacts() { return [{id:'period-value',label:'Selected-period fixture',value:77,unit:'count'}]; } export function Contribution(){return null;}",
         "contracts":[]
     });
@@ -351,7 +351,7 @@ fn the_ask_bar_keeps_a_note_or_opens_the_question_in_the_conversation() -> Resul
     let dir = tempfile::tempdir().unwrap();
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
     app.press_ready("label:Review")?;
-    open_reading(&mut app)?;
+    app.wait_for("id:native-review-overview")?;
     type_question(&mut app, "Note: cooked at home more")?;
     extension_dialog(&mut app, "id:extension-action-reading-ask")?;
     app.answer_dialog(nsh_testing::DialogAnswer::Press("Save note".into()))?;
@@ -384,8 +384,8 @@ fn month(back: i32) -> (Day, Day) {
 fn choose_previous_month(app: &mut Headless) -> Result<(), String> {
     app.wait_for("label:期间: 上月")?;
     app.press_ready("label:期间: 上月")?;
-    let (from, to) = month(1);
-    app.wait_for(&format!("text:上月 · {from} — {to}"))
+    common::review::selected(app, "month-1")?;
+    app.wait_for("id:review-metric-intake")
 }
 
 #[test]
@@ -406,7 +406,12 @@ fn overview_question_capsules_reflow_and_open_an_unsent_scoped_question() -> Res
     for selector in [first, second, third] {
         app.wait_for(selector)?;
     }
-    app.scroll(first, Points(300.0))?;
+    // The shorter overview usually has all three suggestions on screen.
+    // Scroll only if the third chip falls outside the viewport.
+    let layout = app.screen().layout(third)?.unwrap();
+    if layout.clipped {
+        app.scroll(third, Points(layout.bounds.origin.y.0 - 420.0))?;
+    }
     let a = app.screen().layout(first)?.unwrap();
     let b = app.screen().layout(second)?.unwrap();
     let c = app.screen().layout(third)?.unwrap();
@@ -422,7 +427,7 @@ fn overview_question_capsules_reflow_and_open_an_unsent_scoped_question() -> Res
     assert!(b.bounds.origin.y.0 >= a.bounds.origin.y.0 + a.bounds.size.height.0);
     app.set_environment("normal question capsules", |e| e.font_scale = 1.0)?;
 
-    extension_action(&mut app, "reading-suggestion-1")?;
+    extension_action(&mut app, "reading-suggestion-2")?;
     app.wait_for("label:Message")?;
     let (from, to) = month(1);
     let (pf, pt) = month(2);
@@ -599,7 +604,7 @@ fn a_historical_question_opens_a_new_unsent_draft_with_dates_and_currency() -> R
     choose_previous_month(&mut app)?;
     app.wait_for("label:金额币种: USD")?;
     app.press_ready("label:金额币种: USD")?;
-    app.wait_for("text:USD 42.50")?;
+    app.wait_for("id:review-metric-spending >> text:US$42.50")?;
     open_reading(&mut app)?;
     type_question(&mut app, "What changed in spending?")?;
     extension_action(&mut app, "reading-ask")?;

@@ -1,9 +1,11 @@
-import { colorScheme, Text, View } from "nsh";
+import { Design, DesignGlyph, DesignNotices, DesignSurface } from "naviwealth/native";
+import { colorScheme, fontScale, Text, View } from "nsh";
 import { Button } from "nsh/base";
-import type { JSX } from "nsh/types";
+import type { JSX, TextStyle } from "nsh/types";
 import { readPalette } from "./palette";
 import type { QueryResource } from "./runtime";
 
+// Native Rust and TSX resolve the same design roles; feature packages own layout.
 const palettes = new Map<boolean, ReturnType<typeof readPalette>>();
 export function palette() {
   return () => {
@@ -17,69 +19,234 @@ export function palette() {
   };
 }
 
-export function Note(props: { children?: JSX.Element; error?: boolean }) {
+export type TextRole =
+  | "display"
+  | "lead"
+  | "largeTitle"
+  | "title"
+  | "figure"
+  | "headline"
+  | "body"
+  | "callout"
+  | "subhead"
+  | "label"
+  | "caption";
+export type Tone =
+  | "ink"
+  | "muted"
+  | "body"
+  | "accent"
+  | "positive"
+  | "danger"
+  | "caution"
+  | "faint"
+  | "onAction"
+  | "canvas";
+export type IconName =
+  | "calendar"
+  | "plus"
+  | "search"
+  | "import"
+  | "settings"
+  | "chevron"
+  | "wallet"
+  | "card"
+  | "meal"
+  | "scale"
+  | "chart"
+  | "clock"
+  | "sparkle"
+  | "send"
+  | "filter"
+  | "more"
+  | "photo"
+  | "check"
+  | "pencil"
+  | "bank";
+type Children = { children?: JSX.Element };
+type Variant = "primary" | "tonal" | "glass" | "ghost";
+let typeStyles: Record<TextRole, TextStyle> | undefined;
+export function textStyle(role: TextRole): TextStyle {
+  typeStyles ??= Design.typography() as Record<TextRole, TextStyle>;
+  return typeStyles[role];
+}
+function toneColor(p: ReturnType<typeof readPalette>, tone: Tone) {
+  return tone === "accent" ? p.accentInk : p[tone];
+}
+export function DesignText(
+  props: Children & {
+    variant?: TextRole;
+    tone?: Tone;
+    testID?: string;
+    accessibilityLabel?: string;
+  },
+) {
   const p = palette();
   return (
-    <Text style={{ color: props.error ? p().danger : p().muted, fontSize: 14, lineHeight: 21 }}>
+    <Text
+      testID={props.testID}
+      accessibilityLabel={props.accessibilityLabel}
+      style={{ ...textStyle(props.variant ?? "body"), color: toneColor(p(), props.tone ?? "ink") }}
+    >
       {props.children}
     </Text>
   );
 }
 
-export function Section(props: { title?: string; children?: JSX.Element; glass?: boolean }) {
+export function DesignIcon(props: { icon: IconName; size?: number; tone?: Tone }) {
+  return <DesignGlyph name={props.icon} size={props.size ?? 20} tone={props.tone ?? "ink"} />;
+}
+
+/** The shared optical material is rendered by the same native primitive as the host. */
+export function Surface(
+  props: Children & {
+    kind?: "content" | "control" | "floating" | "date" | "flat";
+    padding?: number;
+    gap?: number;
+    radius?: number;
+  },
+) {
+  return (
+    <DesignSurface
+      kind={props.kind ?? "content"}
+      padding={props.padding ?? 18}
+      gap={props.gap ?? 12}
+      radius={props.radius ?? 22}
+      content={props.children}
+    />
+  );
+}
+
+/** A default composition, not a constraint: extensions can render arbitrary NSH views. */
+export function Screen(
+  props: Children & {
+    title: string;
+    actions?: JSX.Element;
+    testID?: string;
+    notices?: "today" | "none";
+  },
+) {
+  return (
+    <View testID={props.testID} style={{ paddingHorizontal: 20, paddingTop: 8 }}>
+      <View style={{ flexDirection: "row", alignItems: "center", minHeight: 44, gap: 8 }}>
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <DesignText variant="largeTitle">{props.title}</DesignText>
+        </View>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 2 }}>{props.actions}</View>
+      </View>
+      {props.notices !== "none" && <DesignNotices today={props.notices === "today"} />}
+      <View style={{ gap: 16, paddingTop: 8 }}>{props.children}</View>
+    </View>
+  );
+}
+
+export function Note(props: Children & { error?: boolean }) {
+  return (
+    <DesignText variant="subhead" tone={props.error ? "danger" : "muted"}>
+      {props.children}
+    </DesignText>
+  );
+}
+
+export function Section(props: Children & { title?: string; glass?: boolean }) {
+  const content = () => (
+    <>
+      {props.title && <DesignText variant="headline">{props.title}</DesignText>}
+      {props.children}
+    </>
+  );
+  return props.glass ? (
+    <Surface>{content()}</Surface>
+  ) : (
+    <View style={{ gap: 10 }}>{content()}</View>
+  );
+}
+
+/** Exact strings stay exact: values, decimal fractions and units are styled, never parsed as floats. */
+export function Metric(props: {
+  label?: string;
+  value: string;
+  unit?: string;
+  fraction?: string;
+  caption?: string;
+  scale?: "display" | "lead" | "tile" | "compact";
+  labelAfter?: boolean;
+  tone?: Tone;
+  testID?: string;
+  accessibilityLabel?: string;
+}) {
   const p = palette();
+  const role = () =>
+    props.scale === "display"
+      ? "display"
+      : props.scale === "lead"
+        ? "lead"
+        : props.scale === "compact"
+          ? "body"
+          : "figure";
+  const label = () =>
+    props.label && (
+      <DesignText variant="caption" tone="muted">
+        {props.label}
+      </DesignText>
+    );
   return (
     <View
-      style={{
-        gap: 10,
-        padding: props.glass ? 16 : 0,
-        borderRadius: props.glass ? 22 : 0,
-        backgroundColor: "transparent",
-        backgroundImage: props.glass
-          ? `linear-gradient(to bottom, ${p().glassTop}, ${p().glassBottom} 46%)`
-          : undefined,
-        backdropFilter: props.glass ? "blur(40px) saturate(2)" : undefined,
-        borderWidth: props.glass ? 0.5 : 0,
-        borderColor: props.glass ? p().glassRim : p().line,
-      }}
+      testID={props.testID}
+      accessibilityLabel={props.accessibilityLabel}
+      style={{ flex: 1, minWidth: 0, gap: 3 }}
     >
-      {props.title && (
-        <Text style={{ fontSize: 20, fontWeight: 600, color: p().ink }}>{props.title}</Text>
+      {!props.labelAfter && label()}
+      <Text
+        style={{
+          ...textStyle(role()),
+          fontVariant: ["tabular-nums"],
+          color: toneColor(p(), props.tone ?? "ink"),
+        }}
+      >
+        {props.value}
+        {props.fraction && (
+          <Text style={{ color: p().muted, fontSize: "0.72em" }}>{props.fraction}</Text>
+        )}
+        {props.unit && (
+          <Text style={{ ...textStyle("caption"), color: p().muted }}>{` ${props.unit}`}</Text>
+        )}
+      </Text>
+      {props.labelAfter && label()}
+      {props.caption && (
+        <DesignText variant="caption" tone="muted">
+          {props.caption}
+        </DesignText>
       )}
-      {props.children}
     </View>
   );
 }
 
 export function Figure(props: { label: string; value: string; caption?: string; large?: boolean }) {
-  const p = palette();
   return (
-    <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
-      <Note>{props.label}</Note>
-      <Text
-        style={{
-          fontSize: props.large ? 40 : 23,
-          fontWeight: 400,
-          fontVariant: ["tabular-nums"],
-          color: p().ink,
-        }}
-      >
-        {props.value}
-      </Text>
-      {props.caption && <Note>{props.caption}</Note>}
-    </View>
+    <Metric
+      label={props.label}
+      value={props.value}
+      caption={props.caption}
+      scale={props.large ? "display" : "tile"}
+    />
   );
 }
 
-export function Row(props: { children?: JSX.Element }) {
+export function Row(props: Children) {
   return (
-    <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 12, alignItems: "center" }}>
+    <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 10, alignItems: "center" }}>
       {props.children}
     </View>
   );
 }
 
-export function Action(props: {
+export function Hairline() {
+  const p = palette();
+  return <View style={{ height: 0.5, backgroundColor: p().line }} />;
+}
+
+type ActionProps = {
   label: string;
   accessibilityLabel?: string;
   id?: string;
@@ -87,8 +254,42 @@ export function Action(props: {
   selected?: boolean;
   disabled?: boolean;
   primary?: boolean;
-}) {
+  variant?: Variant;
+  leading?: JSX.Element;
+};
+export function Action(props: ActionProps) {
   const p = palette();
+  const variant = () =>
+    props.variant ?? (props.primary ? "primary" : props.selected ? "tonal" : "ghost");
+  const label = () => (
+    <View
+      style={{
+        flexDirection: "row",
+        gap: 6,
+        alignItems: "center",
+        justifyContent: "center",
+        minHeight: 42,
+        paddingHorizontal: 14,
+        paddingVertical: 7,
+      }}
+    >
+      {props.leading}
+      <DesignText
+        variant="callout"
+        tone={
+          props.disabled
+            ? "faint"
+            : variant() === "primary"
+              ? "onAction"
+              : variant() === "tonal"
+                ? "accent"
+                : "ink"
+        }
+      >
+        {props.label}
+      </DesignText>
+    </View>
+  );
   return (
     <Button
       testID={props.id ? `extension-action-${props.id}` : undefined}
@@ -97,33 +298,89 @@ export function Action(props: {
       onPress={props.run}
       style={{
         minHeight: 44,
+        justifyContent: "center",
+        borderRadius: 999,
+        backgroundColor:
+          variant() === "primary"
+            ? p().action
+            : variant() === "tonal"
+              ? p().accentSoft
+              : "transparent",
+        borderWidth: variant() === "tonal" ? 0.5 : 0,
+        borderColor: p().lineStrong,
+      }}
+      activeStyle={{ opacity: 0.72 }}
+    >
+      {variant() === "glass" ? (
+        <Surface kind="control" padding={0} gap={0} radius={999}>
+          {label()}
+        </Surface>
+      ) : (
+        label()
+      )}
+    </Button>
+  );
+}
+
+export function IconAction(props: {
+  icon: IconName;
+  label: string;
+  id?: string;
+  run: () => void;
+  disabled?: boolean;
+  variant?: Variant | "contrast";
+}) {
+  const p = palette();
+  const glyph = () => (
+    <View style={{ width: 44, height: 44, alignItems: "center", justifyContent: "center" }}>
+      <DesignIcon
+        icon={props.icon}
+        size={22}
+        tone={
+          props.variant === "contrast"
+            ? "canvas"
+            : props.disabled
+              ? "faint"
+              : props.variant === "primary"
+                ? "onAction"
+                : props.variant === "tonal"
+                  ? "accent"
+                  : "ink"
+        }
+      />
+    </View>
+  );
+  return (
+    <Button
+      accessibilityLabel={props.label}
+      testID={props.id ? `extension-action-${props.id}` : undefined}
+      disabled={props.disabled}
+      onPress={props.run}
+      activeStyle={{ opacity: 0.65 }}
+      style={{
+        width: 44,
+        height: 44,
+        borderRadius: 22,
         alignItems: "center",
         justifyContent: "center",
-        paddingHorizontal: 12,
-        paddingVertical: 8,
-        borderRadius: 999,
-        backgroundColor: props.primary
-          ? p().action
-          : props.selected
-            ? p().accentSoft
-            : "transparent",
+        opacity: props.variant === "contrast" && props.disabled ? 0.45 : 1,
+        backgroundColor:
+          props.variant === "contrast"
+            ? p().ink
+            : props.variant === "primary"
+              ? p().action
+              : props.variant === "tonal"
+                ? p().accentSoft
+                : "transparent",
       }}
     >
-      <Text
-        style={{
-          fontSize: 15,
-          fontWeight: props.selected || props.primary ? 600 : 500,
-          color: props.disabled
-            ? p().faint
-            : props.primary
-              ? p().onAction
-              : props.selected
-                ? p().accentInk
-                : p().ink,
-        }}
-      >
-        {props.label}
-      </Text>
+      {props.variant === "glass" ? (
+        <Surface kind="control" padding={0} radius={22}>
+          {glyph()}
+        </Surface>
+      ) : (
+        glyph()
+      )}
     </Button>
   );
 }
@@ -135,30 +392,114 @@ export function ActionRow(props: {
   id?: string;
   run: () => void;
   disabled?: boolean;
+  leading?: JSX.Element;
 }) {
-  const p = palette();
+  const large = () => fontScale() > 1.25;
   return (
     <Button
       testID={props.id ? `extension-action-${props.id}` : undefined}
       accessibilityLabel={props.label}
       onPress={props.run}
       disabled={props.disabled}
+      activeStyle={{ opacity: 0.65 }}
       style={{
         minHeight: 48,
         flexDirection: "row",
         alignItems: "center",
-        gap: 12,
-        paddingVertical: 10,
+        gap: 10,
+        paddingVertical: 7,
         backgroundColor: "transparent",
       }}
     >
-      <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-        <Text style={{ fontSize: 16, color: p().ink, fontWeight: 500 }}>{props.label}</Text>
-        {props.subtitle && <Note>{props.subtitle}</Note>}
+      {props.leading}
+      <View
+        style={{
+          flex: 1,
+          minWidth: 0,
+          gap: 3,
+          flexDirection: large() ? "column" : "row",
+          alignItems: large() ? "stretch" : "center",
+        }}
+      >
+        <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
+          <DesignText variant="headline" tone={props.disabled ? "faint" : "ink"}>
+            {props.label}
+          </DesignText>
+          {props.subtitle && <Note>{props.subtitle}</Note>}
+        </View>
+        {props.value && <DesignText variant="callout">{props.value}</DesignText>}
       </View>
-      {props.value && <Text style={{ fontSize: 15, color: p().ink }}>{props.value}</Text>}
-      <Text style={{ color: p().muted, fontSize: 20 }}>›</Text>
+      <DesignIcon icon="chevron" size={15} tone="muted" />
     </Button>
+  );
+}
+
+type TabOption<T extends string> = {
+  value: T;
+  label: string;
+  detail?: string;
+  id?: string;
+  testID?: string;
+  accessibilityLabel?: string;
+  disabled?: boolean;
+};
+export function Tabs<T extends string>(props: {
+  options: readonly TabOption<T>[];
+  selected: T;
+  onChange: (value: T) => void;
+  label?: string;
+  alignment?: "start" | "center";
+}) {
+  const p = palette();
+  return (
+    <View
+      accessibilityLabel={props.label}
+      style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "stretch", gap: 4 }}
+    >
+      {props.options.map((option) => (
+        <Button
+          testID={option.testID ?? `extension-action-${option.id ?? option.value}`}
+          accessibilityLabel={
+            option.accessibilityLabel ??
+            (props.label ? `${props.label}: ${option.label}` : option.label)
+          }
+          disabled={option.disabled}
+          accessibilityState={{ selected: option.value === props.selected }}
+          onPress={() => props.onChange(option.value)}
+          activeStyle={{ opacity: 0.72 }}
+          style={{
+            flex: 1,
+            minWidth: fontScale() > 1.25 ? 75 : 0,
+            minHeight: 44,
+            alignItems: props.alignment === "start" ? "flex-start" : "center",
+            justifyContent: props.alignment === "start" ? "flex-start" : "center",
+            gap: 3,
+            paddingVertical: 4,
+            backgroundColor: "transparent",
+          }}
+        >
+          <DesignText
+            variant={option.value === props.selected ? "headline" : "callout"}
+            tone={option.disabled ? "faint" : option.value === props.selected ? "ink" : "muted"}
+          >
+            {option.label}
+          </DesignText>
+          {option.detail && (
+            <DesignText variant="caption" tone="muted">
+              {option.detail}
+            </DesignText>
+          )}
+          <View
+            style={{
+              width: 18,
+              height: 2,
+              borderRadius: 1,
+              backgroundColor: option.value === props.selected ? p().ink : "transparent",
+            }}
+          />
+        </Button>
+      ))}
+    </View>
   );
 }
 

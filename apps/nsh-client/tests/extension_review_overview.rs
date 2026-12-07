@@ -16,6 +16,8 @@ use nsh_core::platform::{Locale, LocaleSettings};
 
 const DEFAULT_WEEK: &str = "text:上周 · 2026-11-23 — 2026-11-29";
 const MONTH: &str = "text:上月 · 2026-11-01 — 2026-11-30";
+const DEFAULT_WEEK_TAB: &str = "id:extension-action-period-week-1 >> text:11月23日—29日";
+const MONTH_TAB: &str = "id:extension-action-period-month-1 >> text:11月1日—30日";
 const GRANT: &str = "text:/^Read selected period summaries/";
 const NOTE: &str = "Walked after dinner.";
 
@@ -289,7 +291,7 @@ fn generated_review_provider_keeps_periods_currency_and_native_workflows() -> Re
     app.press_ready(GRANT)?;
     app.press_ready("Open extension page")?;
     app.wait_for("text:请在扩展权限中允许读取回顾汇总，才能查看所选期间的记录。")?;
-    assert!(!app.shows("text:CNY 120.55"));
+    assert!(!app.shows("id:review-metric-spending"));
     app.press_ready("label:Back")?;
     app.wait_for(
         "text:/holding contributions, income, spending and bookkeeping transaction details/",
@@ -301,16 +303,29 @@ fn generated_review_provider_keeps_periods_currency_and_native_workflows() -> Re
     for _ in 0..3 {
         app.press_ready("label:Back")?;
     }
+    app.set_viewport(Size::new(Points(390.0), Points(844.0)))?;
     app.press_ready("label:Review")?;
-    app.wait_for(DEFAULT_WEEK)?;
-    app.wait_for("text:CNY 120.55")?;
-    app.wait_for("text:500 kcal")?;
+    common::review::selected(&mut app, "week-1")?;
+    app.wait_for(DEFAULT_WEEK_TAB)?;
+    app.wait_for("id:review-metric-spending >> text:¥120.55")?;
+    app.wait_for("id:review-metric-intake >> text:500")?;
+    let metrics = ["spending", "net-worth", "weight", "intake"].map(|id| {
+        app.screen()
+            .layout(&format!("id:review-metric-{id}"))
+            .unwrap()
+            .unwrap()
+    });
+    for pair in metrics.windows(2) {
+        assert!(pair[0].bounds.origin.x.0 < pair[1].bounds.origin.x.0);
+        assert_eq!(pair[0].bounds.origin.y, pair[1].bounds.origin.y);
+    }
     ready(&mut app, "id:extension-action-open-finance")?;
     app.wait_for("text:前期 CNY 80.00 · 本期 1 笔 / 前期 1 笔")?;
     app.press_ready("label:Back")?;
-    app.wait_for(DEFAULT_WEEK)?;
+    common::review::selected(&mut app, "week-1")?;
+    app.wait_for(DEFAULT_WEEK_TAB)?;
     app.wait_for("text:−0.8 kg")?;
-    app.wait_for("text:500 kcal/日 · 平均睡眠 7 小时 0 分")?;
+    app.wait_for("text:体重 −0.8 kg · 日均 500 kcal")?;
     app.wait_for("text:/^咖啡 2 杯/")?;
     app.wait_for(&format!("text:{NOTE}"))?;
 
@@ -319,8 +334,18 @@ fn generated_review_provider_keeps_periods_currency_and_native_workflows() -> Re
     use nsh_core::geometry::{Points, Size};
     app.set_viewport(Size::new(Points(360.0), Points(640.0)))?;
     app.set_environment("large text", |environment| environment.font_scale = 1.3)?;
-    app.wait_for(DEFAULT_WEEK)?;
-    for selector in [DEFAULT_WEEK, "label:期间: 本周", "label:期间: 上周"] {
+    common::review::selected(&mut app, "week-1")?;
+    app.wait_for(DEFAULT_WEEK_TAB)?;
+    let metrics = ["spending", "net-worth", "weight", "intake"].map(|id| {
+        app.screen()
+            .layout(&format!("id:review-metric-{id}"))
+            .unwrap()
+            .unwrap()
+    });
+    assert_eq!(metrics[0].bounds.origin.y, metrics[1].bounds.origin.y);
+    assert!(metrics[2].bounds.origin.y.0 > metrics[0].bounds.origin.y.0);
+    assert_eq!(metrics[2].bounds.origin.y, metrics[3].bounds.origin.y);
+    for selector in [DEFAULT_WEEK_TAB, "label:期间: 本周", "label:期间: 上周"] {
         let mut layout = app.screen().layout(selector)?.unwrap();
         if layout.clipped {
             app.scroll(selector, Points(layout.bounds.origin.y.0 - 180.0))?;
@@ -336,22 +361,26 @@ fn generated_review_provider_keeps_periods_currency_and_native_workflows() -> Re
         );
     }
     ready(&mut app, "label:期间: 本周")?;
-    app.wait_for("text:本周 · 2026-11-30 — 2026-12-05 · 进行中")?;
+    common::review::selected(&mut app, "week-0")?;
+    app.wait_for("id:extension-action-period-week-0 >> text:进行中 · 11/30—12/5")?;
     ready(&mut app, "id:extension-action-open-finance")?;
     app.wait_for("text:对比期间：2026-11-23 — 2026-11-28")?;
     app.press_ready("label:Back")?;
-    app.wait_for("text:本周 · 2026-11-30 — 2026-12-05 · 进行中")?;
+    common::review::selected(&mut app, "week-0")?;
+    app.wait_for("id:extension-action-period-week-0 >> text:进行中 · 11/30—12/5")?;
     assert!(!app.shows(&format!("text:{NOTE}")));
     app.set_environment("normal text", |environment| environment.font_scale = 1.0)?;
     app.set_viewport(Size::new(Points(390.0), Points(844.0)))?;
     // A week several weeks back belongs to November, not the month at the
     // same numerical offset. The detail route starts from that exact week.
     ready(&mut app, "label:期间: 上周")?;
-    app.wait_for(DEFAULT_WEEK)?;
+    common::review::selected(&mut app, "week-1")?;
+    app.wait_for(DEFAULT_WEEK_TAB)?;
     for _ in 0..3 {
         ready(&mut app, "id:extension-action-older")?;
     }
-    app.wait_for("text:前 4 周 · 2026-11-02 — 2026-11-08")?;
+    common::review::selected(&mut app, "week-4")?;
+    app.wait_for("id:extension-action-period-week-4 >> text:11月2日—8日")?;
     ready(&mut app, "id:extension-action-open-finance")?;
     app.wait_for("text:财务详情")?;
     app.wait_for("text:前 4 周 · 2026-11-02 — 2026-11-08")?;
@@ -360,17 +389,21 @@ fn generated_review_provider_keeps_periods_currency_and_native_workflows() -> Re
     app.wait_for("id:extension-sankey")?;
     app.wait_for("text:收入 CNY 0.00 · 动用结余 CNY 200.55")?;
     app.press_ready("label:Back")?;
-    app.wait_for("text:前 4 周 · 2026-11-02 — 2026-11-08")?;
+    common::review::selected(&mut app, "week-4")?;
+    app.wait_for("id:extension-action-period-week-4 >> text:11月2日—8日")?;
 
     ready(&mut app, "label:期间: 上月")?;
-    app.wait_for(MONTH)?;
-    app.wait_for("text:CNY 200.55")?;
+    common::review::selected(&mut app, "month-1")?;
+    app.wait_for(MONTH_TAB)?;
+    app.wait_for("id:review-metric-spending >> text:¥200.55")?;
     ready(&mut app, "id:extension-action-older")?;
-    app.wait_for("text:前 2 月 · 2026-10-01 — 2026-10-31")?;
+    common::review::selected(&mut app, "month-2")?;
+    app.wait_for("id:extension-action-period-month-2 >> text:10月1日—31日")?;
     ready(&mut app, "id:extension-action-newer")?;
-    app.wait_for(MONTH)?;
+    common::review::selected(&mut app, "month-1")?;
+    app.wait_for(MONTH_TAB)?;
     ready(&mut app, "label:金额币种: USD")?;
-    app.wait_for("text:USD 43.21")?;
+    app.wait_for("id:review-metric-spending >> text:US$43.21")?;
     ready(&mut app, "id:extension-action-open-finance")?;
     app.wait_for("text:财务详情")?;
     app.wait_for(MONTH)?;
@@ -415,8 +448,9 @@ fn generated_review_provider_keeps_periods_currency_and_native_workflows() -> Re
     app.press_ready("label:Back")?;
     app.wait_for("text:财务详情")?;
     app.press_ready("label:Back")?;
-    app.wait_for(MONTH)?;
-    app.wait_for("text:USD 44.21")?;
+    common::review::selected(&mut app, "month-1")?;
+    app.wait_for(MONTH_TAB)?;
+    app.wait_for("id:review-metric-spending >> text:US$44.21")?;
 
     ready(&mut app, "id:extension-action-open-body")?;
     app.wait_for("text:身体详情")?;
@@ -498,10 +532,12 @@ fn generated_review_provider_keeps_periods_currency_and_native_workflows() -> Re
     app.wait_for("text:身体详情")?;
     app.wait_for(DEFAULT_WEEK)?;
     app.press_ready("label:Back")?;
-    app.wait_for(MONTH)?;
+    common::review::selected(&mut app, "month-1")?;
+    app.wait_for(MONTH_TAB)?;
 
     ready(&mut app, "label:期间: 上周")?;
-    app.wait_for(DEFAULT_WEEK)?;
+    common::review::selected(&mut app, "week-1")?;
+    app.wait_for(DEFAULT_WEEK_TAB)?;
     ready(&mut app, "id:extension-action-open-events")?;
     app.wait_for("text:事件详情")?;
     app.wait_for(DEFAULT_WEEK)?;
@@ -522,7 +558,8 @@ fn generated_review_provider_keeps_periods_currency_and_native_workflows() -> Re
     app.press_ready("label:Back")?;
     app.wait_for("text:事件详情")?;
     app.press_ready("label:Back")?;
-    app.wait_for(DEFAULT_WEEK)?;
+    common::review::selected(&mut app, "week-1")?;
+    app.wait_for(DEFAULT_WEEK_TAB)?;
     ready(&mut app, "id:extension-action-open-notes")?;
     app.wait_for("text:复盘笔记")?;
     app.wait_for(DEFAULT_WEEK)?;
@@ -596,7 +633,8 @@ fn generated_review_provider_keeps_periods_currency_and_native_workflows() -> Re
     ready(&mut app, "id:extension-action-notes-prev")?;
     app.wait_for("text:第 1–6 / 共 7 条笔记")?;
     app.press_ready("label:Back")?;
-    app.wait_for(DEFAULT_WEEK)?;
+    common::review::selected(&mut app, "week-1")?;
+    app.wait_for(DEFAULT_WEEK_TAB)?;
     app.wait_for("id:extension-action-open-notes")?;
 
     // The focused semantic day did not change the selected Records provider.
@@ -610,7 +648,7 @@ fn generated_review_provider_keeps_periods_currency_and_native_workflows() -> Re
     }
     app.press_ready("label:Review")?;
     app.wait_for("id:provider-unavailable")?;
-    assert!(!app.shows(DEFAULT_WEEK));
+    assert!(!app.shows(DEFAULT_WEEK_TAB));
     Ok(())
 }
 
@@ -791,7 +829,8 @@ fn generated_advanced_finance_paginates_exact_details_and_opens_native_objects()
         e.locale_settings = LocaleSettings::of(locale);
     })?;
     app.press_ready("label:Review")?;
-    app.wait_for(DEFAULT_WEEK)?;
+    common::review::selected(&mut app, "week-1")?;
+    app.wait_for(DEFAULT_WEEK_TAB)?;
     ready(&mut app, "id:extension-action-open-finance")?;
     app.wait_for("text:财务详情")?;
     app.wait_for("text:净资产变化（CNY）")?;
@@ -897,12 +936,15 @@ fn generated_advanced_finance_paginates_exact_details_and_opens_native_objects()
     app.press_ready("label:Back")?;
     app.wait_for("text:财务详情")?;
     app.press_ready("label:Back")?;
-    app.wait_for(DEFAULT_WEEK)?;
+    common::review::selected(&mut app, "week-1")?;
+    app.wait_for(DEFAULT_WEEK_TAB)?;
 
     ready(&mut app, "label:期间: 上月")?;
-    app.wait_for(MONTH)?;
+    common::review::selected(&mut app, "month-1")?;
+    app.wait_for(MONTH_TAB)?;
     ready(&mut app, "id:extension-action-newer")?;
-    app.wait_for("text:本月 · 2026-12-01 — 2026-12-05 · 进行中")?;
+    common::review::selected(&mut app, "month-0")?;
+    app.wait_for("id:extension-action-period-month-0 >> text:进行中 · 12月1—5日")?;
     ready(&mut app, "id:extension-action-open-finance")?;
     app.wait_for("text:财务详情")?;
     app.wait_for("text:已超预算 CNY 50.00")?;
@@ -991,7 +1033,8 @@ fn generated_body_detail_syncs_only_on_owner_action_and_keeps_sparse_latest() ->
         e.locale_settings = LocaleSettings::of(locale);
     })?;
     app.press_ready("label:Review")?;
-    app.wait_for(DEFAULT_WEEK)?;
+    common::review::selected(&mut app, "week-1")?;
+    app.wait_for(DEFAULT_WEEK_TAB)?;
     ready(&mut app, "id:extension-action-open-body")?;
     app.wait_for("text:身体详情")?;
     app.wait_for("text:Garmin 已连接")?;
@@ -1057,7 +1100,7 @@ fn generated_body_detail_syncs_only_on_owner_action_and_keeps_sparse_latest() ->
 
 fn event_provider(owner: &str, name: &str, prefix: &str, contributes: bool) -> Vec<u8> {
     let kinds:Vec<_>=(1..=12).map(|i|json!({"id":format!("habit-{i:02}"),"name":format!("{prefix}{i:02}"),"value":{"type":"quantity","unit":"ml","step":1},"pinned":true})).collect();
-    let mut manifest = json!({"id":owner,"name":name,"version":"1.0.0","api":"2","slots":[],"permissions":["write-events"],"record_kinds":kinds});
+    let mut manifest = json!({"id":owner,"name":name,"version":"1.0.0","api":"3","slots":[],"permissions":["write-events"],"record_kinds":kinds});
     let mut package = json!({"format":2,"manifest":manifest.clone(),"script":"","contracts":[]});
     if contributes {
         manifest["slots"] = json!(["review-sections"]);
@@ -1237,7 +1280,8 @@ fn generated_events_review_paginates_real_kinds_records_and_observed_sleep() -> 
         e.locale_settings.time_zone = nsh_core::platform::TimeZone::parse("UTC").unwrap();
     })?;
     app.press_ready("label:Review")?;
-    app.wait_for(DEFAULT_WEEK)?;
+    common::review::selected(&mut app, "week-1")?;
+    app.wait_for(DEFAULT_WEEK_TAB)?;
     ready(&mut app, "id:extension-action-open-events")?;
     app.wait_for("text:事件详情")?;
     app.wait_for("text:第 1–8 / 共 26 个类型")?;
@@ -1335,6 +1379,7 @@ fn generated_events_review_paginates_real_kinds_records_and_observed_sleep() -> 
     app.press_ready("label:Back")?;
     app.wait_for("text:事件详情")?;
     app.press_ready("label:Back")?;
-    app.wait_for(DEFAULT_WEEK)?;
+    common::review::selected(&mut app, "week-1")?;
+    app.wait_for(DEFAULT_WEEK_TAB)?;
     Ok(())
 }

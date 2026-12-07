@@ -1,6 +1,7 @@
-import { signal, Text } from "nsh";
+import { signal } from "nsh";
 import { Contribution } from "../../native-sdk/contributions";
 import { command, type NativePageProps } from "../../native-sdk/runtime";
+import { DesignText, Screen } from "../../native-sdk/ui";
 import { BodyPage, TrendsPage } from "./body";
 import { EventDetailPage, EventsPage } from "./events";
 import { FinanceBreakdownPage, FinancePage } from "./finance";
@@ -9,11 +10,12 @@ import { Overview } from "./overview";
 import { ID, type PageProps } from "./page-types";
 import { ReadingPage } from "./reading";
 import { DEFAULT_SELECTION, detail } from "./selection";
-import { colors, Label, Stack } from "./ui";
+import { Label, Stack } from "./ui";
 
 export function Page(props: NativePageProps) {
   if (!props.granted.includes("read-review")) {
-    return <Label>请在扩展权限中允许读取回顾汇总，才能查看所选期间的记录。</Label>;
+    const denied = <Label>请在扩展权限中允许读取回顾汇总，才能查看所选期间的记录。</Label>;
+    return props.scope.type === "tab" ? <Screen title="回顾">{denied}</Screen> : denied;
   }
   const failure = signal<string | null>(null);
   const run = (request: NaviExtension.Command) => {
@@ -61,12 +63,25 @@ export function Page(props: NativePageProps) {
         return <Overview {...page} active={props.active} />;
     }
   };
-  return (
-    <Stack gap={18} testID={`native-review-${feature?.route ?? "overview"}`}>
+  const body = () => (
+    <>
       {() =>
-        failure() ? <Text style={{ color: colors().error, fontSize: 14 }}>{failure()}</Text> : null
+        failure() ? (
+          <DesignText tone="danger" variant="callout">
+            {failure()}
+          </DesignText>
+        ) : null
       }
       {content()}
+    </>
+  );
+  return props.scope.type === "tab" ? (
+    <Screen title="回顾" testID="native-review-overview">
+      {body()}
+    </Screen>
+  ) : (
+    <Stack gap={16} testID={`native-review-${feature?.route ?? "overview"}`}>
+      {body()}
     </Stack>
   );
 }

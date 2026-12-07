@@ -28,7 +28,7 @@ use crate::{
 };
 
 /// The bar's gap above the safe area.
-pub(super) const DOCK_GAP: f32 = 14.0;
+pub(super) const DOCK_GAP: f32 = 10.0;
 
 #[derive(Clone, PartialEq)]
 enum BodyPanel {
@@ -226,8 +226,8 @@ pub(in crate::pages) fn body_sheet(
     )
 }
 
-/// The shell owns the tab and recovery chrome; only an extension owns its
-/// feature content.
+/// The shell owns the viewport, navigation and recovery. A selected extension
+/// owns the complete tab composition, including its header and page gutters.
 fn tab_content(tab: Tab) -> AnyElement {
     use crate::data::extensions::providers::{self, ProviderKey};
     let page_tab = providers::from_tab(tab);
@@ -260,50 +260,54 @@ fn extension_tab(tab: Tab, page_tab: navi_extensions::PageTab, id: Option<String
             );
         }
     });
+    let recovery = native_slot.is_none();
+    // System settings must also remain reachable when an independent Today
+    // provider chooses its own navigation or the default read grant is revoked.
+    let settings_id = id.clone();
+    let settings_escape = move || {
+        tab == Tab::Today
+            && !recovery
+            && settings_id.as_ref().is_some_and(|id| {
+                id != key.default_id()
+                    || !extensions::get(id).is_some_and(|ext| {
+                        ext.granted
+                            .contains(&navi_extensions::Permission::ReadToday)
+                    })
+            })
+    };
     let content = scroll()
         .flex_1()
         .element_ref(&list)
         .on_scroll(dock::follow_scroll(tab))
         .child(
             view()
-                .px(px(space::GUTTER))
-                .pt_3()
                 .pb(move || px(dock_top_inset() + 28.0))
-                .gap_4()
-                .child({
+                .child(recovery.then(|| {
                     view()
+                        .px(px(space::GUTTER))
+                        .pt_3()
                         .flex_row()
                         .items_center()
                         .gap_3()
                         .child(
-                            text(move || {
-                                if native_slot.is_some() {
-                                    match tab {
-                                        Tab::Today => "今日",
-                                        Tab::Records => "记录",
-                                        Tab::Assets => "资产",
-                                        Tab::Review => "回顾",
-                                    }
-                                } else {
-                                    tab_name(tab)
-                                }
-                            })
-                            .flex_1()
-                            .min_w(px(0.0))
-                            .typo(Type::LargeTitle)
-                            .text_color(color::INK)
-                            .role(AccessibilityRole::Header),
+                            text(move || tab_name(tab))
+                                .flex_1()
+                                .min_w(px(0.0))
+                                .typo(Type::LargeTitle)
+                                .text_color(color::INK)
+                                .role(AccessibilityRole::Header),
                         )
                         .child(
                             ToolbarIcon::new(Icon::Sliders, || s().settings.into())
                                 .on_press(|| nav::push(Route::Settings)),
                         )
-                })
-                .child(crate::ui::feedback::offline_notice())
-                .child(when(
-                    move || tab == Tab::Today,
-                    crate::ui::extension_surfaces::foreground_cards,
-                ))
+                }))
+                .child(when(settings_escape, || {
+                    view().px(px(space::GUTTER)).pt_3().items_end().child(
+                        ToolbarIcon::new(Icon::Sliders, || s().settings.into())
+                            .on_press(|| nav::push(Route::Settings)),
+                    )
+                }))
                 .child(dynamic(move || {
                     let Some(id) = &manage_id else {
                         return None;
@@ -319,21 +323,31 @@ fn extension_tab(tab: Tab, page_tab: navi_extensions::PageTab, id: Option<String
                     }
                     let id = id.clone();
                     Some(
-                        crate::ui::Btn::secondary()
-                            .label(|| {
-                                crate::i18n::catalog::copy(
-                                    "Review provider permissions",
-                                    "检查提供者权限",
-                                )
-                                .into()
-                            })
-                            .on_press(move || nav::push(Route::ExtensionDetail(id.clone())))
+                        view()
+                            .px(px(space::GUTTER))
+                            .child(
+                                crate::ui::Btn::secondary()
+                                    .label(|| {
+                                        crate::i18n::catalog::copy(
+                                            "Review provider permissions",
+                                            "检查提供者权限",
+                                        )
+                                        .into()
+                                    })
+                                    .on_press(move || nav::push(Route::ExtensionDetail(id.clone())))
+                                    .into_element(),
+                            )
                             .into_element(),
                     )
                 }))
                 .child(match (native_slot, id) {
                     (Some(slot), _) => slot.element().into_element(),
-                    (None, _) => super::extensions_page::provider_recovery(key),
+                    (None, _) => view()
+                        .p(px(space::GUTTER))
+                        .gap_3()
+                        .child(crate::ui::feedback::offline_notice())
+                        .child(super::extensions_page::provider_recovery(key))
+                        .into_element(),
                 }),
         );
     // The system status icons occupy a fixed inset, not part of the

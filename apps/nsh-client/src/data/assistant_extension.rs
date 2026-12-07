@@ -13,7 +13,7 @@ pub(super) const AUTHORING_GUIDE: &str = "\nExtension authoring: use inspect_ext
 
 const NATIVE_PACKAGE_GUIDE: &str = r#"Prepare one metadata-checked extension proposal for explicit owner review. Optional proposal_id revises a pending extension in this conversation with the same package ID. This tool never installs or executes a package.
 
-package_json is UTF-8 JSON: {format:2,manifest,script,contracts:[]}. All fields are required. Manifest fields: id (lowercase ASCII letters, digits and hyphens), name, version, api:"2", slots, permissions; optional inputs, record_kinds, owner_defined_kinds, dependencies, event_review, import_committed, tools, page_tab, routes, entry_points, draft_kinds.
+package_json is UTF-8 JSON: {format:2,manifest,script,contracts:[]}. All fields are required. Manifest fields: id (lowercase ASCII letters, digits and hyphens), name, version, api:"3", slots, permissions; optional inputs, record_kinds, owner_defined_kinds, dependencies, event_review, import_committed, tools, page_tab, routes, entry_points, draft_kinds.
 For ordinary habit tracking use record-only packages: slots:[], script:"", contracts:[], permissions:["write-events"], record_kinds:[{id,name,value,pinned}]. Value is {type:"occurrence"}, {type:"quantity",unit,step}, {type:"scale"}, or {type:"duration",step_minutes}. Native quick logs and Review display these records.
 
 Executable packages supply standalone ES module JavaScript, not JSX or TypeScript (there is no on-device compiler). Import built-in modules via "nsh", "nsh:rt", "nsh/base", "naviwealth/native". Export Page({extension,scope}) for extension-page / tab / feature routes and Contribution({extension,scope}) for today-cards, review-sections, account-details, holding-details, record-details or settings. Return native NSH elements, not JSON view trees. Example:
@@ -46,7 +46,7 @@ pub(super) fn specs() -> [ToolSpec; 2] {
         ToolSpec {
             name: "propose_extension".into(),
             description: NATIVE_PACKAGE_GUIDE.into(),
-            parameters: json!({"type":"object","required":["summary","package_json"],"properties":{"summary":{"type":"string","maxLength":400},"package_json":{"type":"string","maxLength":150000,"description":"JSON text of one native format-2 NWX package with format, manifest, script and empty contracts.","examples":[r#"{"format":2,"manifest":{"id":"example","name":"Example","version":"1.0.0","api":"2","slots":[],"permissions":["write-events"],"record_kinds":[{"id":"done","name":"Done","value":{"type":"occurrence"},"pinned":true}]},"script":"","contracts":[]}"#]},"proposal_id":{"type":"string","maxLength":200}},"additionalProperties":false}),
+            parameters: json!({"type":"object","required":["summary","package_json"],"properties":{"summary":{"type":"string","maxLength":400},"package_json":{"type":"string","maxLength":150000,"description":"JSON text of one native format-2 NWX package with format, manifest, script and empty contracts.","examples":[r#"{"format":2,"manifest":{"id":"example","name":"Example","version":"1.0.0","api":"3","slots":[],"permissions":["write-events"],"record_kinds":[{"id":"done","name":"Done","value":{"type":"occurrence"},"pinned":true}]},"script":"","contracts":[]}"#]},"proposal_id":{"type":"string","maxLength":200}},"additionalProperties":false}),
         },
     ]
 }

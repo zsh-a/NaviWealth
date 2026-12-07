@@ -1,32 +1,27 @@
-import { colorScheme, fontScale, locale, localeSettings, signal, Text, View } from "nsh";
+import { fontScale, locale, localeSettings, signal, View } from "nsh";
 import { Button } from "nsh/base";
 import { Grid, Line, Plot, Sankey } from "nsh/base/plot";
 import type { JSX } from "nsh/types";
-import type { Palette } from "../../native-sdk/palette";
-import { readPalette } from "../../native-sdk/palette";
+import {
+  ActionRow,
+  Action as DesignAction,
+  DesignText,
+  Metric,
+  palette,
+  Surface,
+  Tabs,
+} from "../../native-sdk/ui";
 
-// Review's existing V5 material and reading hierarchy. Glass is used for
-// section groups, rather than applying a separate backdrop to every row.
-const palettes = new Map<boolean, Palette>();
+// Review owns the composition and visualisation of its domain. Shared SDK
+// primitives own the optical finish, text roles and interaction styling.
+const designPalette = palette();
 export function colors() {
-  const dark = colorScheme() === "dark";
-  let p = palettes.get(dark);
-  if (!p) {
-    p = readPalette(dark);
-    palettes.set(dark, p);
-  }
+  const p = designPalette();
   return {
-    ink: p.ink,
-    body: p.ink,
     muted: p.muted,
-    accent: p.accentInk,
-    accentInk: p.accentInk,
+    accent: p.accent,
     soft: p.accentSoft,
     line: p.line,
-    top: p.glassTop,
-    bottom: p.glassBottom,
-    rim: p.glassRim,
-    error: p.danger,
   };
 }
 
@@ -40,50 +35,31 @@ export function Stack(props: { children?: JSX.Element; gap?: number; testID?: st
 
 export function Label(props: { children?: JSX.Element; muted?: boolean; small?: boolean }) {
   return (
-    <Text
-      style={{
-        color: props.muted ? colors().muted : colors().body,
-        fontSize: props.small ? 13 : 15,
-        lineHeight: props.small ? 19 : 22,
-      }}
-    >
+    <DesignText variant={props.small ? "subhead" : "body"} tone={props.muted ? "muted" : "body"}>
       {props.children}
-    </Text>
+    </DesignText>
   );
 }
 
 export function Heading(props: { children?: JSX.Element }) {
-  return (
-    // biome-ignore lint/a11y/useValidAriaRole: NSH uses the native accessibility header role.
-    <Text
-      role="header"
-      style={{ color: colors().ink, fontSize: 18, lineHeight: 25, fontWeight: 600 }}
-    >
-      {props.children}
-    </Text>
-  );
+  return <DesignText variant="headline">{props.children}</DesignText>;
 }
 
 export function Panel(props: { title?: string; children?: JSX.Element; plain?: boolean }) {
-  return (
-    <View
-      style={
-        props.plain
-          ? { gap: 12, paddingTop: 12, borderTopWidth: 0.5, borderColor: colors().line }
-          : {
-              gap: 12,
-              padding: 18,
-              borderRadius: 22,
-              borderWidth: 0.5,
-              borderColor: colors().rim,
-              backgroundImage: `linear-gradient(to bottom, ${colors().top}, ${colors().bottom} 46%)`,
-              backdropFilter: "blur(40px) saturate(2)",
-            }
-      }
-    >
+  const content = () => (
+    <>
       {props.title && <Heading>{props.title}</Heading>}
       {props.children}
+    </>
+  );
+  return props.plain ? (
+    <View style={{ gap: 12, paddingTop: 12, borderTopWidth: 0.5, borderColor: colors().line }}>
+      {content()}
     </View>
+  ) : (
+    <Surface kind="content" padding={18} gap={12} radius={24}>
+      {content()}
+    </Surface>
   );
 }
 
@@ -94,29 +70,12 @@ export function Figure(props: {
   large?: boolean;
 }) {
   return (
-    <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
-      {props.label && (
-        <Label small muted>
-          {props.label}
-        </Label>
-      )}
-      <Text
-        style={{
-          color: colors().ink,
-          fontSize: props.large ? 30 : 24,
-          lineHeight: props.large ? 37 : 30,
-          fontWeight: 400,
-          fontVariant: "tabular-nums",
-        }}
-      >
-        {props.value}
-      </Text>
-      {props.caption && (
-        <Label small muted>
-          {props.caption}
-        </Label>
-      )}
-    </View>
+    <Metric
+      label={props.label}
+      value={props.value}
+      caption={props.caption}
+      scale={props.large ? "lead" : "tile"}
+    />
   );
 }
 
@@ -128,34 +87,13 @@ export function Action(props: {
   disabled?: boolean;
 }) {
   return (
-    <Button
-      testID={props.id ? `extension-action-${props.id}` : undefined}
-      accessibilityLabel={props.label}
+    <DesignAction
+      label={props.label}
+      id={props.id}
+      run={props.onPress}
       disabled={props.disabled}
-      onPress={props.onPress}
-      style={{
-        minHeight: 44,
-        paddingHorizontal: 12,
-        paddingVertical: 9,
-        borderRadius: 16,
-        alignItems: "center",
-        justifyContent: "center",
-        backgroundColor: props.tonal ? colors().soft : "transparent",
-      }}
-      activeStyle={{ backgroundColor: colors().soft }}
-    >
-      <Text
-        style={{
-          color: props.disabled ? colors().muted : colors().accentInk,
-          fontSize: 15,
-          lineHeight: 21,
-          fontWeight: 600,
-          textAlign: "center",
-        }}
-      >
-        {props.label}
-      </Text>
-    </Button>
+      variant={props.tonal ? "tonal" : "ghost"}
+    />
   );
 }
 
@@ -166,60 +104,45 @@ export function Row(props: {
   id?: string;
   onPress?: () => void;
 }) {
-  const body = () => (
+  return props.onPress ? (
+    <ActionRow
+      label={props.title}
+      subtitle={props.subtitle}
+      value={props.value}
+      id={props.id}
+      run={props.onPress}
+    />
+  ) : (
     <View
-      accessibilityLabel={
-        !props.onPress ? [props.title, props.value].filter(Boolean).join(", ") : undefined
-      }
+      accessibilityLabel={[props.title, props.value].filter(Boolean).join(", ")}
       style={{
         flexDirection: "row",
-        minHeight: props.onPress ? 48 : 38,
+        minHeight: 38,
         paddingVertical: 8,
         gap: 10,
         alignItems: "center",
       }}
     >
       <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
-        <Text style={{ fontSize: 16, color: colors().ink, fontWeight: 500 }}>{props.title}</Text>
+        <DesignText variant="body">{props.title}</DesignText>
         {props.subtitle && (
-          <Label small muted>
+          <DesignText variant="subhead" tone="muted">
             {props.subtitle}
-          </Label>
+          </DesignText>
         )}
       </View>
       {props.value && (
-        <Text
+        <View
           style={{
-            color: colors().ink,
-            fontSize: 16,
-            maxWidth: "46%",
-            textAlign: "right",
-            fontVariant: "tabular-nums",
+            maxWidth: fontScale() > 1.2 ? "100%" : "46%",
+            alignItems: "flex-end",
+            flexShrink: 0,
           }}
         >
-          {props.value}
-        </Text>
+          <DesignText variant="body">{props.value}</DesignText>
+        </View>
       )}
-      {props.onPress && <Text style={{ color: colors().muted, fontSize: 17 }}>›</Text>}
     </View>
-  );
-  return props.onPress ? (
-    <Button
-      testID={props.id ? `extension-action-${props.id}` : undefined}
-      accessibilityLabel={props.title}
-      onPress={props.onPress}
-      style={{
-        padding: 0,
-        alignItems: "stretch",
-        backgroundColor: "transparent",
-        borderRadius: 10,
-      }}
-      activeStyle={{ backgroundColor: colors().soft }}
-    >
-      {body()}
-    </Button>
-  ) : (
-    body()
   );
 }
 
@@ -237,59 +160,28 @@ export function Rows(props: { items: { title: string; sub?: string; value: strin
 
 export function Segments<T extends string>(props: {
   label: string;
-  options: { value: T; label: string; detail?: string }[];
+  options: { value: T; label: string; detail?: string; accessibilityLabel?: string }[];
   selected: T;
   onChange: (value: T) => void;
+  alignment?: "start" | "center";
 }) {
   return (
-    <View
-      accessibilityLabel={props.label}
-      style={{
-        flexDirection: fontScale() > 1.2 ? "column" : "row",
-        gap: 6,
-        borderRadius: 18,
-        padding: 3,
-        borderWidth: 0.5,
-        borderColor: colors().line,
-        backgroundColor: colors().bottom,
+    <Tabs
+      label={props.label}
+      alignment={props.alignment}
+      options={props.options.map((option) => ({
+        ...option,
+        id: `${props.label === "期间" ? "period-" : ""}${option.value}`,
+        accessibilityLabel: option.accessibilityLabel ?? `${props.label}: ${option.label}`,
+      }))}
+      selected={props.selected}
+      onChange={(value) => {
+        const option = props.options.find((option) => option.value === value);
+        if (option) {
+          props.onChange(option.value);
+        }
       }}
-    >
-      {props.options.map((option) => (
-        <Button
-          accessibilityLabel={`${props.label}: ${option.label}`}
-          testID={`extension-action-${props.label === "期间" ? "period-" : ""}${option.value}`}
-          onPress={() => props.onChange(option.value)}
-          style={{
-            flex: 1,
-            minHeight: 44,
-            minWidth: 0,
-            borderRadius: 14,
-            paddingVertical: 8,
-            paddingHorizontal: 5,
-            backgroundColor: option.value === props.selected ? colors().soft : "transparent",
-            justifyContent: "center",
-            alignItems: "center",
-            gap: 2,
-          }}
-        >
-          <Text
-            style={{
-              color: option.value === props.selected ? colors().accentInk : colors().ink,
-              fontWeight: option.value === props.selected ? 600 : 400,
-              fontSize: 14,
-              textAlign: "center",
-            }}
-          >
-            {option.label}
-          </Text>
-          {option.detail && (
-            <Text style={{ color: colors().muted, fontSize: 11, textAlign: "center" }}>
-              {option.detail}
-            </Text>
-          )}
-        </Button>
-      ))}
-    </View>
+    />
   );
 }
 
@@ -415,9 +307,9 @@ export function Trend(props: {
         const index = hover();
         const point = index === null ? observed.at(-1) : rows[index];
         return point ? (
-          <Text testID="trend-value" style={{ color: colors().muted, fontSize: 13 }}>
+          <DesignText testID="trend-value" variant="subhead" tone="muted">
             {point.day} · {point.value === null ? "未记录" : `${point.value} ${props.unit}`}
-          </Text>
+          </DesignText>
         ) : null;
       }}
       <View style={{ flexDirection: "row", justifyContent: "space-between" }}>
@@ -504,13 +396,11 @@ export function Heatmap(props: {
                         : Math.min(0.55, (Math.abs(point.value) / props.max) * 0.55),
                   }}
                 />
-                <Text style={{ fontSize: 13, color: colors().ink }}>
-                  {Number(point.day.slice(-2))}
-                </Text>
+                <DesignText variant="subhead">{Number(point.day.slice(-2))}</DesignText>
                 {props.marks?.includes(point.day) && (
                   <View
                     style={{
-                      backgroundColor: colors().accentInk,
+                      backgroundColor: colors().accent,
                       borderRadius: 999,
                       width: 4,
                       height: 4,
@@ -598,7 +488,9 @@ export function Resource<T>(props: {
         if (error) {
           return (
             <Stack>
-              <Text style={{ color: colors().error, fontSize: 15 }}>{error}</Text>
+              <DesignText variant="body" tone="danger">
+                {error}
+              </DesignText>
               <Action label="重试" onPress={props.retry} />
             </Stack>
           );

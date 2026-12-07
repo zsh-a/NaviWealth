@@ -150,7 +150,7 @@ independently of extension execution. Records dates outside a provider's
 declared read window retain a narrow native exact-day inspector. No failed
 provider relaxes a grant or bypasses the native confirmation boundary.
 
-Within an extension, API 2 supports declared page routes with typed parameters
+Within an extension, API 3 supports declared page routes with typed parameters
 and a bounded native stack for workflows or drill-downs. Declared sheet routes
 remain a target.
 Navigation is an owner-initiated host effect and the shell validates the target
@@ -176,7 +176,12 @@ Authors use NSH's ordinary TypeScript/JSX (TSX) with native layout, text,
 forms, native controls, reusable charts, signals and accessibility semantics.
 The shared `extensions/native-sdk/` provides common UI helpers and theme
 roles; feature packages own their layout, interactions, state and feedback.
-The host supplies its outer navigation and scroll surfaces. No JSON view
+The host supplies the safe-area viewport, outer scroll, dock and Back; tab
+providers own their headers, actions, gutters, layout and contextual placement.
+API 3 exposes shared native design primitives (`Design`, `DesignSurface`,
+`DesignGlyph`) and a scoped native `RecordPhoto`. The common TSX SDK provides
+optional compositions rather than imposing a view hierarchy. Native materials
+and typography are the single source for Rust and TSX. No JSON view
 renderer, serialized action ticket or host-defined widget vocabulary is
 required. Custom layout and local interaction do not require a host update.
 
@@ -218,7 +223,7 @@ silently substitute cost, zero or a historical observation for missing data.
 Scripts may compute feature-specific deterministic analyses over granted
 inputs, but must not invent a competing definition of domain truth.
 
-Current API 2 on-demand queries include `spending`, grouped paginated
+Current API 3 on-demand queries include `spending`, grouped paginated
 `portfolio`, `portfolio-allocation`, `portfolio-history`, date-bounded `health`, and cross-domain `records`/`record`,
 `record-days` and `pending-drafts`.
 Portfolio and timeline pages share a typed page contract with complete counts.
@@ -462,7 +467,7 @@ dependencies and contributions) and, for executable features, a TypeScript
 module entry in `src/`. The [native builder](../../tool/build-native-extension.mjs)
 uses the pinned NSH compiler and emits a standalone module. The portable
 `.nwx` installer is compact JSON with `format: 2`, `manifest`, `script` and
-`contracts: []`; package format is separate from host API `"2"`. A metadata-only
+`contracts: []`; package format is separate from host API `"3"`. A metadata-only
 package has an empty script. Biome, type checking and independent tests cover
 source correctness and installer freshness. Review checks metadata and does not
 execute the proposed package. The same artifact is used for bundled packages,

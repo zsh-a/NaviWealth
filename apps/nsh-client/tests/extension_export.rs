@@ -15,7 +15,7 @@ fn package(version: &str) -> Value {
     json!({
         "format":2,
         "manifest": {
-            "id": ID, "name": "Export test", "version": version, "api": "2",
+            "id": ID, "name": "Export test", "version": version, "api": "3",
             "slots": ["today-cards"], "permissions": ["write-events"], "owner_defined_kinds": true,
             "record_kinds": [{"id":"coffee","name":"Coffee marker","value":{"type":"occurrence"},"pinned":true}],
             "private_data": {"version":1,"tables":[{"name":"items","fields":[{"name":"title","type":"text"}],"indexes":[]}]}

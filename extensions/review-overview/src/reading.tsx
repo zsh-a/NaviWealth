@@ -1,14 +1,23 @@
 import { effect, fontScale, signal, View } from "nsh";
 import { Input } from "nsh/base";
 import { useQuery } from "../../native-sdk/runtime";
+import {
+  Action as DesignAction,
+  DesignIcon,
+  DesignText,
+  IconAction,
+  palette,
+  Surface,
+  textStyle,
+} from "../../native-sdk/ui";
 import { short } from "./format";
 import { ID, openPage, type PageProps } from "./page-types";
 import { Period } from "./period";
 import type { Selection } from "./selection";
-import { Action, colors, Label, Pager, Panel, Resource, Row, Stack } from "./ui";
+import { Action, Label, Pager, Panel, Resource, Row, Stack } from "./ui";
 
 const READING_PAGE_SIZE = 12;
-export const QUESTIONS = ["钱都花在哪了？", "和上一期比呢？", "体重有什么变化？"];
+export const QUESTIONS = ["钱都花在哪了？", "睡眠和头疼有关吗？", "和上一期比呢？"];
 function askError(question: string): string | null {
   const note = /^(记一下：|记一下:|记下：|Note:|note:)(.*)$/s.exec(question.trim());
   return note && [...note[2].trim()].length > 280 ? "笔记最长 280 字，请缩短后再发送。" : null;
@@ -19,6 +28,7 @@ function ReadingContent(props: {
   execute: (target: NaviExtension.ReviewReadingTarget) => void;
   compact?: boolean;
   onOffset?: (offset: number) => void;
+  open?: () => void;
 }) {
   const status = props.status;
   switch (status.status) {
@@ -31,23 +41,33 @@ function ReadingContent(props: {
     case "idle":
       return (
         <Stack>
-          <Label>让 AI 读一读所选期间，看看哪里变了。</Label>
-          <Action
-            label="生成解读"
-            tonal
-            id="generate-reading"
-            onPress={() => props.execute({ type: "generate" })}
-          />
-          <Label small muted>
-            只发送本期汇总数字及名称，不包含逐条记录、笔记或照片。解读中的数字由应用计算。
-          </Label>
+          <DesignText variant="headline">让 AI 读一读所选期间，看看哪里变了。</DesignText>
+          <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 6 }}>
+            <DesignAction
+              label="生成解读"
+              variant="tonal"
+              leading={<DesignIcon icon="sparkle" tone="accent" size={16} />}
+              id="generate-reading"
+              run={() => props.execute({ type: "generate" })}
+            />
+            {props.open && <DesignAction label="完整解读" id="open-reading" run={props.open} />}
+          </View>
+          <DesignText variant="caption" tone="muted">
+            只发送所选期间与对比期的汇总数字及名称，不包含逐条记录、笔记或照片。解读中的数字由应用计算。
+          </DesignText>
         </Stack>
       );
     case "running":
       return (
         <Stack>
           <Label>正在解读所选期间…</Label>
-          <Action label="停止" id="stop-reading" onPress={() => props.execute({ type: "stop" })} />
+          <View style={{ alignItems: "flex-start" }}>
+            <Action
+              label="停止"
+              id="stop-reading"
+              onPress={() => props.execute({ type: "stop" })}
+            />
+          </View>
         </Stack>
       );
     case "failed":
@@ -168,18 +188,25 @@ export function ReadingOverview(props: PageProps) {
   );
   const execute = (target: NaviExtension.ReviewReadingTarget) =>
     props.run({ type: "review-reading", selection: props.selection, target });
+  const open = () => openPage(props.run, "reading", props.selection);
+  const ask = (question: string) => execute({ type: "ask", question });
   return (
-    <Panel title="本期解读">
-      <Resource {...reading}>
-        {(result) => <ReadingContent compact status={result.status} execute={execute} />}
-      </Resource>
-      <Row
-        title="打开 AI 回顾与追问"
-        subtitle="查看完整解读、计算依据或手动提问"
-        id="open-reading"
-        onPress={() => openPage(props.run, "reading", props.selection)}
-      />
-    </Panel>
+    <View style={{ gap: 12, marginHorizontal: -4 }}>
+      <Surface kind="content" padding={16} radius={24} gap={4}>
+        <Resource {...reading}>
+          {(result) => (
+            <ReadingContent compact status={result.status} execute={execute} open={open} />
+          )}
+        </Resource>
+        {reading.data()?.status.status !== "idle" && (
+          <View style={{ alignItems: "flex-start" }}>
+            <DesignAction label="完整解读与依据" id="open-reading" run={open} />
+          </View>
+        )}
+      </Surface>
+      <AskComposer ask={ask} />
+      <QuestionCapsules ask={ask} />
+    </View>
   );
 }
 
@@ -196,11 +223,11 @@ export function QuestionCapsules(props: { ask: (question: string) => void }) {
           }}
         >
           {questions.map((question, i) => (
-            <Action
+            <DesignAction
               label={question}
-              tonal
+              variant="glass"
               id={`reading-suggestion-${group * 2 + i}`}
-              onPress={() => props.ask(question)}
+              run={() => props.ask(question)}
             />
           ))}
         </View>
@@ -209,10 +236,64 @@ export function QuestionCapsules(props: { ask: (question: string) => void }) {
   );
 }
 
+/** The same contextual composer in the overview and the full reading. A
+ * question opens an unsent conversation; a note is only written by the host
+ * after confirmation. Keeping the draft lets the owner cancel and retry. */
+function AskComposer(props: { ask: (question: string) => void }) {
+  const question = signal("");
+  const p = palette();
+  const problem = () => askError(question().trim());
+  const ready = () => !!question().trim() && !problem();
+  return (
+    <Stack gap={4}>
+      <Surface kind="floating" radius={28} padding={4} gap={0}>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 4, paddingLeft: 10 }}>
+          <Input
+            testID="extension-control-reading-question"
+            accessibilityLabel="问问这一期"
+            value={question()}
+            maxLength={400}
+            multiline
+            placeholder="问问这一期，或记一下：…"
+            onChange={({ value }) => question.set(value)}
+            style={{
+              ...textStyle("body"),
+              minWidth: 0,
+              flex: 1,
+              minHeight: 44,
+              maxHeight: 132,
+              padding: 4,
+              borderWidth: 0,
+              backgroundColor: "transparent",
+              color: p().ink,
+            }}
+          />
+          <IconAction
+            icon="send"
+            variant="contrast"
+            label="发送问题或笔记"
+            id="reading-ask"
+            disabled={!ready()}
+            run={() => {
+              if (ready()) {
+                props.ask(question().trim());
+              }
+            }}
+          />
+        </View>
+      </Surface>
+      {problem() && (
+        <DesignText variant="caption" tone="danger">
+          {problem()}
+        </DesignText>
+      )}
+    </Stack>
+  );
+}
+
 export function ReadingPage(props: PageProps) {
   const selection = signal(props.selection);
   const offset = signal(0);
-  const question = signal("");
   const reading = useQuery<NaviExtension.ReviewReading>(
     ID,
     () => props.scope,
@@ -256,45 +337,11 @@ export function ReadingPage(props: PageProps) {
           )}
         </Resource>
       </Panel>
-      <Panel title="问问这一期">
-        <Input
-          testID="extension-control-reading-question"
-          accessibilityLabel="问问这一期"
-          value={question()}
-          maxLength={400}
-          multiline
-          placeholder="问问这一期"
-          onChange={({ value }) => question.set(value)}
-          style={{
-            minHeight: 68,
-            borderWidth: 0.5,
-            borderColor: colors().line,
-            borderRadius: 12,
-            padding: 12,
-            color: colors().ink,
-            fontSize: 16,
-            backgroundColor: colors().bottom,
-          }}
-        />
-        {() => {
-          const text = question().trim();
-          const problem = askError(text);
-          return problem ? (
-            <Label>{problem}</Label>
-          ) : text ? (
-            <Action
-              label="发送问题或笔记"
-              id="reading-ask"
-              tonal
-              onPress={() => execute({ type: "ask", question: text })}
-            />
-          ) : null;
-        }}
-        <Label small muted>
-          提问会打开尚未发送的对话；输入「记一下：…」可为本期末日添加笔记，须先确认。
-        </Label>
-        <QuestionCapsules ask={(text) => execute({ type: "ask", question: text })} />
-      </Panel>
+      <AskComposer ask={(question) => execute({ type: "ask", question })} />
+      <Label small muted>
+        提问会打开尚未发送的对话；输入「记一下：…」可为本期末日添加笔记，须先确认。
+      </Label>
+      <QuestionCapsules ask={(text) => execute({ type: "ask", question: text })} />
     </Stack>
   );
 }

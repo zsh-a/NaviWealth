@@ -6,7 +6,7 @@ import {
   setPreference,
   useExtensionData,
 } from "../../native-sdk/runtime";
-import { Action, Note, palette, Row, Section } from "../../native-sdk/ui";
+import { Action, Note, palette, Row, Section, textStyle } from "../../native-sdk/ui";
 import { minorParts } from "../../sdk/format";
 import { accountName, dayNumber, hash, type Subscription, subscriptions } from "./model";
 
@@ -74,10 +74,10 @@ function ChargeRow(props: { item: Subscription; subtitle?: string }) {
   return (
     <View style={{ flexDirection: "row", alignItems: "center", gap: 12, minHeight: 44 }}>
       <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-        <Text style={{ fontSize: 16, color: p().ink }}>{props.item.name}</Text>
+        <Text style={{ ...textStyle("headline"), color: p().ink }}>{props.item.name}</Text>
         {props.subtitle && <Note>{props.subtitle}</Note>}
       </View>
-      <Text style={{ fontSize: 16, fontVariant: ["tabular-nums"], color: p().ink }}>
+      <Text style={{ ...textStyle("headline"), fontVariant: ["tabular-nums"], color: p().ink }}>
         {yuan(props.item.minor)}
       </Text>
     </View>
@@ -105,7 +105,7 @@ function LeadControl(props: NativePageProps & { data: NativeData }) {
         <Note error>保存的提前提醒设置无效。</Note>
       ) : (
         <>
-          <Text style={{ fontSize: 16, color: p().ink }}>提前提醒</Text>
+          <Text style={{ ...textStyle("headline"), color: p().ink }}>提前提醒</Text>
           <Row>
             {leadOptions.map((option) => (
               <Action
@@ -152,7 +152,7 @@ function TodayCard(props: { extension: string; data: NativeData }) {
   }
   return (
     <Section glass title="订阅">
-      <Text style={{ fontSize: 36, fontVariant: ["tabular-nums"], color: p().ink }}>
+      <Text style={{ ...textStyle("lead"), fontVariant: ["tabular-nums"], color: p().ink }}>
         {yuan(total)}
       </Text>
       <Note>{`${items.length} 个订阅 · 每月`}</Note>
@@ -205,10 +205,12 @@ function Distribution(props: { items: Subscription[] }) {
       {props.items.slice(0, 24).map((item) => (
         <View style={{ gap: 5 }}>
           <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-            <Text style={{ flex: 1, minWidth: 0, fontSize: 14, color: p().muted }}>
+            <Text style={{ flex: 1, minWidth: 0, ...textStyle("callout"), color: p().muted }}>
               {item.name}
             </Text>
-            <Text style={{ fontSize: 14, fontVariant: ["tabular-nums"], color: p().ink }}>
+            <Text
+              style={{ ...textStyle("callout"), fontVariant: ["tabular-nums"], color: p().ink }}
+            >
               {yuan(item.minor)}
             </Text>
           </View>

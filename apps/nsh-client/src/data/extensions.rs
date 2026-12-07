@@ -17,6 +17,7 @@ mod assistant_tool;
 pub use assistant_tool::RegisteredTools;
 mod consent;
 mod effects;
+pub(crate) use effects::record_photo;
 pub(crate) mod emissions;
 mod enrich;
 mod event_review;

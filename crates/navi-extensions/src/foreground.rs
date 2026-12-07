@@ -320,7 +320,7 @@ mod tests {
 
     fn manifest(private: bool) -> Manifest {
         let mut value = json!({
-            "id":"observer","name":"Observer","version":"1","api":"2","slots":[],
+            "id":"observer","name":"Observer","version":"1","api":"3","slots":[],
             "permissions":["observe-events"],"subscriptions":["record-confirmed"]
         });
         if private {
@@ -386,7 +386,7 @@ mod tests {
     #[test]
     fn event_only_packages_require_exact_permission_and_module() {
         let bundle = json!({
-            "format":2,"manifest":{"id":"observer","name":"Observer","version":"1","api":"2","slots":[],
+            "format":2,"manifest":{"id":"observer","name":"Observer","version":"1","api":"3","slots":[],
                 "permissions":["observe-events"],"subscriptions":["app-foreground"]},
             "script":"export function onForegroundEvent() {return {}}",
             "contracts":[]

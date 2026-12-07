@@ -1,6 +1,7 @@
-import { signal, Text, View } from "nsh";
+import { signal, View } from "nsh";
 import { DatePicker } from "nsh/base";
 import { useQuery } from "../../native-sdk/runtime";
+import { DesignText } from "../../native-sdk/ui";
 import { ID, type PageProps } from "./page-types";
 import { Period } from "./period";
 import type { Selection } from "./selection";
@@ -57,7 +58,7 @@ export function NotesPage(props: PageProps) {
                         minHeight: 44,
                       }}
                     >
-                      <Text style={{ color: colors().ink, fontSize: 16 }}>{day()}</Text>
+                      <DesignText variant="body">{day()}</DesignText>
                     </View>
                   }
                   onChange={({ value }) => {

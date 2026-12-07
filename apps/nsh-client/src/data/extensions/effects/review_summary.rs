@@ -971,7 +971,7 @@ mod tests {
 
     #[test]
     fn review_summary_matches_native_elapsed_finance_and_full_health_periods() {
-        let manifest = Manifest::parse(r#"{"id":"review-test","name":"Review","version":"1","api":"2","slots":["extension-page"],"permissions":["read-review"],"inputs":{"review":{"max_back":12,"sections":["finance","health","notes"]}}}"#).unwrap();
+        let manifest = Manifest::parse(r#"{"id":"review-test","name":"Review","version":"1","api":"3","slots":["extension-page"],"permissions":["read-review"],"inputs":{"review":{"max_back":12,"sections":["finance","health","notes"]}}}"#).unwrap();
         let cash = Account::parse("资产:现金").unwrap();
         let food = Account::parse("支出:餐饮").unwrap();
         let travel = Account::parse("支出:交通").unwrap();
@@ -1223,7 +1223,7 @@ mod tests {
         entries: Vec<Transaction>,
         rates: Vec<FxRate>,
     ) -> (Manifest, ReviewSnapshot, ReviewSelection) {
-        let manifest = Manifest::parse(r#"{"id":"finance-detail","name":"Finance detail","version":"1","api":"2","slots":["extension-page"],"permissions":["read-review"],"inputs":{"review":{"max_back":12,"sections":["finance"],"finance_details":true}}}"#).unwrap();
+        let manifest = Manifest::parse(r#"{"id":"finance-detail","name":"Finance detail","version":"1","api":"3","slots":["extension-page"],"permissions":["read-review"],"inputs":{"review":{"max_back":12,"sections":["finance"],"finance_details":true}}}"#).unwrap();
         let snapshot = ReviewSnapshot {
             today: day("2026-12-03"),
             week_start: WeekStart::Monday,

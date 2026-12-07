@@ -1,4 +1,5 @@
 import type { JSX } from "nsh";
+import { fontScale, View } from "nsh";
 import {
   nativePrice,
   percentTenths,
@@ -13,12 +14,14 @@ import {
   Choice,
   Contributions,
   Facts,
-  Figure,
+  Glass,
   Metric,
+  MoneyMetric,
   Section,
   Sparkline,
   Stack,
 } from "../../native-sdk/assets/ui";
+import { DesignIcon, DesignText, Surface } from "../../native-sdk/ui";
 
 type Detail = NaviExtension.HoldingDetailResult;
 type Period = NaviExtension.HoldingPeriod;
@@ -26,12 +29,12 @@ type Price = NaviExtension.HoldingPrice;
 type Trade = NaviExtension.HoldingTrade;
 export const TRADE_PAGE_SIZE = 4;
 export const PRICE_PAGE_SIZE = 8;
-export const PERIODS: readonly { value: Period; label: string }[] = [
-  { value: "week", label: "近 7 天" },
-  { value: "month", label: "近 30 天" },
-  { value: "quarter", label: "近 90 天" },
-  { value: "year-to-date", label: "今年以来" },
-  { value: "year", label: "近 1 年" },
+export const PERIODS: readonly { value: Period; label: string; shortLabel?: string }[] = [
+  { value: "week", label: "近 7 天", shortLabel: "7天" },
+  { value: "month", label: "近 30 天", shortLabel: "30天" },
+  { value: "quarter", label: "近 90 天", shortLabel: "90天" },
+  { value: "year-to-date", label: "今年以来", shortLabel: "今年" },
+  { value: "year", label: "近 1 年", shortLabel: "1年" },
   { value: "all", label: "全部" },
 ];
 const KINDS: Record<NaviExtension.HoldingTradeKind, string> = {
@@ -70,40 +73,84 @@ function Valuation(props: { data: Detail }): JSX.Element {
     const { holding, closed_at: closed, binding } = data;
     const currency = holding.currency;
     const open = BigInt(holding.quantity_scaled) > 0n;
-    const realized = data.realized_total_minor;
     const gain = holding.unrealized_minor;
     const change =
       gain === null
         ? "—"
         : `${signedNativeAmount(gain, currency)}${data.unrealized_tenths === null ? "" : ` · ${percentTenths(data.unrealized_tenths)}`}`;
-    const hasTrades = data.trades.total > 0;
     return (
-      <Section title={holding.name}>
-        <Caption
-          text={`${currency}${binding === null ? "" : ` · ${binding.symbol}`}${open ? "" : closed !== null ? " · 已清仓" : " · 尚无在持数量"}`}
-        />
+      <Stack gap={14}>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
+          <Surface kind="control" padding={11} radius={14}>
+            <DesignIcon icon="chart" size={22} />
+          </Surface>
+          <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
+            <DesignText variant="headline">{holding.name}</DesignText>
+            <Caption
+              text={`${currency}${binding === null ? "" : ` · ${binding.symbol}`} · ${scaledUnits(holding.quantity_scaled, true)}${open ? "" : closed !== null ? " · 已清仓" : " · 尚无在持数量"}`}
+            />
+          </View>
+        </View>
         {closed !== null && !open && <Caption text={`清仓时间 ${closed.replace("T", " ")}`} />}
-        <Figure
-          scale="display"
-          value={
-            open
-              ? formatNativeAmount(holding.value_minor, currency)
-              : hasTrades
-                ? signedNativeAmount(realized, currency)
-                : "—"
+        <MoneyMetric
+          minor={
+            open ? holding.value_minor : data.trades.total > 0 ? data.realized_total_minor : null
           }
+          currency={currency}
+          scale="display"
           label={open ? (holding.basis === "cost" ? "成本估值" : "市值") : "累计实现收益"}
+          signed={!open}
+          testID="asset-holding-value"
         />
-        {open && <Facts items={[{ title: "未实现盈亏", value: change }]} />}
+        {open && (
+          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6, alignItems: "baseline" }}>
+            <Caption text="未实现盈亏" />
+            <DesignText
+              variant="callout"
+              tone={
+                gain !== null && BigInt(gain) > 0n
+                  ? "positive"
+                  : gain !== null && BigInt(gain) < 0n
+                    ? "danger"
+                    : "muted"
+              }
+            >
+              {change}
+            </DesignText>
+            {holding.quote_day && <Caption text={holding.quote_day} />}
+          </View>
+        )}
         {open && holding.basis === "cost" && (
           <Caption text="暂无可用报价，按成本估值；未实现盈亏不可用。" />
         )}
-        <ActionButton variant="primary" label="记录交易" action="holding-record" />
-        {open && <ActionButton variant="tonal" label="更新价格" action="holding-update-price" />}
-        <ActionButton variant="ghost" label="编辑持仓" action="holding-edit-holding" />
-      </Section>
+      </Stack>
     );
   };
+}
+function HoldingActions(props: { data: Detail }) {
+  const open = BigInt(props.data.holding.quantity_scaled) > 0n;
+  return (
+    <Stack gap={8}>
+      <View style={{ flexDirection: fontScale() > 1.2 ? "column" : "row", gap: 10 }}>
+        <View style={{ flex: 1 }}>
+          <ActionButton variant="glass" icon="pencil" label="记录交易" action="holding-record" />
+        </View>
+        {open && (
+          <View style={{ flex: 1 }}>
+            <ActionButton
+              variant="glass"
+              icon="chart"
+              label="更新价格"
+              action="holding-update-price"
+            />
+          </View>
+        )}
+      </View>
+      <View style={{ alignItems: "flex-start" }}>
+        <ActionButton variant="ghost" label="编辑持仓" action="holding-edit-holding" />
+      </View>
+    </Stack>
+  );
 }
 function HoldingFacts(props: { data: Detail }): JSX.Element {
   return () => {
@@ -112,25 +159,33 @@ function HoldingFacts(props: { data: Detail }): JSX.Element {
     const currency = holding.currency;
     return (
       <Section title="持仓信息">
-        <Facts
-          items={[
-            { title: "数量", value: scaledUnits(holding.quantity_scaled) },
-            {
-              title: "平均成本",
-              value:
-                data.average_price_scaled === null
-                  ? "—"
-                  : nativePrice(data.average_price_scaled, currency),
-            },
-            { title: "持仓成本", value: formatNativeAmount(holding.cost_minor, currency) },
-            { title: "已实现盈亏", value: signedNativeAmount(data.realized_minor, currency) },
-            { title: "分红", value: formatNativeAmount(data.dividends_minor, currency) },
-            {
-              title: "累计实现收益",
-              value: signedNativeAmount(data.realized_total_minor, currency),
-            },
-          ]}
-        />
+        <Glass padding={14} gap={0}>
+          <Facts
+            items={[
+              { title: "数量", value: scaledUnits(holding.quantity_scaled) },
+              {
+                title: "平均成本",
+                value:
+                  data.average_price_scaled === null
+                    ? "—"
+                    : nativePrice(data.average_price_scaled, currency),
+              },
+              { title: "持仓成本", value: formatNativeAmount(holding.cost_minor, currency) },
+              {
+                title: "最近单位价格",
+                sub: holding.quote_day ?? undefined,
+                value:
+                  holding.price_scaled === null ? "—" : nativePrice(holding.price_scaled, currency),
+              },
+              { title: "已实现盈亏", value: signedNativeAmount(data.realized_minor, currency) },
+              { title: "分红", value: formatNativeAmount(data.dividends_minor, currency) },
+              {
+                title: "累计实现收益",
+                value: signedNativeAmount(data.realized_total_minor, currency),
+              },
+            ]}
+          />
+        </Glass>
       </Section>
     );
   };
@@ -161,10 +216,6 @@ function MarketBinding(props: { data: Detail }): JSX.Element {
           <Caption text="尚无报价。" />
         ) : (
           [
-            <Metric
-              value={nativePrice(holding.price_scaled, holding.currency)}
-              caption="最近单位价格"
-            />,
             textParts(caption).map((part) => <Caption text={part} />),
             obs?.observed_at !== null && obs?.observed_at !== undefined && (
               <Caption text={`采样时间 ${obs.observed_at}`} />
@@ -225,6 +276,7 @@ function PriceTrend(props: { data: Detail }): JSX.Element {
             unit={currency}
             points={points}
             inspect={true}
+            compact={true}
             connect_observed={true}
             sparse={true}
           />
@@ -345,9 +397,10 @@ export function HoldingPage(props: { data: Detail }): JSX.Element {
     return (
       <Stack testID="native-assets-holding">
         <Valuation data={data} />
+        <PriceTrend data={data} />
+        <HoldingActions data={data} />
         <HoldingFacts data={data} />
         <MarketBinding data={data} />
-        <PriceTrend data={data} />
         <PriceHistory page={data.prices} currency={data.holding.currency} />
         <Contributions />
         <Section title="交易记录">
@@ -364,7 +417,4 @@ export function HoldingPage(props: { data: Detail }): JSX.Element {
       </Stack>
     );
   };
-}
-export function HoldingDenied(): JSX.Element {
-  return <Caption text="请在扩展权限中允许读取持仓详情与当前资产，才能查看此持仓。" />;
 }
