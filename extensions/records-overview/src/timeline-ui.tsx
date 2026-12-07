@@ -1,94 +1,70 @@
 import { RecordPhoto } from "naviwealth/native";
-import { fontScale, signal, View } from "nsh";
+import { fontScale, View } from "nsh";
 import { Button } from "nsh/base";
+import { displayAmount } from "../../native-sdk/assets/money";
 import { amount, kindNames, recordValue } from "../../native-sdk/format";
-import { type PageScope, useQuery } from "../../native-sdk/runtime";
-import {
-  Action,
-  DesignIcon,
-  DesignText,
-  palette,
-  ResourceState,
-  Row,
-  Surface,
-} from "../../native-sdk/ui";
+import type { PageScope, QueryResource } from "../../native-sdk/runtime";
+import { Action, DesignText, palette, ResourceState, Row, Surface } from "../../native-sdk/ui";
 import { dateLabel, draftStatus, recordSubtitle } from "./presentation";
 import { ID } from "./queries";
 
-function DraftRow(props: { row: NaviExtension.RecordRow; index: number; run: () => void }) {
-  const p = palette();
+function DraftRow(props: {
+  row: NaviExtension.RecordRow;
+  index: number;
+  run: (action: NaviExtension.RecordAction) => void;
+}) {
   const row = props.row;
+  const summary = row.summary;
   return (
-    <Button
-      testID={`extension-action-record-review-${props.index}`}
-      accessibilityLabel={`${row.title || "待审核草稿"} · ${draftStatus(row.summary)}`}
-      disabled={!row.actions.includes("review")}
-      onPress={props.run}
-      style={{
-        flexDirection: "row",
-        alignItems: "center",
-        gap: 8,
-        minHeight: 64,
-        paddingVertical: 6,
-        backgroundColor: "transparent",
-      }}
-      activeStyle={{ opacity: 0.7 }}
-    >
-      <View style={{ flex: 1, flexDirection: "row", gap: 10, alignItems: "center", minWidth: 0 }}>
-        <View
-          style={{
-            width: 34,
-            height: 34,
-            borderRadius: 17,
-            backgroundColor: p().well,
-            alignItems: "center",
-            justifyContent: "center",
-            flexShrink: 0,
-          }}
-        >
-          <DesignIcon icon="pencil" size={17} tone="muted" />
-        </View>
-        <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
-          <DesignText variant="headline">{row.title || "待审核草稿"}</DesignText>
-          <DesignText variant="caption" tone="muted">
-            {[row.time?.slice(0, 5), dateLabel(row.record.day).date, draftStatus(row.summary)]
-              .filter(Boolean)
-              .join(" · ")}
-          </DesignText>
-        </View>
-        <View
-          style={{
-            maxWidth: fontScale() > 1.2 ? "36%" : "42%",
-            alignItems: "flex-end",
-            flexShrink: 1,
-          }}
-        >
-          <DesignText variant="callout">{recordValue(row)}</DesignText>
-          {row.actions.includes("review") && (
-            <DesignText variant="caption" tone="accent">
-              检查草稿
-            </DesignText>
-          )}
-        </View>
+    <View style={{ gap: 2, paddingVertical: 6 }}>
+      <DesignText variant="headline">{row.title || "待审核草稿"}</DesignText>
+      <DesignText variant="caption" tone="muted">
+        {[
+          row.time?.slice(0, 5),
+          dateLabel(row.record.day).date,
+          draftStatus(summary),
+          summary.type === "draft" && summary.record_count > 0 ? recordValue(row) : null,
+        ]
+          .filter(Boolean)
+          .join(" · ")}
+      </DesignText>
+      <View
+        style={{
+          flexDirection: "row",
+          justifyContent: "flex-end",
+          alignItems: "center",
+          gap: 8,
+          flexWrap: "wrap",
+        }}
+      >
+        {row.actions.includes("discard") && (
+          <Action
+            label="放弃"
+            accessibilityLabel="放弃草稿"
+            id={`record-discard-${props.index}`}
+            run={() => props.run("discard")}
+          />
+        )}
+        {row.actions.includes("review") && (
+          <Action
+            primary
+            label="检查草稿"
+            id={`record-review-${props.index}`}
+            run={() => props.run("review")}
+          />
+        )}
       </View>
-      {row.actions.includes("review") && <DesignIcon icon="chevron" size={15} tone="accent" />}
-    </Button>
+    </View>
   );
 }
 
 export function Drafts(props: {
-  scope: PageScope;
-  active: () => boolean;
+  resource: QueryResource<NaviExtension.PendingDraftsResult>;
+  offset: (value: number) => void;
   run: (c: NaviExtension.Command) => void;
 }) {
   const p = palette();
-  const offset = signal(0);
-  const drafts = useQuery<NaviExtension.PendingDraftsResult>(
-    ID,
-    () => props.scope,
-    () => ({ type: "pending-drafts", page: { offset: offset(), limit: 4 } }),
-    props.active,
-  );
+  const drafts = props.resource;
   return (
     <>
       <ResourceState resource={drafts} />
@@ -109,9 +85,6 @@ export function Drafts(props: {
                 <View style={{ flexGrow: 1 }}>
                   <DesignText variant="headline">共 {page.total} 条待审核草稿</DesignText>
                 </View>
-                <DesignText variant="caption" tone="muted">
-                  确认后才写入
-                </DesignText>
               </View>
               {page.items.map((r, i) => (
                 <>
@@ -119,9 +92,7 @@ export function Drafts(props: {
                   <DraftRow
                     row={r}
                     index={i}
-                    run={() =>
-                      props.run({ type: "record-action", record: r.record, action: "review" })
-                    }
+                    run={(action) => props.run({ type: "record-action", record: r.record, action })}
                   />
                 </>
               ))}
@@ -131,14 +102,14 @@ export function Drafts(props: {
                     <Action
                       label="上一页草稿"
                       id="drafts-prev"
-                      run={() => offset.set(Math.max(0, page.offset - page.limit))}
+                      run={() => props.offset(Math.max(0, page.offset - page.limit))}
                     />
                   )}
                   {page.offset + page.items.length < page.total && (
                     <Action
                       label="下一页草稿"
                       id="drafts-next"
-                      run={() => offset.set(page.offset + page.limit)}
+                      run={() => props.offset(page.offset + page.limit)}
                     />
                   )}
                 </Row>
@@ -178,8 +149,8 @@ export function DateBand(props: {
         <View
           style={{
             paddingHorizontal: 20,
-            paddingVertical: 9,
-            gap: 4,
+            paddingVertical: 7,
+            gap: 3,
           }}
         >
           <View style={{ flexDirection: "row", alignItems: "baseline", flexWrap: "wrap", gap: 7 }}>
@@ -203,18 +174,12 @@ export function DateBand(props: {
               style={{
                 flexDirection: fontScale() > 1.3 ? "column" : "row",
                 flexWrap: "wrap",
-                gap: 6,
+                gap: 4,
                 minWidth: 0,
               }}
             >
               {totals().map((value) => (
-                <View
-                  style={{
-                    maxWidth: "100%",
-                    flexShrink: 1,
-                    width: fontScale() > 1.3 ? "100%" : undefined,
-                  }}
-                >
+                <View style={{ maxWidth: "100%", flexShrink: 1 }}>
                   <DesignText variant="caption" tone="muted">
                     {value}
                   </DesignText>
@@ -287,15 +252,21 @@ export function TimelineRow(props: {
         />
         <Button
           testID={`extension-action-record-${props.index}`}
-          accessibilityLabel={props.row.title || kindNames[props.row.record.kind]}
+          accessibilityLabel={[
+            props.row.title || kindNames[props.row.record.kind],
+            recordValue(props.row),
+          ]
+            .filter(Boolean)
+            .join(" · ")}
+          disabled={!props.row.actions.includes("open")}
           onPress={props.run}
           style={{
             flex: 1,
             flexDirection: "column",
             gap: 6,
-            minHeight: 60,
+            minHeight: 52,
             paddingLeft: 12,
-            paddingVertical: 8,
+            paddingVertical: 6,
             backgroundColor: "transparent",
             alignItems: "stretch",
             justifyContent: "flex-start",
@@ -324,7 +295,13 @@ export function TimelineRow(props: {
                 alignSelf: "flex-start",
               }}
             >
-              <DesignText variant="body">{recordValue(props.row)}</DesignText>
+              <DesignText variant="body">
+                {props.row.summary.type === "transaction"
+                  ? props.row.summary.postings
+                      .map((p) => displayAmount(p.minor, p.currency))
+                      .join(" · ")
+                  : recordValue(props.row)}
+              </DesignText>
             </View>
           </View>
           {props.row.summary.type === "meal" && props.row.summary.has_photo && (

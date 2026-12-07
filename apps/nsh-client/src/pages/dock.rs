@@ -191,6 +191,18 @@ pub(super) fn dock() -> impl IntoElement {
                 .accessibility_elements_hidden(true)
                 .style_with(material::dock_feather),
         )
+        // The dock is visually translucent, but its footprint is not a
+        // second interaction surface for the content being sampled beneath it.
+        .child(
+            view()
+                .absolute()
+                .left_0()
+                .right_0()
+                .bottom_0()
+                .h(move || px(super::home::dock_top_inset()))
+                .accessibility_elements_hidden(true)
+                .on_touch(|_: &TouchEvent| {}),
+        )
         .child(
             view()
                 .px(px(DOCK_GUTTER))

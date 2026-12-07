@@ -1,6 +1,7 @@
 import { computed, signal, View } from "nsh";
 import { Area, Grid, Line, Plot } from "nsh/base/plot";
 import { DesignText, palette } from "../ui";
+import { displayMoneyLabel } from "./money";
 
 /** Numeric values are chart coordinates only; the caller owns each exact label. */
 export type ChartPoint = {
@@ -217,7 +218,7 @@ export function InteractiveTrend(props: InspectionProps) {
         }}
       >
         <DesignText tone="muted" variant="caption">
-          {model().high?.amount ?? ""}
+          {displayMoneyLabel(model().high?.amount ?? "")}
         </DesignText>
         {props.reference && (
           <DesignText tone="accent" variant="caption">
@@ -315,7 +316,7 @@ export function InteractiveTrend(props: InspectionProps) {
       </View>
       <View style={{ alignItems: "flex-end" }}>
         <DesignText tone="muted" variant="caption">
-          {model().low?.amount ?? ""}
+          {displayMoneyLabel(model().low?.amount ?? "")}
         </DesignText>
       </View>
       <View
@@ -352,7 +353,7 @@ export function InteractiveTrend(props: InspectionProps) {
             accessibilityLabel={selected()?.amount ?? "—"}
             variant="caption"
           >
-            {selected()?.amount ?? "—"}
+            {displayMoneyLabel(selected()?.amount ?? "—")}
           </DesignText>
         </View>
       </View>

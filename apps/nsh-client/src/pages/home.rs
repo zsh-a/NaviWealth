@@ -278,7 +278,9 @@ fn extension_tab(tab: Tab, page_tab: navi_extensions::PageTab, id: Option<String
         .on_scroll(dock::follow_scroll(tab))
         .child(
             view()
-                .pb(px(12.0))
+                // Reserve clearance at the end of the scroll content, not at
+                // the edge of the viewport. The dock samples the moving page.
+                .pb(move || px(dock_top_inset() + dock::FEATHER + 12.0))
                 .child(recovery.then(|| {
                     view()
                         .px(px(space::GUTTER))
@@ -347,12 +349,11 @@ fn extension_tab(tab: Tab, page_tab: navi_extensions::PageTab, id: Option<String
                         .into_element(),
                 }),
         );
-    // The system status icons and dock's optical feather occupy fixed
-    // insets. Keep the scroll viewport itself clear of both overlays.
+    // The status bar is a fixed inset. The floating dock overlays the
+    // scroll view; the content padding above reserves the last interactive row.
     view()
         .flex_1()
         .pt_safe_area_plus(px(0.0))
-        .pb(move || px(dock_top_inset() + dock::FEATHER))
         .child(content)
         .into_element()
 }

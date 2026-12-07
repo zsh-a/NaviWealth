@@ -223,23 +223,29 @@ pub fn confirm_capture(draft: &Draft) -> Result<(), String> {
     refresh_sessions()
 }
 
+pub fn can_discard_capture(id: &str) -> bool {
+    capture::project(|drafts| {
+        drafts
+            .iter()
+            .any(|d| d.id == id && d.status != crate::domain::capture::Status::Analyzing)
+    }) && local(|c| store::session_ids_for_capture(c, id)).is_ok_and(|ids| !ids.is_empty())
+}
+
 pub fn discard_capture(id: &str) -> Result<(), String> {
     if busy() {
         return Err(copy("Wait for the task to finish", "请等待任务结束"));
     }
-    let session = ensure_session()?;
-    if !session
-        .messages
-        .iter()
-        .any(|m| m.capture_id.as_deref() == Some(id))
-    {
-        return Err("conversation_draft_missing".into());
-    }
     let draft = capture::get(id).ok_or("draft_missing")?;
+    if draft.status == crate::domain::capture::Status::Analyzing {
+        return Err(copy("Wait for the task to finish", "请等待任务结束"));
+    }
     let outcomes = local(|c| {
         let tx = c.unchecked_transaction().map_err(|_| "assistant_storage")?;
         store::record_capture_outcome(&tx, id, &draft.records, store::RecordStatus::Discarded)?;
         let outcomes = discarded_outcomes(&tx, id)?;
+        if outcomes.is_empty() {
+            return Err("conversation_draft_missing".into());
+        }
         tx.execute("DELETE FROM capture_drafts WHERE id=?1", [id])
             .map_err(|_| "assistant_storage")?;
         tx.commit().map_err(|_| "assistant_storage")?;

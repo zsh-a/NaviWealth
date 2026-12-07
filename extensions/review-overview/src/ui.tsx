@@ -1,6 +1,5 @@
-import { fontScale, locale, localeSettings, View } from "nsh";
+import { fontScale, locale, localeSettings, signal, View } from "nsh";
 import { Button } from "nsh/base";
-import { Plot, Sankey } from "nsh/base/plot";
 import type { JSX } from "nsh/types";
 import { InteractiveTrend } from "../../native-sdk/assets/ui";
 import {
@@ -11,6 +10,7 @@ import {
   palette,
   Surface,
   Tabs,
+  type Tone,
 } from "../../native-sdk/ui";
 
 // Review owns the composition and visualisation of its domain. Shared SDK
@@ -46,21 +46,23 @@ export function Heading(props: { children?: JSX.Element }) {
   return <DesignText variant="headline">{props.children}</DesignText>;
 }
 
-export function Panel(props: { title?: string; children?: JSX.Element; plain?: boolean }) {
+/** Reading chapters are continuous sections, rather than repeated cards.
+ * Only a self-contained result (such as a generated reading) needs a surface. */
+export function Panel(props: { title?: string; children?: JSX.Element; glass?: boolean }) {
   const content = () => (
     <>
       {props.title && <Heading>{props.title}</Heading>}
       {props.children}
     </>
   );
-  return props.plain ? (
-    <View style={{ gap: 12, paddingTop: 12, borderTopWidth: 0.5, borderColor: colors().line }}>
-      {content()}
-    </View>
-  ) : (
-    <Surface kind="content" padding={18} gap={12} radius={24}>
+  return props.glass ? (
+    <Surface kind="content" padding={16} gap={10} radius={24}>
       {content()}
     </Surface>
+  ) : (
+    <View style={{ gap: 8, paddingTop: 12, borderTopWidth: 0.5, borderColor: colors().line }}>
+      {content()}
+    </View>
   );
 }
 
@@ -102,6 +104,8 @@ export function Row(props: {
   title: string;
   subtitle?: string;
   value?: string;
+  valueTone?: Tone;
+  accessibilityLabel?: string;
   id?: string;
   onPress?: () => void;
 }) {
@@ -110,6 +114,8 @@ export function Row(props: {
       label={props.title}
       subtitle={props.subtitle}
       value={props.value}
+      valueTone={props.valueTone}
+      accessibilityLabel={props.accessibilityLabel}
       id={props.id}
       run={props.onPress}
     />
@@ -140,19 +146,37 @@ export function Row(props: {
             flexShrink: 0,
           }}
         >
-          <DesignText variant="body">{props.value}</DesignText>
+          <DesignText variant="body" tone={props.valueTone}>
+            {props.value}
+          </DesignText>
         </View>
       )}
     </View>
   );
 }
 
-export function Rows(props: { items: { title: string; sub?: string; value: string }[] }) {
+export function Rows(props: {
+  items: {
+    title: string;
+    sub?: string;
+    value: string;
+    valueTone?: Tone;
+    id?: string;
+    onPress?: () => void;
+  }[];
+}) {
   return (
     <View>
       {props.items.map((item, index) => (
         <View style={{ borderTopWidth: index === 0 ? 0 : 0.5, borderColor: colors().line }}>
-          <Row title={item.title} subtitle={item.sub} value={item.value} />
+          <Row
+            title={item.title}
+            subtitle={item.sub}
+            value={item.value}
+            valueTone={item.valueTone}
+            id={item.id}
+            onPress={item.onPress}
+          />
         </View>
       ))}
     </View>
@@ -251,15 +275,150 @@ export function Trend(props: {
   );
 }
 
+/** The zero line represents the actual calorie goal when one exists. Missing
+ * observations are tracks, never zero intake. Tap to inspect; the selected date
+ * has its own explicit records action. */
+export function IntakeWeek(props: {
+  points: Point[];
+  marks: string[];
+  goal: number | null;
+  average: number | null;
+  onDay: (day: string) => void;
+}) {
+  const p = palette();
+  const day = signal<string | null>(null);
+  const selected = () => props.points.find((point) => point.day === day());
+  const value = () => (selected() ? (selected()?.value ?? null) : props.average);
+  const deviation = (amount: number) => (props.goal === null ? amount : amount - props.goal);
+  const maximum = () =>
+    Math.max(
+      1,
+      ...props.points.flatMap((point) =>
+        point.value === null ? [] : [Math.abs(deviation(point.value))],
+      ),
+    );
+  const baseline = () => (props.goal === null ? 80 : 40);
+  const offset = (amount: number) =>
+    (Math.abs(deviation(amount)) / maximum()) * (props.goal === null ? 80 : 39);
+  return (
+    <Stack gap={6}>
+      <View
+        style={{
+          flexDirection: "row",
+          alignItems: "baseline",
+          justifyContent: "space-between",
+          flexWrap: "wrap",
+          gap: 4,
+        }}
+      >
+        <Label small>
+          {selected() ? selected()?.day : "本期日均"} ·{" "}
+          {value() === null ? "—" : `${Math.round(value() ?? 0)} kcal`}
+        </Label>
+        {value() !== null && props.goal !== null && (
+          <DesignText variant="subhead" tone={deviation(value() ?? 0) > 0 ? "caution" : "muted"}>
+            {deviation(value() ?? 0) > 0 ? "高于" : deviation(value() ?? 0) < 0 ? "低于" : "达到"}
+            目标 {Math.round(Math.abs(deviation(value() ?? 0)))} kcal
+          </DesignText>
+        )}
+      </View>
+      <View testID="review-intake-week" style={{ flexDirection: "row", position: "relative" }}>
+        <View
+          style={{
+            position: "absolute",
+            left: 0,
+            right: 0,
+            top: baseline(),
+            height: 1,
+            backgroundColor: p().line,
+          }}
+        />
+        {props.points.map((point) => (
+          <Button
+            testID={
+              point.value !== null || props.marks.includes(point.day)
+                ? `extension-action-day-${point.day}`
+                : undefined
+            }
+            accessibilityLabel={`${point.day} · ${point.value === null ? "未记录摄入" : `${point.value} kcal`}${props.marks.includes(point.day) ? " · 有体重记录" : ""}`}
+            accessibilityState={{ selected: day() === point.day }}
+            disabled={point.value === null && !props.marks.includes(point.day)}
+            onPress={() => day.set(day() === point.day ? null : point.day)}
+            style={{
+              flex: 1,
+              minWidth: 0,
+              height: 105,
+              alignItems: "center",
+              justifyContent: "flex-end",
+              gap: 2,
+              borderRadius: 6,
+              backgroundColor: day() === point.day ? p().accentSoft : "transparent",
+            }}
+          >
+            {point.value !== null && (
+              <View
+                style={{
+                  position: "absolute",
+                  top:
+                    deviation(point.value) >= 0
+                      ? baseline() - Math.max(2, offset(point.value))
+                      : baseline(),
+                  height: Math.max(2, offset(point.value)),
+                  left: "26%",
+                  right: "26%",
+                  borderRadius: 3,
+                  backgroundColor:
+                    props.goal !== null && deviation(point.value) > 0 ? p().caution : p().accent,
+                }}
+              />
+            )}
+            <DesignText variant="caption" tone={day() === point.day ? "accent" : "muted"}>
+              {Number(point.day.slice(-2))}
+            </DesignText>
+            <View
+              style={{
+                height: 4,
+                width: 4,
+                borderRadius: 2,
+                backgroundColor: props.marks.includes(point.day) ? p().accent : "transparent",
+              }}
+            />
+          </Button>
+        ))}
+      </View>
+      <Label small muted>
+        {props.goal === null
+          ? "尚未设定热量目标 · 显示实际摄入"
+          : `目标 ${props.goal} kcal · 上方超出，下方低于`}
+      </Label>
+      {selected() && (
+        <Row
+          title="查看当天记录"
+          id="open-intake-day"
+          subtitle={selected()?.day}
+          onPress={() => {
+            const d = selected()?.day;
+            if (d) {
+              props.onDay(d);
+            }
+          }}
+        />
+      )}
+    </Stack>
+  );
+}
+
 export function Heatmap(props: {
   label: string;
   unit: string;
   points: Point[];
   max: number;
+  goal?: number;
   marks?: string[];
   actionPrefix?: string;
   onDay: (day: string) => void;
 }) {
+  const p = palette();
   const sunday = !locale().toLowerCase().startsWith("zh") && localeSettings().firstDayOfWeek === 7;
   const offset = props.points.length
     ? (new Date(`${props.points[0].day}T00:00:00Z`).getUTCDay() + (sunday ? 0 : 6)) % 7
@@ -316,11 +475,17 @@ export function Heatmap(props: {
                     bottom: 0,
                     left: 0,
                     borderRadius: 6,
-                    backgroundColor: colors().accent,
+                    backgroundColor:
+                      props.goal != null && point.value != null && point.value > props.goal
+                        ? p().caution
+                        : colors().accent,
                     opacity:
                       point.value === null
                         ? 0
-                        : Math.min(0.55, (Math.abs(point.value) / props.max) * 0.55),
+                        : props.goal != null && props.goal > 0
+                          ? 0.15 +
+                            Math.min(0.4, (Math.abs(point.value - props.goal) / props.goal) * 0.8)
+                          : Math.min(0.55, (Math.abs(point.value) / props.max) * 0.55),
                   }}
                 />
                 <DesignText variant="subhead">{Number(point.day.slice(-2))}</DesignText>
@@ -341,6 +506,19 @@ export function Heatmap(props: {
           )}
         </View>
       ))}
+      {props.goal != null && (
+        <View style={{ flexDirection: "row", gap: 10, flexWrap: "wrap" }}>
+          <DesignText tone="accent" variant="caption">
+            低于或达到目标
+          </DesignText>
+          <DesignText tone="caution" variant="caption">
+            高于目标
+          </DesignText>
+          <Label small muted>
+            颜色越深偏差越大
+          </Label>
+        </View>
+      )}
     </Stack>
   );
 }
@@ -371,32 +549,6 @@ export function Bars(props: {
         </Stack>
       ))}
     </Stack>
-  );
-}
-
-export function Flow(props: {
-  rows: { label: string; value: number }[];
-  links: { source: number; target: number; value: number }[];
-}) {
-  return (
-    <Plot
-      testID="extension-sankey"
-      data={props.rows}
-      interactive={false}
-      accessibilityLabel="本月资金流向"
-      style={{ height: 215 }}
-    >
-      <Sankey
-        links={props.links}
-        nodeWidth={12}
-        nodePadding={7}
-        nodeCornerRadius={3}
-        nodeLabel="label"
-        nodeLabelStyle={{ color: colors().muted, fontSize: 11, maxWidth: 68 }}
-        nodeStyle={{ fill: colors().accent }}
-        linkStyle={{ fill: colors().soft }}
-      />
-    </Plot>
   );
 }
 

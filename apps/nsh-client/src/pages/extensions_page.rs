@@ -60,12 +60,12 @@ mod enabled {
         nav::Route,
         pages::detail_kit,
         ui::{
-            Btn, Icon, Variant,
+            Btn, Icon, Variant, compact,
             field::text_input,
             icon,
             segmented::{Segment, segmented},
             surface::{card, hairline},
-            toggle::bound_switch,
+            toggle::{bound_switch, compact_switch},
         },
     };
     use navi_extensions::{
@@ -902,6 +902,28 @@ mod enabled {
             .any(|key| key.is_core() && key.default_id() == id)
     }
 
+    fn extension_icon(id: &str, category: &str) -> Icon {
+        match id {
+            "today-overview" => Icon::TabToday,
+            "records-overview" => Icon::TabRecords,
+            "asset-overview" => Icon::TabAssets,
+            "review-overview" => Icon::TabReview,
+            "valuation-maintenance" | "asset-history" | "recorded-net-worth" => Icon::Chart,
+            "budget-spending" => Icon::Wallet,
+            "events" | "subs" => Icon::Calendar,
+            "caffeine" => Icon::Flame,
+            "supplement-tracker" => Icon::Pulse,
+            "ccb" => Icon::Receipt,
+            _ => match category {
+                "finance" => Icon::Wallet,
+                "health" => Icon::Heart,
+                "life" => Icon::Calendar,
+                "import" => Icon::Receipt,
+                _ => Icon::Chip,
+            },
+        }
+    }
+
     fn management(busy: Signal<bool>, error: Signal<Option<String>>) -> AnyElement {
         view()
             .gap_2()
@@ -935,6 +957,7 @@ mod enabled {
                             move |ext, index| {
                                 let id = ext.get_untracked().manifest().id.clone();
                                 let detail_id = id.clone();
+                                let glyph = extension_icon(&id, "");
                                 view()
                                     .child(when(move || index.get() > 0, || hairline(0.0)))
                                     .child(
@@ -943,7 +966,7 @@ mod enabled {
                                             .flex_row()
                                             .items_center()
                                             .gap_2()
-                                            .min_h(px(66.0))
+                                            .min_h(px(compact::ROW))
                                             .child(
                                                 nsh_base::button()
                                                     .on_press(move || {
@@ -953,26 +976,17 @@ mod enabled {
                                                     })
                                                     .flex_1()
                                                     .min_w(px(0.0))
-                                                    .min_h(px(56.0))
+                                                    .min_h(px(compact::ROW))
                                                     .flex_row()
                                                     .items_center()
-                                                    .gap_3()
-                                                    .child(
-                                                        crate::ui::material::glass_card_face(
-                                                            view()
-                                                                .size(px(36.0))
-                                                                .rounded_full()
-                                                                .items_center()
-                                                                .justify_center()
-                                                                .flex_shrink_0(),
-                                                        )
-                                                        .child(icon(Icon::Chip, 18.0, color::INK)),
-                                                    )
+                                                    .gap(px(compact::GAP))
+                                                    .py(px(6.0))
+                                                    .child(compact::glyph(glyph))
                                                     .child(
                                                         view()
                                                             .flex_1()
                                                             .min_w(px(0.0))
-                                                            .gap_1()
+                                                            .gap(px(2.0))
                                                             .child(
                                                                 text(move || {
                                                                     ext.with(|e| {
@@ -1007,14 +1021,19 @@ mod enabled {
                                                             ),
                                                     ),
                                             )
-                                            .child(view().w(px(86.0)).flex_shrink_0().child(
-                                                bound_switch(
-                                                    move || ext.with(|e| e.enabled),
-                                                    move |on| {
-                                                        set_enabled(id.clone(), on, busy, error)
-                                                    },
-                                                    || copy("On", "启用").into(),
-                                                ),
+                                            .child(compact_switch(
+                                                move || ext.with(|e| e.enabled),
+                                                move |on| set_enabled(id.clone(), on, busy, error),
+                                                move || {
+                                                    ext.with(|e| {
+                                                        format!(
+                                                            "{} {}",
+                                                            copy("Enable", "启用"),
+                                                            e.manifest().name
+                                                        )
+                                                        .into()
+                                                    })
+                                                },
                                             )),
                                     )
                             },
@@ -1377,6 +1396,7 @@ mod enabled {
 
     fn store_row(entry: store::StoreEntry, ui: ReviewUi) -> AnyElement {
         let id = entry.id.clone();
+        let glyph = extension_icon(&id, &entry.category);
         let installed = extensions::get(&id);
         let update = store::update_available(&id);
         let compatible = store::compatible(&entry);
@@ -1431,25 +1451,30 @@ mod enabled {
         };
         view()
             .test_id(&format!("store-{id}"))
-            .flex_row()
-            .flex_wrap()
-            .items_center()
-            .gap_3()
+            .gap_1()
             .py_3()
             .child(
                 view()
-                    .flex_1()
-                    .min_w(px(136.0))
-                    .gap_1()
-                    .child(text(entry.name).typo(Type::Headline).text_color(color::INK))
+                    .flex_row()
+                    .items_center()
+                    .gap(px(compact::GAP))
+                    .child(compact::glyph(glyph))
                     .child(
-                        text(description)
-                            .typo(Type::Subhead)
-                            .text_color(color::BODY),
+                        view()
+                            .flex_1()
+                            .min_w(px(0.0))
+                            .gap(px(2.0))
+                            .child(text(entry.name).typo(Type::Headline).text_color(color::INK))
+                            .child(text(details).typo(Type::Caption).text_color(color::MUTED)),
                     )
-                    .child(text(details).typo(Type::Caption).text_color(color::MUTED)),
+                    .child(action),
             )
-            .child(action)
+            .child(
+                text(description)
+                    .typo(Type::Subhead)
+                    .text_color(color::BODY)
+                    .pl(px(compact::GLYPH_SLOT + compact::GAP)),
+            )
             .into_element()
     }
 
@@ -1565,8 +1590,10 @@ mod enabled {
                                     .on_press(move || ui.start_store(id.clone(), None))))
                         },
                     )))
-                    .child(Btn::primary().icon(Icon::Conversation).label(||copy("Create with AI","用 AI 制作").into()).disabled(move||ui.busy.get()).on_press(||crate::pages::assistant::ask(copy("Create an extension that ","制作一个扩展，用来"))))
-                    .child(Btn::secondary().icon(Icon::Archive).label(|| copy("Import from file", "从文件导入").into()).busy(move || ui.busy.get()).on_press(move || ui.pick(None))).into_element()
+                    .child(view().flex_row().gap_2()
+                        .style_when(|| font_scale() > 1.2 || window().width.0 < 350.0, |s| s.flex_col())
+                        .child(Btn::tonal().icon(Icon::Conversation).label(||copy("Create with AI","用 AI 制作").into()).disabled(move||ui.busy.get()).on_press(||crate::pages::assistant::ask(copy("Create an extension that ","制作一个扩展，用来"))).flex_grow(1.0))
+                        .child(Btn::secondary().icon(Icon::Archive).label(|| copy("Import from file", "从文件导入").into()).busy(move || ui.busy.get()).on_press(move || ui.pick(None)).flex_grow(1.0))).into_element()
     }
 
     /// The shell can recover a disabled, revoked or removed provider without
@@ -1974,7 +2001,7 @@ mod enabled {
         let reviewed = p.clone();
         let cancel_proposal = proposal.is_some();
         view().gap_4()
-            .child(detail_kit::identity(Icon::Chip, manifest.name.clone(), subtitle))
+            .child(detail_kit::identity(extension_icon(&manifest.id, ""), manifest.name.clone(), subtitle))
             .children(ui.plan.get_untracked().map(|plan| text(format!("{} {}/{}", copy("Installation plan", "安装计划"), plan.next + 1, plan.entries.len())).typo(Type::Subhead).text_color(color::MUTED)))
             .child(note(copy("Native modules run in the application's runtime. Install only code you trust. The module has not been executed during this review.", "原生扩展与应用共用运行时。请只安装你信任的代码。本次检查未执行模块。")))
             .child(p.replacing_incompatible().then(|| note(copy("This replaces unreadable package code and incompatible archived revisions. Your retained extension data stays. Choose access again; previous grants are not reused.", "这会替换无法读取的扩展代码，并移除不兼容的历史版本。保留扩展数据，请重新选择权限；不会沿用以前的授权。"))))
@@ -2089,12 +2116,20 @@ mod enabled {
         let audits_id = id.clone();
         let data_id = id.clone();
         let has_kinds = !manifest.record_kinds.is_empty() || manifest.owner_defined_kinds;
-        view().gap_4().child(detail_kit::identity(Icon::Chip, manifest.name.clone(), format!("v{} · {}", manifest.version, copy("Local package", "本地扩展"))))
-            .child(dynamic(move || text(status(&status_extension)).typo(Type::Title).text_color(if status_extension.enabled && extensions::dependencies_available(&status_id) { color::POSITIVE } else { color::INK })))
+        view().gap_3()
+            .child(view().gap_1()
+                .child(detail_kit::identity(extension_icon(&id, ""), manifest.name.clone(), format!("v{} · {}", manifest.version, copy("Local package", "本地扩展"))))
+                .child(dynamic(move || {
+                    let tint = if status_extension.enabled && extensions::dependencies_available(&status_id) { color::POSITIVE } else { color::MUTED };
+                    view().flex_row().items_center().gap_2()
+                        .child(view().size(px(6.0)).rounded_full().bg(tint))
+                        .child(text(status(&status_extension)).typo(Type::Subhead).text_color(tint))
+                })))
             .child(view().flex_row().flex_wrap().gap_2()
-                .child(Btn::secondary().icon(if enabled { Icon::Close } else { Icon::Check }).label(move || if enabled { copy("Disable", "停用").into() } else { copy("Enable", "启用").into() }).busy(move || busy.get()).on_press(move || set_enabled(toggle_id.clone(), !enabled, busy, error)))
-                .child(Btn::secondary().icon(Icon::Archive).label(|| copy("Update from file", "从文件更新").into()).disabled(move || busy.get()).on_press(move || ui.pick(Some(update_id.clone())))))
-            .child(Btn::tonal().icon(Icon::Conversation).label(||copy("Edit with AI","用 AI 修改").into()).on_press(move||crate::pages::assistant::ask(&format!("{} {ai_id} v{ai_version}. ",copy("Revise extension", "修改扩展")))))
+                .style_when(|| font_scale() > 1.2, |s| s.flex_col())
+                .child(Btn::secondary().icon(if enabled { Icon::Close } else { Icon::Check }).label(move || if enabled { copy("Disable", "停用").into() } else { copy("Enable", "启用").into() }).busy(move || busy.get()).on_press(move || set_enabled(toggle_id.clone(), !enabled, busy, error)).flex_grow(1.0))
+                .child(Btn::secondary().icon(Icon::Archive).label(|| copy("Update from file", "从文件更新").into()).disabled(move || busy.get()).on_press(move || ui.pick(Some(update_id.clone()))).flex_grow(1.0))
+                .child(Btn::tonal().icon(Icon::Conversation).label(||copy("Edit with AI","用 AI 修改").into()).on_press(move||crate::pages::assistant::ask(&format!("{} {ai_id} v{ai_version}. ",copy("Revise extension", "修改扩展")))).flex_grow(1.0)))
             .child(dynamic(move || view().children((can_open_page && extensions::dependencies_available(&open_id)).then(|| { let page_id=open_id.clone(); Btn::tonal().label(||copy("Open extension page","打开扩展页面").into()).on_press(move||if let Err(error) = nav::open_extension_root(&page_id) { crate::ui::toast::show_toast(error, None); }) }))))
             .children(manifest.page_tab.map(|tab| tab_choice(tab, id.clone(), error)))
             .children(manifest.entry_points.iter().filter_map(|entry| extensions::providers::selectable_entry(entry.kind)).map(|key| entry_choice(key, id.clone(), error)))

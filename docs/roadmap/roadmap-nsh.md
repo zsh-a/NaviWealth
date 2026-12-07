@@ -1074,6 +1074,24 @@ bundled provider revisions on the existing emulator installation, retaining
 its pending draft. All five providers were running in the manager. The
 physical-device gate remains open.
 
+The 0.31.15 refinement uses one compact row anatomy across the default pages
+and native management. Records opens the existing native detail directly and
+pins pending drafts with scoped review, confirmed discard and Undo. Portfolio
+account and holding details reuse the list projection (purpose, listing and
+return); the shared trend keeps exact ISO-currency accessibility labels.
+Review uses finance-only currency controls, goal-relative health charts and
+the same interactive flow renderer as Allocation. The floating dock samples
+scrolling content; end padding keeps the final action reachable. Dense native
+dialog faces retain the material treatment without background text ghosting.
+
+Populated light/dark GTK captures exercised the four tabs, holdings,
+allocation, review chapters and Settings. The development APK installed over
+0.31.14 on the existing emulator and replaced all five bundled providers; the
+pending draft remained visible after launch. The final native Android tests
+passed chart taps/scrubbing and vertical scrolling, Today light/dark appearance
+and end clearance, and default-provider navigation and management in both
+themes. Physical-device acceptance remains open.
+
 #### Remaining work and dependency gates
 
 1. **Physical-device runtime and release readiness.** Measure app size,

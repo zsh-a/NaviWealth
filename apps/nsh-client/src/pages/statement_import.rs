@@ -9,7 +9,7 @@ use crate::{
     nav,
     pages::finance::{account_option_with_purpose, purpose_field, selected_account_label},
     ui::{
-        Btn, Icon, Type, Typo, color,
+        Btn, Icon, Type, Typo, color, compact,
         confirm::destructive,
         feedback::{Tone, badge, empty_state},
         field::{field, text_input},
@@ -160,8 +160,9 @@ pub fn statement_import_page() -> NavPage {
                     view().flex_shrink(0.0).px(px(space::GUTTER)).pt_2().pb_safe_area_plus(px(12.0))
                         .child(crate::ui::material::glass_float_face(view().rounded(px(radius::CARD)).p_3().gap_2())
                             .test_id("import-summary")
-                            .child(text(format!("{} {count}", tr::copy("Selected", "已选"))).typo(Type::Headline).tabular_nums().text_color(color::INK))
-                            .child(summary_lines(&summary))
+                            .child(view().flex_row().flex_wrap().items_center().gap_2()
+                                .child(text(format!("{} {count}", tr::copy("Selected", "已选"))).typo(Type::Headline).tabular_nums().text_color(color::INK))
+                                .child(summary_lines(&summary).into_element()))
                             .child((pending > 0).then(|| text(format!("{pending} {}", tr::copy("need a payment mapping or correction and are not selected.", "条需映射付款方式或补充类型，尚未选中。"))).typo(Type::Caption).text_color(color::CAUTION)))
                             .child(view().flex_row().gap_2().items_center()
                                 .child(Btn::ghost().label(|| tr::copy("Discard", "放弃").into()).on_press(discard))
@@ -574,6 +575,8 @@ fn review_body(
         .collect();
     if !methods.is_empty() {
         let mut list = view();
+        let mut methods = methods.into_iter().collect::<Vec<_>>();
+        methods.sort_by_key(|method| mapped_account(&draft, provider, method).is_some());
         for (idx, method) in methods.into_iter().enumerate() {
             let account = mapped_account(&draft, provider, &method);
             let remembered = account.is_some()
@@ -607,19 +610,17 @@ fn review_body(
                 list = list.child(hairline(0.0));
             }
             list = list.child(
-                row_button(move || open_panel(Panel::Method(m.clone())))
+                compact::row(move || open_panel(Panel::Method(m.clone())))
                     .accessibility_label(move || {
                         Some(format!("{} {method_label}", tr::copy("Map", "映射")).into())
                     })
-                    .min_h(px(60.0))
-                    .py_2()
-                    .gap_3()
-                    .child(icon(glyph, 20.0, color::MUTED))
+                    .px_0()
+                    .child(compact::glyph(glyph))
                     .child(
                         view()
                             .flex_1()
                             .min_w(px(0.0))
-                            .gap_1()
+                            .gap(px(2.0))
                             .child(
                                 text(method.clone())
                                     .typo(Type::Headline)
@@ -719,7 +720,7 @@ fn review_body(
             has_rows = true;
             list = list.child(
                 view()
-                    .min_h(px(58.0))
+                    .min_h(px(compact::ROW))
                     .flex_row()
                     .items_center()
                     .gap_2()
@@ -859,7 +860,7 @@ fn review_row(
                     }
                 })
                 .w(px(44.0))
-                .min_h(px(56.0))
+                .min_h(px(compact::ROW))
                 .items_center()
                 .justify_center()
                 .flex_shrink_0()
@@ -885,7 +886,7 @@ fn review_row(
                 .disabled(move || status == Status::Duplicate)
                 .flex_1()
                 .min_w(px(0.0))
-                .min_h(px(56.0))
+                .min_h(px(compact::ROW))
                 .py_2()
                 .px_1()
                 .gap_1()

@@ -45,8 +45,7 @@ fn saved_meal_counts_toward_today_and_slot_can_be_edited() -> Result<(), String>
         nsh_core::Points(640.0),
     ))?;
     app.set_environment("large text", |e| e.font_scale = 1.3)?;
-    app.scroll("id:pane-today", nsh_core::geometry::Points(900.0))?;
-    app.press_ready("Rice")?;
+    tab::press(&mut app, "pane-today", "text:Rice")?;
     app.wait_for("task-sheet >> text:/^Breakfast · /")?;
     app.press_ready("task-sheet >> text:Edit")?;
     app.wait_for("Edit meal")?;
@@ -119,8 +118,7 @@ fn a_photo_is_sent_only_after_consent_and_becomes_editable_foods() -> Result<(),
     app.press_ready("label:Records")?;
     app.wait_for("id:extension-record-photo")?;
     app.press_ready("id:extension-action-record-0")?;
-    app.wait_for("text:记录详情")?;
-    app.wait_for("id:extension-record-photo")?;
+    app.wait_for("task-sheet >> label:Meal photo")?;
     Ok(())
 }
 

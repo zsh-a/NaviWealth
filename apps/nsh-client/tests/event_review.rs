@@ -88,7 +88,6 @@ fn open_event(app: &mut Headless) -> Result<(), String> {
     };
     ready(app, "label:记录类型: 事件")?;
     ready(app, "text:头疼")?;
-    ready(app, "id:extension-action-record-open")?;
     app.wait_for("task-sheet >> text:3/5")?;
     Ok(())
 }

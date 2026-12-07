@@ -1,5 +1,6 @@
 import { fontScale, locale, signal, View, windowSize } from "nsh";
 import { Button } from "nsh/base";
+import { displayAmount } from "../../native-sdk/assets/money";
 import { Contribution, TodaySuggestions } from "../../native-sdk/contributions";
 import { amount, civilDate, kindNames, recordValue } from "../../native-sdk/format";
 import { command, type NativePageProps, useQuery } from "../../native-sdk/runtime";
@@ -123,11 +124,8 @@ function Glance(props: TodayActions) {
     const goal = s.goal_kcal;
     const spend = s.spending[0];
     const exact = spend ? amount(spend.minor, spend.currency) : null;
-    const digits = spend && exact ? exact.slice(spend.currency.length + 1) : null;
-    const value =
-      digits && spend
-        ? `${spend.currency === "CNY" ? "¥" : `${spend.currency} `}${digits.slice(0, -3)}`
-        : "—";
+    const digits = spend ? displayAmount(spend.minor, spend.currency) : null;
+    const value = digits?.slice(0, -3) ?? "—";
     const small = wideMetrics();
     return (
       <View style={{ gap: 10 }}>
@@ -178,7 +176,11 @@ function Glance(props: TodayActions) {
                 accessibilityLabel={exact ?? undefined}
               />
               {s.spending.slice(1).map((item) => (
-                <Metric value={amount(item.minor, item.currency)} scale="compact" />
+                <Metric
+                  value={displayAmount(item.minor, item.currency)}
+                  accessibilityLabel={amount(item.minor, item.currency)}
+                  scale="compact"
+                />
               ))}
             </Button>
           )}
@@ -241,11 +243,13 @@ function Glance(props: TodayActions) {
               ["碳水", n.carbs_g],
               ["脂肪", n.fat_g],
             ].map(([label, v]) => (
-              <View style={{ flexDirection: "row", alignItems: "baseline", gap: 5 }}>
-                <DesignText variant="caption" tone="muted">
-                  {label}
-                </DesignText>
-                <DesignText variant="callout">{measure(Number(v), "g", 1)}</DesignText>
+              <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+                <Metric
+                  label={String(label)}
+                  value={Number(v).toFixed(1)}
+                  unit="g"
+                  scale="compact"
+                />
               </View>
             ))}
           </View>
@@ -298,41 +302,50 @@ function Body(props: TodayActions) {
                   minWidth: 0,
                 }}
               >
-                <Metric {...item} scale={figures.length >= 4 && wide ? "compact" : "tile"} />
+                {item.label === "体重" ? (
+                  <Button
+                    testID="extension-action-body"
+                    accessibilityLabel="查看身体指标"
+                    onPress={() => props.action("body")}
+                    style={{
+                      minHeight: 44,
+                      alignItems: "flex-start",
+                      gap: 2,
+                      backgroundColor: "transparent",
+                    }}
+                    activeStyle={{ opacity: 0.65 }}
+                  >
+                    <Metric {...item} scale={figures.length >= 4 && wide ? "compact" : "tile"} />
+                    {b && (
+                      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 3 }}>
+                        <DesignText
+                          variant="caption"
+                          tone="muted"
+                          accessibilityLabel={`最近体重 · ${b.day}`}
+                        >
+                          {civilDate(b.day, locale())}
+                        </DesignText>
+                        {b.weekly_change_kg !== null && (
+                          <DesignText variant="caption" tone="muted">
+                            {measure(b.weekly_change_kg, "kg", 1)}
+                          </DesignText>
+                        )}
+                      </View>
+                    )}
+                  </Button>
+                ) : (
+                  <Metric {...item} scale={figures.length >= 4 && wide ? "compact" : "tile"} />
+                )}
               </View>
             ))}
           </View>
-        )}
-        {b && (
-          <Button
-            testID="extension-action-body"
-            accessibilityLabel="查看身体指标"
-            onPress={() => props.action("body")}
-            style={{
-              minHeight: 44,
-              flexDirection: "row",
-              flexWrap: "wrap",
-              alignItems: "center",
-              gap: 6,
-            }}
-            activeStyle={{ opacity: 0.65 }}
-          >
-            <DesignText variant="caption" tone="muted">{`最近体重 · ${b.day}`}</DesignText>
-            {b.weekly_change_kg !== null && (
-              <DesignText variant="caption" tone="muted">
-                {measure(b.weekly_change_kg, "kg", 1)}
-              </DesignText>
-            )}
-            <View style={{ flex: 1 }} />
-            <DesignIcon icon="chevron" size={14} tone="muted" />
-          </Button>
         )}
         <GarminStatus {...props} />
         <Row>
           <Action
             label="记录体重"
             id="log-weight"
-            variant="glass"
+            variant="ghost"
             leading={<DesignIcon icon="scale" size={16} tone="muted" />}
             run={() => props.action("log-weight")}
           />
@@ -340,7 +353,7 @@ function Body(props: TodayActions) {
             <Action
               label="打开体脂秤"
               id="scale"
-              variant="glass"
+              variant="ghost"
               run={() => props.action("scale")}
             />
           )}
@@ -415,7 +428,7 @@ export function Page(props: NativePageProps) {
                 />
               </Surface>
             )}
-            {s.first_use && (
+            {s.first_use && s.pending_count === 0 && (
               <Section glass title="从第一条记录开始">
                 <Note>说一句话或拍一张照片，AI 会整理成草稿，确认后才保存。</Note>
                 <Action primary label="开始记录" id="new-entry" run={() => action("new-entry")} />
@@ -463,14 +476,21 @@ export function Page(props: NativePageProps) {
                               subtitle={[row.time, kindNames[row.record.kind]]
                                 .filter(Boolean)
                                 .join(" · ")}
-                              value={recordValue(row)}
+                              value={
+                                row.summary.type === "transaction"
+                                  ? row.summary.postings
+                                      .map((p) => displayAmount(p.minor, p.currency))
+                                      .join(" · ")
+                                  : recordValue(row)
+                              }
+                              accessibilityLabel={`${row.title || kindNames[row.record.kind]} · ${recordValue(row)}`}
                               id={`record-${index}`}
-                              disabled={!row.actions.length}
+                              disabled={!row.actions.includes("open")}
                               run={() =>
                                 run({
                                   type: "record-action",
                                   record: row.record,
-                                  action: row.actions[0],
+                                  action: "open",
                                 })
                               }
                             />

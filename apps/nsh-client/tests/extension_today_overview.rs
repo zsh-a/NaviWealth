@@ -319,8 +319,8 @@ export function Contribution(props){const value=data(props);return view(()=>{con
     app.wait_for("text:500 kcal")?;
     app.wait_for("text:距目标 1300 kcal")?;
     app.wait_for("text:¥74.04")?;
-    app.wait_for("text:HKD 12.34")?;
-    app.wait_for("text:最近体重 · 2026-12-04")?;
+    app.wait_for("text:HK$12.34")?;
+    app.wait_for("label:最近体重 · 2026-12-04")?;
     app.wait_for("text:70.5 kg")?;
     assert!(!app.shows("text:体脂率 25.0%"));
     app.wait_for("text:7时0分")?;
@@ -384,7 +384,7 @@ export function Contribution(props){const value=data(props);return view(()=>{con
         "text:70.5 kg",
         "text:7时0分",
         "text:1,800 kcal",
-        "text:最近体重 · 2026-12-04",
+        "id:extension-action-body",
         "id:extension-action-garmin",
         "id:extension-action-sync-garmin",
         "id:extension-action-records-next",
@@ -414,7 +414,7 @@ export function Contribution(props){const value=data(props);return view(()=>{con
     app.clear_ready("label:Amount")?;
     app.type_ready("label:Amount", "14.20")?;
     app.press_ready("Save transaction")?;
-    app.wait_for("text:HKD 14.20")?;
+    app.wait_for("text:HK$14.20")?;
     assert_eq!(
         repository::transactions(&db)
             .unwrap()
@@ -427,11 +427,7 @@ export function Contribution(props){const value=data(props);return view(()=>{con
             .amount,
         -1420
     );
-    app.scroll(
-        "id:extension-action-body",
-        nsh_core::geometry::Points(350.0),
-    )?;
-    ready(&mut app, "body")?;
+    tab::press(&mut app, "pane-today", "id:extension-action-body")?;
     app.wait_for("text:Body metrics")?;
     app.wait_for("Edit weight")?;
     app.wait_for("text:25.0%")?;
@@ -495,7 +491,7 @@ export function Contribution(props){const value=data(props);return view(()=>{con
     app.wait_for("Saved 1 record")?;
     app.press_ready("label:Back")?;
     app.press_ready("label:Today")?;
-    app.wait_for("text:最近体重 · 2026-12-05")?;
+    app.wait_for("label:最近体重 · 2026-12-05")?;
     app.wait_for("text:69.0 kg")?;
     assert!(!app.screen().matches("id:extension-action-records")?);
     Ok(())

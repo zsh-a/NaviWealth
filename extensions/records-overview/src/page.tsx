@@ -1,4 +1,4 @@
-import { cleanup, signal, View } from "nsh";
+import { cleanup, effect, signal, View } from "nsh";
 import { Input } from "nsh/base";
 import { kindNames, shiftDay } from "../../native-sdk/format";
 import {
@@ -22,7 +22,6 @@ import {
   Tabs,
 } from "../../native-sdk/ui";
 import { Calendar, GarminPanel } from "./calendar";
-import { Detail } from "./detail";
 import { dateLabel } from "./presentation";
 import { ID, initialDay, type Kind, kinds, queryKinds } from "./queries";
 import { DateBand, Drafts, TimelineRow } from "./timeline-ui";
@@ -73,6 +72,13 @@ function Timeline(props: {
   const toolsOpen = signal(false);
   const weightsOnly = signal(false);
   const offset = signal(0);
+  const draftOffset = signal(0);
+  const drafts = useQuery<NaviExtension.PendingDraftsResult>(
+    ID,
+    () => props.scope,
+    () => (focus ? null : { type: "pending-drafts", page: { offset: draftOffset(), limit: 4 } }),
+    props.active,
+  );
   const query = useQuery<NaviExtension.RecordsResult>(
     ID,
     () => props.scope,
@@ -93,6 +99,20 @@ function Timeline(props: {
     },
     props.active,
   );
+  // A direct discard or record deletion can shrink the last page. Keep the
+  // nearest remaining page instead of leaving an empty paginated view.
+  effect(() => {
+    const page = drafts.data()?.page;
+    if (page && page.offset === draftOffset() && page.offset > 0 && page.offset >= page.total) {
+      draftOffset.set(Math.max(0, Math.floor((page.total - 1) / page.limit) * page.limit));
+    }
+  });
+  effect(() => {
+    const page = query.data()?.page;
+    if (page && page.offset === offset() && page.offset > 0 && page.offset >= page.total) {
+      offset.set(Math.max(0, Math.floor((page.total - 1) / page.limit) * page.limit));
+    }
+  });
   function select(value: Kind) {
     kind.set(value);
     offset.set(0);
@@ -102,13 +122,20 @@ function Timeline(props: {
     offset.set(0);
   }
   function openRecord(r: NaviExtension.RecordRow) {
-    props.run({ type: "open-page", route: "record-detail", params: { ...r.record } });
+    if (r.actions.includes("open")) {
+      props.run({ type: "record-action", record: r.record, action: "open" });
+    }
   }
   function utility(target: NaviExtension.RecordUtilityTarget) {
     toolsOpen.set(false);
     props.run({ type: "record-utility", target });
   }
-  const empty = () => query.data()?.page.total === 0 && kind() === "all" && !search().trim();
+  const empty = () =>
+    !focus &&
+    drafts.data()?.page.total === 0 &&
+    query.data()?.page.total === 0 &&
+    kind() === "all" &&
+    !search().trim();
   const toolbar = () => (
     <>
       <IconAction
@@ -162,9 +189,9 @@ function Timeline(props: {
         </View>
       )}
       {focus && (
-        <Section title="记录日期">
-          <Note>{to()}</Note>
+        <View style={{ gap: 4 }}>
           <Row>
+            <DesignText variant="headline">{to()}</DesignText>
             {query.data()?.index?.previous && (
               <Action
                 label="上一记录日"
@@ -191,7 +218,7 @@ function Timeline(props: {
               />
             )}
           </Row>
-        </Section>
+        </View>
       )}
       <Tabs
         label="记录类型"
@@ -309,7 +336,9 @@ function Timeline(props: {
           />
         </Section>
       )}
-      <Drafts scope={props.scope} active={props.active} run={props.run} />
+      {!focus && (
+        <Drafts resource={drafts} offset={(value) => draftOffset.set(value)} run={props.run} />
+      )}
       <ResourceState resource={query} />
       {() => {
         const result = query.data();
@@ -326,27 +355,32 @@ function Timeline(props: {
         return (
           <>
             {page.total === 0 ? (
-              <Surface padding={16} gap={12} radius={24}>
-                <DesignText variant="title">还没有记录</DesignText>
-                <Note>
-                  {focus ? "此日期没有符合筛选的记录。" : "所选区间与筛选条件下没有记录。"}
-                </Note>
-                {empty() && !toolsOpen() && (
-                  <Row>
-                    <Action
-                      primary
-                      label="新增记录"
-                      id="new-entry"
-                      run={() => utility({ type: "new-entry" })}
-                    />
-                    <Action
-                      label="导入账单"
-                      id="statement-import"
-                      run={() => utility({ type: "statement-import" })}
-                    />
-                  </Row>
-                )}
-              </Surface>
+              !focus &&
+              drafts.data()?.page.total !== 0 &&
+              kind() === "all" &&
+              !search().trim() ? null : (
+                <Surface padding={16} gap={12} radius={24}>
+                  <DesignText variant="title">还没有记录</DesignText>
+                  <Note>
+                    {focus ? "此日期没有符合筛选的记录。" : "所选区间与筛选条件下没有记录。"}
+                  </Note>
+                  {empty() && !toolsOpen() && (
+                    <Row>
+                      <Action
+                        primary
+                        label="新增记录"
+                        id="new-entry"
+                        run={() => utility({ type: "new-entry" })}
+                      />
+                      <Action
+                        label="导入账单"
+                        id="statement-import"
+                        run={() => utility({ type: "statement-import" })}
+                      />
+                    </Row>
+                  )}
+                </Surface>
+              )
             ) : (
               [...byDay].map(([day, rows]) => {
                 const detail = result.index?.days.find((d) => d.day === day);
@@ -376,41 +410,37 @@ function Timeline(props: {
                 );
               })
             )}
-            <View
-              style={{
-                flexDirection: "row",
-                justifyContent: "space-between",
-                alignItems: "center",
-                flexWrap: "wrap",
-                gap: 4,
-              }}
-            >
-              <Note>共 {page.total} 条记录</Note>
-              {page.total > 0 && (
-                <Note>
-                  第 {page.offset + 1}–{page.offset + page.items.length} 条
-                </Note>
-              )}
-            </View>
-            {(page.offset > 0 || page.offset + page.items.length < page.total) && (
-              <Row>
+            {(page.total > 0 || (!focus && drafts.data()?.page.total === 0)) && (
+              <View
+                style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 8 }}
+              >
                 {page.offset > 0 && (
                   <Action
-                    label="上一页记录"
+                    label="上一页"
+                    accessibilityLabel="上一页记录"
                     id="records-prev"
                     run={() => offset.set(Math.max(0, page.offset - page.limit))}
                   />
                 )}
+                <View style={{ flex: 1, minWidth: 0 }}>
+                  <Note>共 {page.total} 条记录</Note>
+                  {page.total > page.limit && (
+                    <Note>
+                      第 {page.offset + 1}–{page.offset + page.items.length} 条
+                    </Note>
+                  )}
+                </View>
                 {page.offset + page.items.length < page.total && (
                   <Action
-                    label="下一页记录"
+                    label="下一页"
+                    accessibilityLabel="下一页记录"
                     id="records-next"
                     run={() => offset.set(page.offset + page.limit)}
                   />
                 )}
-              </Row>
+              </View>
             )}
-            {result.index?.garmin && (
+            {result.index?.garmin && (kind() === "body" || kind() === "garmin") && (
               <GarminPanel
                 status={result.index.garmin}
                 from={result.from}
@@ -455,9 +485,7 @@ export function Page(props: NativePageProps) {
       style={{ gap: 12 }}
     >
       {error() && <Note error>{error()}</Note>}
-      {props.scope.type === "feature" && props.scope.route === "record-detail" ? (
-        <Detail scope={props.scope} active={active} run={run} />
-      ) : props.scope.type === "feature" && props.scope.route === "record-calendar" ? (
+      {props.scope.type === "feature" && props.scope.route === "record-calendar" ? (
         <Calendar scope={props.scope} active={active} run={run} />
       ) : (
         <Timeline scope={props.scope} active={active} run={run} />

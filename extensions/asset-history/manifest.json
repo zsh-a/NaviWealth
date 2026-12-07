@@ -1,7 +1,7 @@
 {
   "id": "asset-history",
   "name": "资产估算历史",
-  "version": "2.0.5",
+  "version": "2.0.6",
   "api": "3",
   "slots": [
     "extension-page"

@@ -62,6 +62,32 @@ pub fn bound_switch(
     change: impl Fn(bool) + 'static,
     label: impl Fn() -> SharedString + 'static,
 ) -> impl IntoElement {
+    switch_control(checked, change).child(
+        text(label)
+            .typo(Type::Body)
+            .text_color(color::INK)
+            .flex_1()
+            .min_w(px(0.0)),
+    )
+}
+
+/// A trailing switch when the surrounding row already names the setting.
+/// The accessible name remains on the independent switch target.
+pub fn compact_switch(
+    checked: impl Fn() -> bool + 'static,
+    change: impl Fn(bool) + 'static,
+    label: impl Fn() -> SharedString + 'static,
+) -> impl IntoElement {
+    switch_control(checked, change)
+        .accessibility_label(move || Some(label()))
+        .w(px(50.0))
+        .flex_shrink_0()
+}
+
+fn switch_control(
+    checked: impl Fn() -> bool + 'static,
+    change: impl Fn(bool) + 'static,
+) -> nsh_base::SwitchElement {
     let travel = 20.0;
     switch()
         .checked(checked)
@@ -94,11 +120,4 @@ pub fn bound_switch(
                 .duration(motion::FAST)
                 .checked(move |s| s.translate_x(px(travel)).bg(color::ON_ACTION))
         })
-        .child(
-            text(label)
-                .typo(Type::Body)
-                .text_color(color::INK)
-                .flex_1()
-                .min_w(px(0.0)),
-        )
 }

@@ -219,8 +219,8 @@ fn first_balance_creates_one_daily_snapshot_and_history_pages_older_revisions() 
     }
     action(&mut app, "snapshot-6")?;
     app.wait_for("text:快照明细")?;
-    app.wait_for("text:CNY 100.00")?;
-    app.wait_for("text:CNY 0.00")?;
+    app.wait_for("text:¥100.00")?;
+    app.wait_for("text:¥0.00")?;
     Ok(())
 }
 
@@ -319,7 +319,7 @@ fn price_history_exposes_daily_revisions_and_fx_audit() -> Result<(), String> {
     app.press_ready("label:Assets")?;
     app.wait_for("text:Index")?;
     app.press_ready("text:Index")?;
-    app.wait_for("text:CNY 6")?;
+    app.wait_for("text:¥6")?;
     action(&mut app, "holding-price-history")?;
     app.wait_for(&format!("510300.SH · {day}"))?;
     app.press_ready("label:Back")?;
@@ -339,7 +339,7 @@ fn price_history_exposes_daily_revisions_and_fx_audit() -> Result<(), String> {
     app.wait_for(&format!("510300.SH · {day}"))?;
     action(&mut app, "close-group-0")?;
     app.wait_for("text:收盘价历史版本")?;
-    for amount in ["CNY 4", "CNY 5", "CNY 6"] {
+    for amount in ["¥4", "¥5", "¥6"] {
         app.wait_for(&format!("text:{amount}"))?;
     }
     app.wait_for("text:tencent:raw")?;
@@ -479,7 +479,8 @@ fn overview_opens_the_exact_comparison_and_calendar_windows_remain_available() -
     app.press_ready("label:Assets")?;
     let baseline = today().plus_days(-30);
     let comparison = format!("text:较 {baseline}：CNY +95.00");
-    app.wait_for(&comparison)?;
+    let overview_comparison = format!("label:较 {baseline}：CNY +95.00");
+    app.wait_for(&overview_comparison)?;
     action(&mut app, "tool-asset-history")?;
     app.wait_for(&comparison)?;
     app.wait_for("text:CNY 195.00")?;
@@ -495,7 +496,7 @@ fn overview_opens_the_exact_comparison_and_calendar_windows_remain_available() -
     opening("older", -50, 500);
     let mut app = restart();
     app.press_ready("label:Assets")?;
-    app.wait_for(&comparison)?;
+    app.wait_for(&overview_comparison)?;
     action(&mut app, "tool-asset-history")?;
     app.wait_for(&comparison)?;
     action(&mut app, "history-breakdown")?;

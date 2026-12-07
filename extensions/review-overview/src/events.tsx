@@ -6,19 +6,7 @@ import { chartMinor, short, span } from "./format";
 import { ID, openPage, type PageProps } from "./page-types";
 import { Period } from "./period";
 import { type Feature, periodLabel, type Selection } from "./selection";
-import {
-  Action,
-  Figure,
-  Heatmap,
-  Label,
-  Pager,
-  Panel,
-  Resource,
-  Row,
-  Rows,
-  Stack,
-  Trend,
-} from "./ui";
+import { Figure, Heatmap, Label, Pager, Panel, Resource, Row, Rows, Stack, Trend } from "./ui";
 
 type Detail = NaviExtension.ReviewEventDetail;
 type RecordDetail = Extract<Detail["detail"], { type: "records" }>;
@@ -48,23 +36,14 @@ function EventSeries(props: {
   return (
     <Panel title={item.name}>
       <Label small muted>
-        {item.owner_name}
+        {[
+          item.owner_name,
+          props.row.archived ? "已归档 · 可查看历史记录" : props.row.pinned ? "已固定" : "",
+          item.unit,
+        ]
+          .filter(Boolean)
+          .join(" · ")}
       </Label>
-      {props.row.archived && (
-        <Label small muted>
-          已归档 · 可查看历史记录
-        </Label>
-      )}
-      {props.row.pinned && !props.row.archived && (
-        <Label small muted>
-          已固定
-        </Label>
-      )}
-      {item.unit && (
-        <Label small muted>
-          {item.unit}
-        </Label>
-      )}
       <Figure value={eventAmount(item.current, item.unit)} caption="本期" />
       <Label>前期 {eventAmount(item.previous, item.unit)}</Label>
       {safe && !monthly && days.length >= 2 && (
@@ -103,9 +82,9 @@ function EventSeries(props: {
       ) : (
         <Label>本期没有该事件的记录。</Label>
       )}
-      <Action label="查看本期全部记录" id="open-event-records" onPress={() => openRecords()} />
-      <Action
-        label="与睡眠记录关联"
+      <Row title="查看本期全部记录" id="open-event-records" onPress={() => openRecords()} />
+      <Row
+        title="与睡眠记录关联"
         id="open-event-association"
         onPress={() => openPage(props.run, "event-association", summary.selection, identity)}
       />

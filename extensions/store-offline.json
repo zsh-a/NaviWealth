@@ -8,13 +8,13 @@
       "category": "finance",
       "description_en": "Inspect estimated asset history, changes, and their dated valuation sources.",
       "description_zh": "查看各时期资产估算历史、变动及对应的估值来源。",
-      "version": "2.0.5",
+      "version": "2.0.6",
       "api": "3",
-      "min_app_version": "0.31.14",
+      "min_app_version": "0.31.15",
       "dependencies": [],
-      "package": "asset-history-2.0.5-2604d1a0697a44b1b761bdbb55b0f561aa2665fdb5d7963b8f3a57592ad1e458.nwx",
-      "bytes": 26273,
-      "sha256": "2604d1a0697a44b1b761bdbb55b0f561aa2665fdb5d7963b8f3a57592ad1e458"
+      "package": "asset-history-2.0.6-7f813e318d52a55e391d5ffa45ed8d33573f1fe436784e455f1b7098cc2d8040.nwx",
+      "bytes": 26546,
+      "sha256": "7f813e318d52a55e391d5ffa45ed8d33573f1fe436784e455f1b7098cc2d8040"
     },
     {
       "id": "budget-spending",
@@ -80,13 +80,13 @@
       "category": "finance",
       "description_en": "Inspect recorded net-worth observations and the inputs captured with them.",
       "description_zh": "查看已记录的净值快照及当时保存的估值依据。",
-      "version": "2.0.5",
+      "version": "2.0.6",
       "api": "3",
-      "min_app_version": "0.31.14",
+      "min_app_version": "0.31.15",
       "dependencies": [],
-      "package": "recorded-net-worth-2.0.5-03401802fec9ee83aa776707d2f4788cf226369101d023fcd4c0323c27b77f50.nwx",
-      "bytes": 27168,
-      "sha256": "03401802fec9ee83aa776707d2f4788cf226369101d023fcd4c0323c27b77f50"
+      "package": "recorded-net-worth-2.0.6-4b616f51b190df7056d12e8e368be8fea011107cd8e8fab6e07876b17ade8491.nwx",
+      "bytes": 27441,
+      "sha256": "4b616f51b190df7056d12e8e368be8fea011107cd8e8fab6e07876b17ade8491"
     },
     {
       "id": "subs",

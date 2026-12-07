@@ -15,10 +15,11 @@ use crate::{
 };
 use jiff::civil::Date;
 use navi_extensions::{
-    Page, PageRequest, PortfolioAccount, PortfolioAllocationMember, PortfolioAllocationResult,
-    PortfolioAllocationSlice, PortfolioAllocationSummary, PortfolioComparison, PortfolioDimension,
-    PortfolioGain, PortfolioHistoryPoint, PortfolioHistoryResult, PortfolioHolding,
-    PortfolioQuoteRefresh, PortfolioResult, PortfolioSubtotal,
+    HoldingBinding, Page, PageRequest, PortfolioAccount, PortfolioAllocationMember,
+    PortfolioAllocationResult, PortfolioAllocationSlice, PortfolioAllocationSummary,
+    PortfolioComparison, PortfolioDimension, PortfolioGain, PortfolioHistoryPoint,
+    PortfolioHistoryResult, PortfolioHolding, PortfolioQuoteRefresh, PortfolioResult,
+    PortfolioSubtotal,
 };
 use navi_finance::{
     account::{Account, AccountKind, AccountPurpose},
@@ -91,6 +92,7 @@ fn fx(rates: &[FxRate], currency: Currency, day: Date) -> (Option<String>, Optio
 pub(super) fn account_row(
     account: &Account,
     archived: bool,
+    purpose: Option<AccountPurpose>,
     balance: Option<i64>,
     checked_day: Option<Date>,
     rates: &[FxRate],
@@ -108,6 +110,17 @@ pub(super) fn account_row(
             "asset"
         }
         .into(),
+        purpose: purpose.map(|purpose| {
+            match purpose {
+                AccountPurpose::Cash => "cash",
+                AccountPurpose::Bank => "bank",
+                AccountPurpose::Wallet => "wallet",
+                AccountPurpose::Brokerage => "brokerage",
+                AccountPurpose::Credit => "credit",
+                AccountPurpose::Loan => "loan",
+            }
+            .into()
+        }),
         archived,
         checked_day: checked_day.map(|day| day.to_string()),
         fx_day,
@@ -127,6 +140,7 @@ pub(super) fn holding_row(
     security: &Security,
     position: &Position,
     source: Option<&PriceSource>,
+    binding: Option<&navi_finance::catalog::SecurityBinding>,
     rates: &[FxRate],
     day: Date,
 ) -> PortfolioHolding {
@@ -145,6 +159,13 @@ pub(super) fn holding_row(
         } else {
             None
         },
+        unrealized_tenths: crate::pages::holdings::detail_data::unrealized_tenths(position)
+            .map(|value| value.to_string()),
+        binding: binding.map(|binding| HoldingBinding {
+            market: binding.market.clone(),
+            symbol: binding.symbol.clone(),
+            currency: binding.currency.clone(),
+        }),
         quote_day: quote.map(|q| q.day.to_string()),
         price_scaled: quote.map(|q| q.price.to_string()),
         quote_source: source.map(quote_source),
@@ -429,6 +450,7 @@ fn project_current(
         account_row(
             account,
             archived.contains(account),
+            data.purposes.get(account).copied(),
             balance,
             checked_day,
             rates,
@@ -449,7 +471,14 @@ fn project_current(
                 .quote
                 .as_ref()
                 .and_then(|quote| sources.source(quote));
-            holding_row(security, position, source.as_ref(), rates, day)
+            holding_row(
+                security,
+                position,
+                source.as_ref(),
+                sources.binding(&security.id),
+                rates,
+                day,
+            )
         },
     )?;
     Ok(PortfolioResult {

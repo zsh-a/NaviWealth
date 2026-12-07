@@ -412,7 +412,7 @@ fn the_extensions_page_turns_one_off_and_revokes_a_permission() -> Result<(), St
     app.press_ready("text:Extensions")?;
     app.wait_for("id:extension-subs")?;
     // Off: its card leaves at once.
-    app.press_ready("id:extension-subs >> text:On")?;
+    app.press_ready("id:extension-subs >> label:Enable 订阅追踪")?;
     app.press_ready("label:Back")?;
     app.wait_for("text:6/7 extensions running")?;
     app.press_ready("text:Data flow")?;
@@ -425,7 +425,7 @@ fn the_extensions_page_turns_one_off_and_revokes_a_permission() -> Result<(), St
     app.wait_for_gone("text:¥246.00", GONE)?;
     // On again, but without reading transactions: it has nothing to show.
     app.open_extension_manager()?;
-    app.press_ready("id:extension-subs >> text:On")?;
+    app.press_ready("id:extension-subs >> label:Enable 订阅追踪")?;
     app.press_ready("text:订阅追踪")?;
     app.wait_for("text:Permissions")?;
     app.press_ready("text:Read CNY transactions (recent days only)")?;

@@ -15,6 +15,29 @@ export function formatNativeAmount(minor: string, currency: string): string {
   return `${currency} ${sign}${decimal}`;
 }
 
+/** A compact, locale-independent symbol for visible financial figures. */
+export function currencySymbol(currency: string): string {
+  return currency === "CNY"
+    ? "¥"
+    : currency === "USD"
+      ? "US$"
+      : currency === "HKD"
+        ? "HK$"
+        : `${currency} `;
+}
+
+/** Display only: keep every exact digit; the wire/canonical amount still has its currency code. */
+export function displayAmount(minor: string, currency: string, signed = false): string {
+  const { sign, decimal } = minorParts(minor);
+  return `${signed && BigInt(minor) > 0n ? "+" : sign}${currencySymbol(currency)}${decimal}`;
+}
+
+/** Compact an already formatted exact money label. Other labels (health, dates, text) pass through. */
+export function displayMoneyLabel(label: string): string {
+  const match = /^(CNY|USD|HKD) ([+−-]?)([0-9,]+(?:\.[0-9]+)?)$/.exec(label);
+  return match ? `${match[2]}${currencySymbol(match[1])}${match[3]}` : label;
+}
+
 /** Native prices and FX rates use one million integer units per major unit. */
 export function formatMillionths(scaled: string, group = false): string {
   const negative = scaled.startsWith("-");

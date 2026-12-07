@@ -485,7 +485,11 @@ const result = await NativePages.query(extension, scope, {
 Unknown balances and unavailable group totals remain null rather than zero.
 Each group discloses missing conversion currencies; quoted holdings retain
 exact native unrealized gain, and cost-based positions do not contribute an
-invented gain. The aggregate gain reports the known CNY portion and how
+invented gain. `PortfolioAccount.purpose` carries the owner-defined account
+purpose; `PortfolioHolding.binding` carries the actual listing identity and
+`unrealized_tenths` the exact native return in tenths of a percent. The same
+row types are used inside account and holding detail results. The aggregate
+gain reports the known CNY portion and how
 many positions were unavailable. Row and aggregate data retain dated quote
 and FX provenance. `comparison` is null or the exact complete two-endpoint
 comparison within the most recent 30 calendar days, including its actual
@@ -808,8 +812,10 @@ as status and record count, never raw input or a conversation transcript.
 Keep pending projections separate from confirmed-record totals and local to the render. This avoids
 duplicating pending drafts in saved-record totals.
 
-To open, edit, delete or review a record, an active owner tap calls a
-`record-action` command with the same `RecordRef` and an allowed action:
+An owner tap on a confirmed-record row calls `record-action` with the
+same `RecordRef` and action `open` to show the native detail sheet directly.
+Only actions listed in the row may be used: `edit` and `delete` for
+supported confirmed records, and `review` or `discard` for pending drafts.
 
 ```ts
 await NativePages.command(extension, scope, {
@@ -818,8 +824,11 @@ await NativePages.command(extension, scope, {
 ```
 
 The host revalidates the exact current record and its actions and opens the
-ordinary native confirmation/review flow. Date selection, kind filter, search
-and pagination use transient view state; no timeline data is persisted.
+ordinary native confirmation/review flow. Discard is available for
+conversation-owned, inactive drafts and requires a native confirmation of
+that exact draft; the persisted draft and its conversation receipt are changed
+atomically with Undo. Date selection, kind filter, search and pagination use
+transient view state; no timeline data is persisted.
 
 ### Today overview
 

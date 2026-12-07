@@ -2,7 +2,7 @@ import type { JSX } from "nsh";
 import { View } from "nsh";
 import { shiftDay } from "../../native-sdk/assets/dates";
 import { signedNativeAmount } from "../../native-sdk/assets/format";
-import { formatNativeAmount } from "../../native-sdk/assets/money";
+import { displayAmount, formatNativeAmount } from "../../native-sdk/assets/money";
 import { Caption, InteractiveTrend, Segments, Stack } from "../../native-sdk/assets/ui";
 import { DesignText } from "../../native-sdk/ui";
 
@@ -82,7 +82,8 @@ export function Comparison(props: {
         <DesignText
           variant="subhead"
           tone={amount > 0n ? "positive" : amount < 0n ? "danger" : "muted"}
-        >{`较 ${props.from}：${signedNativeAmount(props.value, props.currency)}`}</DesignText>
+          accessibilityLabel={`较 ${props.from}：${signedNativeAmount(props.value, props.currency)}`}
+        >{`较 ${props.from}：${displayAmount(props.value, props.currency, true)}`}</DesignText>
         {percent && (
           <DesignText
             variant="caption"

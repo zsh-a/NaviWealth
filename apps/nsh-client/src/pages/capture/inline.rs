@@ -3,7 +3,11 @@ use super::{accounts, summary};
 use crate::{
     data::{assistant, assistant_store::RecordStatus, capture},
     i18n::{catalog::copy, s},
-    ui::{Btn, Icon, Size, Type, Typo, color, icon, theme::radius},
+    ui::{
+        Btn, Icon, Size, Type, Typo, color, icon,
+        surface::{card, hairline},
+        theme::radius,
+    },
 };
 use nsh_core::prelude::*;
 
@@ -152,8 +156,9 @@ fn editor(
     let choosing = signal(None::<accounts::Choice>);
     let input = signal(String::new());
     summary::track_revisions(draft);
-    view()
-        .gap_3()
+    card()
+        .p_3()
+        .gap_2()
         .child(
             view()
                 .flex_row()
@@ -189,6 +194,7 @@ fn editor(
                         .text_color(color::MUTED),
                 ),
         )
+        .child(hairline(0.0))
         .child(dynamic(move || {
             let snapshot = draft.get();
             let choice = choosing.get();
@@ -218,39 +224,53 @@ fn editor(
             move || choosing.get().is_none(),
             move || {
                 view()
-                    .flex_row()
-                    .flex_wrap()
-                    .items_center()
-                    .justify_end()
                     .gap_2()
-                    .style_when(|| font_scale() > 1.2, |s| s.flex_col().items_stretch())
+                    .child(hairline(0.0))
                     .child(
-                        Btn::ghost()
-                            .size(Size::Small)
-                            .label(move || {
-                                let count = draft.with(|d| d.records.len());
-                                if count > 1 {
-                                    format!("{} ({count})", copy("Discard draft", "丢弃草稿"))
-                                        .into()
-                                } else {
-                                    copy("Discard draft", "丢弃草稿").into()
-                                }
-                            })
-                            .disabled(assistant::busy)
-                            .on_press(move || {
-                                error.set(
-                                    assistant::discard_capture(&draft.get_untracked().id).err(),
-                                )
-                            }),
-                    )
-                    .child(
-                        Btn::tonal()
-                            .size(Size::Small)
-                            .label(|| copy("Modify this record", "修改这条记录").into())
-                            .disabled(assistant::busy)
-                            .on_press(move || {
-                                error.set(assistant::edit_capture(&draft.get_untracked().id).err())
-                            }),
+                        view()
+                            .flex_row()
+                            .flex_wrap()
+                            .gap_2()
+                            .style_when(|| font_scale() > 1.2, |s| s.flex_col())
+                            .child(
+                                Btn::ghost()
+                                    .size(Size::Small)
+                                    .label(move || {
+                                        let count = draft.with(|d| d.records.len());
+                                        if count > 1 {
+                                            format!(
+                                                "{} ({count})",
+                                                copy("Discard draft", "丢弃草稿")
+                                            )
+                                            .into()
+                                        } else {
+                                            copy("Discard draft", "丢弃草稿").into()
+                                        }
+                                    })
+                                    .disabled(assistant::busy)
+                                    .on_press(move || {
+                                        error.set(
+                                            assistant::discard_capture(&draft.get_untracked().id)
+                                                .err(),
+                                        )
+                                    })
+                                    .flex_grow(1.0)
+                                    .min_h(px(44.0)),
+                            )
+                            .child(
+                                Btn::tonal()
+                                    .size(Size::Small)
+                                    .label(|| copy("Modify this record", "修改这条记录").into())
+                                    .disabled(assistant::busy)
+                                    .on_press(move || {
+                                        error.set(
+                                            assistant::edit_capture(&draft.get_untracked().id)
+                                                .err(),
+                                        )
+                                    })
+                                    .flex_grow(1.0)
+                                    .min_h(px(44.0)),
+                            ),
                     )
                     .child(
                         Btn::primary()

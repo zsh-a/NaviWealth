@@ -6,7 +6,7 @@ use crate::{
         format,
     },
     i18n::s,
-    ui::{Icon, Lift, Type, Typo, color, icon, theme::shadow},
+    ui::{Icon, Type, Typo, color, icon, surface::hairline},
 };
 use navi_finance::{
     account::Account,
@@ -90,30 +90,29 @@ pub fn records(
 ) -> AnyElement {
     let revisions = use_context::<Revisions>();
     view()
-        .gap_4()
+        .gap_2()
         .children(draft.records.iter().enumerate().map(|(index, record)| {
             let editable = draft.status == Status::Ready && draft.pending_ask_user().is_none();
-            crate::ui::surface::card()
-                .style_when(move || editable, |s| s.lift(&shadow::CONTACT))
-                .border_color(move || {
-                    if revisions.is_some_and(|r| r.0.with(|ids| ids.contains(&index))) {
-                        color::ACCENT_INK.opacity(0.45)
-                    } else {
-                        color::LINE
-                    }
-                })
-                .p_4()
-                .gap_2()
-                .child(record_view(draft, record, index, choosing, editable))
-                .child(super::details::issue(draft, index))
-                .child(
-                    (editable && draft.records.len() > 1)
-                        .then(|| remove_row(index, record, live, input, error)),
-                )
-                .child(
-                    editable
-                        .then(|| super::evidence::field_sources(draft, index, live, input, error)),
-                )
+            view().child((index > 0).then(|| hairline(0.0))).child(
+                view()
+                    .rounded(px(crate::ui::radius::WELL))
+                    .style_when(
+                        move || revisions.is_some_and(|r| r.0.with(|ids| ids.contains(&index))),
+                        |s| s.bg(color::ACCENT_SOFT),
+                    )
+                    .gap_1()
+                    .child(record_view(draft, record, index, choosing, editable))
+                    .child(super::details::issue(draft, index))
+                    .child(
+                        (editable && draft.records.len() > 1)
+                            .then(|| remove_row(index, record, live, input, error)),
+                    )
+                    .child(
+                        editable.then(|| {
+                            super::evidence::field_sources(draft, index, live, input, error)
+                        }),
+                    ),
+            )
         }))
         .into_element()
 }
@@ -436,13 +435,16 @@ fn record_view(
                 format!("{title} · {date}")
             };
             view()
-                .gap_2()
+                .gap_1()
                 .child(edit_figure(
                     view()
                         .flex_row()
                         .items_center()
-                        .gap_3()
-                        .style_when(|| font_scale() > 1.2, |s| s.flex_col().items_start())
+                        .gap_2()
+                        .style_when(
+                            || font_scale() > 1.2 || window().width.0 < 350.0,
+                            |s| s.flex_col().items_start(),
+                        )
                         .child(
                             view()
                                 .flex_1()
@@ -453,7 +455,7 @@ fn record_view(
                         )
                         .child(
                             text(money_amount_text(draft))
-                                .typo(Type::Lead)
+                                .typo(Type::Title)
                                 .tabular_nums()
                                 .text_color(color::INK)
                                 .text_right(),

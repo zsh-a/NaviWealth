@@ -6,7 +6,7 @@ import {
   scaledUnits,
   signedNativeAmount,
 } from "../../native-sdk/assets/format";
-import { chartMillionths, formatNativeAmount } from "../../native-sdk/assets/money";
+import { chartMillionths, displayAmount, formatNativeAmount } from "../../native-sdk/assets/money";
 import {
   ActionButton,
   ActionRow,
@@ -70,14 +70,15 @@ function quoteCaption(data: Detail): string | null {
 function Valuation(props: { data: Detail }): JSX.Element {
   return () => {
     const { data } = props;
-    const { holding, closed_at: closed, binding } = data;
+    const { holding, closed_at: closed } = data;
+    const { binding } = holding;
     const currency = holding.currency;
     const open = BigInt(holding.quantity_scaled) > 0n;
     const gain = holding.unrealized_minor;
     const change =
       gain === null
         ? "—"
-        : `${signedNativeAmount(gain, currency)}${data.unrealized_tenths === null ? "" : ` · ${percentTenths(data.unrealized_tenths)}`}`;
+        : `${displayAmount(gain, currency, true)}${holding.unrealized_tenths === null ? "" : ` · ${percentTenths(holding.unrealized_tenths)}`}`;
     return (
       <Stack gap={9}>
         <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
@@ -273,7 +274,7 @@ function PriceHistory(props: { data: Detail; expanded: Signal<boolean> }): JSX.E
             options={PERIODS}
           />
           <Caption text={`${data.from} — ${data.to}`} />
-          {data.binding !== null && refreshSupported(data.period) && (
+          {data.holding.binding !== null && refreshSupported(data.period) && (
             <ActionRow label="刷新本期价格" action="holding-refresh-prices" />
           )}
           {page.total > data.trend.length && (
@@ -301,7 +302,8 @@ function PriceHistory(props: { data: Detail; expanded: Signal<boolean> }): JSX.E
 function PricingDetails(props: { data: Detail; pricesOpen: Signal<boolean> }) {
   return () => {
     const { data, pricesOpen } = props;
-    const { binding, quote_observation: observation } = data;
+    const { quote_observation: observation } = data;
+    const { binding } = data.holding;
     return (
       <Section title="报价与标的">
         <Stack gap={0}>

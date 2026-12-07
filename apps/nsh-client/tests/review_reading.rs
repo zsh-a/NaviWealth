@@ -153,6 +153,9 @@ fn generated_review_reading_uses_scoped_facts_and_explicit_native_consent() -> R
     app.answer_dialog(nsh_testing::DialogAnswer::Press("Done".into()))?;
     app.press_ready("label:Back")?;
     app.wait_for("id:extension-action-open-reading")?;
+    // Overview shows the same persisted reading and usable citation, not a teaser.
+    app.wait_for("text:Last week you spent ¥120.00.")?;
+    app.wait_for("id:extension-action-reading-fact-1")?;
     extension_action(&mut app, "open-reading")?;
     app.wait_for("text:Last week you spent ¥120.00.")?;
     assert_eq!(

@@ -58,7 +58,7 @@ test("native TSX Assets period, allocation and retained account navigation", asy
   await app.waitUntil(() => app.accessibility("id:extension-trend-readout")?.name === "CNY 100.00");
   await app.waitUntil(() => app.accessibility("id:trend-date")?.label === "2026-12-04");
   await app.press("id:extension-action-hero-week");
-  await app.waitFor("text:较 2026-12-04：CNY +100.00");
+  await app.waitFor("label:较 2026-12-04：CNY +100.00");
   await app.waitFor("label:CNY 200.00");
   await app.scroll("id:pane-assets", 300);
   await app.press("id:extension-action-overview-allocation-currency");
@@ -85,11 +85,11 @@ test("native TSX Assets period, allocation and retained account navigation", asy
   );
   await app.waitFor("id:extension-action-allocation-account-0");
   await app.back();
-  await app.waitFor("text:较 2026-12-04：CNY +100.00");
+  await app.waitFor("label:较 2026-12-04：CNY +100.00");
   await app.waitFor("label:CNY 200.00");
   await app.press("label:Today");
   await app.press("label:Assets");
-  await app.waitFor("text:较 2026-12-04：CNY +100.00");
+  await app.waitFor("label:较 2026-12-04：CNY +100.00");
 
   if ((app.layout("id:extension-action-hero-year")?.y ?? -1) < 0) {
     await app.scroll("id:pane-assets", -600);
@@ -99,7 +99,7 @@ test("native TSX Assets period, allocation and retained account navigation", asy
   await app.press("id:extension-action-hero-year-to-date");
   await app.waitUntil(() => app.accessibility("id:extension-trend-readout")?.name === "CNY 200.00");
   await app.press("id:extension-action-hero-week");
-  await app.waitFor("text:较 2026-12-04：CNY +100.00");
+  await app.waitFor("label:较 2026-12-04：CNY +100.00");
 
   // History and snapshots are optional Store providers. Without installation
   // the owner gets recovery; the bundled valuation provider still opens offline.
@@ -111,9 +111,10 @@ test("native TSX Assets period, allocation and retained account navigation", asy
   await app.waitFor("id:provider-unavailable");
   await app.waitFor("text:Install and open");
   await app.back();
+  await app.scroll("id:pane-assets", 350);
   await app.press("id:extension-action-tool-prices-and-rates");
   await app.waitFor("id:extension-control-section");
   await app.waitFor("text:本期汇率记录");
   await app.back();
-  await app.waitFor("text:较 2026-12-04：CNY +100.00");
+  await app.waitFor("label:较 2026-12-04：CNY +100.00");
 }, 120000);

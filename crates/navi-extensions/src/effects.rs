@@ -3094,6 +3094,20 @@ mod tests {
                 .is_err()
         );
         assert!(parse(weight.clone(), "review", &grant).is_err());
+        assert!(parse(weight.clone(), "discard", &grant).is_err());
+        let draft = json!({"kind":"draft","id":"draft-1","day":"2026-12-04"});
+        let discard = parse(draft.clone(), "discard", &grant).unwrap();
+        assert!(
+            discard
+                .check_context(&manifest, &grant, &inputs, Some(&action))
+                .is_ok()
+        );
+        assert!(
+            discard
+                .check_context(&manifest, &grant, &inputs, None)
+                .is_err()
+        );
+        assert!(parse(draft, "discard", &[]).is_err());
         assert!(parse(weight.clone(), "delete", &[]).is_err());
         let tomorrow = parse(
             json!({"kind":"weight","id":"2026-12-06","day":"2026-12-06"}),

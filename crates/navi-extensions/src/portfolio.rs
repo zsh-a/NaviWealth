@@ -73,6 +73,8 @@ pub struct PortfolioAccount {
     #[serde(deserialize_with = "required_nullable")]
     pub balance_minor: Option<String>,
     pub kind: String,
+    #[serde(deserialize_with = "required_nullable")]
+    pub purpose: Option<String>,
     pub archived: bool,
     #[serde(deserialize_with = "required_nullable")]
     pub checked_day: Option<String>,
@@ -95,6 +97,10 @@ pub struct PortfolioHolding {
     pub value_minor: String,
     #[serde(deserialize_with = "required_nullable")]
     pub unrealized_minor: Option<String>,
+    #[serde(deserialize_with = "required_nullable")]
+    pub unrealized_tenths: Option<String>,
+    #[serde(deserialize_with = "required_nullable")]
+    pub binding: Option<crate::HoldingBinding>,
     #[serde(deserialize_with = "required_nullable")]
     pub quote_day: Option<String>,
     #[serde(deserialize_with = "required_nullable")]
@@ -281,6 +287,16 @@ impl PortfolioAccount {
         if !identity(&self.id, &self.name, &self.currency)
             || !self.balance_minor.as_deref().is_none_or(exact_integer)
             || !matches!(self.kind.as_str(), "asset" | "liability")
+            || self
+                .purpose
+                .as_ref()
+                .is_some_and(|purpose| match self.kind.as_str() {
+                    "asset" => {
+                        !matches!(purpose.as_str(), "cash" | "bank" | "wallet" | "brokerage")
+                    }
+                    "liability" => !matches!(purpose.as_str(), "credit" | "loan"),
+                    _ => true,
+                })
             || !provenance_day(self.checked_day.as_deref(), day)
             || !provenance_day(self.fx_day.as_deref(), day)
             || !provenance_source(self.fx_source.as_deref())
@@ -321,6 +337,22 @@ impl PortfolioHolding {
         };
         if self.unrealized_minor != expected {
             return Err("portfolio holding unrealized value disagrees with quote and cost".into());
+        }
+        let cost = self.cost_minor.parse::<i64>().expect("checked cost");
+        let expected_ratio = if cost > 0 {
+            self.unrealized_minor.as_ref().map(|gain| {
+                let gain = i128::from(gain.parse::<i64>().expect("checked gain"));
+                let cost = i128::from(cost);
+                ((gain.abs() * 1000 + cost / 2) / cost * gain.signum()).to_string()
+            })
+        } else {
+            None
+        };
+        if self.unrealized_tenths != expected_ratio {
+            return Err("holding unrealized percentage disagrees with exact native gain".into());
+        }
+        if let Some(binding) = &self.binding {
+            binding.check(&self.currency)?;
         }
         Ok(())
     }
@@ -628,11 +660,11 @@ pub(crate) mod tests {
             "allocation":{"total_minor":"0","debt_minor":"0","excluded_currencies":[],"negative_asset_accounts":0,"by_type":[],"by_currency":[]},
             "accounts":{"offset":4,"limit":2,"total":5,"items":[{
                 "id":"资产:银行卡","name":"银行卡","currency":"CNY","balance_minor":null,
-                "kind":"asset","archived":false,"checked_day":null,"fx_day":"2026-12-06","fx_source":"base"
+                "kind":"asset","purpose":"bank","archived":false,"checked_day":null,"fx_day":"2026-12-06","fx_source":"base"
             }]},
             "holdings":{"offset":0,"limit":1,"total":9,"items":[{
                 "id":"stock","name":"Stock","currency":"USD","quantity_scaled":"123000000",
-                "cost_minor":"13900","value_minor":"14900","unrealized_minor":"1000","quote_day":"2026-12-05","price_scaled":"120000",
+                "cost_minor":"13900","value_minor":"14900","unrealized_minor":"1000","unrealized_tenths":"72","binding":null,"quote_day":"2026-12-05","price_scaled":"120000",
                 "quote_source":null,"basis":"quote","fx_day":"2026-12-05","fx_source":"provider"
             }]}
         })
@@ -915,6 +947,7 @@ pub(crate) mod tests {
             currency: "USD".into(),
             balance_minor: Some(balance.into()),
             kind: kind.into(),
+            purpose: None,
             archived: false,
             checked_day: Some("2026-12-06".into()),
             fx_day: Some("2026-12-06".into()),
@@ -929,6 +962,8 @@ pub(crate) mod tests {
                 cost_minor: "10".into(),
                 value_minor: "20".into(),
                 unrealized_minor: Some("10".into()),
+                unrealized_tenths: Some("1000".into()),
+                binding: None,
                 quote_day: Some("2026-12-06".into()),
                 price_scaled: Some("200000".into()),
                 quote_source: Some("🌿".repeat(160)),

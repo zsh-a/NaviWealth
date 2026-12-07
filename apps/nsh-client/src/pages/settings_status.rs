@@ -9,8 +9,8 @@ use crate::{
     i18n::{catalog::copy, s},
     nav::{self, Route},
     ui::{
-        Btn, Icon, Type, Typo, color, icon,
-        surface::{card, row_button},
+        Btn, Icon, Size, Type, Typo, color, compact, icon,
+        surface::{card, hairline, row_button},
         theme::space,
     },
 };
@@ -19,21 +19,25 @@ use crate::{
 const STALE_BACKUP_DAYS: i32 = 30;
 
 fn attention(title: &'static str, detail: &'static str, route: Route) -> impl IntoElement {
-    card().overflow_hidden().child(
-        row_button(move || nav::push(route.clone()))
-            .min_h(px(52.0))
-            .gap_3()
-            .accessibility_label(move || Some(format!("{title}, {detail}").into()))
-            .child(icon(Icon::Alert, 18.0, color::CAUTION))
-            .child(
-                view()
-                    .flex_1()
-                    .gap(px(2.0))
-                    .child(text(title).typo(Type::Subhead).text_color(color::INK))
-                    .child(text(detail).typo(Type::Caption).text_color(color::MUTED)),
-            )
-            .child(icon(Icon::ChevronRight, 15.0, color::FAINT)),
-    )
+    compact::row(move || nav::push(route.clone()))
+        .accessibility_label(move || Some(format!("{title}, {detail}").into()))
+        .child(
+            view()
+                .size(px(compact::GLYPH_SLOT))
+                .flex_shrink_0()
+                .items_center()
+                .justify_center()
+                .child(icon(Icon::Alert, 20.0, color::CAUTION)),
+        )
+        .child(
+            view()
+                .flex_1()
+                .min_w(px(0.0))
+                .gap(px(2.0))
+                .child(text(title).typo(Type::Headline).text_color(color::INK))
+                .child(text(detail).typo(Type::Caption).text_color(color::MUTED)),
+        )
+        .child(icon(Icon::ChevronRight, 15.0, color::FAINT))
 }
 
 /// The status summary and what needs attention.
@@ -160,35 +164,34 @@ pub fn status_card() -> impl IntoElement {
                 )
             };
             let has_attention = !needs.is_empty();
-            view()
-                .test_id("settings-status")
-                .gap_2()
-                .child(
-                    card()
-                        .p(px(space::CARD))
-                        .gap_2()
-                        .child(
-                            view()
-                                .flex_row()
-                                .items_center()
-                                .gap_2()
-                                .child(view().size(px(8.0)).rounded_full().flex_shrink_0().bg(
-                                    if has_attention {
-                                        color::CAUTION
-                                    } else {
-                                        color::POSITIVE
-                                    },
-                                ))
-                                .child(text(heading).typo(Type::Headline).text_color(color::INK)),
-                        )
-                        .child((!healthy.is_empty()).then(|| {
-                            text(healthy.join(" · "))
-                                .typo(Type::Subhead)
-                                .text_color(color::BODY)
-                        })),
-                )
-                .child(has_attention.then(|| view().gap_2().children(needs)))
-                .into_element()
+            let mut group = card().overflow_hidden().test_id("settings-status").child(
+                view()
+                    .p(px(space::CARD))
+                    .gap_2()
+                    .child(
+                        view()
+                            .flex_row()
+                            .items_center()
+                            .gap_2()
+                            .child(view().size(px(8.0)).rounded_full().flex_shrink_0().bg(
+                                if has_attention {
+                                    color::CAUTION
+                                } else {
+                                    color::POSITIVE
+                                },
+                            ))
+                            .child(text(heading).typo(Type::Headline).text_color(color::INK)),
+                    )
+                    .child((!healthy.is_empty()).then(|| {
+                        text(healthy.join(" · "))
+                            .typo(Type::Subhead)
+                            .text_color(color::BODY)
+                    })),
+            );
+            for item in needs {
+                group = group.child(hairline(0.0)).child(item);
+            }
+            group.into_element()
         })
     })
 }
@@ -358,7 +361,7 @@ fn flow_card(flow: Flow) -> impl IntoElement {
                 .items_center()
                 .gap_2()
                 .style_when(|| font_scale() > 1.2, |s| s.flex_wrap())
-                .child(super::settings::icon_well(flow.icon))
+                .child(compact::glyph(flow.icon))
                 .child(
                     view()
                         .flex_1()
@@ -373,8 +376,10 @@ fn flow_card(flow: Flow) -> impl IntoElement {
                 )
                 .child(
                     Btn::secondary()
+                        .size(Size::Small)
                         .label(|| copy("Adjust", "调整").into())
                         .on_press(move || nav::push(route.clone()))
+                        .min_h(px(44.0))
                         .accessibility_label(move || Some(adjust.clone().into())),
                 ),
         )

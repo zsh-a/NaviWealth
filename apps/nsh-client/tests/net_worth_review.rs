@@ -53,7 +53,7 @@ fn current_finance(app: &mut Headless) -> Result<(), String> {
 
 fn history(app: &mut Headless) -> Result<(), String> {
     app.press_ready("label:Assets")?;
-    action(app, "tool-asset-history")?;
+    common::tab::press(app, "pane-assets", "id:extension-action-tool-asset-history")?;
     app.wait_for("text:资产估算历史")
 }
 
@@ -173,8 +173,8 @@ fn assets_explains_the_inspected_close_from_the_first_plotted_close() -> Result<
     app.wait_for(&format!("text:较 {start_day}：CNY −12.50"))?;
     action(&mut app, "history-breakdown")?;
     app.wait_for("text:CNY −12.50")?;
-    app.wait_for("text:CNY −2.50")?;
-    app.wait_for("text:CNY −10.00")?;
+    app.wait_for("text:−¥2.50")?;
+    app.wait_for("text:−¥10.00")?;
     app.wait_for("text:/^Correction · /")?;
     app.press_ready("查看 Correction")?;
     app.wait_for("text:Balance adjustment")?;
@@ -188,7 +188,7 @@ fn assets_explains_the_inspected_close_from_the_first_plotted_close() -> Result<
     app.wait_for(&selector)?;
     app.press_ready(&selector)?;
     app.wait_for("text:CNY 100.00 → CNY 97.50")?;
-    app.wait_for("text:CNY −2.50")?;
+    app.wait_for("text:−¥2.50")?;
     assert!(!app.shows("text:/^Correction · /"));
     Ok(())
 }
@@ -329,7 +329,7 @@ fn account_history_keeps_matched_checks_and_original_adjustments_after_backfills
     app.wait_for("label:CNY 145.00")?;
     action(&mut app, "account-checks-toggle")?;
     app.wait_for("text:/.*核对时相符/")?;
-    app.wait_for("text:/.*CNY 100[.]00.*/")?;
+    app.wait_for("text:/.*¥100[.]00.*/")?;
     app.wait_for("text:/.*CNY 125[.]00.*/")?;
     action(&mut app, "account-check-correction-0")?;
     app.wait_for("text:Balance adjustment")?;

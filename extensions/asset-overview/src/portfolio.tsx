@@ -1,7 +1,7 @@
 import type { JSX } from "nsh";
 import { fontScale, View } from "nsh";
-import { signedNativeAmount } from "../../native-sdk/assets/format";
-import { formatNativeAmount } from "../../native-sdk/assets/money";
+import { percentTenths } from "../../native-sdk/assets/format";
+import { displayAmount, formatNativeAmount } from "../../native-sdk/assets/money";
 import {
   ActionButton,
   ActionRow,
@@ -12,7 +12,7 @@ import {
   Section,
   Stack,
 } from "../../native-sdk/assets/ui";
-import { DesignText, palette } from "../../native-sdk/ui";
+import { DesignText, Hairline, palette } from "../../native-sdk/ui";
 import { AllocationOverview } from "./allocation";
 import { Comparison, HistoryOverview, type HistoryPeriod, type HistoryPoint } from "./history";
 
@@ -123,7 +123,7 @@ function PortfolioBalance(props: { data: Portfolio }): JSX.Element {
               {partial ? "可折算资产合计" : "资产合计"}
             </DesignText>
             <DesignText variant="caption">
-              {known && assetsKnown ? formatNativeAmount(data.assets_minor, data.currency) : "—"}
+              {known && assetsKnown ? displayAmount(data.assets_minor, data.currency) : "—"}
             </DesignText>
           </View>
           <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6, alignItems: "baseline" }}>
@@ -131,7 +131,7 @@ function PortfolioBalance(props: { data: Portfolio }): JSX.Element {
               {partial ? "可折算负债合计" : "负债合计"}
             </DesignText>
             <DesignText variant="caption">
-              {known && debtKnown ? formatNativeAmount(data.debt_minor, data.currency) : "—"}
+              {known && debtKnown ? displayAmount(data.debt_minor, data.currency) : "—"}
             </DesignText>
           </View>
         </View>
@@ -165,7 +165,7 @@ function GroupHeader(props: {
             </DesignText>
           </View>
           <DesignText variant="body">
-            {value.minor === null ? "—" : formatNativeAmount(value.minor, "CNY")}
+            {value.minor === null ? "—" : displayAmount(value.minor, "CNY")}
           </DesignText>
         </View>
         {value.missing_currencies.length > 0 && (
@@ -204,7 +204,7 @@ function Unrealized(props: { data: Portfolio }): JSX.Element {
                   : "muted"
             }
           >
-            {minor === null ? "—" : signedNativeAmount(minor, "CNY")}
+            {minor === null ? "—" : displayAmount(minor, "CNY", true)}
           </DesignText>
         </View>
         {unavailable > 0 && (
@@ -258,7 +258,16 @@ function Pager(props: {
 function AccountRow(props: { row: Account; index: number }): JSX.Element {
   return () => {
     const { row, index } = props;
+    const purposes: Record<NaviExtension.AccountPurpose, string> = {
+      cash: "现金",
+      wallet: "电子钱包",
+      bank: "银行账户",
+      brokerage: "证券资金",
+      credit: "消费信用",
+      loan: "借款",
+    };
     const details = [
+      row.purpose ? purposes[row.purpose] : row.kind === "liability" ? "负债账户" : "资金账户",
       row.archived ? "已归档" : "",
       row.checked_day ? "" : "未核对",
       row.currency !== "CNY" && !row.fx_day ? "缺少汇率" : row.currency,
@@ -274,7 +283,7 @@ function AccountRow(props: { row: Account; index: number }): JSX.Element {
             ? "尚无确认余额"
             : formatNativeAmount(row.balance_minor, row.currency)
         }
-        icon={row.kind === "liability" ? "card" : "wallet"}
+        icon={row.kind === "liability" ? "card" : row.purpose === "bank" ? "bank" : "wallet"}
         action={`${row.kind === "liability" ? "debt" : "account"}-${index}`}
         payload={{ id: row.id }}
       />
@@ -289,15 +298,44 @@ function HoldingRow(props: { row: Holding; index: number }): JSX.Element {
       row.basis === "quote"
         ? `${row.quote_source === "manual" ? "手动 · " : ""}${row.quote_day}`
         : "成本估值";
-    const gain =
-      row.unrealized_minor === null
-        ? "未实现盈亏 —"
-        : `${signedNativeAmount(row.unrealized_minor, row.currency)}`;
+    const gain = row.unrealized_minor;
+    const badge =
+      row.binding?.market === "hk_stock"
+        ? "港"
+        : row.binding?.market === "us_stock"
+          ? "美"
+          : row.binding?.market === "cn_a"
+            ? /^[56]/.test(row.binding.symbol)
+              ? "沪"
+              : /^[013]/.test(row.binding.symbol)
+                ? "深"
+                : "北"
+            : undefined;
+    const detail =
+      gain === null
+        ? "盈亏 —"
+        : [
+            displayAmount(gain, row.currency, true),
+            row.unrealized_tenths === null ? null : percentTenths(row.unrealized_tenths),
+          ]
+            .filter(Boolean)
+            .join(" · ");
     return (
       <ActionRow
         label={row.name}
-        subtitle={`${basis}${row.currency !== "CNY" && !row.fx_day ? " · 缺少汇率" : ""} · ${gain}`}
+        subtitle={`${basis}${row.currency !== "CNY" && !row.fx_day ? " · 缺少汇率" : ""}`}
         value={formatNativeAmount(row.value_minor, row.currency)}
+        valueDetail={detail}
+        valueDetailTone={
+          gain === null
+            ? "muted"
+            : BigInt(gain) > 0n
+              ? "positive"
+              : BigInt(gain) < 0n
+                ? "danger"
+                : "muted"
+        }
+        badge={badge}
         icon="chart"
         action={`holding-${index}`}
         payload={{ id: row.id }}
@@ -340,7 +378,16 @@ export function PortfolioPage(props: {
                 <Caption text="暂无账户。" />
               ) : (
                 [
-                  data.accounts.items.map((row, i) => <AccountRow row={row} index={i} />),
+                  data.accounts.items.map((row, i) => (
+                    <Stack gap={0}>
+                      {i > 0 && (
+                        <View style={{ marginLeft: 42 }}>
+                          <Hairline />
+                        </View>
+                      )}
+                      <AccountRow row={row} index={i} />
+                    </Stack>
+                  )),
                   <Pager page={data.accounts} kind="accounts" />,
                 ]
               )}
@@ -356,8 +403,19 @@ export function PortfolioPage(props: {
                 <Caption text="暂无持仓。" />
               ) : (
                 [
-                  <Unrealized data={data} />,
-                  data.holdings.items.map((row, i) => <HoldingRow row={row} index={i} />),
+                  (data.holdings.total > 1 || data.unrealized.unavailable_count > 0) && (
+                    <Unrealized data={data} />
+                  ),
+                  data.holdings.items.map((row, i) => (
+                    <Stack gap={0}>
+                      {i > 0 && (
+                        <View style={{ marginLeft: 42 }}>
+                          <Hairline />
+                        </View>
+                      )}
+                      <HoldingRow row={row} index={i} />
+                    </Stack>
+                  )),
                   <Pager page={data.holdings} kind="holdings" />,
                 ]
               )}
@@ -369,7 +427,16 @@ export function PortfolioPage(props: {
                 <Caption text="暂无负债。" />
               ) : (
                 [
-                  data.debts.items.map((row, i) => <AccountRow row={row} index={i} />),
+                  data.debts.items.map((row, i) => (
+                    <Stack gap={0}>
+                      {i > 0 && (
+                        <View style={{ marginLeft: 42 }}>
+                          <Hairline />
+                        </View>
+                      )}
+                      <AccountRow row={row} index={i} />
+                    </Stack>
+                  )),
                   <Pager page={data.debts} kind="debts" />,
                 ]
               )}

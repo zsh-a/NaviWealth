@@ -217,7 +217,7 @@ fn new_account_keeps_its_opening_action_until_a_balance_is_recorded() -> Result<
     action(&mut app, "tool-archived-accounts")?;
     app.wait_for("text:已停用账户")?;
     app.wait_for("Wallet")?;
-    app.wait_for("text:CNY 0.00")?;
+    app.wait_for("text:¥0.00")?;
     Ok(())
 }
 
@@ -413,7 +413,7 @@ fn narrow_large_text_keeps_account_suffixes_and_foreign_balances_readable() -> R
             "{label} clipped"
         );
     }
-    for value in ["USD 1,234,567.89", "USD 1,234,567.90"] {
+    for value in ["US$1,234,567.89", "US$1,234,567.90"] {
         let node = nodes
             .iter()
             .find(|n| {

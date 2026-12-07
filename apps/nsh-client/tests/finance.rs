@@ -63,9 +63,7 @@ fn seed_expense(dir: &Path, more: bool) {
 }
 
 fn open_expense(app: &mut Headless) -> Result<(), String> {
-    app.wait_for("text:Lunch shop")?;
-    app.scroll("id:pane-today", nsh_core::geometry::Points(400.0))?;
-    app.press_ready("text:Lunch shop")?;
+    tab::press(app, "pane-today", "text:Lunch shop")?;
     app.press_ready("text:Edit")?;
     app.wait_for("Save transaction")?;
     assert!(!app.shows("Add account"));
@@ -77,9 +75,7 @@ fn expense_income_and_transfer_share_one_balanced_persistent_journal() -> Result
     let dir = tempfile::tempdir().unwrap();
     seed_expense(dir.path(), true);
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
-    app.wait_for("text:Employer")?;
-    app.scroll("id:pane-today", nsh_core::geometry::Points(400.0))?;
-    app.press_ready("text:Employer")?;
+    tab::press(&mut app, "pane-today", "text:Employer")?;
     app.press_ready("text:Edit")?;
     app.wait_for("label:Amount")?;
     app.clear_ready("label:Amount")?;
@@ -146,9 +142,7 @@ fn edited_date_is_reachable_from_calendar_and_delete_can_be_undone() -> Result<(
     let dir = tempfile::tempdir().unwrap();
     seed_expense(dir.path(), false);
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
-    app.wait_for("text:Lunch shop")?;
-    app.scroll("id:pane-today", nsh_core::geometry::Points(400.0))?;
-    app.press_ready("text:Lunch shop")?;
+    tab::press(&mut app, "pane-today", "text:Lunch shop")?;
     app.press_ready("text:Edit")?;
     let previous = today().plus_days(-1);
     app.press_ready("Date")?;
@@ -171,8 +165,6 @@ fn edited_date_is_reachable_from_calendar_and_delete_can_be_undone() -> Result<(
     app.press_ready(&format!("id:extension-action-day-{previous}"))?;
     app.wait_for("text:全部日期")?;
     app.press_ready("text:Lunch shop")?;
-    app.wait_for("id:extension-action-record-open")?;
-    app.press_ready("id:extension-action-record-open")?;
     app.wait_for("text:Details")?;
     assert!(!app.shows("label:Amount"));
     app.on_dialog(|_| DialogAnswer::Press("Delete transaction".into()));
@@ -191,9 +183,7 @@ fn delete_is_visible_above_the_keyboard_and_cancel_keeps_unsaved_changes() -> Re
     let dir = tempfile::tempdir().unwrap();
     seed_expense(dir.path(), false);
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
-    app.wait_for("text:Lunch shop")?;
-    app.scroll("id:pane-today", nsh_core::geometry::Points(400.0))?;
-    app.press_ready("text:Lunch shop")?;
+    tab::press(&mut app, "pane-today", "text:Lunch shop")?;
     app.press_ready("text:Edit")?;
     app.wait_for("label:Amount")?;
     app.set_viewport(Size::new(Points(360.0), Points(640.0)))?;
@@ -240,9 +230,7 @@ fn failed_delete_and_failed_undo_can_retry_without_partial_postings() -> Result<
     let original = stored(dir.path());
     let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
     db.execute_batch("CREATE TRIGGER reject_delete BEFORE DELETE ON finance_postings WHEN OLD.position=1 BEGIN SELECT RAISE(ABORT,'full disk'); END;").unwrap();
-    app.wait_for("text:Lunch shop")?;
-    app.scroll("id:pane-today", nsh_core::geometry::Points(400.0))?;
-    app.press_ready("text:Lunch shop")?;
+    tab::press(&mut app, "pane-today", "text:Lunch shop")?;
     app.press_ready("text:Edit")?;
     app.on_dialog(|_| DialogAnswer::Press("Delete transaction".into()));
     app.press_ready("id:task-header >> label:Delete transaction")?;
@@ -270,9 +258,7 @@ fn undo_refuses_to_overwrite_a_newer_transaction_with_the_same_identity() -> Res
     seed_expense(dir.path(), false);
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
     let mut newer = stored(dir.path())[0].clone();
-    app.wait_for("text:Lunch shop")?;
-    app.scroll("id:pane-today", nsh_core::geometry::Points(400.0))?;
-    app.press_ready("text:Lunch shop")?;
+    tab::press(&mut app, "pane-today", "text:Lunch shop")?;
     app.press_ready("text:Edit")?;
     app.on_dialog(|_| DialogAnswer::Press("Delete transaction".into()));
     app.press_ready("id:task-header >> label:Delete transaction")?;

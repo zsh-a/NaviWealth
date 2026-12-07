@@ -14,8 +14,8 @@ use crate::{
 };
 use jiff::civil::Date;
 use navi_extensions::{
-    HoldingAction, HoldingBinding, HoldingDetailResult, HoldingPeriod, HoldingPricePoint,
-    HoldingQuoteObservation, HoldingTrade, Page, PageRequest,
+    HoldingAction, HoldingDetailResult, HoldingPeriod, HoldingPricePoint, HoldingQuoteObservation,
+    HoldingTrade, Page, PageRequest,
 };
 use navi_finance::{
     currency::FxRate,
@@ -225,18 +225,19 @@ fn project(
     let trend = trend.iter().map(&mut project).collect();
     Ok(HoldingDetailResult {
         day: day.to_string(),
-        holding: super::portfolio::holding_row(&security, &position, source.as_ref(), &rates, day),
+        holding: super::portfolio::holding_row(
+            &security,
+            &position,
+            source.as_ref(),
+            sources.binding(&security.id),
+            &rates,
+            day,
+        ),
         average_price_scaled: position.average().map(|value| value.to_string()),
         realized_minor: position.realized.to_string(),
         dividends_minor: position.dividends.to_string(),
         closed_at: position.closed_at.map(|date| date.to_string()),
         realized_total_minor: detail_data::realized_total(&position).to_string(),
-        unrealized_tenths: detail_data::unrealized_tenths(&position).map(|value| value.to_string()),
-        binding: sources.binding(&security.id).map(|binding| HoldingBinding {
-            market: binding.market.clone(),
-            symbol: binding.symbol.clone(),
-            currency: binding.currency.clone(),
-        }),
         quote_observation,
         period,
         from: from.to_string(),
@@ -396,7 +397,7 @@ mod tests {
         assert_eq!(detail.realized_minor, "300");
         assert_eq!(detail.dividends_minor, "390");
         assert_eq!(detail.realized_total_minor, "690");
-        assert_eq!(detail.unrealized_tenths.as_deref(), Some("1000"));
+        assert_eq!(detail.holding.unrealized_tenths.as_deref(), Some("1000"));
         assert_eq!(detail.holding.quote_source.as_deref(), Some("manual"));
         assert!(
             detail

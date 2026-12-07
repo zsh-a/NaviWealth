@@ -28,8 +28,9 @@ architecture for ownership and recovery rules.
   so keyboard focus and screen readers work as for any tab list.
   Settings remains the corner action on Today.
   Pages pushed over the home cover the bar. Hidden tabs stay alive (their
-  scroll position stays) and are hidden from screen readers. Each tab scrolls
-  in a viewport that ends above the dock's optical feather and system inset.
+  scroll position stays) and are hidden from screen readers. Each tab scrolls beneath the dock so its live glass samples moving content.
+  End padding inside the scroll content clears the full dock, optical feather
+  and system inset; the dock footprint intercepts touches to covered rows.
   The persisted appearance choice drives both NSH's native root and script
   environment, so TypeScript text and native glass never use opposite themes.
 - **Conversation:** one native full-screen page combines recording and assistance.
@@ -155,12 +156,12 @@ architecture for ownership and recovery rules.
   A draft never contributes to totals. Recognized food nutrition remains an
   estimate, and unknown payment accounts are never silently guessed.
 - **Records:** the extension owns the date/search tools, five underlined
-  kind choices, pending drafts, paged timeline, calendar and detail routes.
+  kind choices, pending drafts, paged timeline and calendar. Saved rows
+  open their native detail directly.
   Days appear newest first. A sticky canvas-matched glass date band carries
   localized day, weekday, relative date, count and complete exact day totals.
-  Rows align to a continuous time rail; pending drafts put title, status,
-  exact value and review affordance in one tappable row, not a separate
-  button band. Meals render their real saved photo
+  Rows align to a continuous time rail; pending drafts keep title, status
+  and exact value with explicit review and discard actions. Meals render their real saved photo
   when the scoped native photo component can resolve it. Money retains each
   signed native currency. Body filters include weight, Garmin or both and
   can restrict to weighed days. The search panel exposes a date range of
@@ -605,8 +606,8 @@ V5 visual treatment:
 - **Material:** the light field is a set of elliptical radial lights per tab (the prototype's
   `.phone::before`), behind every tab and pushed page. `card()` is level-1 glass:
   the translucent level-1 finish and 22 pt corners. Row icons, toolbar
-  controls and tonal buttons share the live optical material. Sheets and
-  toasts use level 2; date bands use a dense canvas-matched reading tint so
+  controls and tonal buttons share the live optical material. Sheets use a dense native dialog finish in both appearances over the live
+  scrim; toasts use level 2; date bands use a dense canvas-matched reading tint so
   moving text remains legible. Independent overlapping surfaces sample
   locally; repeated in-flow faces share the viewport's sample.
 - **Today:** the default Today provider presents dated summaries, pending drafts,
@@ -615,10 +616,14 @@ V5 visual treatment:
   totals and paged sticky timeline. The day band spans the page, with the
   localized date, weekday, relative day and compact wrapping exact facts;
   record rows align to the same gutter and continuous time rail without
-  another icon column. Pending drafts remain separate.
+  another icon column. A record opens its native receipt or editor directly.
+  Pending drafts are pinned with review and confirmed discard actions;
+  discarding offers Undo.
 - **Assets:** the default Assets provider owns net worth, interactive bounded
   history, allocation ribbon with category focus, and grouped paged accounts,
-  holdings and liabilities. Full history is Store-installed; valuation maintenance is bundled.
+  holdings and liabilities. Compact rows show account purpose or market badge,
+  exact value and secondary gain/return without repeating the amount in metadata.
+  Display amounts use currency symbols; accessible values retain the ISO currency. Full history is Store-installed; valuation maintenance is bundled.
 - **Record details:** money and meals share the root sheet hosts, with nearby
   records linked across the two; transaction and meal edits are entered explicitly.
   Meals show their local photo, identity, calories, nutrition ribbon and foods,
@@ -627,9 +632,11 @@ V5 visual treatment:
   Delete; an older weight can be edited without creating a new record. Account and holding
   feature details are extension-owned, with native editing and receipt tasks.
 - **Review:** the default Review provider owns period and currency choices,
-  headline figures, separate AI reading and question capsules, Finance, Body, Events,
-  notes and reading detail routes. Period navigation and currency controls
-  use one compact footer; chapter rows share one grouped surface. Native consent and confirmation
+  headline figures, an inline AI reading with factual citations and question action,
+  Finance, Body, Events, notes and reading detail routes. Period navigation
+  is compact; currency choices appear only on financial views. Weekly intake
+  bars and monthly heatmap use the daily energy goal as their reference.
+  Chart selection reveals exact values in place; chapter rows share one grouped surface. Native consent and confirmation
   stay independent of the rendering.
 
 V5 additions (2026-12-06): `sankey` (shared by the Review month's cash flow
@@ -669,9 +676,10 @@ backdrop. Native `card()`, toolbar icons and secondary/tonal buttons use the
 same in-flow finish as the TSX SDK. Task sheets supply their own material;
 their children share that plane. Independent overlays retain local sampling
 when they see different underlying content.
-Settings index rows use a 36 pt circular glass icon well, 6 pt semantic status
-dots (`POSITIVE`, `CAUTION`, `DANGER`), title-aligned indented hairlines and
-`FAINT` 15 pt chevrons. Exclusive filter choices use accent text and a sliding
+Native management and extension list rows use a 32 pt icon slot, 12 pt
+spacing, title-aligned inset hairlines, compact title and metadata, and a
+single trailing status or action. Compact rows have a 48 pt minimum touch
+height, with two-line rows at least 56 pt; long text can increase height. Exclusive filter choices use accent text and a sliding
 2 pt underline anchored on a 0.5 pt `LINE` baseline rail. Tabs keep 48 pt
 minimum touch heights and labels can wrap. Disclosure chevrons rotate smoothly
 over `motion::FAST` (instant with reduced motion). Flat canvas list rows use an

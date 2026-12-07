@@ -1,7 +1,7 @@
 import type { JSX, Signal } from "nsh";
 import { fontScale, View } from "nsh";
 import { signedNativeAmount } from "../../native-sdk/assets/format";
-import { formatNativeAmount } from "../../native-sdk/assets/money";
+import { displayAmount, formatNativeAmount } from "../../native-sdk/assets/money";
 import {
   ActionButton,
   ActionRow,
@@ -37,7 +37,8 @@ const STATUS: Record<NaviExtension.AccountCheckRow["status"], string> = {
 
 function AccountSummary(props: { data: Detail }): JSX.Element {
   return () => {
-    const { account, purpose, change_30d_minor: change } = props.data;
+    const { account, change_30d_minor: change } = props.data;
+    const { purpose } = account;
     const currency = account.currency;
     const kind = account.kind === "asset" ? "资产账户" : "负债账户";
     const icon = purpose === "bank" ? "bank" : account.kind === "liability" ? "card" : "wallet";
@@ -74,7 +75,7 @@ function AccountSummary(props: { data: Detail }): JSX.Element {
                   : "muted"
             }
           >
-            {change === null ? "—" : signedNativeAmount(change, currency)}
+            {change === null ? "—" : displayAmount(change, currency, true)}
           </DesignText>
           <Caption
             text={account.checked_day === null ? "尚未核对" : `${account.checked_day} 核对`}

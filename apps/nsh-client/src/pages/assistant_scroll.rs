@@ -1,6 +1,6 @@
 //! Navigate to a specific record even when it predates the visible message window.
 use crate::data::assistant;
-use nsh_core::prelude::*;
+use nsh_core::{element::ScrollEvent, prelude::*};
 use std::time::Duration;
 
 #[derive(Clone, Copy)]
@@ -10,6 +10,8 @@ pub(super) struct ThreadScroll {
     pub following: Signal<bool>,
     pub highlighted: Signal<Option<String>>,
     follow_scheduled: Stored<bool>,
+    scroll_geometry: Stored<Option<(f32, f32)>>,
+    content_height: Stored<Option<f32>>,
 }
 
 impl ThreadScroll {
@@ -20,6 +22,36 @@ impl ThreadScroll {
             following: signal(true),
             highlighted: signal(None),
             follow_scheduled: stored(false),
+            scroll_geometry: stored(None),
+            content_height: stored(None),
+        }
+    }
+
+    /// A growing or shrinking draft can change the scroll extent without a
+    /// user gesture. Preserve following in that case, but never follow a
+    /// reader who has moved away from the latest message.
+    pub fn observe_scroll(self, event: &ScrollEvent) {
+        let offset = event.offset.y.0;
+        let prior_offset = self.offset.get_untracked();
+        self.offset.set(offset);
+        let geometry = (event.content_size.height.0, event.size.height.0);
+        let prior_geometry = self.scroll_geometry.replace(Some(geometry));
+        let near_end = geometry.0 - geometry.1 - offset < 80.0;
+        if near_end {
+            self.following.set(true);
+        } else if offset < prior_offset - 0.5
+            || (prior_geometry == Some(geometry) && (offset - prior_offset).abs() > 0.5)
+        {
+            self.following.set(false);
+        }
+    }
+
+    /// Follow the actual content layout as well as streamed text. A draft
+    /// correction or receipt can resize the thread without changing messages.
+    pub fn content_layout(self, height: f32) {
+        let prior = self.content_height.replace(Some(height));
+        if prior.is_none_or(|prior| (prior - height).abs() > 0.5) {
+            self.follow_after_layout();
         }
     }
 

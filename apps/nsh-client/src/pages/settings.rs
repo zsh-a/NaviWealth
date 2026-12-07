@@ -13,12 +13,12 @@ use crate::{
     i18n::s,
     nav::{self, Route},
     ui::{
-        Icon, Type, Typo, color,
+        Icon, Type, Typo, color, compact,
         field::{note, number_input},
         icon,
         segmented::{Segment, pill_segmented},
         space,
-        surface::{card, group_label, hairline, inset_hairline, row_button},
+        surface::{card, group_label, hairline, inset_hairline},
         theme::motion,
         toggle::bound_switch,
     },
@@ -42,7 +42,7 @@ pub fn settings_page() -> NavPage {
                                 .px(px(space::GUTTER))
                                 .pt_2()
                                 .pb(move || px(safe_area().bottom.0 + 32.0))
-                                .gap_6()
+                                .gap_4()
                                 .child(super::settings_status::status_card())
                                 .child(settings_group(
                                     || s().body_and_weight,
@@ -122,12 +122,11 @@ fn settings_group(
     view().gap_2().child(group_label(title)).child(content)
 }
 
-/// Leading inset matching `space::CARD + icon well (36) + gap (12)` so row
-/// dividers align cleanly to each row's title text.
-const ROW_DIVIDER_INSET: f32 = space::CARD + 36.0 + 12.0;
+/// Row separators align with the title, after the shared glyph slot.
+const ROW_DIVIDER_INSET: f32 = compact::INSET + compact::GLYPH_SLOT + compact::GAP;
 
 pub(super) fn row_divider() -> impl IntoElement {
-    inset_hairline(ROW_DIVIDER_INSET, space::CARD)
+    inset_hairline(ROW_DIVIDER_INSET, compact::INSET)
 }
 
 /// Light, dark, or the device's choice. Each press applies at once: the
@@ -146,23 +145,7 @@ fn appearance_group() -> impl IntoElement {
     )
 }
 
-/// V5 settings rows share their parent material; the icon well adds its
-/// own translucent face and rim, not another backdrop pass.
-pub(super) fn icon_well(glyph: Icon) -> impl IntoElement {
-    crate::ui::material::glass_card_face(
-        view()
-            .w(px(36.0))
-            .h(px(36.0))
-            .rounded_full()
-            .flex_shrink_0()
-            .items_center()
-            .justify_center(),
-    )
-    .child(icon(glyph, 18.0, color::INK))
-}
-
-/// A row that opens another page: 20 pt line icon, name, status-tinted summary,
-/// and quiet FAINT chevron.
+/// Settings navigate through a single row with a trailing, adaptive state.
 pub(super) fn entry_list_row(
     glyph: Icon,
     title: impl Fn() -> &'static str + Copy + 'static,
@@ -172,54 +155,15 @@ pub(super) fn entry_list_row(
 ) -> impl IntoElement {
     let summary = computed(summary);
     let tint = computed(tint);
-    row_button(press)
-        .min_h(px(58.0))
-        .py(px(11.0))
+    compact::row(press)
         .accessibility_label(move || Some(format!("{}, {}", title(), summary.get()).into()))
-        .child(icon_well(glyph))
-        .child(entry_text(title, move || summary.get(), move || tint.get()))
+        .child(compact::glyph(glyph))
+        .child(compact::title_status(
+            move || title().to_owned(),
+            move || summary.get(),
+            move || tint.get(),
+        ))
         .child(icon(Icon::ChevronRight, 15.0, color::FAINT))
-}
-
-fn has_status_dot(tint: AdaptiveColor) -> bool {
-    tint == color::POSITIVE || tint == color::CAUTION || tint == color::DANGER
-}
-
-fn entry_text(
-    title: impl Fn() -> &'static str + 'static,
-    summary: impl Fn() -> String + 'static,
-    tint: impl Fn() -> AdaptiveColor + Copy + 'static,
-) -> impl IntoElement {
-    view()
-        .flex_1()
-        .min_w(px(0.0))
-        .gap(px(2.0))
-        .child(text(title).typo(Type::Headline).text_color(color::INK))
-        .child(
-            view()
-                .flex_row()
-                .items_center()
-                .gap(px(6.0))
-                .child(when(
-                    move || has_status_dot(tint()),
-                    move || {
-                        view()
-                            .size(px(6.0))
-                            .flex_shrink_0()
-                            .rounded_full()
-                            .bg(tint)
-                            .accessibility_elements_hidden(true)
-                    },
-                ))
-                .child(
-                    text(summary)
-                        .typo(Type::Subhead)
-                        .text_color(tint)
-                        .number_of_lines(2)
-                        .flex_1()
-                        .min_w(px(0.0)),
-                ),
-        )
 }
 
 /// Low-frequency configuration opens in place, retaining entered values.
@@ -271,17 +215,21 @@ pub(super) fn setting_details_row(
                 .expanded(move || Some(open.get()))
                 .flex_row()
                 .items_center()
-                .gap_3()
-                .min_h(px(58.0))
-                .px(px(space::CARD))
-                .py(px(11.0))
+                .gap(px(compact::GAP))
+                .min_h(px(compact::ROW))
+                .px(px(compact::INSET))
+                .py(px(8.0))
                 .transition_colors()
                 .duration(motion::INSTANT)
                 .hover(|s| s.bg(color::SURFACE_2))
                 .active(|s| s.bg(color::SUNKEN))
                 .focus_visible(|s| s.bg(color::SURFACE_2))
-                .child(icon_well(glyph))
-                .child(entry_text(label, move || summary.get(), move || tint.get()))
+                .child(compact::glyph(glyph))
+                .child(compact::title_status(
+                    move || label().to_owned(),
+                    move || summary.get(),
+                    move || tint.get(),
+                ))
                 .child(crate::ui::surface::disclosure_chevron(open)),
         )
 }

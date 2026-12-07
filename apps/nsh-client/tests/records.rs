@@ -12,7 +12,7 @@ fn action(app: &mut Headless, id: &str) -> Result<(), String> {
 fn record(app: &mut Headless, title: &str) -> Result<(), String> {
     app.wait_for(title)?;
     app.press_ready(title)?;
-    app.wait_for("text:记录详情")
+    app.wait_for("task-sheet")
 }
 
 #[test]
@@ -99,11 +99,9 @@ fn body_filter_merges_weight_composition_and_garmin_with_weights_only_chip() -> 
     app.press_ready("label:记录类型: 身体")?;
     app.wait_for("Weight")?;
     record(&mut app, "Weight")?;
-    action(&mut app, "record-open")?;
     app.wait_for("text:76.9%")?;
     app.press_ready("task-sheet >> label:Back")?;
     app.wait_for_gone("task-sheet", GONE)?;
-    app.press_ready("label:Back")?;
     app.wait_for("text:共 3 条记录")?;
     app.press_ready("text:仅有体重的日期")?;
     app.wait_for("text:共 2 条记录")?;
@@ -117,8 +115,6 @@ fn body_filter_merges_weight_composition_and_garmin_with_weights_only_chip() -> 
     action(&mut app, &format!("day-{d2}"))?;
     app.wait_for("text:记录日期")?;
     action(&mut app, "record-0")?;
-    app.wait_for("text:记录详情")?;
-    action(&mut app, "record-open")?;
     app.wait_for("text:6,500")?;
     app.press_ready("label:Next day")?;
     app.wait_for("text:9,200")?;
@@ -174,7 +170,6 @@ fn dense_day_pages_meal_rows_and_opens_the_exact_last_record() -> Result<(), Str
     app.wait_for("Lunch 0")?;
     assert!(!app.shows("Lunch 47"));
     record(&mut app, "Lunch 0")?;
-    action(&mut app, "record-open")?;
     app.wait_for("text:Nutrition")?;
     app.wait_for("text:Pasta 0")?;
     Ok(())
@@ -225,7 +220,6 @@ fn meal_and_money_detail_sheets_link_nearby_records_without_editing() -> Result<
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
     app.press_ready("label:Records")?;
     record(&mut app, "Lunch payment")?;
-    action(&mut app, "record-open")?;
     app.wait_for("task-sheet >> text:Around the same time")?;
     assert!(!app.shows("label:Amount"));
     let detail = app

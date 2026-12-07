@@ -240,8 +240,6 @@ fn scale_context_shows_on_today_in_the_editor_in_review_and_records() -> Result<
     app.press_ready("label:Records")?;
     ready(&mut app, "label:记录类型: 身体")?;
     action(&mut app, "record-0")?;
-    app.wait_for("text:记录详情")?;
-    action(&mut app, "record-open")?;
     app.wait_for("text:18.3%")?;
     Ok(())
 }

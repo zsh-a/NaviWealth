@@ -57,12 +57,12 @@ fn general_events_quick_log_joins_today_records_and_review() -> Result<(), Strin
     event_records(&mut app)?;
     app.wait_for("text:咖啡")?;
     ready(&mut app, "text:咖啡")?;
-    app.wait_for("text:记录详情")?;
+    app.wait_for("task-sheet >> text:Details")?;
     // The extension worker can open native confirmation after the press
     // step returns. Observe the actual dialog before answering it.
     app.answer_dialogs_myself();
     let dialogs = app.screen().dialogs().len();
-    action(&mut app, "record-delete")?;
+    app.press_ready("task-sheet >> text:Delete record")?;
     app.wait_until("native record deletion confirmation", GONE, |screen| {
         screen.dialogs().len() > dialogs
     })?;
@@ -95,7 +95,6 @@ fn general_events_quick_log_joins_today_records_and_review() -> Result<(), Strin
         .unwrap(),
         1
     );
-    app.press_ready("label:Back")?;
     // The same record contributes to the current review, not the preceding week.
     app.press_ready("label:Review")?;
     ready(&mut app, "label:期间: 本周")?;

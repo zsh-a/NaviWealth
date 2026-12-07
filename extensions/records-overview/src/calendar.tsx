@@ -5,6 +5,7 @@ import { type PageScope, useDay, useQuery } from "../../native-sdk/runtime";
 import {
   Action,
   DesignText,
+  IconAction,
   Note,
   palette,
   ResourceState,
@@ -13,7 +14,6 @@ import {
 } from "../../native-sdk/ui";
 import { dateLabel, weekdays, weekdaysEn } from "./presentation";
 import { ID, initialDay, kinds } from "./queries";
-import { Drafts } from "./timeline-ui";
 
 const GARMIN_FAILURE = {
   "key-rejected": "Garmin 密钥无效，请检查连接设置。",
@@ -30,14 +30,25 @@ export function GarminPanel(props: {
   const status = () => props.status;
   const state = () => status().state;
   return (
-    <Section title="Garmin">
-      <Note>
-        {!status().connected
-          ? "尚未连接 Garmin。"
-          : status().covered
-            ? "所选日期的 Garmin 数据已覆盖。"
-            : "所选日期尚未完整同步 Garmin 数据。"}
-      </Note>
+    <Section>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+        <View style={{ flex: 1, gap: 2 }}>
+          <DesignText variant="headline">Garmin</DesignText>
+          <Note>
+            {!status().connected
+              ? "尚未连接 Garmin。"
+              : status().covered
+                ? "所选日期的 Garmin 数据已覆盖。"
+                : "所选日期尚未完整同步 Garmin 数据。"}
+          </Note>
+        </View>
+        <IconAction
+          icon="settings"
+          label="Garmin 设置"
+          id="garmin-settings"
+          run={() => props.run({ type: "garmin-settings" })}
+        />
+      </View>
       {() => {
         const flow = state();
         if (flow.status === "syncing") {
@@ -73,11 +84,6 @@ export function GarminPanel(props: {
           />
         ) : null;
       }}
-      <Action
-        id="garmin-settings"
-        label="Garmin 设置"
-        run={() => props.run({ type: "garmin-settings" })}
-      />
     </Section>
   );
 }
@@ -230,18 +236,6 @@ export function Calendar(props: {
           }}
         />
       </Section>
-      <Drafts scope={props.scope} active={props.active} run={props.run} />
-      {() => {
-        const result = resource.data();
-        return result?.index.garmin ? (
-          <GarminPanel
-            status={result.index.garmin}
-            from={result.from}
-            to={result.to}
-            run={(target) => props.run({ type: "record-utility", target })}
-          />
-        ) : null;
-      }}
     </View>
   );
 }

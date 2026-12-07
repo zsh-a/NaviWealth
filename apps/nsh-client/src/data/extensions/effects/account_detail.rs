@@ -29,18 +29,6 @@ fn resolve(id: &str) -> Result<Account, String> {
         .ok_or_else(|| "This account is no longer available.".into())
 }
 
-fn purpose(purpose: AccountPurpose) -> String {
-    match purpose {
-        AccountPurpose::Cash => "cash",
-        AccountPurpose::Bank => "bank",
-        AccountPurpose::Wallet => "wallet",
-        AccountPurpose::Brokerage => "brokerage",
-        AccountPurpose::Credit => "credit",
-        AccountPurpose::Loan => "loan",
-    }
-    .into()
-}
-
 /// Bound display copies, preserving native Unicode and explicit continuation
 /// markers. Opening the native record reveals the complete original receipt.
 fn excerpt(text: &str, limit: usize) -> String {
@@ -208,12 +196,12 @@ fn project(
         account: super::portfolio::account_row(
             &account,
             archived,
+            account_purpose,
             observation.balance,
             observation.checked_day,
             &rates,
             day,
         ),
-        purpose: account_purpose.map(purpose),
         opening: observation.opening.map(|(day, minor)| AccountOpening {
             day: day.to_string(),
             minor: minor.to_string(),
@@ -372,7 +360,7 @@ mod tests {
         let detail = query(card.as_str(), &page, &page).unwrap();
         detail.check(&today.to_string()).unwrap();
         assert_eq!(detail.account.balance_minor.as_deref(), Some("2700"));
-        assert_eq!(detail.purpose.as_deref(), Some("credit"));
+        assert_eq!(detail.account.purpose.as_deref(), Some("credit"));
         assert_eq!(detail.opening.unwrap().minor, "2000");
         assert_eq!(detail.change_30d_minor.as_deref(), Some("700"));
         assert_eq!(detail.trend[0].minor.as_deref(), Some("2000"));

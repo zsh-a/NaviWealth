@@ -4,16 +4,17 @@
 use navi_extensions::{RecordAction, RecordRef, RecordType};
 use navi_finance::journal::{Source, Transaction};
 use nsh_core::prelude::*;
+use std::rc::Rc;
 
 use crate::{
-    data::{capture, clock, extensions, finance, garmin, meals, tasks, weights},
+    data::{assistant, capture, clock, extensions, finance, garmin, meals, tasks, weights},
     domain::{
         meal::{Day, Meal},
         weight::Weight,
     },
     i18n::{catalog::copy, s},
     nav::{self, Route},
-    ui::extension_surfaces,
+    ui::{extension_surfaces, toast::show_toast},
 };
 
 use super::{finance as finance_page, home, meal_detail, today};
@@ -66,6 +67,7 @@ impl Target {
             Self::Transaction(_) | Self::Event(_) => vec![Open, Delete],
             Self::Meal(_) | Self::Weight(_) => vec![Open, Edit, Delete],
             Self::Garmin(_) => vec![Open],
+            Self::Draft(id) if assistant::can_discard_capture(id) => vec![Review, Discard],
             Self::Draft(_) => vec![Review],
         }
     }
@@ -127,7 +129,8 @@ pub(crate) fn perform(record: &RecordRef, action: RecordAction) -> Result<(), St
         (Target::Garmin(day), Open) => home::health_sheets().garmin.set(Some(day)),
         (Target::Event(event), Open) => extension_surfaces::event_detail(event),
         (Target::Event(event), Delete) => extension_surfaces::request_event_delete(event),
-        (Target::Draft(id), Review) => crate::data::assistant::open_capture_session(&id)?,
+        (Target::Draft(id), Review) => assistant::open_capture_session(&id)?,
+        (Target::Draft(id), Discard) => request_discard(id)?,
         _ => {
             return Err(copy(
                 "This action is not available for this record.",
@@ -136,5 +139,50 @@ pub(crate) fn perform(record: &RecordRef, action: RecordAction) -> Result<(), St
             .into());
         }
     }
+    Ok(())
+}
+
+fn request_discard(id: String) -> Result<(), String> {
+    let draft = capture::get(&id).ok_or("draft_missing")?;
+    if assistant::busy() {
+        return Err(copy("Wait for the task to finish", "请等待任务结束").into());
+    }
+    confirm_delete(async move {
+        if !crate::ui::confirm::destructive(
+            copy("Discard this draft?", "放弃这份草稿？"),
+            copy(
+                "No saved records will change. You can undo this afterwards.",
+                "已保存的记录不会更改，放弃后可以撤销。",
+            ),
+            s().cancel,
+            s().discard,
+        )
+        .await
+        {
+            return;
+        }
+        if capture::get(&id).as_ref() != Some(&draft) {
+            show_toast(
+                copy("This draft changed.", "草稿已变更，请重新检查。"),
+                None,
+            );
+            return;
+        }
+        if let Err(error) = assistant::discard_capture(&id) {
+            show_toast(error, None);
+            return;
+        }
+        show_toast(
+            copy("Draft discarded", "已放弃草稿"),
+            Some((
+                s().undo.into(),
+                Rc::new(move || {
+                    if let Err(error) = assistant::restore_capture(&id) {
+                        show_toast(error, None);
+                    }
+                }),
+            )),
+        );
+    });
     Ok(())
 }

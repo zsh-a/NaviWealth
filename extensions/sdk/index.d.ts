@@ -772,6 +772,7 @@ declare namespace NaviExtension {
     /** Null when there is no observed balance; not zero. */
     balance_minor: string | null;
     kind: "asset" | "liability";
+    purpose: AccountPurpose | null;
     archived: boolean;
     checked_day: string | null;
     fx_day: string | null;
@@ -800,7 +801,6 @@ declare namespace NaviExtension {
   type AccountDetailResult = {
     day: string;
     account: PortfolioAccount;
-    purpose: AccountPurpose | null;
     opening: { day: string; minor: string } | null;
     change_30d_minor: string | null;
     trend: { day: string; minor: string | null }[];
@@ -820,6 +820,9 @@ declare namespace NaviExtension {
     value_minor: string;
     /** Native-currency observed unrealized gain/loss; null without usable quote. */
     unrealized_minor: string | null;
+    /** Exact signed tenths of a percentage point; null without positive cost/useful quote. */
+    unrealized_tenths: string | null;
+    binding: { market: string; symbol: string; currency: CurrencyCode } | null;
     quote_day: string | null;
     price_scaled: string | null;
     quote_source: string | null;
@@ -852,9 +855,6 @@ declare namespace NaviExtension {
     dividends_minor: string;
     closed_at: string | null;
     realized_total_minor: string;
-    /** Exact signed tenths of a percentage point; null without positive cost/useful quote. */
-    unrealized_tenths: string | null;
-    binding: { market: string; symbol: string; currency: CurrencyCode } | null;
     quote_observation: {
       observed_at: string | null;
       previous_close: boolean;
@@ -1154,7 +1154,7 @@ declare namespace NaviExtension {
   // User-visible timeline rows. Drafts disclose status/count, not their transcript.
   type RecordType = "transaction" | "meal" | "weight" | "garmin" | "event" | "draft";
   type RecordRef = { kind: RecordType; id: string; day: string };
-  type RecordAction = "open" | "edit" | "delete" | "review";
+  type RecordAction = "open" | "edit" | "delete" | "review" | "discard";
   type RecordOrigin =
     | { kind: "manual" | "balance-check" | "unknown"; detail: null; version: null }
     | { kind: "statement"; detail: string | null; version: null }

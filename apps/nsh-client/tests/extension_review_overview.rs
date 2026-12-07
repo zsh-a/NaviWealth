@@ -234,6 +234,7 @@ fn bundled_today_and_review_use_the_default_records_day_entry_and_recover() -> R
     ready(&mut app, "label:期间: 本周")?;
     ready(&mut app, "id:extension-action-open-body")?;
     ready(&mut app, &format!("id:extension-action-day-{selected_day}"))?;
+    ready(&mut app, "id:extension-action-open-intake-day")?;
     app.wait_for("id:extension-action-all-days")?;
     app.wait_for("text:Semantic lunch")?;
     app.wait_for("text:Today coffee")?;
@@ -388,6 +389,9 @@ fn generated_review_provider_keeps_periods_currency_and_native_workflows() -> Re
     app.wait_for(MONTH)?;
     app.wait_for("id:extension-sankey")?;
     app.wait_for("text:收入 CNY 0.00 · 动用结余 CNY 200.55")?;
+    ready(&mut app, "id:allocation-node-source-0")?;
+    app.wait_for("id:extension-action-flow-reset >> text:CNY 200.55")?;
+    ready(&mut app, "id:extension-action-flow-reset")?;
     app.press_ready("label:Back")?;
     common::review::selected(&mut app, "week-4")?;
     app.wait_for("id:extension-action-period-week-4 >> text:11月2日—8日")?;
@@ -408,7 +412,7 @@ fn generated_review_provider_keeps_periods_currency_and_native_workflows() -> Re
     app.wait_for("text:财务详情")?;
     app.wait_for(MONTH)?;
     app.wait_for("id:extension-sankey")?;
-    app.wait_for("label:留存, USD 56.79")?;
+    app.wait_for("label:留存 · USD 56.79")?;
     assert!(!app.shows("id:extension-action-open-native"));
     assert!(!app.shows("id:extension-action-open-trend"));
     ready(&mut app, "id:extension-action-open-spending-categories")?;
@@ -432,7 +436,7 @@ fn generated_review_provider_keeps_periods_currency_and_native_workflows() -> Re
     app.wait_for("text:财务详情")?;
     app.wait_for(MONTH)?;
     app.wait_for("text:USD 44.21")?;
-    app.wait_for("label:留存, USD 55.79")?;
+    app.wait_for("label:留存 · USD 55.79")?;
     ready(&mut app, "id:extension-action-open-spending")?;
     app.wait_for("text:Recorded spending")?;
     app.wait_for("text:USD 44.21")?;
@@ -517,7 +521,7 @@ fn generated_review_provider_keeps_periods_currency_and_native_workflows() -> Re
     ready(&mut app, "label:期间: 上周")?;
     app.wait_for(DEFAULT_WEEK)?;
     app.wait_for("text:500 kcal/日")?;
-    app.wait_for("text:每日摄入")?;
+    app.wait_for("id:review-intake-week")?;
     ready(&mut app, "id:extension-action-open-calorie-goal")?;
     app.wait_for("text:Daily calorie goal")?;
     app.press_ready("label:Back")?;
@@ -542,7 +546,7 @@ fn generated_review_provider_keeps_periods_currency_and_native_workflows() -> Re
     app.wait_for("text:事件详情")?;
     app.wait_for(DEFAULT_WEEK)?;
     ready(&mut app, "text:/^(已选|查看) · 咖啡 · 通用事件$/")?;
-    app.wait_for("text:通用事件")?;
+    app.wait_for("text:/^通用事件 ·/")?;
     app.wait_for("text:2026-11-24")?;
     app.wait_for("id:extension-sparkline")?;
     assert!(!app.shows("id:extension-action-open-native"));
@@ -865,8 +869,8 @@ fn generated_advanced_finance_paginates_exact_details_and_opens_native_objects()
     app.wait_for("text:Zero net")?;
     app.wait_for("text:CNY 0.00")?;
     app.wait_for("text:Prior only")?;
-    assert!(!app.shows("查看分类 · Prior only"));
-    ready(&mut app, "查看分类 · Zero net")?;
+    assert!(!app.shows("label:查看分类 · Prior only"));
+    ready(&mut app, "label:查看分类 · Zero net")?;
     app.wait_for("text:Zero net")?;
     app.wait_for("label:/^Zero spend, /")?;
     app.wait_for("label:/^Zero refund, /")?;
@@ -919,7 +923,7 @@ fn generated_advanced_finance_paginates_exact_details_and_opens_native_objects()
     app.wait_for("text:各原币种普通收入记录（不含投资）；不是折算为 CNY 的净资产贡献。")?;
     app.wait_for("text:USD +10.00")?;
     app.wait_for("text:CNY +5,000.00")?;
-    ready(&mut app, "查看记录 · CNY Salary")?;
+    ready(&mut app, "label:查看记录 · CNY Salary")?;
     app.wait_for("task-sheet")?;
     app.press_ready("text:Edit")?;
     app.clear_ready("label:Amount")?;

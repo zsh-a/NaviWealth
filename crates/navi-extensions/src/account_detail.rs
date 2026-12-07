@@ -23,8 +23,6 @@ pub struct AccountDetailResult {
     pub day: String,
     pub account: PortfolioAccount,
     #[serde(deserialize_with = "required_nullable")]
-    pub purpose: Option<String>,
-    #[serde(deserialize_with = "required_nullable")]
     pub opening: Option<AccountOpening>,
     #[serde(deserialize_with = "required_nullable")]
     pub change_30d_minor: Option<String>,
@@ -142,16 +140,6 @@ impl AccountDetailResult {
         self.account.check(day)?;
         if !own_account(&self.account.id, &self.account.currency)
             || (self.account.kind == "asset") != self.account.id.starts_with("资产")
-            || self
-                .purpose
-                .as_ref()
-                .is_some_and(|purpose| match self.account.kind.as_str() {
-                    "asset" => {
-                        !matches!(purpose.as_str(), "cash" | "bank" | "wallet" | "brokerage")
-                    }
-                    "liability" => !matches!(purpose.as_str(), "credit" | "loan"),
-                    _ => true,
-                })
         {
             return Err("invalid native account identity or purpose".into());
         }
@@ -319,8 +307,8 @@ pub(crate) mod tests {
             })
             .collect();
         serde_json::from_value(json!({
-            "day":"2026-12-06","account":{"id":"资产:银行卡","name":"银行卡","currency":"CNY","balance_minor":"9223372036854775807","kind":"asset","archived":false,"checked_day":"2026-12-05","fx_day":"2026-12-06","fx_source":"base"},
-            "purpose":"bank","opening":{"day":"2026-01-01","minor":"-9223372036854775808"},"change_30d_minor":"18446744073709551615","trend":trend,"can_backfill":false,
+            "day":"2026-12-06","account":{"id":"资产:银行卡","name":"银行卡","currency":"CNY","balance_minor":"9223372036854775807","kind":"asset","purpose":"bank","archived":false,"checked_day":"2026-12-05","fx_day":"2026-12-06","fx_source":"base"},
+            "opening":{"day":"2026-01-01","minor":"-9223372036854775808"},"change_30d_minor":"18446744073709551615","trend":trend,"can_backfill":false,
             "transactions":{"offset":0,"limit":16,"total":1,"items":[{"id":"check-1","day":"2026-12-05","time":"23:59:59","title":"Balance check","note":"Native memo\nsecond line","minor":"100"}]},
             "checks":{"offset":0,"limit":16,"total":1,"items":[{"id":"check-1","day":"2026-12-05","checked_at":"2026-12-06T09:30:05.123","actual_minor":"100","status":"adjusted","correction":{"id":"check-1","day":"2026-12-05","minor":"100"}}]}
         })).unwrap()
@@ -336,7 +324,7 @@ pub(crate) mod tests {
             ("/account/id", json!("收入:Salary")),
             ("/account/currency", json!("USD")),
             ("/account/kind", json!("liability")),
-            ("/purpose", json!("loan")),
+            ("/account/purpose", json!("loan")),
             ("/opening/day", json!("2026-12-07")),
             ("/opening/minor", json!("01")),
             ("/change_30d_minor", json!("18446744073709551614")),

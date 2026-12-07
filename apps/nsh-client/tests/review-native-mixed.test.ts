@@ -47,6 +47,13 @@ test("native TSX Review queries, exact days, retained period and feature navigat
   await app.waitFor("text:300 kcal/日");
   await app.waitFor("id:extension-action-day-2026-12-04");
   expect(app.shows("id:extension-action-day-2026-11-24")).toBe(false);
+  expect(app.shows("label:金额币种: CNY")).toBe(false);
+  await app.press("id:extension-action-day-2026-12-04");
+  await app.waitFor("text:2026-12-04 · 300 kcal");
+  await app.press("id:extension-action-open-intake-day");
+  await app.waitFor("text:本周午餐");
+  await app.back();
+  await app.waitFor("id:native-review-body");
   await app.press("id:extension-action-open-body-trends");
   await app.waitFor("id:native-review-body-trends");
   await app.waitFor("text:体重与体脂趋势");

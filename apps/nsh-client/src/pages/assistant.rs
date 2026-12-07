@@ -372,18 +372,15 @@ pub(crate) fn page() -> NavPage {
                                     scroll()
                                         .element_ref(&list)
                                         .on_scroll(move |event: &nsh_core::element::ScrollEvent| {
-                                            thread.offset.set(event.offset.y.0);
-                                            following.set(
-                                                event.content_size.height.0
-                                                    - event.size.height.0
-                                                    - event.offset.y.0
-                                                    < 80.0,
-                                            );
+                                            thread.observe_scroll(event);
                                         })
                                         .flex_1()
                                         .keyboard_dismiss_mode(KeyboardDismissMode::OnDrag)
                                         .child(
                                             view()
+                                                .on_layout(move |bounds: &Bounds<Points>| {
+                                                    thread.content_layout(bounds.size.height.0);
+                                                })
                                                 .px(px(space::GUTTER))
                                                 .pt_4()
                                                 .pb(px(56.0))
@@ -827,26 +824,38 @@ fn message_row(message: ReadSignal<DisplayRow>) -> impl IntoElement {
         view()
             .items_end()
             .pl(px(44.0))
-            .gap_2()
             .child(message_images(message, true))
             .child(when(
                 move || message.with(|row| !row.message.text.is_empty()),
                 move || {
-                    crate::ui::surface::card().px_4().py(px(10.0)).child(
-                        text(move || message.with(|row| row.message.text.clone()))
-                            .typo(Type::Body)
-                            .text_color(color::INK),
-                    )
+                    crate::ui::surface::card()
+                        .style_when(
+                            move || message.with(|row| !row.message.images.is_empty()),
+                            |s| s.mt_2(),
+                        )
+                        .px_4()
+                        .py(px(10.0))
+                        .child(
+                            text(move || message.with(|row| row.message.text.clone()))
+                                .typo(Type::Body)
+                                .text_color(color::INK),
+                        )
                 },
             ))
             .into_element()
     } else {
         view()
-            .gap_3()
             .child(message_images(message, false))
             .child(when(
                 move || message.with(|row| !row.message.text.is_empty()),
-                move || message_markdown(message, color::BODY),
+                move || {
+                    view()
+                        .style_when(
+                            move || message.with(|row| !row.message.images.is_empty()),
+                            |s| s.mt_2(),
+                        )
+                        .child(message_markdown(message, color::BODY))
+                },
             ))
             .into_element()
     };
@@ -874,11 +883,10 @@ fn message_row(message: ReadSignal<DisplayRow>) -> impl IntoElement {
             },
             |style| style.bg(color::ACCENT_SOFT).p_2(),
         )
-        .gap_3()
         .child(when(
             move || message.with(|row| row.date_start),
             move || {
-                view().items_center().py_1().child(
+                view().items_center().py_1().mb_2().child(
                     view()
                         .px_3()
                         .py(px(3.0))
@@ -900,33 +908,52 @@ fn message_row(message: ReadSignal<DisplayRow>) -> impl IntoElement {
         .child(dynamic(move || {
             extension_receipt
                 .get()
-                .map(extension_cards::receipt)
+                .map(|receipt| {
+                    view()
+                        .mt_2()
+                        .child(extension_cards::receipt(receipt))
+                        .into_element()
+                })
                 .unwrap_or_else(|| view().into_element())
         }))
         .child(dynamic(move || {
             event_review_receipt
                 .get()
-                .map(event_review_cards::receipt)
+                .map(|receipt| {
+                    view()
+                        .mt_2()
+                        .child(event_review_cards::receipt(receipt))
+                        .into_element()
+                })
                 .unwrap_or_else(|| view().into_element())
         }))
         .child(dynamic(move || {
             model_task_receipt
                 .get()
-                .map(model_task_cards::receipt)
+                .map(|receipt| {
+                    view()
+                        .mt_2()
+                        .child(model_task_cards::receipt(receipt))
+                        .into_element()
+                })
                 .unwrap_or_else(|| view().into_element())
         }))
         .child(when(
             move || message.with(|row| !row.message.run_steps.is_empty()),
-            move || trace::run_details(message),
+            move || view().mt_2().child(trace::run_details(message)),
         ))
         .child(dynamic(move || {
             let Some((id, latest)) = capture_card.get() else {
                 return view().into_element();
             };
             if latest {
-                super::capture::inline_review(id).into_element()
+                view()
+                    .mt_2()
+                    .child(super::capture::inline_review(id))
+                    .into_element()
             } else {
                 text(copy("Record updated below", "记录已在下方更新"))
+                    .mt_2()
                     .typo(Type::Caption)
                     .text_color(color::MUTED)
                     .into_element()

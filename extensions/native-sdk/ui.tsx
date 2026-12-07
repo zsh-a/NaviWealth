@@ -394,10 +394,16 @@ export function IconAction(props: {
   );
 }
 
+/** Shared compact list anatomy: one touch target, optional identity, description and trailing evidence. */
 export function ActionRow(props: {
   label: string;
   subtitle?: string;
   value?: string;
+  valueDetail?: string;
+  valueAccessibilityLabel?: string;
+  valueTone?: Tone;
+  valueDetailTone?: Tone;
+  accessibilityLabel?: string;
   id?: string;
   run: () => void;
   disabled?: boolean;
@@ -407,16 +413,16 @@ export function ActionRow(props: {
   return (
     <Button
       testID={props.id ? `extension-action-${props.id}` : undefined}
-      accessibilityLabel={props.label}
+      accessibilityLabel={props.accessibilityLabel ?? props.label}
       onPress={props.run}
       disabled={props.disabled}
       activeStyle={{ opacity: 0.65 }}
       style={{
-        minHeight: 48,
+        minHeight: props.subtitle || props.valueDetail ? 56 : 48,
         flexDirection: "row",
         alignItems: "center",
         gap: 10,
-        paddingVertical: 7,
+        paddingVertical: 6,
         backgroundColor: "transparent",
       }}
     >
@@ -425,18 +431,47 @@ export function ActionRow(props: {
         style={{
           flex: 1,
           minWidth: 0,
-          gap: 3,
+          gap: large() ? 5 : 10,
           flexDirection: large() ? "column" : "row",
           alignItems: large() ? "stretch" : "center",
         }}
       >
-        <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
-          <DesignText variant="headline" tone={props.disabled ? "faint" : "ink"}>
+        <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+          <DesignText variant="body" tone={props.disabled ? "faint" : "ink"}>
             {props.label}
           </DesignText>
-          {props.subtitle && <Note>{props.subtitle}</Note>}
+          {props.subtitle && (
+            <DesignText variant="caption" tone="muted">
+              {props.subtitle}
+            </DesignText>
+          )}
         </View>
-        {props.value && <DesignText variant="callout">{props.value}</DesignText>}
+        {(props.value || props.valueDetail) && (
+          <View
+            style={{
+              maxWidth: large() ? "100%" : "47%",
+              minWidth: 0,
+              flexShrink: 1,
+              alignItems: large() ? "flex-start" : "flex-end",
+              gap: 2,
+            }}
+          >
+            {props.value && (
+              <DesignText
+                variant="callout"
+                tone={props.valueTone}
+                accessibilityLabel={props.valueAccessibilityLabel}
+              >
+                {props.value}
+              </DesignText>
+            )}
+            {props.valueDetail && (
+              <DesignText variant="caption" tone={props.valueDetailTone ?? "muted"}>
+                {props.valueDetail}
+              </DesignText>
+            )}
+          </View>
+        )}
       </View>
       <DesignIcon icon="chevron" size={15} tone="muted" />
     </Button>

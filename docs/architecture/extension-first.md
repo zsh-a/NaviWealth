@@ -274,16 +274,20 @@ Current `propose-records`, `open-account`, `open-holding`, `open-page`,
 `open-asset-tool` and `record-action` commands exercise
 these boundaries. The generic proposal command shares the assistant record
 parser, limits the permission to manifest-declared record kinds and records
-package provenance. Record operations open the native detail, editor, guarded
-delete confirmation or draft-review workflow for supported saved timeline kinds. Further migration
-of other domain detail presentations and navigation remains work.
+package provenance. Record rows open the native detail sheet directly.
+Supported actions can open the editor, guarded delete confirmation or draft
+review. A conversation-owned draft also exposes guarded discard when it is
+not being analyzed; confirmation targets the exact draft, with atomic receipt
+and Undo. Further migration of other domain detail presentations and
+navigation remains work.
 
 The Records day-index grant extends the existing record contract, not a
 second timeline database. Confirmed timeline pages carry complete native
 daily summaries and nearest matching dates; the same index powers a
 bounded monthly calendar including empty days. Body can retain both Garmin
 and weight rows on measured weight days. Draft metadata is independently
-paged and pinned, regardless of the selected date and kind filters. The
+paged and pinned on the main Records timeline regardless of its range and
+kind filters; focused days and the calendar show confirmed records only. The
 extension controls layout, calendar, date/range navigation, grouping and
 filters; native record edit/delete/review and statement import remain
 ordinary confirmation workflows. `record-utility` opens the shared native

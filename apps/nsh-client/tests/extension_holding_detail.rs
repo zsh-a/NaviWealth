@@ -27,7 +27,7 @@ fn back_to_assets(app: &mut Headless) -> Result<(), String> {
 
 fn action(app: &mut Headless, action: &str) -> Result<(), String> {
     let selector = format!("id:extension-action-{action}");
-    app.press_ready(&selector)
+    tab::press(app, "pane-assets", &selector)
 }
 
 fn seed(dir: &Path) -> rusqlite::Connection {

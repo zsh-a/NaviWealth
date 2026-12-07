@@ -1,5 +1,6 @@
-import { signal } from "nsh";
+import { fontScale, signal, View } from "nsh";
 import { useQuery } from "../../native-sdk/runtime";
+import { DesignText, palette } from "../../native-sdk/ui";
 import { measured, span, weight } from "./format";
 import { chartable, intake, oneDecimal, sleep } from "./health-format";
 import { ID, openPage, type PageProps } from "./page-types";
@@ -9,10 +10,12 @@ import {
   Action,
   Figure,
   Heatmap,
+  IntakeWeek,
   Label,
   Pager,
   Panel,
   Resource,
+  Row,
   Rows,
   Segments,
   Stack,
@@ -63,7 +66,11 @@ function Recovery(props: {
   });
   return (
     <Panel title="恢复与消耗">
-      <Label>Garmin {health.garmin_connected ? "已连接" : "未连接"}</Label>
+      <Row
+        title={`Garmin ${health.garmin_connected ? "已连接" : "未连接"}`}
+        id="open-garmin-settings"
+        onPress={() => props.utility({ type: "garmin-settings" })}
+      />
       <Label small muted>
         本期{health.garmin_covered ? "已覆盖" : "覆盖不足"} · 前期
         {garmin.previous_covered ? "已覆盖" : "覆盖不足"}
@@ -84,16 +91,52 @@ function Recovery(props: {
           onPress={() => props.utility({ type: "sync-garmin" })}
         />
       )}
-      <Action
-        label="Garmin 连接设置"
-        id="open-garmin-settings"
-        onPress={() => props.utility({ type: "garmin-settings" })}
-      />
+
       <Label>
         本期 {now.measured_days} 天 / 前期 {prior.measured_days} 天有恢复数据。
       </Label>
-      {rows.length ? <Rows items={rows} /> : <Label>本期与前期均没有可用恢复观测。</Label>}
+      {rows.length ? <MetricsGrid items={rows} /> : <Label>本期与前期均没有可用恢复观测。</Label>}
     </Panel>
+  );
+}
+/** One compact grid for related instrument readings; at large text each
+ * value gets its own full-width row rather than truncating units. */
+function MetricsGrid(props: {
+  items: { title: string; value: string; sub?: string }[];
+  three?: boolean;
+}) {
+  const p = palette();
+  const columns = () => (fontScale() > 1.25 ? 1 : props.three ? 3 : 2);
+  return (
+    <View style={{ gap: 6 }}>
+      {() =>
+        Array.from({ length: Math.ceil(props.items.length / columns()) }, (_, row) => (
+          <View
+            style={{
+              flexDirection: "row",
+              gap: 12,
+              paddingVertical: 8,
+              borderTopWidth: row ? 0.5 : 0,
+              borderColor: p().line,
+            }}
+          >
+            {props.items.slice(row * columns(), (row + 1) * columns()).map((item) => (
+              <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
+                <DesignText variant="caption" tone="muted">
+                  {item.title}
+                </DesignText>
+                <DesignText variant="headline">{item.value}</DesignText>
+                {item.sub && (
+                  <DesignText variant="caption" tone="muted">
+                    {item.sub}
+                  </DesignText>
+                )}
+              </View>
+            ))}
+          </View>
+        ))
+      }
+    </View>
   );
 }
 function Intake(props: { summary: NaviExtension.ReviewBodyDetail; onDay: (day: string) => void }) {
@@ -102,40 +145,47 @@ function Intake(props: { summary: NaviExtension.ReviewBodyDetail; onDay: (day: s
   const points = health.daily.map((row) => ({ day: row.day, value: row.kcal }));
   const marks = health.daily.filter((row) => row.weight_kg !== null).map((row) => row.day);
   const maximum = Math.max(1, health.goal_kcal ?? 0, ...points.map((point) => point.value ?? 0));
-  const reference =
-    health.goal_kcal !== null && health.goal_kcal <= 1e12
-      ? { value: health.goal_kcal, label: "每日目标" }
-      : undefined;
   if (!observed.length) {
     return <Label>本期没有饮食或体重记录。</Label>;
   }
-  if (selection.period === "month" && maximum <= 1e12) {
+  if (maximum <= 1e12) {
     return (
-      <Stack>
-        <Heatmap
-          label="月度摄入日历"
-          unit="kcal"
-          points={points}
-          max={maximum}
-          marks={marks}
-          onDay={props.onDay}
-        />
+      <Stack gap={6}>
+        {selection.period === "month" ? (
+          <Heatmap
+            label="月度摄入日历"
+            unit="kcal"
+            points={points}
+            max={maximum}
+            goal={health.goal_kcal ?? undefined}
+            marks={marks}
+            onDay={props.onDay}
+          />
+        ) : (
+          <IntakeWeek
+            points={points}
+            marks={marks}
+            goal={health.goal_kcal}
+            average={health.current.average?.kcal ?? null}
+            onDay={props.onDay}
+          />
+        )}
         <Label small muted>
-          空白为未记录；体重标记表示有实测。点有记录的日期打开当天记录。
+          空白为未记录；体重标记表示有实测。
+          {selection.period === "month"
+            ? "点有记录的日期打开当天记录。"
+            : "点选日期查看摄入与目标偏差。"}
         </Label>
       </Stack>
     );
   }
   return (
     <Stack>
-      {chartable(points) ? (
-        <Trend label="每日摄入" unit="kcal" points={points} reference={reference} />
-      ) : (
-        <Label>以下保留各日实测记录；未测日期不填零。</Label>
-      )}
+      <Label>以下保留各日实测记录；未测日期不填零。</Label>
       {observed.map((row) => (
-        <Action
-          label={`${row.day} · ${measured(row.kcal, "kcal")} / ${measured(row.weight_kg, "kg", 1)}`}
+        <Row
+          title={row.day}
+          value={`${measured(row.kcal, "kcal")} / ${measured(row.weight_kg, "kg", 1)}`}
           id={`day-${row.day}`}
           onPress={() => props.onDay(row.day)}
         />
@@ -143,6 +193,7 @@ function Intake(props: { summary: NaviExtension.ReviewBodyDetail; onDay: (day: s
     </Stack>
   );
 }
+
 export function BodyPage(props: PageProps) {
   const selection = signal(props.selection);
   const query = useQuery<NaviExtension.ReviewBodyDetail>(
@@ -171,13 +222,13 @@ export function BodyPage(props: PageProps) {
                   前期 {intake(prior)} · 本期 {current.logged_days} 天 / 前期 {prior.logged_days}{" "}
                   天有饮食记录
                 </Label>
-                <Label>
-                  {health.goal_kcal !== null
-                    ? `当前每日目标 ${measured(health.goal_kcal, "kcal")}`
-                    : "尚未设置每日热量目标。"}
-                </Label>
-                <Action
-                  label="查看与修改每日目标"
+                <Row
+                  title="查看与修改每日目标"
+                  subtitle={
+                    health.goal_kcal !== null
+                      ? `当前每日目标 ${measured(health.goal_kcal, "kcal")}`
+                      : "尚未设置每日热量目标。"
+                  }
                   id="open-calorie-goal"
                   onPress={() => utility({ type: "calorie-goal" })}
                 />
@@ -188,7 +239,8 @@ export function BodyPage(props: PageProps) {
                   }
                 />
                 {current.average && (
-                  <Rows
+                  <MetricsGrid
+                    three
                     items={[
                       { title: "蛋白质", value: measured(current.average.protein_g, "g/日", 1) },
                       { title: "碳水化合物", value: measured(current.average.carbs_g, "g/日", 1) },
@@ -208,13 +260,24 @@ export function BodyPage(props: PageProps) {
                     最近实测 {trend.latest.day} · {measured(trend.latest.kg, "kg", 1)}
                   </Label>
                 )}
-                <Action
-                  label="查看体重与体脂趋势"
+                {(() => {
+                  const points = trend.points
+                    .filter(
+                      (row) => row.day >= summary.current.from && row.day <= summary.current.to,
+                    )
+                    .map((row) => ({ day: row.day, value: oneDecimal(row.kg) }));
+                  return points.filter((row) => row.value !== null).length >= 2 &&
+                    chartable(points) ? (
+                    <Trend label="本期实测体重" unit="kg" points={points} connectObserved />
+                  ) : null;
+                })()}
+                <Row
+                  title="查看体重与体脂趋势"
                   id="open-body-trends"
                   onPress={() => openPage(props.run, "body-trends", summary.selection)}
                 />
-                <Action
-                  label="身体资料与体脂算法"
+                <Row
+                  title="身体资料与体脂算法"
                   id="open-body-profile"
                   onPress={() => utility({ type: "body-profile" })}
                 />
@@ -346,7 +409,7 @@ export function TrendsPage(props: PageProps) {
     props.run({ type: "open-review-body", selection: props.selection, target });
   return (
     <Stack>
-      <Panel plain title="趋势窗口">
+      <Panel title="趋势窗口">
         <Segments
           label="趋势窗口"
           selected={`days-${days()}` as "days-30" | "days-90"}

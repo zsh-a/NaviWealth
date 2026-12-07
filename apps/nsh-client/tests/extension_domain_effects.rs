@@ -385,20 +385,15 @@ fn records_provider_pages_all_native_kinds_and_opens_confirmed_workflows() -> Re
     app.wait_for("text:当日符合筛选 1 条 · 全日汇总")?;
     app.wait_for("text:共 1 条待审核草稿")?;
     app.press_ready("Ledger item 09")?;
-    app.wait_for("text:记录详情")?;
-    app.wait_for("打开原生记录")?;
-    app.press_ready("打开原生记录")?;
-    app.wait_for("text:Details")?;
-    app.press_ready("label:Close")?;
-    app.wait_for("编辑记录")?;
-    app.press_ready("编辑记录")?;
+    app.wait_for("task-sheet >> text:Details")?;
+    app.press_ready("task-sheet >> text:Edit")?;
     app.wait_for("label:Amount")?;
     app.clear_ready("label:Amount")?;
     app.type_ready("label:Amount", "14.20")?;
     app.press_ready("Save transaction")?;
-    app.wait_until("删除记录可用 after edit", GONE, |screen| {
-        screen.enabled("删除记录").unwrap_or(false)
-    })?;
+    app.wait_for_gone("task-sheet", GONE)?;
+    app.press_ready("Ledger item 09")?;
+    app.wait_for("task-sheet >> text:Delete transaction")?;
     assert_eq!(
         repository::transactions(&db)
             .unwrap()
@@ -413,18 +408,20 @@ fn records_provider_pages_all_native_kinds_and_opens_confirmed_workflows() -> Re
     );
     app.answer_dialogs_myself();
     let dialogs = app.screen().dialogs().len();
-    app.press_ready("删除记录")?;
+    app.press_ready("task-sheet >> text:Delete transaction")?;
     app.wait_until("native delete confirmation", GONE, |screen| {
         screen.dialogs().len() > dialogs
     })?;
     assert_eq!(repository::transactions(&db).unwrap().len(), 9);
     app.answer_dialog(nsh_testing::DialogAnswer::Press("Cancel".into()))?;
     app.wait_until("删除记录可用 after cancel", GONE, |screen| {
-        screen.enabled("删除记录").unwrap_or(false)
+        screen
+            .enabled("task-sheet >> text:Delete transaction")
+            .unwrap_or(false)
     })?;
     assert_eq!(repository::transactions(&db).unwrap().len(), 9);
     let dialogs = app.screen().dialogs().len();
-    app.press_ready("删除记录")?;
+    app.press_ready("task-sheet >> text:Delete transaction")?;
     app.wait_until("native delete confirmation", GONE, |screen| {
         screen.dialogs().len() > dialogs
     })?;
@@ -436,7 +433,6 @@ fn records_provider_pages_all_native_kinds_and_opens_confirmed_workflows() -> Re
     assert_eq!(repository::transactions(&db).unwrap().len(), 8);
     app.press_ready("Undo")?;
     assert_eq!(repository::transactions(&db).unwrap().len(), 9);
-    app.press_ready("label:Back")?;
     app.wait_for("label:搜索记录")?;
     app.clear_ready("label:搜索记录")?;
     app.wait_for("text:共 9 条记录")?;
@@ -631,7 +627,8 @@ fn records_provider_calendar_focus_body_and_pinned_drafts_use_native_utilities()
     app.press_ready("id:extension-action-open-calendar")?;
     app.wait_for("id:extension-heatmap")?;
     app.wait_for("text:2026-12-01 — 2026-12-05")?;
-    app.wait_for("text:所选日期尚未完整同步 Garmin 数据。")?;
+    assert!(!app.shows("id:extension-action-sync-garmin"));
+    assert!(!app.shows("text:共 5 条待审核草稿"));
     assert!(network.requests().is_empty(), "{:?}", network.requests());
     assert!(!app.screen().matches("id:extension-action-day-2026-12-06")?);
     app.set_viewport(Size::new(Points(360.0), Points(640.0)))?;
@@ -652,9 +649,10 @@ fn records_provider_calendar_focus_body_and_pinned_drafts_use_native_utilities()
     app.press_ready("id:extension-action-day-2026-12-02")?;
     app.wait_for("text:记录日期")?;
     app.wait_for("text:此日期没有符合筛选的记录。")?;
-    app.wait_for("text:共 5 条待审核草稿")?;
+    assert!(!app.shows("text:共 5 条待审核草稿"));
+    app.press_ready("label:记录类型: 身体")?;
     app.press_ready("id:extension-action-focus-prev")?;
-    app.wait_for("text:2 条记录")?;
+    app.wait_for("text:共 2 条记录")?;
     app.wait_for("id:extension-timeline-day-2026-12-01 >> text:1 Dec")?;
     app.wait_for("id:extension-timeline-day-2026-12-01 >> text:Tue")?;
     app.wait_for("text:体重 70.5 kg")?;

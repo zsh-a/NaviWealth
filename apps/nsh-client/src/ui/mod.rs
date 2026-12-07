@@ -4,6 +4,7 @@
 
 pub mod account_purpose;
 pub mod button;
+pub mod compact;
 pub mod confirm;
 pub mod currency;
 pub mod date_picker;

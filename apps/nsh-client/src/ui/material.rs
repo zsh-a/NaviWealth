@@ -2,7 +2,7 @@
 //! depth appropriate to the surface. Share live backdrop sampling wherever
 //! faces see the same background; sample locally only over overlapping content.
 
-use nsh_core::{platform::Os, prelude::*};
+use nsh_core::prelude::*;
 
 use super::theme::{color, material, shadow};
 
@@ -120,8 +120,8 @@ pub fn date_band<E: Styled>(element: E) -> E {
 pub fn dock_feather<E: Styled>(element: E) -> E {
     element
         .bg_linear_to_t()
-        .gradient_from(color::CANVAS.opacity(0.50))
-        .gradient_via(color::CANVAS.opacity(0.25))
+        .gradient_from(color::CANVAS.opacity(0.88))
+        .gradient_via(color::CANVAS.opacity(0.66))
         .gradient_to(color::CANVAS.opacity(0.0))
         .backdrop_blur(px(material::GLASS_BLUR))
         .backdrop_saturate(2.0)
@@ -136,9 +136,8 @@ pub fn dock_feather<E: Styled>(element: E) -> E {
         )
 }
 
-/// Android native dialogs live in a separate window. Enable local sampling,
-/// with a dense face so the unsampleable activity behind the dialog cannot
-/// ghost its text into the form.
+/// Native modal surfaces can be composited separately. Keep live sampling
+/// and a dense reading face so underlying glyphs cannot ghost into the form.
 fn dialog_finish<E: Styled>(element: E) -> E {
     element
         .bg_linear_to_b()
@@ -152,8 +151,7 @@ fn dialog_finish<E: Styled>(element: E) -> E {
 
 pub fn glass<E: Styled>(element: E, kind: Glass) -> E {
     match kind {
-        Glass::Sheet if os() == Os::Android => dialog_finish(element),
-        Glass::Sheet => glass_float(element),
+        Glass::Sheet => dialog_finish(element),
         Glass::Dock | Glass::DockAction => {
             let element = tint(element, Level::Floating)
                 .border(px(material::EDGE))

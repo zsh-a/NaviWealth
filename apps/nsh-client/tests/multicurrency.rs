@@ -56,13 +56,13 @@ fn editing_foreign_expense_keeps_currency_and_category_after_restart() -> Result
     app.press_ready("label:Records")?;
     app.wait_for("text:Dollar lunch")?;
     app.press_ready("text:Dollar lunch")?;
-    action(&mut app, "record-edit")?;
+    app.press_ready("task-sheet >> text:Edit")?;
     app.wait_for("label:Amount")?;
     app.clear_ready("label:Amount")?;
     app.type_ready("label:Amount", "42.25")?;
     app.press_ready("Save transaction")?;
     app.wait_for_gone("Save transaction", GONE)?;
-    app.wait_for("text:USD −42.25")?;
+    app.wait_for("text:−US$42.25")?;
     let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
     let entries = repository::transactions(&db).unwrap();
     let t = entries.iter().find(|t| t.id == "lunch").unwrap();
@@ -78,7 +78,7 @@ fn editing_foreign_expense_keeps_currency_and_category_after_restart() -> Result
     drop(app);
     let (mut again, _) = start_in(Some(dir.path()), Vec::new(), Some(stub()));
     again.press_ready("label:Records")?;
-    again.wait_for("text:USD −42.25")?;
+    again.wait_for("text:−US$42.25")?;
     Ok(())
 }
 #[test]
@@ -110,7 +110,7 @@ fn cross_currency_transfer_records_both_explicit_amounts() -> Result<(), String>
     app.press_ready("label:Records")?;
     app.wait_for("text:Transfer")?;
     app.press_ready("text:Transfer")?;
-    action(&mut app, "record-edit")?;
+    app.press_ready("task-sheet >> text:Edit")?;
     app.wait_for("label:Amount")?;
     app.press_ready("To account")?;
     assert!(!app.shows("label:Dollar bank, Asset account · USD"));
@@ -124,7 +124,7 @@ fn cross_currency_transfer_records_both_explicit_amounts() -> Result<(), String>
     app.press_ready("Swap accounts")?;
     app.press_ready("Save transaction")?;
     app.wait_for_gone("Save transaction", GONE)?;
-    app.wait_for("text:USD −100.00")?;
+    app.wait_for("text:−US$100.00 · ¥700.00")?;
     let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
     let entries = repository::transactions(&db).unwrap();
     let t = entries.iter().find(|t| t.id != "opening").unwrap();
@@ -304,9 +304,13 @@ fn short_history_names_the_first_convertible_day_in_its_change() -> Result<(), S
     .unwrap();
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), Some(stub()));
     app.press_ready("label:Assets")?;
+    app.wait_for(&format!("label:较 {first_complete}：CNY +7,000.00"))?;
     let comparison = format!("text:较 {first_complete}：CNY +7,000.00");
-    app.wait_for(&comparison)?;
-    action(&mut app, "tool-asset-history")?;
+    tab::press(
+        &mut app,
+        "pane-assets",
+        "id:extension-action-tool-asset-history",
+    )?;
     app.wait_for(&comparison)?;
     action(&mut app, "history-breakdown")?;
     app.wait_for("text:期初录入")?;

@@ -5,7 +5,7 @@ import { DesignText } from "../../native-sdk/ui";
 import { ID, type PageProps } from "./page-types";
 import { Period } from "./period";
 import type { Selection } from "./selection";
-import { Action, colors, Label, Pager, Panel, Resource, Stack } from "./ui";
+import { Action, colors, Label, Pager, Panel, Resource, Row, Stack } from "./ui";
 
 const SIZE = 6;
 export function NotesPage(props: PageProps) {
@@ -88,17 +88,13 @@ export function NotesPage(props: PageProps) {
                   return page.length ? (
                     <Stack>
                       {page.map((item, i) => (
-                        <Stack gap={6}>
-                          <Label small muted>
-                            {item.day}
-                          </Label>
-                          <Label>{item.text}</Label>
-                          <Action
-                            label={`编辑 ${item.day} 笔记`}
-                            id={`edit-note-${i}`}
-                            onPress={() => edit(item.day)}
-                          />
-                        </Stack>
+                        <Row
+                          title={item.text}
+                          subtitle={item.day}
+                          accessibilityLabel={`编辑 ${item.day} 笔记`}
+                          id={`edit-note-${i}`}
+                          onPress={() => edit(item.day)}
+                        />
                       ))}
                       <Pager
                         offset={position}

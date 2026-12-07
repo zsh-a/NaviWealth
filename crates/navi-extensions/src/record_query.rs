@@ -108,18 +108,19 @@ pub enum RecordAction {
     Edit,
     Delete,
     Review,
+    Discard,
 }
 
 impl RecordType {
     /// A kind's possible native actions; the app rechecks their current
     /// availability for the exact record before dispatching an owner tap.
     pub fn allows_action(self, action: RecordAction) -> bool {
-        use RecordAction::{Delete, Edit, Open, Review};
+        use RecordAction::{Delete, Discard, Edit, Open, Review};
         match self {
             Self::Transaction | Self::Meal | Self::Weight => matches!(action, Open | Edit | Delete),
             Self::Garmin => matches!(action, Open),
             Self::Event => matches!(action, Open | Delete),
-            Self::Draft => matches!(action, Review),
+            Self::Draft => matches!(action, Review | Discard),
         }
     }
 }

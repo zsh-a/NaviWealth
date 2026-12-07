@@ -11,7 +11,7 @@ use nsh_testing::DialogAnswer;
 
 fn action(app: &mut Headless, id: &str) -> Result<(), String> {
     let selector = format!("id:extension-action-{id}");
-    app.press_ready(&selector)
+    tab::press(app, "pane-assets", &selector)
 }
 fn holding(app: &mut Headless, name: &str) -> Result<(), String> {
     app.wait_until(name, GONE, |screen| screen.enabled(name).unwrap_or(false))?;
@@ -84,7 +84,7 @@ fn us_quote_status_advances_at_new_york_midnight() -> Result<(), String> {
     })?;
     app.fast_forward(Duration::from_secs(30))?;
     app.press_ready("label:Assets")?;
-    app.wait_for("text:USD 75.98")?;
+    app.wait_for("text:US$75.98")?;
     holding(&mut app, "Ultra QQQ")?;
     app.wait_for("text:腾讯行情 · 2026-11-17")?;
     assert!(!app.shows("text:/较早报价/"));
@@ -126,13 +126,13 @@ fn detail_prioritizes_trade_and_keeps_price_and_listing_actions_readable() -> Re
     app.wait_for("Fund")?;
     app.scroll("id:extension-action-holding-0", Points(650.0))?;
     app.press_ready("id:extension-action-holding-0")?;
-    app.wait_for("text:CNY 4.125")?;
+    app.wait_for("text:¥4.125")?;
     action(&mut app, "holding-update-price")?;
     app.wait_for("label:Price")?;
     app.type_ready("label:Price", "6.25")?;
     app.press_ready("task-sheet >> text:Update price")?;
     app.wait_for_gone("task-sheet", GONE)?;
-    app.wait_for("text:CNY 6.25")?;
+    app.wait_for("text:¥6.25")?;
     action(&mut app, "holding-price-history")?;
     app.wait_for("text:价格与汇率")?;
     app.press_ready("label:Back")?;
@@ -240,7 +240,7 @@ fn closed_history_orders_sales_and_a_security_without_trades_can_be_reused() -> 
     action(&mut app, "tool-closed-holdings")?;
 
     app.wait_for("Zeta")?;
-    assert!(!app.shows("text:CNY 0.00"));
+    assert!(!app.shows("text:¥0.00"));
     assert!(!app.shows("text:Saved fund"));
     let nodes = app.screen().layout_nodes();
     let top = |name| {
@@ -395,8 +395,8 @@ fn holding_rename_unbind_manual_price_override_and_trade_edit_undo_stay_atomic()
     );
     app.press_ready("Undo")?;
     app.wait_for("id:extension-action-holding-trade-0 >> text:卖出")?;
-    app.wait_for("id:extension-action-holding-trade-0 >> text:CNY +200.00")?;
-    app.wait_for("id:extension-action-holding-trade-1 >> text:CNY −320.00")?;
+    app.wait_for("id:extension-action-holding-trade-0 >> text:+¥200.00")?;
+    app.wait_for("id:extension-action-holding-trade-1 >> text:−¥320.00")?;
     assert_eq!(
         store::load(&db)
             .unwrap()

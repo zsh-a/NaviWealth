@@ -44,10 +44,6 @@ pub struct HoldingDetailResult {
     pub closed_at: Option<String>,
     pub realized_total_minor: String,
     #[serde(deserialize_with = "required_nullable")]
-    pub unrealized_tenths: Option<String>,
-    #[serde(deserialize_with = "required_nullable")]
-    pub binding: Option<HoldingBinding>,
-    #[serde(deserialize_with = "required_nullable")]
     pub quote_observation: Option<HoldingQuoteObservation>,
     pub period: HoldingPeriod,
     pub from: String,
@@ -172,7 +168,7 @@ impl HoldingPeriod {
 }
 
 impl HoldingBinding {
-    fn check(&self, currency: &str) -> Result<(), String> {
+    pub(crate) fn check(&self, currency: &str) -> Result<(), String> {
         let symbol = &self.symbol;
         let valid = match (self.market.as_str(), self.currency.as_str()) {
             ("cn_a", "CNY") => {
@@ -336,18 +332,6 @@ impl HoldingDetailResult {
         if self.average_price_scaled != expected_average {
             return Err("holding average price disagrees with native cost and quantity".into());
         }
-        let expected_ratio = if cost > 0 {
-            holding.unrealized_minor.as_ref().map(|gain| {
-                let gain = i128::from(gain.parse::<i64>().expect("checked gain"));
-                let cost = i128::from(cost);
-                ((gain.abs() * 1000 + cost / 2) / cost * gain.signum()).to_string()
-            })
-        } else {
-            None
-        };
-        if self.unrealized_tenths != expected_ratio {
-            return Err("holding unrealized percentage disagrees with exact native gain".into());
-        }
         if holding.quote_day.is_some() != holding.price_scaled.is_some()
             || holding.quote_day.is_some() != self.quote_observation.is_some()
             || (holding.quote_day.is_none() && holding.quote_source.is_some())
@@ -379,9 +363,6 @@ impl HoldingDetailResult {
             if value != expected_value {
                 return Err("holding valuation disagrees with native quote or cost".into());
             }
-        }
-        if let Some(binding) = &self.binding {
-            binding.check(&holding.currency)?;
         }
         if let Some(observation) = &self.quote_observation
             && ((observation.previous_close && observation.observed_at.is_none())
@@ -540,9 +521,9 @@ pub(crate) mod tests {
             json!({"day":"2026-12-05","price_scaled":"15000000","source":"tencent"}),
         ];
         serde_json::from_value(json!({
-            "day":"2026-12-06","holding":{"id":"stock-1","name":"Stock","currency":"USD","quantity_scaled":"2000000","cost_minor":"2500","value_minor":"3000","unrealized_minor":"500","quote_day":"2026-12-05","price_scaled":"15000000","quote_source":"tencent","basis":"quote","fx_day":"2026-12-05","fx_source":"manual"},
-            "average_price_scaled":"12500000","realized_minor":"-100","dividends_minor":"200","closed_at":null,"realized_total_minor":"100","unrealized_tenths":"200",
-            "binding":{"market":"us_stock","symbol":"ABC","currency":"USD"},"quote_observation":{"observed_at":"2026-12-05T13:30:00Z","previous_close":false,"earlier":true},
+            "day":"2026-12-06","holding":{"id":"stock-1","name":"Stock","currency":"USD","quantity_scaled":"2000000","cost_minor":"2500","value_minor":"3000","unrealized_minor":"500","unrealized_tenths":"200","binding":{"market":"us_stock","symbol":"ABC","currency":"USD"},"quote_day":"2026-12-05","price_scaled":"15000000","quote_source":"tencent","basis":"quote","fx_day":"2026-12-05","fx_source":"manual"},
+            "average_price_scaled":"12500000","realized_minor":"-100","dividends_minor":"200","closed_at":null,"realized_total_minor":"100",
+            "quote_observation":{"observed_at":"2026-12-05T13:30:00Z","previous_close":false,"earlier":true},
             "period":"month","from":"2026-11-07","to":"2026-12-06",
             "prices":{"offset":0,"limit":16,"total":3,"items":points.iter().rev().collect::<Vec<_>>()},
             "trend":points,
@@ -565,10 +546,10 @@ pub(crate) mod tests {
             ("/holding/value_minor", json!("3001")),
             ("/average_price_scaled", json!("12500001")),
             ("/realized_total_minor", json!("101")),
-            ("/unrealized_tenths", json!("201")),
+            ("/holding/unrealized_tenths", json!("201")),
             ("/closed_at", json!("2026-12-05T00:00:00")),
-            ("/binding/currency", json!("CNY")),
-            ("/binding/symbol", json!("abc")),
+            ("/holding/binding/currency", json!("CNY")),
+            ("/holding/binding/symbol", json!("abc")),
             (
                 "/quote_observation/observed_at",
                 json!("2026-12-05T13:30:00"),
@@ -610,7 +591,7 @@ pub(crate) mod tests {
         closed.holding.basis = "cost".into();
         closed.holding.unrealized_minor = None;
         closed.average_price_scaled = None;
-        closed.unrealized_tenths = None;
+        closed.holding.unrealized_tenths = None;
         closed.closed_at = Some("2026-12-06T09:30:00.123".into());
         assert!(
             closed.check("2026-12-06").is_ok(),
@@ -623,7 +604,7 @@ pub(crate) mod tests {
         no_quote.holding.price_scaled = None;
         no_quote.holding.quote_source = None;
         no_quote.holding.unrealized_minor = None;
-        no_quote.unrealized_tenths = None;
+        no_quote.holding.unrealized_tenths = None;
         no_quote.quote_observation = None;
         no_quote.trend.clear();
         no_quote.prices.items.clear();

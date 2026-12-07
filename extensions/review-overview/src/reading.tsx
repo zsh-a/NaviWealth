@@ -10,7 +10,6 @@ import {
   Surface,
   textStyle,
 } from "../../native-sdk/ui";
-import { short } from "./format";
 import { ID, openPage, type PageProps } from "./page-types";
 import { Period } from "./period";
 import type { Selection } from "./selection";
@@ -91,39 +90,39 @@ function ReadingContent(props: {
         </Stack>
       );
     case "done": {
-      if (props.compact) {
-        return (
-          <Stack>
-            {status.page.items
-              .filter((row) => row.type === "text")
-              .slice(0, 1)
-              .map((row) => (
-                <Label>{short(row.text, 160)}</Label>
-              ))}
-          </Stack>
-        );
-      }
       return (
-        <Stack>
+        <Stack gap={8}>
           {status.page.items.map((row, index) => {
             if (row.type === "text") {
               const previous = status.page.items[index - 1];
-              const label =
-                previous?.type === "text" && previous.role === row.role
-                  ? null
-                  : row.role === "highlight"
-                    ? "要点"
-                    : row.role === "note"
-                      ? "补充说明"
-                      : null;
+              if (previous?.type === "text" && previous.role === row.role) {
+                return null;
+              }
+              const chunks: string[] = [row.text];
+              for (const next of status.page.items.slice(index + 1)) {
+                if (next.type !== "text" || next.role !== row.role) {
+                  break;
+                }
+                chunks.push(next.text);
+              }
               return (
-                <Stack gap={5}>
-                  {label && (
-                    <Label small muted>
-                      {label}
-                    </Label>
+                <Stack gap={4}>
+                  {row.role === "highlight" && (
+                    <DesignText variant="caption" tone="accent">
+                      要点
+                    </DesignText>
                   )}
-                  <Label>{row.text}</Label>
+                  {row.role === "note" && (
+                    <DesignText variant="caption" tone="muted">
+                      补充说明
+                    </DesignText>
+                  )}
+                  <DesignText
+                    variant={row.role === "highlight" ? "headline" : "body"}
+                    tone={row.role === "note" ? "muted" : "body"}
+                  >
+                    {chunks.join("")}
+                  </DesignText>
                 </Stack>
               );
             }
@@ -138,8 +137,9 @@ function ReadingContent(props: {
               );
             }
             return (
-              <Action
-                label={row.question}
+              <Row
+                title={row.question}
+                subtitle="继续追问"
                 id={`reading-follow-up-${index}`}
                 onPress={() =>
                   props.execute({ type: "follow-up", kind: row.kind, index: row.index })
@@ -147,6 +147,11 @@ function ReadingContent(props: {
               />
             );
           })}
+          {props.compact && status.page.items.length < status.page.total && (
+            <Label small muted>
+              另有 {status.page.total - status.page.items.length} 项解读内容
+            </Label>
+          )}
           {props.onOffset && (
             <Pager
               offset={status.page.offset}
@@ -329,8 +334,8 @@ export function ReadingPage(props: PageProps) {
   }
   return (
     <Stack>
-      <Period selection={selection()} summary={reading.data()} onChange={change} />
-      <Panel title="本期解读">
+      <Period currencies selection={selection()} summary={reading.data()} onChange={change} />
+      <Panel title="本期解读" glass>
         <Resource {...reading}>
           {(value) => (
             <ReadingContent status={value.status} execute={execute} onOffset={offset.set} />

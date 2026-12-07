@@ -96,7 +96,7 @@ fn estimated_history_exact_review_comparison_all_dates() -> Result<(), String> {
     app.wait_for("label:CNY 840.00")?;
     app.wait_for("id:extension-sparkline")?;
     action(&mut app, "hero-week")?;
-    app.wait_for("text:较 2026-11-29：CNY +40.00")?;
+    app.wait_for("label:较 2026-11-29：CNY +40.00")?;
     app.wait_for("id:extension-sparkline")?;
     app.wait_for("label:CNY 840.00")?;
     action(&mut app, "tool-asset-history")?;

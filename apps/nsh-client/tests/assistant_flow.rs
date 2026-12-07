@@ -1001,3 +1001,61 @@ fn asking_before_sending_lists_the_message_and_can_stop_for_one_conversation() -
     assert_eq!(kept["send_check_off"].as_array().map(Vec::len), Some(1));
     Ok(())
 }
+
+#[test]
+fn records_discard_is_confirmed_for_exact_conversation_draft_and_can_be_undone()
+-> Result<(), String> {
+    let provider = Provider::new(vec![propose(vec![meal_record()])]);
+    let dir = tempfile::tempdir().unwrap();
+    let (mut app, _) = start_in(Some(dir.path()), provider.account(), None);
+    app.press_ready("label:Conversation")?;
+    send(&mut app, "Lunch noodles")?;
+    wait_card(&mut app)?;
+    let draft = records(dir.path(), "capture_drafts").remove(0);
+    let owner = records(dir.path(), "assistant_sessions").remove(0)["id"].clone();
+    // Records is independent of the previously selected conversation.
+    app.press_ready("label:New conversation")?;
+    app.press_ready("label:Back")?;
+    app.wait_for("text:1 条待确认")?;
+    assert!(!app.shows("text:从第一条记录开始"));
+    app.press_ready("label:Records")?;
+    app.wait_for("text:共 1 条待审核草稿")?;
+    assert!(!app.shows("text:还没有记录"));
+    assert!(!app.shows("id:extension-action-new-entry"));
+    app.answer_dialogs_myself();
+    for answer in ["Cancel", "Discard"] {
+        let dialogs = app.screen().dialogs().len();
+        app.press_ready("id:extension-action-record-discard-0")?;
+        app.wait_until("discard confirmation", GONE, |screen| {
+            screen.dialogs().len() > dialogs
+        })?;
+        assert_eq!(
+            records(dir.path(), "capture_drafts"),
+            std::slice::from_ref(&draft)
+        );
+        app.answer_dialog(nsh_testing::DialogAnswer::Press(answer.into()))?;
+        if answer == "Cancel" {
+            app.wait_for("id:extension-action-record-review-0")?;
+        }
+    }
+    app.wait_for("text:Draft discarded")?;
+    assert!(records(dir.path(), "capture_drafts").is_empty());
+    assert!(stored_meals(dir.path()).is_empty());
+    let sessions = records(dir.path(), "assistant_sessions");
+    let session = sessions.iter().find(|s| s["id"] == owner).unwrap();
+    assert_eq!(session["record_actions"][0]["status"], "discarded");
+    app.press_ready("Undo")?;
+    app.wait_for("id:extension-action-record-review-0")?;
+    assert_eq!(records(dir.path(), "capture_drafts"), [draft]);
+    let sessions = records(dir.path(), "assistant_sessions");
+    let session = sessions.iter().find(|s| s["id"] == owner).unwrap();
+    assert!(
+        session["record_actions"]
+            .as_array()
+            .is_none_or(Vec::is_empty)
+    );
+    assert_eq!(provider.requests().len(), 1);
+    app.press_ready("id:extension-action-record-review-0")?;
+    app.wait_for("Confirm and save")?;
+    Ok(())
+}

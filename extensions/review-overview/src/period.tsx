@@ -11,7 +11,7 @@ import {
   periodOptions,
   type Selection,
 } from "./selection";
-import { Action, Label, Segments, Stack } from "./ui";
+import { Action, Segments, Stack } from "./ui";
 
 function shortSpan(value: NaviExtension.ReviewSpan, today: string, ongoing: boolean): string {
   const month = Number(value.from.slice(5, 7));
@@ -77,6 +77,7 @@ export function Period(props: {
   };
   onChange: (selection: Selection) => void;
   overview?: boolean;
+  currencies?: boolean;
 }) {
   const { day } = useDay();
   function setPeriod(value: string) {
@@ -123,13 +124,18 @@ export function Period(props: {
         onChange={setPeriod}
         options={options()}
       />
-      {!props.overview && props.summary && (
-        <Label small muted>
-          {periodLabel(props.selection)} · {span(props.summary.current)}
-          {props.selection.back === 0 ? " · 进行中" : ""}
-        </Label>
+      {!props.overview && (
+        <PeriodControls
+          selection={props.selection}
+          onChange={props.onChange}
+          currencies={props.currencies}
+          detail={
+            props.summary
+              ? `${periodLabel(props.selection)} · ${span(props.summary.current)}${props.selection.back === 0 ? " · 进行中" : ""}`
+              : undefined
+          }
+        />
       )}
-      {!props.overview && <PeriodControls selection={props.selection} onChange={props.onChange} />}
     </Stack>
   );
 }
@@ -137,6 +143,8 @@ export function Period(props: {
 export function PeriodControls(props: {
   selection: Selection;
   onChange: (selection: Selection) => void;
+  currencies?: boolean;
+  detail?: string;
 }) {
   return (
     <Stack gap={4}>
@@ -150,8 +158,8 @@ export function PeriodControls(props: {
         }}
       >
         <View style={{ flex: 1, minWidth: 80 }}>
-          <DesignText variant="subhead" tone="muted">
-            回顾期间
+          <DesignText variant="caption" tone="muted">
+            {props.detail ?? "回顾期间"}
           </DesignText>
         </View>
         {props.selection.back < MAX_BACK && (
@@ -169,12 +177,14 @@ export function PeriodControls(props: {
           />
         )}
       </View>
-      <Segments
-        label="金额币种"
-        selected={props.selection.currency}
-        options={(["CNY", "HKD", "USD"] as const).map((value) => ({ value, label: value }))}
-        onChange={(currency) => props.onChange({ ...props.selection, currency })}
-      />
+      {props.currencies && (
+        <Segments
+          label="金额币种"
+          selected={props.selection.currency}
+          options={(["CNY", "HKD", "USD"] as const).map((value) => ({ value, label: value }))}
+          onChange={(currency) => props.onChange({ ...props.selection, currency })}
+        />
+      )}
     </Stack>
   );
 }

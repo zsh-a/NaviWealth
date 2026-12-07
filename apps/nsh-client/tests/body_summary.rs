@@ -30,7 +30,7 @@ fn today_provider_preserves_measurement_date_and_trend() -> Result<(), String> {
                 e.locale_settings = LocaleSettings::of(locale);
             })?;
             app.wait_for("text:70.0 kg")?;
-            app.wait_for(&format!("text:最近体重 · {day}"))?;
+            app.wait_for(&format!("label:最近体重 · {day}"))?;
             app.wait_for("text:−0.7 kg")?;
         }
     }

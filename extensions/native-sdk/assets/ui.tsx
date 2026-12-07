@@ -15,8 +15,9 @@ import {
   Section,
   Surface,
   Tabs,
+  type Tone,
 } from "../ui";
-import { formatNativeAmount, minorParts } from "./money";
+import { currencySymbol, displayMoneyLabel, formatNativeAmount, minorParts } from "./money";
 
 // This layer transfers the asset route's action context into ordinary SDK
 // controls. The design system owns all visuals; only charts and financial
@@ -82,14 +83,7 @@ export function MoneyMetric(props: {
     }
     const { sign, decimal } = minorParts(minor);
     const [whole, fraction] = decimal.split(".");
-    const symbol =
-      currency === "CNY"
-        ? "¥"
-        : currency === "USD"
-          ? "US$"
-          : currency === "HKD"
-            ? "HK$"
-            : `${currency} `;
+    const symbol = currencySymbol(currency);
     return (
       <DesignMetric
         value={`${signed && BigInt(minor) > 0n ? "+" : sign}${symbol}${whole}`}
@@ -135,21 +129,51 @@ export function ActionButton(
   );
 }
 export function ActionRow(
-  props: ActionProps & { subtitle?: string; time?: string; value?: string; key?: string },
+  props: ActionProps & {
+    subtitle?: string;
+    time?: string;
+    value?: string;
+    valueDetail?: string;
+    valueTone?: Tone;
+    valueDetailTone?: Tone;
+    badge?: string;
+    accessibilityLabel?: string;
+    key?: string;
+  },
 ) {
   const action = AssetActions();
+  const p = palette();
   return (
     <DesignRow
       id={props.action}
       label={props.label}
       subtitle={[props.subtitle, props.time].filter(Boolean).join(" · ") || undefined}
-      value={props.value}
+      value={props.value ? displayMoneyLabel(props.value) : undefined}
+      valueAccessibilityLabel={props.value}
+      valueDetail={props.valueDetail}
+      valueTone={props.valueTone}
+      valueDetailTone={props.valueDetailTone}
+      accessibilityLabel={props.accessibilityLabel}
       leading={
-        props.icon === undefined ? undefined : (
-          <Surface kind="control" padding={8} radius={18}>
-            <DesignIcon icon={props.icon} size={18} />
-          </Surface>
-        )
+        props.icon || props.badge ? (
+          <View
+            style={{
+              width: 32,
+              height: 32,
+              borderRadius: 16,
+              backgroundColor: p().well,
+              alignItems: "center",
+              justifyContent: "center",
+              flexShrink: 0,
+            }}
+          >
+            {props.badge ? (
+              <DesignText variant="caption">{props.badge}</DesignText>
+            ) : (
+              props.icon && <DesignIcon icon={props.icon} size={18} tone="muted" />
+            )}
+          </View>
+        ) : undefined
       }
       run={() => action(props.action, props.payload)}
     />
@@ -162,7 +186,8 @@ export function Facts(props: { items: { title: string; sub?: string; value: stri
       {props.items.map((item, index) => (
         <View
           style={{
-            paddingVertical: 11,
+            minHeight: 44,
+            paddingVertical: 8,
             borderTopWidth: index === 0 ? 0 : 0.5,
             borderColor: p().line,
             flexDirection: fontScale() > 1.3 ? "column" : "row",
@@ -178,7 +203,9 @@ export function Facts(props: { items: { title: string; sub?: string; value: stri
             </If>
           </View>
           <View style={{ maxWidth: fontScale() > 1.3 ? "100%" : "62%", flexShrink: 1 }}>
-            <DesignText variant="body">{item.value}</DesignText>
+            <DesignText variant="body" accessibilityLabel={item.value}>
+              {displayMoneyLabel(item.value)}
+            </DesignText>
           </View>
         </View>
       ))}
@@ -303,7 +330,7 @@ export function Ribbon(props: { items: RibbonItem[] }) {
           <DesignText variant="body">{item.share}</DesignText>
         </View>
         <DesignText tone="muted" variant="caption">
-          {item.amount}
+          {displayMoneyLabel(item.amount)}
         </DesignText>
       </View>
     </View>

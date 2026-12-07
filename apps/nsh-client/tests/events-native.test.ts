@@ -78,13 +78,10 @@ test("V5 native event and extension management surfaces", async () => {
     await app.press("text:事件");
     await app.waitFor("text:咖啡");
     await app.press("text:咖啡");
-    await app.waitFor("id:extension-action-record-open");
-    await app.press("id:extension-action-record-open");
     await app.waitFor("task-sheet >> text:Details");
     await snap("detail");
     await app.press("task-sheet >> label:Close");
     await app.waitFor("task-sheet", { state: "gone" });
-    await app.press("label:Back");
     await app.press("label:Review");
     await app.press("text:本周");
     await app.waitFor("id:extension-action-open-events");

@@ -1,5 +1,7 @@
-import { effect, signal } from "nsh";
+import { effect, fontScale, signal, View } from "nsh";
+import { FlowChart } from "../../native-sdk/assets/flow";
 import { today, useQuery } from "../../native-sdk/runtime";
+import { DesignText, palette } from "../../native-sdk/ui";
 import { chartMinor, flowAmount, money, short, signedMoney, span } from "./format";
 import { ID, openPage, type PageProps } from "./page-types";
 import { Period } from "./period";
@@ -10,7 +12,7 @@ import {
   periodLabel,
   type Selection,
 } from "./selection";
-import { Action, Bars, Figure, Flow, Label, Pager, Panel, Resource, Row, Rows, Stack } from "./ui";
+import { Action, Bars, Figure, Label, Pager, Panel, Resource, Row, Rows, Stack } from "./ui";
 
 type Currency = NaviExtension.CurrencyCode;
 type FinanceTarget = NaviExtension.ReviewFinanceTarget;
@@ -85,60 +87,60 @@ function NetWorth(props: {
     );
   }
   const c = net.contributions;
-  const group = (rows: [string, string][]) => ({
-    total: signedMoney(rows.reduce((sum, [, minor]) => sum + BigInt(minor), 0n).toString(), "CNY"),
-    rows: rows.map(([title, minor]) => ({ title, value: signedMoney(minor, "CNY") })),
+  const group = (rows: { title: string; minor: string; kind?: FinanceKind; id?: string }[]) => ({
+    total: signedMoney(rows.reduce((sum, row) => sum + BigInt(row.minor), 0n).toString(), "CNY"),
+    rows: rows.map((row) => ({
+      title: row.title,
+      value: signedMoney(row.minor, "CNY"),
+      valueTone: (BigInt(row.minor) > 0n
+        ? "positive"
+        : BigInt(row.minor) < 0n
+          ? "danger"
+          : "muted") as "positive" | "danger" | "muted",
+      id: row.id,
+      onPress: row.kind
+        ? () => {
+            if (row.kind) {
+              props.breakdown(row.kind);
+            }
+          }
+        : undefined,
+    })),
   });
   const economic = group([
-    ["收入", c.income_minor],
-    ["支出", c.spending_minor],
-    ["投资收益", c.investment_minor],
-    ["汇率", c.exchange_minor],
+    { title: "收入", minor: c.income_minor, kind: "income-records", id: "net-income-records" },
+    {
+      title: "支出",
+      minor: c.spending_minor,
+      kind: "spending-records",
+      id: "open-spending-records",
+    },
+    { title: "投资收益", minor: c.investment_minor, kind: "investment", id: "open-investment" },
+    { title: "汇率", minor: c.exchange_minor },
   ]);
   const bookkeeping = group([
-    ["期初录入", c.openings_minor],
-    ["余额调整", c.adjustments_minor],
+    { title: "期初录入", minor: c.openings_minor, kind: "openings", id: "open-openings" },
+    { title: "余额调整", minor: c.adjustments_minor, kind: "adjustments", id: "open-adjustments" },
   ]);
   return (
     <Panel title="净资产变化（CNY）">
       <Figure value={signedMoney(net.change_minor, "CNY")} large />
-      <Label>
+      <Label small muted>
         {money(net.start_minor, "CNY")} → {money(net.end_minor, "CNY")}
       </Label>
-      <Label>经济变化 {economic.total}</Label>
+      <DesignText variant="subhead" tone="muted">
+        经济变化 {economic.total}
+      </DesignText>
       <Rows items={economic.rows} />
-      <Action
-        label="查看各原币种普通收入记录"
-        id="net-income-records"
-        onPress={() => props.breakdown("income-records")}
-      />
-      <Action
-        label="查看各原币种支出记录"
-        id="open-spending-records"
-        onPress={() => props.breakdown("spending-records")}
-      />
-      <Action
-        label="查看投资收益明细"
-        id="open-investment"
-        onPress={() => props.breakdown("investment")}
-      />
-      <Label>账务调整 {bookkeeping.total}</Label>
+      <DesignText variant="subhead" tone="muted">
+        账务调整 {bookkeeping.total}
+      </DesignText>
       <Rows items={bookkeeping.rows} />
       <Label small muted>
         期初录入与余额调整是账务变化，不是投资收益。
       </Label>
-      <Action
-        label="查看期初录入明细"
-        id="open-openings"
-        onPress={() => props.breakdown("openings")}
-      />
-      <Action
-        label="查看余额调整明细"
-        id="open-adjustments"
-        onPress={() => props.breakdown("adjustments")}
-      />
-      <Action
-        label="查看净资产趋势"
+      <Row
+        title="查看净资产趋势"
         id="open-trend"
         onPress={() => props.utility({ type: "trend" })}
       />
@@ -155,58 +157,118 @@ function CategoryFlow(props: {
   utility: (target: FinanceTarget) => void;
 }) {
   const { flow, currency } = props;
-  const rows = flow.categories.slice(0, 3);
-  const pairs = rows.flatMap((row) => [
-    { label: `${short(row.name, 100)} · 本期`, minor: row.current_minor },
-    { label: `${short(row.name, 100)} · 前期`, minor: row.previous_minor },
+  const rows = flow.categories.slice(0, 5);
+  const p = palette();
+  const values = rows.flatMap((row) => [
+    chartMinor(row.current_minor),
+    chartMinor(row.previous_minor),
   ]);
-  const values = pairs.map((pair) => chartMinor(pair.minor));
-  const safe = values.every((value): value is number => value !== null);
-  const max = Math.max(0, ...values.map((value) => Math.abs(value ?? 0)));
+  const safe = values.every((value) => value !== null);
+  const max = Math.max(1, ...values.map((value) => value ?? 0));
   return (
     <Panel title={props.title}>
       <Figure value={flowAmount(flow.current_minor, flow.current_records, currency)} />
-      <Label>
+      <Label small muted>
         前期 {flowAmount(flow.previous_minor, flow.previous_records, currency)} · 本期{" "}
         {flow.current_records} 笔 / 前期 {flow.previous_records} 笔
       </Label>
-      {safe && max > 0 && (
-        <Bars
-          items={pairs.map((pair, i) => ({
-            label: pair.label,
-            value: values[i],
-            max,
-            display: money(pair.minor, currency),
-          }))}
-        />
+      {rows.map((row, index) => {
+        const delta = BigInt(row.current_minor) - BigInt(row.previous_minor);
+        const tone =
+          delta === 0n
+            ? "muted"
+            : (props.spending ? delta < 0n : delta > 0n)
+              ? "positive"
+              : "caution";
+        return (
+          <View
+            style={{
+              borderTopWidth: index ? 0.5 : 0,
+              borderColor: p().line,
+              paddingVertical: 8,
+              gap: 4,
+            }}
+          >
+            <View
+              style={{ flexDirection: "row", alignItems: "baseline", flexWrap: "wrap", gap: 8 }}
+            >
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <DesignText>{row.name}</DesignText>
+              </View>
+              <DesignText variant="callout">{money(row.current_minor, currency)}</DesignText>
+              <DesignText variant="subhead" tone={tone}>
+                {signedMoney(delta.toString(), currency)}
+              </DesignText>
+            </View>
+            <View
+              style={{
+                flexDirection: fontScale() > 1.2 ? "column" : "row",
+                alignItems: fontScale() > 1.2 ? "stretch" : "center",
+                gap: 8,
+              }}
+            >
+              {safe && (
+                <View
+                  style={{ flex: 1, minHeight: 12, justifyContent: "center", position: "relative" }}
+                  accessibilityLabel="本期长度，前期标记"
+                >
+                  <View style={{ height: 4, borderRadius: 2, backgroundColor: p().line }}>
+                    <View
+                      style={{
+                        height: 4,
+                        borderRadius: 2,
+                        width: `${((values[index * 2] ?? 0) / max) * 100}%`,
+                        backgroundColor: p().ink,
+                      }}
+                    />
+                  </View>
+                  <View
+                    style={{
+                      position: "absolute",
+                      height: 10,
+                      width: 1,
+                      left: `${((values[index * 2 + 1] ?? 0) / max) * 100}%`,
+                      backgroundColor: p().muted,
+                    }}
+                  />
+                </View>
+              )}
+              <Label small muted>
+                前期 {money(row.previous_minor, currency)}
+              </Label>
+            </View>
+          </View>
+        );
+      })}
+      {rows.length > 0 && safe && (
+        <Label small muted>
+          实线：本期 · 竖线：前期
+        </Label>
       )}
-      {safe && max > 0 && pairs.some((pair) => pair.minor.startsWith("-")) && (
+      {rows.some(
+        (row) => row.current_minor.startsWith("-") || row.previous_minor.startsWith("-"),
+      ) && (
         <Label small muted>
           条形长度表示绝对值；负号保留退款或冲回净额。
         </Label>
       )}
-      {!safe && <Label>金额超出图形精确范围，以下保留完整金额。</Label>}
-      {rows.length > 0 && (
-        <Rows
-          items={rows.map((row) => ({
-            title: row.name,
-            value: money(row.current_minor, currency),
-            sub: `前期 ${money(row.previous_minor, currency)}`,
-          }))}
-        />
+      {!safe && (
+        <Label small muted>
+          金额超出图形精确范围，以上保留完整金额。
+        </Label>
       )}
       {rows.length > 0 && (
         <Label small muted>
           这里显示分类净额；全部分类区分无记录与记录净额为零。
         </Label>
       )}
-      {flow.category_count > rows.length && (
-        <Label small muted>
-          已列 {rows.length} / {flow.category_count} 类
-        </Label>
-      )}
-      <Action
-        label={props.spending ? "查看全部支出分类" : "查看全部收入分类"}
+      <Row
+        title={props.spending ? "查看全部支出分类" : "查看全部收入分类"}
+        subtitle={
+          flow.category_count > rows.length
+            ? `已列 ${rows.length} / ${flow.category_count} 类`
+            : undefined
+        }
         id={props.spending ? "open-spending-categories" : "open-income-categories"}
         onPress={() =>
           props.breakdown(props.spending ? "spending-categories" : "income-categories")
@@ -214,15 +276,15 @@ function CategoryFlow(props: {
       />
       {props.spending ? (
         flow.current_records > 0 && (
-          <Action
-            label="查看本期支出记录"
+          <Row
+            title="查看本期支出记录"
             id="open-spending"
             onPress={() => props.utility({ type: "spending" })}
           />
         )
       ) : (
-        <Action
-          label="查看普通收入记录"
+        <Row
+          title="查看普通收入记录"
           id="open-income-records"
           onPress={() => props.breakdown("income-records")}
         />
@@ -235,7 +297,9 @@ function CashFlow(props: {
   summary: NaviExtension.ReviewSummary;
   today: string;
   onSelection: (selection: Selection) => void;
+  breakdown: (kind: FinanceKind) => void;
 }) {
+  const focus = signal<string | null>(null);
   const summary = props.summary;
   const flow = summary.finance?.cash_flow ?? null;
   const currency = summary.selection.currency;
@@ -290,40 +354,103 @@ function CashFlow(props: {
     value: money(row.minor, currency),
     sub: row.count > 1 ? `${row.count} 类归并` : undefined,
   }));
-  // Only bounded exact positive minor values feed numeric geometry.
+  // All labels are exact integral minor units; geometry is available only for
+  // bounded values. The middle node represents pooled monthly funds, not a
+  // claim that one particular receipt financed a particular purchase.
   const geometry =
     total !== null && total > 0
       ? {
-          rows: [
-            ...sources.map((row) => ({ label: row.label, value: Number(row.minor) })),
-            { label: "本月", value: total },
-            ...uses.map((row) => ({ label: row.label, value: Number(row.minor) })),
+          columns: [
+            sources.map((row, i) => ({
+              key: `source-${i}`,
+              label: row.label,
+              value: Number(row.minor),
+              color: i,
+            })),
+            [{ key: "month", label: "本月", value: total, color: 0 }],
+            uses.map((row, i) => ({
+              key: `use-${i}`,
+              label: row.label,
+              value: Number(row.minor),
+              color: i,
+            })),
           ],
           links: [
             ...sources.map((row, i) => ({
-              source: i,
-              target: sources.length,
+              from: `source-${i}`,
+              to: "month",
               value: Number(row.minor),
             })),
-            ...uses.map((row, i) => ({
-              source: sources.length,
-              target: sources.length + 1 + i,
-              value: Number(row.minor),
-            })),
+            ...uses.map((row, i) => ({ from: "month", to: `use-${i}`, value: Number(row.minor) })),
           ],
         }
       : null;
+  const chosen = () => geometry?.columns.flat().find((row) => row.key === focus());
+  function select(key: string) {
+    focus.set(key === "month" || key === focus() ? null : key);
+  }
   return (
     <Panel title="资金流向">
       <Figure value={money(flow.total_minor, currency)} caption="资金流向总额" />
-      <Label>
+      <Label small muted>
         收入 {money(flow.source_minor, currency)} · 动用结余 {money(flow.drawn_minor, currency)}
       </Label>
-      {geometry ? <Flow {...geometry} /> : <Label>金额超出图形精确范围，以下保留完整金额。</Label>}
-      <Label>来源（{flow.source_count} 个分类）</Label>
-      <Rows items={sourceRows} />
-      <Label>用途（{flow.use_count} 个分类）</Label>
-      <Rows items={useRows} />
+      {geometry ? (
+        <>
+          <FlowChart
+            label="本月资金流向"
+            currency={currency}
+            columns={geometry.columns.map((column) =>
+              column.map((node) => ({
+                ...node,
+                dimmed: focus() !== null && node.key !== "month" && node.key !== focus(),
+              })),
+            )}
+            links={geometry.links}
+            onNodePress={select}
+            onLinkPress={(link) => select(link.from === "month" ? link.to : link.from)}
+          />
+          {chosen() ? (
+            <Stack gap={2}>
+              <Row
+                title={chosen()?.label ?? ""}
+                value={money((chosen()?.value ?? 0).toString(), currency)}
+                id="flow-reset"
+                onPress={() => focus.set(null)}
+                subtitle="已聚焦 · 点此恢复全部流向"
+              />
+              {focus()?.startsWith("source-") && chosen()?.label !== "动用结余" && (
+                <Row
+                  title="查看本期普通收入记录"
+                  id="flow-income-records"
+                  onPress={() => props.breakdown("income-records")}
+                />
+              )}
+              {focus()?.startsWith("use-") &&
+                chosen()?.label !== "留存" &&
+                chosen()?.label !== "买入持仓" && (
+                  <Row
+                    title="查看本期支出分类"
+                    id="flow-spending-categories"
+                    onPress={() => props.breakdown("spending-categories")}
+                  />
+                )}
+            </Stack>
+          ) : (
+            <Label small muted>
+              点选节点或流向查看金额；资金在本月汇集后分配。
+            </Label>
+          )}
+        </>
+      ) : (
+        <>
+          <Label>金额超出图形精确范围，以下保留完整金额。</Label>
+          <Label>来源（{flow.source_count} 个分类）</Label>
+          <Rows items={sourceRows} />
+          <Label>用途（{flow.use_count} 个分类）</Label>
+          <Rows items={useRows} />
+        </>
+      )}
       <Label small muted>
         来自已确认的收支及持仓买入，转账不计入。归并项包含其全部金额。
       </Label>
@@ -349,7 +476,7 @@ export function FinancePage(props: PageProps) {
     props.run({ type: "open-review-finance", selection: selection(), target });
   return (
     <Stack>
-      <Period selection={selection()} summary={query.data()} onChange={selection.set} />
+      <Period currencies selection={selection()} summary={query.data()} onChange={selection.set} />
       <Resource {...query}>
         {(summary) => {
           const finance = summary.finance;
@@ -380,7 +507,14 @@ export function FinancePage(props: PageProps) {
                 breakdown={breakdown}
                 utility={utility}
               />
-              {day() && <CashFlow summary={summary} today={day()} onSelection={selection.set} />}
+              {day() && (
+                <CashFlow
+                  summary={summary}
+                  today={day()}
+                  onSelection={selection.set}
+                  breakdown={breakdown}
+                />
+              )}
               <NetWorth net={finance.net_worth} breakdown={breakdown} utility={utility} />
             </Stack>
           );
@@ -493,12 +627,14 @@ function BreakdownRows(
                       actionLabel: `查看记录 · ${short(row.title, 46)}`,
                     };
             return (
-              <Stack gap={0}>
-                <Row title={details.title} value={details.value} subtitle={details.subtitle} />
-                {onPress && (
-                  <Action label={details.actionLabel} id={details.id} onPress={onPress} />
-                )}
-              </Stack>
+              <Row
+                title={details.title}
+                value={details.value}
+                subtitle={details.subtitle}
+                id={onPress ? details.id : undefined}
+                onPress={onPress}
+                accessibilityLabel={onPress ? details.actionLabel : undefined}
+              />
             );
           })}
           <Pager

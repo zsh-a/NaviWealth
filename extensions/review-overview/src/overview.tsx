@@ -1,4 +1,5 @@
 import { fontScale, signal, View, windowSize } from "nsh";
+import { displayMoneyLabel } from "../../native-sdk/assets/money";
 import { useQuery } from "../../native-sdk/runtime";
 import { Metric, palette, Surface } from "../../native-sdk/ui";
 import { eventAmount } from "./event-format";
@@ -8,22 +9,6 @@ import { Period, PeriodControls } from "./period";
 import { ReadingOverview } from "./reading";
 import { Resource, Row, Stack } from "./ui";
 
-/** The overview uses the familiar currency symbols; amounts retain every cent
- * and different dollar currencies remain distinguishable. Detail pages retain
- * the currency code in their exact accounting rows. */
-function compactMoney(text: string): string {
-  const currency = text.slice(0, 3);
-  const symbols: Record<string, string> = { CNY: "¥", USD: "US$", HKD: "HK$" };
-  const symbol = symbols[currency];
-  if (!symbol) {
-    return text;
-  }
-  const amount = text.slice(4);
-  return amount.startsWith("+") || amount.startsWith("−")
-    ? `${amount[0]}${symbol}${amount.slice(1)}`
-    : `${symbol}${amount}`;
-}
-
 function Figures(props: { summary: NaviExtension.ReviewSummary }) {
   const { finance, health, selection } = props.summary;
   const change = finance?.net_worth.status === "complete" ? finance.net_worth.change_minor : null;
@@ -32,7 +17,7 @@ function Figures(props: { summary: NaviExtension.ReviewSummary }) {
       id: "spending",
       label: "支出",
       value: finance
-        ? compactMoney(
+        ? displayMoneyLabel(
             flowAmount(
               finance.spending.current_minor,
               finance.spending.current_records,
@@ -44,7 +29,7 @@ function Figures(props: { summary: NaviExtension.ReviewSummary }) {
     {
       id: "net-worth",
       label: "净资产",
-      value: change === null ? "—" : compactMoney(signedMoney(change, "CNY")),
+      value: change === null ? "—" : displayMoneyLabel(signedMoney(change, "CNY")),
     },
     { id: "weight", label: "体重", value: weight(health?.current.weight_change_kg ?? null) },
     {
@@ -115,7 +100,7 @@ function financeSummary(
   if (!finance.spending.current_records) {
     return "本期没有支出记录";
   }
-  const spending = `支出 ${compactMoney(flowAmount(finance.spending.current_minor, finance.spending.current_records, selection.currency))}`;
+  const spending = `支出 ${displayMoneyLabel(flowAmount(finance.spending.current_minor, finance.spending.current_records, selection.currency))}`;
   if (finance.budget_minor !== null && BigInt(finance.budget_minor) > 0n) {
     const budget = BigInt(finance.budget_minor);
     const total = BigInt(finance.spending.current_minor);
@@ -206,7 +191,7 @@ export function Overview(props: PageProps) {
           <Topics summary={value} open={(route) => openPage(props.run, route, value.selection)} />
         )}
       </Resource>
-      <PeriodControls selection={selection()} onChange={selection.set} />
+      <PeriodControls currencies selection={selection()} onChange={selection.set} />
     </Stack>
   );
 }

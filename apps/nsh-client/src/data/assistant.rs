@@ -3,10 +3,10 @@
 //! its generation before any late callback can change the current database.
 pub(super) mod conversation;
 pub use conversation::{
-    add_attachment, answer_questions, can_restore_capture, can_undo_capture, cancel_edit_capture,
-    capture_focus, clear_capture_focus, confirm_capture, discard_capture, edit_capture,
-    focus_capture, open_capture_session, remove_attachment, restore_capture, set_composer,
-    set_question_answers, undo_capture, view_capture,
+    add_attachment, answer_questions, can_discard_capture, can_restore_capture, can_undo_capture,
+    cancel_edit_capture, capture_focus, clear_capture_focus, confirm_capture, discard_capture,
+    edit_capture, focus_capture, open_capture_session, remove_attachment, restore_capture,
+    set_composer, set_question_answers, undo_capture, view_capture,
 };
 
 use std::{
