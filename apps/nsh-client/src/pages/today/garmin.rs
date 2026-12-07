@@ -15,16 +15,23 @@ use crate::{
     domain::{format, meal::Day},
     i18n::{s, statement_import::copy},
     ui::{
-        Btn, Icon, IconBtn, Size, Type, Typo, color,
+        Btn, Icon, IconBtn, Type, Typo, color,
         feedback::{Tone, badge},
         icon,
-        sheet::sheet_header,
+        sheet::{SheetMode, retained, sheet_header, task_sheet},
         surface::{HAIRLINE, hairline},
     },
 };
 
 /// Garmin data in full for the active day, opened from Today, Records or Review.
 pub fn garmin_sheet(active: Signal<Option<Day>>) -> impl IntoElement {
+    // Stepping dates changes the receipt contents but keeps one native overlay.
+    retained(
+        move || active.get().map(|_| ()),
+        move |_| garmin_panel(active).into_element(),
+    )
+}
+fn garmin_panel(active: Signal<Option<Day>>) -> impl IntoElement {
     let day = computed(move || active.get().unwrap_or_else(clock::today));
     let summary = computed(move || garmin::on(day.get()));
     let covered = computed(move || garmin::is_day_covered(day.get()));
@@ -47,33 +54,33 @@ pub fn garmin_sheet(active: Signal<Option<Day>>) -> impl IntoElement {
         }
     });
 
-    view()
-        .gap_4()
-        .child(sheet_header(
-            || s().garmin.into(),
-            Some(Box::new(move || {
-                let st = status();
-                if !st.is_empty() {
-                    return st.into();
-                }
-                let selected = day.get();
-                if selected == clock::today()
-                    && let Some(ms) = garmin::last_sync_ms()
-                {
-                    let synced_day = clock::day_of(ms);
-                    let time = clock::time_label(ms);
-                    return format!(
-                        "{} · {} {time}",
-                        s().long_date(selected),
-                        s().short_date(synced_day)
-                    )
-                    .into();
-                }
-                s().long_date(selected).into()
-            })),
-            || s().close.into(),
-            move || active.set(None),
-        ))
+    let header = sheet_header(
+        || s().garmin.into(),
+        Some(Box::new(move || {
+            let st = status();
+            if !st.is_empty() {
+                return st.into();
+            }
+            let selected = day.get();
+            if selected == clock::today()
+                && let Some(ms) = garmin::last_sync_ms()
+            {
+                let synced_day = clock::day_of(ms);
+                let time = clock::time_label(ms);
+                return format!(
+                    "{} · {} {time}",
+                    s().long_date(selected),
+                    s().short_date(synced_day)
+                )
+                .into();
+            }
+            s().long_date(selected).into()
+        })),
+        || s().close.into(),
+        move || active.set(None),
+    );
+    let body = view()
+        .gap_3()
         .child(
             view()
                 .flex_row()
@@ -139,36 +146,42 @@ pub fn garmin_sheet(active: Signal<Option<Day>>) -> impl IntoElement {
                 .text_color(color::MUTED)
             }),
         )
-        .children(record_extensions(active))
-        .child(when(garmin::connected, move || {
-            Btn::secondary()
-                .size(Size::Small)
-                .icon(Icon::Refresh)
-                .label(move || {
-                    if failed() {
-                        s().try_again.into()
-                    } else if day.get() < clock::today() && !covered.get() {
-                        copy("Sync this period", "同步该时段").into()
-                    } else {
-                        copy("Sync now", "立即同步").into()
-                    }
-                })
-                .busy(syncing)
-                .on_press(move || {
-                    let selected = day.get_untracked();
-                    let today = clock::today();
-                    if selected == today {
-                        tasks::spawn_app(garmin::refresh(true));
-                    } else {
-                        garmin::request_range(
-                            selected.plus_days(-14),
-                            selected.plus_days(14).min(today),
-                            true,
-                        );
-                    }
-                })
-                .self_start()
-        }))
+        .children(record_extensions(active));
+    let actions = when(garmin::connected, move || {
+        Btn::primary()
+            .icon(Icon::Refresh)
+            .label(move || {
+                if failed() {
+                    s().try_again.into()
+                } else if day.get() < clock::today() && !covered.get() {
+                    copy("Sync this period", "同步该时段").into()
+                } else {
+                    copy("Sync now", "立即同步").into()
+                }
+            })
+            .busy(syncing)
+            .on_press(move || {
+                let selected = day.get_untracked();
+                let today = clock::today();
+                if selected == today {
+                    tasks::spawn_app(garmin::refresh(true));
+                } else {
+                    garmin::request_range(
+                        selected.plus_days(-14),
+                        selected.plus_days(14).min(today),
+                        true,
+                    );
+                }
+            })
+    });
+    task_sheet(
+        move || active.with(Option::is_some),
+        move || active.set(None),
+        || SheetMode::Detail,
+        header,
+        body,
+        actions,
+    )
 }
 
 fn record_extensions(active: Signal<Option<Day>>) -> Option<AnyElement> {

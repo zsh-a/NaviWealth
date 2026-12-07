@@ -9,7 +9,7 @@ use crate::{
     pages::detail_kit,
     ui::{
         Icon, Type, Typo, color,
-        sheet::{fitted_task_sheet, sheet_header},
+        sheet::{SheetMode, sheet_back, task_sheet},
         surface::{HAIRLINE, disclosure},
         toast::show_toast,
     },
@@ -88,7 +88,18 @@ pub fn body_overview(
     let more = signal(false);
     let error = signal(false);
     let close = move || body_open.set(None);
-    let header = sheet_header(|| s().body_metrics.into(), None, || s().back.into(), close);
+    let header = view()
+        .flex_row()
+        .items_center()
+        .gap_3()
+        .child(sheet_back(|| s().back.into(), close))
+        .child(
+            text(|| s().body_metrics)
+                .typo(Type::Title)
+                .text_color(color::INK)
+                .flex_1()
+                .role(AccessibilityRole::Header),
+        );
     let body = dynamic(move || {
         let Some(d) = data.get() else {
             return view().into_element();
@@ -179,32 +190,6 @@ pub fn body_overview(
                     .typo(Type::Subhead)
                     .text_color(color::MUTED),
             )
-            .child(
-                view()
-                    .flex_row()
-                    .gap_2()
-                    .style_when(|| font_scale() > 1.2, |s| s.flex_col())
-                    .child(detail_kit::action(
-                        Icon::Pencil,
-                        || s().edit_weight.into(),
-                        true,
-                        move || weight_open.set(Some(day)),
-                    ))
-                    .child(when(
-                        move || day < clock::today() && weights::on(clock::today()).is_none(),
-                        move || {
-                            detail_kit::action(
-                                Icon::Conversation,
-                                || s().log_weight.into(),
-                                false,
-                                move || {
-                                    close();
-                                    log_weight();
-                                },
-                            )
-                        },
-                    )),
-            )
             .child(detail_kit::facts(copy("Details", "详情"), facts))
             .child(d.metrics.is_none().then(|| {
                 text(|| s().body_missing)
@@ -223,7 +208,7 @@ pub fn body_overview(
             .child(crate::scale::launch_button(close))
             .into_element()
     });
-    let actions = view()
+    let delete = view()
         .gap_1()
         .child(when(
             move || error.get(),
@@ -245,14 +230,40 @@ pub fn body_overview(
                 }
             },
         ));
-    fitted_task_sheet(
+    let actions = view()
+        .flex_row()
+        .gap_2()
+        .style_when(|| font_scale() > 1.2, |s| s.flex_col())
+        .child(detail_kit::action(
+            Icon::Pencil,
+            || s().edit_weight.into(),
+            true,
+            move || weight_open.set(Some(day)),
+        ))
+        .child(when(
+            move || day < clock::today() && weights::on(clock::today()).is_none(),
+            move || {
+                detail_kit::action(
+                    Icon::Conversation,
+                    || s().log_weight.into(),
+                    false,
+                    move || {
+                        close();
+                        log_weight();
+                    },
+                )
+            },
+        ));
+    task_sheet(
         move || body_open.get().is_some(),
         close,
+        || SheetMode::Detail,
         header,
         view()
             .gap_3()
             .child(body)
-            .children(record_extensions(day, body_open, weight_open)),
+            .children(record_extensions(day, body_open, weight_open))
+            .child(delete),
         actions,
     )
 }

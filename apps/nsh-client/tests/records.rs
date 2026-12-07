@@ -38,7 +38,9 @@ fn moving_a_saved_meal_changes_its_day_in_records() -> Result<(), String> {
     app.wait_for("text:Yesterday")?;
     app.press_ready("text:/^Save meal/")?;
     app.wait_for_gone("text:/^Save meal/", GONE)?;
-    app.conversation_home()?;
+    app.wait_for("task-sheet >> text:Nutrition")?;
+    app.press_ready("task-sheet >> label:Close")?;
+    app.wait_for_gone("task-sheet", GONE)?;
 
     // Today keeps only today's meal.
     app.wait_for("text:共 1 条记录")?;
@@ -110,9 +112,10 @@ fn body_filter_merges_weight_composition_and_garmin_with_weights_only_chip() -> 
     app.wait_for("text:共 3 条记录")?;
     action(&mut app, "open-calendar")?;
     if d2.0.month() != today.0.month() {
-        action(&mut app, "calendar-prev")?;
+        app.press_ready("label:Previous month")?;
     }
-    action(&mut app, &format!("day-{d2}"))?;
+    app.press_ready(&format!("id:date-{d2}"))?;
+    app.press_ready("task-actions >> text:/^Choose /")?;
     app.wait_for("text:记录日期")?;
     action(&mut app, "record-0")?;
     app.wait_for("text:6,500")?;

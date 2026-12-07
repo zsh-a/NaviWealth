@@ -112,7 +112,7 @@ fn today_action(target: TodayAction) -> Result<(), String> {
         TodayAction::Spending => {
             nav::open_records_day(day, nav::RecordsFocus::Transactions);
         }
-        TodayAction::CalorieGoal => nav::push(Route::EditGoal),
+        TodayAction::CalorieGoal => crate::presentation::present(crate::presentation::Task::Goal),
         TodayAction::Body => {
             let day = crate::pages::today::latest_body_day(day)
                 .ok_or("No recorded weight to open")?
@@ -543,6 +543,9 @@ pub(super) fn command(
                     nav::truncate(0);
                     nav::select(nav::Tab::Records);
                 }
+                RecordUtility::ChooseDay { day, filter } => {
+                    crate::pages::records_jump::open(extension, scope, day, *filter, active)?;
+                }
                 RecordUtility::GarminSettings => nav::push(Route::GarminSettings),
                 RecordUtility::SyncGarmin { from, to } => {
                     let owner =
@@ -613,7 +616,9 @@ pub(super) fn command(
             let owner = super::get(extension).ok_or("review extension no longer available")?;
             review_summary::finance_target(owner.manifest(), *selection, target)?;
             match target {
-                ReviewFinanceTarget::Budget => nav::push(Route::EditBudget),
+                ReviewFinanceTarget::Budget => {
+                    crate::presentation::present(crate::presentation::Task::Budget)
+                }
                 ReviewFinanceTarget::Spending => {
                     let days = review_summary::selected_days(*selection);
                     nav::push(Route::Spending {
@@ -660,7 +665,9 @@ pub(super) fn command(
                     crate::data::garmin::request_range(from, to, true);
                 }
                 ReviewBodyTarget::GarminSettings => nav::push(Route::GarminSettings),
-                ReviewBodyTarget::CalorieGoal => nav::push(Route::EditGoal),
+                ReviewBodyTarget::CalorieGoal => {
+                    crate::presentation::present(crate::presentation::Task::Goal)
+                }
                 ReviewBodyTarget::BodyProfile => nav::push(Route::BodyProfile),
                 ReviewBodyTarget::WeightDay { day } => {
                     crate::pages::record_actions::perform(

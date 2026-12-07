@@ -1,16 +1,23 @@
 use super::lookup;
 use super::*;
-use crate::i18n::catalog::{copy, is_zh};
 use crate::ui::{
+    Btn, Icon,
     account_purpose::{label as purpose_label, settlement_accounts},
-    field::{field, text_input},
+    field::{field, note, text_input},
     radius,
-    sheet::{initial_focus, retained_after_close},
+    sheet::{SheetMode, initial_focus, retained_after_close, step_header, task_sheet},
+    surface::{hairline, row_button},
+};
+use crate::{
+    data::clock,
+    domain::meal::Day,
+    i18n::catalog::{copy, is_zh},
 };
 use navi_finance::{
     account::Account,
     currency::Currency,
     holdings::{Quote, Trade},
+    money,
 };
 use nsh_core::element::KeyboardType;
 fn guarded(
@@ -194,13 +201,6 @@ fn cash_preview(
     })
 }
 
-pub fn price_editor(
-    open: Signal<bool>,
-    security: impl Fn() -> Option<Security> + Copy + 'static,
-) -> impl IntoElement {
-    price_editor_after_close(open, security, || {})
-}
-
 pub(super) fn price_editor_after_close(
     open: Signal<bool>,
     security: impl Fn() -> Option<Security> + Copy + 'static,
@@ -231,26 +231,17 @@ pub(super) fn price_editor_after_close(
                         discard();
                     }
                 };
-                let header = view()
-                    .flex_row()
-                    .items_center()
-                    .child(
-                        text(|| s().update_price)
-                            .typo(Type::Title)
-                            .text_color(color::INK)
-                            .flex_1(),
-                    )
-                    .child(
-                        Btn::ghost()
-                            .label(move || {
-                                if calendar.get() {
-                                    s().back.into()
-                                } else {
-                                    s().cancel.into()
-                                }
-                            })
-                            .on_press(close),
-                    );
+                let header = step_header(
+                    move || {
+                        if calendar.get() {
+                            s().transaction_date.into()
+                        } else {
+                            s().update_price.into()
+                        }
+                    },
+                    move || calendar.get(),
+                    close,
+                );
                 let title = stored(format!("{} · {}", sec.name, sec.currency()));
                 let sec_id = stored(sec.id.clone());
                 let sec_currency = sec.currency();
@@ -453,10 +444,10 @@ pub(super) fn price_editor_after_close(
                             })
                             .style_when(move || calendar.get(), |s| s.hidden()),
                     );
-                crate::ui::sheet::record_task_sheet(
+                task_sheet(
                     move || open.get(),
                     close,
-                    move || !calendar.get(),
+                    || SheetMode::Compact,
                     header,
                     body,
                     action,
@@ -470,13 +461,6 @@ pub(super) fn price_editor_after_close(
 
 /// Compact sheet to rename a holding or unlink its catalog code while keeping
 /// its trades, cost basis, currency and manual prices intact.
-pub fn holding_editor(
-    open: Signal<bool>,
-    security: impl Fn() -> Option<Security> + Copy + 'static,
-) -> impl IntoElement {
-    holding_editor_after_close(open, security, || {})
-}
-
 pub(super) fn holding_editor_after_close(
     open: Signal<bool>,
     security: impl Fn() -> Option<Security> + Copy + 'static,
@@ -512,17 +496,8 @@ pub(super) fn holding_editor_after_close(
                         )
                     })
                 });
-                let header = view()
-                    .flex_row()
-                    .items_center()
-                    .gap_2()
-                    .child(
-                        text(|| copy("Edit holding", "编辑持仓"))
-                            .typo(Type::Title)
-                            .text_color(color::INK)
-                            .flex_1(),
-                    )
-                    .child(Btn::ghost().label(|| s().cancel.into()).on_press(close));
+                let header =
+                    step_header(|| copy("Edit holding", "编辑持仓").into(), || false, close);
                 let body = view()
                     .gap_4()
                     .child(field(
@@ -674,8 +649,15 @@ pub(super) fn holding_editor_after_close(
                                 }
                             }),
                     );
-                crate::ui::sheet::fitted_task_sheet(move || open.get(), close, header, body, action)
-                    .into_element()
+                task_sheet(
+                    move || open.get(),
+                    close,
+                    || SheetMode::Compact,
+                    header,
+                    body,
+                    action,
+                )
+                .into_element()
             })
         },
         after_close,
@@ -766,31 +748,15 @@ pub(super) fn trade_edit_editor_after_close(
                         discard();
                     }
                 };
-                let header = view()
-                    .flex_row()
-                    .items_center()
-                    .gap_2()
-                    .child(
-                        text(move || match panel.get() {
-                            EditPanel::Date => s().transaction_date,
-                            EditPanel::Cash => s().cash_account,
-                            EditPanel::Main => copy("Edit trade", "编辑交易"),
-                        })
-                        .typo(Type::Title)
-                        .text_color(color::INK)
-                        .flex_1(),
-                    )
-                    .child(
-                        Btn::ghost()
-                            .label(move || {
-                                if panel.get() != EditPanel::Main {
-                                    s().back.into()
-                                } else {
-                                    s().cancel.into()
-                                }
-                            })
-                            .on_press(close),
-                    );
+                let header = step_header(
+                    move || match panel.get() {
+                        EditPanel::Date => s().transaction_date.into(),
+                        EditPanel::Cash => s().cash_account.into(),
+                        EditPanel::Main => copy("Edit trade", "编辑交易").into(),
+                    },
+                    move || panel.get() != EditPanel::Main,
+                    close,
+                );
                 let subtitle = stored(format!(
                     "{} · {} · {}",
                     kind_label(kind.get_untracked()),
@@ -1050,10 +1016,16 @@ pub(super) fn trade_edit_editor_after_close(
                             })
                             .style_when(move || panel.get() == EditPanel::Date, |s| s.hidden()),
                     );
-                crate::ui::sheet::record_task_sheet(
+                task_sheet(
                     move || open.get().is_some(),
                     close,
-                    move || panel.get() != EditPanel::Date,
+                    move || {
+                        if panel.get() == EditPanel::Date {
+                            SheetMode::Compact
+                        } else {
+                            SheetMode::Editor
+                        }
+                    },
                     header,
                     body,
                     action,

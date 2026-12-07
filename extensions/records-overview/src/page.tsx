@@ -21,7 +21,7 @@ import {
   Surface,
   Tabs,
 } from "../../native-sdk/ui";
-import { Calendar, GarminPanel } from "./calendar";
+import { GarminPanel } from "./garmin";
 import { dateLabel } from "./presentation";
 import { ID, initialDay, type Kind, kinds, queryKinds } from "./queries";
 import { DateBand, Drafts, TimelineRow } from "./timeline-ui";
@@ -164,7 +164,7 @@ function Timeline(props: {
         run={() => {
           const day = to();
           if (day) {
-            props.run({ type: "open-page", route: "record-calendar", params: { day } });
+            utility({ type: "choose-day", day, filter: kind() });
           }
         }}
       />
@@ -192,31 +192,31 @@ function Timeline(props: {
         <View style={{ gap: 4 }}>
           <Row>
             <DesignText variant="headline">{to()}</DesignText>
-            {query.data()?.index?.previous && (
-              <Action
-                label="上一记录日"
-                id="focus-prev"
-                run={() => {
-                  const day = query.data()?.index?.previous;
-                  if (day) {
-                    move(day);
-                  }
-                }}
-              />
-            )}
+            <Action
+              label="‹"
+              accessibilityLabel="上一记录日"
+              disabled={!query.data()?.index?.previous}
+              id="focus-prev"
+              run={() => {
+                const day = query.data()?.index?.previous;
+                if (day) {
+                  move(day);
+                }
+              }}
+            />
             <Action label="全部日期" id="all-days" run={() => utility({ type: "all-days" })} />
-            {query.data()?.index?.next && (
-              <Action
-                label="下一记录日"
-                id="focus-next"
-                run={() => {
-                  const day = query.data()?.index?.next;
-                  if (day) {
-                    move(day);
-                  }
-                }}
-              />
-            )}
+            <Action
+              label="›"
+              accessibilityLabel="下一记录日"
+              disabled={!query.data()?.index?.next}
+              id="focus-next"
+              run={() => {
+                const day = query.data()?.index?.next;
+                if (day) {
+                  move(day);
+                }
+              }}
+            />
           </Row>
         </View>
       )}
@@ -485,11 +485,7 @@ export function Page(props: NativePageProps) {
       style={{ gap: 12 }}
     >
       {error() && <Note error>{error()}</Note>}
-      {props.scope.type === "feature" && props.scope.route === "record-calendar" ? (
-        <Calendar scope={props.scope} active={active} run={run} />
-      ) : (
-        <Timeline scope={props.scope} active={active} run={run} />
-      )}
+      <Timeline scope={props.scope} active={active} run={run} />
     </View>
   );
 }

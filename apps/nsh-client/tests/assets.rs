@@ -274,7 +274,7 @@ fn balance_entry_revocation_and_undo_keep_the_check_and_journal_together() -> Re
     let checks = repository::balance_checks(&db).unwrap();
     action(&mut app, "account-checks-toggle")?;
     action(&mut app, "account-check-correction-0")?;
-    app.wait_for("id:task-header >> label:Revoke balance entry")?;
+    app.wait_for("id:task-body-scroll >> label:Revoke balance entry")?;
     app.on_dialog(|dialog| {
         assert_eq!(dialog.title.as_deref(), Some("Revoke this balance entry?"));
         let summary = dialog.message.as_deref().unwrap();
@@ -282,11 +282,11 @@ fn balance_entry_revocation_and_undo_keep_the_check_and_journal_together() -> Re
         assert!(summary.contains("500.00"));
         DialogAnswer::Press("Cancel".into())
     });
-    app.press_ready("id:task-header >> label:Revoke balance entry")?;
+    app.press_sheet_action("label:Revoke balance entry")?;
     assert_eq!(repository::transactions(&db).unwrap(), entries);
     assert_eq!(repository::balance_checks(&db).unwrap(), checks);
     app.on_dialog(|_| DialogAnswer::Press("Revoke balance entry".into()));
-    app.press_ready("id:task-header >> label:Revoke balance entry")?;
+    app.press_sheet_action("label:Revoke balance entry")?;
     app.wait_for("Balance entry removed")?;
     app.wait_for_gone("task-sheet", GONE)?;
     assert!(repository::transactions(&db).unwrap().is_empty());

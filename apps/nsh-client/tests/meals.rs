@@ -53,7 +53,7 @@ fn saved_meal_counts_toward_today_and_slot_can_be_edited() -> Result<(), String>
     app.press_ready("text:/^Save meal/")?;
     app.wait_for("text:1 餐饮食记录")?;
     app.wait_for_gone("Edit meal", GONE)?;
-    app.press_ready("Rice")?;
+    // Saving returns to the original reading receipt, not the tab.
     app.wait_for("task-sheet >> text:/^Dinner · /")?;
     assert_eq!(stored_meals(dir.path())[0]["slot"], "dinner");
     Ok(())
@@ -192,7 +192,7 @@ fn deleting_a_meal_can_be_undone() -> Result<(), String> {
     app.wait_for("text:300 kcal")?;
     app.press_ready("Tomato pasta")?;
     app.wait_for("text:Nutrition")?;
-    app.press_ready("label:Delete meal")?;
+    app.press_sheet_action("label:Delete meal")?;
     app.wait_for("Meal deleted")?;
     app.wait_for("text:尚未记录饮食")?;
     app.press_ready("Undo")?;
@@ -664,12 +664,12 @@ fn failed_delete_keeps_the_meal_and_failed_undo_offers_retry() -> Result<(), Str
     let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
     db.execute_batch("CREATE TRIGGER reject_delete BEFORE DELETE ON meals BEGIN SELECT RAISE(ABORT,'full disk'); END;").unwrap();
     app.press_ready("Tomato pasta")?;
-    app.press_ready("label:Delete meal")?;
+    app.press_sheet_action("label:Delete meal")?;
     assert_eq!(dialogs.load(std::sync::atomic::Ordering::Relaxed), 1);
     assert_eq!(stored_meals(dir.path()).len(), 1);
     app.wait_for("text:Nutrition")?;
     db.execute_batch("DROP TRIGGER reject_delete; CREATE TRIGGER reject_undo BEFORE INSERT ON meals BEGIN SELECT RAISE(ABORT,'full disk'); END;").unwrap();
-    app.press_ready("label:Delete meal")?;
+    app.press_sheet_action("label:Delete meal")?;
     app.wait_for("Meal deleted")?;
     assert!(stored_meals(dir.path()).is_empty());
     app.set_viewport(nsh_core::Size::new(

@@ -163,14 +163,6 @@ pub fn record_slot_for(
     })
 }
 
-pub fn holding_slot(scope: impl Fn() -> Scope + Clone + 'static) -> AnyElement {
-    let selected = scope.clone();
-    contextual_slot(Slot::HoldingDetails, scope, move || {
-        matches!(selected(), Scope::Holding { id } if matches!(crate::nav::open().last(), Some(crate::nav::Route::SavedTrade { security, .. }) if security == &id))
-            && !crate::pages::record_actions::overlay_open()
-    })
-}
-
 pub(crate) fn foreground_host() -> AnyElement {
     foreground::host()
 }

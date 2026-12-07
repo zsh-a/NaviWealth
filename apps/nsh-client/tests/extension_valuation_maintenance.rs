@@ -163,7 +163,7 @@ fn standalone_valuation_provider_has_exact_pages_and_native_rate_task() -> Resul
         .map_err(|problem| format!("HKD exclusion: {problem}; {:?}", app.screen().texts()))?;
     action(&mut app, "edit-today-rate")?;
     app.wait_for("label:Exchange rate")?;
-    app.press_ready("Close")?;
+    app.press_ready("task-sheet >> label:Cancel")?;
     app.wait_for_gone("task-sheet", GONE)?;
     app.wait_for("text:HK wallet")
         .map_err(|problem| format!("cancelled HKD edit: {problem}"))?;

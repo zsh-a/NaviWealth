@@ -1,59 +1,58 @@
 //! The daily intake goal and the monthly budget, changed where they are read (V5): Today's goal
-//! line and Review's budget line open these small pages. Invalid input is never applied; Save
+//! line and Review's budget line open a compact modal over their caller. Invalid input is never applied; Save
 //! keeps a valid value (an empty one clears it).
 
-use nsh_base::nav_page;
-use nsh_core::{element::NavPage, prelude::*};
-
-use super::parts::{status_bar, top_bar};
 use crate::{
     data::settings,
     domain::format::{field_number, parse_number},
     i18n::{catalog::copy, s},
-    nav,
     ui::{
         Btn, Type, Typo, color,
         field::{note, number_input_focused},
-        space,
-        surface::card,
+        sheet::{SheetMode, initial_focus, retained_after_close, sheet_header, task_sheet},
         toast::show_toast,
     },
 };
+use nsh_core::prelude::*;
 
-fn page(
+fn form(
+    open: Signal<bool>,
     title: &'static str,
     body: impl IntoElement,
     save: impl Fn() + 'static,
     valid: impl Fn() -> bool + Copy + 'static,
-) -> NavPage {
-    nav_page()
-        .title(move || SharedString::from(title))
-        .header_visible(false)
-        .status_bar(status_bar)
-        .child(
-            crate::ui::surface::viewport()
-                .child(top_bar(move || title.into(), nav::pop, None))
-                .child(
-                    view()
-                        .px(px(space::GUTTER))
-                        .pt_2()
-                        .gap_3()
-                        .child(card().p(px(space::CARD)).gap_3().child(body))
-                        .child(
-                            Btn::primary()
-                                .label(|| copy("Save", "保存").into())
-                                .disabled(move || !valid())
-                                .on_press(move || {
-                                    save();
-                                    nav::pop();
-                                }),
-                        ),
-                ),
-        )
+) -> impl IntoElement {
+    let close = move || {
+        dismiss_keyboard();
+        open.set(false);
+    };
+    task_sheet(
+        move || open.get(),
+        close,
+        || SheetMode::Compact,
+        sheet_header(move || title.into(), None, || s().close.into(), close),
+        body,
+        Btn::primary()
+            .label(|| copy("Save", "保存").into())
+            .disabled(move || !valid())
+            .on_press(move || {
+                save();
+                close();
+            }),
+    )
 }
 
 /// The daily intake goal, from Today's goal line.
-pub fn goal_page() -> NavPage {
+pub fn goal_sheet(closed: impl Fn() + 'static) -> impl IntoElement {
+    let open = signal(true);
+    retained_after_close(
+        move || open.get().then_some(()),
+        move |_| goal_form(open).into_element(),
+        closed,
+    )
+}
+
+fn goal_form(open: Signal<bool>) -> impl IntoElement {
     let text_of = signal(
         untracked(settings::goal)
             .map(field_number)
@@ -70,9 +69,9 @@ pub fn goal_page() -> NavPage {
                 .ok_or(())
         })
     };
-    let focus = element_ref();
-    set_timeout(std::time::Duration::from_millis(60), move || focus.focus());
-    page(
+    let focus = initial_focus();
+    form(
+        open,
         s().daily_goal,
         view()
             .gap_2()
@@ -106,7 +105,16 @@ pub fn goal_page() -> NavPage {
 }
 
 /// The monthly spending budget, from Review's budget line.
-pub fn budget_page() -> NavPage {
+pub fn budget_sheet(closed: impl Fn() + 'static) -> impl IntoElement {
+    let open = signal(true);
+    retained_after_close(
+        move || open.get().then_some(()),
+        move |_| budget_form(open).into_element(),
+        closed,
+    )
+}
+
+fn budget_form(open: Signal<bool>) -> impl IntoElement {
     let text_of = signal(
         untracked(settings::monthly_budget)
             .map(navi_finance::money::format)
@@ -124,10 +132,10 @@ pub fn budget_page() -> NavPage {
                 .ok_or(())
         })
     };
-    let focus = element_ref();
-    set_timeout(std::time::Duration::from_millis(60), move || focus.focus());
+    let focus = initial_focus();
     let title = copy("Monthly budget", "每月预算");
-    page(
+    form(
+        open,
         title,
         view()
             .gap_2()

@@ -522,7 +522,10 @@ accounts, closed holdings, prices and rates, the independent asset history
 provider, or net value snapshots. `open-missing-portfolio-rate` opens the
 selected missing currency's valuation scope; `retry-portfolio-quotes`
 requests a retry only while the current online refresh status is failed.
-Those commands require `read-portfolio` and a direct owner button tap.
+Those commands require `read-portfolio` and a direct owner button tap. Native
+editors and receipts cover the existing feature instead of adding a blank
+page to the back stack. The host retains the originating scope while the
+task is open and releases its action lease at native Close.
 The extension can provide the Assets tab itself.
 
 ### Account detail and semantic object entry
@@ -800,8 +803,12 @@ The provider must declare all confirmed kinds. The host resolves native
 day navigation to the authorized provider (otherwise the recovery surface;
 out-of-window dates use a narrow native day inspector). Focused routes keep the date in transient state for adjacent-day
 navigation; `record-utility` target `all-days` returns to the selected
-Records tab. Additional utility targets open native assistant entry,
-statement import, and Garmin settings. The host supplies exact Garmin
+Records tab. The `choose-day` utility opens the native date picker with
+the current civil date and kind filter. The host limits dates and marks to
+the granted interval and record kinds, and opens the exact-day entry only
+on confirmation; choosing another day from an existing focus replaces it.
+Additional utility targets open native assistant entry, statement import,
+and Garmin settings. The host supplies exact Garmin
 coverage/progress/failure and optional earlier ranges in the day index;
 `sync-garmin` requires a current owner action with a supported range of
 at most 90 days. Browsing the timeline or calendar does not initiate sync.

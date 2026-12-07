@@ -3,7 +3,6 @@ use crate::{
     data::{clock, finance, market},
     domain::meal::Day,
     i18n::{catalog::is_zh, s, statement_import::copy},
-    nav,
     ui::{
         Btn, Icon, Type, Typo, color, field, icon, radius, sheet, surface::row_button, toast,
         trend::Window,
@@ -172,31 +171,21 @@ fn manual_rate_form(
             Err(e) => error.set(Some(e)),
         }
     };
-    sheet::reserve_keyboard_when(move || !picking_date.get());
-    sheet::fitted_task_sheet(
+    sheet::task_sheet(
         move || open.get(),
         close,
-        sheet::sheet_header(
+        || sheet::SheetMode::Compact,
+        sheet::step_header(
             move || {
                 if picking_date.get() {
-                    SharedString::from(copy("Choose date", "选择日期"))
+                    copy("Choose date", "选择日期").into()
+                } else if is_zh() {
+                    format!("手动录入 {} → CNY", selected.get()).into()
                 } else {
-                    let c = selected.get();
-                    if is_zh() {
-                        format!("手动录入 {c} → CNY").into()
-                    } else {
-                        format!("Manual {c} → CNY rate").into()
-                    }
+                    format!("Manual {} → CNY rate", selected.get()).into()
                 }
             },
-            None,
-            move || {
-                if picking_date.get() {
-                    s().back.into()
-                } else {
-                    s().close.into()
-                }
-            },
+            move || picking_date.get(),
             close,
         ),
         dynamic(move || {
@@ -280,27 +269,19 @@ fn manual_rate_form(
 /// Native editor only; the invoking extension page resumes after the native
 /// sheet actually closes (save, close, or system Back).
 #[cfg(feature = "extensions")]
-pub(crate) fn rate_task_page(
+pub(crate) fn rate_task(
     currency: Currency,
     day: Day,
     range: Option<(Day, Day)>,
-) -> nsh_core::element::NavPage {
-    let open = signal(true);
-    let selected = computed(move || currency);
-    let initial = signal(day);
-    nsh_base::nav_page()
-        .title(move || format!("{currency} → CNY"))
-        .header_visible(false)
-        .status_bar(super::super::parts::status_bar)
-        .child(
-            crate::ui::surface::viewport().child(manual_rate_sheet_after_close(
-                open,
-                selected,
-                initial,
-                range,
-                move || nav::finish_rate_task(currency, day, range),
-            )),
-        )
+    closed: impl Fn() + 'static,
+) -> impl IntoElement {
+    manual_rate_sheet_after_close(
+        signal(true),
+        computed(move || currency),
+        signal(day),
+        range,
+        closed,
+    )
 }
 
 #[cfg(test)]

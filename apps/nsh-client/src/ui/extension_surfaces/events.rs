@@ -22,7 +22,7 @@ use crate::{
         Btn, Icon, Type, Typo, chip, color,
         field::{field, note, number_input, text_input},
         icon,
-        sheet::{record_task_sheet, retained, sheet_header, task_sheet},
+        sheet::{SheetMode, retained, sheet_header, task_sheet},
         surface::{card, hairline, row_button},
         toast::show_toast,
         toggle::switch_row,
@@ -145,13 +145,15 @@ pub fn quick_log() -> AnyElement {
             .children(kinds.into_iter().filter(|k| k.kind.pinned).map(|kind| {
                 let glyph = kind_icon(&kind.kind.value);
                 let label = quick_label(&kind);
-                Btn::secondary()
+                Btn::tonal()
+                    .size(crate::ui::Size::Small)
                     .icon(glyph)
                     .label(move || label.clone().into())
                     .on_press(move || choose(kind.clone()))
             }))
             .child(more.then(|| {
-                Btn::secondary()
+                Btn::ghost()
+                    .size(crate::ui::Size::Small)
                     .icon(Icon::Plus)
                     .label(|| copy("All events", "全部事件").into())
                     .on_press(|| active().set(Active(Some(Panel::Kinds))))
@@ -264,6 +266,7 @@ impl KindType {
 fn manager(extension: String) -> AnyElement {
     let add_to = extension.clone();
     sheet(
+        SheetMode::Detail,
         copy("Event kinds", "事件类型").into(),
         view().gap_4()
             .child(text(copy("Kinds define what one tap records. Archive a kind to stop new logs; existing records stay in Records and Review.", "事件类型定义每次点击记录什么。归档类型会停止新增记录，历史仍保留在记录与回顾中。"))
@@ -520,6 +523,7 @@ fn kind_form(extension: String, existing: Option<MountedKind>) -> AnyElement {
     task_sheet(
         || active().with(|a| a.0.is_some()),
         back.clone(),
+        || SheetMode::Editor,
         sheet_header(move || title.into(), None, || s().cancel.into(), back),
         body,
         actions,
@@ -527,12 +531,17 @@ fn kind_form(extension: String, existing: Option<MountedKind>) -> AnyElement {
     .into_element()
 }
 
-fn sheet(title: String, body: impl IntoElement, actions: impl IntoElement) -> AnyElement {
+fn sheet(
+    mode: SheetMode,
+    title: String,
+    body: impl IntoElement,
+    actions: impl IntoElement,
+) -> AnyElement {
     let state = active();
-    record_task_sheet(
+    task_sheet(
         move || state.with(|a| a.0.is_some()),
         close,
-        || false,
+        move || mode,
         sheet_header(
             move || title.clone().into(),
             None,
@@ -623,6 +632,7 @@ pub fn event_host() -> impl IntoElement {
             Panel::Kinds => {
                 let kinds = untracked(extensions::writable_kinds);
                 sheet(
+                    SheetMode::Compact,
                     copy("Choose event", "选择事件").into(),
                     view().gap_2().children(kinds.into_iter().map(|kind| {
                         let title = quick_label(&kind);
@@ -640,6 +650,7 @@ pub fn event_host() -> impl IntoElement {
             Panel::Scale(kind) => {
                 let title = format!("{} · {}", kind.kind.name, copy("Level", "程度"));
                 sheet(
+                    SheetMode::Compact,
                     title,
                     view()
                         .gap_3()
@@ -681,6 +692,7 @@ pub fn event_host() -> impl IntoElement {
                 let detail = event.clone();
                 let title = copy("Event", "事件").into();
                 sheet(
+                    SheetMode::Detail,
                     title,
                     view()
                         .gap_4()
@@ -717,15 +729,17 @@ pub fn event_host() -> impl IntoElement {
                             ],
                         ))
                         .child(event_review_action(event.clone()))
-                        .child(record_extensions(&event)),
-                    detail_kit::delete_action(
-                        || copy("Delete record", "删除记录").into(),
-                        || false,
-                        move || {
-                            let record = detail.clone();
-                            spawn(delete_record(record, true));
-                        },
-                    ),
+                        .child(record_extensions(&event))
+                        .child(crate::ui::surface::hairline(0.0))
+                        .child(detail_kit::delete_action(
+                            || copy("Delete record", "删除记录").into(),
+                            || false,
+                            move || {
+                                let record = detail.clone();
+                                spawn(delete_record(record, true));
+                            },
+                        )),
+                    view(),
                 )
             }
         },

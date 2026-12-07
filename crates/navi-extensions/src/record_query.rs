@@ -264,12 +264,40 @@ pub struct PendingDraftsResult {
     pub page: Page<RecordRow>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum RecordFocus {
+    All,
+    Transaction,
+    Meal,
+    Body,
+    Weight,
+    Garmin,
+    Event,
+}
+
+impl RecordFocus {
+    pub fn kinds(self) -> &'static [RecordType] {
+        use RecordType::*;
+        match self {
+            Self::All => &[Transaction, Meal, Weight, Garmin, Event],
+            Self::Transaction => &[Transaction],
+            Self::Meal => &[Meal],
+            Self::Body => &[Weight, Garmin],
+            Self::Weight => &[Weight],
+            Self::Garmin => &[Garmin],
+            Self::Event => &[Event],
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "kebab-case", deny_unknown_fields)]
 pub enum RecordUtility {
     NewEntry,
     StatementImport,
     AllDays,
+    ChooseDay { day: String, filter: RecordFocus },
     GarminSettings,
     SyncGarmin { from: String, to: String },
 }
@@ -481,6 +509,12 @@ impl RecordUtility {
     pub(crate) fn check(&self, spec: &RecordReadSpec) -> Result<(), String> {
         spec.check_day_index()?;
         match self {
+            Self::ChooseDay { day, filter }
+                if civil(day).is_none()
+                    || !filter.kinds().iter().all(|kind| spec.kinds.contains(kind)) =>
+            {
+                Err("date picker needs a valid day and declared record kinds".into())
+            }
             Self::StatementImport if !spec.kinds.contains(&RecordType::Transaction) => {
                 Err("statement import requires transaction records".into())
             }
@@ -1164,6 +1198,10 @@ pub(crate) mod tests {
             RecordUtility::NewEntry,
             RecordUtility::StatementImport,
             RecordUtility::AllDays,
+            RecordUtility::ChooseDay {
+                day: "2026-12-05".into(),
+                filter: RecordFocus::Transaction,
+            },
             RecordUtility::GarminSettings,
             RecordUtility::SyncGarmin {
                 from: "2026-12-05".into(),
@@ -1192,6 +1230,27 @@ pub(crate) mod tests {
                     .is_err()
             );
         }
+        let choose = |day: &str, filter| {
+            utility(RecordUtility::ChooseDay {
+                day: day.into(),
+                filter,
+            })
+        };
+        assert!(
+            choose("2026-12-04", RecordFocus::All)
+                .check_context(&manifest, &grants, &selected, Some(&action))
+                .is_err()
+        );
+        assert!(
+            choose("2026-12-07", RecordFocus::All)
+                .check_context(&manifest, &grants, &inputs, Some(&action))
+                .is_err()
+        );
+        assert!(
+            choose("2026-12-06", RecordFocus::All)
+                .check_context(&manifest, &grants, &selected, Some(&action))
+                .is_ok()
+        );
         let outside = utility(RecordUtility::SyncGarmin {
             from: "2026-12-01".into(),
             to: "2026-12-06".into(),
@@ -1213,6 +1272,16 @@ pub(crate) mod tests {
             outside
                 .check_context(&no_garmin, &grants, &inputs, Some(&action))
                 .is_err()
+        );
+        assert!(
+            choose("2026-12-06", RecordFocus::Body)
+                .check_context(&no_garmin, &grants, &inputs, Some(&action))
+                .is_err()
+        );
+        assert!(
+            choose("2026-12-06", RecordFocus::Meal)
+                .check_context(&no_garmin, &grants, &inputs, Some(&action))
+                .is_ok()
         );
     }
 

@@ -1,8 +1,9 @@
 //! Garmin Personal API connection details. Keys are reviewed by the service before storage.
 use super::{
     detail_kit,
+    parts::{guarded_back, task_footer},
     settings::entry_list_row,
-    settings_connections::{connection_page, status},
+    settings_connections::{connection_task_page, status},
 };
 use crate::{
     data::{
@@ -86,7 +87,38 @@ pub fn garmin_page() -> NavPage {
             || replacing.get()
             || garmin::sync_state() == SyncState::Failed(Failure::KeyRejected)
     };
-    connection_page(|| s().garmin, view().gap_4()
+    let back = guarded_back(
+        move || key.with(|key| !key.trim().is_empty()),
+        move || busy.get(),
+        move || {
+            if replacing.get_untracked()
+                && garmin::sync_state() != SyncState::Failed(Failure::KeyRejected)
+            {
+                key.set(String::new());
+                failure.set(None);
+                replacing.set(false);
+            } else {
+                nav::pop();
+            }
+        },
+    );
+    let footer = when(needs_key, move || {
+        task_footer(
+            Btn::primary()
+                .label(|| {
+                    if garmin::connected() {
+                        copy("Reconnect", "重新连接")
+                    } else {
+                        s().garmin_connect
+                    }
+                    .into()
+                })
+                .busy(move || busy.get())
+                .disabled(move || key.with(|k| k.trim().is_empty()))
+                .on_press(connect),
+        )
+    });
+    connection_task_page(|| s().garmin, back, view().gap_3()
         .child(detail_kit::identity(Icon::Watch, "Garmin".into(), copy("Personal API · read only", "个人 API · 只读").into()))
         .child(status(detail_status, tint))
         .child(when(|| matches!(garmin::sync_state(), SyncState::Failed(_)), || {
@@ -123,11 +155,6 @@ pub fn garmin_page() -> NavPage {
                             move || if shown { s().hide_key } else { s().show_key }.into()).on_press(move || show_key.set(!shown)))
                     }))))
                 .child(note(move || Some(failure.get().map(failure_copy).unwrap_or_else(|| s().garmin_note).into()), move || failure.get().is_some()))
-                .child(Btn::primary().label(|| if garmin::connected() { copy("Reconnect", "重新连接") } else { s().garmin_connect }.into())
-                    .busy(move || busy.get()).disabled(move || key.with(|k| k.trim().is_empty())).on_press(connect))
-                .child(when(move || replacing.get() && garmin::sync_state() != SyncState::Failed(Failure::KeyRejected), move || {
-                    Btn::ghost().label(|| s().cancel.into()).on_press(move || { key.set(String::new()); failure.set(None); replacing.set(false); })
-                }))
         }))
         .child(when(move || garmin::connected() && !needs_key(), move || {
             view().gap_3()
@@ -146,7 +173,7 @@ pub fn garmin_page() -> NavPage {
         }))
         .child(when(garmin::connected, move || {
             Btn::ghost().label(|| s().garmin_disconnect.into()).disabled(move || busy.get()).on_press(move || { garmin::disconnect(); replacing.set(false); failure.set(None); key.set(String::new()); })
-        })))
+        })), footer)
 }
 
 pub(super) fn failure_copy(failure: Failure) -> &'static str {

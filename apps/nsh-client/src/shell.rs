@@ -54,8 +54,6 @@ pub fn shell(native_slots: crate::native_slots::NativeSlots) -> impl IntoElement
                             }
                             Route::BackupSettings => crate::pages::settings_backup::backup_page(),
                             Route::DataFlow => crate::pages::settings_status::data_flow_page(),
-                            Route::EditGoal => crate::pages::quick_edit::goal_page(),
-                            Route::EditBudget => crate::pages::quick_edit::budget_page(),
                             #[cfg(feature = "extensions")]
                             Route::Extensions => crate::pages::extensions_page::extensions_page(),
                             #[cfg(feature = "extensions")]
@@ -102,25 +100,11 @@ pub fn shell(native_slots: crate::native_slots::NativeSlots) -> impl IntoElement
                             Route::ReviewNoteDay(day) => {
                                 crate::pages::review_note::note_day_page(day)
                             }
-                            #[cfg(feature = "extensions")]
-                            Route::AccountTask { id, task } => {
-                                crate::pages::assets::account_task_page(&id, task)
-                            }
-                            #[cfg(feature = "extensions")]
-                            Route::HoldingTask { id, task } => {
-                                crate::pages::holdings::holding_task_page(&id, &task)
-                            }
                             Route::SavedBatch { id, records } => {
                                 crate::pages::receipt::batch_page(id, records)
                             }
                             Route::SavedObservation { record, .. } => {
                                 crate::pages::receipt::observation_page(record)
-                            }
-                            Route::SavedTrade { security, trade } => {
-                                crate::pages::holdings::holding_page_with_receipt(
-                                    &security,
-                                    Some(trade),
-                                )
                             }
                             Route::Spending {
                                 from,
@@ -132,14 +116,6 @@ pub fn shell(native_slots: crate::native_slots::NativeSlots) -> impl IntoElement
                             ),
                             Route::StatementImport => {
                                 crate::pages::statement_import::statement_import_page()
-                            }
-                            #[cfg(feature = "extensions")]
-                            Route::FxRateTask {
-                                currency,
-                                day,
-                                range,
-                            } => {
-                                crate::pages::prices_and_rates::rate_task_page(currency, day, range)
                             }
                             Route::Account(_)
                             | Route::Holding(_)
@@ -160,7 +136,9 @@ pub fn shell(native_slots: crate::native_slots::NativeSlots) -> impl IntoElement
         )
         .child(finance)
         .child(meals)
-        .child(health);
+        .child(health)
+        .child(crate::presentation::host())
+        .child(crate::pages::records_jump::host());
     #[cfg(feature = "extensions")]
     let root = root
         .child(crate::ui::extension_surfaces::event_host())

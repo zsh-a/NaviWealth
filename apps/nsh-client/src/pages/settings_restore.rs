@@ -16,7 +16,7 @@ use crate::{
     i18n::{catalog::copy, s},
     ui::{
         Btn, Icon, Type, Typo, Variant, color, icon,
-        sheet::{record_task_sheet, sheet_header},
+        sheet::{SheetMode, sheet_header, task_sheet},
         surface::card,
         toggle::checkbox_row,
     },
@@ -83,7 +83,11 @@ impl RestoreFlow {
         });
     }
 
-    fn close(self) {
+    pub(super) fn is_open(self) -> bool {
+        self.source.with(Option::is_some)
+    }
+
+    pub(super) fn close(self) {
         if self.checking.get_untracked() || self.restoring.get_untracked() {
             return;
         }
@@ -177,9 +181,9 @@ impl RestoreFlow {
             }
         });
         let close = move || self.close();
-        record_task_sheet(
+        task_sheet(
             move || self.source.with(Option::is_some), close,
-            move || self.preview.with(Option::is_none) && !self.checking.get(),
+            move || if self.preview.with(Option::is_none) { SheetMode::Editor } else { SheetMode::Detail },
             sheet_header(|| s().restore_title.into(), None, || s().close.into(), close),
             view().gap_4()
                 .child(dynamic(move || {
@@ -210,9 +214,7 @@ impl RestoreFlow {
                 .child(when(move || self.error.get().is_some(), move || {
                     text(move || self.error.get().unwrap_or_default()).typo(Type::Subhead).text_color(color::DANGER)
                 })),
-            view().flex_row().gap_2().items_center()
-                .child(Btn::ghost().label(|| s().cancel.into()).disabled(move || self.checking.get() || self.restoring.get()).on_press(close))
-                .child(view().flex_1().child(dynamic(move || {
+            dynamic(move || {
                     if self.preview.with(Option::is_some) {
                         Btn::new(Variant::Danger)
                             .label(|| s().restore_confirm.into())
@@ -224,7 +226,7 @@ impl RestoreFlow {
                             .busy(move || self.checking.get())
                             .on_press(move || self.verify()).into_element()
                     }
-                }))),
+                }),
         )
     }
 }

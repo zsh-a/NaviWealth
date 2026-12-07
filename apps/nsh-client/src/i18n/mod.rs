@@ -8,7 +8,6 @@ pub(crate) mod capture_options;
 pub(crate) mod catalog;
 mod en;
 pub(crate) mod incoming;
-pub(crate) mod market;
 pub(crate) mod net_worth;
 mod phrases;
 pub(crate) mod statement_import;
@@ -25,7 +24,6 @@ pub struct Strings {
     pub cash_accounts: &'static str,
     pub debt_accounts: &'static str,
     pub value_range: &'static str,
-    pub holdings: &'static str,
     pub security_name: &'static str,
     pub opening_holding: &'static str,
     pub buy: &'static str,
@@ -35,25 +33,16 @@ pub struct Strings {
     pub unit_cost: &'static str,
     pub trade_price: &'static str,
     pub holding_price: &'static str,
-    pub holding_cost: &'static str,
-    pub market_value: &'static str,
-    pub unrealized: &'static str,
-    pub realized: &'static str,
-    pub dividends: &'static str,
     pub price_history: &'static str,
     pub record_trade: &'static str,
-    pub holding_link_action: &'static str,
-    pub holding_prices_action: &'static str,
     pub trade_deleted: &'static str,
     pub update_price: &'static str,
     pub price_saved: &'static str,
     pub price_date: &'static str,
     pub manual_source: &'static str,
-    pub unpriced: &'static str,
     pub fee: &'static str,
     pub cash_account: &'static str,
     pub dividend_amount: &'static str,
-    pub holding_history: &'static str,
     pub holding_error: &'static str,
     pub holding_oversell: &'static str,
     pub holding_cash_error: &'static str,
@@ -112,7 +101,6 @@ pub struct Strings {
     pub edit_transaction: &'static str,
     pub save_transaction: &'static str,
     pub delete_transaction: &'static str,
-    pub delete_transaction_action: &'static str,
     pub delete_transaction_title: &'static str,
     pub delete_transaction_body: &'static str,
     pub revoke_balance: &'static str,

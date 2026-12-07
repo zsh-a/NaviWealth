@@ -1,5 +1,5 @@
 //! Extension management and Store: reviewed packages, permissions and status.
-use super::parts::{status_bar, top_bar};
+use super::parts::{status_bar, task_footer, top_bar};
 use crate::{
     i18n::catalog::copy,
     nav,
@@ -8,12 +8,39 @@ use crate::{
 use nsh_base::nav_page;
 use nsh_core::{element::NavPage, prelude::*};
 
+/// Managed package review is a full-page decision. Both native and header
+/// Back must consult its staged review state rather than remove its route.
 fn page(
     title: impl Fn() -> SharedString + 'static + Clone,
-    back: impl Fn() + 'static,
+    back: impl Fn() + Copy + 'static,
     body: impl IntoElement,
+    footer: impl IntoElement,
 ) -> NavPage {
-    page_with_action(title, back, body, None)
+    nav_page()
+        .title(title.clone())
+        .header_visible(false)
+        .status_bar(status_bar)
+        .pop_on_back(false)
+        .on_back_press(back)
+        .child(
+            crate::ui::surface::viewport()
+                .child(top_bar(title, back, None))
+                .child(
+                    scroll().flex_1().min_h(px(0.0)).child(
+                        view()
+                            .px(px(space::GUTTER))
+                            .pt_3()
+                            .pb_safe_area_plus(px(12.0))
+                            .gap_3()
+                            .child(body),
+                    ),
+                )
+                .child(footer)
+                .child(when(
+                    || !crate::pages::record_actions::overlay_open(),
+                    || crate::ui::toast::toast_view(|| safe_area().bottom.0 + 12.0),
+                )),
+        )
 }
 
 fn page_with_action(
@@ -1316,7 +1343,11 @@ mod enabled {
             if self.busy.get_untracked() {
                 return;
             }
-            if self.prepared.get_untracked().is_some() || self.plan.get_untracked().is_some() {
+            if self.prepared.get_untracked().is_some() {
+                self.prepared.set(None);
+                self.code.set(false);
+                self.error.set(None);
+            } else if self.plan.get_untracked().is_some() {
                 self.cancel();
             } else {
                 nav::pop();
@@ -1345,7 +1376,7 @@ mod enabled {
         Store,
     }
 
-    fn store_plan_body(plan: StorePlan, ui: ReviewUi) -> AnyElement {
+    fn store_plan_body(plan: StorePlan) -> AnyElement {
         let count = plan.entries.len();
         let current = plan.next;
         let final_name = plan
@@ -1353,18 +1384,17 @@ mod enabled {
             .last()
             .map(|entry| entry.name.clone())
             .unwrap_or_default();
-        let current_name = plan.entries[current].name.clone();
         view().gap_4()
             .child(text(final_name).typo(Type::Title).text_color(color::INK))
             .child(text(if count > 1 {
-                copy("Required packages are listed first. Review each package and choose its access separately. Cancelling keeps completed installations and stops the remaining ones.",
-                     "依赖扩展排列在前。请逐个审查并选择权限。取消将保留已完成的安装，并停止剩余安装。")
+                copy("Required packages are listed first. Review each package and choose its access separately. Going back keeps completed installations and stops the remaining ones.",
+                     "依赖扩展排列在前。请逐个审查并选择权限。返回将保留已完成的安装，并停止剩余安装。")
             } else {
                 copy("Review the package's code and requested access before installing.", "安装前请审查扩展代码和请求的权限。")
             }).typo(Type::Body).text_color(color::BODY))
             .child(card().px(px(space::CARD)).child(view().children(plan.entries.into_iter().enumerate().map(move |(index, entry)| {
                 view().children((index > 0).then(|| hairline(0.0))).child(
-                    view().flex_row().items_center().gap_3().min_h(px(60.0)).py_2()
+                    view().flex_row().items_center().gap_3().min_h(px(compact::ROW)).py_2()
                         .child(view().flex_1().gap_1().min_w(px(0.0))
                             .child(text(entry.name).typo(Type::Body).text_color(color::INK))
                             .child(text(format!("v{}",entry.version)).typo(Type::Caption).text_color(color::MUTED)))
@@ -1377,10 +1407,6 @@ mod enabled {
                         }).typo(Type::Subhead).text_color(if index < current { color::POSITIVE } else { color::MUTED }))
                 )
             }))))
-            .child(Btn::primary().label(move || {
-                format!("{} {}", copy("Review", "审查"), current_name).into()
-            }).busy(move || ui.busy.get()).on_press(move || ui.review_next()))
-            .child(Btn::ghost().label(|| copy("Cancel", "取消").into()).disabled(move || ui.busy.get()).on_press(move || ui.cancel()))
             .into_element()
     }
 
@@ -1527,13 +1553,16 @@ mod enabled {
             move || ui.back(),
             view()
                 .gap_4()
-                .child(error_line(ui.error))
+                .child(when(
+                    move || ui.prepared.get().is_none() && ui.plan.get().is_none(),
+                    move || error_line(ui.error),
+                ))
                 .child(dynamic(move || {
                     if let Some(p) = ui.prepared.get() {
-                        return install_review(p, ui, None);
+                        return install_review(p, ui, false);
                     }
                     if let Some(plan) = ui.plan.get() {
-                        return store_plan_body(plan, ui);
+                        return store_plan_body(plan);
                     }
                     view()
                         .gap_4()
@@ -1563,6 +1592,7 @@ mod enabled {
                         }))
                         .into_element()
                 })),
+            review_footer(ui, None),
         )
     }
 
@@ -1659,13 +1689,16 @@ mod enabled {
             move || ui.back(),
             view()
                 .gap_3()
-                .child(error_line(ui.error))
+                .child(when(
+                    move || ui.prepared.get().is_none() && ui.plan.get().is_none(),
+                    move || error_line(ui.error),
+                ))
                 .child(dynamic(move || {
                     if let Some(p) = ui.prepared.get() {
-                        return install_review(p, ui, None);
+                        return install_review(p, ui, false);
                     }
                     if let Some(plan) = ui.plan.get() {
-                        return store_plan_body(plan, ui);
+                        return store_plan_body(plan);
                     }
                     let offer = (!key.is_core() && extensions::get(key.default_id()).is_none())
                         .then(|| store::entry(key.default_id()))
@@ -1721,6 +1754,7 @@ mod enabled {
                         )
                         .into_element()
                 })),
+            review_footer(ui, None),
         )
     }
 
@@ -1970,11 +2004,7 @@ mod enabled {
         )
     }
 
-    fn install_review(
-        p: Prepared,
-        ui: ReviewUi,
-        proposal: Option<assistant::ExtensionProposalTarget>,
-    ) -> AnyElement {
+    fn install_review(p: Prepared, ui: ReviewUi, proposal: bool) -> AnyElement {
         let package = p.package();
         let manifest = &package.manifest;
         let manifest_json = serde_json::to_string_pretty(manifest).unwrap_or_default();
@@ -1986,7 +2016,7 @@ mod enabled {
                 format!(
                     "v{} · {}",
                     manifest.version,
-                    if proposal.is_some() {
+                    if proposal {
                         copy("AI-generated proposal", "AI 生成提案")
                     } else if ui.plan.get_untracked().is_some() {
                         copy("Official Store", "官方扩展商店")
@@ -1995,11 +2025,8 @@ mod enabled {
                     }
                 )
             });
-        let mode = p.mode();
         let permission_body = permission_review(&p, ui.selected);
         let pair_body = pair_review(&p, ui.selected_pairs);
-        let reviewed = p.clone();
-        let cancel_proposal = proposal.is_some();
         view().gap_4()
             .child(detail_kit::identity(extension_icon(&manifest.id, ""), manifest.name.clone(), subtitle))
             .children(ui.plan.get_untracked().map(|plan| text(format!("{} {}/{}", copy("Installation plan", "安装计划"), plan.next + 1, plan.entries.len())).typo(Type::Subhead).text_color(color::MUTED)))
@@ -2017,20 +2044,59 @@ mod enabled {
             .child(detail_kit::facts(copy("Compatibility and tests", "兼容与测试"), vec![(copy("Host API", "宿主 API").into(), format!("v{}", manifest.api)), (copy("Package manifest", "扩展清单").into(), copy("Passed", "通过").into())]))
             .child(Btn::tonal().label(move || if ui.code.get() { copy("Hide manifest and code", "收起清单与代码").into() } else { copy("View manifest and code", "查看清单与代码").into() }).on_press(move || ui.code.update(|v| *v = !*v)))
             .child(when(move || ui.code.get(), move || card().p(px(space::CARD)).gap_3().child(text(manifest_json.clone()).typo(Type::Caption).text_color(color::BODY)).child(hairline(0.0)).child(text(script.clone()).typo(Type::Caption).text_color(color::BODY))))
-            .child(Btn::primary().label(move || match mode { ReviewMode::Install => copy("Install and enable", "安装并启用"), ReviewMode::Update => copy("Apply update", "确认更新"), ReviewMode::Rollback => copy("Apply rollback", "确认回滚") }.into()).busy(move || ui.busy.get()).on_press(move || {
-                if ui.busy.get_untracked() { return; }
-                ui.busy.set(true); ui.error.set(None);
+            .into_element()
+    }
+
+    fn install_action(
+        reviewed: Prepared,
+        ui: ReviewUi,
+        proposal: Option<assistant::ExtensionProposalTarget>,
+    ) -> impl IntoElement {
+        let mode = reviewed.mode();
+        Btn::primary()
+            .label(move || {
+                match mode {
+                    ReviewMode::Install => copy("Install and enable", "安装并启用"),
+                    ReviewMode::Update => copy("Apply update", "确认更新"),
+                    ReviewMode::Rollback => copy("Apply rollback", "确认回滚"),
+                }
+                .into()
+            })
+            .busy(move || ui.busy.get())
+            .on_press(move || {
+                if ui.busy.get_untracked() {
+                    return;
+                }
+                ui.busy.set(true);
+                ui.error.set(None);
                 let reviewed = reviewed.clone();
                 let selected = ui.selected.get_untracked();
-                let selected_pairs=ui.selected_pairs.get_untracked();
-                let target=proposal.clone();
+                let selected_pairs = ui.selected_pairs.get_untracked();
+                let target = proposal.clone();
                 tasks::spawn_app(async move {
-                    let result=if let Some(target)=&target {extensions::commit_with_pairs(reviewed,selected,selected_pairs,|tx|assistant::finish_extension_in_transaction(tx,target),assistant::publish_extension_completion).await} else {extensions::commit_pairs(reviewed, selected,selected_pairs).await};
+                    let result = if let Some(target) = &target {
+                        extensions::commit_with_pairs(
+                            reviewed,
+                            selected,
+                            selected_pairs,
+                            |tx| assistant::finish_extension_in_transaction(tx, target),
+                            assistant::publish_extension_completion,
+                        )
+                        .await
+                    } else {
+                        extensions::commit_pairs(reviewed, selected, selected_pairs).await
+                    };
                     match result {
                         Ok(()) => {
                             ui.prepared.try_set(None);
                             ui.busy.try_set(false);
-                            if let Some(target)=target && nav::open().last()==Some(&Route::ExtensionProposal{session_id:target.session_id,proposal_id:target.proposal_id}) {
+                            if let Some(target) = target
+                                && nav::open().last()
+                                    == Some(&Route::ExtensionProposal {
+                                        session_id: target.session_id,
+                                        proposal_id: target.proposal_id,
+                                    })
+                            {
                                 nav::pop();
                             } else {
                                 ui.store_committed();
@@ -2042,9 +2108,37 @@ mod enabled {
                         }
                     }
                 });
-            }))
-            .child(Btn::ghost().label(|| copy("Cancel", "取消").into()).disabled(move || ui.busy.get()).on_press(move || if cancel_proposal{nav::pop()}else{ui.cancel()}))
-            .into_element()
+            })
+    }
+
+    fn review_footer(
+        ui: ReviewUi,
+        proposal: Option<assistant::ExtensionProposalTarget>,
+    ) -> impl IntoElement {
+        dynamic(move || {
+            if let Some(review) = ui.prepared.get() {
+                return task_footer(
+                    view()
+                        .gap_2()
+                        .child(error_line(ui.error))
+                        .child(install_action(review, ui, proposal.clone())),
+                )
+                .into_element();
+            }
+            if let Some(plan) = ui.plan.get() {
+                let name = plan.entries[plan.next].name.clone();
+                return task_footer(
+                    view().gap_2().child(error_line(ui.error)).child(
+                        Btn::primary()
+                            .label(move || format!("{} {name}", copy("Review", "审查")).into())
+                            .busy(move || ui.busy.get())
+                            .on_press(move || ui.review_next()),
+                    ),
+                )
+                .into_element();
+            }
+            view().into_element()
+        })
     }
 
     fn detail_body(
@@ -2347,6 +2441,7 @@ mod enabled {
             Err(error) => ui.error.set(Some(error.clone())),
         }
         let target = target.ok();
+        let is_proposal = target.is_some();
         page(
             move || {
                 ui.title()
@@ -2360,10 +2455,13 @@ mod enabled {
             },
             view()
                 .gap_3()
-                .child(error_line(ui.error))
+                .child(when(
+                    move || ui.prepared.get().is_none() && ui.plan.get().is_none(),
+                    move || error_line(ui.error),
+                ))
                 .child(dynamic(move || {
                     if let Some(review) = ui.prepared.get() {
-                        install_review(review, ui, target.clone())
+                        install_review(review, ui, is_proposal)
                     } else if ui.busy.get() {
                         text(copy("Checking extension…", "正在检查扩展…"))
                             .typo(Type::Body)
@@ -2373,6 +2471,7 @@ mod enabled {
                         view().into_element()
                     }
                 })),
+            review_footer(ui, target),
         )
     }
     pub fn content_page(id: String, slot: Option<nsh_core::element::Slot>) -> NavPage {
@@ -2604,13 +2703,16 @@ mod enabled {
             move || ui.back(),
             view()
                 .gap_3()
-                .child(error_line(ui.error))
+                .child(when(
+                    move || ui.prepared.get().is_none() && ui.plan.get().is_none(),
+                    move || error_line(ui.error),
+                ))
                 .child(dynamic(move || {
                     if let Some(p) = ui.prepared.get() {
-                        return install_review(p, ui, None);
+                        return install_review(p, ui, false);
                     }
                     if let Some(plan) = ui.plan.get() {
-                        return store_plan_body(plan, ui);
+                        return store_plan_body(plan);
                     }
                     extensions::get(&id)
                         .map(|e| detail_body(e, ui, export_status))
@@ -2624,6 +2726,7 @@ mod enabled {
                             .into_element()
                         })
                 })),
+            review_footer(ui, None),
         )
     }
 }

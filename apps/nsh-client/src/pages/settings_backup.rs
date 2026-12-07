@@ -10,7 +10,7 @@ use nsh_core::{
 };
 
 use super::{
-    parts::{status_bar, top_bar},
+    parts::{guarded_back, status_bar, task_footer, top_bar},
     settings::entry_list_row,
     settings_backup_file::file_group,
     settings_restore::RestoreFlow,
@@ -124,27 +124,29 @@ pub(super) struct Note {
 /// its restore list. The passphrase comes first because every way of
 /// backing up uses it.
 pub fn backup_page() -> NavPage {
-    let (status, encryption, file, folder, actions, restore) = form();
+    let (status, encryption, file, folder, actions, restore, back, footer) = form();
     nav_page()
         .title(|| SharedString::from(s().backup))
         .header_visible(false)
         .status_bar(status_bar)
+        .pop_on_back(false)
+        .on_back_press(back)
         .child(
             crate::ui::surface::viewport()
-                .child(top_bar(|| s().backup.into(), nav::pop, None))
+                .child(top_bar(|| s().backup.into(), back, None))
                 .child(
                     scroll()
                         .flex_1()
+                        .min_h(px(0.0))
                         .keyboard_dismiss_mode(KeyboardDismissMode::OnDrag)
                         .child(
                             view()
                                 .px(px(space::GUTTER))
                                 .pt_2()
-                                .pb(move || px(safe_area().bottom.0 + 32.0))
+                                .pb_safe_area_plus(px(12.0))
                                 .gap_3()
                                 .child(status)
-                                .child(group_label(|| s().backup_group_encryption))
-                                .child(encryption)
+                                .child(view().gap_2().child(group_label(|| s().backup_group_encryption)).child(encryption))
                                 .child(
                                     view()
                                         .px_1()
@@ -170,17 +172,12 @@ pub fn backup_page() -> NavPage {
                                             .text_color(color::FAINT),
                                         ),
                                 )
-                                .child(view().h_3())
-                                .child(group_label(|| s().backup_group_file()))
-                                .child(file)
-                                .child(view().h_3())
-                                .child(group_label(|| s().backup_group_folder))
-                                .child(folder)
-                                .child(view().h_3())
-                                .child(group_label(|| s().backup_group_restore))
-                                .child(actions),
+                                .child(view().gap_2().child(group_label(|| s().backup_group_file())).child(file))
+                                .child(view().gap_2().child(group_label(|| s().backup_group_folder)).child(folder))
+                                .child(view().gap_2().child(group_label(|| s().backup_group_restore)).child(actions)),
                         ),
                 )
+                .child(footer)
                 .child(restore),
         )
 }
@@ -230,6 +227,8 @@ fn form() -> (
     impl IntoElement,
     impl IntoElement,
     impl IntoElement,
+    impl Fn() + Copy,
+    impl IntoElement,
 ) {
     let kept = untracked(backup::folder);
     let url = signal(kept.url.clone());
@@ -248,18 +247,34 @@ fn form() -> (
             let _ = backup::backup_now(true).await;
         });
     };
+    let typed_folder = move || Folder {
+        url: url.get().trim().to_owned(),
+        username: username.get().trim().to_owned(),
+        password: password.get(),
+    };
+    let folder_dirty = move || typed_folder() != backup::folder();
+    let phrase_dirty =
+        move || passphrase.with(|p| !p.is_empty()) || repeated.with(|p| !p.is_empty());
+    let dirty = move || folder_dirty() || phrase_dirty();
+    let exit = guarded_back(dirty, || false, nav::pop);
+    let back = move || {
+        if restore.is_open() {
+            restore.close();
+        } else {
+            exit();
+        }
+    };
     let save_folder = move || {
-        let folder = Folder {
-            url: url.get_untracked().trim().to_owned(),
-            username: username.get_untracked().trim().to_owned(),
-            password: password.get_untracked(),
-        };
+        let folder = untracked(typed_folder);
         if !folder.is_complete() || !untracked(backup::has_passphrase) {
             say(s().backup_not_configured.to_owned(), false);
             return;
         }
         match backup::configure(folder) {
-            Ok(()) => back_up(),
+            Ok(()) => {
+                dismiss_keyboard();
+                back_up();
+            }
             Err(failure) => say(failure_copy(failure), false),
         }
     };
@@ -348,7 +363,7 @@ fn form() -> (
                 )
         }))
         .child(when(
-            move || message.with(Option::is_some),
+            move || !dirty() && message.with(Option::is_some),
             move || {
                 text(move || message.get().map(|note| note.text).unwrap_or_default())
                     .typo(Type::Subhead)
@@ -360,15 +375,16 @@ fn form() -> (
         ));
 
     let show_password = signal(false);
-    let folder = card().p(px(space::CARD)).gap_4()
+    let folder = card().p(px(space::CARD)).gap_3()
         .child(field(|| s().webdav_url, text_input(url)
+            .label(|| s().webdav_url)
             .placeholder(|| "https://dav.jianguoyun.com/dav/NaviWealth".to_owned())
             .keyboard_type(KeyboardType::Url).auto_capitalize(AutoCapitalize::None).auto_correct(false)))
-        .child(field(|| s().webdav_user, text_input(username).auto_capitalize(AutoCapitalize::None).auto_correct(false)))
+        .child(field(|| s().webdav_user, text_input(username).label(|| s().webdav_user).auto_capitalize(AutoCapitalize::None).auto_correct(false)))
         .child(secure_field(|| s().webdav_password, password, show_password, String::new, || false))
         .child(text(|| s().backup_note).typo(Type::Caption).text_color(color::MUTED))
-        .child(Btn::primary().label(|| s().backup_save.into())
-            .busy(|| backup::status() == Status::Running).on_press(save_folder))
+        .child(note(move || (!typed_folder().is_complete() || !backup::has_passphrase())
+            .then(|| s().backup_not_configured.into()), || false))
         .child(when(backup::has_folder, move || {
             Btn::new(crate::ui::Variant::Danger)
                 .size(Size::Small)
@@ -401,8 +417,54 @@ fn form() -> (
         .child(note(move || mismatch().then(|| copy("The passphrases do not match.", "两次输入的口令不一致。").into()), || true))
         .child(text(|| copy("Changing the passphrase affects future backups only. Older backups still need their original passphrase.",
             "更改口令仅影响之后的备份。旧备份仍需使用当时的口令。")).typo(Type::Caption).text_color(color::MUTED))
-        .child(Btn::primary().label(|| copy("Save passphrase", "保存口令").into())
-            .disabled(move || passphrase.with(|p|p.chars().count()<MIN_PASSPHRASE) || repeated.with(String::is_empty) || mismatch() || backup::status() == Status::Running).on_press(save_key));
+        ;
+    let footer = when(dirty, move || {
+        task_footer(
+            view()
+                .gap_2()
+                .child(when(
+                    move || message.with(Option::is_some),
+                    move || {
+                        text(move || message.get().map(|note| note.text).unwrap_or_default())
+                            .typo(Type::Subhead)
+                            .text_color(move || {
+                                if message.get().is_some_and(|note| note.ok) {
+                                    color::POSITIVE
+                                } else {
+                                    color::DANGER
+                                }
+                            })
+                    },
+                ))
+                .child(when(phrase_dirty, move || {
+                    Btn::primary()
+                        .label(|| copy("Save passphrase", "保存口令").into())
+                        .disabled(move || {
+                            passphrase.with(|p| p.chars().count() < MIN_PASSPHRASE)
+                                || repeated.with(String::is_empty)
+                                || mismatch()
+                                || backup::status() == Status::Running
+                        })
+                        .on_press(save_key)
+                }))
+                .child(when(folder_dirty, move || {
+                    dynamic(move || {
+                        let button = if phrase_dirty() {
+                            Btn::tonal()
+                        } else {
+                            Btn::primary()
+                        };
+                        button
+                            .label(|| s().backup_save.into())
+                            .busy(|| backup::status() == Status::Running)
+                            .disabled(move || {
+                                !typed_folder().is_complete() || !backup::has_passphrase()
+                            })
+                            .on_press(save_folder)
+                    })
+                })),
+        )
+    });
     let file = file_group(restore);
     let actions = card()
         .p(px(space::CARD))
@@ -421,7 +483,16 @@ fn form() -> (
                 .map(|names| untracked(|| restore_list(names, restore)))
                 .unwrap_or_else(|| view().into_element())
         }));
-    (status, encryption, file, folder, actions, restore.sheet())
+    (
+        status,
+        encryption,
+        file,
+        folder,
+        actions,
+        restore.sheet(),
+        back,
+        footer,
+    )
 }
 
 fn status_line() -> String {

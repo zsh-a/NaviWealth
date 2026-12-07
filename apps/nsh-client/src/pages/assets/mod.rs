@@ -12,7 +12,7 @@ use crate::{
     data::{clock, finance},
     domain::meal::Day,
     i18n::s,
-    nav::{self, Route},
+    nav::Route,
     ui::{Btn, Type, Typo, color},
 };
 use navi_finance::{
@@ -20,68 +20,7 @@ use navi_finance::{
     assets,
     journal::{self, Transaction},
 };
-use nsh_base::nav_page;
-use nsh_core::{element::NavPage, prelude::*};
-
-/// Shared Instrument headline money figure: quiet currency & decimals on one
-/// baseline with a light Display integer, exposed as one accessible value.
-pub(crate) fn money_hero_wide(
-    value: i128,
-    currency: navi_finance::currency::Currency,
-) -> impl IntoElement {
-    let written = crate::ui::currency::grouped_wide(value);
-    let (whole, fraction) = written.split_once('.').expect("money decimals");
-    let prefix = if currency == navi_finance::currency::Currency::CNY {
-        "¥".to_owned()
-    } else {
-        format!("{} ", currency.code())
-    };
-    let whole_str = whole.trim_start_matches('-').to_owned();
-    let long_whole = whole_str.len() >= 10;
-    view()
-        .flex_row()
-        .items_baseline()
-        .min_w(px(0.0))
-        .accessible(true)
-        .label(move || crate::ui::currency::format_wide(value, currency))
-        .child((value < 0).then(|| {
-            text("−")
-                .typo(Type::Figure)
-                .font_weight(FontWeight::LIGHT)
-                .text_color(color::BODY)
-                .mr(px(2.0))
-        }))
-        .child(
-            text(prefix)
-                .typo(Type::Figure)
-                .font_weight(FontWeight::LIGHT)
-                .text_color(color::MUTED)
-                .mr(px(2.0)),
-        )
-        .child(
-            text(whole_str)
-                .typo(Type::Display)
-                .min_w(px(0.0))
-                .flex_shrink(1.0_f32)
-                .number_of_lines(1)
-                .shrink_to_fit(0.45)
-                .tabular_nums()
-                .text_color(color::INK),
-        )
-        .child(
-            text(format!(".{fraction}"))
-                .typo(if long_whole {
-                    Type::Subhead
-                } else {
-                    Type::Figure
-                })
-                .font_weight(FontWeight::LIGHT)
-                .flex_shrink_0()
-                .number_of_lines(1)
-                .tabular_nums()
-                .text_color(color::MUTED),
-        )
-}
+use nsh_core::prelude::*;
 
 pub(super) fn amount_in(
     value: i64,
@@ -102,13 +41,16 @@ pub(super) fn amount_in(
 /// editor owns all forms, previews, writes and dismissal; the feature page
 /// remains below it and receives the exact committed account identity on Back.
 #[cfg(feature = "extensions")]
-pub(crate) fn account_task_page(id: &str, task: crate::nav::AccountTask) -> NavPage {
+pub(crate) fn account_task(
+    id: &str,
+    task: crate::nav::AccountTask,
+    closed: impl Fn(&str) + Copy + 'static,
+) -> AnyElement {
     use crate::nav::AccountTask;
-    let old = id.to_owned();
     let own = signal(Account::parse(id).expect("validated account task"));
     let open = signal(true);
-    let finish = move || nav::finish_account_task(&old, own.get_untracked().as_str());
-    let editor = match task {
+    let finish = move || closed(own.get_untracked().as_str());
+    match task {
         AccountTask::EditAccount => {
             editor::account_editor_after_close(open, own, finish).into_element()
         }
@@ -124,12 +66,7 @@ pub(crate) fn account_task_page(id: &str, task: crate::nav::AccountTask) -> NavP
             let opening = signal(task == AccountTask::BackfillOpening || initial_opening);
             editor::balance_editor_after_close(open, own, opening, finish).into_element()
         }
-    };
-    nav_page()
-        .title(move || own.with(|account| account.name().to_owned()))
-        .header_visible(false)
-        .status_bar(super::parts::status_bar)
-        .child(crate::ui::surface::viewport().child(editor))
+    }
 }
 
 pub(super) fn balance_title(t: &Transaction) -> Option<&'static str> {
@@ -162,31 +99,14 @@ pub(super) fn balance_entry(t: Transaction, open: Signal<Option<String>>) -> Any
     let asking = signal(false);
     let removed = t.clone();
     let own = t.own_postings().next().map(|p| p.account.clone());
-    let header = view()
-        .flex_row()
-        .items_center()
-        .child(
-            text(balance_title(&t).unwrap_or(s().transactions))
-                .typo(Type::Title)
-                .text_color(color::INK)
-                .flex_1()
-                .min_w(px(0.0)),
-        )
-        .child(
-            Btn::ghost()
-                .label(|| s().undo.into())
-                .disabled(move || asking.get())
-                .on_press(move || {
-                    super::finance::confirm_delete(removed.clone(), open, error, asking)
-                })
-                .accessibility_label(|| Some(s().revoke_balance.into())),
-        )
-        .child(
-            Btn::ghost()
-                .label(|| s().close.into())
-                .disabled(move || asking.get())
-                .on_press(move || open.set(None)),
-        );
+    let kind = balance_title(&t).unwrap_or(s().transactions);
+    let close = move || {
+        if !asking.get_untracked() {
+            open.set(None);
+        }
+    };
+    let header =
+        crate::ui::sheet::sheet_header(move || kind.into(), None, || s().close.into(), close);
     let body = view()
         .gap_4()
         .child(
@@ -212,7 +132,13 @@ pub(super) fn balance_entry(t: Transaction, open: Signal<Option<String>>) -> Any
             text(|| s().balance_readonly)
                 .typo(Type::Body)
                 .text_color(color::MUTED),
-        );
+        )
+        .child(crate::pages::detail_kit::delete_action(
+            || s().revoke_balance.into(),
+            move || asking.get(),
+            move || super::finance::confirm_delete(removed.clone(), open, error, asking),
+        ));
+    let record = stored(t.id.clone());
     let action = view()
         .gap_2()
         .child(crate::ui::field::note(
@@ -224,19 +150,20 @@ pub(super) fn balance_entry(t: Transaction, open: Signal<Option<String>>) -> Any
                 .label(|| s().view_account.into())
                 .disabled(move || asking.get())
                 .on_press(move || {
-                    open.set(None);
                     if let Some(a) = &own {
-                        nav::push(Route::Account(a.to_string()));
+                        crate::presentation::follow(
+                            crate::presentation::Detail::Transaction(record.get()),
+                            crate::presentation::Link::Page(Route::Account(a.to_string())),
+                            close,
+                        );
                     }
                 }),
         );
-    crate::ui::sheet::fitted_task_sheet(
+    crate::ui::sheet::track_record_scroll();
+    crate::ui::sheet::task_sheet(
         move || open.get().is_some(),
-        move || {
-            if !asking.get_untracked() {
-                open.set(None);
-            }
-        },
+        close,
+        || crate::ui::sheet::SheetMode::Detail,
         header,
         body,
         action,

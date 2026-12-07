@@ -9,7 +9,7 @@ use nsh_core::{
     prelude::*,
 };
 
-use super::parts::{status_bar, top_bar};
+use super::parts::{guarded_back, status_bar, task_footer, top_bar};
 use crate::{
     data::{settings, vision},
     domain::{
@@ -65,6 +65,24 @@ pub fn model_page() -> NavPage {
         }
     };
     let changed = move || settings::current().account.as_ref() != Some(&normalized());
+    let initial = stored(untracked(normalized));
+    let dirty = move || {
+        let value = normalized();
+        settings::current().account.as_ref().map_or_else(
+            || initial.with(|initial| initial != &value),
+            |saved| saved != &value,
+        )
+    };
+    let back = guarded_back(
+        dirty,
+        || false,
+        move || {
+            if let Some(task) = running.replace(None) {
+                task.cancel();
+            }
+            nav::pop();
+        },
+    );
     // A typed change invalidates an earlier test result.
     effect(move || {
         draft();
@@ -244,62 +262,72 @@ pub fn model_page() -> NavPage {
     );
     let form = card()
         .p(px(space::CARD))
-        .gap_4()
+        .gap_3()
         .child(protocol)
         .child(url)
         .child(model_field)
         .child(key)
         .child(test_row(test, run_test))
         .child(
-            view()
-                .gap_1()
-                .child(
-                    Btn::primary()
-                        .label(|| crate::i18n::catalog::copy("Save", "保存").into())
-                        .disabled(move || !changed() || !draft().is_ready())
-                        .on_press(move || {
-                            tested.set(true);
-                            let account = untracked(normalized);
-                            if account.is_ready() {
-                                match settings::save_account(account) {
-                                    Ok(()) => {
-                                        save_error.set(None);
-                                        crate::ui::toast::show_toast(
-                                            crate::i18n::catalog::copy("Model account saved", "模型账户已保存"), None
-                                        );
-                                    }
-                                    Err(problem) => save_error.set(Some(problem)),
-                                }
-                            }
-                        }),
-                )
-                .child(note(
-                    move || {
-                        changed().then(|| {
-                            if settings::ready_account().is_some() {
-                                crate::i18n::catalog::copy(
-                                    "Not saved yet: the app keeps using the saved account until you press Save.",
-                                    "尚未保存：按下保存之前，应用仍使用已保存的账户。",
-                                )
-                            } else {
-                                crate::i18n::catalog::copy(
-                                    "Save a valid account to use AI features.",
-                                    "保存有效账户后即可使用 AI 功能。",
-                                )
-                            }.into()
-                        })
-                    },
-                    || false,
-                )),
-        )
-        .child(
             text(|| s().key_note)
                 .typo(Type::Caption)
                 .text_color(color::MUTED),
-        )
-        .child(when(move || save_error.get().is_some(), move || {
-            text(move || save_error.get().unwrap_or_default()).typo(Type::Subhead).text_color(color::DANGER)
-        }));
+        );
+    let footer = task_footer(
+        view()
+            .gap_2()
+            .child(note(
+                move || {
+                    changed().then(|| {
+                        if settings::ready_account().is_some() {
+                            crate::i18n::catalog::copy(
+                                "Not saved yet: the app keeps using the saved account until you press Save.",
+                                "尚未保存：按下保存之前，应用仍使用已保存的账户。",
+                            )
+                        } else {
+                            crate::i18n::catalog::copy(
+                                "Save a valid account to use AI features.",
+                                "保存有效账户后即可使用 AI 功能。",
+                            )
+                        }.into()
+                    })
+                },
+                || false,
+            ))
+            .child(when(
+                move || save_error.get().is_some(),
+                move || {
+                    text(move || save_error.get().unwrap_or_default())
+                        .typo(Type::Subhead)
+                        .text_color(color::DANGER)
+                },
+            ))
+            .child(
+                Btn::primary()
+                    .label(|| crate::i18n::catalog::copy("Save", "保存").into())
+                    .disabled(move || !changed() || !draft().is_ready())
+                    .on_press(move || {
+                        tested.set(true);
+                        let account = untracked(normalized);
+                        if account.is_ready() {
+                            match settings::save_account(account) {
+                                Ok(()) => {
+                                    dismiss_keyboard();
+                                    save_error.set(None);
+                                    crate::ui::toast::show_toast(
+                                        crate::i18n::catalog::copy(
+                                            "Model account saved",
+                                            "模型账户已保存",
+                                        ),
+                                        None,
+                                    );
+                                }
+                                Err(problem) => save_error.set(Some(problem)),
+                            }
+                        }
+                    }),
+            ),
+    );
     let remove = when(
         || settings::current().account.is_some(),
         move || {
@@ -372,18 +400,21 @@ pub fn model_page() -> NavPage {
         .title(|| SharedString::from(s().vision_model))
         .header_visible(false)
         .status_bar(status_bar)
+        .pop_on_back(false)
+        .on_back_press(back)
         .child(
             crate::ui::surface::viewport()
-                .child(top_bar(|| s().vision_model.into(), nav::pop, None))
+                .child(top_bar(|| s().vision_model.into(), back, None))
                 .child(
                     scroll()
                         .flex_1()
+                        .min_h(px(0.0))
                         .keyboard_dismiss_mode(KeyboardDismissMode::OnDrag)
                         .child(
                             view()
                                 .px(px(space::GUTTER))
                                 .pt_2()
-                                .pb(move || px(safe_area().bottom.0 + 32.0))
+                                .pb_3()
                                 .gap_3()
                                 .child(hero)
                                 .child(form)
@@ -393,7 +424,8 @@ pub fn model_page() -> NavPage {
                                 }))
                                 .child(remove),
                         ),
-                ),
+                )
+                .child(footer),
         )
 }
 

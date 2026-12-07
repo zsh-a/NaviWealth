@@ -178,7 +178,7 @@ fn assets_explains_the_inspected_close_from_the_first_plotted_close() -> Result<
     app.wait_for("text:/^Correction · /")?;
     app.press_ready("查看 Correction")?;
     app.wait_for("text:Balance adjustment")?;
-    app.press_ready("text:Close")?;
+    app.press_ready("task-sheet >> label:Close")?;
     app.wait_for_gone("task-sheet", GONE)?;
     app.wait_for("text:/^Correction · /")?;
     action(&mut app, "breakdown-back")?;
@@ -334,7 +334,7 @@ fn account_history_keeps_matched_checks_and_original_adjustments_after_backfills
     action(&mut app, "account-check-correction-0")?;
     app.wait_for("text:Balance adjustment")?;
     app.wait_for("label:Revoke balance entry")?;
-    app.press_ready("text:Close")?;
+    app.press_ready("task-sheet >> label:Close")?;
     app.wait_for_gone("task-sheet", GONE)?;
     app.wait_for("text:/.*核对时相符/")?;
     Ok(())

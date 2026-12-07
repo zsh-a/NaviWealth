@@ -1,13 +1,13 @@
 //! Offline listing search for linking the quotes of an existing holding.
 use crate::{
     data::catalog,
-    i18n::{catalog as copy, s},
+    i18n::catalog as copy,
     pages::rows::PRESS_BLEED,
     ui::{
         Btn, Icon, Type, Typo, color,
         field::text_input,
         icon, radius,
-        sheet::{initial_focus, retained_after_close, task_sheet},
+        sheet::{SheetMode, initial_focus, retained_after_close, task_sheet},
         surface::{HAIRLINE, hairline, row_button},
     },
 };
@@ -216,10 +216,6 @@ impl Search {
             ))
     }
 }
-pub fn selector(open: Signal<bool>, choose: impl Fn(Entry) + Copy + 'static) -> impl IntoElement {
-    selector_after_close(open, choose, || {})
-}
-
 pub(crate) fn selector_after_close(
     open: Signal<bool>,
     choose: impl Fn(Entry) + Copy + 'static,
@@ -236,20 +232,14 @@ pub(crate) fn selector_after_close(
             task_sheet(
                 move || open.get(),
                 close,
+                || SheetMode::Editor,
                 view()
                     .gap_3()
-                    .child(
-                        view()
-                            .flex_row()
-                            .items_center()
-                            .child(
-                                text(copy::title)
-                                    .typo(Type::Title)
-                                    .text_color(color::INK)
-                                    .flex_1(),
-                            )
-                            .child(Btn::ghost().label(|| s().cancel.into()).on_press(close)),
-                    )
+                    .child(crate::ui::sheet::step_header(
+                        || copy::title().into(),
+                        || false,
+                        close,
+                    ))
                     .child(search.input()),
                 search.results(move |entry| {
                     choose(entry);

@@ -1,5 +1,13 @@
 use super::*;
-use crate::i18n::catalog::copy;
+use crate::{
+    domain::meal::Day,
+    i18n::catalog::copy,
+    ui::{
+        Btn, Icon,
+        field::note,
+        sheet::{SheetMode, sheet_header, task_sheet},
+    },
+};
 use std::rc::Rc;
 
 fn offer_trade_undo(removed: holdings::Trade, retry: bool) {
@@ -47,91 +55,99 @@ pub(in crate::pages) fn trade_receipt(
         open.set(false);
         close();
     };
-    let header = view()
-        .flex_row()
-        .items_center()
-        .child(
-            text(format!("{} · {}", kind_label(t.kind), sec.name))
-                .typo(Type::Title)
-                .text_color(color::INK)
-                .flex_1(),
-        )
-        .child(Btn::ghost().label(|| s().close.into()).on_press(close));
-    let body = view()
-        .gap_3()
-        .child(
-            text(s().long_date(Day(t.at.date())))
-                .typo(Type::Body)
-                .text_color(color::MUTED),
-        )
-        .child(if t.kind == Kind::Dividend {
-            pair(
-                s().dividend_amount,
-                crate::ui::currency::format(t.amount, sec.currency()),
-            )
-            .into_element()
-        } else {
-            view()
-                .gap_3()
-                .child(pair(s().quantity, holdings::format_units(t.quantity)))
-                .child(pair(
-                    s().trade_price,
-                    crate::ui::currency::unit_price(t.price, sec.currency()),
-                ))
-                .into_element()
-        })
-        .child(pair(
-            s().fee,
-            crate::ui::currency::format(t.fee, sec.currency()),
-        ))
-        .child(
-            t.cash
-                .as_ref()
-                .map(|a| pair(s().cash_account, a.name().to_owned())),
-        );
+    let kind = t.kind;
+    let header = sheet_header(
+        move || kind_label(kind).into(),
+        None,
+        || s().close.into(),
+        close,
+    );
+    let mut rows = Vec::new();
+    if t.kind == Kind::Dividend {
+        rows.push((
+            s().dividend_amount.into(),
+            crate::ui::currency::format(t.amount, sec.currency()),
+        ));
+    } else {
+        rows.push((s().quantity.into(), holdings::format_units(t.quantity)));
+        rows.push((
+            s().trade_price.into(),
+            crate::ui::currency::unit_price(t.price, sec.currency()),
+        ));
+    }
+    rows.push((
+        s().fee.into(),
+        crate::ui::currency::format(t.fee, sec.currency()),
+    ));
+    if let Some(cash) = &t.cash {
+        rows.push((s().cash_account.into(), cash.name().to_owned()));
+    }
     let for_edit = t.clone();
     let for_delete = t.clone();
+    let asking = signal(false);
+    let body = view()
+        .gap_3()
+        .child(crate::pages::detail_kit::identity(
+            Icon::Chart,
+            sec.name.clone(),
+            s().long_date(Day(t.at.date())),
+        ))
+        .child(crate::pages::detail_kit::facts(
+            copy("Details", "详情"),
+            rows,
+        ))
+        .child(crate::pages::detail_kit::delete_action(
+            || s().remove_trade.into(),
+            move || asking.get(),
+            move || {
+                if asking.get_untracked() {
+                    return;
+                }
+                asking.set(true);
+                let removed = for_delete.clone();
+                spawn(async move {
+                    if crate::ui::confirm::destructive(
+                        s().holding_delete_title,
+                        s().holding_delete_body,
+                        s().cancel,
+                        s().remove_trade,
+                    )
+                    .await
+                    {
+                        match finance::remove_trade(&removed.id) {
+                            Ok(()) => {
+                                close();
+                                offer_trade_undo(removed, false);
+                            }
+                            Err(e) => {
+                                log::error!("holdings: delete failed: {e}");
+                                error.set(Some(failure(&e).into()));
+                            }
+                        }
+                    }
+                    asking.try_set(false);
+                });
+            },
+        ));
     let action = view()
         .gap_2()
         .child(note(move || error.get().map(Into::into), || true))
         .child(
             Btn::secondary()
                 .label(|| copy("Edit trade", "编辑交易").into())
+                .disabled(move || asking.get())
                 .on_press(move || {
                     open.set(false);
                     edit(for_edit.clone());
                 }),
-        )
-        .child(
-            Btn::new(Variant::Danger)
-                .label(|| s().remove_trade.into())
-                .on_press(move || {
-                    let removed = for_delete.clone();
-                    let answer = alert_dialog()
-                        .title(s().holding_delete_title)
-                        .description(s().holding_delete_body)
-                        .cancel("keep", s().cancel)
-                        .destructive("delete", s().remove_trade)
-                        .show();
-                    spawn(async move {
-                        if answer
-                            .await
-                            .is_ok_and(|r| r.action.as_deref() == Some("delete"))
-                        {
-                            match finance::remove_trade(&removed.id) {
-                                Ok(()) => {
-                                    close();
-                                    offer_trade_undo(removed, false);
-                                }
-                                Err(e) => {
-                                    log::error!("holdings: delete failed: {e}");
-                                    error.set(Some(failure(&e).into()));
-                                }
-                            }
-                        }
-                    });
-                }),
         );
-    crate::ui::sheet::fitted_task_sheet(move || open.get(), close, header, body, action)
-        .into_element()
+    task_sheet(
+        move || open.get(),
+        close,
+        || SheetMode::Detail,
+        header,
+        body,
+        action,
+    )
+    .into_element()
 }

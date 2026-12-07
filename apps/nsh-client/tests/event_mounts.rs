@@ -62,7 +62,7 @@ fn general_events_quick_log_joins_today_records_and_review() -> Result<(), Strin
     // step returns. Observe the actual dialog before answering it.
     app.answer_dialogs_myself();
     let dialogs = app.screen().dialogs().len();
-    app.press_ready("task-sheet >> text:Delete record")?;
+    app.press_sheet_action("text:Delete record")?;
     app.wait_until("native record deletion confirmation", GONE, |screen| {
         screen.dialogs().len() > dialogs
     })?;
@@ -113,7 +113,7 @@ fn general_events_quick_log_joins_today_records_and_review() -> Result<(), Strin
     event_records(&mut app)?;
     app.wait_for("text:咖啡")?;
     action(&mut app, "open-calendar")?;
-    action(&mut app, "calendar-focus")?;
+    app.press_ready("task-actions >> text:/^Choose /")?;
     app.wait_for("id:extension-action-all-days")?;
     app.wait_for("text:咖啡")?;
     drop(app);

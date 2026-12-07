@@ -133,9 +133,9 @@ fn historical_valuation_family_preserves_review_period_and_owner_editor() -> Res
     app.wait_for("id:date-2026-11-28")?;
     assert!(!app.screen().enabled("id:date-2026-11-28")?);
     assert!(app.screen().enabled("id:date-2026-11-29")?);
-    app.press_ready("Cancel")?;
+    app.press_ready("task-header >> label:Back")?;
     app.wait_for("label:Exchange rate")?;
-    app.press_ready("Close")?;
+    app.press_ready("task-header >> label:Cancel")?;
     app.wait_for_gone("task-sheet", GONE)?;
     app.wait_for("text:缺少汇率 · 2026-11-29 — 2026-12-02")?;
     assert!(

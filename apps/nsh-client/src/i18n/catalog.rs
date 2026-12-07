@@ -30,9 +30,6 @@ pub fn unsupported() -> &'static str {
         "暂不支持此币种或证券类型",
     )
 }
-pub fn bind() -> &'static str {
-    copy("Link a listed security", "关联证券代码")
-}
 pub fn confirm() -> &'static str {
     copy("Confirm link", "确认关联")
 }
@@ -42,16 +39,6 @@ pub fn body() -> &'static str {
         "请核对市场与代码。关联仅用于行情；持仓名称、交易和成本记录保留原样。",
     )
 }
-pub fn market_price() -> &'static str {
-    copy("Tencent price", "腾讯行情")
-}
-pub fn previous_close() -> &'static str {
-    copy("Previous close", "前收盘价")
-}
-pub fn stale() -> &'static str {
-    copy("Earlier quote", "历史行情")
-}
-
 pub fn bind_failed() -> &'static str {
     copy(
         "Could not link this security. Try again.",

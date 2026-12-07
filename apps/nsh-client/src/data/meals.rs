@@ -103,6 +103,18 @@ pub fn summary(day: Day) -> DaySummary {
     meals().with(|meals| summarize(meals.0.as_ref(), day))
 }
 
+/// Civil record marks only; no foods or nutrient totals are needed by the picker.
+pub(crate) fn record_days(from: Day, to: Day) -> impl Iterator<Item = Day> {
+    meals()
+        .with(|m| {
+            m.0.iter()
+                .map(|meal| meal.day)
+                .filter(|&day| (from..=to).contains(&day))
+                .collect::<std::collections::BTreeSet<_>>()
+        })
+        .into_iter()
+}
+
 /// Only days with kept meals, summarized without cloning food or photo
 /// records. The shared domain calculation still owns nutrient totals.
 #[cfg(feature = "extensions")]

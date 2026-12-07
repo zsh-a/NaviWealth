@@ -154,8 +154,13 @@ declared read window retain a narrow native exact-day inspector. No failed
 provider relaxes a grant or bypasses the native confirmation boundary.
 
 Within an extension, API 3 supports declared page routes with typed parameters
-and a bounded native stack for workflows or drill-downs. Declared sheet routes
-remain a target.
+and a bounded native stack for workflows or drill-downs. Native tasks are
+presented independently of the stack by `apps/nsh-client/src/presentation.rs`:
+verified owner commands open account, holding, FX, goal and budget tasks over
+the invoking page without mounting a duplicate feature or a blank route. The
+body and footer follow a shared semantic sheet mode; the native close event
+releases the overlay lease. Arbitrary extension-declared sheet routes remain
+a target.
 Navigation is an owner-initiated host effect and the shell validates the target
 and owns the back stack, safe areas and lifecycle. This does not introduce a
 second tab bar, nested navigation system or arbitrary native route access.
@@ -278,17 +283,19 @@ package provenance. Record rows open the native detail sheet directly.
 Supported actions can open the editor, guarded delete confirmation or draft
 review. A conversation-owned draft also exposes guarded discard when it is
 not being analyzed; confirmation targets the exact draft, with atomic receipt
-and Undo. Further migration of other domain detail presentations and
-navigation remains work.
+and Undo. Related native receipt links retain their origin and return position; the
+trade receipt uses the selected Holding detail provider.
 
 The Records day-index grant extends the existing record contract, not a
 second timeline database. Confirmed timeline pages carry complete native
-daily summaries and nearest matching dates; the same index powers a
-bounded monthly calendar including empty days. Body can retain both Garmin
+daily summaries and nearest matching dates. The native `choose-day`
+utility presents a compact, grant-bounded date picker with local record
+marks, including selectable empty days; navigation changes only on
+confirmation. Body can retain both Garmin
 and weight rows on measured weight days. Draft metadata is independently
 paged and pinned on the main Records timeline regardless of its range and
-kind filters; focused days and the calendar show confirmed records only. The
-extension controls layout, calendar, date/range navigation, grouping and
+kind filters; focused days show confirmed records only. The
+extension controls layout, date/range navigation, grouping and
 filters; native record edit/delete/review and statement import remain
 ordinary confirmation workflows. `record-utility` opens the shared native
 entry points and exact supported Garmin sync without automatic network
@@ -543,7 +550,7 @@ not delivery order and does not authorize additional product features.
 | Feature area | Target extension responsibilities | Native authority and acceptance |
 |---|---|---|
 | Today | Daily layout, spend/intake overview, health/vitals, recent records, event/suggestion composition | Clock and daily facts, record detail/capture and device status; today only, missing observations and pending drafts stay explicit, all existing entry points remain usable |
-| Records | Timeline, date and kind filters/calendar, row/record-kind presentation, drill-down actions | Typed date-bounded record queries, draft and saved-record detail/write contracts; all confirmed kinds and pending drafts appear without duplicate records |
+| Records | Timeline, date and kind filters, row/record-kind presentation, drill-down actions | Typed date-bounded record queries, native date picker, draft and saved-record detail/write contracts; all confirmed kinds and pending drafts appear without duplicate records |
 | Assets | Net-worth overview/trends, accounts, holdings, allocation presentation, value and object detail pages, actions | Ledger and complete portfolio/FX/holding computations; preserve exact balances, missing rates, quote/cost basis, history and account/trade draft entry; native confirmation and object recovery remain available |
 | Review | Period selection and composed finance/health/event summaries, comparisons, charts, notes and AI reading | Complete-period calculations, fact provenance, selected interval, precise attribution; preserve all current sections, note and AI consent/retry behavior |
 | Finance workflows | Importer packages, mapping/enrichment suggestions, budget and domain proposal presentation | Exact row decoding, duplicate review, balanced postings and atomic import/confirmation/Undo; currently supported native readers remain usable until equivalent checked implementations exist |

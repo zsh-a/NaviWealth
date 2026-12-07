@@ -1092,6 +1092,26 @@ passed chart taps/scrubbing and vertical scrolling, Today light/dark appearance
 and end clearance, and default-provider navigation and management in both
 themes. Physical-device acceptance remains open.
 
+The 0.31.16 presentation refactor separates contextual native tasks from the
+feature navigation stack. Account, holding, exchange-rate, goal and budget
+editors open over their invoking feature. Compact, Detail and Editor share
+one sheet layout with fixed header/actions, actual keyboard overlap and
+native-close lifecycle. Related receipt links restore the exact originating
+record and reading position. Records uses the native calendar with scoped
+day marks and exact-day selection; the old extension calendar and duplicate
+native holding pages are removed. Native management uses the same step,
+confirmation and footer conventions.
+
+Regression tests cover contextual task dismissal, linked receipt return,
+calendar scope, empty-day selection, pending incoming records, keyboard
+geometry and the native management workflows. Populated light/dark GTK
+sessions exercised the calendar, goal, balance and price tasks, linked
+receipts and extension quick-log controls. The Android development host
+passed the default-provider navigation, date selection and management flow
+in both themes. The 0.31.16 debug APK upgraded Records to 2.0.7 on the
+existing emulator installation; all five core providers were running and
+the pending draft remained visible. Physical-device acceptance remains open.
+
 #### Remaining work and dependency gates
 
 1. **Physical-device runtime and release readiness.** Measure app size,

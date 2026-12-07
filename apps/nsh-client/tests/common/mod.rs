@@ -58,6 +58,7 @@ pub trait FlowActions {
     fn clear_ready(&mut self, selector: &str) -> Result<(), String>;
     fn open_extension_manager(&mut self) -> Result<(), String>;
     fn press_records_utility(&mut self, id: &str) -> Result<(), String>;
+    fn press_sheet_action(&mut self, selector: &str) -> Result<(), String>;
 }
 
 impl FlowActions for Headless {
@@ -96,6 +97,29 @@ impl FlowActions for Headless {
         self.wait_for("text:Connections")?;
         self.scroll("text:Connections", nsh_core::geometry::Points(500.0))?;
         self.press_ready("text:Extensions")
+    }
+
+    /// Scroll a low-frequency sheet action into its body viewport when it
+    /// is not already reachable; fixed actions must never move with it.
+    fn press_sheet_action(&mut self, selector: &str) -> Result<(), String> {
+        let body = "id:task-body-scroll";
+        let target = format!("{body} >> {selector}");
+        self.wait_until(&target, GONE, |screen| {
+            screen.layout(&target).is_ok_and(|n| n.is_some())
+        })?;
+        let screen = self.screen();
+        if let (Some(body), Some(control)) = (screen.layout(body)?, screen.layout(&target)?) {
+            let center = control.bounds.origin.y.0 + control.bounds.size.height.0 / 2.0;
+            let top = body.bounds.origin.y.0;
+            let bottom = top + body.bounds.size.height.0;
+            if center < top || center > bottom || control.clipped {
+                self.scroll(
+                    "id:task-body-scroll",
+                    nsh_core::geometry::Points(center - (top + bottom) / 2.0),
+                )?;
+            }
+        }
+        self.press_ready(&target)
     }
 
     /// Open Records' compact tools menu and use its actual visible action.

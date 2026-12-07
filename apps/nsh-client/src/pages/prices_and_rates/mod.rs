@@ -1,7 +1,7 @@
 //! Scoped native FX editor and host policy for the valuation provider.
 mod rates;
 #[cfg(feature = "extensions")]
-pub(crate) use rates::{backfill_start as rate_backfill_start, rate_task_page};
+pub(crate) use rates::{backfill_start as rate_backfill_start, rate_task};
 
 use crate::data::{
     clock::today,

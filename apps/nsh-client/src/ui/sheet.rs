@@ -21,9 +21,6 @@ struct TaskHost {
     open: Rc<dyn Fn() -> bool>,
 }
 
-#[derive(Clone)]
-struct KeyboardBudget(Rc<dyn Fn() -> bool>);
-
 /// Inside a task host, how a swipe or a backdrop press leaves the whole task
 /// from the current panel (after its own discard guard). Back still steps
 /// back. Cleared when the panel unmounts; outside a host it does nothing.
@@ -130,26 +127,16 @@ pub fn initial_focus() -> nsh_core::element::ElementRef {
     target
 }
 
-/// Reserve space in advance for text-first panels. Forms with a fixed receipt
-/// can use the space above the visible keyboard until entry actually starts.
-pub(crate) fn reserve_keyboard_when(reserve: impl Fn() -> bool + 'static) {
-    provide_context(KeyboardBudget(Rc::new(reserve)));
-}
-
-/// One native sheet for a menu and all of its task panels. Embedded task sheets
-/// contribute their layout and dismissal guard without making another overlay.
-/// A reading panel can use the full sheet. Switching to entry reserves the
-/// keyboard's space using the same native host, without stacked overlays.
-pub fn task_host_with_keyboard(
+/// One native sheet for a menu and all of its task panels. Embedded panels
+/// contribute their own layout and dismissal guard without another overlay.
+pub fn task_host(
     open: impl Fn() -> bool + Copy + 'static,
     close: impl Fn() + Copy + 'static,
-    editing: impl Fn() -> bool + Copy + 'static,
     content: impl Fn() -> AnyElement + 'static,
 ) -> impl IntoElement {
     retained(
         move || open().then_some(()),
         move |_| {
-            reserve_keyboard_when(editing);
             let host = TaskHost {
                 close: stored(None),
                 dismiss: stored(None),
@@ -212,140 +199,87 @@ pub fn bottom_sheet(
     )
 }
 
-/// A task sheet with a fixed header and actions; only its body scrolls.
-/// The available height excludes the keyboard, including on small phones.
+#[derive(Clone)]
+struct RecordScroll;
+
+/// Only linked saved-record receipts participate in the detail return trail.
+pub(crate) fn track_record_scroll() {
+    provide_context(RecordScroll);
+}
+
+/// The semantic sheet role determines size, not the calling feature or a
+/// guessed keyboard height. Both reading and compact tasks fit their content;
+/// editors keep a generous stable viewport until actual keyboard space changes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SheetMode {
+    Compact,
+    Detail,
+    Editor,
+}
+
 pub fn task_sheet(
     open: impl Fn() -> bool + 'static,
     close: impl Fn() + 'static,
+    mode: impl Fn() -> SheetMode + Copy + 'static,
     header: impl IntoElement,
     body: impl IntoElement,
     actions: impl IntoElement,
 ) -> impl IntoElement {
-    task_layout(open, close, header, body, actions, || Some(540.0), false)
-}
-
-/// Saved record details use the available screen, not an assumed keyboard.
-/// Only switching into the explicit edit panel reserves keyboard space.
-pub fn record_task_sheet(
-    open: impl Fn() -> bool + 'static,
-    close: impl Fn() + 'static,
-    editing: impl Fn() -> bool + Copy + 'static,
-    header: impl IntoElement,
-    body: impl IntoElement,
-    actions: impl IntoElement,
-) -> impl IntoElement {
-    provide_context(KeyboardBudget(Rc::new(editing)));
-    task_layout(
-        open,
-        close,
-        header,
-        body,
-        actions,
-        move || editing().then_some(540.0),
-        false,
-    )
-}
-
-/// Content-led capture: short drafts stay compact; long results scroll under
-/// the fixed header and action. The keyboard limits the same available space.
-pub fn fitted_task_sheet(
-    open: impl Fn() -> bool + 'static,
-    close: impl Fn() + 'static,
-    header: impl IntoElement,
-    body: impl IntoElement,
-    actions: impl IntoElement,
-) -> impl IntoElement {
-    task_layout(open, close, header, body, actions, || None, false)
-}
-
-/// Content-led, non-text task: no estimated keyboard allocation, with a
-/// fixed header/footer and a scrollable middle if the viewport is short.
-pub(crate) fn fitted_read_sheet(
-    open: impl Fn() -> bool + 'static,
-    close: impl Fn() + 'static,
-    header: impl IntoElement,
-    body: impl IntoElement,
-    actions: impl IntoElement,
-) -> impl IntoElement {
-    task_layout(open, close, header, body, actions, || None, true)
-}
-
-fn task_layout(
-    open: impl Fn() -> bool + 'static,
-    close: impl Fn() + 'static,
-    header: impl IntoElement,
-    body: impl IntoElement,
-    actions: impl IntoElement,
-    fill_height: impl Fn() -> Option<f32> + Copy + 'static,
-    read_only: bool,
-) -> impl IntoElement {
-    // One height calculation, shared with the outer shell. The grabber uses 20pt.
-    let planned = untracked(planned_keyboard);
-    let budget = height_budget(planned);
-    let height = move || {
-        if read_only {
-            (window().height.0 * 0.92 - keyboard_height().0).max(140.0)
-        } else {
-            budget()
-        }
+    let height = move || height_budget(mode());
+    let available = move || (height() - GRABBER_HEIGHT).max(0.0);
+    let fills = move || mode() == SheetMode::Editor;
+    let body_ref = element_ref();
+    let record = use_context::<RecordScroll>().is_some();
+    let restore = if record {
+        crate::presentation::take_record_scroll()
+    } else {
+        None
     };
-    let available = move || (height() - 20.0).max(100.0);
+    let restoring = signal(restore.is_some());
+    if let Some(offset) = restore {
+        let lifecycle = use_context::<Lifecycle>();
+        effect(move || {
+            if lifecycle.as_ref().is_none_or(|l| l.opened.get()) && restoring.get_untracked() {
+                spawn(async move {
+                    next_frame().await;
+                    body_ref.scroll_to(
+                        nsh_core::geometry::Point {
+                            x: px(0.0),
+                            y: px(offset),
+                        },
+                        false,
+                    );
+                    restoring.set(false);
+                });
+            }
+        });
+    }
     let layout = view()
         .max_h(move || px(available()))
-        .style_when(
-            move || fill_height().is_some(),
-            move |s| s.h(move || px(available().min(fill_height().unwrap_or_default()))),
-        )
+        .style_when(fills, move |s| s.h(move || px(available())))
         .child(
             view()
                 .test_id("task-header")
                 .flex_shrink(0.0)
                 .px(px(space::GUTTER))
-                .pt_2()
-                .pb(px(10.0))
+                .pt_1()
+                .pb(px(8.0))
                 .child(header),
         )
         .child(hairline(0.0))
         .child(
-            view()
-                .relative()
+            scroll()
+                .test_id("task-body-scroll")
+                .element_ref(&body_ref)
+                .on_scroll(move |event: &nsh_core::element::ScrollEvent| {
+                    if record && mode() == SheetMode::Detail && !restoring.get_untracked() {
+                        crate::presentation::record_scroll(event.offset.y.0);
+                    }
+                })
                 .flex_shrink(1.0)
-                .style_when(move || fill_height().is_some(), |s| s.flex_1())
+                .style_when(fills, |s| s.flex_1())
                 .min_h(px(0.0))
-                .child(
-                    scroll()
-                        .test_id("task-body-scroll")
-                        .flex_shrink(1.0)
-                        .style_when(move || fill_height().is_some(), |s| s.flex_1())
-                        .min_h(px(0.0))
-                        .child(view().px(px(space::GUTTER)).py(px(12.0)).child(body)),
-                )
-                .child(
-                    view()
-                        .absolute()
-                        .left_0()
-                        .right_0()
-                        .top_0()
-                        .h(px(10.0))
-                        .pointer_events(PointerEvents::None)
-                        .accessibility_elements_hidden(true)
-                        .bg_linear_to_b()
-                        .gradient_from(color::SURFACE)
-                        .gradient_to(color::SURFACE.opacity(0.0)),
-                )
-                .child(
-                    view()
-                        .absolute()
-                        .left_0()
-                        .right_0()
-                        .bottom_0()
-                        .h(px(10.0))
-                        .pointer_events(PointerEvents::None)
-                        .accessibility_elements_hidden(true)
-                        .bg_linear_to_t()
-                        .gradient_from(color::SURFACE)
-                        .gradient_to(color::SURFACE.opacity(0.0)),
-                ),
+                .child(view().px(px(space::GUTTER)).py(px(10.0)).child(body)),
         )
         .child(
             view()
@@ -353,57 +287,45 @@ fn task_layout(
                 .flex_shrink(0.0)
                 .px(px(space::GUTTER))
                 .pt_2()
-                .pb_safe_area_plus(px(12.0))
+                .pb_safe_area_plus(px(10.0))
                 .child(super::toast::toast_inline())
                 .child(actions),
         );
     if let Some(host) = use_context::<TaskHost>() {
-        host.close.replace(Some(Rc::new(close)));
+        let close: Rc<dyn Fn()> = Rc::new(close);
+        host.close.replace(Some(close.clone()));
+        cleanup(move || {
+            if host.close.with(|handler| {
+                handler
+                    .as_ref()
+                    .is_some_and(|handler| Rc::ptr_eq(handler, &close))
+            }) {
+                host.close.replace(None);
+            }
+        });
         layout.into_element()
     } else {
         shell_with_height(open, move |_| close(), layout, height).into_element()
     }
 }
 
-/// Space kept between a sheet and the keyboard above it.
-const KEYBOARD_GAP: f32 = 20.0;
-/// Before the keyboard has ever shown, the share of the window it is
-/// assumed to cover.
-const KEYBOARD_GUESS: f32 = 0.38;
+/// The native sheet already lifts with the keyboard. Its content must fit
+/// the same remaining space; never reserve a keyboard before one is visible.
+const GRABBER_HEIGHT: f32 = 20.0;
 
-fn height_budget(planned: Option<f32>) -> impl Fn() -> f32 + Copy {
-    let budget = stored(use_context::<KeyboardBudget>());
-    move || {
-        if budget.with(|b| b.as_ref().is_some_and(|b| !(b.0)())) {
-            (window().height.0 * 0.92 - keyboard_height().0).max(140.0)
-        } else {
-            sheet_height(planned)
-        }
+fn height_budget(mode: SheetMode) -> f32 {
+    let viewport = window().height.0;
+    let area = safe_area();
+    // NSH lifts its full-window modal by keyboard overlap *past* navigation
+    // padding. The panel already pads that inset, so deduct it exactly once.
+    // A resized surface with no keyboard overlap reports zero here.
+    let lift = (keyboard_height().0 - area.bottom.0).max(0.0);
+    let visible = (viewport - area.top.0.max(viewport * 0.06) - lift).max(0.0);
+    match mode {
+        SheetMode::Compact => visible.min(viewport * 0.76),
+        SheetMode::Detail => visible,
+        SheetMode::Editor => visible.min(viewport * 0.82),
     }
-}
-
-/// The keyboard height a sheet plans for, read once when it opens so the
-/// sheet keeps its size: the last height the keyboard reached, if it has
-/// shown. Without one, [`sheet_height`] guesses from the current window.
-fn planned_keyboard() -> Option<f32> {
-    Some(crate::data::keyboard::last_height()).filter(|h| *h > 0.0)
-}
-
-/// A sheet's height limit. It already leaves room for the planned keyboard,
-/// so the native sheet can lift its panel without resizing the scroll area and
-/// actions on every frame of the keyboard's motion. Only a keyboard taller
-/// than planned (a larger input method) still shrinks it.
-fn sheet_height(planned: Option<f32>) -> f32 {
-    let window = window().height.0;
-    let top = window * 0.92;
-    let planned = planned.unwrap_or(window * KEYBOARD_GUESS);
-    let keyboard = keyboard_height().0;
-    let live = if keyboard > 0.0 {
-        top - keyboard - KEYBOARD_GAP
-    } else {
-        top
-    };
-    (top - planned - KEYBOARD_GAP).min(live).max(140.0)
 }
 
 fn shell(
@@ -411,8 +333,7 @@ fn shell(
     close: impl Fn(OpenChangeReason) + 'static,
     content: impl IntoElement,
 ) -> impl IntoElement {
-    let height = height_budget(untracked(planned_keyboard));
-    shell_with_height(open, close, content, height)
+    shell_with_height(open, close, content, || height_budget(SheetMode::Detail))
 }
 
 fn shell_with_height(
@@ -423,16 +344,38 @@ fn shell_with_height(
 ) -> impl IntoElement {
     let lifecycle = use_context::<Lifecycle>();
     let opened = lifecycle.as_ref().map(|l| l.opened);
+    let open = Rc::new(open);
+    let requested = open.clone();
+    let lease = crate::presentation::modal_lease();
+    let native_open = Rc::new(std::cell::Cell::new(false));
+    let tracked_flag = native_open.clone();
+    let tracked_lease = lease.clone();
+    effect(move || {
+        if requested() {
+            tracked_lease(true);
+        } else if !tracked_flag.get() {
+            tracked_lease(false);
+        }
+    });
+    let cleanup_lease = lease.clone();
+    cleanup(move || cleanup_lease(false));
+    let open_flag = native_open.clone();
+    let open_lease = lease.clone();
     sheet()
         .open(move || Some(open()))
         .on_open(move |_: &()| {
+            open_flag.set(true);
+            open_lease(true);
             if let Some(opened) = opened {
-                opened.set(true);
+                opened.try_set(true);
             }
         })
         .on_close(move |_: &()| {
-            if let Some(lifecycle) = &lifecycle {
-                lifecycle.opened.set(false);
+            native_open.set(false);
+            lease(false);
+            if let Some(lifecycle) = &lifecycle
+                && lifecycle.opened.try_set(false)
+            {
                 (lifecycle.closed)();
             }
         })
@@ -475,6 +418,21 @@ pub fn sheet_close(
     label: impl Fn() -> SharedString + 'static,
     close: impl Fn() + 'static,
 ) -> ButtonElement {
+    sheet_navigation(Icon::Close, label, close)
+}
+
+pub fn sheet_back(
+    label: impl Fn() -> SharedString + 'static,
+    back: impl Fn() + 'static,
+) -> ButtonElement {
+    sheet_navigation(Icon::ChevronLeft, label, back)
+}
+
+fn sheet_navigation(
+    glyph: Icon,
+    label: impl Fn() -> SharedString + 'static,
+    close: impl Fn() + 'static,
+) -> ButtonElement {
     let visual = 32.0;
     let slop = (size::TOUCH - visual) / 2.0;
     let scale = animated_value(1.0);
@@ -505,10 +463,32 @@ pub fn sheet_close(
         .hover(|s| s.bg(color::SUNKEN))
         .active(|s| s.bg(color::SUNKEN))
         .focus_visible(|s| s.outline(px(2.0)).outline_color(color::INK))
-        .child(icon(Icon::Close, 15.0, color::MUTED))
+        .child(icon(glyph, 17.0, color::INK))
 }
 
-/// Standard sheet header: Title + optional Caption subtitle + circular close button.
+fn header_title(
+    title: impl Fn() -> SharedString + 'static,
+    subtitle: Option<Box<dyn Fn() -> SharedString>>,
+) -> View {
+    view()
+        .flex_1()
+        .min_w(px(0.0))
+        .gap(px(2.0))
+        .child(
+            text(title)
+                .typo(Type::Title)
+                .text_color(color::INK)
+                .role(AccessibilityRole::Header),
+        )
+        .child(subtitle.map(|sub| {
+            text(sub)
+                .typo(Type::Caption)
+                .tabular_nums()
+                .text_color(color::MUTED)
+        }))
+}
+
+/// A simple reading sheet with its close action at the trailing edge.
 pub fn sheet_header(
     title: impl Fn() -> SharedString + 'static,
     subtitle: Option<Box<dyn Fn() -> SharedString>>,
@@ -519,23 +499,36 @@ pub fn sheet_header(
         .flex_row()
         .items_center()
         .gap_3()
-        .child(
-            view()
-                .flex_1()
-                .min_w(px(0.0))
-                .gap(px(2.0))
-                .child(
-                    text(title)
-                        .typo(Type::Title)
-                        .text_color(color::INK)
-                        .role(AccessibilityRole::Header),
-                )
-                .child(subtitle.map(|sub| {
-                    text(sub)
-                        .typo(Type::Caption)
-                        .tabular_nums()
-                        .text_color(color::MUTED)
-                })),
-        )
+        .child(header_title(title, subtitle))
         .child(sheet_close(close_label, close))
+}
+
+/// An editing workflow: a genuine nested step has a leading Back arrow.
+/// Otherwise the trailing Close control asks the same guarded Cancel action.
+pub(crate) fn step_header(
+    title: impl Fn() -> SharedString + 'static,
+    is_step: impl Fn() -> bool + Copy + 'static,
+    close: impl Fn() + Copy + 'static,
+) -> View {
+    navigable_header(title, is_step, || crate::i18n::s().cancel.into(), close)
+}
+
+pub(crate) fn navigable_header(
+    title: impl Fn() -> SharedString + 'static,
+    is_step: impl Fn() -> bool + Copy + 'static,
+    close_label: impl Fn() -> SharedString + Copy + 'static,
+    close: impl Fn() + Copy + 'static,
+) -> View {
+    view()
+        .flex_row()
+        .items_center()
+        .gap_3()
+        .child(when(is_step, move || {
+            sheet_back(|| crate::i18n::s().back.into(), close)
+        }))
+        .child(header_title(title, None))
+        .child(when(
+            move || !is_step(),
+            move || sheet_close(close_label, close),
+        ))
 }

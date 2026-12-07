@@ -5,7 +5,7 @@ use std::{collections::BTreeMap, sync::Arc};
 
 use crate::{
     data::{clock, finance},
-    nav::{self, AccountTask, Route},
+    nav::AccountTask,
     pages::{assets::account_data, finance::rows::transaction_title_for, record_actions},
 };
 use jiff::civil::Date;
@@ -233,7 +233,7 @@ pub(super) fn action(id: &str, action: &AccountAction) -> Result<(), String> {
         }
     };
     let task = |task| {
-        nav::push(Route::AccountTask {
+        crate::presentation::present(crate::presentation::Task::Account {
             id: id.to_owned(),
             task,
         })

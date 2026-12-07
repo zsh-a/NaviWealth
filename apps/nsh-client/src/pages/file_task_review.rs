@@ -7,7 +7,7 @@ use crate::{
     ui::{
         Btn, Type, Typo, color,
         field::note,
-        sheet::{fitted_task_sheet, retained, sheet_header},
+        sheet::{SheetMode, retained, sheet_header, task_sheet},
     },
 };
 
@@ -80,9 +80,10 @@ fn sheet(review: Review) -> AnyElement {
             .into_element(),
             None => view().into_element(),
         }));
-    fitted_task_sheet(
+    task_sheet(
         move || file_tasks::review().is_some_and(|review| review.ticket == ticket),
         close,
+        || SheetMode::Compact,
         sheet_header(
             || copy("Review file request", "审核文件请求").into(),
             None,

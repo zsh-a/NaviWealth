@@ -11,6 +11,7 @@ mod i18n;
 mod native_slots;
 mod nav;
 mod pages;
+mod presentation;
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 mod preview;
 mod scale;

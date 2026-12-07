@@ -102,20 +102,22 @@ pub(super) fn project(days: &[DayRecords], filter: Filter, focus: Option<Day>) -
 
 fn append_day(rows: &mut Vec<Row>, day: &DayRecords, filter: Filter) {
     rows.push(Row::Header(day.header(filter)));
-    if filter == Filter::All {
-        if let Some(weight) = day.weight {
-            rows.push(Row::Weight(weight));
-        }
-        if let Some(summary) = &day.garmin {
-            rows.push(Row::Garmin {
-                day: day.day,
-                summary: summary.clone(),
-                after_weight: day.weight.is_some(),
-            });
-        }
+    if filter.includes_weight()
+        && let Some(weight) = day.weight
+    {
+        rows.push(Row::Weight(weight));
+    }
+    if filter.includes_garmin()
+        && let Some(summary) = &day.garmin
+    {
+        rows.push(Row::Garmin {
+            day: day.day,
+            summary: summary.clone(),
+            after_weight: filter.includes_weight() && day.weight.is_some(),
+        });
     }
     let leading = leading_width(
-        filter != Filter::Transactions
+        matches!(filter, Filter::All | Filter::Meal)
             && day
                 .entries
                 .iter()

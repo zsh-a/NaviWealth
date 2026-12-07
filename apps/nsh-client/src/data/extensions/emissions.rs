@@ -82,9 +82,7 @@ fn current_page() -> (String, ForegroundPage) {
             | Route::GarminSettings
             | Route::ScaleSettings
             | Route::BackupSettings
-            | Route::DataFlow
-            | Route::EditGoal
-            | Route::EditBudget => ForegroundPage::Settings,
+            | Route::DataFlow => ForegroundPage::Settings,
             Route::Extensions
             | Route::ExtensionDetail(_)
             | Route::ExtensionPage(_)

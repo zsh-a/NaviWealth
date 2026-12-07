@@ -50,6 +50,39 @@ pub(super) fn connection_page(
         )
 }
 
+pub(super) fn connection_task_page(
+    title: impl Fn() -> &'static str + Copy + 'static,
+    back: impl Fn() + Copy + 'static,
+    body: impl IntoElement,
+    footer: impl IntoElement,
+) -> NavPage {
+    nav_page()
+        .title(move || SharedString::from(title()))
+        .header_visible(false)
+        .status_bar(status_bar)
+        .pop_on_back(false)
+        .on_back_press(back)
+        .child(
+            crate::ui::surface::viewport()
+                .child(top_bar(move || title().into(), back, None))
+                .child(
+                    scroll()
+                        .flex_1()
+                        .min_h(px(0.0))
+                        .keyboard_dismiss_mode(KeyboardDismissMode::OnDrag)
+                        .child(
+                            view()
+                                .px(px(space::GUTTER))
+                                .pt_2()
+                                .pb_safe_area_plus(px(12.0))
+                                .gap_3()
+                                .child(body),
+                        ),
+                )
+                .child(footer),
+        )
+}
+
 pub(super) fn status(
     label: impl Fn() -> String + Copy + 'static,
     tint: impl Fn() -> AdaptiveColor + Copy + 'static,

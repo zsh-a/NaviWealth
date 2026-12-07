@@ -1,8 +1,5 @@
-//! The software keyboard as the app experiences it. Every build remembers the
-//! height it last reached: task sheets plan for that much, so they keep their
-//! size and only move while it shows. A diagnostic build (`NW_DIAG=1` in the
-//! build environment) also reports what showing it cost: how often the
-//! environment changed, and how many frames came late while it moved.
+//! Software keyboard diagnostics: how often the actual height changes and
+//! how many frames come late as the keyboard moves in diagnostic builds.
 
 use std::{
     cell::Cell,
@@ -18,13 +15,7 @@ pub const DIAGNOSTICS: bool = option_env!("NW_DIAG").is_some();
 const SAMPLE: Duration = Duration::from_millis(700);
 
 thread_local! {
-    static LAST: Cell<f32> = const { Cell::new(0.0) };
     static SHOWN: Cell<f32> = const { Cell::new(0.0) };
-}
-
-/// The height the keyboard last reached, 0 before it has shown.
-pub fn last_height() -> f32 {
-    LAST.with(Cell::get)
 }
 
 /// What the keyboard cost since launch (diagnostic builds).
@@ -84,9 +75,6 @@ pub fn track() {
 
 fn changed(height: f32) {
     let before = SHOWN.with(|s| s.replace(height));
-    if height > 0.0 {
-        LAST.with(|l| l.set(height));
-    }
     if !DIAGNOSTICS || before == height {
         return;
     }

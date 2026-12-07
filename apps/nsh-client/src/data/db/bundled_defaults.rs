@@ -24,6 +24,14 @@ struct Retired<'a> {
 // Verified against the actual schema-55 Android test installation.
 const RETIRED: &[Retired<'_>] = &[
     Retired {
+        id: "records-overview",
+        previous: "2.0.6",
+        digest: "084f7bd1263a3d0770355253d1114944fe94d8575806029da3c61bd371940b40",
+        replacement: "2.0.7",
+        package: examples::RECORDS_OVERVIEW,
+        add_history: false,
+    },
+    Retired {
         id: "asset-overview",
         previous: "4.1.6",
         digest: "13d25a6cd9f875f34d760e20d59e638c3026b1e7f38378dbdb05c54c20708eb1",
@@ -43,7 +51,7 @@ const RETIRED: &[Retired<'_>] = &[
         id: "records-overview",
         previous: "2.0.5",
         digest: "c329b0cca8876f71ddb082b31ee313efa1ea965704b9f698c3ede31f69aea831",
-        replacement: "2.0.6",
+        replacement: "2.0.7",
         package: examples::RECORDS_OVERVIEW,
         add_history: false,
     },
@@ -91,7 +99,7 @@ const RETIRED: &[Retired<'_>] = &[
         id: "records-overview",
         previous: "2.0.4",
         digest: "38f9dccc3bb5f33add9fd447aecccd20a49e975cabea2e3bcb9bc7dc1301f0da",
-        replacement: "2.0.6",
+        replacement: "2.0.7",
         package: examples::RECORDS_OVERVIEW,
         add_history: false,
     },
@@ -123,7 +131,7 @@ const RETIRED: &[Retired<'_>] = &[
         id: "records-overview",
         previous: "2.0.3",
         digest: "eeb33e5bee858a1a54b0dbde08e20f585b2e44d155075ccecc644a6527bfdd93",
-        replacement: "2.0.6",
+        replacement: "2.0.7",
         package: examples::RECORDS_OVERVIEW,
         add_history: false,
     },
@@ -163,7 +171,7 @@ const RETIRED: &[Retired<'_>] = &[
         id: "records-overview",
         previous: "2.0.2",
         digest: "d667c9ff8981ed84594697bfae4eba47ba3a0875a8c5dd42938f407ddc79e462",
-        replacement: "2.0.6",
+        replacement: "2.0.7",
         package: examples::RECORDS_OVERVIEW,
         add_history: false,
     },
@@ -203,7 +211,7 @@ const RETIRED: &[Retired<'_>] = &[
         id: "records-overview",
         previous: "2.0.1",
         digest: "92d5cf8db8da6c9b5e3ce0c9bb83e09db5c28395d017be01c57aa8c4867f4d4d",
-        replacement: "2.0.6",
+        replacement: "2.0.7",
         package: examples::RECORDS_OVERVIEW,
         add_history: false,
     },
@@ -251,7 +259,7 @@ const RETIRED: &[Retired<'_>] = &[
         id: "records-overview",
         previous: "2.0.0",
         digest: "ead09954531d705b48821f016d7ddbe475906b079019d2991e4a8cfa293edc86",
-        replacement: "2.0.6",
+        replacement: "2.0.7",
         package: examples::RECORDS_OVERVIEW,
         add_history: false,
     },
@@ -331,7 +339,7 @@ const RETIRED: &[Retired<'_>] = &[
         id: "records-overview",
         previous: "1.2.1",
         digest: "fe9d6678b1a0818eb000c71d9fdbb9d1a7841171503acb59f13c5f8cdb8bd0eb",
-        replacement: "2.0.6",
+        replacement: "2.0.7",
         package: examples::RECORDS_OVERVIEW,
         add_history: false,
     },
@@ -363,7 +371,7 @@ const RETIRED: &[Retired<'_>] = &[
         id: "records-overview",
         previous: "1.2.0",
         digest: "789898cf0038acf927bdd6f8a3561718d60f96217dd86174ad83aab59c5f61f9",
-        replacement: "2.0.6",
+        replacement: "2.0.7",
         package: examples::RECORDS_OVERVIEW,
         add_history: false,
     },
@@ -403,7 +411,7 @@ const RETIRED: &[Retired<'_>] = &[
         id: "records-overview",
         previous: "1.1.0",
         digest: "af542bd34ee4fe804d625c8d3c85949826d4c415da0b40d1a54ae0759bb1f546",
-        replacement: "2.0.6",
+        replacement: "2.0.7",
         package: examples::RECORDS_OVERVIEW,
         add_history: false,
     },
@@ -491,7 +499,12 @@ fn replacement_manifest_matches(old: &str, new: &str, add_history: bool) -> bool
         && new["id"].as_str() == Some("records-overview")
         && let Some(routes) = old["routes"].as_array_mut()
     {
-        routes.retain(|route| route["id"].as_str() != Some("record-detail"));
+        routes.retain(|route| {
+            !matches!(
+                route["id"].as_str(),
+                Some("record-detail" | "record-calendar")
+            )
+        });
     }
     old == new
 }
@@ -601,13 +614,19 @@ mod tests {
     use super::*;
 
     #[test]
-    fn records_upgrade_retires_only_the_direct_detail_route() {
+    fn records_upgrade_retires_only_the_old_detail_and_calendar_routes() {
         let current = Package::parse(examples::RECORDS_OVERVIEW).unwrap();
         let new = current.encode().unwrap();
         let mut old: Value = serde_json::from_str(&new).unwrap();
         old["manifest"]["routes"].as_array_mut().unwrap().insert(0, serde_json::json!({
             "id": "record-detail", "title": "记录详情", "params": { "kind": "text", "id": "text", "day": "day" }
         }));
+        old["manifest"]["routes"]
+            .as_array_mut()
+            .unwrap()
+            .push(serde_json::json!({
+                "id": "record-calendar", "title": "记录日历", "params": { "day": "day" }
+            }));
         let encoded = old.to_string();
         assert!(replacement_manifest_matches(&encoded, &new, false));
         old["manifest"]["permissions"]

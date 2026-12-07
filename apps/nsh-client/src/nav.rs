@@ -20,10 +20,6 @@ pub enum Route {
         id: String,
         record: std::rc::Rc<crate::domain::capture::Record>,
     },
-    SavedTrade {
-        security: String,
-        trade: String,
-    },
     /// Persistent general assistant conversations.
     Assistant,
     /// Settings.
@@ -44,10 +40,6 @@ pub enum Route {
     BackupSettings,
     /// What each connection sends and receives, from Settings.
     DataFlow,
-    /// The daily intake goal, from Today's goal line.
-    EditGoal,
-    /// The monthly budget, from Review's budget line.
-    EditBudget,
     /// Installed extensions and their permissions, from Settings.
     #[cfg(feature = "extensions")]
     Extensions,
@@ -88,18 +80,8 @@ pub enum Route {
     ReviewNoteDay(Day),
     /// An own financial account.
     Account(String),
-    #[cfg(feature = "extensions")]
-    AccountTask {
-        id: String,
-        task: AccountTask,
-    },
     ArchivedAccounts,
     Holding(String),
-    #[cfg(feature = "extensions")]
-    HoldingTask {
-        id: String,
-        task: HoldingTask,
-    },
     AssetHistory {
         comparison: Option<(Day, Day)>,
     },
@@ -107,12 +89,6 @@ pub enum Route {
     ClosedHoldings,
     StatementImport,
     PricesAndRates(Option<String>),
-    #[cfg(feature = "extensions")]
-    FxRateTask {
-        currency: navi_finance::currency::Currency,
-        day: Day,
-        range: Option<(Day, Day)>,
-    },
     HistoricalRate {
         currency: navi_finance::currency::Currency,
         from: Day,
@@ -191,6 +167,11 @@ pub enum Tab {
 pub enum RecordsFocus {
     All,
     Transactions,
+    Meal,
+    Body,
+    Weight,
+    Garmin,
+    Event,
 }
 
 impl Tab {
@@ -453,6 +434,11 @@ pub fn open_records_day(day: Day, filter: RecordsFocus) {
                     match filter {
                         RecordsFocus::All => "all",
                         RecordsFocus::Transactions => "transaction",
+                        RecordsFocus::Meal => "meal",
+                        RecordsFocus::Body => "body",
+                        RecordsFocus::Weight => "weight",
+                        RecordsFocus::Garmin => "garmin",
+                        RecordsFocus::Event => "event",
                     }
                     .into(),
                 ),
@@ -473,13 +459,6 @@ fn open_asset_detail(kind: AssetDetail, id: String) {
         navi_extensions::RouteParam::Text(id.clone()),
     )]);
     open_semantic_or_recovery(kind.entry(), params);
-}
-
-#[cfg(feature = "extensions")]
-pub(crate) fn finish_holding_task(id: &str) {
-    if matches!(open().last(), Some(Route::HoldingTask { id: current, .. }) if current == id) {
-        pop();
-    }
 }
 
 /// Prices & rates is an independent feature selection, not a dependency on
@@ -570,29 +549,14 @@ fn open_historical_rate(currency: navi_finance::currency::Currency, from: Day, t
     );
 }
 
-#[cfg(feature = "extensions")]
-pub(crate) fn finish_rate_task(
-    currency: navi_finance::currency::Currency,
-    day: Day,
-    range: Option<(Day, Day)>,
-) {
-    if matches!(open().last(), Some(Route::FxRateTask { currency: active, day: selected, range: selected_range }) if *active == currency && *selected == day && *selected_range == range)
-    {
-        pop();
-    }
-}
-
 /// The existing native editor can rename the account. Retarget the exact
 /// originating semantic page only after its saved identity changes.
 #[cfg(feature = "extensions")]
-pub(crate) fn finish_account_task(old: &str, new: &str) {
+pub(crate) fn retarget_account_detail(old: &str, new: &str) {
     use navi_extensions::{EntryPointKind, RouteParam};
     let stack = open();
-    if !matches!(stack.last(), Some(Route::AccountTask { id, .. }) if id == old) {
-        return;
-    }
     let replacement = if old != new {
-        match stack.iter().rev().nth(1) {
+        match stack.last() {
             Some(Route::ExtensionFeature {
                 extension,
                 route,
@@ -617,7 +581,6 @@ pub(crate) fn finish_account_task(old: &str, new: &str) {
         None
     };
     routes().update(|routes| {
-        routes.0.pop();
         if let Some(replacement) = replacement
             && let Some(parent) = routes.0.last_mut()
         {

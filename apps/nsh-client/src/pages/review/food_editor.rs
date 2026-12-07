@@ -48,7 +48,15 @@ pub fn food_editor_sheet(draft: Draft) -> impl IntoElement {
                 draft.editing.set(None);
             };
             let (header, body, actions) = food_editor_parts(draft, editing);
-            crate::ui::sheet::task_sheet(open, close, header, body, actions).into_element()
+            crate::ui::sheet::task_sheet(
+                open,
+                close,
+                || crate::ui::sheet::SheetMode::Editor,
+                header,
+                body,
+                actions,
+            )
+            .into_element()
         },
     )
 }

@@ -221,7 +221,14 @@ fn a_failed_test_reports_its_code_and_an_unsaved_key_never_becomes_active() -> R
     app.press_ready("Test connection")?;
     app.wait_for("text:/Code HTTP 401$/")?;
     app.wait_for("text:Save a valid account to use AI features.")?;
+    app.on_dialog(|dialog| {
+        assert_eq!(dialog.title.as_deref(), Some("Discard unsaved changes?"));
+        nsh_testing::DialogAnswer::Press("Keep editing".into())
+    });
     app.press_ready("label:Back")?;
+    app.wait_for("text:Save a valid account to use AI features.")?;
+    app.on_dialog(|_| nsh_testing::DialogAnswer::Press("Discard".into()));
+    app.back()?;
     assert!(
         !storage
             .entries()

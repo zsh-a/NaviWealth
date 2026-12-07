@@ -68,9 +68,11 @@ fn open_record(
                 .iter()
                 .find(|t| t.id == id)
             {
-                nav::push(Route::SavedTrade {
-                    security: trade.security.clone(),
-                    trade: id,
+                let security = trade.security.clone();
+                nav::push(Route::Holding(security.clone()));
+                crate::presentation::present(crate::presentation::Task::Holding {
+                    id: security,
+                    task: crate::nav::HoldingTask::OpenTrade { trade: id },
                 });
             } else {
                 crate::ui::toast::show_toast(s().error_transaction_missing, None);

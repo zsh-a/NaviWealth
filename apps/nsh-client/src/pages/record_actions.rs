@@ -94,6 +94,10 @@ pub(crate) fn confirm_delete(future: impl Future<Output = ()> + 'static) {
 pub(crate) fn overlay_open() -> bool {
     let health = home::health_sheets();
     global::<Confirming>().with(|state| state.0)
+        || crate::presentation::modal_open()
+        || crate::presentation::task_open()
+        || crate::presentation::link_pending()
+        || crate::pages::records_jump::is_open()
         || finance_page::record_signal().with(Option::is_some)
         || meal_detail::overlay_open()
         || health.weight.with(Option::is_some)

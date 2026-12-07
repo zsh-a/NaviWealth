@@ -86,44 +86,36 @@ architecture for ownership and recovery rules.
   Older unified capture drafts open in a conversation without replaying model
   calls. The former bounded capture sheet and its separate harness are retired.
   Historical single-meal drafts remain recoverable.
-- **Task sheets:** header and actions stay fixed; only the body scrolls.
-  Changing panels does not replay the native sheet entrance. Nested pickers return to the
-  entered draft before Back leaves the task. Closing retains the mounted
-  scope until the native exit completes. Initial focus follows the native
-  Open event and a committed frame, rather than racing the entrance.
-  Back (the button or the system back) returns to the invoking surface. Assets Add opens the conversation or statement review. A swipe down
-  or a backdrop press leaves the whole task, after the panel's discard
-  guard. Saving closes the shared sheet before its panel resets, so the
-  sheet leaves with the form rather than swapping the menu in.
-  Android Back dismisses the keyboard first. Saved-record details use the available
-  screen; entering an edit panel reserves keyboard space. The compact account
-  editor fits its content. Other task
-  editors retain `task_sheet`'s filled height, capped at 540 pt. The holding
-  trade form uses the space above the visible keyboard for its fields and
-  fixed cash preview. Its listing search and other text-first editors plan
-  for the keyboard when they open (the last height it reached, else 38% of
-  the window). The NSH sheet lifts the panel by the keyboard height above the
-  bottom safe area. NSH presents each sheet in a dialog window whose
-  root Android already lays out above the keyboard, so the app measures that
-  root and places the panel so its content meets the keyboard instead of
-  floating a keyboard's height above it (`panel_bottom` in `src/ui/sheet.rs`,
-  `tests/keyboard_sheet.rs`); hosts that do not shrink the root keep the lift. The panel, scroll area and actions keep their size until
-  a keyboard exceeds the planned height. Toasts belong to the active sheet while
-  it is open; the task footer reserves the toast's actual height rather than
-  overlaying the scroll body or controls. Undo keeps its original deadline.
-  Opening capture clears
-  old informational notices and saved receipts; Undo messages keep their normal
-  lifetime. A receipt's View opens the saved record or the batch it names.
+- **Presentation:** full feature pages occupy the native navigation stack.
+  `src/presentation.rs` owns contextual native tasks independently: the selected
+  feature stays mounted under the real sheet (including account, holding and
+  exchange-rate tasks and inline goal/budget edits). Opening a task does not
+  push an empty page or start a second feature query. Typed owner commands keep
+  the same confirmation and grant boundaries while the covered page cannot
+  dispatch actions. Closing retains the modal until native exit completes.
+- **Sheets:** one `task_sheet` layout has Compact, Detail and Editor modes.
+  Compact and Detail fit their content within the viewport, while Editor gives
+  long forms a stable scroll body. Height uses actual keyboard overlap and
+  native bottom safe area; no predicted keyboard height is reserved. Header
+  and primary actions stay fixed and only the body scrolls. A first-level task
+  has a trailing Close/Cancel control; a nested step has a leading Back control.
+  Header Back and system Back return to the same step. Initial focus follows
+  the native Open event. An explicit deferred discard guard preserves edited
+  input; saving or cancelling never mounts a second task before native Close.
+  Toasts belong to the active sheet while it is open; its footer reserves the
+  toast height. Undo keeps its original deadline. Receipt links suspend a
+  detail and restore its identity and reading offset after returning from a
+  related page or record; reciprocal links do not build duplicate history.
 - **Saved money records:** a read-only detail sheet shows the identity, exact signed
   native-currency postings, date and provenance, account links, category, and
   nearby meal records. Edit opens the explicit-save amount, account/category
   (or from/to), calendar and details form. Pickers replace the body in the same sheet; Back returns
   to the draft. Time, payee and note live in Details. Successful saves alone
   update remembered account/category choices. Existing records expose Delete
-  in the fixed header, including when the simple editor cannot edit their
-  postings. A confirmation names the saved
+  quietly at the end of their scroll content, including when the simple editor
+  cannot edit their postings. A confirmation names the saved
   record, date and account amounts; cancelling preserves the draft. Balance
-  receipts expose Revoke in the same header position. Successful deletion
+  receipts expose Revoke at the end of their content. Successful deletion
   offers Undo; temporary Undo failures keep a retry action, while identity or
   account changes are explained instead of overwriting newer data.
 - **No hidden gestures.** Every action is a visible control; nothing
@@ -156,7 +148,8 @@ architecture for ownership and recovery rules.
   A draft never contributes to totals. Recognized food nutrition remains an
   estimate, and unknown payment accounts are never silently guessed.
 - **Records:** the extension owns the date/search tools, five underlined
-  kind choices, pending drafts, paged timeline and calendar. Saved rows
+  kind choices, pending drafts and paged timeline. The date action presents the
+  shared native calendar sheet over the timeline. Saved rows
   open their native detail directly.
   Days appear newest first. A sticky canvas-matched glass date band carries
   localized day, weekday, relative date, count and complete exact day totals.
@@ -166,8 +159,9 @@ architecture for ownership and recovery rules.
   signed native currency. Body filters include weight, Garmin or both and
   can restrict to weighed days. The search panel exposes a date range of
   7/30/90/365 days, and earlier/later range actions; each page reads eight
-  rows. The calendar displays record-day marks and opens the exact day,
-  with adjacent saved-day navigation and All days. Garmin synchronization
+  rows. The calendar shows local record-day marks, empty dates and disabled
+  future dates. Confirmation opens the exact day once, preserving the filter;
+  adjacent saved-day navigation and All days return to the source timeline. Garmin synchronization
   is a visible owner action. Drafts never contribute to confirmed totals.
 - **Assets:** net worth leads, flat on the canvas, followed by the dated
   change amount and an interactive trend. The five inline windows cover 7,
@@ -630,7 +624,8 @@ V5 visual treatment:
   with favorite and undoable delete actions. Body records show the dated weight,
   exact-day composition and original scale evidence, with separate Edit and Undoable
   Delete; an older weight can be edited without creating a new record. Account and holding
-  feature details are extension-owned, with native editing and receipt tasks.
+  feature details are extension-owned, with native editing and receipt tasks over the same selected feature. Trade
+  receipts open the selected holding provider rather than a duplicate native detail.
 - **Review:** the default Review provider owns period and currency choices,
   headline figures, an inline AI reading with factual citations and question action,
   Finance, Body, Events, notes and reading detail routes. Period navigation
@@ -662,7 +657,7 @@ multi-action corners with `0.5 pt` vertical dividers), `chip` (selected:
 (underline tabs for filter strips) and `pill_segmented` (inset capsule switcher
 for 2–3 compact choices such as Week / Month and Appearance), fields (visible
 labels and placeholders in `MUTED`, ink focus edge), `checkbox_row` /
-`switch_row`, `bottom_sheet` / `task_sheet` with `sheet_header`, `sheet_close`
+`switch_row`, `bottom_sheet` / `task_sheet` with `SheetMode`, `sheet_header`, `step_header`, `sheet_close`
 (32 pt circular tonal close with 48 pt touch target), `action_menu_group`,
 `action_menu_row`, top highlight edge and soft scroll-edge fades, `confirm`
 (centralized destructive confirmations), toast (ink pill with one action,
@@ -959,4 +954,4 @@ The December 2026 Warm Editorial Instrument and UX pass adds:
 - One-tap quick weight logging on Today when no weight is logged today (with auto-focused decimal input), recent payee suggestions and instant error clearing in the manual finance editor, fixed-footer `task_sheet` food editing with per-row macro previews, and full calendar meal date picking beyond 28 days.
 - Optional single monthly CNY spending budget (Settings auto-save + Monthly Review calendar-paced progress bar), active-currency-only Review chips, manual FX rate entry and retry on exchange-rate pages, closed-holding realized-return hero headers, anchored Week ↔ Month switching, tappable earlier monthly notes, and single-reading body-fat visibility.
 - Polar hit-testing and single continuous clockwise sweep on the Asset Allocation donut ring, relative within-group member bars, Settings access and immediate auto-save for the Brave Search API key, memory provenance captions, WebDAV configuration removal and backup scope clarity, a Today shortcut and legend on the Records jump calendar, and Scale connecting-state "Find another scale" escape and algorithm lock handling.
-- Assets & Review structural modernization: unified retained tap/scrub inspection across all `InspectionPlot` charts without vertical-scroll hijacking, collapsed-state attribution skipping for smooth scrubbing, 7-day padded weekly intake bars with fixed-height readout & Records drill-down, calendar-based manual FX entry and gap recovery on `HistoricalRate`, shared currency/period state across Review Briefing and Chapters, neutral-ink net-worth attribution with bookkeeping separation & Income/Spending/Trend drill-downs, category vs-prior deltas and grouped `spending_page`, 48 pt calendar cells, prior-period Garmin recovery deltas without trailing double hairlines, centered cross-year Review period header with status-bar dissolve, framed Assets totals strip, distinct `Label` group headers, descending CNY value ordering, in-place `"at cost"` disclosure, 6-step `ALLOCATION` palette, `pill_segmented` and ribbon-synced default dimension on Allocation, live-rate FX selector cards, structured tabular snapshot details, and `fitted_task_sheet` trade/balance receipts.
+- Assets & Review structural modernization: unified retained tap/scrub inspection across all `InspectionPlot` charts without vertical-scroll hijacking, collapsed-state attribution skipping for smooth scrubbing, 7-day padded weekly intake bars with fixed-height readout & Records drill-down, calendar-based manual FX entry and gap recovery on `HistoricalRate`, shared currency/period state across Review Briefing and Chapters, neutral-ink net-worth attribution with bookkeeping separation & Income/Spending/Trend drill-downs, category vs-prior deltas and grouped `spending_page`, 48 pt calendar cells, prior-period Garmin recovery deltas without trailing double hairlines, centered cross-year Review period header with status-bar dissolve, framed Assets totals strip, distinct `Label` group headers, descending CNY value ordering, in-place `"at cost"` disclosure, 6-step `ALLOCATION` palette, `pill_segmented` and ribbon-synced default dimension on Allocation, live-rate FX selector cards, structured tabular snapshot details, and `SheetMode::Detail` trade/balance receipts.

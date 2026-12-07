@@ -5,7 +5,7 @@ use crate::{
     ui::{
         Btn, Type, Typo, account_purpose, color,
         field::{field, note, text_input},
-        sheet::{fitted_task_sheet, initial_focus, retained_after_close},
+        sheet::{SheetMode, initial_focus, retained_after_close, step_header, task_sheet},
         surface::row_button,
         toast::show_toast,
     },
@@ -146,7 +146,6 @@ pub(super) fn account_editor_after_close(
                 let focus = initial_focus();
                 let choosing_purpose = signal(false);
                 let error = signal(None::<String>);
-                crate::ui::sheet::reserve_keyboard_when(move || !choosing_purpose.get());
                 let dirty = move || {
                     original_name.with(|saved| saved != name.get_untracked().trim())
                         || purpose.get_untracked() != original_purpose
@@ -161,33 +160,17 @@ pub(super) fn account_editor_after_close(
                         discard();
                     }
                 };
-                let header = view()
-                    .flex_row()
-                    .items_center()
-                    .gap_2()
-                    .child(
-                        text(move || {
-                            if choosing_purpose.get() {
-                                s().account_type
-                            } else {
-                                s().edit_account
-                            }
-                        })
-                        .typo(Type::Title)
-                        .text_color(color::INK)
-                        .flex_1(),
-                    )
-                    .child(
-                        Btn::ghost()
-                            .label(move || {
-                                if choosing_purpose.get() {
-                                    s().back.into()
-                                } else {
-                                    s().cancel.into()
-                                }
-                            })
-                            .on_press(close),
-                    );
+                let header = step_header(
+                    move || {
+                        if choosing_purpose.get() {
+                            s().account_type.into()
+                        } else {
+                            s().edit_account.into()
+                        }
+                    },
+                    move || choosing_purpose.get(),
+                    close,
+                );
                 let body = view()
                     .child(
                         view()
@@ -333,7 +316,15 @@ pub(super) fn account_editor_after_close(
                                 }
                             }),
                     );
-                fitted_task_sheet(move || open.get(), close, header, body, actions).into_element()
+                task_sheet(
+                    move || open.get(),
+                    close,
+                    || SheetMode::Compact,
+                    header,
+                    body,
+                    actions,
+                )
+                .into_element()
             })
         },
         after_close,
@@ -399,33 +390,19 @@ pub(super) fn balance_editor_after_close(
                         discard();
                     }
                 };
-                let header = view()
-                    .flex_row()
-                    .items_center()
-                    .gap_2()
-                    .child(
-                        text(move || {
-                            if opening.get() {
-                                s().opening_balance
-                            } else {
-                                s().check_balance
-                            }
-                        })
-                        .typo(Type::Title)
-                        .text_color(color::INK)
-                        .flex_1(),
-                    )
-                    .child(
-                        Btn::ghost()
-                            .label(move || {
-                                if date_panel.get() || preview.get().is_some() {
-                                    s().back.into()
-                                } else {
-                                    s().cancel.into()
-                                }
-                            })
-                            .on_press(close),
-                    );
+                let header = step_header(
+                    move || {
+                        if date_panel.get() {
+                            s().transaction_date.into()
+                        } else if opening.get() {
+                            s().opening_balance.into()
+                        } else {
+                            s().check_balance.into()
+                        }
+                    },
+                    move || date_panel.get() || preview.get().is_some(),
+                    close,
+                );
                 let body = dynamic(move || {
                     let selecting_date = date_panel.get();
                     let proposed = preview.get();
@@ -599,10 +576,10 @@ pub(super) fn balance_editor_after_close(
                             })
                             .style_when(move || date_panel.get(), |s| s.hidden()),
                     );
-                crate::ui::sheet::record_task_sheet(
+                task_sheet(
                     move || open.get(),
                     close,
-                    move || !date_panel.get(),
+                    || SheetMode::Compact,
                     header,
                     body,
                     actions,

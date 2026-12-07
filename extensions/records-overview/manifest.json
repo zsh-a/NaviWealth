@@ -1,7 +1,7 @@
 {
   "id": "records-overview",
   "name": "记录总览",
-  "version": "2.0.6",
+  "version": "2.0.7",
   "api": "3",
   "slots": [
     "extension-page"
@@ -31,13 +31,6 @@
       "params": {
         "day": "day",
         "filter": "text"
-      }
-    },
-    {
-      "id": "record-calendar",
-      "title": "记录日历",
-      "params": {
-        "day": "day"
       }
     }
   ],

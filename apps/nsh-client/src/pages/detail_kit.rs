@@ -2,28 +2,23 @@
 
 use nsh_core::prelude::*;
 
-use crate::ui::{
-    Icon, Type, Typo, color, icon,
-    surface::{card, hairline},
-    theme::space,
-};
+use crate::ui::{Btn, Icon, Type, Typo, color, icon, surface::hairline};
 
 /// An icon tile, the object's name and what it is.
 pub fn identity(glyph: Icon, title: String, sub: String) -> impl IntoElement {
     view()
         .flex_row()
         .items_center()
-        .gap_3()
+        .gap_2()
         .child(
-            crate::ui::material::glass_card_face(
-                view()
-                    .w(px(48.0))
-                    .h(px(48.0))
-                    .rounded(px(14.0))
-                    .items_center()
-                    .justify_center(),
-            )
-            .child(icon(glyph, 22.0, color::INK)),
+            view()
+                .w(px(40.0))
+                .h(px(40.0))
+                .rounded(px(12.0))
+                .bg(color::ACCENT_SOFT)
+                .items_center()
+                .justify_center()
+                .child(icon(glyph, 20.0, color::INK)),
         )
         .child(
             view()
@@ -45,41 +40,27 @@ pub fn identity(glyph: Icon, title: String, sub: String) -> impl IntoElement {
         )
 }
 
-/// One of the page's two main actions: a large glass button, the first tinted.
+/// One primary action and an optional secondary action share the button
+/// language of every editor and confirmation.
 pub fn action(
     glyph: Icon,
     label: impl Fn() -> SharedString + 'static,
     primary: bool,
     press: impl Fn() + 'static,
 ) -> impl IntoElement {
-    let label = std::rc::Rc::new(label);
-    let spoken = label.clone();
-    let shown = label.clone();
-    let button = nsh_base::button()
-        .on_press(press)
-        .accessibility_label(move || Some(spoken()))
-        .flex_1()
-        .min_h(px(56.0))
-        .flex_row()
-        .items_center()
-        .justify_center()
-        .gap_2()
-        .rounded(px(18.0))
-        .active(|s| s.opacity(0.75))
-        .style_with(crate::ui::material::glass_card_face);
-    let button = if primary {
-        button.bg(color::ACCENT_SOFT.opacity(0.7))
+    if primary {
+        Btn::primary()
     } else {
-        button
-    };
-    button.child(icon(glyph, 17.0, color::INK)).child(
-        text(move || shown())
-            .typo(Type::Headline)
-            .text_color(color::INK),
-    )
+        Btn::secondary()
+    }
+    .icon(glyph)
+    .label(label)
+    .on_press(press)
+    .flex_1()
+    .min_h(px(48.0))
 }
 
-/// A quiet destructive action in a saved record's footer. The confirmation
+/// A quiet destructive action at the end of a saved record. The confirmation
 /// (where needed) owns the stronger danger treatment.
 pub fn delete_action(
     label: impl Fn() -> SharedString + 'static,
@@ -104,7 +85,7 @@ pub fn delete_action(
         )
 }
 
-/// A titled glass group of label–value facts.
+/// A titled, compact group of label–value facts.
 pub fn facts(title: &'static str, rows: Vec<(String, String)>) -> impl IntoElement {
     let last = rows.len().saturating_sub(1);
     group(
@@ -120,8 +101,8 @@ pub fn facts(title: &'static str, rows: Vec<(String, String)>) -> impl IntoEleme
                                 .items_center()
                                 .justify_between()
                                 .gap_3()
-                                .min_h(px(52.0))
-                                .py_2()
+                                .min_h(px(44.0))
+                                .py_1()
                                 .child(
                                     text(label)
                                         .typo(Type::Subhead)
@@ -145,15 +126,17 @@ pub fn facts(title: &'static str, rows: Vec<(String, String)>) -> impl IntoEleme
     )
 }
 
-/// A titled glass group around `content`.
+/// A section header and its contents on the common sheet reading plane.
 pub fn group(title: &'static str, content: impl IntoElement) -> impl IntoElement {
     view()
-        .gap_2()
+        .gap_1()
+        .pt_2()
+        .child(hairline(0.0))
         .child(
             text(title)
                 .typo(Type::Subhead)
                 .text_color(color::MUTED)
                 .role(AccessibilityRole::Header),
         )
-        .child(card().px(px(space::CARD)).py_1().child(content))
+        .child(content)
 }

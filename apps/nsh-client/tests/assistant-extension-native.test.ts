@@ -38,6 +38,10 @@ test("V5 AI extension proposal and explicit install review", async () => {
     await app.press("text:Review extension");
     await app.waitFor("text:Install and enable");
     await snap("install");
+    await app.back();
+    await app.waitFor("text:Metadata checked · not executed");
+    await app.press("text:Review extension");
+    await app.waitFor("text:Install and enable");
     await reveal(app, "text:Mounts", 600);
     await snap("permissions");
     await app.press("text:Install and enable");
@@ -45,7 +49,14 @@ test("V5 AI extension proposal and explicit install review", async () => {
     expect(app.shows("text:Review extension")).toBe(false);
     await snap("receipt");
     await app.press("label:Back");
+    await app.waitFor("id:native-today-overview");
     await app.waitFor("text:Vitamin D");
+    const vitamin = app.layout("text:Vitamin D");
+    const dock = app.layout("label:Records");
+    if (vitamin && dock && (vitamin.clipped || vitamin.y + vitamin.height >= dock.y)) {
+      await reveal(app, "id:pane-today", vitamin.y + vitamin.height - dock.y + 64);
+    }
+    await snap("quick-log");
     await app.press("text:Vitamin D");
     await app.waitFor("text:Logged · Vitamin D");
     await app.waitFor("label:Daily check-in");

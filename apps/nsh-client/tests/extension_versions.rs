@@ -223,7 +223,7 @@ fn stale_or_failed_transaction_leaves_running_version_and_disabled_update_stays_
     assert_eq!(version(&db, "versioned"), "1.0.0");
     assert_eq!(granted(&db, "versioned", "read-finance"), Some(false));
     assert!(archive(&db).is_empty());
-    app.press_ready("Cancel")?;
+    app.press_ready("label:Back")?;
     // Restore the fixture's injected decision before exercising the DB error.
     db.execute(
         "UPDATE ext_grants SET granted=1 WHERE ext='versioned' AND permission='read-finance'",
@@ -236,7 +236,7 @@ fn stale_or_failed_transaction_leaves_running_version_and_disabled_update_stays_
     app.wait_for("text:/version archive denied/")?;
     assert_eq!(version(&db, "versioned"), "1.0.0");
     assert!(archive(&db).is_empty());
-    app.press_ready("Cancel")?;
+    app.press_ready("label:Back")?;
     db.execute_batch("DROP TRIGGER reject_archive").unwrap();
     home(&mut app)?;
     app.wait_for("text:Version one")?;
@@ -397,7 +397,7 @@ fn typed_schema_migration_is_atomic_with_package_update_and_kept_on_uninstall() 
     app.wait_for("text:/typed archive denied/")?;
     assert_eq!(read(), initial);
     assert_eq!(version(&db, "versioned"), "1.0.0");
-    app.press_ready("Cancel")?;
+    app.press_ready("label:Back")?;
     db.execute_batch("DROP TRIGGER reject_typed_archive")
         .unwrap();
     update_review(&mut app, second.clone())?;
@@ -589,7 +589,7 @@ fn incompatible_optional_requires_reviewed_replacement_and_fresh_grants() -> Res
         .unwrap(),
         obsolete
     );
-    app.press_ready("text:Cancel")?;
+    app.press_ready("label:Back")?;
     app.wait_for("text:Import replacement")?;
     assert_eq!(
         db.query_row(

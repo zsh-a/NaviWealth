@@ -899,12 +899,6 @@ fn seed_subscription_scopes() {
     }
 }
 
-pub fn holding_detail_opened(price: Signal<bool>) {
-    if env::var("NW_PREVIEW_ROUTE").as_deref() == Ok("holding-price") {
-        price.set(true);
-    }
-}
-
 pub fn balance_value() -> Option<i64> {
     match env::var("NW_PREVIEW_ROUTE").as_deref() {
         Ok("asset-balance") => Some(130000),
@@ -955,13 +949,12 @@ fn seed_drafts() {
 }
 
 /// Opens a saved transaction detail or the Records calendar after Home mounts.
-pub fn home_opened(jump: Signal<bool>, finance: Signal<Option<String>>) {
-    let sheet = match env::var("NW_PREVIEW_ROUTE").as_deref() {
+pub fn home_opened(finance: Signal<Option<String>>) {
+    match env::var("NW_PREVIEW_ROUTE").as_deref() {
         Ok("transaction") => {
             set_timeout(std::time::Duration::from_millis(600), move || {
                 finance.set(Some("preview-lunch".into()));
             });
-            return;
         }
         Ok("records-day") => {
             nav::select(nav::Tab::Records);
@@ -969,17 +962,24 @@ pub fn home_opened(jump: Signal<bool>, finance: Signal<Option<String>>) {
             set_timeout(std::time::Duration::from_millis(600), move || {
                 nav::open_records_day(day, nav::RecordsFocus::All)
             });
-            return;
         }
         Ok("records-jump") => {
             nav::select(nav::Tab::Records);
-            jump
+            set_timeout(std::time::Duration::from_millis(600), move || {
+                let day = clock::today().to_string();
+                let _ = crate::pages::records_jump::open(
+                    "records-overview",
+                    &navi_extensions::Scope::Tab {
+                        tab: navi_extensions::PageTab::Records,
+                    },
+                    &day,
+                    navi_extensions::RecordFocus::All,
+                    || true,
+                );
+            });
         }
-        _ => return,
-    };
-    set_timeout(std::time::Duration::from_millis(600), move || {
-        sheet.set(true)
-    });
+        _ => {}
+    }
 }
 
 /// Whether to open the first food's editor once foods arrive.

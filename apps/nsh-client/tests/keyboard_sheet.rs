@@ -56,6 +56,7 @@ fn the_saved_weight_editor_meets_the_keyboard_in_its_dialog() -> Result<(), Stri
         "the sheet should reach {NAVIGATION} pt under the keyboard, not {under}"
     );
     assert!(bottom(&app, "task-header") < keyboard_top);
+    assert!(bottom(&app, "task-actions") <= keyboard_top + NAVIGATION + 1.0);
     keyboard(&mut app, 0.0)?;
     let rested = bottom(&app, "task-sheet");
     assert!(
@@ -66,7 +67,7 @@ fn the_saved_weight_editor_meets_the_keyboard_in_its_dialog() -> Result<(), Stri
 }
 
 #[test]
-fn the_sheet_also_fits_a_taller_keyboard_than_it_planned_for() -> Result<(), String> {
+fn the_sheet_fits_a_tall_keyboard_using_actual_overlap() -> Result<(), String> {
     let dir = tempfile::tempdir().unwrap();
     drop(start_in(Some(dir.path()), Vec::new(), None));
     seed_weight(dir.path(), 70.0);
@@ -85,5 +86,32 @@ fn the_sheet_also_fits_a_taller_keyboard_than_it_planned_for() -> Result<(), Str
         "the sheet should reach {NAVIGATION} pt under the keyboard, not {under}"
     );
     assert!(bottom(&app, "task-header") < keyboard_top);
+    assert!(bottom(&app, "task-actions") <= keyboard_top + NAVIGATION + 1.0);
+    Ok(())
+}
+
+#[test]
+fn editor_resizes_with_the_available_surface_even_without_keyboard_overlap() -> Result<(), String> {
+    let dir = tempfile::tempdir().unwrap();
+    drop(start_in(Some(dir.path()), Vec::new(), None));
+    seed_weight(dir.path(), 70.0);
+    let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
+    app.set_viewport(Size::new(Points(WIDTH), Points(HEIGHT)))?;
+    app.wait_for("id:extension-action-body")?;
+    app.press_ready("id:extension-action-body")?;
+    app.press_ready("Edit weight")?;
+    app.wait_for("label:Weight")?;
+    let resting = node(&app, "task-sheet").bounds;
+    let short = HEIGHT - KEYBOARD;
+    keyboard(&mut app, 0.0)?;
+    app.set_viewport(Size::new(Points(WIDTH), Points(short)))?;
+    let resized = node(&app, "task-sheet").bounds;
+    assert!((resized.origin.y.0 + resized.size.height.0 - short).abs() <= 1.0);
+    assert!(resized.size.height.0 < resting.size.height.0);
+    assert!(
+        resized.size.height.0 > short * 0.7,
+        "editor uses resized surface, {resized:?}"
+    );
+    assert!(bottom(&app, "task-actions") <= short + 1.0);
     Ok(())
 }

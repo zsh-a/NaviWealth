@@ -13,8 +13,9 @@ use crate::{
     data::{clock, meals},
     domain::{format, meal::Day},
     i18n::{catalog::copy, s},
-    nav::{self, Route},
+    nav::Route,
     pages::detail_kit,
+    presentation::{self, Detail, Link},
     ui::{
         Icon, Type, Typo, color, currency, icon,
         surface::{hairline, row_button},
@@ -25,9 +26,9 @@ pub(super) fn body(
     entry: Transaction,
     open: Signal<Option<String>>,
     panel: Signal<Panel>,
-    editable: bool,
 ) -> impl IntoElement {
     let parsed = parts(&entry);
+    let source_id = stored(entry.id.clone());
     let sub = parsed
         .as_ref()
         .map(|(kind, own, other, _)| {
@@ -71,10 +72,13 @@ pub(super) fn body(
         let value = currency::signed(p.amount, p.account.currency());
         facts.push(
             row_button(move || {
-                open.set(None);
-                nav::push(Route::Account(account.clone()));
+                presentation::follow(
+                    Detail::Transaction(source_id.with(|id| id.clone())),
+                    Link::Page(Route::Account(account.clone())),
+                    move || open.set(None),
+                );
             })
-            .min_h(px(52.0))
+            .min_h(px(44.0))
             .px_0()
             .gap_2()
             .child(
@@ -148,14 +152,6 @@ pub(super) fn body(
                 .typo(Type::Subhead)
                 .text_color(color::MUTED),
         )
-        .child(editable.then(|| {
-            detail_kit::action(
-                Icon::Pencil,
-                || copy("Edit", "编辑").into(),
-                true,
-                move || panel.set(Panel::Main),
-            )
-        }))
         .child(detail_kit::group(copy("Details", "详情"), divided(facts)))
         .children(record_extensions(entry.id.clone(), open, panel))
         .child((!related.is_empty()).then(|| {
@@ -173,10 +169,13 @@ pub(super) fn body(
                                 s().kcal
                             );
                             row_button(move || {
-                                open.set(None);
-                                crate::pages::meal_detail::open(m.id.clone());
+                                presentation::follow(
+                                    Detail::Transaction(source_id.with(|id| id.clone())),
+                                    Link::Detail(Detail::Meal(m.id.clone())),
+                                    move || open.set(None),
+                                );
                             })
-                            .min_h(px(52.0))
+                            .min_h(px(44.0))
                             .px_0()
                             .gap_2()
                             .child(
@@ -195,7 +194,10 @@ pub(super) fn body(
         }))
 }
 
-pub(super) fn actions(delete: impl Fn() + 'static, asking: Signal<bool>) -> impl IntoElement {
+pub(super) fn delete_section(
+    delete: impl Fn() + 'static,
+    asking: Signal<bool>,
+) -> impl IntoElement {
     view()
         .gap_1()
         .child(hairline(0.0))
@@ -222,7 +224,7 @@ fn fact(label: &str, value: String) -> impl IntoElement {
         .flex_row()
         .items_center()
         .gap_3()
-        .min_h(px(52.0))
+        .min_h(px(44.0))
         .child(
             text(label.to_owned())
                 .typo(Type::Subhead)

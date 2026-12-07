@@ -1,7 +1,7 @@
 //! Structured files never use recognition. Review is durable and explicit.
 use super::{
     detail_kit,
-    parts::{status_bar, top_bar},
+    parts::{status_bar, task_footer, top_bar},
 };
 use crate::{
     data::{finance, statement_import as data, tasks},
@@ -13,9 +13,9 @@ use crate::{
         confirm::destructive,
         feedback::{Tone, badge, empty_state},
         field::{field, text_input},
-        icon, radius,
+        icon,
         segmented::{Segment, segmented},
-        sheet::{record_task_sheet, retained, sheet_header},
+        sheet::{SheetMode, retained, sheet_back, sheet_header, task_sheet},
         space,
         surface::{card, hairline, row_button},
         toggle::switch_row,
@@ -87,6 +87,13 @@ pub fn statement_import_page() -> NavPage {
         panel.set(Some(next));
     };
     let close_panel = move || panel.set(None);
+    let back_panel = move || {
+        if let Some(Panel::Other(index)) = panel.get_untracked() {
+            panel.set(Some(Panel::Row(index)));
+        } else {
+            close_panel();
+        }
+    };
     let pick = move |reader: data::Reader| {
         if busy.get_untracked() {
             return;
@@ -119,12 +126,23 @@ pub fn statement_import_page() -> NavPage {
             busy.try_set(false);
         });
     };
+    let back = move || {
+        if confirmation.get_untracked().is_some() {
+            confirmation.set(None);
+        } else if panel.get_untracked().is_some() {
+            back_panel();
+        } else if !busy.get_untracked() {
+            nav::pop();
+        }
+    };
     nav_page()
         .title(|| SharedString::from(tr::title()))
         .header_visible(false)
         .status_bar(status_bar)
+        .pop_on_back(false)
+        .on_back_press(back)
         .child(crate::ui::surface::viewport()
-            .child(top_bar(|| tr::title().into(), nav::pop, None))
+            .child(top_bar(|| tr::title().into(), back, None))
             .child(scroll().flex_1().min_h(px(0.0)).keyboard_dismiss_mode(KeyboardDismissMode::OnDrag)
                 .child(view().px(px(space::GUTTER)).pt_3().pb_6().gap_4()
                     .child(when(move || error.get().is_some(), move || error_message(error)))
@@ -157,9 +175,7 @@ pub fn statement_import_page() -> NavPage {
                             }
                         });
                     };
-                    view().flex_shrink(0.0).px(px(space::GUTTER)).pt_2().pb_safe_area_plus(px(12.0))
-                        .child(crate::ui::material::glass_float_face(view().rounded(px(radius::CARD)).p_3().gap_2())
-                            .test_id("import-summary")
+                    task_footer(view().gap_2().test_id("import-summary")
                             .child(view().flex_row().flex_wrap().items_center().gap_2()
                                 .child(text(format!("{} {count}", tr::copy("Selected", "已选"))).typo(Type::Headline).tabular_nums().text_color(color::INK))
                                 .child(summary_lines(&summary).into_element()))
@@ -182,12 +198,18 @@ pub fn statement_import_page() -> NavPage {
                 let editing = matches!(p, Panel::Method(_) | Panel::Other(_));
                 let title_panel = p.clone();
                 let body_panel = p.clone();
-                record_task_sheet(move || panel.get().is_some(), close_panel, move || editing,
-                    sheet_header(move || match &title_panel {
+                let nested_back = match p {
+                    Panel::Other(index) => Some(sheet_back(|| s().back.into(), move || panel.set(Some(Panel::Row(index))))),
+                    _ => None,
+                };
+                task_sheet(move || panel.get().is_some(), back_panel,
+                    move || if editing { SheetMode::Editor } else { SheetMode::Detail },
+                    view().flex_row().items_center().gap_2().child(nested_back)
+                    .child(sheet_header(move || match &title_panel {
                         Panel::Method(method) => method.clone().into(),
                         Panel::Other(_) => tr::other().into(),
                         Panel::Row(i) => data::rows().get(*i).map(row_name).unwrap_or_default().into(),
-                    }, None, || s().close.into(), close_panel),
+                    }, None, || s().close.into(), close_panel).flex_1()),
                     view().gap_3().child(when(move || error.get().is_some(), move || error_message(error)))
                         .child(dynamic(move || edit_panel(body_panel.clone(), panel, error).into_element())),
                     dynamic(move || panel_actions(p.clone(), panel, error).into_element()),
@@ -199,16 +221,14 @@ pub fn statement_import_page() -> NavPage {
                 let summary = review.summary.clone();
                 let accounts = summary.accounts.iter().map(selected_account_label).collect::<Vec<_>>().join(" · ");
                 let outside_filter = review.outside_filter;
-                record_task_sheet(move || confirmation.get().is_some(), close, || false,
+                task_sheet(move || confirmation.get().is_some(), close, || SheetMode::Compact,
                     sheet_header(move || format!("{} {count}?", tr::copy("Import", "导入")).into(), None, || s().close.into(), close),
                     view().gap_4()
                         .child(card().p_3().child(summary_lines(&summary)))
                         .child(detail_kit::facts(tr::copy("Affected accounts", "写入账户"), vec![(tr::copy("Accounts", "账户").into(), accounts)]))
                         .child((outside_filter > 0).then(|| text(format!("{} {outside_filter} {}", tr::copy("Includes", "包括"), tr::copy("selected records outside this filter.", "条当前筛选外的已选记录。"))).typo(Type::Body).text_color(color::CAUTION)))
                         .child(text(tr::copy("Only selected records will be saved. You can undo the entire batch.", "仅写入已选记录，导入后可整批撤销。")).typo(Type::Subhead).text_color(color::MUTED)),
-                    view().flex_row().gap_2()
-                        .child(Btn::ghost().label(|| s().cancel.into()).on_press(close))
-                        .child(view().flex_1().child(Btn::primary().label(|| tr::copy("Confirm import", "确认导入").into()).on_press(move || {
+                    Btn::primary().label(|| tr::copy("Confirm import", "确认导入").into()).on_press(move || {
                             match data::confirm(&review.draft) {
                                 Ok(Some(saved)) => {
                                     receipt.set(Some(saved));
@@ -218,7 +238,7 @@ pub fn statement_import_page() -> NavPage {
                                 Ok(None) => { error.set(Some(tr::stale().into())); close(); }
                                 Err(_) => { error.set(Some(tr::failed().into())); close(); }
                             }
-                        }))),
+                        }),
                 ).into_element()
             })))
 }
@@ -969,14 +989,7 @@ fn panel_actions(
                 ),
             );
     }
-    view().child(
-        Btn::ghost()
-            .label(|| tr::copy("Done", "完成").into())
-            .on_press(move || match p {
-                Panel::Other(i) => panel.set(Some(Panel::Row(i))),
-                _ => close(),
-            }),
-    )
+    view()
 }
 
 fn edit_panel(

@@ -88,9 +88,9 @@ pub use private_data::{
 };
 pub use record_query::{
     CONFIRMED_RECORD_KINDS, MAX_RECORDS_RESULT_BYTES, PendingDraftsResult, RecordAction,
-    RecordDateSpan, RecordDay, RecordDaySpending, RecordDaysResult, RecordGarminStatus,
-    RecordIndex, RecordOrigin, RecordPosting, RecordReadSpec, RecordRef, RecordRow, RecordSummary,
-    RecordType, RecordUtility, RecordsResult,
+    RecordDateSpan, RecordDay, RecordDaySpending, RecordDaysResult, RecordFocus,
+    RecordGarminStatus, RecordIndex, RecordOrigin, RecordPosting, RecordReadSpec, RecordRef,
+    RecordRow, RecordSummary, RecordType, RecordUtility, RecordsResult,
 };
 pub use records::{
     EventReviewSpec, EventValue, OwnerKind, RecordKind, StoredEvent, ValueSpec, is_owner_kind_id,

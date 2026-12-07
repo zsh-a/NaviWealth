@@ -13,9 +13,9 @@ use crate::{
     },
     i18n::s,
     ui::{
-        Btn, Icon, IconBtn, Type, Typo, Variant, color,
+        Btn, Type, Typo, Variant, color,
         field::{field, note},
-        sheet::{retained, task_dismiss, task_sheet},
+        sheet::{SheetMode, retained, sheet_back, sheet_close, task_dismiss, task_sheet},
         toast::show_toast,
     },
 };
@@ -134,10 +134,12 @@ fn editor(day: Day, open: Signal<Option<Day>>, overview: Signal<Option<Day>>) ->
             }
         }
     };
+    let nested = overview.get_untracked().is_some();
     let header = view()
         .flex_row()
         .items_center()
         .gap_3()
+        .child(nested.then(|| sheet_back(|| s().back.into(), move || leave(false))))
         .child(
             view()
                 .flex_1()
@@ -155,18 +157,7 @@ fn editor(day: Day, open: Signal<Option<Day>>, overview: Signal<Option<Day>>) ->
                         .text_color(color::MUTED),
                 ),
         )
-        .child(
-            IconBtn::new(
-                if overview.get_untracked().is_some() {
-                    Icon::ChevronLeft
-                } else {
-                    Icon::Close
-                },
-                || s().back.into(),
-            )
-            .side(48.0)
-            .on_press(move || leave(false)),
-        );
+        .child((!nested).then(|| sheet_close(|| s().back.into(), move || leave(false))));
     let kg_focus = crate::ui::sheet::initial_focus();
     let body = view()
         .gap_5()
@@ -215,6 +206,7 @@ fn editor(day: Day, open: Signal<Option<Day>>, overview: Signal<Option<Day>>) ->
     task_sheet(
         move || open.get().is_some(),
         move || leave(false),
+        || SheetMode::Editor,
         header,
         body,
         actions,

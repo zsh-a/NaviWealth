@@ -68,6 +68,60 @@ pub fn bottom_bar(content: impl IntoElement) -> View {
         .child(content)
 }
 
+/// An in-flow, safe-area-aware footer for a full-page decision. The scroll
+/// viewport ends above it: forms and permission rows cannot disappear under
+/// the primary action, even with larger text.
+pub(crate) fn task_footer(content: impl IntoElement) -> View {
+    view()
+        .flex_shrink_0()
+        .px(px(space::GUTTER))
+        .pt_2()
+        .pb_safe_area_plus(px(12.0))
+        .child(
+            crate::ui::material::glass_float_face(
+                view().rounded(px(crate::ui::radius::CARD)).p_3().gap_2(),
+            )
+            .child(content),
+        )
+}
+
+/// Explicit-save forms share the same Back path for their header and system.
+/// The dialog is scoped to this page; repeated presses cannot queue dialogs.
+pub(crate) fn guarded_back(
+    dirty: impl Fn() -> bool + Copy + 'static,
+    blocked: impl Fn() -> bool + Copy + 'static,
+    exit: impl Fn() + Copy + 'static,
+) -> impl Fn() + Copy {
+    let asking = signal(false);
+    move || {
+        if blocked() || asking.get_untracked() {
+            return;
+        }
+        if !untracked(dirty) {
+            exit();
+            return;
+        }
+        dismiss_keyboard();
+        asking.set(true);
+        spawn(async move {
+            let discard = crate::ui::confirm::destructive(
+                s().discard_title,
+                crate::i18n::catalog::copy(
+                    "Changes in this form have not been saved.",
+                    "此表单中的修改尚未保存。",
+                ),
+                s().keep_editing,
+                s().discard,
+            )
+            .await;
+            asking.try_set(false);
+            if discard {
+                exit();
+            }
+        });
+    }
+}
+
 /// The status bar's icons for the page under them: dark on the light canvas,
 /// light on the dark one (the pages draw their own header under it).
 pub fn status_bar() -> StatusBarSetting {

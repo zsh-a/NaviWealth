@@ -176,7 +176,7 @@ impl DraftPicker {
         body(self.state, self.limits(), None)
     }
     pub fn actions(self, done: impl Fn() + Copy + 'static) -> impl IntoElement {
-        actions(self.state, self.limits(), done, move |date| {
+        actions(self.state, self.limits(), move |date| {
             self.day.set(date.to_string());
             done();
         })
@@ -194,12 +194,13 @@ pub fn sheet(
     confirm: impl Fn(Day) + 'static,
 ) -> impl IntoElement {
     let close = move || open.set(false);
-    crate::ui::sheet::fitted_read_sheet(
+    crate::ui::sheet::task_sheet(
         move || open.get(),
         close,
+        || crate::ui::sheet::SheetMode::Compact,
         crate::ui::sheet::sheet_header(title, None, || s().close.into(), close),
         body(state, limits.clone(), marks),
-        actions(state, limits, close, move |day| {
+        actions(state, limits, move |day| {
             confirm(day);
             close();
         }),
@@ -328,43 +329,33 @@ fn body(state: Picker, limits: Limits, marks: Option<Memo<BTreeSet<Day>>>) -> im
         }))
 }
 
-fn actions(
-    state: Picker,
-    limits: Limits,
-    cancel: impl Fn() + 'static,
-    confirm: impl Fn(Day) + 'static,
-) -> impl IntoElement {
+fn actions(state: Picker, limits: Limits, confirm: impl Fn(Day) + 'static) -> impl IntoElement {
     let include_year = limits.year_nav;
     let confirm_limits = limits.clone();
     let disabled_limits = limits;
-    view()
-        .flex_row()
-        .items_center()
-        .gap_2()
-        .child(Btn::ghost().label(|| s().cancel.into()).on_press(cancel))
-        .child(
-            Btn::primary()
-                .label(move || {
-                    state.selected.get().map_or_else(
-                        || copy("Choose date", "选择日期").into(),
-                        |day| confirm_label(day, include_year).into(),
-                    )
-                })
-                .disabled(move || {
-                    !state
-                        .selected
-                        .get()
-                        .is_some_and(|day| disabled_limits.accepts(day))
-                })
-                .on_press(move || {
-                    if let Some(day) = state.selected.get_untracked()
-                        && confirm_limits.accepts(day)
-                    {
-                        confirm(day);
-                    }
-                })
-                .flex_1(),
-        )
+    view().child(
+        Btn::primary()
+            .label(move || {
+                state.selected.get().map_or_else(
+                    || copy("Choose date", "选择日期").into(),
+                    |day| confirm_label(day, include_year).into(),
+                )
+            })
+            .disabled(move || {
+                !state
+                    .selected
+                    .get()
+                    .is_some_and(|day| disabled_limits.accepts(day))
+            })
+            .on_press(move || {
+                if let Some(day) = state.selected.get_untracked()
+                    && confirm_limits.accepts(day)
+                {
+                    confirm(day);
+                }
+            })
+            .w_full(),
+    )
 }
 
 fn step_button(state: Picker, limits: Rc<Limits>, months: i32) -> AnyElement {
@@ -506,12 +497,7 @@ mod tests {
         view()
             .w(px(320.0))
             .child(body(state, limits.clone(), Some(marks)))
-            .child(actions(
-                state,
-                limits,
-                move || state.reset(None, day("2020-11-03")),
-                move |day| accepted.set(Some(day)),
-            ))
+            .child(actions(state, limits, move |day| accepted.set(Some(day))))
             .child(text(move || {
                 format!("Accepted {:?}", accepted.get().map(|d| d.to_string()))
             }))
@@ -593,14 +579,20 @@ mod tests {
         app.press("id:date-2020-11-02")?;
         app.wait_for("text:Choose Nov 2, 2020")?;
         assert!(app.screen().matches("text:Accepted None")?);
-        app.press("text:Cancel")?;
-        assert!(!app.screen().enabled("text:Choose date")?);
-        assert!(app.screen().matches("text:Accepted None")?);
         app.press("label:Previous year")?;
         app.wait_for("text:November 2019")?;
         app.press("id:date-2019-11-01")?;
         app.press("text:Choose Nov 1, 2019")?;
         app.wait_for("text:Accepted Some(\"2019-11-01\")")?;
+        drop(app);
+
+        let mut modal = Headless::start(EngineConfig::new(Root::of::<SheetFixture>())).unwrap();
+        modal.wait_for("id:date-2020-11-02")?;
+        modal.press("id:date-2020-11-02")?;
+        modal.wait_for("task-actions >> text:Choose Nov 2, 2020")?;
+        modal.press("task-header >> label:Close")?;
+        modal.wait_for_gone("task-sheet", std::time::Duration::from_secs(5))?;
+        modal.wait_for("text:Not chosen")?;
         Ok(())
     }
 }

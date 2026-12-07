@@ -29,7 +29,6 @@ fn open_backup(app: &mut Headless) -> Result<(), String> {
 fn incomplete_settings_explain_what_is_missing_without_saving_them() -> Result<(), String> {
     let (mut app, storage) = start(vec![], None);
     open_backup(&mut app)?;
-    app.press_ready("Save and back up")?;
     app.wait_for(
         "text:Fill in the folder, account, password and a passphrase of at least 8 characters.",
     )?;
@@ -618,7 +617,7 @@ fn a_backup_made_by_hand_carries_the_photos_back_to_a_fresh_install() -> Result<
         None,
     );
     open_backup(&mut app)?;
-    app.press_ready("Save and back up")?;
+    app.press_ready("Back up now")?;
     let made = app.wait_until("a backup with photos", Duration::from_secs(30), |_| {
         dav.files().keys().any(|name| backup::has_photos(name))
     });
@@ -675,7 +674,7 @@ fn migrated_meal_card_and_one_original_photo_survive_encrypted_backup() -> Resul
         None,
     );
     open_backup(&mut app)?;
-    app.press_ready("Save and back up")?;
+    app.press_ready("Back up now")?;
     app.wait_until("a backup with photos", Duration::from_secs(30), |_| {
         dav.files().keys().any(|name| backup::has_photos(name))
     })?;
@@ -733,7 +732,7 @@ fn encrypted_backups_exclude_recognition_threads_and_local_write_guards() -> Res
         .execute("INSERT INTO weight_revisions VALUES('2026-11-19',42)", [])
         .unwrap();
     open_backup(&mut app)?;
-    app.press_ready("Save and back up")?;
+    app.press_ready("Back up now")?;
     app.wait_until("an encrypted backup", Duration::from_secs(30), |_| {
         !dav.files().is_empty()
     })?;

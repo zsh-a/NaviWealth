@@ -9,16 +9,17 @@ use crate::{
     data::{clock, favorites, finance, meals, photos},
     domain::{format, meal::Meal},
     i18n::{catalog::copy, s},
-    nav::{self, Route},
+    nav::Route,
     pages::{
         detail_kit,
         today::{meal_title, slot_name},
     },
+    presentation::{self, Detail, DetailKind, Link},
     ui::{
         Icon, Type, Typo, color,
         figures::macro_ribbon,
         icon,
-        sheet::{record_task_sheet, retained, sheet_close},
+        sheet::{SheetMode, retained_after_close, sheet_header, task_sheet, track_record_scroll},
         surface::{hairline, row_button},
         toast::show_toast,
     },
@@ -38,7 +39,7 @@ pub(crate) fn overlay_open() -> bool {
 
 pub(crate) fn host() -> impl IntoElement {
     let active = global::<Active>();
-    retained(
+    retained_after_close(
         move || active.get().0,
         move |id| {
             let Some(meal) = meals::get(&id) else {
@@ -46,35 +47,34 @@ pub(crate) fn host() -> impl IntoElement {
                 return view().into_element();
             };
             let close = move || active.set(Active(None));
-            let header = view()
-                .flex_row()
-                .items_center()
-                .gap_3()
-                .child(
-                    text(|| copy("Meal", "餐食"))
-                        .typo(Type::Title)
-                        .text_color(color::INK)
-                        .flex_1()
-                        .role(AccessibilityRole::Header),
-                )
-                .child(sheet_close(|| s().close.into(), close));
-            record_task_sheet(
+            let header = sheet_header(
+                || copy("Meal", "餐食").into(),
+                None,
+                || s().close.into(),
+                close,
+            );
+            track_record_scroll();
+            task_sheet(
                 move || active.with(|a| a.0.is_some()),
                 close,
-                || false,
+                || SheetMode::Detail,
                 header,
-                body(meal.clone(), close, active),
-                actions(meal.id, close),
+                view()
+                    .gap_3()
+                    .child(body(meal.clone(), close, active))
+                    .child(delete_section(meal.id.clone(), close)),
+                receipt_actions(meal.id, close),
             )
             .into_element()
         },
+        || presentation::detail_closed(DetailKind::Meal),
     )
 }
 
 fn body(meal: Meal, close: impl Fn() + Copy + 'static, active: Signal<Active>) -> impl IntoElement {
     let photo = meal.photo.clone();
     let id = meal.id.clone();
-    let liked = stored(id.clone());
+    let source_id = stored(id);
     let total = meal.total();
     let source = if let Some(origin) = &meal.extension_origin {
         format!(
@@ -145,54 +145,6 @@ fn body(meal: Meal, close: impl Fn() + Copy + 'static, active: Signal<Active>) -
                 ),
         )
         .child(text(source).typo(Type::Subhead).text_color(color::MUTED))
-        .child(
-            view()
-                .flex_row()
-                .gap_3()
-                .style_when(|| font_scale() > 1.2, |s| s.flex_col())
-                .child(detail_kit::action(
-                    Icon::Pencil,
-                    || copy("Edit", "编辑").into(),
-                    true,
-                    move || {
-                        close();
-                        nav::push(Route::EditMeal(id.clone()));
-                    },
-                ))
-                .child(dynamic(move || {
-                    let saved = liked.with(|id| favorites::of_meal(id)).is_some();
-                    detail_kit::action(
-                        if saved {
-                            Icon::BookmarkFilled
-                        } else {
-                            Icon::Bookmark
-                        },
-                        move || {
-                            if saved {
-                                s().remove_favorite.into()
-                            } else {
-                                s().save_favorite.into()
-                            }
-                        },
-                        false,
-                        move || {
-                            let Some(meal) = liked.with(|id| meals::get(id)) else {
-                                return;
-                            };
-                            let result = if let Some(favorite) = favorites::of_meal(&meal.id) {
-                                favorites::remove(&favorite.id).map(|_| s().favorite_removed)
-                            } else {
-                                favorites::save_from(&meal).map(|_| s().favorite_saved)
-                            };
-                            match result {
-                                Ok(message) => announce_for_accessibility(message.to_owned()),
-                                Err(error) => crate::ui::feedback::storage_error(error),
-                            }
-                        },
-                    )
-                    .into_element()
-                })),
-        )
         .child(detail_kit::group(
             copy("Nutrition", "营养构成"),
             view().py_3().child(macro_ribbon(
@@ -231,11 +183,14 @@ fn body(meal: Meal, close: impl Fn() + Copy + 'static, active: Signal<Active>) -
                         .unwrap_or_default();
                     view().child((index > 0).then(|| hairline(0.0))).child(
                         row_button(move || {
-                            close();
-                            crate::pages::finance::open_record(t.id.clone());
+                            presentation::follow(
+                                Detail::Meal(source_id.with(|id| id.clone())),
+                                Link::Detail(Detail::Transaction(t.id.clone())),
+                                close,
+                            );
                         })
                         .px_0()
-                        .min_h(px(52.0))
+                        .min_h(px(44.0))
                         .gap_2()
                         .child(
                             text(title)
@@ -275,7 +230,60 @@ fn record_extensions(id: String, active: Signal<Active>) -> Option<AnyElement> {
     }
 }
 
-fn actions(id: String, close: impl Fn() + Copy + 'static) -> impl IntoElement {
+fn receipt_actions(id: String, close: impl Fn() + Copy + 'static) -> impl IntoElement {
+    let liked = stored(id.clone());
+    view()
+        .flex_row()
+        .gap_3()
+        .style_when(|| font_scale() > 1.2, |s| s.flex_col())
+        .child(detail_kit::action(
+            Icon::Pencil,
+            || copy("Edit", "编辑").into(),
+            true,
+            move || {
+                presentation::follow(
+                    Detail::Meal(id.clone()),
+                    Link::Page(Route::EditMeal(id.clone())),
+                    close,
+                );
+            },
+        ))
+        .child(dynamic(move || {
+            let saved = liked.with(|id| favorites::of_meal(id)).is_some();
+            detail_kit::action(
+                if saved {
+                    Icon::BookmarkFilled
+                } else {
+                    Icon::Bookmark
+                },
+                move || {
+                    if saved {
+                        s().remove_favorite.into()
+                    } else {
+                        s().save_favorite.into()
+                    }
+                },
+                false,
+                move || {
+                    let Some(meal) = liked.with(|id| meals::get(id)) else {
+                        return;
+                    };
+                    let result = if let Some(favorite) = favorites::of_meal(&meal.id) {
+                        favorites::remove(&favorite.id).map(|_| s().favorite_removed)
+                    } else {
+                        favorites::save_from(&meal).map(|_| s().favorite_saved)
+                    };
+                    match result {
+                        Ok(message) => announce_for_accessibility(message.to_owned()),
+                        Err(error) => crate::ui::feedback::storage_error(error),
+                    }
+                },
+            )
+            .into_element()
+        }))
+}
+
+fn delete_section(id: String, close: impl Fn() + Copy + 'static) -> impl IntoElement {
     view()
         .gap_1()
         .child(hairline(0.0))

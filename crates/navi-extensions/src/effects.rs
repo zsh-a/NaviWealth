@@ -1923,6 +1923,12 @@ impl Command {
             }
             Command::RecordUtility { target } => {
                 let (first, last) = record_range(manifest, inputs)?;
+                if let RecordUtility::ChooseDay { day, .. } = target {
+                    let date = civil(day).ok_or("invalid picker date")?;
+                    if date < first || date > last {
+                        return Err("date picker exceeds granted records dates".into());
+                    }
+                }
                 if let RecordUtility::SyncGarmin { from, to } = target {
                     let (from, to) =
                         checked_day_interval(from, to, 90).ok_or("invalid Garmin sync interval")?;

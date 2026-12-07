@@ -1222,6 +1222,7 @@ declare namespace NaviExtension {
   type PendingDraftsResult = { page: Page<RecordRow> };
   type RecordUtilityTarget =
     | { type: "new-entry" | "statement-import" | "all-days" | "garmin-settings" }
+    | { type: "choose-day"; day: string; filter: "all" | "transaction" | "meal" | "body" | "weight" | "garmin" | "event" }
     | { type: "sync-garmin"; from: string; to: string };
   /** Inclusive manifest window ending today, kinds explicitly granted to the package. */
   type RecordReadSpec = { days: number; kinds: RecordType[]; day_index?: boolean };

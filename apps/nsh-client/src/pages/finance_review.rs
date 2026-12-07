@@ -308,7 +308,7 @@ pub fn spending_section(
                                         .child(budget.map(|b| {
                                             // The budget line edits the budget in place.
                                             nsh_base::button()
-                                                .on_press(|| nav::push(Route::EditBudget))
+                                                .on_press(|| crate::presentation::present(crate::presentation::Task::Budget))
                                                 .accessibility_label(Some(
                                                     copy("Monthly budget, edit", "每月预算，修改").into(),
                                                 ))

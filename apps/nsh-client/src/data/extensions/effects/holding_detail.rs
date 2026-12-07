@@ -253,7 +253,7 @@ pub(super) fn action(id: &str, action: &HoldingAction) -> Result<(), String> {
     let book = finance::holdings_snapshot();
     let security = resolve(&book, id)?;
     let task = |task| {
-        nav::push(Route::HoldingTask {
+        crate::presentation::present(crate::presentation::Task::Holding {
             id: id.to_owned(),
             task,
         })

@@ -64,6 +64,19 @@ pub use versions::{
     prepare, prepare_bundled, prepare_bundled_recovery, prepare_rollback, recoverable_packages,
 };
 
+/// Local civil marks for enabled event kinds without cloning event bodies.
+pub(crate) fn event_days(
+    from: crate::domain::meal::Day,
+    to: crate::domain::meal::Day,
+) -> impl Iterator<Item = crate::domain::meal::Day> {
+    events::visible_snapshot()
+        .iter()
+        .map(|event| event.day)
+        .filter(|&day| (from..=to).contains(&day))
+        .collect::<std::collections::BTreeSet<_>>()
+        .into_iter()
+}
+
 #[derive(Clone, PartialEq)]
 pub struct Extension {
     package: Rc<Package>,

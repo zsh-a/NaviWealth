@@ -211,7 +211,7 @@ fn statement_review_selects_exact_rows_confirms_and_undoes_only_the_batch() -> R
     app.press_ready("label:Review Fresh groceries")?;
     app.press_ready("task-sheet >> text:Remember category for this payee")?;
     app.press_ready("task-sheet >> text:Shopping")?;
-    app.press_ready("task-sheet >> text:Done")?;
+    app.press_ready("task-sheet >> label:Close")?;
     app.press_ready("label:Back")?;
     app.press_ready("label:Records")?;
     app.press_records_utility("statement-import")?;
@@ -305,8 +305,8 @@ fn credit_statement_uses_settled_values_and_reviews_repayment_as_transfer() -> R
     app.press_ready("task-sheet >> text:Transfer into this account")?;
     app.wait_for("task-sheet >> label:/^Bank, /")?;
     app.press_ready("task-sheet >> label:/^Bank, /")?;
-    app.wait_for("task-sheet >> text:Done")?;
-    app.press_ready("task-sheet >> text:Done")?;
+    app.wait_for("task-sheet >> label:Close")?;
+    app.press_ready("task-sheet >> label:Close")?;
     app.wait_for("id:import-summary >> text:Selected 6")?;
     app.wait_for("id:import-summary >> text:Spending ¥376.10")?;
     app.wait_for("id:import-summary >> text:1 transfers (not income or spending)")?;
@@ -333,5 +333,40 @@ fn nothing_outside_the_share_folder_is_read_or_removed() -> Result<(), String> {
     app.wait_for("text:/^Can't open what was shared/")?;
     assert!(outside.exists());
     assert_eq!(app.screen().count("label:Remove photo")?, 0);
+    Ok(())
+}
+
+#[test]
+fn shared_statement_waits_for_an_open_records_date_picker() -> Result<(), String> {
+    let dir = tempfile::tempdir().unwrap();
+    let source = tempfile::tempdir().unwrap();
+    let csv = format!(
+        "支付宝交易记录明细\n交易时间,交易分类,交易对方,商品说明,收/支,金额,收/付款方式,交易状态,交易订单号,商家订单号\n{} 12:00:00,餐饮美食,Shared lunch,午餐,支出,31.50,余额,交易成功,id-one,order-one\n",
+        today()
+    );
+    let statement = copy(source.path(), "waiting-statement", csv.as_bytes());
+    naviwealth_app::disable_live_market_data();
+    naviwealth_app::use_host_model_transport();
+    let mut config = mixed_config();
+    config.data_dir = Some(dir.path().to_owned());
+    config.storage = Some(MemoryStorage::new(account(true)));
+    config.network = Some(Arc::new(StubNetwork::new(
+        Vec::<(String, StubResponse)>::new(),
+    )));
+    let host = config.host.clone();
+    let mut app = Headless::start(config).map_err(|error| error.to_string())?;
+    app.press_ready("label:Records")?;
+    app.press_ready("id:extension-action-open-calendar")?;
+    app.wait_for("task-sheet")?;
+    host.send(
+        "share.received",
+        json!({"text":"","files":[{"path":statement,"name":"waiting.csv","mime":"text/csv"}]}),
+    )?;
+    app.wait_until("shared statement staged", GONE, |_| !statement.exists())?;
+    assert!(app.screen().matches("id:task-sheet")?);
+    assert!(!app.shows("text:/^waiting.csv · /"));
+    app.press_ready("task-header >> label:Close")?;
+    app.wait_for("text:/^waiting.csv · /")?;
+    assert!(!app.screen().matches("id:task-sheet")?);
     Ok(())
 }

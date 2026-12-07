@@ -16,9 +16,11 @@ use crate::{
     data::{finance, settings},
     i18n::s,
     ui::{
-        Btn, Size, Type, Typo, color,
+        Btn,
         field::note,
-        sheet::{record_task_sheet, retained, sheet_close},
+        sheet::{
+            SheetMode, navigable_header, retained_after_close, task_sheet, track_record_scroll,
+        },
     },
 };
 
@@ -64,7 +66,7 @@ pub(crate) fn host() -> impl IntoElement {
 fn finance_editor(open: Signal<Option<String>>) -> impl IntoElement {
     let edit_trade = signal(None::<navi_finance::holdings::Trade>);
     view()
-        .child(retained(
+        .child(retained_after_close(
             move || {
                 let id = open.get()?;
                 #[cfg(feature = "extensions")]
@@ -79,6 +81,7 @@ fn finance_editor(open: Signal<Option<String>>) -> impl IntoElement {
                 Some((id, edit))
             },
             move |(id, edit)| editor(id, edit, open, edit_trade).into_element(),
+            || crate::presentation::detail_closed(crate::presentation::DetailKind::Transaction),
         ))
         .child(crate::pages::holdings::trade_edit_editor(edit_trade))
 }
@@ -239,12 +242,9 @@ fn editor(
             },
         }
     };
-    let header = view()
-        .flex_row()
-        .items_center()
-        .gap_3()
-        .child(
-            text(move || match panel.get() {
+    let header = navigable_header(
+        move || {
+            match panel.get() {
                 Panel::Detail => {
                     if editable {
                         kind.label(s())
@@ -258,53 +258,40 @@ fn editor(
                 Panel::Category => s().category,
                 Panel::Date => s().transaction_date,
                 Panel::Details => s().transaction_details,
-            })
-            .typo(Type::Title)
-            .text_color(color::INK)
-            .flex_1()
-            .min_w(px(0.0))
-            .role(AccessibilityRole::Header),
-        )
-        .child(when(
-            move || panel.get() == Panel::Main,
-            move || {
-                Btn::new(crate::ui::Variant::Danger)
-                    .size(Size::Small)
-                    .label(|| s().delete_transaction_action.into())
-                    .disabled(move || asking.get())
-                    .on_press(delete)
-                    .accessibility_label(|| Some(s().delete_transaction.into()))
-            },
-        ))
-        .child(
-            when(
-                move || panel.get() == Panel::Detail,
-                move || sheet_close(|| s().close.into(), close),
-            )
-            .otherwise(move || {
-                Btn::ghost()
-                    .size(Size::Small)
-                    .label(move || {
-                        if panel.get() == Panel::Main {
-                            s().cancel
-                        } else {
-                            s().back
-                        }
-                        .into()
-                    })
-                    .disabled(move || asking.get())
-                    .on_press(close)
-            }),
-        );
+            }
+            .into()
+        },
+        move || !matches!(panel.get(), Panel::Detail | Panel::Main),
+        move || {
+            if panel.get() == Panel::Detail {
+                s().close.into()
+            } else {
+                s().cancel.into()
+            }
+        },
+        close,
+    );
     let body = dynamic(move || {
         let selected = panel.get();
         untracked(move || match selected {
-            Panel::Detail => {
-                super::detail::body(kept.with(|t| t.clone()), open, panel, editable).into_element()
-            }
+            Panel::Detail => view()
+                .gap_3()
+                .child(super::detail::body(kept.with(|t| t.clone()), open, panel))
+                .child(super::detail::delete_section(delete, asking))
+                .into_element(),
             Panel::Main => {
                 let focus = element_ref();
-                main_panel(form, panel, (last_expense, last_income), focus, editable).into_element()
+                view()
+                    .gap_3()
+                    .child(main_panel(
+                        form,
+                        panel,
+                        (last_expense, last_income),
+                        focus,
+                        editable,
+                    ))
+                    .child(super::detail::delete_section(delete, asking))
+                    .into_element()
             }
             Panel::Own | Panel::Other => {
                 accounts_panel(form, panel, selected == Panel::Other).into_element()
@@ -337,8 +324,13 @@ fn editor(
         ))
         .child(note(move || error.get().map(Into::into), || true))
         .child(when(
-            move || panel.get() == Panel::Detail,
-            move || super::detail::actions(delete, asking),
+            move || panel.get() == Panel::Detail && editable,
+            move || {
+                Btn::primary()
+                    .icon(crate::ui::Icon::Pencil)
+                    .label(|| crate::i18n::catalog::copy("Edit", "编辑").into())
+                    .on_press(move || panel.set(Panel::Main))
+            },
         ))
         .child(
             when(
@@ -366,10 +358,14 @@ fn editor(
                     .style_when(move || panel.get() != Panel::Details, |s| s.hidden())
             }),
         );
-    record_task_sheet(
+    track_record_scroll();
+    task_sheet(
         move || open.get().is_some(),
         close,
-        move || !matches!(panel.get(), Panel::Detail | Panel::Date),
+        move || match panel.get() {
+            Panel::Detail | Panel::Date => SheetMode::Detail,
+            _ => SheetMode::Editor,
+        },
         header,
         body,
         actions,

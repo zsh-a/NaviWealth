@@ -54,18 +54,21 @@ test("bundled extension defaults, safe-area scrolling and exact Records navigati
     await app.press("label:Records");
     await app.waitFor("id:extension-action-open-calendar");
     await app.press("id:extension-action-open-calendar");
-    await app.waitFor("id:native-records-record-calendar");
-    await app.waitFor("text:日期记录数");
+    await app.waitFor("task-sheet");
     const yesterday = day(-1);
     if (yesterday.slice(0, 7) !== day(0).slice(0, 7)) {
-      await app.press("id:extension-action-calendar-prev");
+      await app.press("label:Previous month");
     }
-    await app.waitFor(`id:extension-action-day-${yesterday}`);
-    await app.press(`id:extension-action-day-${yesterday}`);
+    await app.waitFor(`id:date-${yesterday}`);
+    expect(app.shows(`label:${yesterday}, Has records`)).toBe(true);
+    await app.press(`id:date-${yesterday}`);
+    expect(app.shows("id:task-sheet")).toBe(true);
+    expect(app.shows("id:native-records-record-day")).toBe(false);
+    await app.screenshot(`.nsh/records-date-${colorScheme}.png`);
+    await app.press("task-actions >> text:/^Choose /");
     await app.waitFor("id:native-records-record-day");
     await app.waitFor("text:Meal yesterday 13");
-    await app.back();
-    await app.waitFor("text:日期记录数");
+    await app.screenshot(`.nsh/records-focus-${colorScheme}.png`);
     await app.back();
     await app.waitFor("id:extension-action-open-calendar");
     await app.press("label:Assets");

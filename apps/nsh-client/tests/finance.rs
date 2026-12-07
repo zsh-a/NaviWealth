@@ -70,6 +70,10 @@ fn open_expense(app: &mut Headless) -> Result<(), String> {
     Ok(())
 }
 
+fn press_delete(app: &mut Headless) -> Result<(), String> {
+    app.press_sheet_action("label:Delete transaction")
+}
+
 #[test]
 fn expense_income_and_transfer_share_one_balanced_persistent_journal() -> Result<(), String> {
     let dir = tempfile::tempdir().unwrap();
@@ -159,16 +163,17 @@ fn edited_date_is_reachable_from_calendar_and_delete_can_be_undone() -> Result<(
     app.wait_for("id:extension-action-open-calendar")?;
     app.press_ready("id:extension-action-open-calendar")?;
     if previous.0.month() != today().0.month() {
-        app.press_ready("id:extension-action-calendar-prev")?;
+        app.press_ready("label:Previous month")?;
     }
-    app.wait_for(&format!("id:extension-action-day-{previous}"))?;
-    app.press_ready(&format!("id:extension-action-day-{previous}"))?;
+    app.wait_for(&format!("id:date-{previous}"))?;
+    app.press_ready(&format!("id:date-{previous}"))?;
+    app.press_ready("task-actions >> text:/^Choose /")?;
     app.wait_for("text:全部日期")?;
     app.press_ready("text:Lunch shop")?;
     app.wait_for("text:Details")?;
     assert!(!app.shows("label:Amount"));
     app.on_dialog(|_| DialogAnswer::Press("Delete transaction".into()));
-    app.press_ready("Delete transaction")?;
+    press_delete(&mut app)?;
     app.wait_for("Undo")?;
     assert!(stored(dir.path()).is_empty());
     app.press_ready("Undo")?;
@@ -178,7 +183,8 @@ fn edited_date_is_reachable_from_calendar_and_delete_can_be_undone() -> Result<(
 }
 
 #[test]
-fn delete_is_visible_above_the_keyboard_and_cancel_keeps_unsaved_changes() -> Result<(), String> {
+fn save_stays_above_keyboard_and_scrolled_delete_cancel_keeps_unsaved_changes() -> Result<(), String>
+{
     use nsh_core::geometry::{Points, Size};
     let dir = tempfile::tempdir().unwrap();
     seed_expense(dir.path(), false);
@@ -191,15 +197,16 @@ fn delete_is_visible_above_the_keyboard_and_cancel_keeps_unsaved_changes() -> Re
         env.font_scale = 1.3;
         env.keyboard_height = Points(280.0);
     })?;
-    let delete = app
+    let footer = app
         .screen()
         .layout_nodes()
         .into_iter()
-        .find(|n| n.test_id.as_deref() == Some("task-header"))
+        .find(|n| n.test_id.as_deref() == Some("task-actions"))
         .unwrap();
-    assert!(delete.bounds.origin.y.0 >= 0.0);
-    assert!(delete.bounds.origin.y.0 + delete.bounds.size.height.0 <= 360.5);
-    assert!(delete.bounds.size.height.0 >= 48.0);
+    assert!(footer.bounds.origin.y.0 >= 0.0);
+    assert!(footer.bounds.origin.y.0 + footer.bounds.size.height.0 <= 360.5);
+    assert!(footer.bounds.size.height.0 >= 48.0);
+    assert!(!app.shows("id:task-header >> label:Delete transaction"));
     app.clear_ready("label:Amount")?;
     app.type_ready("label:Amount", "42.25")?;
     app.on_dialog(|dialog| {
@@ -211,7 +218,7 @@ fn delete_is_visible_above_the_keyboard_and_cancel_keeps_unsaved_changes() -> Re
         assert!(!summary.contains("42.25"));
         DialogAnswer::Press("Cancel".into())
     });
-    app.press_ready("id:task-header >> label:Delete transaction")?;
+    press_delete(&mut app)?;
     assert_eq!(stored(dir.path())[0].postings[0].amount.abs(), 3150);
     app.set_environment("keyboard dismissed", |env| {
         env.keyboard_height = Points(0.0)
@@ -233,12 +240,12 @@ fn failed_delete_and_failed_undo_can_retry_without_partial_postings() -> Result<
     tab::press(&mut app, "pane-today", "text:Lunch shop")?;
     app.press_ready("text:Edit")?;
     app.on_dialog(|_| DialogAnswer::Press("Delete transaction".into()));
-    app.press_ready("id:task-header >> label:Delete transaction")?;
+    press_delete(&mut app)?;
     app.wait_for("Could not delete this record. Please try again.")?;
     assert_eq!(stored(dir.path()), original);
     assert!(app.shows("Save transaction"));
     db.execute_batch("DROP TRIGGER reject_delete").unwrap();
-    app.press_ready("id:task-header >> label:Delete transaction")?;
+    press_delete(&mut app)?;
     app.wait_for("Transaction deleted")?;
     assert!(stored(dir.path()).is_empty());
     db.execute_batch("CREATE TRIGGER reject_restore BEFORE INSERT ON finance_postings WHEN NEW.position=1 BEGIN SELECT RAISE(ABORT,'full disk'); END;").unwrap();
@@ -261,7 +268,7 @@ fn undo_refuses_to_overwrite_a_newer_transaction_with_the_same_identity() -> Res
     tab::press(&mut app, "pane-today", "text:Lunch shop")?;
     app.press_ready("text:Edit")?;
     app.on_dialog(|_| DialogAnswer::Press("Delete transaction".into()));
-    app.press_ready("id:task-header >> label:Delete transaction")?;
+    press_delete(&mut app)?;
     app.wait_for("Transaction deleted")?;
     newer.note = "Newer evidence".into();
     let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();

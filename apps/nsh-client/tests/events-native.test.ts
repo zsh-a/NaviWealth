@@ -63,7 +63,7 @@ test("V5 native event and extension management surfaces", async () => {
     await app.press("text:Rollback to v1.0.0");
     await app.waitFor("text:v2.0.1 → v1.0.0");
     await snap("rollback");
-    await app.press("text:Cancel"); // Inspection does not change the current version.
+    await app.press("label:Back"); // Inspection does not change the current version.
     await app.waitFor("text:Manage event kinds");
     await app.press("label:Back");
     await app.press("label:Back");

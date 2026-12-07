@@ -8,7 +8,6 @@ use crate::{
         market::{self, RateStatus},
     },
     domain::meal::Day,
-    nav::{self, Route},
     pages::{assets::current, prices_and_rates::rate_backfill_start},
 };
 use jiff::{Timestamp, civil::Date};
@@ -332,7 +331,7 @@ pub(super) fn action(scope: &Scope, target: &ValuationAction) -> Result<(), Stri
             if date.to_string() != *day || date > clock::today().0 {
                 return Err("Choose a valid rate date.".into());
             }
-            nav::push(Route::FxRateTask {
+            crate::presentation::present(crate::presentation::Task::FxRate {
                 currency,
                 day: Day(date),
                 range: None,
@@ -380,7 +379,7 @@ fn historical_action(
             if date.to_string() != *day || !(from..=to).contains(&date) {
                 return Err("Choose a date in the selected period.".into());
             }
-            nav::push(Route::FxRateTask {
+            crate::presentation::present(crate::presentation::Task::FxRate {
                 currency,
                 day: date,
                 range: Some((from, to)),

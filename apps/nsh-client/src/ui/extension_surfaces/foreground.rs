@@ -11,7 +11,7 @@ use crate::{
         Btn, Icon, Type, Typo, Variant, color,
         field::note,
         icon,
-        sheet::{fitted_task_sheet, retained, sheet_header},
+        sheet::{SheetMode, retained, sheet_header, task_sheet},
         space,
         surface::{card, hairline},
         toast::show_toast,
@@ -158,9 +158,10 @@ fn review_sheet(ticket: u64) -> AnyElement {
     };
     let error = signal(None::<String>);
     let destructive = card.changes.iter().any(|change| change.after.is_none());
-    fitted_task_sheet(
+    task_sheet(
         move || selected().get().0 == Some(ticket),
         close,
+        || SheetMode::Compact,
         sheet_header(
             || copy("Review extension changes","审核扩展变更").into(),
             None,

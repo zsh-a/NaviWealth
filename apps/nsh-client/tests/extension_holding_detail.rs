@@ -209,7 +209,7 @@ export function Contribution(props){
     );
     action(&mut app, "holding-trade-0")?;
     app.on_dialog(|_| nsh_testing::DialogAnswer::Press("Delete trade".into()));
-    app.press_ready("Delete trade")?;
+    app.press_sheet_action("text:Delete trade")?;
     app.wait_for_gone("task-sheet", GONE)?;
     app.wait_for("id:native-assets-holding")?;
     assert_eq!(

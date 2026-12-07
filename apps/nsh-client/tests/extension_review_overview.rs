@@ -523,8 +523,9 @@ fn generated_review_provider_keeps_periods_currency_and_native_workflows() -> Re
     app.wait_for("text:500 kcal/日")?;
     app.wait_for("id:review-intake-week")?;
     ready(&mut app, "id:extension-action-open-calorie-goal")?;
-    app.wait_for("text:Daily calorie goal")?;
-    app.press_ready("label:Back")?;
+    app.wait_for("task-sheet >> text:Daily calorie goal")?;
+    app.press_ready("task-sheet >> label:Close")?;
+    app.wait_for_gone("task-sheet", GONE)?;
     app.wait_for("text:身体详情")?;
     ready(&mut app, "id:extension-action-open-body-profile")?;
     app.wait_for("text:You")?;

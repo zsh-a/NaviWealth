@@ -69,6 +69,12 @@ fn ccb_parser_requires_owner_grant_and_picked_file_then_draft_survives_uninstall
     app.wait_for("text:Review extension")?;
     app.wait_for("text:Parse files you pick into statement drafts")?;
     app.wait_for("text:Passed")?;
+    // System Back leaves the review, not the extension manager or an installed package.
+    app.back()?;
+    app.wait_for("text:Import from file")?;
+    assert!(!app.shows("id:extension-ccb"));
+    app.press_ready("Import from file")?;
+    app.wait_for("text:Review extension")?;
     let db = rusqlite::Connection::open(database_in(source.path())).unwrap();
     assert!(repository::transactions(&db).unwrap().is_empty());
     assert!(store::active(&db).unwrap().is_none());

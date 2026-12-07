@@ -171,14 +171,14 @@ fn a_wrong_passphrase_or_malformed_file_keeps_current_records() -> Result<(), St
     app.press_ready("text:Verify backup")?;
     app.wait_for("text:Wrong passphrase, or the backup was changed.")?;
     assert_eq!(stored_meals(dir.path()), before);
-    app.press_ready("text:Cancel")?;
+    app.press_ready("task-sheet >> label:Close")?;
 
     pick_backup(&mut app, b"plain bytes".to_vec());
     app.press_ready("Restore from file…")?;
     app.press_ready("text:Verify backup")?;
     app.wait_for("text:Not a readable NaviWealth backup.")?;
     assert_eq!(stored_meals(dir.path()), before);
-    app.press_ready("text:Cancel")?;
+    app.press_ready("task-sheet >> label:Close")?;
 
     // The right passphrase typed for one file never replaces the kept one,
     // and an unreadable database inside still changes nothing.
@@ -220,6 +220,28 @@ fn a_new_passphrase_needs_matching_confirmation_and_explicit_save() -> Result<()
     app.press_ready("text:Save passphrase")?;
     app.wait_for("text:Backup passphrase saved")?;
     assert_eq!(storage.entries()[KEPT], new_key);
+    Ok(())
+}
+
+#[test]
+fn backing_out_of_unsaved_backup_credentials_keeps_the_saved_passphrase() -> Result<(), String> {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut app, storage) = start_backup(dir.path(), kept(PASSPHRASE));
+    open_backup(&mut app)?;
+    app.type_ready("label:Backup passphrase", "unsaved changed passphrase")?;
+    app.type_ready("label:WebDAV folder", "https://example.test/dav/")?;
+    app.on_dialog(|dialog| {
+        assert_eq!(dialog.title.as_deref(), Some("Discard unsaved changes?"));
+        nsh_testing::DialogAnswer::Press("Keep editing".into())
+    });
+    app.back()?;
+    app.wait_for("text:Save passphrase")?;
+    assert_eq!(storage.entries()[KEPT], PASSPHRASE);
+    app.on_dialog(|_| nsh_testing::DialogAnswer::Press("Discard".into()));
+    app.press_ready("label:Back")?;
+    app.wait_for("label:/^Backup & restore, /")?;
+    assert_eq!(storage.entries()[KEPT], PASSPHRASE);
+    assert!(!storage.entries().contains_key("backup.v1"));
     Ok(())
 }
 

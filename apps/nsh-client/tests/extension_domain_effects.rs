@@ -408,7 +408,7 @@ fn records_provider_pages_all_native_kinds_and_opens_confirmed_workflows() -> Re
     );
     app.answer_dialogs_myself();
     let dialogs = app.screen().dialogs().len();
-    app.press_ready("task-sheet >> text:Delete transaction")?;
+    app.press_sheet_action("text:Delete transaction")?;
     app.wait_until("native delete confirmation", GONE, |screen| {
         screen.dialogs().len() > dialogs
     })?;
@@ -421,7 +421,7 @@ fn records_provider_pages_all_native_kinds_and_opens_confirmed_workflows() -> Re
     })?;
     assert_eq!(repository::transactions(&db).unwrap().len(), 9);
     let dialogs = app.screen().dialogs().len();
-    app.press_ready("task-sheet >> text:Delete transaction")?;
+    app.press_sheet_action("text:Delete transaction")?;
     app.wait_until("native delete confirmation", GONE, |screen| {
         screen.dialogs().len() > dialogs
     })?;
@@ -625,15 +625,15 @@ fn records_provider_calendar_focus_body_and_pinned_drafts_use_native_utilities()
     app.wait_for("text:共 5 条待审核草稿")?;
 
     app.press_ready("id:extension-action-open-calendar")?;
-    app.wait_for("id:extension-heatmap")?;
-    app.wait_for("text:2026-12-01 — 2026-12-05")?;
-    assert!(!app.shows("id:extension-action-sync-garmin"));
-    assert!(!app.shows("text:共 5 条待审核草稿"));
+    app.wait_for("task-sheet")?;
+    app.wait_for("id:date-2026-12-01")?;
+    assert!(app.screen().matches("label:2026-12-01, Has records")?);
+    assert!(app.screen().matches("label:2026-12-02")?);
+    assert!(!app.screen().enabled("id:date-2026-12-06")?);
     assert!(network.requests().is_empty(), "{:?}", network.requests());
-    assert!(!app.screen().matches("id:extension-action-day-2026-12-06")?);
     app.set_viewport(Size::new(Points(360.0), Points(640.0)))?;
     app.set_environment("large calendar text", |e| e.font_scale = 1.3)?;
-    let layout = app.screen().layout("id:extension-heatmap")?.unwrap();
+    let layout = app.screen().layout("task-sheet")?.unwrap();
     assert!(
         !layout.hidden
             && layout.bounds.origin.x.0 >= 0.0
@@ -642,15 +642,18 @@ fn records_provider_calendar_focus_body_and_pinned_drafts_use_native_utilities()
     );
     app.set_environment("normal calendar text", |e| e.font_scale = 1.0)?;
     app.set_viewport(Size::new(Points(390.0), Points(844.0)))?;
-    app.press_ready("id:extension-action-calendar-prev")?;
-    app.wait_for("text:2026-11-01 — 2026-11-30")?;
-    app.press_ready("id:extension-action-calendar-next")?;
-    app.wait_for("text:2026-12-01 — 2026-12-05")?;
-    app.press_ready("id:extension-action-day-2026-12-02")?;
+    app.press_ready("label:Previous month")?;
+    app.wait_for("id:date-2026-11-01")?;
+    app.press_ready("label:Next month")?;
+    app.wait_for("id:date-2026-12-02")?;
+    app.press_ready("id:date-2026-12-02")?;
+    assert!(app.screen().matches("id:task-sheet")?);
+    assert!(!app.screen().matches("id:native-records-record-day")?);
+    app.press_ready("task-actions >> text:/^Choose /")?;
     app.wait_for("text:记录日期")?;
     app.wait_for("text:此日期没有符合筛选的记录。")?;
     assert!(!app.shows("text:共 5 条待审核草稿"));
-    app.press_ready("label:记录类型: 身体")?;
+    // The Body filter survives the date picker.
     app.press_ready("id:extension-action-focus-prev")?;
     app.wait_for("text:共 2 条记录")?;
     app.wait_for("id:extension-timeline-day-2026-12-01 >> text:1 Dec")?;
@@ -687,12 +690,16 @@ fn records_provider_calendar_focus_body_and_pinned_drafts_use_native_utilities()
             "{request:?}"
         );
     }
-    app.press_ready("label:Back")?;
-    app.wait_for("id:extension-heatmap")?;
-    app.press_ready("id:extension-action-day-2026-12-05")?;
+    // A second date choice from a focused day replaces that focus; Back
+    // returns to the retained main timeline rather than stacking calendars.
+    app.press_ready("label:记录类型: 全部")?;
+    app.press_ready("id:extension-action-open-calendar")?;
+    app.press_ready("id:date-2026-12-05")?;
+    app.press_ready("task-actions >> text:/^Choose /")?;
     app.wait_for("Calendar expense")?;
     app.wait_for("text:净支出 CNY 4.50")?;
-    app.press_ready("id:extension-action-all-days")?;
+    app.press_ready("label:Back")?;
+    app.wait_for("id:native-records-overview")?;
     app.wait_for("id:extension-action-toggle-filters")?;
     app.press_ready("id:extension-action-toggle-filters")?;
     app.wait_for("id:extension-action-period-30")?;

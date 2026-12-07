@@ -233,7 +233,7 @@ fn native_package_metadata_review_never_executes_uninstalled_code() -> Result<()
     app.press_ready("text:Review extension")?;
     app.wait_for("text:Install and enable")?;
     assert!(!app.shows("text:Native count card: 0"));
-    app.press_ready("text:Cancel")?;
+    app.press_ready("label:Back")?;
     app.wait_for("text:Review extension")?;
     assert!(!installed(&db, "transaction-count"));
     app.press_ready("text:Review extension")?;

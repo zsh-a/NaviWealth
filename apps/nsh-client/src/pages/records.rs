@@ -31,6 +31,11 @@ use crate::{
 enum Filter {
     All,
     Transactions,
+    Meal,
+    Body,
+    Weight,
+    Garmin,
+    Event,
 }
 
 /// One row of a day.
@@ -44,10 +49,20 @@ enum Entry {
 
 impl Filter {
     fn accepts(self, entry: &Entry) -> bool {
-        matches!(
-            (self, entry),
-            (Self::All, _) | (Self::Transactions, Entry::Transaction(_))
-        )
+        match (self, entry) {
+            (Self::All, _)
+            | (Self::Transactions, Entry::Transaction(_))
+            | (Self::Meal, Entry::Meal(_)) => true,
+            #[cfg(feature = "extensions")]
+            (Self::Event, Entry::Event(_)) => true,
+            _ => false,
+        }
+    }
+    fn includes_weight(self) -> bool {
+        matches!(self, Self::All | Self::Body | Self::Weight)
+    }
+    fn includes_garmin(self) -> bool {
+        matches!(self, Self::All | Self::Body | Self::Garmin)
     }
 }
 
@@ -88,15 +103,24 @@ impl DayRecords {
     }
 
     fn matches(&self, filter: Filter) -> bool {
-        filter == Filter::All || self.entries.iter().any(|e| filter.accepts(e))
+        self.entries.iter().any(|e| filter.accepts(e))
+            || filter.includes_weight() && self.weight.is_some()
+            || filter.includes_garmin() && self.garmin.is_some()
     }
 
     fn header(&self, filter: Filter) -> DayHeader {
         DayHeader {
             day: self.day,
-            kcal: (filter == Filter::All && self.meals > 0).then_some(self.kcal),
-            spending: self.spending,
-            foreign_spending: self.foreign_spending.clone(),
+            kcal: (matches!(filter, Filter::All | Filter::Meal) && self.meals > 0)
+                .then_some(self.kcal),
+            spending: matches!(filter, Filter::All | Filter::Transactions)
+                .then_some(self.spending)
+                .flatten(),
+            foreign_spending: if matches!(filter, Filter::All | Filter::Transactions) {
+                self.foreign_spending.clone()
+            } else {
+                Vec::new()
+            },
         }
     }
 }
@@ -137,6 +161,11 @@ pub fn records_day_page(day: Day, kind: crate::nav::RecordsFocus) -> nsh_core::e
     let selected = match kind {
         crate::nav::RecordsFocus::All => Filter::All,
         crate::nav::RecordsFocus::Transactions => Filter::Transactions,
+        crate::nav::RecordsFocus::Meal => Filter::Meal,
+        crate::nav::RecordsFocus::Body => Filter::Body,
+        crate::nav::RecordsFocus::Weight => Filter::Weight,
+        crate::nav::RecordsFocus::Garmin => Filter::Garmin,
+        crate::nav::RecordsFocus::Event => Filter::Event,
     };
     let filter = signal(selected);
     let days = computed(day_index);

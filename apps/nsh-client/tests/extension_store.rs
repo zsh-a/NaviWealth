@@ -139,7 +139,11 @@ fn signed_install_dependency_review_and_open_feature() -> Result<(), String> {
     app.wait_for("text:Review extension")?;
     app.press_ready("text:Install and enable")?;
     app.wait_for("text:Review 咖啡因估算")?;
-    app.press_ready("text:Cancel")?;
+    app.press_ready("text:Review 咖啡因估算")?;
+    app.wait_for("text:Review extension")?;
+    app.back()?;
+    app.wait_for("text:Review 咖啡因估算")?;
+    app.press_ready("label:Back")?;
     app.wait_for("id:store-caffeine")?;
     app.press_ready("text:Installed")?;
     app.wait_for("id:extension-events")?;
