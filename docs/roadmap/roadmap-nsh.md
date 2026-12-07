@@ -1048,9 +1048,10 @@ invalidate its own read, and explicit stale-selection checks bypass cached
 results. Physical-device frame pacing remains unmeasured.
 
 The 0.31.10 release CI blocked publication on recovery and market-date
-regressions. The 0.31.11 candidate uses SQLite's standalone `VACUUM INTO`
+regressions. The 0.31.12 candidate uses SQLite's standalone `VACUUM INTO`
 for pre-restore safety snapshots and observes both device and trading dates
-for quote freshness.
+for quote freshness. The unpublished 0.31.11 tag omitted the refreshed
+versioned mixed-app fixture; 0.31.12 includes it.
 
 #### Remaining work and dependency gates
 
