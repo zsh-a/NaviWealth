@@ -37,6 +37,8 @@ fn granted(db: &Connection, permission: &str) -> bool {
 #[test]
 fn generated_review_note_requires_consent_and_separate_native_draft_confirmation()
 -> Result<(), String> {
+    let manifest =
+        navi_extensions::Package::parse(navi_extensions::examples::REVIEW_NOTE_AI)?.manifest;
     let dir = tempfile::tempdir().unwrap();
     let model = network(
         200,
@@ -157,7 +159,10 @@ fn generated_review_note_requires_consent_and_separate_native_draft_confirmation
     app.wait_for("label:Conversations")?;
     app.press_ready("label:Conversations")?;
     app.press_ready("text:AI task · 整理复盘建议 >> nth=0")?;
-    app.wait_for("text:AI 复盘笔记 · v1.0.0 · claude-opus-5-5")?;
+    app.wait_for(&format!(
+        "text:{} · v{} · claude-opus-5-5",
+        manifest.name, manifest.version
+    ))?;
     app.wait_for("text:把读书安排提前")?;
     app.wait_for("text:明天晚饭后先读十分钟。")?;
     app.press_ready("Show sent data")?;
