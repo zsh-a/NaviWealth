@@ -24,6 +24,14 @@ struct Retired<'a> {
 // Verified against the actual schema-55 Android test installation.
 const RETIRED: &[Retired<'_>] = &[
     Retired {
+        id: "budget-spending",
+        previous: "1.1.1",
+        digest: "96684fe17e0e93d0f14cfd2ad4e7f0b7b339789db3ccf47d55749f9436114dc9",
+        replacement: "2.0.0",
+        package: examples::BUDGET_SPENDING,
+        add_history: false,
+    },
+    Retired {
         id: "today-overview",
         previous: "2.0.0",
         digest: "b71b688e8cead301f15ad0941de49d35b0d21198a05853da6bb27f4c1453fa37",

@@ -277,6 +277,7 @@ mod tests {
             super::ASSET_HISTORY,
             super::RECORDED_NET_WORTH,
             super::VALUATION_MAINTENANCE,
+            super::BUDGET_SPENDING,
         ] {
             let package = crate::Package::parse(bytes).unwrap();
             assert!(package.is_native_module(), "{}", package.manifest.id);

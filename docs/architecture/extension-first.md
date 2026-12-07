@@ -32,7 +32,8 @@ Adding a feature should normally mean authoring or revising a native module.
 
 ### Native TSX transition
 
-All seven built-in page providers are native NWX format 2 modules. Their
+All seven default page providers and the bundled alternative Review provider
+(`budget-spending`) are native NWX format 2 modules. Their
 TypeScript sources live in their own `extensions/<id>/src/page.tsx` packages,
 with shared native UI and query helpers in
 [`extensions/native-sdk/`](../../extensions/native-sdk/). The host's generic

@@ -927,9 +927,18 @@ The installed NSH module linker executes them after consent, preserving the
 file/row validation and confirmed import workflow. Format 1 parser and
 enricher dispatch and sample contract presentation are removed; independent
 compiled-handler samples and the actual import/enrichment flows pass.
-The remaining transition is migrating other contribution packages and mount
-locations, native contribution commands and non-page handlers, then removing
-API 2's view protocol, renderer and secondary execution path.
+The optional bundled Spending & Budget provider is also native: period and
+proposed budget amount are local component signals, the exact CNY aggregation
+comes from Rust, and the ordinary draft confirmation and Undo remain in the
+host. All bundled tab and asset feature providers now use the native loader.
+The remaining transition is migrating Settings, record details and Today
+suggestions, native contribution commands, private-data workflows, receipt
+hooks, assistant tools, foreground subscriptions and inter-extension services.
+AI-authored packages still require the sample-checked authoring contract.
+The cutover is complete only when the remaining packages and AI authoring
+use native modules, the format 1 validator, JSON View protocol, renderer,
+QuickJS sandbox/host thread and legacy compiler path can all be deleted, and
+the actual workflows pass in the mixed application.
 
 The mixed app's development bundle decreased from about 355 KB to 78 KB
 when the seven page implementations moved to separately linked packages.

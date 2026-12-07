@@ -155,6 +155,28 @@ export function today(): Promise<string> {
   return NativePages.today();
 }
 
+export function useDay() {
+  const source = signal<Accessor<string> | null>(null);
+  const error = signal<string | null>(null);
+  let live = true;
+  cleanup(() => {
+    live = false;
+  });
+  void NativePages.currentDay().then(
+    (value) => {
+      if (live) {
+        source.set(value);
+      }
+    },
+    (problem: unknown) => {
+      if (live) {
+        error.set(String(problem));
+      }
+    },
+  );
+  return { day: () => source()?.() ?? "", error };
+}
+
 /** A reactive view of the installed package's own declared record kinds. */
 export function useOwnEvents(extension: string, scope: () => PageScope) {
   type Observation = { today: string; events: NaviExtension.Event[] };

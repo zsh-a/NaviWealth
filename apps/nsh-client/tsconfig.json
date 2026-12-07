@@ -20,6 +20,7 @@
     "../../extensions/supplement-tracker/src/**/*",
     "../../extensions/typed-charts/src/**/*",
     "../../extensions/ccb-import/src/**/*",
-    "../../extensions/merchant-rules/src/**/*"
+    "../../extensions/merchant-rules/src/**/*",
+    "../../extensions/budget-spending/src/**/*"
   ]
 }

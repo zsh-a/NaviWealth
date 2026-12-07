@@ -50,6 +50,10 @@ history, valuation maintenance and recorded net worth) use the same package
 format and loader as owner-installed pages. They are seeded with the read
 grants required by their features. Default provider recovery belongs to the
 native shell.
+The bundled alternative Review provider
+[`budget-spending`](budget-spending/src/page.tsx) uses the same native query,
+local signals and confirmed command path. `useDay` subscribes to the host's
+local civil day for date-bounded queries.
 
 Built-in native packages use the same builder through
 `node tool/build-extensions.mjs <id>`. `npm --prefix extensions run check`

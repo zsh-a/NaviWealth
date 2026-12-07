@@ -559,6 +559,11 @@ impl NativePages {
         clock::today().to_string()
     }
 
+    /// Device civil day, updated when the host's local day changes.
+    pub fn current_day(_cx: &mut ModuleCx) -> Memo<String> {
+        computed(|| clock::today().to_string())
+    }
+
     /// Native shell navigation and provider availability, observed by TSX.
     pub fn navigation(_cx: &mut ModuleCx) -> Memo<Value> {
         computed(move || {

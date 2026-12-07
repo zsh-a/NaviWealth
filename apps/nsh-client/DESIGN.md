@@ -2,8 +2,9 @@
 
 The NSH client's shared design system and the decisions behind it. Tokens
 live in `src/ui/theme.rs`. Native shell and task surfaces use `src/ui/`;
-feature pages are authored in the default TypeScript packages and rendered
-through the same components in `src/ui/ext_view.rs`. Product
+default feature pages are authored as native TSX in the installed TypeScript
+packages and share the native SDK's UI and tokens. Unmigrated contributions
+still use `src/ui/ext_view.rs`. Product
 rules come from `docs/product/product-scope.md`: personal use, local-first,
 AI capture drafts and a general assistant using the owner's model account.
 
